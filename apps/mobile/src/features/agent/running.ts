@@ -7,8 +7,9 @@
 // counts while the view still has it, found by its ID or else by the port
 // it listens on, which a reconnect keeps, or while the device hasn't named
 // it yet. A forward a Mac opened only reaches that Mac, so the phone offers
-// its own. The rest sorts ports into the screen's sections and the cards
-// above the composer, and answers what the agent's More sheet asks.
+// its own. The rest sorts ports into the screen's sections, picks the ports
+// that wait in the agent's stack of prompts, and answers what the agent's
+// More sheet asks.
 
 import { create } from "zustand";
 
@@ -23,6 +24,7 @@ import type {
 } from "@maxhq/shared/bindings";
 import type { ForwardHooks, OpenedForward } from "@maxhq/shared/ports/actions";
 import { agentPorts, type ClosedForward, workspacePorts } from "@maxhq/shared/ports/select";
+import { newestFirst } from "@maxhq/shared/ports/stack";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 import type { ViewStore } from "@maxhq/shared/view/store";
 
@@ -178,24 +180,21 @@ export const portSections = (
 };
 
 /**
- * The cards above the composer for `agent`'s ports: each one this phone
- * forwards, and an offer for the others unless you dismissed it or the
- * device can't take a forward now.
+ * The agent's ports that wait on you, newest first: open, with no forward
+ * from this phone, and not dismissed. A Mac's forward to one only reaches
+ * that Mac, so it still waits.
  */
-export const offerCards = (
+export const waitingOffers = (
 	view: ViewState,
 	agent: AgentId,
 	mine: ReadonlyMap<PortId, MyForward>,
-	dismissed: ReadonlySet<PortId>,
-	/** Whether a forward could open now: the device forwards ports and can be reached. */
-	offers: boolean
-): PortRow[] =>
-	agentPorts(view, agent).flatMap((port): PortRow[] => {
-		const forward = myForward(view, mine.get(port.id));
-		if (forward) return [{ port, forward }];
-		if (!offers || dismissed.has(port.id)) return [];
-		return [{ port, forward: null }];
-	});
+	dismissed: ReadonlySet<PortId>
+): ListeningPort[] =>
+	newestFirst(
+		agentPorts(view, agent).filter(
+			(port) => !dismissed.has(port.id) && myForward(view, mine.get(port.id)) === null
+		)
+	);
 
 /**
  * The notices about `agent`'s forwards that stopped because their port

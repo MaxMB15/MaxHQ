@@ -24,6 +24,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { FeedProvider, useFeedRows } from "./feed-context";
 import { FindBar, FindButton, useFeedFind } from "./FeedFind";
+import { useFeedFollow } from "./FeedFollow";
 import { FeedItem } from "./FeedRow";
 import { SubAgentFinished } from "./OutsideBanner";
 
@@ -52,8 +53,8 @@ export const FinishedAgent = ({
 	const rows = useFeedRows(timeline.store);
 	const insets = useSafeAreaInsets();
 	const list = useRef<FlatList<FeedRow>>(null);
-	const atEnd = useRef(true);
-	const found = useFeedFind(id, timeline, rows, list, atEnd);
+	const follow = useFeedFollow(list, rows, true);
+	const found = useFeedFind(id, timeline, rows, list, follow.stop);
 	const { goal } = found;
 	const renderItem = useCallback(
 		({ item }: { item: FeedRow }) => <FeedItem id={item.id} gap={item.gap} goal={goal} />,
@@ -117,15 +118,7 @@ export const FinishedAgent = ({
 								) : null}
 							</View>
 						}
-						onScroll={({ nativeEvent: e }) => {
-							atEnd.current =
-								e.contentOffset.y + e.layoutMeasurement.height >=
-								e.contentSize.height - 80;
-						}}
-						scrollEventThrottle={100}
-						onContentSizeChange={() => {
-							if (atEnd.current) list.current?.scrollToEnd({ animated: false });
-						}}
+						{...follow.props}
 					/>
 				</FeedProvider>
 			</FindProvider>
