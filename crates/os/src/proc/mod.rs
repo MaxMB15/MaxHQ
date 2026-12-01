@@ -67,6 +67,12 @@ impl GroupExt for tokio::process::Command {
 #[cfg(windows)]
 pub use windows::GROUP_FLAGS;
 
+/// The processes in a group [`adopt`] made on Windows, which a reader of
+/// a process tree asks for since an orphan there keeps its dead parent's
+/// ID. Unix finds a group by its ID instead.
+#[cfg(windows)]
+pub use windows::group_members;
+
 /// A group [`adopt`] took charge of. [`stop_group`] reaches the group
 /// while this is held. Dropping it leaves the group running and frees
 /// what this process kept to find it: a Job Object's handle on Windows,
@@ -117,7 +123,9 @@ pub fn alive(pid: u32) -> bool {
 
 /// When the process `pid` started, as a number that only compares: a
 /// process that later gets the same ID has another. `None` when there's
-/// no such process, or the system doesn't say.
+/// no such process, or the system doesn't say. On Windows it's the
+/// process's creation time in 100 ns units since 1601, which
+/// `win::process::time_of` turns into a time.
 pub fn started(pid: u32) -> Option<u64> {
     imp::started(pid)
 }
@@ -398,6 +406,23 @@ mod tests {
         drop(job);
         stop_group(pid, Stop::Hard).unwrap();
         assert_eq!(child.wait().unwrap().code(), Some(137));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_groups_members_are_listed() {
+        let _forks = crate::forks();
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .own_group()
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let _group = adopt(pid).unwrap();
+        assert_eq!(group_members(pid).unwrap(), vec![pid]);
+        stop_group(pid, Stop::Hard).unwrap();
+        child.wait().unwrap();
     }
 
     #[cfg(windows)]

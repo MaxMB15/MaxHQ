@@ -6,7 +6,8 @@
 //!
 //! The key hashes the default gateway's IP and MAC address. macOS reads
 //! them from `route -n get default` and `arp -n`, Linux from
-//! `/proc/net/route` and `/proc/net/arp`. Neither needs location access,
+//! `/proc/net/route` and `/proc/net/arp`, and Windows from the IP Helper
+//! API's best route and neighbor table. None needs location access,
 //! unlike the Wi-Fi name. Two networks that hand out the same gateway IP
 //! still differ by the gateway's MAC.
 //!
@@ -71,9 +72,12 @@ mod gateway {
     #[cfg(target_os = "linux")]
     use super::linux::gateway as system_gateway;
 
+    #[cfg(windows)]
+    use super::windows::gateway as system_gateway;
+
     /// No reader for this system yet, so its devices try their routes in
     /// the usual order on every network.
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     async fn system_gateway() -> Option<(String, Option<String>)> {
         None
     }
@@ -116,3 +120,7 @@ mod macos;
 #[cfg(all(feature = "system-ssh", any(target_os = "linux", test)))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux;
+
+#[cfg(all(feature = "system-ssh", any(windows, test)))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod windows;
