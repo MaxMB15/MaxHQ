@@ -144,7 +144,10 @@ const USAGE: &str = "usage:
                            let MaxHQ's key run maxd proxy here and, while
                            this device trusts no app key, trust the app's;
                            setup runs this
-  maxd service install     run maxd now and at every login
+  maxd service install [--desktop]
+                           run maxd now and at every login; with
+                           --desktop, as the desktop app's maxd, which
+                           runs the dispatcher on Linux too
   maxd service uninstall [--delete-data]
                            stop maxd, end the agents it ran and what else
                            it started, and remove the service; with
@@ -253,6 +256,7 @@ fn main() -> ExitCode {
         ["service", "uninstall", "--delete-data"] => {
             service(Action::Uninstall { delete_data: true })
         }
+        ["service", "install", "--desktop"] => service(Action::Install { desktop: true }),
         ["service", action] => match Action::parse(action) {
             Some(action) => service(action),
             None => usage_error(),
@@ -782,7 +786,7 @@ async fn serve() -> Result<Stopped, RunError> {
         funnel: reach.subscribe(),
         workflows: workflows.clone(),
         notes: notes.clone(),
-        dispatcher: cfg!(target_os = "macos")
+        dispatcher: session::dispatcher::wanted()
             .then(|| session::dispatcher::home(&hub, &data))
             .flatten(),
         terminals,
@@ -1243,13 +1247,16 @@ fn proxy_with(mode: proxy::Mode) -> ExitCode {
 /// `maxd service install`, `uninstall`, `status`, `start`, `stop` or
 /// `restart`.
 fn service(action: Action) -> ExitCode {
-    let setup = match Setup::from_env() {
+    let mut setup = match Setup::from_env() {
         Ok(setup) => setup,
         Err(err) => return service_failed(&err),
     };
     let mut runner = System;
     let report = match action {
-        Action::Install => service::install(&setup, &mut runner),
+        Action::Install { desktop } => {
+            setup.desktop |= desktop;
+            service::install(&setup, &mut runner)
+        }
         Action::Start => service::start(&setup, &mut runner),
         Action::Stop => service::stop(&setup, &mut runner),
         Action::Restart => service::restart(&setup, &mut runner),

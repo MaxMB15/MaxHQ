@@ -60,8 +60,10 @@ impl<C: Connector> Devices<C> {
         }
         let app = os::app_file(&maxd);
         let program = self.place_maxd(maxd, home).await?;
-        self.run_maxd(program, vec!["service", "install"], app)
-            .await?;
+        // `--desktop` marks this machine's `maxd` as the app's, so it runs
+        // the dispatcher on Linux too. Setting up a server leaves it out.
+        let install = vec!["service", "install", "--desktop"];
+        self.run_maxd(program, install, app).await?;
         self.refresh_links(Some(local_link()))
     }
 
@@ -377,7 +379,10 @@ mod tests {
 
         scratch.script("", r#"printf '%s ' "$@" > "$0.args""#);
         start().unwrap();
-        assert_eq!(scratch.args(RUNS).as_deref(), Some("service install"));
+        assert_eq!(
+            scratch.args(RUNS).as_deref(),
+            Some("service install --desktop")
+        );
         assert_eq!(
             h.fake.calls(),
             [(local_link(), Call::Refresh)],
@@ -395,7 +400,7 @@ mod tests {
         assert_eq!(
             start(),
             Err(failed(
-                "maxd service install failed with exit status: 4".to_owned()
+                "maxd service install --desktop failed with exit status: 4".to_owned()
             ))
         );
 
@@ -439,7 +444,10 @@ mod tests {
         let home = scratch.0.join("home");
         let h = harness(Registry::in_memory().unwrap(), Some(scratch.maxd(inner)));
         block_on(h.devices.start_local_maxd_in(Some(home.clone()))).unwrap();
-        assert_eq!(scratch.args(RUNS).as_deref(), Some("service install"));
+        assert_eq!(
+            scratch.args(RUNS).as_deref(),
+            Some("service install --desktop")
+        );
         assert_eq!(scratch.args(inner), None, "the mounted maxd never ran");
         let link = home.join(".local/bin/maxd");
         assert_eq!(

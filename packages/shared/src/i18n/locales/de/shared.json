@@ -1646,5 +1646,10 @@
 	"Finish signing in in your browser": "Schließe die Anmeldung in deinem Browser ab",
 	"Signing in gives {{server}} on this device a new key.": "Die Anmeldung gibt {{server}} auf diesem Gerät einen neuen Schlüssel.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Mit einem neuen Schlüssel angemeldet. Den alten kannst du auf der Schlüsselseite von OpenRouter widerrufen.",
-	"Update this device's maxd to sign in with OpenRouter.": "Aktualisiere maxd auf diesem Gerät, um dich mit OpenRouter anzumelden."
+	"Update this device's maxd to sign in with OpenRouter.": "Aktualisiere maxd auf diesem Gerät, um dich mit OpenRouter anzumelden.",
+	"Pair a Mac to use the dispatcher_windows": "Verbinde einen PC, um den Dispatcher zu nutzen",
+	"Pair a Mac to use the dispatcher_linux": "Verbinde einen Computer, um den Dispatcher zu nutzen",
+	"Pair a Mac to use the dispatcher_android": "Verbinde einen Computer, um den Dispatcher zu nutzen",
+	"Update MaxHQ on {{name}} to use the dispatcher_windows": "Der Dispatcher kommt mit einer neueren MaxHQ-Version auf {{name}}",
+	"Update MaxHQ on {{name}} to use the dispatcher_linux": "Der Dispatcher kommt mit einer neueren MaxHQ-Version auf {{name}}"
 }

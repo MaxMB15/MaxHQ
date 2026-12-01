@@ -1646,5 +1646,10 @@
 	"Finish signing in in your browser": "Rond het aanmelden af in je browser",
 	"Signing in gives {{server}} on this device a new key.": "Aanmelden geeft {{server}} op dit apparaat een nieuwe sleutel.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Aangemeld met een nieuwe sleutel. Je kunt de oude intrekken op de sleutelpagina van OpenRouter.",
-	"Update this device's maxd to sign in with OpenRouter.": "Werk maxd op dit apparaat bij om je aan te melden met OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Werk maxd op dit apparaat bij om je aan te melden met OpenRouter.",
+	"Pair a Mac to use the dispatcher_windows": "Koppel een pc om de dispatcher te gebruiken",
+	"Pair a Mac to use the dispatcher_linux": "Koppel een computer om de dispatcher te gebruiken",
+	"Pair a Mac to use the dispatcher_android": "Koppel een computer om de dispatcher te gebruiken",
+	"Update MaxHQ on {{name}} to use the dispatcher_windows": "De dispatcher komt met een nieuwere MaxHQ op {{name}}",
+	"Update MaxHQ on {{name}} to use the dispatcher_linux": "De dispatcher komt met een nieuwere MaxHQ op {{name}}"
 }

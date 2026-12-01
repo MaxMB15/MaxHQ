@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The Dispatcher card, kept on this Mac since the dispatcher runs there:
+// The Dispatcher card, kept on this computer since the dispatcher runs there:
 // which Claude or Codex account answers the box at the top, whether it
 // makes safe changes without asking, and how long a pause starts a fresh
 // chat. Each saves as you make it.
@@ -16,6 +16,7 @@ import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
 import type { EntityKind } from "@maxhq/shared/view/replica";
 
 import { Row, Section } from "./controls";
+import { NoSandboxNote } from "./no-sandbox-note";
 import { type Choice, Pick as Picker } from "./snooze-presets";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -75,6 +76,11 @@ export const DispatcherSettingsPage = () => {
 					</span>
 				)}
 			</Row>
+			{/* The dispatcher runs in Auto, and a PC gives it no sandbox either. */}
+			<NoSandboxNote
+				os={device ? view.tables.device.get(device)?.os : null}
+				className="border-t border-sidebar-border px-4 py-2.5"
+			/>
 			{device ? (
 				<>
 					<ActsDirectlyRow device={device} />

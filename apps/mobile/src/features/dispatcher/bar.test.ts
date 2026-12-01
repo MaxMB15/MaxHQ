@@ -189,6 +189,23 @@ describe("a dispatcher out of reach", () => {
 		expect(off.reach.off).toBe("Update MaxHQ on Mac to use the dispatcher");
 	});
 
+	it("says the dispatcher comes with a newer MaxHQ on a PC that has none", async () => {
+		const { bar } = sample((entities) =>
+			entities.flatMap((e) =>
+				e.entity === "dispatcher"
+					? []
+					: e.entity === "device_link" && e.device === MAC
+						? [{ ...e, name: "Tower" }]
+						: e.entity === "device" && e.id === MAC
+							? [{ ...e, os: "windows" }]
+							: [e]
+			)
+		);
+		expect((await bar(ALWAYS)).reach.off).toBe(
+			"The dispatcher comes with a newer MaxHQ on Tower"
+		);
+	});
+
 	it("asks you to sign in on a Mac with no Claude or Codex account", async () => {
 		const { bar } = sample((entities) => entities.filter((e) => e.entity !== "account"));
 		expect((await bar(ALWAYS)).reach.off).toBe("Sign in to Claude or Codex on Mac");

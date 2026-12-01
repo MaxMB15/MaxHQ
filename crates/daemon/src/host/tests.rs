@@ -107,6 +107,7 @@ impl Host {
                 runtime: None,
                 app: None,
                 app_file: None,
+                desktop: false,
             }),
             find: Box::new(move |name| found.contains(name).then(|| PathBuf::from(name))),
         }

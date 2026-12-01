@@ -160,6 +160,19 @@ fn review_plan(folder: &Path) -> Value {
     ]})
 }
 
+#[test]
+fn the_dispatcher_runs_where_a_person_sits() {
+    use crate::session::dispatcher::wanted_on;
+    assert!(wanted_on("macos", false));
+    assert!(
+        wanted_on("windows", false),
+        "a PC's maxd is always the app's"
+    );
+    assert!(wanted_on("linux", true), "the desktop app marks its maxd");
+    assert!(!wanted_on("linux", false), "a server's maxd has no mark");
+    assert!(!wanted_on("freebsd", false));
+}
+
 #[tokio::test]
 async fn the_dispatcher_gets_its_tools_and_no_others() {
     let mut h = Harness::with_dispatcher().await;

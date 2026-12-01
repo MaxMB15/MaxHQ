@@ -277,7 +277,7 @@ mod tests {
         let file = dir.path().join("maxd.service");
         let appimage = Path::new("/home/<user>/Apps/MaxHQ.AppImage");
         let write = |program: &Path, app: Option<&Path>| {
-            fs::write(&file, systemd_unit(program, "/usr/bin", app)).unwrap();
+            fs::write(&file, systemd_unit(program, "/usr/bin", app, true)).unwrap();
         };
         assert_eq!(watched_by_unit(&file, &exe), None, "there's no unit yet");
 

@@ -642,7 +642,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
         _ => unreachable!("not an admin tool"),
     };
     properties["action"] = json!({"type": "string", "enum": actions});
-    properties["device"] = json!({"type": "string", "description": "The device's id, as list_targets gives it. Leave it out for this Mac."});
+    properties["device"] = json!({"type": "string", "description": concat!("The device's id, as list_targets gives it. Leave it out for ", crate::this_device!(), ".")});
     properties["asked"] = json!({"type": "boolean", "description": ASKED});
     let required = if required == "action" {
         json!(["action", "asked"])

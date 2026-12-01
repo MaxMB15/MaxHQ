@@ -469,5 +469,9 @@
 	"Couldn't change the effort level. {{reason}}": "Kon het inspanningsniveau niet wijzigen. {{reason}}",
 	"This build gets no pushes": "Deze build krijgt geen pushmeldingen",
 	"It was built without the signing that push needs.": "Hij is gebouwd zonder de ondertekening die push nodig heeft.",
-	"It was built without the signing that push needs._android": "Hij is gebouwd zonder het google-services.json-bestand van Firebase, dat push nodig heeft."
+	"It was built without the signing that push needs._android": "Hij is gebouwd zonder het google-services.json-bestand van Firebase, dat push nodig heeft.",
+	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._windows": "Stel je vraag in de balk op het beginscherm. De dispatcher draait op de pc en voert plannen pas uit na je bevestiging.",
+	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._linux": "Stel je vraag in de balk op het beginscherm. De dispatcher draait op de computer en voert plannen pas uit na je bevestiging.",
+	"Without a pick, the Mac's first Claude account, else its first Codex one_windows": "Zonder keuze het eerste Claude-account op de pc, anders het eerste Codex-account",
+	"Without a pick, the Mac's first Claude account, else its first Codex one_linux": "Zonder keuze het eerste Claude-account op de computer, anders het eerste Codex-account"
 }

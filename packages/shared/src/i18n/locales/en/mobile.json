@@ -469,5 +469,9 @@
 	"Couldn't change the effort level. {{reason}}": "Couldn't change the effort level. {{reason}}",
 	"This build gets no pushes": "This build gets no pushes",
 	"It was built without the signing that push needs.": "It was built without the signing that push needs.",
-	"It was built without the signing that push needs._android": "It was built without Firebase's google-services.json, which push needs."
+	"It was built without the signing that push needs._android": "It was built without Firebase's google-services.json, which push needs.",
+	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._windows": "Ask from the bar on the home screen. The dispatcher runs on the PC, and nothing it plans runs until you confirm.",
+	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._linux": "Ask from the bar on the home screen. The dispatcher runs on the computer, and nothing it plans runs until you confirm.",
+	"Without a pick, the Mac's first Claude account, else its first Codex one_windows": "Without a pick, the PC's first Claude account, else its first Codex one",
+	"Without a pick, the Mac's first Claude account, else its first Codex one_linux": "Without a pick, the computer's first Claude account, else its first Codex one"
 }
