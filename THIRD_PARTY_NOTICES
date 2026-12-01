@@ -117,7 +117,7 @@ These files follow its behaviour without copying its code:
   crates/core/src/tools/agents.rs
   crates/daemon/src/agent_device/allow.rs
   crates/daemon/src/session/agent_tools.rs
-  crates/daemon/src/usage/cursor/keychain.rs
+  crates/daemon/src/usage/cursor/login.rs
   packages/shared/src/editor/open.ts
 
 The Enter guard during an IME composition in
