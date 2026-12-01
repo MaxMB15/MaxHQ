@@ -7,7 +7,7 @@
 
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsHandle;
+use std::os::windows::io::{AsHandle, OwnedHandle};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -27,10 +27,12 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows_sys::Win32::System::Threading::GetProcessTimes;
+use windows_sys::Win32::System::Threading::{
+    GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+};
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
-use super::{check, owned, raw};
+use super::{check, open_process, owned, raw};
 
 /// One process in a [`processes`] list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +72,11 @@ pub fn processes() -> io::Result<Vec<Entry>> {
         more = unsafe { Process32NextW(raw(&snapshot), &mut entry) } != 0;
     }
     Ok(found)
+}
+
+/// Opens process `pid` for [`times`], [`memory`] and [`command_line`].
+pub fn open(pid: u32) -> io::Result<OwnedHandle> {
+    open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)
 }
 
 /// What [`times`] says of a process.
@@ -280,12 +287,7 @@ mod tests {
 
     #[test]
     fn this_process_started_before_now_and_used_some_time() {
-        let process = super::super::open_process(
-            std::process::id(),
-            windows_sys::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION
-                | windows_sys::Win32::System::Threading::PROCESS_VM_READ,
-        )
-        .unwrap();
+        let process = open(std::process::id()).unwrap();
         let times = times(&process).unwrap();
         let started = time_of(times.created);
         let age = SystemTime::now().duration_since(started).unwrap();

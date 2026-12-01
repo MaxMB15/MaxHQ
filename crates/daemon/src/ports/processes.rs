@@ -8,6 +8,7 @@
 //! gave to another process is never signalled. Only that process gets
 //! it, never its group.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use maxhq_protocol::guest::{WatchedHolder, MAX_MESSAGE_LEN};
@@ -141,8 +142,18 @@ pub(crate) const MAX_JOB_NAMES: usize = 3;
 /// The longest job name, in characters.
 const MAX_JOB_NAME: usize = 40;
 
-/// The shells a CLI runs each command in.
-const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "fish", "ksh"];
+/// The shells a CLI runs each command in, Windows' own among them.
+const SHELLS: [&str; 9] = [
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "fish",
+    "ksh",
+    "pwsh",
+    "powershell",
+    "cmd",
+];
 
 /// The programs that run a script named next on their command line, so a
 /// job's name is the script's.
@@ -283,7 +294,7 @@ impl<'a> Tree<'a> {
             // command that does work.
             match self.first_working(root.pid) {
                 Some(child) => named = child,
-                None => return short_command(script_of(&root.command), &root.name),
+                None => return short_command(&script_of(&root.command), &root.name),
             }
         }
         while is_keeper(&named.name)
@@ -296,24 +307,76 @@ impl<'a> Tree<'a> {
 }
 
 /// What a shell's command line runs: the script in its `eval '...'`, as
-/// Claude Code writes them, or what follows `-c`.
-fn script_of(command: &str) -> &str {
+/// Claude Code writes them, what follows `-c`, or the script PowerShell
+/// or cmd is given on Windows.
+fn script_of(command: &str) -> Cow<'_, str> {
     if let Some((_, rest)) = command.split_once("eval '") {
-        return rest.split('\'').next().unwrap_or(rest);
+        return Cow::Borrowed(rest.split('\'').next().unwrap_or(rest));
+    }
+    if let Some(script) = maxhq_core::shell::windows_script(command) {
+        return Cow::Owned(script);
+    }
+    Cow::Borrowed(
+        command
+            .split_once(" -c ")
+            .map_or(command, |(_, script)| script.trim_start_matches("-l ")),
+    )
+}
+
+/// The program a command line starts, and the words after it. A Windows
+/// program's path may hold spaces, as `C:\Program Files\nodejs\node.exe`
+/// does, so a path from a drive runs to its `.exe`.
+fn program_of(command: &str) -> (&str, &str) {
+    let command = command.trim_start();
+    let bytes = command.as_bytes();
+    let from_drive = bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    if from_drive {
+        // Lowering ASCII letters keeps every byte where it was.
+        let lower = command.to_ascii_lowercase();
+        let end = lower
+            .match_indices(".exe")
+            .map(|(at, _)| at + ".exe".len())
+            .find(|&end| {
+                command[end..]
+                    .chars()
+                    .next()
+                    .is_none_or(char::is_whitespace)
+            });
+        if let Some(end) = end {
+            return command.split_at(end);
+        }
     }
     command
-        .split_once(" -c ")
-        .map_or(command, |(_, script)| script.trim_start_matches("-l "))
+        .split_once(char::is_whitespace)
+        .unwrap_or((command, ""))
+}
+
+/// A program's own name: its file name, without `.exe` on Windows.
+fn base(word: &str) -> String {
+    without_exe(word.rsplit(['/', '\\']).next().unwrap_or(word)).to_owned()
+}
+
+/// A program's file name as its process shows, like a name on macOS and
+/// Linux: without `.exe`, in any case.
+pub(crate) fn without_exe(file: &str) -> &str {
+    let cut = file.len().saturating_sub(".exe".len());
+    match file.get(cut..) {
+        Some(end) if end.eq_ignore_ascii_case(".exe") => &file[..cut],
+        _ => file,
+    }
 }
 
 /// A command line in a few words: the program's own name and its first
 /// arguments, with a runner such as `node` left out.
 pub(crate) fn short_command(command: &str, name: &str) -> String {
-    let mut words = command.split_whitespace().peekable();
-    let base = |word: &str| word.rsplit('/').next().unwrap_or(word).to_owned();
-    let Some(first) = words.next() else {
+    let (first, rest) = program_of(command);
+    let mut words = rest.split_whitespace().peekable();
+    if first.is_empty() {
         return name.to_owned();
-    };
+    }
     let mut program = base(first);
     if RUNNERS.contains(&program.as_str())
         && let Some(next) = words.peek()
@@ -570,6 +633,41 @@ mod tests {
         let short = short_command(&long, "cargo");
         assert_eq!(short.chars().count(), MAX_JOB_NAME);
         assert!(short.ends_with('…'));
+    }
+
+    #[test]
+    fn a_program_name_loses_its_exe_in_any_case() {
+        assert_eq!(without_exe("node.exe"), "node");
+        assert_eq!(without_exe("PWSH.EXE"), "PWSH");
+        assert_eq!(without_exe("System"), "System");
+        assert_eq!(without_exe(".exe"), "");
+        assert_eq!(without_exe("exe"), "exe");
+        assert_eq!(without_exe("café.exe"), "café");
+    }
+
+    #[test]
+    fn a_windows_command_goes_by_its_program_and_script() {
+        assert_eq!(
+            short_command(
+                r"C:\Program Files\nodejs\node.exe C:\proj\node_modules\vite\bin\vite.js --port 5173",
+                "node",
+            ),
+            "vite.js --port 5173"
+        );
+        assert_eq!(short_command(r"C:\Tools\srv.EXE serve", "srv"), "srv serve");
+        assert_eq!(
+            short_command("python.exe -m http.server", "python"),
+            "python -m http.server"
+        );
+        // A drive path with no `.exe` is read word by word, as elsewhere.
+        assert_eq!(short_command(r"C:\bin\tool run", "tool"), "tool run");
+
+        let cli = cli();
+        let shell = proc(20, 10, "pwsh", "pwsh.exe -NoProfile -Command 'npm test'");
+        let cmd = proc(30, 10, "cmd", "cmd.exe /d /c cargo build");
+        let running = running(&[cli, shell, cmd]).unwrap();
+        assert_eq!(running.count, 2);
+        assert_eq!(running.names, ["npm test", "cargo build"]);
     }
 
     #[test]

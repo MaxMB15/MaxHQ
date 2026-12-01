@@ -6,10 +6,11 @@
 //! after two polls in a row and stays a while after it goes. The guest
 //! runs this for its container, and host `maxd` for its folder agents.
 //!
-//! A [`Scanner`] finds what listens now: [`Procfs`] on Linux, and
-//! `Libproc` on macOS, which looks only in the trees of the holders it's
-//! given. The same walk lists an agent's processes for the Running list,
-//! through [`processes`]. [`Debounce`] holds a port back until two polls
+//! A [`Scanner`] finds what listens now: [`Procfs`] on Linux, `Libproc`
+//! on macOS and `Toolhelp` on Windows. The last two look only in the
+//! trees of the holders they're given, through one walk in `tree`. The
+//! same walk lists an agent's processes for the Running list, through
+//! [`processes`]. [`Debounce`] holds a port back until two polls
 //! see it. On the host, [`HostPorts`] turns each workspace's ports into
 //! `ListeningPort` entities, keeps a gone port [`GONE_AFTER`], and closes
 //! its forwards when it goes for good. [`Links`] feeds it each guest's
@@ -22,7 +23,8 @@
 //! `ignored_ports`.
 
 // The guest's port watch, and the /proc scanner it and Linux use, run
-// on Unix alone.
+// on Unix alone. The tree walk macOS and Windows share, and the Windows
+// reader's own logic, build everywhere for their tests.
 #[cfg(unix)]
 pub mod guest;
 mod host;
@@ -32,7 +34,11 @@ mod links;
 pub mod processes;
 #[cfg(unix)]
 mod procfs;
+#[cfg(any(windows, test))]
+mod toolhelp;
 mod track;
+#[cfg(any(target_os = "macos", windows, test))]
+mod tree;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -50,6 +56,8 @@ pub use self::libproc::Libproc;
 pub use self::links::{HolderWatch, Holding, Holdings, Links};
 #[cfg(unix)]
 pub use self::procfs::Procfs;
+#[cfg(windows)]
+pub use self::toolhelp::Toolhelp;
 pub use self::track::Debounce;
 
 /// How often ports are polled while a client is connected and an agent
@@ -121,7 +129,6 @@ pub type Jobs = HashMap<SessionId, AgentRunning>;
 
 /// The port numbers of a process's listening sockets, as port detection
 /// counts them.
-#[cfg(unix)]
 pub(crate) fn port_numbers(sockets: impl IntoIterator<Item = (IpAddr, u16)>) -> Vec<u16> {
     sockets
         .into_iter()
@@ -154,7 +161,6 @@ pub fn bind_of(ip: IpAddr) -> BindAddress {
 }
 
 /// A listening socket a scanner found, before sockets on one port merge.
-#[cfg(any(unix, test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Found {
     pub(crate) ip: IpAddr,
@@ -167,7 +173,6 @@ pub(crate) struct Found {
 /// One entry per port, in port order. A port on several addresses shows
 /// the widest: every address, then loopback, then a single address. The
 /// first socket with a holder or a process gives them.
-#[cfg(any(unix, test))]
 pub(crate) fn merge(found: Vec<Found>) -> Vec<GuestPort> {
     fn rank(bind: &BindAddress) -> u8 {
         match bind {
