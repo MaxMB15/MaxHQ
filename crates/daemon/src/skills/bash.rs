@@ -8,21 +8,27 @@ use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// Why a pack's installer can't run on Windows without Git Bash, and
+/// where to get it.
+const NO_GIT_BASH: &str = "the pack's installer needs Git Bash, which isn't on this device. \
+                           Install Git Bash from the device's Tools in MaxHQ, or Git for \
+                           Windows from git-scm.com, then try again.";
+
 /// What to start to run a bash script: `bash`, found on `PATH` as it
 /// starts, on Unix. On Windows it's Git Bash, as [`maxhq_os::git_bash`]
 /// finds it, and an error that says the installer needs it when there's
 /// none.
 pub fn git_bash() -> io::Result<PathBuf> {
-    if !cfg!(windows) {
+    pick(cfg!(windows), maxhq_os::git_bash::find)
+}
+
+/// [`git_bash`] on Windows when `windows`, with `find` looking for Git
+/// Bash.
+fn pick(windows: bool, find: impl FnOnce() -> Option<PathBuf>) -> io::Result<PathBuf> {
+    if !windows {
         return Ok(PathBuf::from("bash"));
     }
-    maxhq_os::git_bash::find().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "the pack's installer needs Git Bash, which comes with Git for Windows \
-             (git-scm.com). Install it, then try again.",
-        )
-    })
+    find().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, NO_GIT_BASH))
 }
 
 /// Makes `command` run as the user `uid` in the group `gid`. Only Unix
@@ -55,15 +61,32 @@ mod imp {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn windows_runs_git_bash_and_says_where_to_get_it() {
+        let found = PathBuf::from(r"C:\Program Files\Git\bin\bash.exe");
+        assert_eq!(pick(true, || Some(found.clone())).unwrap(), found);
+        let missing = pick(true, || None).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        assert!(missing
+            .to_string()
+            .contains("Install Git Bash from the device's Tools"));
+        assert_eq!(
+            pick(false, || panic!("Unix never looks")).unwrap(),
+            PathBuf::from("bash")
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn unix_runs_the_bash_on_path() {
         assert_eq!(git_bash().unwrap(), PathBuf::from("bash"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn unix_starts_it_as_another_user() {
         let mut command = Command::new("true");

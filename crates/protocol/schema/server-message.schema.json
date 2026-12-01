@@ -6841,7 +6841,7 @@
           "$ref": "#/$defs/DeviceId"
         },
         "tools": {
-          "description": "One entry for each CLI in each place.",
+          "description": "One entry for each CLI in each place. One this build can't read,\nsuch as a helper from a newer `maxd`, is left out.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ToolInfo"
@@ -9438,6 +9438,11 @@
           "description": "The Android SDK's command-line tools.",
           "type": "string",
           "const": "android_sdk"
+        },
+        {
+          "description": "Git for Windows, whose Git Bash runs bash skills on Windows. Only a\nWindows device lists it. Since protocol 71; an older peer leaves the\nentry out of [`DeviceTools`].",
+          "type": "string",
+          "const": "git_bash"
         }
       ]
     },

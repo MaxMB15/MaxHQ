@@ -119,6 +119,49 @@ pub async fn download<E: Exec + ?Sized>(
     })
 }
 
+/// Downloads `url` to `path` on this host, as [`download`] does in a
+/// place. A Windows device has no sh to write through, so maxd writes the
+/// file itself. A file that's there is replaced.
+pub async fn download_here(
+    url: &str,
+    path: &Path,
+    most: Option<u64>,
+    progress: Progress<'_>,
+) -> Result<Fetched, String> {
+    let mut response = client()
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|err| failure(url, &err))?;
+    let total = response.content_length();
+    let mut hash = Context::new(&SHA256);
+    let file = tokio::fs::File::create(path)
+        .await
+        .map_err(|err| format!("couldn't write {}: {err}", path.display()))?;
+    let mut sink = HostFile(file);
+    let most = most.unwrap_or(Kind::Tool.most());
+    let got = pour(
+        &mut response,
+        url,
+        &mut hash,
+        0,
+        total,
+        most,
+        &mut sink,
+        progress,
+    )
+    .await;
+    sink.0
+        .sync_all()
+        .await
+        .map_err(|err| format!("couldn't write {}: {err}", path.display()))?;
+    Ok(Fetched {
+        sha256: hex(hash.finish().as_ref()),
+        size: got?,
+    })
+}
+
 /// What a download is, which sets the most it may be when its source
 /// gives no size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

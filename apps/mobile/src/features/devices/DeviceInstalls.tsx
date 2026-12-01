@@ -22,6 +22,7 @@ import {
 	type InstallProgress,
 	installRows,
 	missingHelpers,
+	missingText,
 	offersToolInstalls,
 	type ToolRow,
 } from "@maxhq/shared/hosts/tools";
@@ -169,7 +170,7 @@ const MissingRow = memo(function MissingRow({
 	return (
 		<CardBody>
 			<Text style={styles.title}>{name}</Text>
-			<Muted>{t("Not installed")}</Muted>
+			<Muted>{missingText(tool)}</Muted>
 			<Buttons>
 				<Button
 					label={t("Install")}

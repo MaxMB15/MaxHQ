@@ -11,7 +11,8 @@
 // way that code does.
 
 //! An install and a removal, step by step, in one place. Each reports its
-//! phase as it goes.
+//! phase as it goes. The steps a Windows device takes in PowerShell are in
+//! [`windows`].
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -24,6 +25,10 @@ use super::{
     lock, name, ArchiveFile, Error, InstallDef, InstallError, Installed, Report, Source, Spot,
 };
 use crate::tools::defs;
+
+mod windows;
+
+pub use windows::Vendored;
 
 /// How long an install waits for another install of the same tool.
 const WAIT: Duration = Duration::from_secs(30 * 60);
@@ -97,6 +102,10 @@ pub async fn install_as(
         report,
     };
     let result = match &def.source {
+        Source::Npm { .. } | Source::Uv { .. } if spot.layout.windows() => Err(Error::Install(
+            InstallError::Failed(windows::NO_PACKAGES.to_owned()),
+        )),
+        Source::Script { url } if spot.layout.windows() => job.windows_script(url, version).await,
         Source::Script { url } => job.script(url, version).await,
         Source::Archive {
             files,
@@ -107,6 +116,8 @@ pub async fn install_as(
         }
         Source::Npm { package } => job.npm(package, version, releases).await,
         Source::Uv { package } => job.uv(package, version, releases).await,
+        Source::Winget { id } => job.vendor(windows::Package::Winget(id), version).await,
+        Source::NpmGlobal { package } => job.vendor(windows::Package::Npm(package), version).await,
     };
     held.release(spot).await;
     result
@@ -118,7 +129,10 @@ pub async fn remove(spot: &Spot<'_>, kind: &ToolKind) -> Result<(), Error> {
     let dir = spot.layout.dir(kind);
     let _turn = lock::turn(&spot.layout.label, &dir).await;
     let held = lock::take(spot, &dir, &name, WAIT).await?;
-    let output = spot.sh(REMOVE, &[&dir]).await;
+    let output = match windows::uninstall(spot, &name, &dir).await {
+        Ok(()) => spot.sh(REMOVE, &[&dir]).await,
+        Err(err) => Err(err),
+    };
     held.release(spot).await;
     let output = output?;
     match output.status {
@@ -220,7 +234,7 @@ impl Job<'_> {
         let result = work.await;
         if result.is_err() {
             let path = format!("{}/{staging}", self.dir);
-            let _ = self.spot.run(&["rm", "-rf", &path], None).await;
+            let _ = self.spot.clear(&path).await;
         }
         result
     }
@@ -358,8 +372,7 @@ impl Job<'_> {
                 });
             };
             let got = spot
-                .exec
-                .download(&file.url, &path, spot.layout.user, file.size, &progress)
+                .download(&file.url, &path, file.size, &progress)
                 .await?;
             self.say(ToolPhase::Verifying, "Checking");
             if let Some(size) = file.size
@@ -392,13 +405,15 @@ impl Job<'_> {
             .map(str::to_owned)
             .collect();
         let binary = self.binary(None);
+        let windows = spot.layout.windows();
         let entry = programs
             .iter()
-            .find(|program| **program == binary)
+            .find(|program| runs_as(program, &binary, windows))
             .or_else(|| {
+                let binary = format!("bin/{binary}");
                 programs
                     .iter()
-                    .find(|program| **program == format!("bin/{binary}"))
+                    .find(|program| runs_as(program, &binary, windows))
             })
             .or(programs.first())
             .cloned()
@@ -456,9 +471,7 @@ impl Job<'_> {
                 let path = format!("{}/{staging}/dl/install.sh", self.dir);
                 self.say(ToolPhase::Downloading, "Downloading");
                 let quiet = |_: u64, _: Option<u64>| {};
-                spot.exec
-                    .download(url, &path, spot.layout.user, Some(SCRIPT_MOST), &quiet)
-                    .await?;
+                spot.download(url, &path, Some(SCRIPT_MOST), &quiet).await?;
                 self.say(ToolPhase::Installing, "Installing");
                 let mut args = vec![path.as_str()];
                 args.extend(version);
@@ -645,6 +658,17 @@ pub(super) fn npm_command(manifest: &[u8], package: &str, wanted: Option<&str>) 
     let mut paths = names.iter().filter_map(|name| bin.get(*name));
     let first = paths.next()?;
     paths.all(|path| path == first).then(|| names[0].clone())
+}
+
+/// Whether `program`, as `UNPACK` printed it, runs as `command`: it's
+/// named so, or on Windows so with a program's extension.
+fn runs_as(program: &str, command: &str, windows: bool) -> bool {
+    program == command
+        || (windows
+            && super::windows::is_program(program)
+            && program
+                .rsplit_once('.')
+                .is_some_and(|(stem, _)| stem == command))
 }
 
 /// The record for a package version.

@@ -42,7 +42,7 @@ export const NOTE_PILLS_SINCE = 28 as const;
 
 export const OLDEST_PROTOCOL_VERSION = 20 as const;
 
-export const PROTOCOL_VERSION = 68 as const;
+export const PROTOCOL_VERSION = 71 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -4961,7 +4961,10 @@ export type DeviceTasks = {
 export type DeviceTools = {
 	/**  The device. */
 	device: DeviceId,
-	/**  One entry for each CLI in each place. */
+	/**
+	 *  One entry for each CLI in each place. One this build can't read,
+	 *  such as a helper from a newer `maxd`, is left out.
+	 */
 	tools: ToolInfo[],
 };
 
@@ -5924,7 +5927,13 @@ export type HelperTool =
 /**  A Java runtime, for the Android SDK. */
 "jdk" | 
 /**  The Android SDK's command-line tools. */
-"android_sdk";
+"android_sdk" | 
+/**
+ *  Git for Windows, whose Git Bash runs bash skills on Windows. Only a
+ *  Windows device lists it. Since protocol 71; an older peer leaves the
+ *  entry out of [`DeviceTools`].
+ */
+"git_bash";
 
 /**
  *  The projects you hid from the sidebar, as one device's `maxd` keeps

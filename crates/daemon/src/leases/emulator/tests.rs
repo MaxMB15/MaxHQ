@@ -571,3 +571,16 @@ async fn a_reset_fails_when_a_restarted_emulator_will_not_stop() {
         .unwrap_err();
     assert_eq!(error, "The emulator emulator-5680 didn't stop.");
 }
+
+#[test]
+fn a_program_is_named_without_its_windows_ending() {
+    let named = |path: &str| program_name(Path::new(path)).to_owned();
+    assert_eq!(named("/sdk/platform-tools/adb"), "adb");
+    assert_eq!(named("/sdk/platform-tools/adb.exe"), "adb");
+    assert_eq!(named("/sdk/emulator/emulator.exe"), "emulator");
+    assert_eq!(
+        named("/sdk/cmdline-tools/latest/bin/avdmanager.bat"),
+        "avdmanager"
+    );
+    assert_eq!(named("/sdk/tools/node-v22.1"), "node-v22.1");
+}

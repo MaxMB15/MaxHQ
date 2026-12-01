@@ -53,8 +53,9 @@ describe("the tools a device installs", () => {
 			{ type: "host" },
 			{ type: "helper", tool: "uv" }
 		);
-		// No Android SDK off the Mac.
-		expect(devbox.queryByRole("button", { name: "Install Android SDK" })).toBeNull();
+		// The Android SDK installs on Linux too, and Git Bash only on Windows.
+		expect(devbox.getByRole("button", { name: "Install Android SDK" })).toBeInTheDocument();
+		expect(devbox.queryByRole("button", { name: "Install Git Bash" })).toBeNull();
 		const workspace = screen.getByRole("group", { name: /^In / });
 		expect(within(workspace).getByText("Checking the download")).toBeInTheDocument();
 		expect(within(workspace).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
