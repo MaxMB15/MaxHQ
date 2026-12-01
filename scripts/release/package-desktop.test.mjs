@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,9 @@ import {
 	bundleOutputs,
 	fleetResources,
 	holds,
+	repackAppImage,
 	sidecarName,
+	tauriTools,
 } from "./package-desktop.mjs";
 import { endpoint } from "./updater-config.mjs";
 
@@ -76,6 +78,107 @@ test("each bundle type has exactly one file in its folder", () => {
 		assert.throws(() => bundleOutputs(dir, ["nsis", "msi"]), /has no \*\.msi, not one/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("Tauri's AppImage tools are in its cache folder", () => {
+	assert.equal(tauriTools({ XDG_CACHE_HOME: "/c" }), "/c/tauri");
+	assert.equal(tauriTools({ XDG_CACHE_HOME: "c" }), join(homedir(), ".cache/tauri"));
+	assert.equal(tauriTools({}), join(homedir(), ".cache/tauri"));
+});
+
+// A fleet folder, an AppDir whose resource folder linuxdeploy left with
+// `patched` changed, an AppImage and Tauri's tools folder with the plugin.
+const appImageBuild = (patched) => {
+	const dir = mkdtempSync(join(tmpdir(), "package-desktop-test-"));
+	const fleet = join(dir, "fleet");
+	const appDir = join(dir, "MaxHQ.AppDir");
+	const resources = join(appDir, "usr/lib/MaxHQ");
+	const tools = join(dir, "tools");
+	for (const folder of [fleet, resources, tools]) mkdirSync(folder, { recursive: true });
+	const files = [
+		"maxd-x86_64-unknown-linux-musl",
+		"maxd-aarch64-unknown-linux-musl",
+		"SHA256SUMS",
+	];
+	for (const name of files) {
+		writeFileSync(join(fleet, name), `${name} bytes`);
+		writeFileSync(join(resources, name), patched.includes(name) ? "patched" : `${name} bytes`);
+	}
+	writeFileSync(join(tools, "linuxdeploy-plugin-appimage.AppImage"), "");
+	const appimage = join(dir, "MaxHQ_0.1.0_amd64.AppImage");
+	writeFileSync(appimage, "old");
+	return { dir, fleet, files, appDir, resources, tools, appimage };
+};
+
+test("the AppImage is packed again with the fleet's bytes linuxdeploy changed", () => {
+	const build = appImageBuild(["maxd-x86_64-unknown-linux-musl"]);
+	try {
+		const calls = [];
+		const restored = repackAppImage({
+			...build,
+			arch: "x86_64",
+			env: { PATH: "/bin" },
+			run: (program, args, options) => {
+				calls.push({ program, args, env: options.env, old: existsSync(build.appimage) });
+				writeFileSync(build.appimage, "new");
+				return { status: 0 };
+			},
+		});
+		assert.deepEqual(restored, ["maxd-x86_64-unknown-linux-musl"]);
+		assert.equal(
+			readFileSync(join(build.resources, "maxd-x86_64-unknown-linux-musl"), "utf8"),
+			"maxd-x86_64-unknown-linux-musl bytes"
+		);
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].program, join(build.tools, "linuxdeploy-plugin-appimage.AppImage"));
+		assert.deepEqual(calls[0].args, ["--appimage-extract-and-run", "--appdir", build.appDir]);
+		assert.deepEqual(calls[0].env, {
+			PATH: "/bin",
+			OUTPUT: build.appimage,
+			ARCH: "x86_64",
+			APPIMAGE_EXTRACT_AND_RUN: "1",
+		});
+		// The old AppImage is gone before the plugin writes the new one.
+		assert.equal(calls[0].old, false);
+		assert.equal(readFileSync(build.appimage, "utf8"), "new");
+	} finally {
+		rmSync(build.dir, { recursive: true, force: true });
+	}
+});
+
+test("the AppImage stays as Tauri made it when linuxdeploy changed nothing", () => {
+	const build = appImageBuild([]);
+	try {
+		const restored = repackAppImage({
+			...build,
+			arch: "aarch64",
+			env: {},
+			run: () => assert.fail("packed again"),
+		});
+		assert.deepEqual(restored, []);
+		assert.equal(readFileSync(build.appimage, "utf8"), "old");
+	} finally {
+		rmSync(build.dir, { recursive: true, force: true });
+	}
+});
+
+test("packing the AppImage again fails without the plugin or when it fails", () => {
+	const build = appImageBuild(["SHA256SUMS"]);
+	try {
+		const failed = { status: 1 };
+		assert.throws(
+			() => repackAppImage({ ...build, arch: "x86_64", env: {}, run: () => failed }),
+			/didn't pack .*AppImage again \(exit 1\)/
+		);
+		rmSync(join(build.tools, "linuxdeploy-plugin-appimage.AppImage"));
+		writeFileSync(join(build.resources, "SHA256SUMS"), "patched");
+		assert.throws(
+			() => repackAppImage({ ...build, arch: "x86_64", env: {}, run: () => failed }),
+			/there's no .*linuxdeploy-plugin-appimage\.AppImage/
+		);
+	} finally {
+		rmSync(build.dir, { recursive: true, force: true });
 	}
 });
 

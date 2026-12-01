@@ -23,9 +23,12 @@
 // /usr/lib/MaxHQ for the deb and rpm, usr/lib/MaxHQ inside the AppImage,
 // and the install folder beside the program on Windows. The app looks there
 // to add and update other devices, which check the signed manifest before
-// they run a binary. Without --fleet the app carries only its own maxd and
-// can't set up other devices. With MAXHQ_UNSIGNED_UPDATES=1 the .sig may be
-// missing, and Update everything then asks before it sends those builds.
+// they run a binary. linuxdeploy, which makes the AppImage, changes a
+// static-pie maxd there, so the script puts the fleet's bytes back and packs
+// the AppImage again (repackAppImage). Without --fleet the app carries only
+// its own maxd and can't set up other devices. With MAXHQ_UNSIGNED_UPDATES=1
+// the .sig may be missing, and Update everything then asks before it sends
+// those builds.
 //
 // The environment is package-macos.sh's, read by updater-config.mjs: the
 // updater's endpoint and key. No signing key reaches the build, which runs
@@ -45,12 +48,12 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { SUFFIX, assetName, targetInfo } from "./bundles.mjs";
-import { fleetFiles } from "./fleet-files.mjs";
+import { differences, fleetFiles } from "./fleet-files.mjs";
 import { tauriConfig } from "./updater-config.mjs";
 import { repoVersion } from "./version.mjs";
 
@@ -104,6 +107,50 @@ export const bundleOutputs = (bundleDir, bundles) =>
 			return [bundle, join(dir, files[0])];
 		})
 	);
+
+// Where Tauri keeps linuxdeploy and its AppImage plugin: tauri in the
+// cache folder, $XDG_CACHE_HOME or ~/.cache.
+export const tauriTools = (env) =>
+	join(
+		env.XDG_CACHE_HOME?.startsWith("/") ? env.XDG_CACHE_HOME : join(homedir(), ".cache"),
+		"tauri"
+	);
+
+// linuxdeploy gives every ELF file under the AppDir's usr/lib an rpath,
+// which changes a static-pie maxd such as x86_64's: its sum would no longer
+// match SHA256SUMS or the signed manifest, and the app would refuse to send
+// it. This puts the fleet's bytes back into the AppDir that Tauri leaves
+// beside the AppImage and packs the AppImage again from it with Tauri's
+// AppImage plugin, which only packs, in `env`. It returns the files it put
+// back, none when linuxdeploy changed nothing.
+export const repackAppImage = ({
+	fleet,
+	files,
+	appDir,
+	appimage,
+	arch,
+	tools,
+	env,
+	run = spawnSync,
+}) => {
+	const resources = join(appDir, "usr/lib/MaxHQ");
+	const changed = differences(fleet, files, resources);
+	if (changed.length === 0) return [];
+	for (const name of changed) copyFileSync(join(fleet, name), join(resources, name));
+	const plugin = join(tools, "linuxdeploy-plugin-appimage.AppImage");
+	if (!existsSync(plugin))
+		throw new Error(`there's no ${plugin} to pack the AppImage again with`);
+	rmSync(appimage, { force: true });
+	const packed = run(plugin, ["--appimage-extract-and-run", "--appdir", appDir], {
+		env: { ...env, OUTPUT: appimage, ARCH: arch, APPIMAGE_EXTRACT_AND_RUN: "1" },
+		stdio: "inherit",
+	});
+	if (packed.status !== 0 || !existsSync(appimage))
+		throw new Error(
+			`the AppImage plugin didn't pack ${appimage} again (${packed.error?.message ?? `exit ${packed.status}`})`
+		);
+	return changed;
+};
 
 // Whether a file's bytes hold the text, as smoke-test.sh's grep -aqF checks.
 export const holds = (file, text) => readFileSync(file).includes(Buffer.from(text));
@@ -207,8 +254,23 @@ const main = () => {
 		if (updater?.pubkey && !holds(program, updater.pubkey))
 			throw new Error(`${program} doesn't hold MAXHQ_UPDATE_PUBKEY`);
 
+		const outputs = bundleOutputs(bundleDir, bundles);
+		if (outputs.appimage && fleet.length > 0) {
+			const restored = repackAppImage({
+				fleet: values.fleet,
+				files: fleet,
+				appDir: join(bundleDir, "appimage", "MaxHQ.AppDir"),
+				appimage: outputs.appimage,
+				arch: target.split("-")[0],
+				tools: tauriTools(process.env),
+				env: buildEnv(process.env, os),
+			});
+			if (restored.length > 0)
+				note(`Packed the AppImage again with the fleet's own ${restored.join(", ")}`);
+		}
+
 		mkdirSync(values.out, { recursive: true });
-		for (const [bundle, file] of Object.entries(bundleOutputs(bundleDir, bundles))) {
+		for (const [bundle, file] of Object.entries(outputs)) {
 			const asset = join(values.out, assetName(arch, bundle));
 			copyFileSync(file, asset);
 			note(`${assetName(arch, bundle)} from ${file} (${statSync(asset).size} bytes)`);

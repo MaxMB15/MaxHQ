@@ -20,7 +20,9 @@
 # With <fleet dir>, the folder fleet-manifest.sh made, each package must also
 # carry every file of that fleet in /usr/lib/MaxHQ, the app's resource
 # folder, with the same bytes: fleet-files.mjs checks the folder and
-# compares. This part needs Node and bsdtar (libarchive-tools).
+# compares. The AppImage is unpacked with its own --appimage-extract, as
+# linuxdeploy changes a static-pie maxd in its AppDir and package-desktop.mjs
+# packs it again. This part needs Node and bsdtar (libarchive-tools).
 
 set -euo pipefail
 
@@ -77,9 +79,12 @@ dpkg-deb -x "${deb[0]}" "$unpacked/deb" || die "Can't unpack the .deb."
 # Tauri writes, though it writes all of their files.
 mkdir "$unpacked/rpm"
 bsdtar -xf "${rpm[0]}" -C "$unpacked/rpm" || die "bsdtar can't unpack the .rpm."
-# The AppImage is its AppDir as linuxdeploy left it, which must not have
-# changed the binaries.
-for dir in "$unpacked/deb" "$unpacked/rpm" "$bundle/appimage/MaxHQ.AppDir"; do
+appimage=("$bundle"/appimage/*.AppImage)
+[[ ${#appimage[@]} -eq 1 ]] || die "$bundle/appimage has ${#appimage[@]} AppImages, not one."
+appimage=$(realpath "${appimage[0]}")
+(cd "$unpacked" && "$appimage" --appimage-extract >/dev/null) ||
+	die "The AppImage can't unpack itself."
+for dir in "$unpacked/deb" "$unpacked/rpm" "$unpacked/squashfs-root"; do
 	node "$RELEASE/fleet-files.mjs" check "$fleet" "$dir/usr/lib/MaxHQ"
 done
 echo "The .deb, the .rpm and the AppImage carry the fleet."
