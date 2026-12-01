@@ -5,6 +5,9 @@
      The app's config removes expo-notifications' own messaging service, so
      FCM hands every message to this one. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Keeps the phone awake while Deny answers from a notification. -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
   <application>
     <service
       android:name="dev.maxhq.push.PushService"
@@ -13,5 +16,19 @@
         <action android:name="com.google.firebase.MESSAGING_EVENT" />
       </intent-filter>
     </service>
+
+    <!-- expo-notifications sends its events to the first receiver of this
+         action by priority, and its own sits at -1, so this one gets them. -->
+    <receiver
+      android:name="dev.maxhq.push.PushResponses"
+      android:exported="false">
+      <intent-filter android:priority="0">
+        <action android:name="expo.modules.notifications.NOTIFICATION_EVENT" />
+      </intent-filter>
+    </receiver>
+
+    <service
+      android:name="dev.maxhq.push.DenyTask"
+      android:exported="false" />
   </application>
 </manifest>

@@ -26,13 +26,14 @@ export type PlatformRules = {
 	readonly sheetsBelowStatusBar: boolean;
 	/**
 	 * Whether a saved file goes through the share sheet, where iOS has Save
-	 * to Files. Android's share sheet takes no files, so it saves into a
-	 * folder the person picks.
+	 * to Files. Android's share sheet has no such place, so Save puts the
+	 * file in a folder the person picks, and Share sits beside it.
 	 */
 	readonly savesByShare: boolean;
 	/**
 	 * Whether the file viewer shows a PDF. iOS's web view draws one, and
-	 * Android's can't, so it says so and offers Save.
+	 * Android draws it through the system's renderer, since its web view
+	 * can't.
 	 */
 	readonly opensPdf: boolean;
 	/**
@@ -51,8 +52,10 @@ export type PlatformRules = {
 	readonly pushService: PushService;
 	/**
 	 * Whether Deny on a notification answers with the app left in the
-	 * background. iOS wakes it there for the answer. Android starts the
-	 * app's screen for it, which the lock screen unlocks for first.
+	 * background. iOS wakes it there for the answer, and Android runs a
+	 * task for it without the app's screen. Before Android 12, which can't
+	 * ask for the phone to be unlocked first, Deny opens the app instead
+	 * (see PushSetup).
 	 */
 	readonly answersInBackground: boolean;
 	/** Whether notifications sit in channels the app makes, one per push kind, as on Android. */
@@ -76,11 +79,11 @@ export const rulesFor = (os: PhoneOs): PlatformRules =>
 				monoFont: "monospace",
 				sheetsBelowStatusBar: false,
 				savesByShare: false,
-				opensPdf: false,
+				opensPdf: true,
 				updatesThrough: "apk",
 				phoneName: "Android",
 				pushService: "fcm",
-				answersInBackground: false,
+				answersInBackground: true,
 				notificationChannels: true,
 			};
 

@@ -6,13 +6,15 @@
 // and APK from the release that added one; the phone reads it from the
 // newest release, offers a newer version in TestFlight on iOS and as a
 // download from GitHub Releases on Android, and remembers the version whose
-// banner you dismissed. An Android phone installed from Google Play gets
-// its updates through Play, which the screens say. It also finds the
+// banner you dismissed. The APK from GitHub downloads the update itself and
+// hands it to Android's installer. An Android phone installed from Google
+// Play gets its updates through Play, which the screens say. It also finds the
 // devices whose maxd shares no protocol with this app, and which side is
 // older.
 
 import { t } from "@maxhq/shared/i18n";
 
+import { downloadPercent } from "@maxhq/shared/agent-view/downloads";
 import {
 	type DeviceLink,
 	OLDEST_PROTOCOL_VERSION,
@@ -278,12 +280,37 @@ export const updateLinks = (
 };
 
 /**
- * What the screens add where they offer an update, or null. The APK's says
- * a phone that installed MaxHQ from Google Play gets its updates there:
- * Play can sign its copy with another key, and the APK won't install over it.
+ * The APK to install in place, when this build is the one from GitHub,
+ * which asks to install packages (`requestsInstalls`), and the newest
+ * release has one. Null otherwise, and the update opens its link instead:
+ * TestFlight, or the download in the browser for a copy from Google Play,
+ * which may not ask. Android's installer asks before it installs, and
+ * installs only an APK signed with the key the app on the phone was.
  */
-export const storeNote = (through: UpdateChannel): string | null =>
-	through === "apk" ? t("Installed from Google Play? Play updates MaxHQ for you.") : null;
+export const apkToInstall = (
+	through: UpdateChannel,
+	requestsInstalls: boolean,
+	newest: Manifest | null
+): AndroidBuild | null =>
+	through === "apk" && requestsInstalls ? (newest?.android ?? null) : null;
+
+/**
+ * What the screens add where they offer an update, or null. An Android
+ * build that can't tell where it came from says a phone that installed
+ * MaxHQ from Google Play gets its updates there: Play can sign its copy
+ * with another key, and the APK won't install over it. The APK from GitHub
+ * knows (`requestsInstalls`), since Play's copy never asks to install.
+ */
+export const storeNote = (through: UpdateChannel, requestsInstalls: boolean): string | null =>
+	through === "apk" && !requestsInstalls
+		? t("Installed from Google Play? Play updates MaxHQ for you.")
+		: null;
+
+/** How far the APK's download is, in bytes of `total`, which is 0 before its size is known. */
+export const downloadNote = (written: number, total: number): string => {
+	const percent = downloadPercent(written, total);
+	return percent === null ? t("Downloading") : t("Downloading, {{percent}}%", { percent });
+};
 
 /** The protocols this app speaks. */
 const OURS: ProtocolRange = { current: PROTOCOL_VERSION, oldest: OLDEST_PROTOCOL_VERSION };

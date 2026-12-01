@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The phone's FCM receiver. Expo's module plugin applies Kotlin and the
-// SDK versions the app builds with, as it does for expo-notifications,
-// whose messaging service this one extends.
+// The phone's FCM receiver, the answer from a notification's Deny, and
+// the Android app's own native module (MaxhqAndroidModule). Expo's module
+// plugin applies Kotlin and the SDK versions the app builds with, as it
+// does for expo-notifications, whose services this one extends.
 
 plugins {
   id "com.android.library"
@@ -25,7 +26,21 @@ android {
   }
 }
 
+// The APK from GitHub Releases asks to install packages, so it can install
+// the next version itself; Google Play's build doesn't. The release script
+// builds the APK with -PmaxhqApk=true, which adds src/apk's manifest.
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    if (findProperty("maxhqApk") == "true") {
+      variant.sources.manifests.addStaticManifestFile("src/apk/AndroidManifest.xml")
+    }
+  }
+}
+
 dependencies {
+  // The Deny task runs the app's JavaScript without a screen. Unversioned,
+  // as the app's React Native plugin sets the version.
+  implementation "com.facebook.react:react-android"
   // A project or a prebuilt package, whichever the app builds with.
   implementation expoModule.getExpoDependency("expo-notifications")
   // The version expo-notifications builds against.

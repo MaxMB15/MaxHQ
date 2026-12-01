@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+package dev.maxhq.push
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import expo.modules.notifications.notifications.model.Notification
+import expo.modules.notifications.notifications.model.NotificationBehaviorRecord
+import expo.modules.notifications.notifications.model.NotificationResponse
+import expo.modules.notifications.service.NotificationsService
+import expo.modules.notifications.service.delegates.ExpoPresentationDelegate
+import expo.modules.notifications.service.interfaces.PresentationDelegate
+
+/**
+ * expo-notifications' receiver for what its notifications do, with two
+ * changes so Deny answers from the notification as on an iPhone. Its
+ * manifest entry outranks expo's own, so expo sends every event here.
+ *
+ * A Deny that doesn't open the app goes to [DenyTask], which answers
+ * through the app's code in the background, and the notification goes,
+ * as an iPhone's does once a button is pressed. If the task can't start,
+ * the press goes to the app as before, and the app answers it when it
+ * next opens.
+ *
+ * Each button on Android 12 and later asks for the phone to be unlocked
+ * first, as Deny does on an iPhone. Before 12 Android has no such ask, so
+ * the app's category opens the app for Deny there, which unlocks the phone
+ * on the way.
+ */
+open class PushResponses : NotificationsService() {
+  override fun getPresentationDelegate(context: Context): PresentationDelegate =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Unlocked(context) else super.getPresentationDelegate(context)
+
+  override fun onReceiveNotificationResponse(context: Context, intent: Intent) {
+    val response = getNotificationResponseFromBroadcastIntent(intent)
+    if (isBackgroundDeny(response) && DenyTask.start(context, response)) {
+      getPresentationDelegate(context).dismissNotifications(listOf(response.notification.notificationRequest.identifier))
+      return
+    }
+    super.onReceiveNotificationResponse(context, intent)
+  }
+
+  /** Presents expo's notification with each button behind the lock. */
+  private class Unlocked(context: Context) : ExpoPresentationDelegate(context) {
+    override suspend fun createNotification(
+      notification: Notification,
+      notificationBehavior: NotificationBehaviorRecord?,
+    ): android.app.Notification {
+      val built = super.createNotification(notification, notificationBehavior)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        built.actions =
+          built.actions
+            ?.map { android.app.Notification.Action.Builder(it).setAuthenticationRequired(true).build() }
+            ?.toTypedArray()
+      }
+      return built
+    }
+  }
+
+  companion object {
+    /** The Deny button's identifier, as the app's category names it. */
+    internal const val DENY = "deny"
+
+    internal fun isBackgroundDeny(response: NotificationResponse): Boolean =
+      response.actionIdentifier == DENY && !response.action.opensAppToForeground()
+  }
+}
