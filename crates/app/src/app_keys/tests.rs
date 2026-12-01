@@ -322,7 +322,7 @@ async fn a_refusal_says_whether_the_device_trusted_the_key_before() {
         Ok(Verdict::Refused(
             concat!(
                 "devbox doesn't trust ",
-                this_computer!(),
+                maxhq_core::this_device!(),
                 "'s app key: you said no"
             )
             .into()
@@ -349,7 +349,7 @@ async fn a_refusal_says_whether_the_device_trusted_the_key_before() {
         Ok(Verdict::Refused(
             concat!(
                 "devbox no longer trusts ",
-                this_computer!(),
+                maxhq_core::this_device!(),
                 "'s app key: removed"
             )
             .into()
@@ -378,7 +378,11 @@ async fn only_an_unknown_key_asks_to_go_in_and_maxds_prefix_stays_out_of_the_rea
         assert_eq!(
             keys.run(&device).await,
             Ok(Verdict::Refused(format!(
-                concat!("devbox doesn't trust ", this_computer!(), "'s app key: {}"),
+                concat!(
+                    "devbox doesn't trust ",
+                    maxhq_core::this_device!(),
+                    "'s app key: {}"
+                ),
                 shown
             )))
         );

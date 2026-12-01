@@ -365,7 +365,7 @@ impl AppKeys {
             let mut state = self.state();
             if state.record.previous.is_some() {
                 return Err(concat!(
-                    this_computer!(This),
+                    maxhq_core::this_device!(This),
                     "'s new app key hasn't reached every device yet"
                 )
                 .into());
@@ -499,12 +499,20 @@ impl AppKeys {
             let name = steps.name();
             return Ok(Verdict::Refused(if plan.trusted {
                 format!(
-                    concat!("{} no longer trusts ", this_computer!(), "'s app key: {}"),
+                    concat!(
+                        "{} no longer trusts ",
+                        maxhq_core::this_device!(),
+                        "'s app key: {}"
+                    ),
                     name, reason
                 )
             } else {
                 format!(
-                    concat!("{} doesn't trust ", this_computer!(), "'s app key: {}"),
+                    concat!(
+                        "{} doesn't trust ",
+                        maxhq_core::this_device!(),
+                        "'s app key: {}"
+                    ),
                     name, reason
                 )
             }));

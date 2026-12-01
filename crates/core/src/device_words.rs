@@ -1,40 +1,53 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! How text that agents and their tools read names the device `maxd` runs
-//! on: the Mac on macOS, the PC on Windows and the computer elsewhere, as
-//! the app's interface words it. Each word is a macro, so `concat!` can
-//! build constant text from it, and the split by system lives only here.
+//! How MaxHQ's own text names the device it runs on: the Mac on macOS, the
+//! PC on Windows and the computer elsewhere, as the app's interface words
+//! it. Each word is a macro, so `concat!` can build constant text from it,
+//! and the split by system lives only here. The iPhone keeps the words it
+//! had before; what a phone calls itself is the phone's to decide.
 
-/// This device, as an agent reads it: "this Mac".
-#[cfg(target_os = "macos")]
+/// This device: "this Mac", "this PC" or "this computer", or with a
+/// capital to start a sentence, `this_device!(This)`.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[macro_export]
 macro_rules! this_device {
     () => {
         "this Mac"
     };
+    (This) => {
+        "This Mac"
+    };
 }
 
-/// This device, as an agent reads it: "this PC".
+/// This device: "this Mac", "this PC" or "this computer", or with a
+/// capital to start a sentence, `this_device!(This)`.
 #[cfg(windows)]
 #[macro_export]
 macro_rules! this_device {
     () => {
         "this PC"
     };
+    (This) => {
+        "This PC"
+    };
 }
 
-/// This device, as an agent reads it: "this computer".
-#[cfg(not(any(target_os = "macos", windows)))]
+/// This device: "this Mac", "this PC" or "this computer", or with a
+/// capital to start a sentence, `this_device!(This)`.
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 #[macro_export]
 macro_rules! this_device {
     () => {
         "this computer"
     };
+    (This) => {
+        "This computer"
+    };
 }
 
-/// This device by its kind, as an agent reads it: "the Mac".
-#[cfg(target_os = "macos")]
+/// This device by its kind: "the Mac", "the PC" or "the computer".
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[macro_export]
 macro_rules! the_device {
     () => {
@@ -42,7 +55,7 @@ macro_rules! the_device {
     };
 }
 
-/// This device by its kind, as an agent reads it: "the PC".
+/// This device by its kind: "the Mac", "the PC" or "the computer".
 #[cfg(windows)]
 #[macro_export]
 macro_rules! the_device {
@@ -51,8 +64,8 @@ macro_rules! the_device {
     };
 }
 
-/// This device by its kind, as an agent reads it: "the computer".
-#[cfg(not(any(target_os = "macos", windows)))]
+/// This device by its kind: "the Mac", "the PC" or "the computer".
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 #[macro_export]
 macro_rules! the_device {
     () => {
@@ -64,14 +77,15 @@ macro_rules! the_device {
 mod tests {
     #[test]
     fn the_words_follow_the_system() {
-        let (this, the) = if cfg!(target_os = "macos") {
-            ("this Mac", "the Mac")
+        let (this, this_cap, the) = if cfg!(any(target_os = "macos", target_os = "ios")) {
+            ("this Mac", "This Mac", "the Mac")
         } else if cfg!(windows) {
-            ("this PC", "the PC")
+            ("this PC", "This PC", "the PC")
         } else {
-            ("this computer", "the computer")
+            ("this computer", "This computer", "the computer")
         };
         assert_eq!(crate::this_device!(), this);
+        assert_eq!(crate::this_device!(This), this_cap);
         assert_eq!(crate::the_device!(), the);
         assert_eq!(
             concat!("Leave it out for ", crate::this_device!(), "."),

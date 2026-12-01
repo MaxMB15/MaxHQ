@@ -12,39 +12,6 @@
 //! binaries. The phone builds without it, gets its devices from the book it
 //! paired with, and opens links through [`phone::PhoneShell`].
 
-/// What the app calls the computer it runs on, in each system's own words:
-/// "this Mac", "this PC" on Windows and "this computer" elsewhere, or with a
-/// capital to start a sentence, `this_computer!(This)`. It's a macro so
-/// `concat!` can build a whole message from it. The iPhone keeps the words
-/// it had before; what a phone calls itself is the phone's to decide.
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-macro_rules! this_computer {
-    () => {
-        "this Mac"
-    };
-    (This) => {
-        "This Mac"
-    };
-}
-#[cfg(windows)]
-macro_rules! this_computer {
-    () => {
-        "this PC"
-    };
-    (This) => {
-        "This PC"
-    };
-}
-#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
-macro_rules! this_computer {
-    () => {
-        "this computer"
-    };
-    (This) => {
-        "This computer"
-    };
-}
-
 pub mod agents;
 pub mod app_keys;
 #[cfg(feature = "desktop")]

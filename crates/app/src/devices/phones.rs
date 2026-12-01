@@ -482,7 +482,9 @@ impl<L: LinkControl> Core<L> {
             .view
             .read(|merge| renewals(merge, &removals, &approved, phone))
             .ok_or_else(|| {
-                failed(concat!(this_computer!(This), " didn't pair that phone").to_owned())
+                failed(
+                    concat!(maxhq_core::this_device!(This), " didn't pair that phone").to_owned(),
+                )
             })?;
         for (device, phone) in due {
             let id = phone.id;

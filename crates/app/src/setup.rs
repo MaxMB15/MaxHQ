@@ -40,7 +40,10 @@ const HELLO_WITHIN: Duration = Duration::from_secs(60);
 const NO_DATA_FOLDER: &str = if cfg!(target_os = "macos") {
     "This Mac has no Application Support folder"
 } else {
-    concat!(this_computer!(This), " has no folder for MaxHQ's data")
+    concat!(
+        maxhq_core::this_device!(This),
+        " has no folder for MaxHQ's data"
+    )
 };
 
 /// Host keys waiting for your OK, across every setup running.
