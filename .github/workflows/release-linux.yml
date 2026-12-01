@@ -62,10 +62,10 @@ jobs:
         uses: ./.github/actions/install-linux-deps
 
       # linuxdeploy, which makes the AppImage, needs file and libfuse2. rpm
-      # reads the finished package's dependencies in the check, and
-      # rpm2cpio and cpio unpack it.
+      # reads the finished package's dependencies in the check, and bsdtar
+      # from libarchive-tools unpacks it.
       - name: Install the bundle tools
-        run: sudo apt-get install -y --no-install-recommends file libfuse2 rpm rpm2cpio cpio
+        run: sudo apt-get install -y --no-install-recommends file libfuse2 rpm libarchive-tools
 
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend

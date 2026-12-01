@@ -20,7 +20,7 @@
 # With <fleet dir>, the folder fleet-manifest.sh made, each package must also
 # carry every file of that fleet in /usr/lib/MaxHQ, the app's resource
 # folder, with the same bytes: fleet-files.mjs checks the folder and
-# compares. This part needs Node, rpm2cpio and cpio.
+# compares. This part needs Node and bsdtar (libarchive-tools).
 
 set -euo pipefail
 
@@ -72,9 +72,11 @@ echo "The .deb, the .rpm and the AppImage carry maxd."
 [[ -n $fleet ]] || exit 0
 unpacked=$(mktemp -d)
 trap 'rm -rf "$unpacked"' EXIT
-dpkg-deb -x "${deb[0]}" "$unpacked/deb"
+dpkg-deb -x "${deb[0]}" "$unpacked/deb" || die "Can't unpack the .deb."
+# bsdtar, not rpm2cpio: rpm2cpio exits 1 without a word on the packages
+# Tauri writes, though it writes all of their files.
 mkdir "$unpacked/rpm"
-rpm2cpio "${rpm[0]}" | (cd "$unpacked/rpm" && cpio -idm --quiet)
+bsdtar -xf "${rpm[0]}" -C "$unpacked/rpm" || die "bsdtar can't unpack the .rpm."
 # The AppImage is its AppDir as linuxdeploy left it, which must not have
 # changed the binaries.
 for dir in "$unpacked/deb" "$unpacked/rpm" "$bundle/appimage/MaxHQ.AppDir"; do
