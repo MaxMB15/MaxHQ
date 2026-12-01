@@ -9697,6 +9697,11 @@
           "description": "The Android SDK's command-line tools.",
           "type": "string",
           "const": "android_sdk"
+        },
+        {
+          "description": "Git for Windows, whose Git Bash runs bash skills on Windows. Only a\nWindows device lists it. Since protocol 75; an older peer leaves the\nentry out of [`DeviceTools`].",
+          "type": "string",
+          "const": "git_bash"
         }
       ]
     },

@@ -130,7 +130,7 @@ impl Home {
 
     fn sdk(&self, javas: Vec<PathBuf>) -> Sdk {
         Sdk {
-            on_mac: true,
+            target: crate::tools::install::target_for(crate::identity::TARGET),
             licences: Some(self.path("data/licences.json")),
             javas,
             ask_macos: false,
@@ -405,25 +405,36 @@ async fn a_jdk_is_installed_only_when_none_is_new_enough() {
 }
 
 #[tokio::test]
-async fn the_sdk_and_its_jdk_install_on_a_mac_only() {
+async fn the_sdk_and_its_jdk_install_where_there_s_a_build() {
     let home = Home::new();
     let mut sdk = home.sdk(Vec::new());
-    sdk.on_mac = false;
+    sdk.target = "aarch64-unknown-linux-musl".to_owned();
     let placed = Placed::new(&home);
     let tools = tools(&home, sdk, placed.clone());
     for kind in [SDK, JDK] {
         assert_eq!(
             tools.install(kind, ToolPlace::Host, None),
             ActionOutcome::Refused {
-                reason: "MaxHQ installs the Android SDK on a Mac only.".into()
+                reason: "MaxHQ installs the Android SDK on a Mac, and on a Linux or Windows \
+                         device with an x86-64 CPU."
+                    .into()
             }
         );
     }
     assert_eq!(
-        refusal(&SDK, true, true),
-        Some("The Android SDK goes on the Mac, not in a workspace.".into())
+        refusal(&SDK, true, "x86_64-unknown-linux-musl"),
+        Some("The Android SDK goes on the device, not in a workspace.".into())
     );
-    assert_eq!(refusal(&JDK, false, true), None);
+    for target in [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc",
+    ] {
+        assert_eq!(refusal(&JDK, false, target), None);
+        assert_eq!(refusal(&SDK, false, target), None);
+    }
+    assert!(refusal(&SDK, false, "aarch64-pc-windows-msvc").is_some());
     assert!(placed.asked().is_empty());
 }
 

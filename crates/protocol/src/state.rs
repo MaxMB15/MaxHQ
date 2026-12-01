@@ -345,7 +345,10 @@ impl Entity {
 pub struct DeviceTools {
     /// The device.
     pub device: DeviceId,
-    /// One entry for each CLI in each place.
+    /// One entry for each CLI in each place. One this build can't read,
+    /// such as a helper from a newer `maxd`, is left out.
+    #[serde(deserialize_with = "crate::tolerant::list")]
+    #[specta(type = Vec<ToolInfo>)]
     pub tools: Vec<ToolInfo>,
 }
 
@@ -419,6 +422,10 @@ pub enum HelperTool {
     Jdk,
     /// The Android SDK's command-line tools.
     AndroidSdk,
+    /// Git for Windows, whose Git Bash runs bash skills on Windows. Only a
+    /// Windows device lists it. Since protocol 75; an older peer leaves the
+    /// entry out of [`DeviceTools`].
+    GitBash,
 }
 
 /// Where a CLI is installed.

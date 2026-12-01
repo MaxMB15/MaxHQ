@@ -22,6 +22,7 @@ import {
 	type InstallProgress,
 	installRows,
 	missingHelpers,
+	missingText,
 	offersToolInstalls,
 	type ToolRow,
 } from "@maxhq/shared/hosts/tools";
@@ -167,7 +168,7 @@ const MissingRow = ({
 	const name = HELPER_NAME[tool];
 	const kind: ToolKind = { type: "helper", tool };
 	return (
-		<Row title={name} sub={t("Not installed")}>
+		<Row title={name} sub={missingText(tool)}>
 			<StatusNote note={note} />
 			<button
 				type="button"

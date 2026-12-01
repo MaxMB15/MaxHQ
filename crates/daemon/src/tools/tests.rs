@@ -52,7 +52,7 @@ fn tools(search: OsString) -> Arc<Tools> {
     // Never this machine's own installs.
     tools.home = None;
     tools.android = android::Sdk {
-        on_mac: false,
+        target: "riscv64".to_owned(),
         licences: None,
         javas: Vec::new(),
         ask_macos: false,
@@ -355,7 +355,11 @@ async fn a_failed_install_says_why_and_others_are_refused() {
     };
     assert_eq!(
         tools.install(android, ToolPlace::Host, None),
-        refused("MaxHQ installs the Android SDK on a Mac only.".to_owned())
+        refused(
+            "MaxHQ installs the Android SDK on a Mac, and on a Linux or Windows device with \
+             an x86-64 CPU."
+                .to_owned()
+        )
     );
     let agent_device = ToolKind::Helper {
         tool: maxhq_protocol::state::HelperTool::AgentDevice,

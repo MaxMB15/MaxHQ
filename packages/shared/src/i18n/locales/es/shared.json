@@ -870,6 +870,8 @@
 	"GitHub CLI": "GitHub CLI",
 	"Java": "Java",
 	"Android SDK": "Android SDK",
+	"Git Bash": "Git Bash",
+	"Not installed. Bash skills run in Git Bash.": "No instalado. Los skills de bash se ejecutan en Git Bash.",
 	"Failed: {{tool_state_reason}}": "Error: {{tool_state_reason}}",
 	"MaxHQ hasn't heard about unsaved work in it yet, so some could be lost": "MaxHQ aún no tiene información sobre el trabajo sin guardar, por lo que podría perderse.",
 	"Another agent works on this branch. They'll share its folder.": "Otro agente trabaja en esta rama. Compartirán la carpeta.",

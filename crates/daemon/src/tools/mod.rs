@@ -416,8 +416,10 @@ impl Tools {
     }
 
     async fn scan_host(&self, def: &'static Def) -> Option<ToolInfo> {
-        let path = self.find(def.binary)?;
-        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let path = self.find(def)?;
+        let real = std::fs::canonicalize(&path)
+            .map(maxhq_os::path::plain)
+            .unwrap_or_else(|_| path.clone());
         let resolved = {
             let path = path.to_string_lossy().into_owned();
             let real = real.to_string_lossy().into_owned();
@@ -463,7 +465,10 @@ impl Tools {
         })
     }
 
-    fn find(&self, name: &str) -> Option<PathBuf> {
+    /// Where `def`'s command is: on `PATH`, in the usual install folders,
+    /// or on Windows in the folders its own installer uses.
+    fn find(&self, def: &Def) -> Option<PathBuf> {
+        let name = def.binary;
         match &self.search {
             Some(search) => which::find_in(
                 which::Rules::HOST,
@@ -472,7 +477,10 @@ impl Tools {
                 &which::Env::with_path(Some(search)),
                 &which::Host,
             ),
-            None => crate::service::find_program(name),
+            None => crate::service::find_program(name).or_else(|| {
+                let path = std::env::var_os("PATH");
+                crate::drive::programs::find(name, path.as_deref(), &[], def.cli)
+            }),
         }
     }
 
@@ -687,7 +695,7 @@ impl Tools {
             return refused("That isn't a version MaxHQ can install.".to_owned());
         }
         let workspace = matches!(place, ToolPlace::Workspace { .. });
-        if let Some(reason) = android::refusal(&kind, workspace, self.android.on_mac) {
+        if let Some(reason) = android::refusal(&kind, workspace, &self.android.target) {
             return refused(reason);
         }
         if kind == android::SDK {
@@ -879,14 +887,6 @@ impl Tools {
         let Some(installer) = self.installer.get().cloned() else {
             return Err("This maxd can't install tools.".to_owned());
         };
-        // The install scripts run in sh, with Unix paths and links.
-        if cfg!(windows) && matches!(place, ToolPlace::Host) {
-            return Err(
-                "MaxHQ can't install tools on Windows yet. Install the tool yourself, and \
-                 MaxHQ finds it."
-                    .to_owned(),
-            );
-        }
         if let ToolPlace::Workspace { workspace } = place {
             if self.incus.is_none() {
                 return Err("This device runs no container workspaces.".to_owned());
@@ -1061,16 +1061,23 @@ async fn container_version(incus: &Incus, instance: &str, def: &Def) -> Option<S
 const MAXHQ_METHOD: &str = "maxhq";
 
 /// True when `real` is the tool MaxHQ installed in `layout`: inside its
-/// folder, or made by the tool's own script MaxHQ ran.
+/// folder, or made by the tool's own script or the package manager MaxHQ
+/// ran, as its `script` or `vendor` record says.
 fn ours(layout: &install::Layout, kind: &ToolKind, real: &Path) -> bool {
     let dir = layout.dir(kind);
-    real.starts_with(&dir) || Path::new(&dir).join("script").is_file()
+    let inside = resolve::normalize(&real.to_string_lossy())
+        .starts_with(&format!("{}/", resolve::normalize(&dir)));
+    inside
+        || ["script", "vendor"]
+            .iter()
+            .any(|record| Path::new(&dir).join(record).is_file())
 }
 
-/// The helpers MaxHQ installed in `layout`, as their records say.
+/// The helpers MaxHQ installed in `layout`, as their records say, and on
+/// Windows the Git Bash you installed yourself.
 fn host_helpers(layout: &install::Layout) -> Vec<ToolInfo> {
     use maxhq_protocol::state::HelperTool;
-    [
+    let archived = [
         HelperTool::Node,
         HelperTool::Uv,
         HelperTool::Gh,
@@ -1078,38 +1085,89 @@ fn host_helpers(layout: &install::Layout) -> Vec<ToolInfo> {
         HelperTool::AndroidSdk,
     ]
     .into_iter()
+    .filter_map(|tool| archived_helper(layout, tool));
+    // On Windows winget installs them, and MaxHQ keeps only its record.
+    let vendored = [
+        HelperTool::Node,
+        HelperTool::Uv,
+        HelperTool::Gh,
+        HelperTool::GitBash,
+    ]
+    .into_iter()
     .filter_map(|tool| {
-        let kind = ToolKind::Helper { tool };
-        let dir = layout.dir(&kind);
-        let record = std::fs::read_to_string(format!("{dir}/current/.install-complete")).ok()?;
-        let line = |key: &str| {
-            record.lines().find_map(|line| {
-                line.strip_prefix(key)
-                    .and_then(|rest| rest.strip_prefix(' '))
-                    .map(str::to_owned)
-            })
-        };
-        let path = match tool {
-            HelperTool::Jdk => Some(format!("{}/bin/java", android::jdk_home(layout))),
-            HelperTool::AndroidSdk => Some(android::sdk_root(layout)),
-            _ => line("link")
-                .and_then(|link| link.split(' ').next().map(str::to_owned))
-                .map(|link| format!("{}/{link}", layout.bin()))
-                .or_else(|| line("entry").map(|entry| format!("{dir}/current/{entry}"))),
-        };
-        Some(ToolInfo {
-            kind,
-            place: ToolPlace::Host,
-            path,
-            version: line("version"),
-            latest: None,
-            owner: ToolOwner::MaxHq,
-            method: MAXHQ_METHOD.to_owned(),
-            update: ToolUpdate::Never,
-            state: ToolState::Idle,
+        let dir = layout.dir(&ToolKind::Helper { tool });
+        let record = std::fs::read_to_string(format!("{dir}/vendor")).ok()?;
+        let record = install::flow::Vendored::read(&record)?;
+        let mut info = helper(tool, Some(record.path), ToolOwner::MaxHq);
+        info.version = Some(record.version);
+        info.method = record.source;
+        Some(info)
+    });
+    let mut helpers: Vec<ToolInfo> = vendored.chain(archived).collect();
+    let git_bash = ToolKind::Helper {
+        tool: HelperTool::GitBash,
+    };
+    if !helpers.iter().any(|info| info.kind == git_bash)
+        && let Some(bash) = maxhq_os::git_bash::find()
+    {
+        let path = Some(bash.to_string_lossy().into_owned());
+        let mut info = helper(HelperTool::GitBash, path, ToolOwner::User);
+        info.method = "Git for Windows".to_owned();
+        helpers.push(info);
+    }
+    helpers
+}
+
+/// A helper on the device, as MaxHQ lists it.
+fn helper(
+    tool: maxhq_protocol::state::HelperTool,
+    path: Option<String>,
+    owner: ToolOwner,
+) -> ToolInfo {
+    ToolInfo {
+        kind: ToolKind::Helper { tool },
+        place: ToolPlace::Host,
+        path,
+        version: None,
+        latest: None,
+        owner,
+        method: MAXHQ_METHOD.to_owned(),
+        update: ToolUpdate::Never,
+        state: ToolState::Idle,
+    }
+}
+
+/// `tool`, when MaxHQ unpacked it into its own folder in `layout`.
+fn archived_helper(
+    layout: &install::Layout,
+    tool: maxhq_protocol::state::HelperTool,
+) -> Option<ToolInfo> {
+    use maxhq_protocol::state::HelperTool;
+    let kind = ToolKind::Helper { tool };
+    let dir = layout.dir(&kind);
+    let record = std::fs::read_to_string(format!("{dir}/current/.install-complete")).ok()?;
+    let line = |key: &str| {
+        record.lines().find_map(|line| {
+            line.strip_prefix(key)
+                .and_then(|rest| rest.strip_prefix(' '))
+                .map(str::to_owned)
         })
-    })
-    .collect()
+    };
+    let path = match tool {
+        HelperTool::Jdk => Some(format!(
+            "{}/bin/{}",
+            android::jdk_home(layout),
+            android::program_file("java")
+        )),
+        HelperTool::AndroidSdk => Some(android::sdk_root(layout)),
+        _ => line("link")
+            .and_then(|link| link.split(' ').next().map(str::to_owned))
+            .map(|link| format!("{}/{link}", layout.bin()))
+            .or_else(|| line("entry").map(|entry| format!("{dir}/current/{entry}"))),
+    };
+    let mut info = helper(tool, path, ToolOwner::MaxHq);
+    info.version = line("version");
+    Some(info)
 }
 
 /// The places [`Tools`] installs into: this device, and the container

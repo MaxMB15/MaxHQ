@@ -403,6 +403,8 @@
 	"GitHub CLI": "GitHub CLI",
 	"Java": "Java",
 	"Android SDK": "Android SDK",
+	"Git Bash": "Git Bash",
+	"Not installed. Bash skills run in Git Bash.": "Not installed. Bash skills run in Git Bash.",
 	"Finding the release": "Finding the release",
 	"Downloading": "Downloading",
 	"Checking the download": "Checking the download",

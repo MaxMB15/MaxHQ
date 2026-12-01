@@ -184,7 +184,7 @@ pub fn resolve(def: &Def, resolved: &str, real: &str, probe: &dyn Probe) -> Reso
     }
 
     // npm proof outranks a containing Homebrew keg.
-    if let Some(prefix) = npm_prefix(real, package) {
+    if let Some(prefix) = npm_prefix(real, package).or_else(|| npm_shim(real, package, probe)) {
         let npm = command(
             "npm",
             &[
@@ -197,7 +197,11 @@ pub fn resolve(def: &Def, resolved: &str, real: &str, probe: &dyn Probe) -> Reso
             ],
             &format!("npm-global:{}", normalize(&prefix)),
         );
-        let modules = format!("{}/lib/node_modules", prefix.trim_end_matches('/'));
+        let modules = if is_windows(&prefix) {
+            format!("{}/node_modules", prefix.trim_end_matches(['/', '\\']))
+        } else {
+            format!("{}/lib/node_modules", prefix.trim_end_matches('/'))
+        };
         return run_or_manual("npm", &modules, npm, probe);
     }
 
@@ -275,7 +279,9 @@ fn native_path(tool: Tool, path: &str) -> bool {
     match tool {
         Tool::Claude => {
             let path = normalize(path);
-            path.ends_with("/.local/bin/claude") || path.contains("/.local/share/claude/")
+            path.ends_with("/.local/bin/claude")
+                || path.ends_with("/.local/bin/claude.exe")
+                || path.contains("/.local/share/claude/")
         }
         Tool::Codex => codex_standalone_home(path).is_some(),
         Tool::Cursor => false,
@@ -331,11 +337,21 @@ fn is_mise_wrapper(real: &str, probe: &dyn Probe) -> bool {
             .any(|pair| pair[0] == "mise" && (pair[1] == "x" || pair[1] == "exec"))
 }
 
-/// The npm prefix a global install's real path sits under.
+/// Whether `path` is a Windows one: a drive's or a share's.
+fn is_windows(path: &str) -> bool {
+    let slashed = path.replace('\\', "/");
+    let bytes = slashed.as_bytes();
+    matches!(bytes, [letter, b':', b'/', ..] if letter.is_ascii_alphabetic())
+        || slashed.starts_with("//")
+}
+
+/// The npm prefix a global install's real path sits under: its
+/// `lib/node_modules` on Unix, and its `node_modules` on Windows.
 pub fn npm_prefix(real: &str, package: &str) -> Option<String> {
     let slashed = real.replace('\\', "/");
     let lower = slashed.to_lowercase();
-    let segment = format!("/lib/node_modules/{}/", package.to_lowercase());
+    let lib = if is_windows(real) { "" } else { "/lib" };
+    let segment = format!("{lib}/node_modules/{}/", package.to_lowercase());
     let index = lower.rfind(&segment)?;
     if lower[..index].contains("/node_modules/") {
         return None;
@@ -351,9 +367,23 @@ pub fn npm_prefix(real: &str, package: &str) -> Option<String> {
     }
     Some(if index == 0 {
         "/".to_owned()
+    } else if is_windows(real) {
+        real[..index].to_owned()
     } else {
         slashed[..index].to_owned()
     })
+}
+
+/// The npm prefix of a Windows shim, `<prefix>\<name>.cmd`, when the
+/// prefix holds `package` in its `node_modules`.
+fn npm_shim(real: &str, package: &str, probe: &dyn Probe) -> Option<String> {
+    if !is_windows(real) || !normalize(real).ends_with(".cmd") {
+        return None;
+    }
+    let prefix = parent(real);
+    let package = package.replace('/', "\\");
+    let manifest = format!("{prefix}\\node_modules\\{package}\\package.json");
+    probe.exists(&manifest).then_some(prefix)
 }
 
 struct Homebrew {
@@ -380,7 +410,14 @@ fn homebrew(real: &str) -> Option<Homebrew> {
     })
 }
 
+/// The folder `path` is in. A Windows path splits at either slash, on any
+/// build, so a Unix test reads one too.
 fn parent(path: &str) -> String {
+    if is_windows(path)
+        && let Some(at) = path.rfind(['\\', '/'])
+    {
+        return path[..at].to_owned();
+    }
     Path::new(path)
         .parent()
         .map(|parent| parent.to_string_lossy().into_owned())
@@ -466,6 +503,45 @@ mod tests {
             command.env,
             [("CODEX_HOME".to_owned(), "/home/dev/.codex".to_owned())]
         );
+    }
+
+    #[test]
+    fn windows_installs_resolve_like_their_unix_twins() {
+        // Claude Code's PowerShell installer.
+        let path = r"C:\Users\dev\.local\bin\claude.exe";
+        let probe = Fake::writable(&[r"C:\Users\dev\.local\bin"]);
+        let resolved = resolve(&CLAUDE, path, path, &probe);
+        assert_eq!(resolved.method, "native");
+        assert_eq!(run(&resolved).args, ["update"]);
+
+        // npm's shim, whose real path is the shim itself.
+        let shim = r"C:\Users\dev\AppData\Roaming\npm\codex.cmd";
+        let mut probe = Fake::writable(&[r"C:\Users\dev\AppData\Roaming\npm/node_modules"]);
+        probe.files.insert(
+            r"C:\Users\dev\AppData\Roaming\npm\node_modules\@openai\codex\package.json".to_owned(),
+            "{}".to_owned(),
+        );
+        let resolved = resolve(&CODEX, shim, shim, &probe);
+        assert_eq!(resolved.method, "npm");
+        let command = run(&resolved);
+        assert_eq!(command.args[3], r"C:\Users\dev\AppData\Roaming\npm");
+
+        // A shim with no package beside it isn't npm's.
+        let resolved = resolve(&CODEX, shim, shim, &Fake::default());
+        assert_ne!(resolved.method, "npm");
+
+        // The package's own file, as a link may give it.
+        let real = r"C:\Users\dev\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js";
+        assert_eq!(
+            npm_prefix(real, "@openai/codex").as_deref(),
+            Some(r"C:\Users\dev\AppData\Roaming\npm")
+        );
+        assert_eq!(
+            npm_prefix("/home/dev/node_modules/@openai/codex/x", "@openai/codex"),
+            None
+        );
+        assert!(is_windows(r"D:\tools") && is_windows(r"\\server\share\x"));
+        assert!(!is_windows("/home/dev") && !is_windows("C:relative"));
     }
 
     #[test]

@@ -209,7 +209,10 @@ impl Android for HostAndroid {
         let home = std::env::home_dir().unwrap_or_default();
         crate::tools::android::bundled_javas(&home)
             .into_iter()
-            .find(|java| java.join("bin").join("java").exists())
+            .find(|java| {
+                let program = crate::tools::android::program_file("java");
+                java.join("bin").join(program).exists()
+            })
     }
 
     fn run<'a>(
@@ -223,7 +226,7 @@ impl Android for HostAndroid {
 
         async move {
             let name = program_name(&command.program);
-            let mut child = tokio::process::Command::new(&command.program)
+            let mut child = crate::drive::programs::command(&command.program)
                 .args(&command.args)
                 .envs(command.env.iter().map(|(k, v)| (k, v)))
                 .stdin(if input.is_some() {
@@ -263,7 +266,7 @@ impl Android for HostAndroid {
         let err = out
             .try_clone()
             .map_err(|err| format!("couldn't make the emulator's log: {err}"))?;
-        let mut run = std::process::Command::new(&command.program);
+        let mut run = crate::drive::programs::std_command(&command.program);
         run.args(&command.args)
             .envs(command.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
@@ -743,12 +746,17 @@ impl<A: Android> TestBackend for Emulator<A> {
     }
 }
 
-/// A program's file name, for what a person reads.
+/// A program's file name, for what a person reads, without the `.exe` or
+/// `.bat` a Windows device's SDK programs end in.
 fn program_name(program: &Path) -> &str {
-    program
+    let name = program
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("The command")
+        .unwrap_or("The command");
+    [".exe", ".bat"]
+        .iter()
+        .find_map(|end| name.strip_suffix(end))
+        .unwrap_or(name)
 }
 
 fn last_line(text: &str) -> Option<&str> {
