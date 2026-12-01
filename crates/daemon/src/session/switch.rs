@@ -60,7 +60,7 @@ impl Manager {
             return refused("that account isn't on the agent's device");
         }
         if self.is_dispatcher(lead) && !matches!(to.vendor, Vendor::Claude | Vendor::Codex) {
-            return refused("The dispatcher runs as a Claude or Codex account on this Mac.");
+            return refused(super::dispatcher::NO_DISPATCHER_ACCOUNT);
         }
         if held.guest.is_some_and(|guest| !self.link_up(guest)) {
             return refused(UNREACHABLE);

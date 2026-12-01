@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The dispatcher: a Claude or Codex agent on the Mac, in a folder of its
-//! own, behind the header's text field. It reads what MaxHQ knows, makes
-//! the safe changes the user asked for at once (see [`super::dispatcher_admin`])
-//! and puts the rest in a plan. Only a client's confirm runs the plan, item
+//! The dispatcher: a Claude or Codex agent on the computer you sit at, in
+//! a folder of its own, behind the header's text field. It reads what
+//! MaxHQ knows, makes the safe changes the user asked for at once (see
+//! [`super::dispatcher_admin`]) and puts the rest in a plan. Only a client's confirm runs the plan, item
 //! by item, through the same keyed requests the app sends. Its CLI runs in
 //! Auto and writes only in its own folder, and its calls are checked here
 //! as well, whatever its CLI was given.
@@ -18,7 +18,7 @@ use maxhq_core::tools::admin;
 use maxhq_core::tools::dispatch::{Aim, Repo, Start, Step, Submit, MAX_ITEMS};
 use maxhq_core::tools::tasks::NewAgent;
 use maxhq_core::tools::Call;
-use maxhq_core::{context, schedule};
+use maxhq_core::{context, schedule, the_device, this_device};
 use maxhq_protocol::dispatch::{Dispatcher, Plan, PlanItem, PlanOutcome, PlanStep, PlanTarget};
 use maxhq_protocol::ids::WorkspaceId;
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, IdempotencyKey, SessionId, TaskId};
@@ -53,14 +53,46 @@ pub const DIR: &str = "dispatcher";
 pub(super) const OWN_FOLDER: &str = "An agent can't run in the dispatcher's own folder.";
 
 /// Why a plan can't name another device yet.
-const MAC_ONLY: &str = "This version of the dispatcher plans on this Mac only, except a move.";
+const MAC_ONLY: &str = concat!(
+    "This version of the dispatcher plans on ",
+    this_device!(),
+    " only, except a move."
+);
 
-/// How the dispatcher uses what `list_targets` shows of this Mac.
-const TARGETS_HERE: &str = "Plans start agents and save tasks on this Mac; a move_agent item \
-                            may move an agent on any device. A folder workspace's location is \
-                            the folder to give start_agent; a container is named by its \
-                            workspace id. Call list_targets with one of `other_devices` as \
-                            `device` to see its accounts, folders and agents.";
+/// How the dispatcher uses what `list_targets` shows of this device.
+const TARGETS_HERE: &str = concat!(
+    "Plans start agents and save tasks on ",
+    this_device!(),
+    "; a move_agent item may move an agent on any device. A folder workspace's location is \
+     the folder to give start_agent; a container is named by its workspace id. Call \
+     list_targets with one of `other_devices` as `device` to see its accounts, folders and \
+     agents."
+);
+
+/// Why a device has no dispatcher to ask.
+const NOT_HERE: &str = concat!("The dispatcher runs on ", the_device!(), ".");
+
+/// Why the dispatcher can't run as an account.
+pub(super) const NO_DISPATCHER_ACCOUNT: &str = concat!(
+    "The dispatcher runs as a Claude or Codex account on ",
+    this_device!(),
+    "."
+);
+
+/// Whether this `maxd` makes the dispatcher: where a person sits at the
+/// device. That's every Mac and PC, whose `maxd` is always a desktop
+/// app's, and a Linux computer whose desktop app installed `maxd` as its
+/// service, which marks it. A Linux server's `maxd` makes none, so a phone
+/// never sends its requests there.
+pub fn wanted() -> bool {
+    wanted_on(std::env::consts::OS, crate::service::desktop_mark())
+}
+
+/// [`wanted`] on the system `os`, as Rust names it, where `marked` says
+/// whether the desktop app's service mark is set.
+pub(super) fn wanted_on(os: &str, marked: bool) -> bool {
+    matches!(os, "macos" | "windows") || marked
+}
 
 /// What `submit_plan` answers.
 const PLAN_SHOWN: &str =
@@ -331,7 +363,7 @@ impl Manager {
         new: bool,
     ) -> Option<ActionOutcome> {
         let Some(home) = self.dispatcher.home() else {
-            return Some(refused("The dispatcher runs on the Mac."));
+            return Some(refused(NOT_HERE));
         };
         // The plans it makes hand these pills on, so a session pill keeps
         // only what its card shares from here.
@@ -357,11 +389,7 @@ impl Manager {
             {
                 found.vendor
             }
-            _ => {
-                return Some(refused(
-                    "The dispatcher runs as a Claude or Codex account on this Mac.",
-                ))
-            }
+            _ => return Some(refused(NO_DISPATCHER_ACCOUNT)),
         };
         let current = self.dispatcher.agent.filter(|agent| {
             self.held
@@ -639,7 +667,7 @@ impl Manager {
             return self.reply_now(reply, Err(reason.into()));
         };
         let Some(source) = self.dispatcher.pulls.clone() else {
-            let reason = "MaxHQ can't read GitHub on this Mac yet.";
+            let reason = concat!("MaxHQ can't read GitHub on ", this_device!(), " yet.");
             return self.reply_now(reply, Err(reason.into()));
         };
         let tx = self.tx.clone();
@@ -777,7 +805,10 @@ impl Manager {
     /// An agent this device runs that a plan may message or aim a task at.
     fn running_agent(&self, agent: AgentId) -> Result<AgentId, String> {
         if !self.held.contains_key(&agent) || self.is_dispatcher(agent) {
-            return Err(format!("There's no agent on this Mac with id {agent}."));
+            return Err(format!(
+                concat!("There's no agent on ", this_device!(), " with id {agent}."),
+                agent = agent
+            ));
         }
         Ok(agent)
     }
@@ -798,8 +829,13 @@ impl Manager {
             Some(account) if accounts.contains(&account) => account,
             Some(account) => {
                 return Err(format!(
-                    "There's no {} account on this Mac with id {account}.",
-                    vendor.name()
+                    concat!(
+                        "There's no {vendor} account on ",
+                        this_device!(),
+                        " with id {account}."
+                    ),
+                    vendor = vendor.name(),
+                    account = account
                 ))
             }
             None => *self
@@ -815,7 +851,12 @@ impl Manager {
                 );
                 if !here || Some(*workspace) == self.dispatcher.home() {
                     return Err(format!(
-                        "There's no workspace on this Mac with id {workspace}."
+                        concat!(
+                            "There's no workspace on ",
+                            this_device!(),
+                            " with id {workspace}."
+                        ),
+                        workspace = workspace
                     ));
                 }
             }

@@ -12,6 +12,7 @@ pub mod authorized_keys;
 pub mod clone_progress;
 pub mod context;
 pub mod db;
+pub mod device_words;
 pub mod dpop;
 pub mod excerpt;
 pub mod find;

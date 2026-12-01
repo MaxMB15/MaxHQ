@@ -66,11 +66,26 @@ const EXTRA_PATH: &[&str] = &[
     "/sbin",
 ];
 
+/// The variable the desktop app's `maxd` runs with on Linux, set by the
+/// unit `maxd service install --desktop` writes. It says a person sits at
+/// this device rather than a server's rack, so `maxd` makes the
+/// dispatcher here. Windows and macOS need no mark: there `maxd` is always
+/// a desktop's.
+pub const DESKTOP_ENV: &str = "MAXD_DESKTOP";
+
+/// Whether this `maxd` runs with [`DESKTOP_ENV`]'s mark.
+pub fn desktop_mark() -> bool {
+    std::env::var_os(DESKTOP_ENV).is_some_and(|value| value == "1")
+}
+
 /// What `maxd service` was asked to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Write the service file and start it.
-    Install,
+    Install {
+        /// Mark the service as the desktop app's, which `--desktop` asks.
+        desktop: bool,
+    },
     /// Stop the service, end what it started and remove its file.
     Uninstall {
         /// Delete `maxd`'s data and logs too.
@@ -90,7 +105,7 @@ impl Action {
     /// The action a command-line word names.
     pub fn parse(word: &str) -> Option<Self> {
         match word {
-            "install" => Some(Self::Install),
+            "install" => Some(Self::Install { desktop: false }),
             "uninstall" => Some(Self::Uninstall { delete_data: false }),
             "status" => Some(Self::Status),
             "start" => Some(Self::Start),
@@ -233,6 +248,10 @@ pub struct Setup {
     /// launcher and `maxd`'s builds, and the data folder inside. `None`
     /// elsewhere.
     pub app: Option<PathBuf>,
+    /// Whether the desktop app runs this `maxd`, which the systemd unit
+    /// marks with [`DESKTOP_ENV`]. It starts as this process's own mark,
+    /// so installing again from a marked `maxd` keeps it.
+    pub desktop: bool,
 }
 
 impl Setup {
@@ -295,6 +314,7 @@ impl Setup {
             data: maxhq_core::paths::data_dir(),
             runtime: maxhq_core::paths::runtime_dir(),
             app: None,
+            desktop: desktop_mark(),
         })
     }
 
@@ -328,6 +348,7 @@ impl Setup {
             data: Some(data),
             runtime: maxhq_core::paths::runtime_dir(),
             app: Some(app),
+            desktop: desktop_mark(),
             home,
         })
     }
@@ -390,7 +411,7 @@ impl Setup {
     pub fn contents(&self) -> String {
         match self.manager {
             Manager::Launchd => plist(&self.exe, &self.path, &self.log_file()),
-            Manager::Systemd => systemd_unit(&self.exe, &self.path),
+            Manager::Systemd => systemd_unit(&self.exe, &self.path, self.desktop),
             Manager::TaskScheduler => {
                 self.task_contents(&maxhq_os::home::user_sid().unwrap_or_default())
             }
@@ -650,10 +671,17 @@ pub fn plist(exe: &Path, path: &str, log: &Path) -> String {
 }
 
 /// The systemd user unit. systemd starts `maxd run` with your user manager
-/// and again whenever it exits.
-pub fn systemd_unit(exe: &Path, path: &str) -> String {
+/// and again whenever it exits. The desktop app's `maxd` gets
+/// [`DESKTOP_ENV`] as well. It's a variable rather than an argument so
+/// that an older `maxd` an update rolls back to still starts.
+pub fn systemd_unit(exe: &Path, path: &str, desktop: bool) -> String {
     let exe = systemd_quote(&exe.to_string_lossy(), true);
     let path = systemd_quote(&format!("PATH={path}"), false);
+    let desktop = if desktop {
+        format!("Environment={DESKTOP_ENV}=1\n")
+    } else {
+        String::new()
+    };
     format!(
         "# Written by `maxd service install`. `maxd service uninstall` removes it.
 [Unit]
@@ -662,7 +690,7 @@ Description=MaxHQ daemon, which watches the AI coding agents on this device
 [Service]
 ExecStart={exe} run
 Environment={path}
-Restart=always
+{desktop}Restart=always
 RestartSec=2
 
 [Install]
@@ -1171,6 +1199,7 @@ mod tests {
             data: Some(home.join("Library/Application Support/MaxHQ")),
             runtime: Some(dir.path().join("run/maxhq")),
             app: None,
+            desktop: false,
             home,
         }
     }
@@ -1217,11 +1246,41 @@ mod tests {
         let text = systemd_unit(
             Path::new("/opt/max hq/100%/$bin/maxd"),
             "/run/wrappers/bin:/usr/bin",
+            false,
         );
         assert!(text.contains("ExecStart=\"/opt/max hq/100%%/$$bin/maxd\" run\n"));
         assert!(text.contains("Environment=\"PATH=/run/wrappers/bin:/usr/bin\"\n"));
         assert!(text.contains("Restart=always\n"));
         assert!(text.contains("WantedBy=default.target\n"));
+        assert!(!text.contains(DESKTOP_ENV), "a server's maxd has no mark");
+    }
+
+    #[test]
+    fn the_desktop_apps_unit_marks_its_maxd() {
+        let text = systemd_unit(Path::new("/home/me/.local/bin/maxd"), "/usr/bin", true);
+        assert!(text.contains(
+            "Environment=\"PATH=/usr/bin\"\nEnvironment=MAXD_DESKTOP=1\nRestart=always\n"
+        ));
+        // The app's own reading of the unit still finds the program.
+        assert_eq!(
+            maxhq_core::service::program_in_unit(&text),
+            Some(PathBuf::from("/home/me/.local/bin/maxd"))
+        );
+    }
+
+    #[test]
+    fn install_marks_the_desktop_apps_unit_and_only_its() {
+        let dir = TempDir::new();
+        let mut setup = setup(&dir, Manager::Systemd);
+        install(&setup, &mut Fake::default()).unwrap();
+        assert!(!fs::read_to_string(setup.file())
+            .unwrap()
+            .contains(DESKTOP_ENV));
+        setup.desktop = true;
+        install(&setup, &mut Fake::default()).unwrap();
+        assert!(fs::read_to_string(setup.file())
+            .unwrap()
+            .contains("Environment=MAXD_DESKTOP=1\n"));
     }
 
     // The service's PATH is a Unix unit's.
