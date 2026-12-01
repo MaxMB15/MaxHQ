@@ -111,14 +111,6 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The protocol to the `maxd` in `distro`.
-    pub fn wsl(distro: &str) -> Self {
-        Self::Wsl {
-            distro: distro.to_owned(),
-            inner: Box::new(Self::Plain),
-        }
-    }
-
     /// The flags after `maxd proxy` that ask for this.
     pub fn flags(&self) -> Vec<String> {
         match self {
@@ -686,6 +678,14 @@ mod tests {
     use tokio::io::{duplex, DuplexStream};
     use tokio::task::JoinHandle;
 
+    /// The protocol to the `maxd` in `distro`.
+    fn protocol_in(distro: &str) -> Mode {
+        Mode::Wsl {
+            distro: distro.to_owned(),
+            inner: Box::new(Mode::Plain),
+        }
+    }
+
     // Long, since a loaded machine can leave a task waiting for seconds.
     // Only a failing test waits it out.
     const WAIT: Duration = Duration::from_secs(30);
@@ -813,9 +813,9 @@ mod tests {
             ),
             (
                 Some("maxd proxy --wsl Ubuntu-24.04".to_owned()),
-                Mode::wsl("Ubuntu-24.04"),
+                protocol_in("Ubuntu-24.04"),
             ),
-            (Some(wrap("maxd proxy --wsl Debian")), Mode::wsl("Debian")),
+            (Some(wrap("maxd proxy --wsl Debian")), protocol_in("Debian")),
             (
                 Some("maxd proxy --wsl Debian --ssh".to_owned()),
                 Mode::Wsl {
@@ -932,7 +932,7 @@ mod tests {
             Mode::Plain,
             Mode::Ssh,
             Mode::GuestSsh(id.parse().map(WorkspaceId).unwrap()),
-            Mode::wsl("Ubuntu"),
+            protocol_in("Ubuntu"),
             Mode::Wsl {
                 distro: "Ubuntu".to_owned(),
                 inner: Box::new(Mode::Ssh),

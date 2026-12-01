@@ -2360,11 +2360,8 @@ async fn forward<L: LinkControl>(id: LinkId, mut events: Receiver<LinkEvent>, co
                 live,
             } => core.timelines.deliver(id, agent, update, live),
             LinkEvent::Workflow { run, update } => core.workflows.deliver(id, run, *update),
-            LinkEvent::RouteWorked {
-                net,
-                route: Route::Ssh { host },
-            } => {
-                if let Err(error) = lock(&core.registry).record_good(id, &net, &host) {
+            LinkEvent::RouteWorked { net, route } => {
+                if let Err(error) = lock(&core.registry).record_good(id, &net, &route) {
                     tracing::warn!(%error, link = %id, "couldn't keep the route that worked");
                 }
             }

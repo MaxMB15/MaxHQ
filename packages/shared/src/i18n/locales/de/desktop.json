@@ -609,6 +609,7 @@
 	"MaxHQ learns it at the link's first hello.": "MaxHQ erfährt dies beim ersten Verbindungsaufbau.",
 	"MaxHQ stopped responding while this visual ran last time, so it waits until you run it. If it stops MaxHQ again, quit and reopen it, and the visual waits again.": "MaxHQ hat beim letzten Ausführen dieser Visualisierung nicht mehr reagiert, deshalb wartet sie, bis du sie ausführst. Bleibt MaxHQ wieder hängen, beende MaxHQ und öffne es erneut. Die Visualisierung wartet dann wieder.",
 	"MaxHQ tries them from the top": "MaxHQ probiert sie von oben nach unten",
+	"The PC's SSH hosts, which MaxHQ tries from the top": "Die SSH-Hosts des PCs, die MaxHQ von oben nach unten probiert",
 	"MaxHQ writes only skill folders and links. It never touches settings.json, settings.local.json, config.toml or skillOverrides.": "MaxHQ schreibt nur Skill-Ordner und Verknüpfungen. settings.json, settings.local.json, config.toml und skillOverrides bleiben unverändert.",
 	"MaxHQ {{version}}, protocol {{protocol_version}}": "MaxHQ {{version}}, Protokoll {{protocol_version}}",
 	"Maximize group": "Gruppe maximieren",
