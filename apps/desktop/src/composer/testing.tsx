@@ -218,11 +218,20 @@ export const fakeSource = (initial: {
 	return { source, update, upsert };
 };
 
-/** Native calls that find nothing until a test says otherwise, and keep the drop target's handlers. */
-export const fakeNative = ({ spelling = false }: { spelling?: boolean } = {}) => {
+/**
+ * Native calls that find nothing until a test says otherwise, and keep the
+ * drop target's handlers. `spelling` is the system's spell check, which
+ * corrects as you type too unless `corrects` says otherwise, as on a Mac.
+ */
+export const fakeNative = ({
+	spelling = false,
+	corrects = spelling,
+}: { spelling?: boolean; corrects?: boolean } = {}) => {
 	let drop: DropHandlers | null = null;
 	const native = {
 		hasNativeSpelling: () => spelling,
+		correctsSpelling: () => corrects,
+		missingDictionaries: vi.fn<ComposerNative["missingDictionaries"]>(async () => []),
 		checkSpelling: vi.fn<ComposerNative["checkSpelling"]>(async () => []),
 		spellingMenu: vi.fn<ComposerNative["spellingMenu"]>(async () => ({ kind: "none" })),
 		pickAttachments: vi.fn<ComposerNative["pickAttachments"]>(async () => []),

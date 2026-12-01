@@ -34,8 +34,8 @@ pub fn png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     allow(dead_code, reason = "only Windows thumbnails arrive this way")
 )]
 pub fn rgba_from_windows(mut pixels: Vec<u8>) -> Vec<u8> {
-    let opaque = pixels.chunks_exact(4).all(|pixel| pixel[3] == 0);
-    for pixel in pixels.chunks_exact_mut(4) {
+    let opaque = pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0);
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         if opaque {
             pixel[3] = 255;

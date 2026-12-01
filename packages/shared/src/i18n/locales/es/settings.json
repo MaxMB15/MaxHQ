@@ -93,8 +93,8 @@
 	"The Mac's own Cursor login, and an API key for Cursor in containers_linux": "La sesión de Cursor de este equipo y una clave API para Cursor en contenedores",
 	"Waiting for room on this Mac_windows": "Esperando espacio en este PC",
 	"Waiting for room on this Mac_linux": "Esperando espacio en este equipo",
-	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._windows": "Subraya las palabras mal escritas en el cuadro de mensaje y en las notas.",
-	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._linux": "Subraya las palabras mal escritas en el cuadro de mensaje y en las notas.",
+	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._windows": "Subraya las palabras mal escritas en el cuadro de mensaje y en las notas, con sugerencias al hacer clic derecho.",
+	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._linux": "Subraya las palabras mal escritas en el cuadro de mensaje y en las notas, con sugerencias al hacer clic derecho.",
 	"Dock badge_windows": "Globo de la barra de tareas",
 	"Dock badge_linux": "Globo del icono",
 	"How many agents need you, on the bell and on MaxHQ's icon in the Dock_windows": "Cuántos agentes te necesitan, en la campana y en el icono de MaxHQ en la barra de tareas",
@@ -1356,5 +1356,6 @@
 	"Not set up": "Sin configurar",
 	"Models in Local models": "Modelos en Modelos locales",
 	"Link a device to sign in with OpenRouter on it.": "Vincula un dispositivo para iniciar sesión con OpenRouter en él.",
-	"OpenRouter on {{name}}": "OpenRouter en {{name}}"
+	"OpenRouter on {{name}}": "OpenRouter en {{name}}",
+	"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.": "La revisión ortográfica no tiene diccionario para {{language}}. Instala el paquete {{package}} para añadir uno."
 }
