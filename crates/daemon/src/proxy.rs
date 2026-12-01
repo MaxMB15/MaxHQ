@@ -10,6 +10,12 @@
 //! carries that one stream's bytes on stdin and stdout, so an editor's
 //! Remote-SSH can use it as a ProxyCommand.
 //!
+//! `maxd proxy --ssh` serves an SSH session with this machine itself on
+//! stdin and stdout, as its own user. A WSL distro on another PC runs it
+//! for an editor, which reaches it through `maxd proxy --wsl <distro>
+//! --ssh` on that PC: the PC's `maxd` passes the flags after the distro on
+//! to the `maxd` in the distro.
+//!
 //! `maxd proxy --peer <device>` is what another device's key runs. It
 //! tells `maxd` which device dialed in a frame of its own before the
 //! client's bytes, and that frame is all that gives a connection a peer
@@ -89,9 +95,38 @@ pub enum Mode {
     Plain,
     /// One SSH session with a container workspace's guest.
     GuestSsh(WorkspaceId),
-    /// The protocol, byte for byte, to the `maxd` in this Windows
-    /// machine's WSL distro of that name, which `wsl.exe` starts.
-    Wsl(String),
+    /// One SSH session with this machine, as its own user, for an editor.
+    /// Only a WSL distro's PC asks for it, through [`Mode::Wsl`], so a
+    /// forced command never runs it here.
+    Ssh,
+    /// What `inner` says, carried by the `maxd` in this Windows machine's
+    /// WSL distro `distro`, which `wsl.exe` starts. `inner` is never
+    /// another `Wsl`.
+    Wsl {
+        /// The distro's name, as `wsl.exe -d` takes it.
+        distro: String,
+        /// What the `maxd` in the distro carries.
+        inner: Box<Mode>,
+    },
+}
+
+impl Mode {
+    /// The flags after `maxd proxy` that ask for this.
+    pub fn flags(&self) -> Vec<String> {
+        match self {
+            Self::Plain => Vec::new(),
+            Self::GuestSsh(workspace) => vec![
+                maxhq_client::wsl::GUEST_SSH_FLAG.to_owned(),
+                workspace.to_string(),
+            ],
+            Self::Ssh => vec![maxhq_client::wsl::SSH_FLAG.to_owned()],
+            Self::Wsl { distro, inner } => {
+                let mut flags = vec![WSL_FLAG.to_owned(), distro.clone()];
+                flags.extend(inner.flags());
+                flags
+            }
+        }
+    }
 }
 
 /// The name a guest SSH proxy says hello with.
@@ -103,20 +138,39 @@ const WRAP_START: &str = r#"sh -c 'PATH="$PATH:$HOME/.local/bin"; export PATH; e
 const WRAP_END: &str = "'";
 
 /// The command, after the wrapper.
-const COMMAND: &str = "maxd proxy";
-
-/// The flag that names a workspace.
-const GUEST_SSH: &str = " --guest-ssh ";
+const COMMAND: [&str; 2] = ["maxd", "proxy"];
 
 /// The flag that names a WSL distro.
-const WSL: &str = " --wsl ";
+const WSL_FLAG: &str = "--wsl";
+
+/// What the arguments after `maxd proxy` ask for: none, `--guest-ssh
+/// <workspace>`, `--ssh`, or `--wsl <distro>` followed by any of those
+/// three. None for anything else, peer and phone keys' flags included.
+pub fn parse(args: &[&str]) -> Option<Mode> {
+    match args {
+        [] => Some(Mode::Plain),
+        ["--guest-ssh", text] => workspace(text).map(Mode::GuestSsh),
+        ["--ssh"] => Some(Mode::Ssh),
+        ["--wsl", distro, rest @ ..] if maxhq_client::wsl::is_distro_name(distro) => {
+            match parse(rest)? {
+                Mode::Wsl { .. } => None,
+                inner => Some(Mode::Wsl {
+                    distro: (*distro).to_owned(),
+                    inner: Box::new(inner),
+                }),
+            }
+        }
+        _ => None,
+    }
+}
 
 /// What a key whose forced command is `maxd proxy` lets through, from the
 /// command the client asked for, which sshd puts in SSH_ORIGINAL_COMMAND.
-/// No command is the plain proxy. A command must be exactly
-/// `maxd proxy`, `maxd proxy --guest-ssh <workspace>` or `maxd proxy
-/// --wsl <distro>`, either bare or in the wrapper a client adds. Nothing
-/// in it reaches a shell: the distro goes to `wsl.exe` as one argument.
+/// No command is the plain proxy. A command must be exactly `maxd proxy`
+/// and what [`parse`] takes, words apart by single spaces, either bare or
+/// in the wrapper a client adds, and never a bare `--ssh`, which a forced
+/// key has no need of. Nothing in it reaches a shell: a distro and its
+/// flags go to `wsl.exe` as arguments of their own.
 pub fn forced(original: Option<&OsStr>) -> Result<Mode, NotAProxy> {
     let Some(original) = original.filter(|original| !original.is_empty()) else {
         return Ok(Mode::Plain);
@@ -126,19 +180,12 @@ pub fn forced(original: Option<&OsStr>) -> Result<Mode, NotAProxy> {
         .strip_prefix(WRAP_START)
         .and_then(|rest| rest.strip_suffix(WRAP_END))
         .unwrap_or(original);
-    let rest = command.strip_prefix(COMMAND).ok_or(NotAProxy)?;
-    if rest.is_empty() {
-        return Ok(Mode::Plain);
+    let words: Vec<&str> = command.split(' ').collect();
+    let rest = words.strip_prefix(&COMMAND[..]).ok_or(NotAProxy)?;
+    match parse(rest) {
+        Some(Mode::Ssh) | None => Err(NotAProxy),
+        Some(mode) => Ok(mode),
     }
-    if let Some(distro) = rest.strip_prefix(WSL) {
-        return maxhq_client::wsl::is_distro_name(distro)
-            .then(|| Mode::Wsl(distro.to_owned()))
-            .ok_or(NotAProxy);
-    }
-    rest.strip_prefix(GUEST_SSH)
-        .and_then(workspace)
-        .map(Mode::GuestSsh)
-        .ok_or(NotAProxy)
 }
 
 /// What a peer, phone or pairing key, whose forced command is `maxd proxy
@@ -147,7 +194,7 @@ pub fn forced(original: Option<&OsStr>) -> Result<Mode, NotAProxy> {
 pub fn forced_peer(original: Option<&OsStr>) -> Result<(), NotAProxy> {
     match forced(original)? {
         Mode::Plain => Ok(()),
-        Mode::GuestSsh(_) | Mode::Wsl(_) => Err(NotAProxy),
+        Mode::GuestSsh(_) | Mode::Ssh | Mode::Wsl { .. } => Err(NotAProxy),
     }
 }
 
@@ -236,10 +283,11 @@ pub fn run_guest_ssh(path: &Path, workspace: WorkspaceId) -> Result<(), ProxyErr
     })?
 }
 
-/// Carries the protocol to the `maxd` in WSL distro `distro` on this
-/// Windows machine: `wsl.exe` starts `maxd proxy` there with this
-/// process's stdin, stdout and stderr, so its stderr says why it ended.
-pub fn run_wsl(distro: &str) -> Result<(), ProxyError> {
+/// Has the `maxd` in WSL distro `distro` on this Windows machine carry
+/// what `inner` says: `wsl.exe` starts `maxd proxy` there with `inner`'s
+/// flags and this process's stdin, stdout and stderr, so its stderr says
+/// why it ended.
+pub fn run_wsl(distro: &str, inner: &Mode) -> Result<(), ProxyError> {
     if !cfg!(windows) {
         return Err(ProxyError::Refused("WSL runs only on Windows".to_owned()));
     }
@@ -248,9 +296,11 @@ pub fn run_wsl(distro: &str) -> Result<(), ProxyError> {
             "that isn't a WSL distro's name".to_owned(),
         ));
     }
+    let flags = inner.flags();
+    let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     let mut command = std::process::Command::new(maxhq_client::wsl::PROGRAM);
     command
-        .args(maxhq_client::wsl::proxy_args(distro))
+        .args(maxhq_client::wsl::proxy_args(distro, &flags))
         .env_remove("SSH_ORIGINAL_COMMAND");
     maxhq_os::launcher::without_window(&mut command);
     let status = command.status().map_err(|err| match err.kind() {
@@ -628,6 +678,14 @@ mod tests {
     use tokio::io::{duplex, DuplexStream};
     use tokio::task::JoinHandle;
 
+    /// The protocol to the `maxd` in `distro`.
+    fn protocol_in(distro: &str) -> Mode {
+        Mode::Wsl {
+            distro: distro.to_owned(),
+            inner: Box::new(Mode::Plain),
+        }
+    }
+
     // Long, since a loaded machine can leave a task waiting for seconds.
     // Only a failing test waits it out.
     const WAIT: Duration = Duration::from_secs(30);
@@ -755,11 +813,29 @@ mod tests {
             ),
             (
                 Some("maxd proxy --wsl Ubuntu-24.04".to_owned()),
-                Mode::Wsl("Ubuntu-24.04".to_owned()),
+                protocol_in("Ubuntu-24.04"),
+            ),
+            (Some(wrap("maxd proxy --wsl Debian")), protocol_in("Debian")),
+            (
+                Some("maxd proxy --wsl Debian --ssh".to_owned()),
+                Mode::Wsl {
+                    distro: "Debian".to_owned(),
+                    inner: Box::new(Mode::Ssh),
+                },
             ),
             (
-                Some(wrap("maxd proxy --wsl Debian")),
-                Mode::Wsl("Debian".to_owned()),
+                Some(wrap("maxd proxy --wsl Debian --ssh")),
+                Mode::Wsl {
+                    distro: "Debian".to_owned(),
+                    inner: Box::new(Mode::Ssh),
+                },
+            ),
+            (
+                Some(wrap(&format!("maxd proxy --wsl Ubuntu --guest-ssh {id}"))),
+                Mode::Wsl {
+                    distro: "Ubuntu".to_owned(),
+                    inner: Box::new(Mode::GuestSsh(id.parse().map(WorkspaceId).unwrap())),
+                },
             ),
         ];
         for (original, mode) in passed {
@@ -802,6 +878,18 @@ mod tests {
             "maxd proxy --wsl $(id)".to_owned(),
             "maxd proxy --wsl Ubuntu\nid".to_owned(),
             "maxd proxy --wsl=Ubuntu".to_owned(),
+            "maxd proxy --ssh".to_owned(),
+            wrap("maxd proxy --ssh"),
+            "maxd proxy --wsl Ubuntu --ssh ".to_owned(),
+            "maxd proxy --wsl Ubuntu  --ssh".to_owned(),
+            "maxd proxy --wsl Ubuntu --ssh --ssh".to_owned(),
+            "maxd proxy --wsl Ubuntu --ssh; id".to_owned(),
+            "maxd proxy --wsl Ubuntu --wsl Debian".to_owned(),
+            "maxd proxy --wsl Ubuntu --wsl Debian --ssh".to_owned(),
+            "maxd proxy --wsl Ubuntu --peer 0199a7c2".to_owned(),
+            format!("maxd proxy --wsl Ubuntu --guest-ssh {upper}"),
+            format!("maxd proxy --wsl Ubuntu --guest-ssh {id} --ssh"),
+            format!("maxd proxy --guest-ssh {id} --wsl Ubuntu"),
             "maxd proxy; id".to_owned(),
             "maxd proxy | sh".to_owned(),
             "maxd proxy\nid".to_owned(),
@@ -829,10 +917,39 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn only_windows_carries_a_wsl_proxy() {
-        assert_eq!(
-            run_wsl("Ubuntu").unwrap_err().to_string(),
-            "WSL runs only on Windows"
-        );
+        for inner in [Mode::Plain, Mode::Ssh] {
+            assert_eq!(
+                run_wsl("Ubuntu", &inner).unwrap_err().to_string(),
+                "WSL runs only on Windows"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mode_asks_for_itself_with_its_flags() {
+        let id = "0199a7c2-0000-7000-8000-0000000000aa";
+        let modes = [
+            Mode::Plain,
+            Mode::Ssh,
+            Mode::GuestSsh(id.parse().map(WorkspaceId).unwrap()),
+            protocol_in("Ubuntu"),
+            Mode::Wsl {
+                distro: "Ubuntu".to_owned(),
+                inner: Box::new(Mode::Ssh),
+            },
+            Mode::Wsl {
+                distro: "Ubuntu".to_owned(),
+                inner: Box::new(Mode::GuestSsh(id.parse().map(WorkspaceId).unwrap())),
+            },
+        ];
+        for mode in modes {
+            let flags = mode.flags();
+            let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
+            assert_eq!(parse(&flags), Some(mode));
+        }
+        assert_eq!(parse(&["--ssh", "--ssh"]), None);
+        assert_eq!(parse(&["--wsl", "Ubuntu", "--wsl", "Debian"]), None);
+        assert_eq!(parse(&["--peer", id]), None);
     }
 
     #[test]

@@ -3,7 +3,9 @@
 
 // The SSH hosts a link tries, in order, with the one that worked last on
 // this network marked. Each change goes to the app at once, which tries the
-// list from the top the next time it connects.
+// list from the top the next time it connects. A WSL distro on another PC
+// lists its PC's SSH hosts, since that's the hop that changes between
+// networks; a distro on this PC has no routes to pick.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -12,7 +14,7 @@ import { type FormEvent, useState } from "react";
 import { useServices } from "@/app/services";
 import { FIELD, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
 import { failureOf, type Note } from "@/settings/result";
-import type { LinkId } from "@maxhq/shared/bindings";
+import type { LinkId, Route } from "@maxhq/shared/bindings";
 import { linkRoutes } from "@maxhq/shared/status/reach";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -25,11 +27,16 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 	const [busy, setBusy] = useState(false);
 	const [note, setNote] = useState<Note | null>(null);
 	const found = view.tables.device_link.get(link);
-	if (!found || found.route.type !== "ssh") return null;
-	const routes = linkRoutes(found).flatMap((r) =>
-		r.route.type === "ssh" ? [{ host: r.route.host, good: r.last_good_here }] : []
-	);
+	if (!found || hostOf(found.route) === null) return null;
+	const routes = linkRoutes(found).flatMap((r) => {
+		const host = hostOf(r.route);
+		return host === null ? [] : [{ host, good: r.last_good_here }];
+	});
 	const hosts = routes.map((r) => r.host);
+	const hint =
+		found.route.type === "wsl"
+			? t("The PC's SSH hosts, which MaxHQ tries from the top")
+			: t("MaxHQ tries them from the top");
 
 	const save = async (next: string[]) => {
 		setBusy(true);
@@ -69,7 +76,7 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 		<Section
 			title={t("Routes")}
 			label={t("Routes to {{name}}", { name: found.name })}
-			hint={note ? <StatusNote note={note} /> : t("MaxHQ tries them from the top")}
+			hint={note ? <StatusNote note={note} /> : hint}
 		>
 			<ol aria-label={t("SSH hosts")} className="flex flex-col">
 				{routes.map((route, i) => (
@@ -134,4 +141,20 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 			</form>
 		</Section>
 	);
+};
+
+/**
+ * The SSH host a route goes over, which is what the list shows and sets:
+ * an SSH device's own, or the PC's for a WSL distro on another PC. Null for
+ * a route with none.
+ */
+const hostOf = (route: Route): string | null => {
+	switch (route.type) {
+		case "ssh":
+			return route.host;
+		case "wsl":
+			return route.via;
+		case "local":
+			return null;
+	}
 };

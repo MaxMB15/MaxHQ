@@ -110,7 +110,7 @@ impl Transport for System {
                     distro,
                     via: Some(host),
                 } => {
-                    let Some(command) = wsl::via_command(distro) else {
+                    let Some(command) = wsl::via_command(distro, &[]) else {
                         return Err(DialError::refused("that isn't a WSL distro's name"));
                     };
                     self.masters.dial(host, config, None, &command).await

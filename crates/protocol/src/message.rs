@@ -3168,6 +3168,14 @@ pub const WINDOWS_SHELL_SINCE: u32 = 67;
 /// offers no distro of it. Since protocol 68.
 pub const WSL_SINCE: u32 = 68;
 
+/// The protocol version whose `maxd` first serves SSH on stdin and stdout
+/// with `maxd proxy --ssh`, and on Windows passes `--ssh` and
+/// `--guest-ssh <workspace>` on to a distro with `maxd proxy --wsl
+/// <distro>`, so an editor reaches a WSL distro on another PC, and the
+/// containers in one. An older one refuses those commands, so the app says
+/// to update it. Since protocol 69.
+pub const WSL_EDITORS_SINCE: u32 = 69;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

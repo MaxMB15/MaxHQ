@@ -321,18 +321,33 @@ impl Registry {
     /// Sets a device's routes, in the order they're tried. The first is the
     /// device's host, and each is checked as [`Registry::add`] checks one.
     /// A route dropped from the list is forgotten where it last worked.
+    ///
+    /// A WSL distro on another PC takes the PC's SSH hosts, since that's
+    /// the hop that changes from one network to the next; each is stored
+    /// as the distro's route word through that host.
     pub fn set_routes(&self, link: LinkId, hosts: &[String]) -> Result<LinkSpec, RegistryError> {
         if link == local_link() {
             return Err(RegistryError::Local);
         }
-        if matches!(self.get(link)?.route, Route::Wsl { .. }) {
-            return Err(RegistryError::BadHost(
-                "a WSL distro is reached through its PC, so it has no other routes",
-            ));
-        }
-        let mut checked: Vec<&str> = Vec::with_capacity(hosts.len());
+        let distro = match self.get(link)?.route {
+            Route::Wsl { via: None, .. } => {
+                return Err(RegistryError::BadHost(
+                    "a WSL distro on this PC is reached through wsl.exe, so it has no other routes",
+                ));
+            }
+            Route::Wsl {
+                distro,
+                via: Some(_),
+            } => Some(distro),
+            Route::Local | Route::Ssh { .. } => None,
+        };
+        let mut checked: Vec<String> = Vec::with_capacity(hosts.len());
         for host in hosts {
             let host = check_host(host)?;
+            let host = match &distro {
+                Some(distro) => maxhq_client::wsl::route_word(distro, Some(host)),
+                None => host.to_owned(),
+            };
             if !checked.contains(&host) {
                 checked.push(host);
             }
@@ -385,17 +400,19 @@ impl Registry {
         self.get(link)
     }
 
-    /// Notes that `host` reached the device on network `net`, so it's
-    /// tried first there next time. A host that isn't one of the device's
-    /// routes is ignored.
-    pub fn record_good(&self, link: LinkId, net: &str, host: &str) -> Result<(), RegistryError> {
+    /// Notes that `route` reached the device on network `net`, so it's
+    /// tried first there next time. A route that isn't one of the
+    /// device's routes is ignored, and so is this machine.
+    pub fn record_good(&self, link: LinkId, net: &str, route: &Route) -> Result<(), RegistryError> {
         let device = self.get(link)?;
-        let route = Route::Ssh {
-            host: host.to_owned(),
-        };
-        if device.route != route && !device.fallbacks.contains(&route) {
+        if device.route != *route && !device.fallbacks.contains(route) {
             return Ok(());
         }
+        let host = match route {
+            Route::Ssh { host } => host.clone(),
+            Route::Wsl { .. } => maxhq_client::wsl::word_of_route(route).unwrap_or_default(),
+            Route::Local => return Ok(()),
+        };
         let at = i64::try_from(Timestamp::now().0).unwrap_or(i64::MAX);
         self.conn.execute(
             "INSERT INTO last_good (link, net, host, at) VALUES (?1, ?2, ?3, ?4)
@@ -851,6 +868,74 @@ mod tests {
     }
 
     #[test]
+    fn a_wsl_distro_on_another_pc_takes_the_pcs_other_hosts() {
+        let registry = Registry::in_memory().unwrap();
+        let there = registry.add("wsl:Ubuntu@dev@pc").unwrap();
+        let wsl = |via: &str| Route::Wsl {
+            distro: "Ubuntu".into(),
+            via: Some(via.into()),
+        };
+        let set = registry
+            .set_routes(
+                there.id,
+                &[
+                    "dev@pc-tail".into(),
+                    " dev@pc ".into(),
+                    "dev@pc-tail".into(),
+                ],
+            )
+            .unwrap();
+        assert_eq!(set.route, wsl("dev@pc-tail"));
+        assert_eq!(set.fallbacks, [wsl("dev@pc")]);
+        assert_eq!(registry.get(there.id).unwrap(), set);
+        // A host is checked as an SSH host, and a route word is refused.
+        for bad in ["-oProxyCommand=x", "dev@pc;id", "wsl:Debian@dev@pc", ""] {
+            assert!(
+                matches!(
+                    registry.set_routes(there.id, &[bad.into()]),
+                    Err(RegistryError::BadHost(_))
+                ),
+                "{bad}"
+            );
+        }
+
+        // The route that worked is kept per network, and only while the
+        // distro still has it.
+        registry
+            .record_good(there.id, "home", &wsl("dev@pc"))
+            .unwrap();
+        registry
+            .record_good(there.id, "work", &wsl("dev@pc-tail"))
+            .unwrap();
+        registry
+            .record_good(there.id, "cafe", &wsl("dev@elsewhere"))
+            .unwrap();
+        registry
+            .record_good(
+                there.id,
+                "cafe",
+                &Route::Ssh {
+                    host: "dev@pc".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            registry.get(there.id).unwrap().last_good,
+            BTreeMap::from([
+                ("home".to_owned(), wsl("dev@pc")),
+                ("work".to_owned(), wsl("dev@pc-tail")),
+            ])
+        );
+        let set = registry
+            .set_routes(there.id, &["dev@pc-tail".into()])
+            .unwrap();
+        assert_eq!(
+            set.last_good,
+            BTreeMap::from([("work".to_owned(), wsl("dev@pc-tail"))])
+        );
+    }
+
+    #[test]
     fn adding_a_host_twice_keeps_one_device() {
         let registry = Registry::in_memory().unwrap();
         let first = registry.add("dev@devbox").unwrap();
@@ -1151,14 +1236,19 @@ mod tests {
         registry
             .set_routes(device.id, &strings(&["devbox", "devbox-tail"]))
             .unwrap();
-        registry.record_good(device.id, "home", "devbox").unwrap();
-        registry.record_good(device.id, "cafe", "devbox").unwrap();
+        let ssh = |host: &str| Route::Ssh { host: host.into() };
         registry
-            .record_good(device.id, "cafe", "devbox-tail")
+            .record_good(device.id, "home", &ssh("devbox"))
+            .unwrap();
+        registry
+            .record_good(device.id, "cafe", &ssh("devbox"))
+            .unwrap();
+        registry
+            .record_good(device.id, "cafe", &ssh("devbox-tail"))
             .unwrap();
         // A host that isn't a route is ignored.
         registry
-            .record_good(device.id, "work", "elsewhere")
+            .record_good(device.id, "work", &ssh("elsewhere"))
             .unwrap();
         let kept = registry.get(device.id).unwrap().last_good;
         assert_eq!(
@@ -1269,9 +1359,7 @@ mod tests {
         assert_eq!(registry.phone_books().unwrap(), [first]);
 
         // The last route that worked stays only while the book has it.
-        let Route::Ssh { host: lan } = ssh("192.0.2.7") else {
-            unreachable!()
-        };
+        let lan = ssh("192.0.2.7");
         registry.record_good(devbox, "home", &lan).unwrap();
         registry.record_good(devbox, "away", &lan).unwrap();
 

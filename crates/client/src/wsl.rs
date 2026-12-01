@@ -78,16 +78,48 @@ pub fn exec_args(distro: &str, script: &str, args: &[&str]) -> Vec<String> {
     all
 }
 
-/// The arguments for `wsl.exe` that start `maxd proxy` in `distro`.
-pub fn proxy_args(distro: &str) -> Vec<String> {
-    exec_args(distro, &in_distro(PROXY_SCRIPT), &[])
+/// The `maxd proxy` flag that serves an SSH session with the distro on
+/// stdin and stdout, for an editor's Remote-SSH.
+pub const SSH_FLAG: &str = "--ssh";
+
+/// The `maxd proxy` flag that carries an SSH session with one of the
+/// distro's container workspaces, named next.
+pub const GUEST_SSH_FLAG: &str = "--guest-ssh";
+
+/// The arguments for `wsl.exe` that start `maxd proxy` in `distro`, with
+/// `flags` after it. With no flags it carries the link, as it always has.
+/// The flags go to `sh` as arguments of their own, never into the script.
+pub fn proxy_args(distro: &str, flags: &[&str]) -> Vec<String> {
+    if flags.is_empty() {
+        return exec_args(distro, &in_distro(PROXY_SCRIPT), &[]);
+    }
+    let script = in_distro(&format!(r#"{PROXY_SCRIPT} "$@""#));
+    let args: Vec<&str> = std::iter::once("maxd")
+        .chain(flags.iter().copied())
+        .collect();
+    exec_args(distro, &script, &args)
 }
 
 /// What a client runs over SSH on a Windows machine to reach the `maxd`
-/// in its distro `distro`: that machine's own `maxd`, which starts
-/// `wsl.exe` with [`proxy_args`]. None for a name that isn't a distro's.
-pub fn via_command(distro: &str) -> Option<String> {
-    is_distro_name(distro).then(|| format!("maxd proxy --wsl {distro}"))
+/// in its distro `distro`, with `flags` for the `maxd proxy` there: that
+/// machine's own `maxd`, which starts `wsl.exe` with [`proxy_args`]. None
+/// for a name that isn't a distro's, or a flag that isn't one plain word.
+pub fn via_command(distro: &str, flags: &[&str]) -> Option<String> {
+    let plain = |flag: &&str| {
+        !flag.is_empty()
+            && flag
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    };
+    if !is_distro_name(distro) || !flags.iter().all(plain) {
+        return None;
+    }
+    let mut command = format!("maxd proxy --wsl {distro}");
+    for flag in flags {
+        command.push(' ');
+        command.push_str(flag);
+    }
+    Some(command)
 }
 
 /// What a WSL route written as one word starts with.
@@ -361,7 +393,7 @@ mod tests {
     #[test]
     fn the_link_runs_maxd_proxy_word_for_word() {
         assert_eq!(
-            proxy_args("Ubuntu"),
+            proxy_args("Ubuntu", &[]),
             [
                 "-d",
                 "Ubuntu",
@@ -387,6 +419,40 @@ mod tests {
                 "maxhq",
                 "a b"
             ]
+        );
+    }
+
+    #[test]
+    fn flags_go_to_maxd_proxy_as_arguments_of_their_own() {
+        let args = proxy_args("Ubuntu", &[GUEST_SSH_FLAG, "a b"]);
+        assert_eq!(args[..5], ["-d", "Ubuntu", "--exec", "sh", "-c"]);
+        assert!(args[5].ends_with(r#"exec maxd proxy "$@""#));
+        assert_eq!(args[6..], ["maxd", "--guest-ssh", "a b"]);
+    }
+
+    /// The script hands its flags to the `maxd` it finds, each one whole.
+    #[cfg(unix)]
+    #[test]
+    fn a_distro_runs_maxd_proxy_with_the_flags() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("maxhq-wsl-{}", std::process::id()));
+        let bin = dir.join(".local").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let maxd = bin.join("maxd");
+        std::fs::write(&maxd, "#!/bin/sh\nprintf '[%s]' \"$@\"\n").unwrap();
+        std::fs::set_permissions(&maxd, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let args = proxy_args("Ubuntu", &[SSH_FLAG, "a b"]);
+        let out = std::process::Command::new("sh")
+            .args(&args[4..])
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            "[proxy][--ssh][a b]"
         );
     }
 
@@ -424,10 +490,21 @@ mod tests {
     #[test]
     fn a_link_through_a_windows_machine_asks_its_maxd() {
         assert_eq!(
-            via_command("Ubuntu-24.04").as_deref(),
+            via_command("Ubuntu-24.04", &[]).as_deref(),
             Some("maxd proxy --wsl Ubuntu-24.04")
         );
-        assert_eq!(via_command("Ubuntu & calc"), None);
+        assert_eq!(
+            via_command("Ubuntu", &[SSH_FLAG]).as_deref(),
+            Some("maxd proxy --wsl Ubuntu --ssh")
+        );
+        let workspace = "0b6f6f43-5f31-4e8b-9d0e-5bd1b5d1e2a3";
+        assert_eq!(
+            via_command("Ubuntu", &[GUEST_SSH_FLAG, workspace]),
+            Some(format!("maxd proxy --wsl Ubuntu --guest-ssh {workspace}"))
+        );
+        assert_eq!(via_command("Ubuntu & calc", &[]), None);
+        assert_eq!(via_command("Ubuntu", &["--ssh; calc"]), None);
+        assert_eq!(via_command("Ubuntu", &[""]), None);
     }
 
     #[test]
