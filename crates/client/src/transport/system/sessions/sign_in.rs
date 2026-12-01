@@ -319,7 +319,7 @@ impl Signer for Ask {
 
 /// Why a key file behind a passphrase didn't sign in.
 fn passphrase(file: &Path, state: AgentState) -> String {
-    let shown = file.display().to_string();
+    let shown = typed(file);
     let add = if shown.contains(' ') {
         format!("ssh-add \"{shown}\"")
     } else {
@@ -335,5 +335,17 @@ fn passphrase(file: &Path, state: AgentState) -> String {
         AgentState::Off => format!(
             "{shown} has a passphrase and your SSH config turns the agent off for this host, so turn it on and run {add}"
         ),
+    }
+}
+
+/// `file` as you'd type it into a shell. On Windows `ssh -G` gives
+/// `~/.ssh/...` with forward slashes, so a filled-in path mixes both kinds
+/// of separator, and the backslash alone reads as a Windows path.
+fn typed(file: &Path) -> String {
+    let shown = file.display().to_string();
+    if cfg!(windows) {
+        shown.replace('/', "\\")
+    } else {
+        shown
     }
 }
