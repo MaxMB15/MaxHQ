@@ -9,6 +9,8 @@ use std::io;
 use std::os::windows::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+use maxhq_os::path::plain;
+
 /// Opens a reparse point itself rather than what it points at.
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
@@ -65,22 +67,43 @@ pub fn symlink(target: &Path, link: &Path) -> io::Result<()> {
         Some(folder) => folder.join(&target),
         None => target.clone(),
     };
-    let made = if fs::metadata(&points_at).is_ok_and(|meta| meta.is_dir()) {
+    let folder = fs::metadata(&points_at).is_ok_and(|meta| meta.is_dir());
+    let made = if folder {
         std::os::windows::fs::symlink_dir(&target, link)
     } else {
         std::os::windows::fs::symlink_file(&target, link)
     };
-    made.map_err(|err| {
-        if err.raw_os_error() == Some(PRIVILEGE_NOT_HELD) {
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Windows makes links only with Developer Mode on (Settings, System, \
-                 For developers) or for an administrator",
-            )
-        } else {
-            err
+    match made {
+        // A junction stands in for a folder's link, since any user can
+        // make one. It can't point at a file, and a copy wouldn't follow
+        // the file as a link does, so a file's link still needs the rights.
+        Err(err) if err.raw_os_error() == Some(PRIVILEGE_NOT_HELD) && folder => {
+            maxhq_os::link::junction(link, &points_at, &target)
         }
-    })
+        Err(err) if err.raw_os_error() == Some(PRIVILEGE_NOT_HELD) => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Windows makes links to files only with Developer Mode on (Settings, System, \
+             For developers) or for an administrator",
+        )),
+        done => done,
+    }
+}
+
+pub fn read_link(path: &Path) -> io::Result<PathBuf> {
+    // A junction made in place of a link reads as the target it was made
+    // with, while that still leads where the junction does. Once the
+    // folders have moved it reads as where it really points, so a caller
+    // comparing targets sees it's stale.
+    if let Ok(Some((points_at, shown))) = maxhq_os::link::junction_names(path) {
+        let base = path.parent().unwrap_or(Path::new(""));
+        let leads = std::path::absolute(base.join(&shown)).map(plain);
+        return Ok(if leads.is_ok_and(|leads| leads == points_at) {
+            shown
+        } else {
+            points_at
+        });
+    }
+    fs::read_link(path).map(plain)
 }
 
 /// Whether what's at `path` is a link to a folder, which Windows removes

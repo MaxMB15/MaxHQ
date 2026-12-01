@@ -4,7 +4,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn open_regular(path: &Path, follow: bool) -> io::Result<File> {
     let mut flags = libc::O_NONBLOCK;
@@ -32,6 +32,10 @@ pub fn chown_link(path: &Path, uid: u32, gid: u32) -> io::Result<()> {
 
 pub fn symlink(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
+}
+
+pub fn read_link(path: &Path) -> io::Result<PathBuf> {
+    fs::read_link(path)
 }
 
 pub fn remove_link(path: &Path) -> io::Result<()> {
