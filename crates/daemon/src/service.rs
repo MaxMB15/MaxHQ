@@ -27,7 +27,9 @@ use std::time::Duration;
 
 use maxhq_core::fs::{write_atomic, Atomic};
 use maxhq_core::paths::MaxdLayout;
-use maxhq_core::service::{launcher_log, launcher_program, restart_command, task_file, task_xml};
+use maxhq_core::service::{
+    launcher_log, launcher_program, restart_command, task_file, task_xml, APP_ENV, APP_KEY,
+};
 use maxhq_os::fsmode;
 use thiserror::Error;
 
@@ -233,6 +235,11 @@ pub struct Setup {
     /// launcher and `maxd`'s builds, and the data folder inside. `None`
     /// elsewhere.
     pub app: Option<PathBuf>,
+    /// On Linux, the file that goes when you remove the app this `maxd`
+    /// came in, which the app names in [`APP_ENV`] and the unit keeps, so
+    /// `maxd` can uninstall itself once it's gone. `None` elsewhere, and
+    /// for a `maxd` you installed yourself.
+    pub app_file: Option<PathBuf>,
 }
 
 impl Setup {
@@ -268,10 +275,8 @@ impl Setup {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .ok_or(ServiceError::NoHome)?;
-        let config_home = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-            .unwrap_or_else(|| home.join(".config"));
+        let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let config_home = maxhq_core::service::config_home(&home, xdg.as_deref());
         let uid = user_id()?;
         if uid == 0 {
             return Err(ServiceError::Root);
@@ -282,6 +287,9 @@ impl Setup {
         })?;
         let exe = stable_exe(&home, exe);
         let (path, left_out) = service_path(std::env::var_os("PATH").as_deref(), &home);
+        let app_file = std::env::var_os(APP_ENV)
+            .map(PathBuf::from)
+            .filter(|file| manager == Manager::Systemd && file.is_absolute());
         Ok(Self {
             manager,
             home,
@@ -295,6 +303,7 @@ impl Setup {
             data: maxhq_core::paths::data_dir(),
             runtime: maxhq_core::paths::runtime_dir(),
             app: None,
+            app_file,
         })
     }
 
@@ -328,6 +337,7 @@ impl Setup {
             data: Some(data),
             runtime: maxhq_core::paths::runtime_dir(),
             app: Some(app),
+            app_file: None,
             home,
         })
     }
@@ -390,7 +400,7 @@ impl Setup {
     pub fn contents(&self) -> String {
         match self.manager {
             Manager::Launchd => plist(&self.exe, &self.path, &self.log_file()),
-            Manager::Systemd => systemd_unit(&self.exe, &self.path),
+            Manager::Systemd => systemd_unit(&self.exe, &self.path, self.app_file.as_deref()),
             Manager::TaskScheduler => {
                 self.task_contents(&maxhq_os::home::user_sid().unwrap_or_default())
             }
@@ -650,15 +660,24 @@ pub fn plist(exe: &Path, path: &str, log: &Path) -> String {
 }
 
 /// The systemd user unit. systemd starts `maxd run` with your user manager
-/// and again whenever it exits.
-pub fn systemd_unit(exe: &Path, path: &str) -> String {
+/// and again whenever it exits. With `app`, the unit names the file that
+/// goes when you remove the app, which `maxd` watches.
+pub fn systemd_unit(exe: &Path, path: &str, app: Option<&Path>) -> String {
     let exe = systemd_quote(&exe.to_string_lossy(), true);
     let path = systemd_quote(&format!("PATH={path}"), false);
+    let app = app
+        .map(|app| {
+            format!(
+                "{APP_KEY}={}\n",
+                systemd_quote(&app.to_string_lossy(), true)
+            )
+        })
+        .unwrap_or_default();
     format!(
         "# Written by `maxd service install`. `maxd service uninstall` removes it.
 [Unit]
 Description=MaxHQ daemon, which watches the AI coding agents on this device
-
+{app}
 [Service]
 ExecStart={exe} run
 Environment={path}
@@ -1171,6 +1190,7 @@ mod tests {
             data: Some(home.join("Library/Application Support/MaxHQ")),
             runtime: Some(dir.path().join("run/maxhq")),
             app: None,
+            app_file: None,
             home,
         }
     }
@@ -1217,11 +1237,38 @@ mod tests {
         let text = systemd_unit(
             Path::new("/opt/max hq/100%/$bin/maxd"),
             "/run/wrappers/bin:/usr/bin",
+            None,
         );
         assert!(text.contains("ExecStart=\"/opt/max hq/100%%/$$bin/maxd\" run\n"));
         assert!(text.contains("Environment=\"PATH=/run/wrappers/bin:/usr/bin\"\n"));
         assert!(text.contains("Restart=always\n"));
         assert!(text.contains("WantedBy=default.target\n"));
+        assert!(!text.contains("X-MaxHQ-App"), "maxd you installed yourself");
+    }
+
+    #[test]
+    fn the_unit_names_the_app_maxd_came_in() {
+        let exe = Path::new("/home/<user>/.local/bin/maxd");
+        let app = Path::new("/home/<user>/Apps/MaxHQ $1 100%.AppImage");
+        let text = systemd_unit(exe, "/usr/bin", Some(app));
+        assert!(text.contains(
+            "Description=MaxHQ daemon, which watches the AI coding agents on this device\nX-MaxHQ-App=\"/home/<user>/Apps/MaxHQ $$1 100%%.AppImage\"\n\n[Service]\n"
+        ));
+        assert_eq!(
+            maxhq_core::service::app_in_unit(&text).as_deref(),
+            Some(app)
+        );
+        assert_eq!(
+            maxhq_core::service::program_in_unit(&text).as_deref(),
+            Some(exe)
+        );
+
+        let dir = TempDir::new();
+        let setup = Setup {
+            app_file: Some(app.to_owned()),
+            ..setup(&dir, Manager::Systemd)
+        };
+        assert!(setup.contents().contains("X-MaxHQ-App="));
     }
 
     // The service's PATH is a Unix unit's.

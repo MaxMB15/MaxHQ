@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2026 Max Boksem
+
+  A fragment Tauri's MSI links in. maxd runs as a logon task of the user's
+  own, from the copy the app keeps in %LOCALAPPDATA%\MaxHQ, so removing the
+  app's files leaves it running. Before they go, the maxd beside the app
+  uninstalls that service, as maxd does on a Mac when its app is deleted.
+  It runs as the user who removes the app, without elevation and without a
+  console window, and its result is ignored, since the app goes either way.
+  An upgrade removes the old version too, and the service stays then: the
+  new app moves it to its own maxd.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- Tauri links a fragment in through a component group it names. -->
+    <ComponentGroup Id="MaxdUninstallGroup" />
+
+    <!-- A deferred action reads its command from the property named after it. -->
+    <SetProperty
+      Id="MaxdServiceUninstall"
+      Value="&quot;[INSTALLDIR]maxd.exe&quot; service uninstall"
+      Sequence="execute"
+      Before="MaxdServiceUninstall"
+    >REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</SetProperty>
+
+    <CustomAction
+      Id="MaxdServiceUninstall"
+      BinaryKey="WixCA"
+      DllEntry="WixQuietExec"
+      Execute="deferred"
+      Impersonate="yes"
+      Return="ignore"
+    />
+
+    <InstallExecuteSequence>
+      <Custom Action="MaxdServiceUninstall" Before="RemoveFiles">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

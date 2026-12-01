@@ -45,39 +45,72 @@ pub fn unit_file(config_home: &Path) -> PathBuf {
     config_home.join("systemd/user").join(UNIT)
 }
 
+/// Where systemd looks for user units' folder: `XDG_CONFIG_HOME` when it's
+/// an absolute path, as the spec wants, and `~/.config` otherwise. `maxd
+/// service install` writes its unit by the same rule.
+pub fn config_home(home: &Path, xdg: Option<&Path>) -> PathBuf {
+    match xdg {
+        Some(dir) if dir.is_absolute() => dir.to_owned(),
+        _ => home.join(".config"),
+    }
+}
+
+/// The variable the app sets when it runs `maxd service install` on
+/// Linux, naming the file that goes when you remove the app: the AppImage,
+/// or the `maxd` a deb or rpm installed. The unit keeps it as [`APP_KEY`],
+/// and `maxd` uninstalls itself once that file is gone, as it does when
+/// you delete the app on a Mac.
+pub const APP_ENV: &str = "MAXHQ_APP";
+
+/// The unit's key for the app's file. systemd ignores keys that start
+/// with `X-`.
+pub const APP_KEY: &str = "X-MaxHQ-App";
+
 /// The program a systemd `unit` runs: the first word of its `ExecStart=`,
-/// unquoted the way `maxd service install` quotes it. systemd reads `%%`
-/// and `$$` as one `%` and `$`, and a backslash keeps the next character.
+/// unquoted the way `maxd service install` quotes it.
 pub fn program_in_unit(unit: &str) -> Option<PathBuf> {
+    word_in_unit(unit, "ExecStart")
+}
+
+/// The app's file a systemd `unit` names under [`APP_KEY`], quoted as
+/// `ExecStart=` is. A unit you wrote yourself has none.
+pub fn app_in_unit(unit: &str) -> Option<PathBuf> {
+    word_in_unit(unit, APP_KEY)
+}
+
+/// The first word of the value of `key` in a systemd `unit`. systemd reads
+/// `%%` and `$$` as one `%` and `$`, and a backslash keeps the next
+/// character.
+fn word_in_unit(unit: &str, key: &str) -> Option<PathBuf> {
     let line = unit
         .lines()
-        .find_map(|line| line.trim().strip_prefix("ExecStart="))?
+        .find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))?
         .trim_start();
     let (quoted, line) = match line.strip_prefix('"') {
         Some(rest) => (true, rest),
         None => (false, line),
     };
-    let mut program = String::new();
+    let mut word = String::new();
     let mut chars = line.chars().peekable();
     loop {
         match chars.next() {
-            // An open quote with no end is no program.
+            // An open quote with no end is no word.
             None if quoted => return None,
             None => break,
             Some('"') if quoted => break,
             Some(c) if !quoted && c.is_whitespace() => break,
             Some('\\') => match chars.next()? {
-                'n' => program.push('\n'),
-                c => program.push(c),
+                'n' => word.push('\n'),
+                c => word.push(c),
             },
             Some(c @ ('%' | '$')) => {
                 chars.next_if_eq(&c);
-                program.push(c);
+                word.push(c);
             }
-            Some(c) => program.push(c),
+            Some(c) => word.push(c),
         }
     }
-    (!program.is_empty()).then(|| PathBuf::from(program))
+    (!word.is_empty()).then(|| PathBuf::from(word))
 }
 
 /// The start of the logon task's name. Every user's tasks share Task
@@ -467,6 +500,37 @@ mod tests {
         assert_eq!(program_in_unit("ExecStart=\"/opt/maxd run\n"), None);
         assert_eq!(program_in_unit("ExecStart=\n"), None);
         assert_eq!(program_in_unit("[Service]\nRestart=always\n"), None);
+        assert_eq!(app_in_unit(unit), None, "a unit you wrote yourself");
+    }
+
+    #[test]
+    fn the_unit_names_the_app_maxd_came_in() {
+        let unit = "[Unit]\nX-MaxHQ-App=\"/media/<user>/My Apps/MaxHQ 100%%.AppImage\"\n\n[Service]\nExecStartPre=/bin/true\nExecStart=/home/<user>/.local/bin/maxd run\n";
+        assert_eq!(
+            app_in_unit(unit),
+            Some(PathBuf::from("/media/<user>/My Apps/MaxHQ 100%.AppImage"))
+        );
+        assert_eq!(
+            program_in_unit(unit),
+            Some(PathBuf::from("/home/<user>/.local/bin/maxd")),
+            "ExecStartPre isn't ExecStart"
+        );
+    }
+
+    // "/srv/config" isn't absolute on Windows, which has no systemd.
+    #[cfg(unix)]
+    #[test]
+    fn systemd_skips_a_relative_config_home() {
+        let home = Path::new("/home/<user>");
+        assert_eq!(config_home(home, None), home.join(".config"));
+        assert_eq!(
+            config_home(home, Some(Path::new("relative/config"))),
+            home.join(".config")
+        );
+        assert_eq!(
+            config_home(home, Some(Path::new("/srv/config"))),
+            Path::new("/srv/config")
+        );
     }
 
     #[test]
