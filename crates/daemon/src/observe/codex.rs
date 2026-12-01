@@ -154,7 +154,7 @@ impl Watcher {
     fn pass(&mut self, hub: &Hub, now: Timestamp) {
         let processes = process::list();
         let pids = process::sessions(&processes, self.own_pid);
-        let files = process::open_files(&pids);
+        let files = process::open_files(&pids, &self.homes);
         let mut open: Vec<Open> = pids
             .iter()
             .filter_map(|pid| Some((*pid, files.get(pid)?)))
@@ -685,7 +685,7 @@ mod tests {
             .filter(|process| process.command.rsplit('/').next() == Some("codex"))
             .count();
         let pids = process::sessions(&processes, std::process::id());
-        let files = process::open_files(&pids);
+        let files = process::open_files(&pids, &usage::homes());
         let rollouts: usize = files.values().map(|files| files.rollouts.len()).sum();
         println!(
             "codex processes: {named}, sessions: {}, open rollouts: {rollouts}",

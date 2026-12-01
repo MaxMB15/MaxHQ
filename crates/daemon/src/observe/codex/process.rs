@@ -6,9 +6,22 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
 
+use crate::usage::codex::Home;
+
+// Windows has neither `ps` nor `lsof`, so its own module lists the
+// processes and finds their rollouts. Its walk of the session files builds
+// in every test run, so it's tested on any machine.
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod windows;
+#[cfg(windows)]
+pub use windows::{list, open_files};
+
 /// `ps` itself. A LaunchAgent's `PATH` is short, so macOS gets the full path.
+#[cfg(unix)]
 const PS: &str = if cfg!(target_os = "macos") {
     "/bin/ps"
 } else {
@@ -16,7 +29,7 @@ const PS: &str = if cfg!(target_os = "macos") {
 };
 
 /// `lsof`, on macOS. Linux reads `/proc` instead.
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 const LSOF: &str = "/usr/sbin/lsof";
 
 /// The ChatGPT app runs its own `codex` processes for the Codex desktop app,
@@ -30,7 +43,8 @@ pub struct Process {
     pub pid: u32,
     /// Its parent's process ID.
     pub ppid: u32,
-    /// The executable. macOS gives the full path and Linux the name.
+    /// The executable. macOS gives the full path, Linux the name and
+    /// Windows the file name.
     pub command: String,
 }
 
@@ -44,6 +58,7 @@ pub struct OpenFiles {
 }
 
 /// Every process on the device. Empty when `ps` fails.
+#[cfg(unix)]
 pub fn list() -> Vec<Process> {
     match Command::new(PS)
         .args(["-A", "-o", "pid=,ppid=,comm="])
@@ -63,6 +78,7 @@ pub fn list() -> Vec<Process> {
 
 /// Parses `ps -A -o pid=,ppid=,comm=`. The command can hold spaces, so it's
 /// the rest of the line.
+#[cfg(any(unix, test))]
 pub fn parse_ps(output: &str) -> Vec<Process> {
     output
         .lines()
@@ -85,15 +101,19 @@ pub fn sessions(processes: &[Process], own: u32) -> Vec<u32> {
     let parents: HashMap<u32, u32> = processes.iter().map(|p| (p.pid, p.ppid)).collect();
     processes
         .iter()
-        .filter(|p| {
-            Path::new(&p.command)
-                .file_name()
-                .is_some_and(|name| name == "codex")
-        })
+        .filter(|p| is_codex(&p.command))
         .filter(|p| !p.command.contains(CHATGPT_APP))
         .filter(|p| !descends_from(p.pid, own, &parents))
         .map(|p| p.pid)
         .collect()
+}
+
+/// Whether a process's program is Codex: `codex`, or `codex.exe` on
+/// Windows, where npm's shim runs node, which starts the native program.
+fn is_codex(command: &str) -> bool {
+    Path::new(command)
+        .file_name()
+        .is_some_and(|name| name == "codex" || name.eq_ignore_ascii_case("codex.exe"))
 }
 
 /// Whether `pid` is `ancestor` or was started by it, directly or not.
@@ -113,9 +133,10 @@ fn descends_from(pid: u32, ancestor: u32, parents: &HashMap<u32, u32>) -> bool {
 }
 
 /// The working folder and open rollouts of each process. A process that
-/// exited in the meantime is missing.
-#[cfg(not(target_os = "linux"))]
-pub fn open_files(pids: &[u32]) -> HashMap<u32, OpenFiles> {
+/// exited in the meantime is missing. `lsof` lists them directly, so the
+/// homes aren't needed.
+#[cfg(all(unix, not(target_os = "linux")))]
+pub fn open_files(pids: &[u32], _homes: &[Home]) -> HashMap<u32, OpenFiles> {
     if pids.is_empty() {
         return HashMap::new();
     }
@@ -135,9 +156,10 @@ pub fn open_files(pids: &[u32]) -> HashMap<u32, OpenFiles> {
 }
 
 /// The working folder and open rollouts of each process. A process that
-/// exited in the meantime is missing.
+/// exited in the meantime is missing. `/proc` lists them directly, so the
+/// homes aren't needed.
 #[cfg(target_os = "linux")]
-pub fn open_files(pids: &[u32]) -> HashMap<u32, OpenFiles> {
+pub fn open_files(pids: &[u32], _homes: &[Home]) -> HashMap<u32, OpenFiles> {
     pids.iter()
         .filter_map(|&pid| {
             let proc = PathBuf::from(format!("/proc/{pid}"));
@@ -154,7 +176,7 @@ pub fn open_files(pids: &[u32]) -> HashMap<u32, OpenFiles> {
 
 /// Parses `lsof -Fn`, where `p` starts a process, `f` names a descriptor
 /// and `n` gives its path.
-#[cfg(any(not(target_os = "linux"), test))]
+#[cfg(any(all(unix, not(target_os = "linux")), test))]
 pub fn parse_lsof(output: &str) -> HashMap<u32, OpenFiles> {
     let mut all: HashMap<u32, OpenFiles> = HashMap::new();
     let mut pid = None;
@@ -221,6 +243,26 @@ mod tests {
         // helper as 41011. 79699 is the ChatGPT app's. 52000 is the npm
         // launcher, and 52001 the native binary it starts.
         assert_eq!(sessions(&processes, 41000), vec![50100, 52001]);
+    }
+
+    #[test]
+    fn codex_on_windows_counts_by_its_program_name() {
+        let process = |pid, ppid, command: &str| Process {
+            pid,
+            ppid,
+            command: command.to_owned(),
+        };
+        // npm's shim runs node, which starts the native program. 400 is
+        // maxd, whose app-server is 401.
+        let processes = [
+            process(300, 200, "node.exe"),
+            process(301, 300, "codex.exe"),
+            process(302, 200, "Codex.EXE"),
+            process(303, 200, "codex-helper.exe"),
+            process(400, 1, "maxd.exe"),
+            process(401, 400, "codex.exe"),
+        ];
+        assert_eq!(sessions(&processes, 400), vec![301, 302]);
     }
 
     #[test]

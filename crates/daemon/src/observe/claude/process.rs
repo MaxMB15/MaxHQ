@@ -11,7 +11,6 @@
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Where to look for `ps` after `PATH`. NixOS has none in `/bin`.
@@ -82,22 +81,13 @@ impl Processes {
         }
     }
 
-    /// The fallback without `ps`: on Linux a PID runs while `/proc/<pid>`
-    /// exists, and on Windows while the system says it does. The start time
-    /// goes unchecked.
+    /// The fallback without `ps`: the system says which PIDs run, through
+    /// the helper the Codex observer shares. Its start times aren't the
+    /// ones Claude Code writes, so they go unchecked.
     fn without_ps(pids: &[u32]) -> Self {
-        let runs: fn(&u32) -> bool = if cfg!(target_os = "linux") {
-            |pid| Path::new(&format!("/proc/{pid}")).exists()
-        } else if cfg!(windows) {
-            |&pid| maxhq_os::proc::alive(pid)
-        } else {
-            tracing::warn!("can't run ps, so no Claude session counts as running");
-            return Self::default();
-        };
-        let started = pids
-            .iter()
-            .filter(|pid| runs(pid))
-            .map(|&pid| (pid, None))
+        let started = crate::observe::process::running(pids)
+            .into_keys()
+            .map(|pid| (pid, None))
             .collect();
         Self { started }
     }
