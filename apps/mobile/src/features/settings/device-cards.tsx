@@ -12,6 +12,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import type { PermissionMode } from "@maxhq/shared/bindings";
 import { failureOf } from "@maxhq/shared/data/failure";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
+import { wordingFor } from "@maxhq/shared/lib/os";
 import { modeOptions } from "@maxhq/shared/new-agent/spec";
 import { AUTO_QUESTION, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
 import {
@@ -34,10 +35,19 @@ import { useServices } from "../../services";
 import { Card } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
+import { CardBody, Muted } from "../devices/section";
 import { EffortRows } from "./device-effort";
 import { type CardProps, isOff, NumberRow, PartNote, PickRow, SwitchRow } from "./device-parts";
 
 const askAuto = (yes: () => void) => confirm(AUTO_QUESTION, AUTO_QUESTION.action, yes);
+
+/**
+ * The desktop's line for a Windows device: Windows gives the agents' CLIs no
+ * sandbox, so what an agent's mode asks first is all that stands between it
+ * and the PC. Its translations sit in settings.json with the desktop's.
+ */
+const NO_SANDBOX =
+	"Agents on Windows run without a sandbox, but they still ask for permission as their mode says.";
 
 export const NewAgentsCard = ({ view, device, lets, why, saver }: CardProps) => {
 	const { t } = useI18n();
@@ -70,6 +80,11 @@ export const NewAgentsCard = ({ view, device, lets, why, saver }: CardProps) => 
 					);
 				}}
 			/>
+			{wordingFor(view.tables.device.get(device)?.os) === "windows" ? (
+				<CardBody>
+					<Muted>{t(NO_SANDBOX)}</Muted>
+				</CardBody>
+			) : null}
 			<EffortRows
 				view={view}
 				device={device}

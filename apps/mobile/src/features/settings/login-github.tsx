@@ -38,6 +38,7 @@ import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { Picker } from "../tasks/Picker";
 import { Buttons, CardBody, CopyTextButton, Muted, type Note, NoteLine } from "../devices/section";
 import { Forget, HeldList, openPage, StepsCard, useSignOutWords } from "./login-parts";
+import { tc } from "../macs/wording";
 
 // Asks the device to check its App now, such as right after you install it
 // on a repo. What it finds comes in with the App's next update.
@@ -281,7 +282,7 @@ export const GithubLogin = ({ device }: { device?: DeviceId }) => {
 			<Card title={t("Send the App")} note={t("To each device you tick")}>
 				<CardBody first>
 					<Muted>
-						{t(
+						{tc(
 							"Send the App from Settings on your Mac. The phone can't read the key file."
 						)}
 					</Muted>

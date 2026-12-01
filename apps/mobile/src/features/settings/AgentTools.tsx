@@ -30,6 +30,7 @@ import { Card, CardRow } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { Buttons, CardBody, CopyTextButton, NoteLine, useAction } from "../devices/section";
 import { useRead } from "../pulls/read";
+import { onTheComputer, tc } from "../macs/wording";
 
 const listed = async <T,>(result: Promise<PermissionsResult | KeysResult>): Promise<T[]> => {
 	const answer = await result;
@@ -163,12 +164,12 @@ export const AgentToolsPage = () => {
 		<>
 			<Card>
 				<CardRow first label={t("New permissions")}>
-					<Text style={styles.value}>{t("On the Mac")}</Text>
+					<Text style={styles.value}>{onTheComputer()}</Text>
 				</CardRow>
 			</Card>
 			<Card
 				title={t("Agents allowed to run agents")}
-				note={t(
+				note={tc(
 					"They can start, message and stop agents within their bounds. Allow another from its agent on the Mac."
 				)}
 			>
@@ -199,7 +200,7 @@ export const AgentToolsPage = () => {
 					keyList.map(({ id, ...row }) => <KeyRow key={id} {...row} reload={reload} />)
 				)}
 				<CardRow label={t("New access key")}>
-					<Text style={styles.value}>{t("On the Mac")}</Text>
+					<Text style={styles.value}>{onTheComputer()}</Text>
 				</CardRow>
 			</Card>
 		</>

@@ -141,6 +141,13 @@ export const DEBUG_NETWORK_SECURITY_CONFIG = `<?xml version="1.0" encoding="utf-
 
 const NETWORK_RESOURCE = "network_security_config";
 
+// Do Not Disturb access, which the person grants in Android's settings and
+// can take back there. Android lets a channel sound through Do Not Disturb
+// only for an app holding it, so the prompts channel asks for that, and
+// Settings, Notifications says what the access also allows before opening
+// the page. The app never changes Do Not Disturb itself.
+export const DND_PERMISSION = "android.permission.ACCESS_NOTIFICATION_POLICY";
+
 export const withAndroidConfig: ConfigPlugin = (config) => {
 	config = withProjectBuildGradle(config, (gradle) => {
 		gradle.modResults.contents = pinNdk(gradle.modResults.contents);
@@ -173,6 +180,7 @@ export const withAndroidConfig: ConfigPlugin = (config) => {
 		const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest.modResults);
 		app.$["android:dataExtractionRules"] = `@xml/${RULES_RESOURCE}`;
 		app.$["android:networkSecurityConfig"] = `@xml/${NETWORK_RESOURCE}`;
+		AndroidConfig.Permissions.ensurePermission(manifest.modResults, DND_PERMISSION);
 		return manifest;
 	});
 };

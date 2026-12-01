@@ -29,6 +29,7 @@ import { DevicesScreen } from "./features/devices/DevicesScreen";
 import { LicencesScreen } from "./features/devices/LicencesScreen";
 import { DiagramRenderer } from "./features/diagrams/DiagramRenderer";
 import { InboxScreen } from "./features/inbox/InboxScreen";
+import { KeepComputerWording } from "./features/macs/useMacs";
 import { NewAgentScreen } from "./features/new-agent/NewAgentScreen";
 import { NoteScreen } from "./features/notes/NoteScreen";
 import { NotesScreen } from "./features/notes/NotesScreen";
@@ -158,6 +159,7 @@ export const App = () => {
 		<SafeAreaProvider>
 			<ServicesProvider source={source} phone={phone}>
 				<PushSetup />
+				<KeepComputerWording />
 				<NavigationContainer ref={pushNavigation} theme={theme} linking={linking}>
 					<Stack.Navigator screenOptions={SCREEN}>
 						<Stack.Screen name="Inbox" component={InboxScreen} />

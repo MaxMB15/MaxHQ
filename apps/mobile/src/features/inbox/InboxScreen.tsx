@@ -104,6 +104,7 @@ import { useInboxPrefs } from "./prefs";
 import { openHiddenProjects, openProjectMenu } from "./ProjectMenu";
 import { loudRow, phoneRowMeta, rowSubtitle, spokenRowActions } from "./rows";
 import { pickSnooze } from "./SnoozeSheet";
+import { tc } from "../macs/wording";
 
 /** One entry of the list, top to bottom. */
 type Item =
@@ -528,7 +529,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				<Text style={styles.note}>
 					{status.state === "loading"
 						? t("Loading")
-						: t("No agents yet. Start one on the Mac, and it shows here.")}
+						: tc("No agents yet. Start one on the Mac, and it shows here.")}
 				</Text>
 			}
 		/>

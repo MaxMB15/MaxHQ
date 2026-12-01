@@ -71,6 +71,7 @@ import {
 	RulesFields,
 	SignatureFields,
 } from "./request-fields";
+import { onTheComputer } from "../macs/wording";
 
 /** A line under the form: how the save is going, or why it didn't go through. */
 type Note = { readonly text: string; readonly error: boolean };
@@ -281,7 +282,7 @@ const Form = ({
 										)}
 									</Hint>
 								</View>
-								<Text style={styles.onMac}>{t("On the Mac")}</Text>
+								<Text style={styles.onMac}>{onTheComputer()}</Text>
 							</View>
 						) : (
 							<Hint>{t("The URL shows once, after you save.")}</Hint>

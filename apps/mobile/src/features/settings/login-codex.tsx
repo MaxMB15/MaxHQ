@@ -23,6 +23,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CardBody, Muted } from "../devices/section";
 import { HeldList, openPage, SignInAgainCard, StepsCard, useSignOutWords } from "./login-parts";
+import { onTheComputer, tc } from "../macs/wording";
 
 const SignIn = ({ device }: { device?: DeviceId }) => {
 	const { t } = useI18n();
@@ -50,10 +51,10 @@ const SignIn = ({ device }: { device?: DeviceId }) => {
 								</Text>
 							</View>
 							<Text
-								accessibilityHint={t("Sign in from Settings on your Mac.")}
+								accessibilityHint={tc("Sign in from Settings on your Mac.")}
 								style={styles.meta}
 							>
-								{t("On the Mac")}
+								{onTheComputer()}
 							</Text>
 						</View>
 					</CardBody>

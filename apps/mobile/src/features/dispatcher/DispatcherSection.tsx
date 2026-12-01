@@ -19,6 +19,7 @@ import { Card, CardRow } from "../../ui/Card";
 import { choose } from "../../ui/choose";
 import { BAR_SETTINGS, barSettingLabel } from "./bar";
 import { dispatcherPrefs, keepAccount, keepBar } from "./prefs";
+import { tc } from "../macs/wording";
 
 export const DispatcherSection = () => {
 	const { t } = useI18n();
@@ -49,7 +50,7 @@ export const DispatcherSection = () => {
 	return (
 		<Card
 			title={t("Dispatcher")}
-			note={t(
+			note={tc(
 				"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm."
 			)}
 		>
@@ -66,7 +67,7 @@ export const DispatcherSection = () => {
 				label={t("Runs as")}
 				note={
 					reach.account
-						? t(
+						? tc(
 								"Without a pick, the Mac's first Claude account, else its first Codex one"
 							)
 						: (reach.off ?? undefined)

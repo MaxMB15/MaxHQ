@@ -15,8 +15,9 @@ import type {
 	TaskId,
 	WorkspaceId,
 } from "@maxhq/shared/bindings";
-import type { PhoneLoginPage } from "@maxhq/shared/settings/login-steps";
 import { runName } from "@maxhq/shared/workflow/select";
+
+import type { SignInPage } from "./features/settings/sign-in-pages";
 
 /** The screens and what each takes. */
 export type Screens = {
@@ -56,9 +57,12 @@ export type Screens = {
 	SettingsPage: {
 		readonly page: "agent-list" | "composer" | "notifications" | "dispatcher" | "agent-tools";
 	};
-	/** A login's page, with `device` first when it's given. OpenRouter has none here. */
+	/**
+	 * A login's page, or the Firebase key's, with `device` first when it's
+	 * given. OpenRouter has none here.
+	 */
 	SignIn: {
-		readonly login: PhoneLoginPage;
+		readonly login: SignInPage;
 		readonly device?: DeviceId;
 	};
 	/** One device's settings. */

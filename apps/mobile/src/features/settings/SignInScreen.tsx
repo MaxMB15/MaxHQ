@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // One login's page, as the desktop's Settings has one for each: Claude,
-// Codex and Cursor in workspaces, the GitHub App, and phone pushes. Opened
+// Codex and Cursor in workspaces, the GitHub App, and phone and Android
+// pushes. Opened
 // for one device, such as from Sign in again on its error, the page puts
 // what that device holds first. OpenRouter has no page here: its sign-in
 // waits for a browser on the Mac, and its key goes in a form there.
@@ -12,7 +13,6 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { ScrollView, StyleSheet, Text } from "react-native";
 
 import type { DeviceId } from "@maxhq/shared/bindings";
-import { LOGIN_HINT, LOGIN_STEPS, type PhoneLoginPage } from "@maxhq/shared/settings/login-steps";
 
 import type { ScreenProps } from "../../navigation";
 import { color, size } from "../../theme";
@@ -23,9 +23,11 @@ import { ApnsLogin } from "./login-apns";
 import { ClaudeLogin } from "./login-claude";
 import { CodexLogin } from "./login-codex";
 import { CursorLogin } from "./login-cursor";
+import { FcmLogin } from "./login-fcm";
 import { GithubLogin } from "./login-github";
+import { hintOf, type SignInPage, stepsOf } from "./sign-in-pages";
 
-const Page = ({ login, device }: { login: PhoneLoginPage; device?: DeviceId }) => {
+const Page = ({ login, device }: { login: SignInPage; device?: DeviceId }) => {
 	switch (login) {
 		case "claude":
 			return <ClaudeLogin device={device} />;
@@ -37,6 +39,8 @@ const Page = ({ login, device }: { login: PhoneLoginPage; device?: DeviceId }) =
 			return <GithubLogin device={device} />;
 		case "apns":
 			return <ApnsLogin device={device} />;
+		case "fcm":
+			return <FcmLogin device={device} />;
 	}
 };
 
@@ -46,7 +50,7 @@ export const SignInScreen = ({ navigation, route }: ScreenProps<"SignIn">) => {
 	return (
 		<KeyboardScreen style={styles.screen}>
 			<Header
-				title={LOGIN_STEPS[login].title}
+				title={stepsOf(login).title}
 				back={{ label: t("Back"), onPress: () => navigation.goBack() }}
 			/>
 			<ConnectionBanner />
@@ -56,7 +60,7 @@ export const SignInScreen = ({ navigation, route }: ScreenProps<"SignIn">) => {
 				keyboardDismissMode="on-drag"
 				automaticallyAdjustKeyboardInsets
 			>
-				<Text style={styles.hint}>{LOGIN_HINT[login]}</Text>
+				<Text style={styles.hint}>{hintOf(login)}</Text>
 				<Page login={login} device={device} />
 			</ScrollView>
 		</KeyboardScreen>

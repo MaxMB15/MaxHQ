@@ -75,6 +75,7 @@ import { promptOfEvent } from "../attention/prompt";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { ASK_PLACEHOLDER, type DispatcherBar, dispatcherBar, resultLine, sheetOpens } from "./bar";
 import { dispatcherPrefs } from "./prefs";
+import { tc } from "../macs/wording";
 
 const flows = new WeakMap<Services, DispatchFlow>();
 
@@ -370,7 +371,9 @@ const Sheet = ({
 
 	const { busy, note, ran } = useStore(flow.store);
 	const { talking, plan, reach } = bar;
-	const device = useView((s) => (reach.device ? deviceName(s.view, reach.device) : t("the Mac")));
+	const device = useView((s) =>
+		reach.device ? deviceName(s.view, reach.device) : tc("the Mac")
+	);
 	const servers = useView((s) => s.view.tables.model_server);
 	const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 	const blocked = busy || reach.off !== null;

@@ -18,6 +18,7 @@ import { useView } from "../../services";
 import { Card } from "../../ui/Card";
 import { CardBody, Muted } from "../devices/section";
 import { HeldList, StepsCard } from "./login-parts";
+import { tc } from "../macs/wording";
 
 /** The phone pushes page. `device` puts that device's key first. */
 export const ApnsLogin = ({ device }: { device?: DeviceId }) => {
@@ -30,7 +31,7 @@ export const ApnsLogin = ({ device }: { device?: DeviceId }) => {
 			<Card title={t("Send the key")} note={t("To each device you tick")}>
 				<CardBody first>
 					<Muted>
-						{t(
+						{tc(
 							"Send the key from Settings on your Mac. The phone can't read the key file."
 						)}
 					</Muted>

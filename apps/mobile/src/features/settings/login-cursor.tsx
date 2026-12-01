@@ -34,13 +34,14 @@ import {
 	useGated,
 	useSecretSend,
 } from "./login-parts";
+import { onTheComputer } from "../macs/wording";
 
 const OnTheMac = () => {
 	const { t } = useI18n();
 	const view = useView((s) => s.view);
 	const logins = macAccounts(view, "cursor");
 	return (
-		<Card title={t("On the Mac")} note={t("The Cursor CLI's own login")}>
+		<Card title={onTheComputer()} note={t("The Cursor CLI's own login")}>
 			{logins.length === 0 ? (
 				<CardBody first>
 					<StepNote
