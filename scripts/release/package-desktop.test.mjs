@@ -8,12 +8,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildEnv, bundleOutputs, holds, sidecarName } from "./package-desktop.mjs";
+import {
+	FLEET_STAGE,
+	buildEnv,
+	bundleOutputs,
+	fleetResources,
+	holds,
+	sidecarName,
+} from "./package-desktop.mjs";
 import { endpoint } from "./updater-config.mjs";
 
 test("the sidecar is named for the target, with .exe on Windows", () => {
 	assert.equal(sidecarName("x86_64-pc-windows-msvc"), "maxd-x86_64-pc-windows-msvc.exe");
 	assert.equal(sidecarName("aarch64-unknown-linux-gnu"), "maxd-aarch64-unknown-linux-gnu");
+});
+
+test("the fleet's files go to the top of the resource folder, as in the Mac app", () => {
+	assert.equal(FLEET_STAGE, "binaries/fleet");
+	assert.deepEqual(fleetResources(["maxd-x86_64-unknown-linux-musl", "maxd-release.json"]), {
+		"binaries/fleet/maxd-x86_64-unknown-linux-musl": "maxd-x86_64-unknown-linux-musl",
+		"binaries/fleet/maxd-release.json": "maxd-release.json",
+	});
 });
 
 test("the build sees no update key or Apple secret", () => {
@@ -101,4 +116,17 @@ test("the script refuses a target it doesn't build and a missing maxd", () => {
 	assert.equal(missing.status, 1);
 	assert.match(missing.stderr, /there's no maxd at \/nonexistent\/maxd/);
 	assert.match(run().stderr, /--target, --maxd and --out are required/);
+	// A fleet folder is checked before anything is built or staged.
+	const fleet = run(
+		"--target",
+		"x86_64-unknown-linux-gnu",
+		"--maxd",
+		script,
+		"--fleet",
+		"/nonexistent/fleet",
+		"--out",
+		"o"
+	);
+	assert.equal(fleet.status, 1);
+	assert.match(fleet.stderr, /\/nonexistent\/fleet has no maxd-release\.json/);
 });

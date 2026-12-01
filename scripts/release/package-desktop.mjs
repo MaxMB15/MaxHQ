@@ -7,7 +7,7 @@
 // signs each installer for the updater, in a job that runs nothing built.
 //
 //   node scripts/release/package-desktop.mjs [--debug] --target <triple> \
-//     --maxd <file> --out <dir>
+//     --maxd <file> [--fleet <dir>] --out <dir>
 //
 // --target is one of bundles.mjs's targets, and decides the installers: NSIS
 // and MSI on Windows, AppImage, deb and rpm on Linux. --maxd is the maxd the
@@ -16,13 +16,20 @@
 // the installers, named as bundles.mjs has them. --debug makes the unsigned
 // debug build CI's desktop-linux and desktop-windows jobs pack and check.
 //
+// --fleet is the folder fleet-manifest.sh made: both Linux maxd, each
+// Windows maxd that built, SHA256SUMS, maxd-release.json and its .sig, as
+// fleet-files.mjs checks them. They go into the app's resource folder under
+// the names the Mac app's Resources gives them, which Tauri puts in
+// /usr/lib/MaxHQ for the deb and rpm, usr/lib/MaxHQ inside the AppImage,
+// and the install folder beside the program on Windows. The app looks there
+// to add and update other devices, which check the signed manifest before
+// they run a binary. Without --fleet the app carries only its own maxd and
+// can't set up other devices. With MAXHQ_UNSIGNED_UPDATES=1 the .sig may be
+// missing, and Update everything then asks before it sends those builds.
+//
 // The environment is package-macos.sh's, read by updater-config.mjs: the
 // updater's endpoint and key. No signing key reaches the build, which runs
-// every package's scripts.
-//
-// Phase 1: the installers carry no fleet manifest or Linux maxd for other
-// devices, so these apps can't add or update other devices with a signed
-// maxd yet. .github/RELEASING.md has phase 2.
+// every package's scripts: sign-fleet signed the manifest before it.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -43,7 +50,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { SUFFIX, assetName, targetInfo } from "./bundles.mjs";
+import { fleetFiles } from "./fleet-files.mjs";
 import { tauriConfig } from "./updater-config.mjs";
+import { repoVersion } from "./version.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DESKTOP = join(ROOT, "apps/desktop");
@@ -51,6 +60,14 @@ const DESKTOP = join(ROOT, "apps/desktop");
 // The name Tauri looks for the sidecar under, in src-tauri/binaries.
 export const sidecarName = (target) =>
 	target.includes("-windows-") ? `maxd-${target}.exe` : `maxd-${target}`;
+
+// Where the fleet's files wait for the build, under src-tauri.
+export const FLEET_STAGE = "binaries/fleet";
+
+// Tauri's resources for the fleet's files: each from FLEET_STAGE to the top
+// of the app's resource folder, where the Mac app keeps them too.
+export const fleetResources = (files) =>
+	Object.fromEntries(files.map((name) => [`${FLEET_STAGE}/${name}`, name]));
 
 // The environment the build runs in: this one without the update keys or
 // Apple's secrets, which Tauri would sign with.
@@ -108,6 +125,7 @@ const main = () => {
 		options: {
 			target: { type: "string" },
 			maxd: { type: "string" },
+			fleet: { type: "string" },
 			out: { type: "string" },
 			debug: { type: "boolean", default: false },
 		},
@@ -117,8 +135,19 @@ const main = () => {
 			throw new Error("--target, --maxd and --out are required");
 		const { target, os, arch, bundles } = targetInfo(values.target);
 		if (!existsSync(values.maxd)) throw new Error(`there's no maxd at ${values.maxd}`);
+		// Checked before the build starts, and staged fresh each time, so an
+		// earlier build's files never ride along.
+		const fleet = values.fleet
+			? fleetFiles(values.fleet, {
+					version: repoVersion(),
+					unsigned: process.env.MAXHQ_UNSIGNED_UPDATES === "1",
+				})
+			: [];
+		const stage = join(DESKTOP, "src-tauri", FLEET_STAGE);
+		rmSync(stage, { recursive: true, force: true });
 		const { config, notes, warning } = tauriConfig(process.env, {
 			externalBin: ["binaries/maxd"],
+			...(fleet.length > 0 && { resources: fleetResources(fleet) }),
 		});
 		for (const text of notes) note(text);
 		// A debug build is for CI's checks, which ship nothing to update.
@@ -129,6 +158,13 @@ const main = () => {
 		mkdirSync(dirname(sidecar), { recursive: true });
 		copyFileSync(values.maxd, sidecar);
 		chmodSync(sidecar, 0o755);
+		if (fleet.length > 0) {
+			mkdirSync(stage, { recursive: true });
+			for (const name of fleet) copyFileSync(join(values.fleet, name), join(stage, name));
+			note(`The app carries the fleet: ${fleet.join(", ")}`);
+		} else if (!values.debug) {
+			warn("no --fleet, so this app can't add or update other devices");
+		}
 
 		const targetDir = process.env.CARGO_TARGET_DIR || join(ROOT, "target");
 		const profile = join(targetDir, target, values.debug ? "debug" : "release");

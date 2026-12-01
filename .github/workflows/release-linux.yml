@@ -3,11 +3,12 @@
 
 # The release's Linux app, for x64 and arm64, as an AppImage, a .deb and an
 # .rpm, in artifacts named desktop-build-<target>. release.yml calls it, and
-# so does the dry run, each after release-linux-maxd.yml: the app carries
-# that static maxd, so it runs on every distribution the app does and is the
-# maxd the release carries for Linux devices. Nothing here holds a secret or
-# a token it could write with: sign-desktop signs the packages for the
-# updater.
+# so does the dry run, each after sign-fleet: the app runs the static maxd
+# from release-linux-maxd.yml as this computer's service, so it runs on
+# every distribution the app does, and carries the whole fleet artifact
+# sign-fleet made (every maxd, SHA256SUMS and the signed maxd-release.json)
+# to add and update other devices. Nothing here holds a secret or a token it
+# could write with: sign-desktop signs the packages for the updater.
 
 name: Release Linux
 
@@ -61,9 +62,10 @@ jobs:
         uses: ./.github/actions/install-linux-deps
 
       # linuxdeploy, which makes the AppImage, needs file and libfuse2. rpm
-      # reads the finished package's dependencies in the check.
+      # reads the finished package's dependencies in the check, and
+      # rpm2cpio and cpio unpack it.
       - name: Install the bundle tools
-        run: sudo apt-get install -y --no-install-recommends file libfuse2 rpm
+        run: sudo apt-get install -y --no-install-recommends file libfuse2 rpm rpm2cpio cpio
 
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
@@ -74,11 +76,13 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      - name: Download maxd
+      # Every maxd, SHA256SUMS and the signed maxd-release.json, as
+      # sign-fleet wrote them.
+      - name: Download the fleet
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: release-maxd-${{ matrix.maxd }}
-          path: ${{ runner.temp }}/maxd
+          name: fleet
+          path: ${{ runner.temp }}/fleet
 
       - name: Build the packages
         env:
@@ -90,11 +94,14 @@ jobs:
           MAXHQ_UPDATE_PUBKEY: ${{ inputs.update-pubkey }}
         run: |
           node scripts/release/package-desktop.mjs --target "$TARGET" \
-            --maxd "$RUNNER_TEMP/maxd/maxd-$MAXD" --out out
+            --maxd "$RUNNER_TEMP/fleet/maxd-$MAXD" --fleet "$RUNNER_TEMP/fleet" --out out
 
-      # The checks CI's desktop-linux job runs on its debug build.
+      # The checks CI's desktop-linux job runs on its debug build, and that
+      # each package carries the fleet with the bytes sign-fleet signed.
       - name: Check the packages
-        run: bash scripts/release/check-linux-packages.sh "target/$TARGET/release/bundle"
+        run: |
+          bash scripts/release/check-linux-packages.sh "target/$TARGET/release/bundle" \
+            "$RUNNER_TEMP/fleet"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

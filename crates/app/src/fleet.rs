@@ -164,8 +164,10 @@ impl BinaryDirs {
         }
     }
 
-    /// The folders this app looks in: its bundle's `Resources`, and in a
-    /// build from the source tree, the folder [`BIN_DIR_ENV`] names.
+    /// The folders this app looks in: its install's resource folder (the
+    /// Mac bundle's `Resources`, `lib/MaxHQ` on Linux, the install folder on
+    /// Windows, as [`Install::resources`] finds it), and in a build from the
+    /// source tree, the folder [`BIN_DIR_ENV`] names.
     pub fn for_app() -> Self {
         let mut dirs = Vec::new();
         if let Some(resources) = Install::this_app().and_then(Install::resources) {

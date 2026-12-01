@@ -5,7 +5,7 @@
 # Checks the Linux app's packages in a Tauri bundle folder, as CI's
 # desktop-linux job and the release's build-linux job both pack them.
 #
-#   bash scripts/release/check-linux-packages.sh <bundle dir>
+#   bash scripts/release/check-linux-packages.sh <bundle dir> [<fleet dir>]
 #
 # The bundle folder is target/<triple>/debug/bundle or
 # target/<triple>/release/bundle, holding deb/, rpm/ and appimage/. Each
@@ -16,14 +16,20 @@
 # The desktop entry must be MaxHQ.desktop, the name the dock's launcher count
 # is sent to, and name the window's class, so the dock puts the window under
 # the app's icon. It needs dpkg-deb and rpm.
+#
+# With <fleet dir>, the folder fleet-manifest.sh made, each package must also
+# carry every file of that fleet in /usr/lib/MaxHQ, the app's resource
+# folder, with the same bytes: fleet-files.mjs checks the folder and
+# compares. This part needs Node, rpm2cpio and cpio.
 
 set -euo pipefail
 
 RELEASE=$(cd "$(dirname "$0")" && pwd)
 . "$RELEASE/lib.sh"
 
-[[ $# -eq 1 ]] || die "usage: check-linux-packages.sh <bundle dir>"
+[[ $# -eq 1 || $# -eq 2 ]] || die "usage: check-linux-packages.sh <bundle dir> [<fleet dir>]"
 bundle=$1
+fleet=${2:-}
 shopt -s nullglob
 deb=("$bundle"/deb/*.deb)
 rpm=("$bundle"/rpm/*.rpm)
@@ -62,3 +68,16 @@ grep -qx '/usr/bin/maxd' <<<"$files" || die "The .rpm has no maxd."
 [[ -x "$bundle/appimage/MaxHQ.AppDir/usr/bin/maxd" ]] ||
 	die "The AppImage has no maxd beside the app."
 echo "The .deb, the .rpm and the AppImage carry maxd."
+
+[[ -n $fleet ]] || exit 0
+unpacked=$(mktemp -d)
+trap 'rm -rf "$unpacked"' EXIT
+dpkg-deb -x "${deb[0]}" "$unpacked/deb"
+mkdir "$unpacked/rpm"
+rpm2cpio "${rpm[0]}" | (cd "$unpacked/rpm" && cpio -idm --quiet)
+# The AppImage is its AppDir as linuxdeploy left it, which must not have
+# changed the binaries.
+for dir in "$unpacked/deb" "$unpacked/rpm" "$bundle/appimage/MaxHQ.AppDir"; do
+	node "$RELEASE/fleet-files.mjs" check "$fleet" "$dir/usr/lib/MaxHQ"
+done
+echo "The .deb, the .rpm and the AppImage carry the fleet."
