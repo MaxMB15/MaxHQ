@@ -16,6 +16,7 @@ import type { Tables, ViewState } from "@maxhq/shared/view/replica";
 import { needsYou } from "@maxhq/shared/view/select";
 
 import type { PairedMac } from "../../data/native-source";
+import { tc } from "./wording";
 
 /** How the agent list shows several Macs. */
 export type MacsShow = "together" | "one";
@@ -318,18 +319,18 @@ export const forgetWords = (
 					devices: formatList(going),
 					count: going.length,
 				})
-			: t("Every device stays, since another Mac lists each one."),
+			: tc("Every device stays, since another Mac lists each one."),
 	];
 	if (staying.length > 0) {
 		lines.push(
-			t("{{devices}} stay, since another Mac lists them.", {
+			tc("{{devices}} stay, since another Mac lists them.", {
 				devices: formatList(staying),
 				count: staying.length,
 			})
 		);
 	}
 	if (macs.some((other) => other.keeper !== mac.keeper && !other.by_hand)) {
-		lines.push(t("Your other Macs stay paired."));
+		lines.push(tc("Your other Macs stay paired."));
 	}
 	if (!mac.by_hand) {
 		lines.push(
@@ -354,10 +355,10 @@ export const forgetWords = (
  */
 export const pairNote = (from: string | null, macs: readonly PairedMac[]): string | null => {
 	if (from !== null) {
-		return t("This code is from {{mac}}. Pairing replaces this Mac's devices.", { mac: from });
+		return tc("This code is from {{mac}}. Pairing replaces this Mac's devices.", { mac: from });
 	}
 	return realMacs(macs).length > 0
-		? t("This code adds a Mac. Your other Macs stay paired.")
+		? tc("This code adds a Mac. Your other Macs stay paired.")
 		: null;
 };
 

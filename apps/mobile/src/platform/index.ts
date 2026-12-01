@@ -57,6 +57,24 @@ export type PlatformRules = {
 	readonly answersInBackground: boolean;
 	/** Whether notifications sit in channels the app makes, one per push kind, as on Android. */
 	readonly notificationChannels: boolean;
+	/**
+	 * Whether back is a button or gesture the app hears, which a modal gets
+	 * as onRequestClose, as on Android. iOS calls onRequestClose only as a
+	 * sheet is swiped away, when it's already closing.
+	 */
+	readonly backButton: boolean;
+	/**
+	 * Whether a screen makes room for the keyboard itself. iOS's scroll
+	 * views move their content above it (automaticallyAdjustKeyboardInsets),
+	 * and Android draws edge to edge, so the keyboard covers the window
+	 * unless the screen pads for it.
+	 */
+	readonly padsForKeyboard: boolean;
+	/**
+	 * Whether a text field draws its own clear button, as iOS's do
+	 * (clearButtonMode). Android's don't, so the screen draws one.
+	 */
+	readonly fieldsClear: boolean;
 };
 
 export const rulesFor = (os: PhoneOs): PlatformRules =>
@@ -71,6 +89,9 @@ export const rulesFor = (os: PhoneOs): PlatformRules =>
 				pushService: "apns",
 				answersInBackground: true,
 				notificationChannels: false,
+				backButton: false,
+				padsForKeyboard: false,
+				fieldsClear: true,
 			}
 		: {
 				monoFont: "monospace",
@@ -82,6 +103,9 @@ export const rulesFor = (os: PhoneOs): PlatformRules =>
 				pushService: "fcm",
 				answersInBackground: false,
 				notificationChannels: true,
+				backButton: true,
+				padsForKeyboard: true,
+				fieldsClear: false,
 			};
 
 /** The rules for the system this app runs on. */

@@ -50,6 +50,9 @@ const config: ExpoConfig = {
 	scheme: ios.scheme,
 	version,
 	orientation: "portrait",
+	// iOS reads this from Info.plist. Android needs expo-system-ui to apply
+	// it, which package.json links on Android only, so the iPhone app stays
+	// as it was.
 	userInterfaceStyle: "dark",
 	// The desktop app's icon, full bleed: iOS and Android round the corners.
 	icon: "./assets/icon.png",

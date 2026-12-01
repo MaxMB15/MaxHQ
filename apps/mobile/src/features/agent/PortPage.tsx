@@ -4,7 +4,9 @@
 // A forwarded port's page, in a sheet over the app. It opens here rather
 // than in Safari, because iOS soon pauses an app in the background and the
 // forward with it, so the page would stall. The page keeps to its forward.
-// A link off it opens in the browser, and Reload loads it again.
+// A link off it opens in the browser, and Reload loads it again. Android's
+// back steps back in the page first and closes it from the first page, as
+// iOS's swipe from the edge steps back.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -13,6 +15,7 @@ import { useRef, useState } from "react";
 import { Linking, Modal, StyleSheet, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
 
+import { platform } from "../../platform";
 import { color, size } from "../../theme";
 import { Header, IconButton } from "../../ui/Header";
 import { onForward, opensOutside, pageUrl } from "./running";
@@ -24,6 +27,7 @@ export const PortPage = ({ local, onClose }: { local: number | null; onClose: ()
 	// The props it adds to the WebView's own, which are none.
 	const web = useRef<WebView<object>>(null);
 	const [failure, setFailure] = useState<string | null>(null);
+	const [canGoBack, setCanGoBack] = useState(false);
 	const number = local === null ? "" : formatNumber(local, { useGrouping: false });
 
 	const stays = (request: { readonly url: string; readonly isTopFrame?: boolean }) => {
@@ -34,18 +38,27 @@ export const PortPage = ({ local, onClose }: { local: number | null; onClose: ()
 		return false;
 	};
 
+	const close = () => {
+		setCanGoBack(false);
+		onClose();
+	};
+	const back = () => {
+		if (platform.backButton && canGoBack) web.current?.goBack();
+		else close();
+	};
+
 	return (
 		<Modal
 			visible={local !== null}
 			animationType="slide"
 			presentationStyle="pageSheet"
-			onRequestClose={onClose}
+			onRequestClose={back}
 		>
 			<View style={styles.sheet}>
 				<Header
 					title={`localhost:${number}`}
 					sheet
-					back={{ label: t("Close"), onPress: onClose, close: true }}
+					back={{ label: t("Close"), onPress: close, close: true }}
 					right={
 						<IconButton
 							label={t("Reload")}
@@ -73,6 +86,7 @@ export const PortPage = ({ local, onClose }: { local: number | null; onClose: ()
 						originWhitelist={["*"]}
 						onShouldStartLoadWithRequest={stays}
 						onLoadStart={() => setFailure(null)}
+						onNavigationStateChange={(state) => setCanGoBack(state.canGoBack)}
 						onError={(event: { nativeEvent: { description: string } }) =>
 							setFailure(event.nativeEvent.description)
 						}

@@ -25,6 +25,7 @@ import { Card, CardRow } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { CardBody, NoteLine, useAction } from "../devices/section";
 import { type CardProps, isOff, NumberRow, PartNote, SwitchRow } from "./device-parts";
+import { onTheComputer } from "../macs/wording";
 
 /** A phone signed in to the device over the network, with its Revoke. */
 const PhoneSessionRow = ({ signed }: { signed: SignedIn }) => {
@@ -110,10 +111,10 @@ export const NetworkCard = ({ view, device, name, lets, why, saver }: CardProps)
 export const OnTheMacCard = ({ appKeys }: { appKeys: boolean }) => {
 	const { t } = useI18n();
 	return (
-		<Card label={t("On the Mac")}>
+		<Card label={onTheComputer()}>
 			{appKeys ? (
 				<CardRow first label={t("App keys")} note={t("Apps that may do everything here")}>
-					<Text style={styles.value}>{t("On the Mac")}</Text>
+					<Text style={styles.value}>{onTheComputer()}</Text>
 				</CardRow>
 			) : null}
 			<CardRow
@@ -121,7 +122,7 @@ export const OnTheMacCard = ({ appKeys }: { appKeys: boolean }) => {
 				label={t("Device links")}
 				note={t("Lets agents here reach agents on the others")}
 			>
-				<Text style={styles.value}>{t("On the Mac")}</Text>
+				<Text style={styles.value}>{onTheComputer()}</Text>
 			</CardRow>
 		</Card>
 	);

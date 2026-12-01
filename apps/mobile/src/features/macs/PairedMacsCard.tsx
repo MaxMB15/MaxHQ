@@ -21,6 +21,7 @@ import { choose, confirm } from "../../ui/choose";
 import { forgetWords, groupName, macRowNote, type MacsShow, severalMacs } from "./macs";
 import { keepMacsPref, macsPref } from "./pref";
 import { refreshMacs, useMacs } from "./useMacs";
+import { tc } from "./wording";
 
 export const PairedMacsCard = ({ phone, onPair }: { phone: PhoneCalls; onPair: () => void }) => {
 	const { t } = useI18n();
@@ -43,20 +44,20 @@ export const PairedMacsCard = ({ phone, onPair }: { phone: PhoneCalls; onPair: (
 	};
 	const pickShow = () =>
 		choose(
-			t("Show your Macs"),
+			tc("Show your Macs"),
 			(Object.keys(shows) as MacsShow[]).map((value) => ({
 				label: shows[value],
 				disabled: show === value,
 				pick: () => keepMacsPref({ show: value }),
 			})),
-			t(
+			tc(
 				"Together tags each agent with its Mac. One at a time shows one Mac, with a switch at the top of the agent list."
 			)
 		);
 
 	return (
 		<>
-			<Card title={t("Paired Macs")}>
+			<Card title={tc("Paired Macs")}>
 				{macs.map((mac) => (
 					<CardRow key={mac.keeper} label={groupName(mac)} note={macRowNote(mac)}>
 						<Button
@@ -68,21 +69,21 @@ export const PairedMacsCard = ({ phone, onPair }: { phone: PhoneCalls; onPair: (
 					</CardRow>
 				))}
 				<CardRow
-					label={paired ? t("Pair with another Mac") : t("Pair with a Mac")}
+					label={paired ? tc("Pair with another Mac") : tc("Pair with a Mac")}
 					onPress={onPair}
 				/>
 				{failed ? <Text style={[styles.note, styles.failed]}>{failed}</Text> : null}
 				{paired ? (
 					<Text style={styles.note}>
-						{t(
+						{tc(
 							"Forget removes that Mac's devices from this phone. Your other Macs stay paired."
 						)}
 					</Text>
 				) : null}
 			</Card>
 			{severalMacs(macs) ? (
-				<Card title={t("Several Macs")}>
-					<CardRow label={t("Show your Macs")} onPress={pickShow}>
+				<Card title={tc("Several Macs")}>
+					<CardRow label={tc("Show your Macs")} onPress={pickShow}>
 						<Text style={styles.value}>{shows[show]}</Text>
 					</CardRow>
 				</Card>

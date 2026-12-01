@@ -57,6 +57,7 @@ import { DeviceRegistry } from "./DeviceRegistry";
 import { DeviceSetup } from "./DeviceSetup";
 import { DeviceTools } from "./DeviceTools";
 import { Buttons, CardBody, CopyTextButton, Muted, NoteLine, useAction } from "./section";
+import { onTheComputer } from "../macs/wording";
 
 const ICON = 14;
 
@@ -269,7 +270,7 @@ const Restart = ({
 				</>
 			) : null}
 			<CardRow label={t("Restart maxd")}>
-				<Text style={styles.value}>{t("On the Mac")}</Text>
+				<Text style={styles.value}>{onTheComputer()}</Text>
 			</CardRow>
 		</Card>
 	);

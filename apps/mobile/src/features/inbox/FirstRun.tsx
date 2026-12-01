@@ -13,6 +13,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Corners } from "../../ui/Icon";
 import { Steps } from "../../ui/Steps";
+import { onTheComputer, tc } from "../macs/wording";
 
 export const FirstRun = ({ onScan, onByHand }: { onScan: () => void; onByHand: () => void }) => {
 	const { t } = useI18n();
@@ -23,17 +24,17 @@ export const FirstRun = ({ onScan, onByHand }: { onScan: () => void; onByHand: (
 					<Corners size={22} tint={color.secondaryForeground} />
 				</View>
 				<Text accessibilityRole="header" style={styles.title}>
-					{t("Pair this phone with your Mac")}
+					{tc("Pair this phone with your Mac")}
 				</Text>
 				<Text style={styles.body}>
-					{t(
+					{tc(
 						"Once paired, you see the agents on the Mac and on every device it reaches, and you can answer them from here."
 					)}
 				</Text>
 			</View>
-			<Card label={t("On the Mac")}>
+			<Card label={onTheComputer()}>
 				<View style={styles.steps}>
-					<Text style={styles.label}>{t("On the Mac")}</Text>
+					<Text style={styles.label}>{onTheComputer()}</Text>
 					<Steps
 						steps={[
 							t("Open MaxHQ, then Settings, then Phones."),

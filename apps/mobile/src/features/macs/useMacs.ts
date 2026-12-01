@@ -12,9 +12,11 @@ import { createStore, useStore } from "zustand";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import type { PairedMac, PhoneCalls } from "../../data/native-source";
+import { OS } from "../../platform/os";
 import { useServices, useView } from "../../services";
 import { type MacPlaces, macPlaces, type MacsMode, macsMode, macView } from "./macs";
 import { macsPref } from "./pref";
+import { computerWording, setComputerWording } from "./wording";
 
 type Paired = {
 	readonly macs: readonly PairedMac[];
@@ -65,3 +67,14 @@ export const useMacView = (view: ViewState, { places, mode }: Macs): ViewState =
 		() => (mode.kind === "one" ? macView(view, places, mode.picked) : view),
 		[view, places, mode]
 	);
+
+/**
+ * Keeps the words for the paired computers, which `tc` reads, in step with
+ * them and their systems. It sets them while it draws, so the screens drawn
+ * after it in the same pass read the new words. It draws nothing.
+ */
+export const KeepComputerWording = () => {
+	const { macs } = useMacs();
+	setComputerWording(useView((s) => computerWording(s.view, macs, OS)));
+	return null;
+};

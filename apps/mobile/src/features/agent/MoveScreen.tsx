@@ -31,6 +31,7 @@ import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { Hint, Part, TextField } from "../tasks/fields";
 import { Picker } from "../tasks/Picker";
@@ -96,7 +97,7 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 	const there = form.device === null ? "" : deviceName(view, form.device);
 	const status = error ?? form.problem;
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={t("Move {{title}} to another device", {
 					title: agent.title || t("This agent"),
@@ -180,7 +181,7 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 				/>
 				{home !== null && !allowed ? <NeedsSwitch /> : null}
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

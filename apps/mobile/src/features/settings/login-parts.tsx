@@ -20,7 +20,7 @@ import type { ActionResult } from "@maxhq/shared/data/source";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
 import { cliLoginBlocked, loggedOut } from "@maxhq/shared/settings/cli-sign-in";
 import { forgetNote, type Outcome, outcomesOf } from "@maxhq/shared/settings/login-parts";
-import { LOGIN_STEPS, type LoginPage, stepParts } from "@maxhq/shared/settings/login-steps";
+import { stepParts } from "@maxhq/shared/settings/login-steps";
 import {
 	deviceFirst,
 	folderAccounts,
@@ -45,6 +45,7 @@ import { SignInSheet } from "../agent/SignInAgain";
 import { Buttons, CardBody, Muted, type Note, NoteLine } from "../devices/section";
 import { NeedsSwitch, useLetsEach } from "../phone/everything";
 import { GatedToggle } from "../test-hosts/parts";
+import { type SignInPage, stepsOf } from "./sign-in-pages";
 
 /** Opens a page in the browser, when it's one the phone opens. */
 export const openPage = (url: string) => {
@@ -129,11 +130,11 @@ export const StepNote = ({ text }: { text: string }) => {
 };
 
 /** A login's steps as a numbered list, with the notes before and after. */
-export const StepsCard = ({ login }: { login: LoginPage }) => {
+export const StepsCard = ({ login }: { login: SignInPage }) => {
 	const { t } = useI18n();
 	const [copied, copy] = useCopyWith(Clipboard.setStringAsync);
 	const [notesOpen, setNotesOpen] = useState(false);
-	const { title, before, steps, after } = LOGIN_STEPS[login];
+	const { title, before, steps, after } = stepsOf(login);
 	const notes = [...before, ...after];
 	return (
 		<Card

@@ -26,6 +26,7 @@ import { nameOf } from "@maxhq/shared/folders/path";
 import type { AgentId } from "@maxhq/shared/bindings";
 
 import type { Screens } from "../../navigation";
+import { tc } from "../macs/wording";
 
 /** How the phone draws a file. */
 export type FileLook = "markdown" | "text" | "image" | "pdf" | "none";
@@ -114,7 +115,7 @@ export const fileNote = (
 				? t("{{name}} is outside the agent's folders.", { name })
 				: t("Couldn't read {{name}}. {{reason}}", { name, reason: media.reason });
 			const why = outside
-				? t("The phone can't show it. Use Show anyway on the Mac.")
+				? tc("The phone can't show it. Use Show anyway on the Mac.")
 				: media.refused
 					? blocked
 					: null;

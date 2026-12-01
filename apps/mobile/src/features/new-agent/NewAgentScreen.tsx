@@ -14,7 +14,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
 
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -35,6 +35,7 @@ import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { askAutoDefault, autoConsent } from "../agent/auto-consent";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { AgentPickers } from "../tasks/AgentPickers";
@@ -109,7 +110,7 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 
 	const status = failure ?? (plan.ok ? null : plan.reason);
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={t("New agent")}
 				sheet
@@ -192,7 +193,7 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 				/>
 				{r.device !== null && !allowed ? <NeedsSwitch /> : null}
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

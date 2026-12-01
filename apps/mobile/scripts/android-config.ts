@@ -3,10 +3,10 @@
 
 // A config plugin that fits the Android project `expo prebuild` writes to
 // MaxHQ's build: the NDK the core is built with, the two ABIs it's built
-// for, release builds left unsigned for scripts/android.ts to sign, and the
-// phone's data kept out of backups and device-to-device transfer. Each
-// change is a plain function of the file's text, so the tests run them
-// without a prebuild.
+// for, release builds left unsigned for scripts/android.ts to sign, the
+// phone's data kept out of backups and device-to-device transfer, and plain
+// http allowed to the phone itself only. Each change is a plain function of
+// the file's text, so the tests run them without a prebuild.
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -116,6 +116,38 @@ ${excluded}
 
 const RULES_RESOURCE = "data_extraction_rules";
 
+// A forwarded port opens at http://127.0.0.1:N in a web view, and Android
+// refuses plain http from release builds. This lets it through to the phone
+// itself and nowhere else, so every other address still needs https.
+const LOOPBACK = ["127.0.0.1", "localhost"];
+
+export const NETWORK_SECURITY_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <domain-config cleartextTrafficPermitted="true">
+${LOOPBACK.map((host) => `    <domain includeSubdomains="false">${host}</domain>`).join("\n")}
+  </domain-config>
+</network-security-config>
+`;
+
+// A debug build loads its JS from Metro over plain http on the computer's
+// address. The template's debug manifest allows that with
+// usesCleartextTraffic, which Android ignores once a network security
+// config is set, so debug builds get one of their own that allows it.
+export const DEBUG_NETWORK_SECURITY_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
+`;
+
+const NETWORK_RESOURCE = "network_security_config";
+
+// Do Not Disturb access, which the person grants in Android's settings and
+// can take back there. Android lets a channel sound through Do Not Disturb
+// only for an app holding it, so the prompts channel asks for that, and
+// Settings, Notifications says what the access also allows before opening
+// the page. The app never changes Do Not Disturb itself.
+export const DND_PERMISSION = "android.permission.ACCESS_NOTIFICATION_POLICY";
+
 export const withAndroidConfig: ConfigPlugin = (config) => {
 	config = withProjectBuildGradle(config, (gradle) => {
 		gradle.modResults.contents = pinNdk(gradle.modResults.contents);
@@ -132,15 +164,23 @@ export const withAndroidConfig: ConfigPlugin = (config) => {
 	config = withDangerousMod(config, [
 		"android",
 		(mod) => {
-			const dir = join(mod.modRequest.platformProjectRoot, "app/src/main/res/xml");
-			mkdirSync(dir, { recursive: true });
-			writeFileSync(join(dir, `${RULES_RESOURCE}.xml`), DATA_EXTRACTION_RULES);
+			const app = join(mod.modRequest.platformProjectRoot, "app/src");
+			const write = (sourceSet: string, name: string, text: string) => {
+				const dir = join(app, sourceSet, "res/xml");
+				mkdirSync(dir, { recursive: true });
+				writeFileSync(join(dir, `${name}.xml`), text);
+			};
+			write("main", RULES_RESOURCE, DATA_EXTRACTION_RULES);
+			write("main", NETWORK_RESOURCE, NETWORK_SECURITY_CONFIG);
+			write("debug", NETWORK_RESOURCE, DEBUG_NETWORK_SECURITY_CONFIG);
 			return mod;
 		},
 	]);
 	return withAndroidManifest(config, (manifest) => {
 		const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest.modResults);
 		app.$["android:dataExtractionRules"] = `@xml/${RULES_RESOURCE}`;
+		app.$["android:networkSecurityConfig"] = `@xml/${NETWORK_RESOURCE}`;
+		AndroidConfig.Permissions.ensurePermission(manifest.modResults, DND_PERMISSION);
 		return manifest;
 	});
 };

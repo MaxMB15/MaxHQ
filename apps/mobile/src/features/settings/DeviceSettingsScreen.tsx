@@ -24,6 +24,7 @@ import { useView } from "../../services";
 import { color } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Muted, type SectionProps } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { AcpAgents } from "./AcpAgents";
@@ -90,7 +91,7 @@ export const DeviceSettingsScreen = ({ navigation, route }: ScreenProps<"DeviceS
 		);
 	}
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header title={link.name} back={back} />
 			<ConnectionBanner />
 			<ScrollView
@@ -106,7 +107,7 @@ export const DeviceSettingsScreen = ({ navigation, route }: ScreenProps<"DeviceS
 					view={view}
 				/>
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

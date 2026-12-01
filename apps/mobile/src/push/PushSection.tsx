@@ -3,7 +3,8 @@
 
 // The switches for which pushes this phone gets, and rows saying when the
 // system keeps them all off, when the build gets none, and which devices
-// need a newer maxd for them, in iOS's or Android's words.
+// need a newer maxd for them, in iOS's or Android's words. On Android, the
+// Do Not Disturb card follows.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -17,6 +18,7 @@ import { useView } from "../services";
 import { Button } from "../ui/Button";
 import { Card, CardRow } from "../ui/Card";
 import { Toggle } from "../ui/Toggle";
+import { DndCard } from "./DndCard";
 import { keepKinds, pushStore } from "./kinds";
 import { askToNotify, permissionStore, pushTopic } from "./permission";
 
@@ -76,22 +78,25 @@ export const PushSection = () => {
 
 	const kinds = useStore(pushStore, (state) => state.kinds);
 	return (
-		<Card
-			title={t("Notifications")}
-			note={t("Every paired device sends these. None arrive for the agent on screen.")}
-		>
-			<BuildRow />
-			<PermissionRow />
-			<UpdateRow />
-			{PUSH_KINDS.map(({ kind, label, detail }) => (
-				<CardRow key={kind} label={label} note={detail}>
-					<Toggle
-						label={label}
-						value={kinds.includes(kind)}
-						onChange={(on) => keepKinds(switchKind(kinds, kind, on))}
-					/>
-				</CardRow>
-			))}
-		</Card>
+		<>
+			<Card
+				title={t("Notifications")}
+				note={t("Every paired device sends these. None arrive for the agent on screen.")}
+			>
+				<BuildRow />
+				<PermissionRow />
+				<UpdateRow />
+				{PUSH_KINDS.map(({ kind, label, detail }) => (
+					<CardRow key={kind} label={label} note={detail}>
+						<Toggle
+							label={label}
+							value={kinds.includes(kind)}
+							onChange={(on) => keepKinds(switchKind(kinds, kind, on))}
+						/>
+					</CardRow>
+				))}
+			</Card>
+			{platform.notificationChannels ? <DndCard /> : null}
+		</>
 	);
 };
