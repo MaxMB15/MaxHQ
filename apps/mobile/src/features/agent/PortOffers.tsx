@@ -11,8 +11,9 @@
 // its page. Stop forwarding is in Ports and processes. When a port this
 // phone forwarded closes, one quiet line says the forward stopped. Forward
 // needs Let this phone do everything on the Mac, and one line says so while
-// it's off. The stack only follows the whole view while the agent has a
-// port open or a notice to show.
+// it's off. With Port prompts off in Settings, none of it shows. The
+// stack only follows the whole view while the agent has a port open or a
+// notice to show.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -20,6 +21,7 @@ import Plug from "lucide-react-native/icons/plug";
 import X from "lucide-react-native/icons/x";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useStore } from "zustand";
 
 import type { Agent, ListeningPort } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -48,6 +50,7 @@ import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Dot";
 import { ChevronDown, ChevronUp } from "../../ui/glyphs";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { portPromptsPref } from "./port-prompts-pref";
 import { PortPage } from "./PortPage";
 import {
 	dropForward,
@@ -460,7 +463,8 @@ export const PortOffers = ({ agent }: { agent: Agent }) => {
 	// A cheap look on every change, so the stack follows the view only while it shows.
 	const open = useView((s) => openPortCount(s.view, agent.id) > 0);
 	const notice = usePorts((s) => s.closed.some((closed) => closed.agent === agent.id));
-	return open || notice ? <Stack agent={agent} /> : null;
+	const shown = useStore(portPromptsPref, (s) => s.shown);
+	return shown && (open || notice) ? <Stack agent={agent} /> : null;
 };
 
 /** The chips themselves, following the whole view. */

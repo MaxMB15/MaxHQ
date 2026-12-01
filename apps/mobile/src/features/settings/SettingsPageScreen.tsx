@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // A page Settings opens, as the desktop's App group has them: the agent
-// list's shelves and snooze options, the composer, notifications, the
-// dispatcher, and the agent tools. The agent list's settings stay on this
+// list's shelves and snooze options, the composer, the port prompts above
+// the conversation, notifications, the dispatcher, and the agent tools. The agent list's settings stay on this
 // phone; the others keep where they kept before.
 
 import { useI18n } from "@maxhq/shared/i18n";
@@ -16,6 +16,7 @@ import { color } from "../../theme";
 import { Card, CardRow } from "../../ui/Card";
 import { Header } from "../../ui/Header";
 import { Toggle } from "../../ui/Toggle";
+import { PortPromptsSection } from "../agent/PortPromptsSection";
 import { SendSection } from "../agent/SendSection";
 import { DispatcherSection } from "../dispatcher/DispatcherSection";
 import { keepInboxPrefs, useInboxPrefs } from "../inbox/prefs";
@@ -34,6 +35,8 @@ export const settingsPageTitle = (
 			return t("Agent list");
 		case "composer":
 			return t("Composer");
+		case "above-conversation":
+			return t("Above the conversation");
 		case "notifications":
 			return t("Notifications");
 		case "dispatcher":
@@ -73,6 +76,8 @@ const Body = ({ page }: { page: SettingsPage }) => {
 			return <AgentList />;
 		case "composer":
 			return <SendSection />;
+		case "above-conversation":
+			return <PortPromptsSection />;
 		case "notifications":
 			return <PushSection />;
 		case "dispatcher":

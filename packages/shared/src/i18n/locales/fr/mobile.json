@@ -480,5 +480,6 @@
 	"{{number}} tokens of context_many": "{{number}} tokens de contexte",
 	"Runs at {{level}}.": "Tourne au niveau {{level}}.",
 	"{{level}} (default)": "{{level}} (par défaut)",
-	"Couldn't change the effort level. {{reason}}": "Impossible de changer le niveau d'effort. {{reason}}"
+	"Couldn't change the effort level. {{reason}}": "Impossible de changer le niveau d'effort. {{reason}}",
+	"Off. Ports still show in Ports and processes, under More in each agent, with Forward and Open there.": "Désactivé. Les ports restent visibles dans Ports et processus, sous Plus dans chaque agent, avec Rediriger et Ouvrir."
 }

@@ -459,5 +459,6 @@
 	"“{{title}}” was deleted.": "„{{title}}“ wurde gelöscht.",
 	"Runs at {{level}}.": "Läuft mit {{level}}.",
 	"{{level}} (default)": "{{level}} (Standard)",
-	"Couldn't change the effort level. {{reason}}": "Die Aufwandsstufe konnte nicht geändert werden. {{reason}}"
+	"Couldn't change the effort level. {{reason}}": "Die Aufwandsstufe konnte nicht geändert werden. {{reason}}",
+	"Off. Ports still show in Ports and processes, under More in each agent, with Forward and Open there.": "Aus. Ports stehen weiterhin unter Ports und Prozesse, im Menü Mehr jedes Agenten, dort mit Weiterleiten und Öffnen."
 }

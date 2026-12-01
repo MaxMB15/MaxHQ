@@ -54,7 +54,13 @@ export type Screens = {
 	TaskEditor: { readonly task?: TaskId; readonly home?: DeviceId } | undefined;
 	/** A page Settings opens, as the desktop's App group has them. */
 	SettingsPage: {
-		readonly page: "agent-list" | "composer" | "notifications" | "dispatcher" | "agent-tools";
+		readonly page:
+			| "agent-list"
+			| "composer"
+			| "above-conversation"
+			| "notifications"
+			| "dispatcher"
+			| "agent-tools";
 	};
 	/** A login's page, with `device` first when it's given. OpenRouter has none here. */
 	SignIn: {

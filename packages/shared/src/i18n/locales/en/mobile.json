@@ -459,5 +459,6 @@
 	"“{{title}}” was deleted.": "“{{title}}” was deleted.",
 	"Runs at {{level}}.": "Runs at {{level}}.",
 	"{{level}} (default)": "{{level}} (default)",
-	"Couldn't change the effort level. {{reason}}": "Couldn't change the effort level. {{reason}}"
+	"Couldn't change the effort level. {{reason}}": "Couldn't change the effort level. {{reason}}",
+	"Off. Ports still show in Ports and processes, under More in each agent, with Forward and Open there.": "Off. Ports still show in Ports and processes, under More in each agent, with Forward and Open there."
 }

@@ -459,5 +459,6 @@
 	"“{{title}}” was deleted.": "\"{{title}}\" is verwijderd.",
 	"Runs at {{level}}.": "Draait op {{level}}.",
 	"{{level}} (default)": "{{level}} (standaard)",
-	"Couldn't change the effort level. {{reason}}": "Kon het inspanningsniveau niet wijzigen. {{reason}}"
+	"Couldn't change the effort level. {{reason}}": "Kon het inspanningsniveau niet wijzigen. {{reason}}",
+	"Off. Ports still show in Ports and processes, under More in each agent, with Forward and Open there.": "Uit. Poorten staan nog in Poorten en processen, onder Meer bij elke agent, met daar Doorsturen en Openen."
 }
