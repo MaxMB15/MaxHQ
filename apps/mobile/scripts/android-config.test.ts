@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest";
 
 import {
 	DATA_EXTRACTION_RULES,
+	DEBUG_NETWORK_SECURITY_CONFIG,
 	GRADLE_PROPERTIES,
+	NETWORK_SECURITY_CONFIG,
 	googleServicesFile,
 	pinNdk,
 	unsignedRelease,
@@ -120,6 +122,27 @@ describe("DATA_EXTRACTION_RULES", () => {
 			}
 			expect(body).not.toContain("<include");
 		}
+	});
+});
+
+describe("NETWORK_SECURITY_CONFIG", () => {
+	it("allows plain http to the phone itself only", () => {
+		const allowed = NETWORK_SECURITY_CONFIG.split(
+			'<domain-config cleartextTrafficPermitted="true">'
+		)[1]!.split("</domain-config>")[0]!;
+		expect(
+			[...allowed.matchAll(/<domain includeSubdomains="false">([^<]+)<\/domain>/g)].map(
+				(match) => match[1]
+			)
+		).toEqual(["127.0.0.1", "localhost"]);
+		expect(NETWORK_SECURITY_CONFIG).not.toContain("base-config");
+		expect(NETWORK_SECURITY_CONFIG.match(/cleartextTrafficPermitted/g)).toHaveLength(1);
+	});
+
+	it("lets a debug build reach Metro on the computer's address", () => {
+		expect(DEBUG_NETWORK_SECURITY_CONFIG).toContain(
+			'<base-config cleartextTrafficPermitted="true" />'
+		);
 	});
 });
 

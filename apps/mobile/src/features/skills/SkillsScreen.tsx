@@ -82,6 +82,7 @@ import { Card, CardRow } from "../../ui/Card";
 import { choose, confirm } from "../../ui/choose";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { CardBody, Muted, type Note, NoteLine, useAction } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { Tabs } from "../pulls/Tabs";
@@ -748,7 +749,7 @@ export const SkillsScreen = ({ navigation, route }: ScreenProps<"Skills">) => {
 	const device = shownDevice(devices, library, picked);
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={t("Skills")}
 				subtitle={
@@ -815,7 +816,7 @@ export const SkillsScreen = ({ navigation, route }: ScreenProps<"Skills">) => {
 					</>
 				)}
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

@@ -30,6 +30,7 @@ import { Card } from "../../ui/Card";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
 import { Corners } from "../../ui/Icon";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Steps } from "../../ui/Steps";
 import { pairNote } from "../macs/macs";
 import { refreshMacs, useMacs } from "../macs/useMacs";
@@ -155,7 +156,7 @@ export const ScanScreen = ({ navigation, route }: ScreenProps<"Scan">) => {
 	}
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			{header}
 			<ScrollView
 				contentContainerStyle={styles.content}
@@ -264,7 +265,7 @@ export const ScanScreen = ({ navigation, route }: ScreenProps<"Scan">) => {
 					onPress={() => void pair(pasted)}
 				/>
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

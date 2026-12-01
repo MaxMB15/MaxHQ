@@ -29,6 +29,7 @@ import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { Buttons, Muted, NoteLine, useAction } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
@@ -203,7 +204,7 @@ export const SkillProposalScreen = ({ navigation, route }: ScreenProps<"SkillPro
 	const view = useView((s) => s.view);
 	const proposal = skillProposals(view).find((p) => p.id === id);
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={proposal ? proposalTitle(view, proposal) : t("Skill change")}
 				subtitle={
@@ -226,7 +227,7 @@ export const SkillProposalScreen = ({ navigation, route }: ScreenProps<"SkillPro
 					</Muted>
 				</View>
 			)}
-		</View>
+		</KeyboardScreen>
 	);
 };
 

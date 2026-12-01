@@ -62,6 +62,7 @@ import { deviceName, type NeedsYouItem } from "@maxhq/shared/view/select";
 import { chipOf, projectRuns } from "@maxhq/shared/workflow/select";
 
 import type { ScreenProps } from "../../navigation";
+import { platform } from "../../platform";
 import { useBackPress } from "../../platform/back";
 import { useServices, useView } from "../../services";
 import { color, radius, size, tint, TOUCH } from "../../theme";
@@ -71,7 +72,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ActivityDot, ConnectionDot } from "../../ui/Dot";
 import { Header, IconButton } from "../../ui/Header";
 import { CircleCheck } from "../../ui/glyphs";
-import { Chevron, Gear, More, Plus, Search } from "../../ui/Icon";
+import { Chevron, Close, Gear, More, Plus, Search } from "../../ui/Icon";
 import { Pill } from "../../ui/Pill";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { type SwipeAction, SwipeRow } from "../../ui/SwipeRow";
@@ -828,6 +829,18 @@ const FilterField = ({ value, onChange }: { value: string; onChange: (text: stri
 				returnKeyType="search"
 				style={styles.filterInput}
 			/>
+			{/* iOS draws its own clear button (clearButtonMode); Android has none. */}
+			{!platform.fieldsClear && value.length > 0 ? (
+				<Pressable
+					onPress={() => onChange("")}
+					accessibilityRole="button"
+					accessibilityLabel={t("Clear")}
+					hitSlop={8}
+					style={styles.filterClear}
+				>
+					<Close size={14} tint={color.mutedForeground} />
+				</Pressable>
+			) : null}
 		</View>
 	);
 };
@@ -987,6 +1000,7 @@ const styles = StyleSheet.create({
 		backgroundColor: color.secondary,
 	},
 	filterInput: { flex: 1, minWidth: 0, color: color.foreground, fontSize: size.body, padding: 0 },
+	filterClear: { padding: 2 },
 	pick: { borderRadius: radius.sm },
 	ring: {
 		width: 18,

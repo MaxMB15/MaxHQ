@@ -20,10 +20,13 @@ describe("the platform rules", () => {
 			pushService: "apns",
 			answersInBackground: true,
 			notificationChannels: false,
+			backButton: false,
+			padsForKeyboard: false,
+			fieldsClear: true,
 		});
 	});
 
-	it("gives Android its own font, full-screen sheets, folder saves, viewer, updates and pushes", () => {
+	it("gives Android its own font, full-screen sheets, folder saves, viewer, updates, pushes, back button, keyboard room and clear buttons", () => {
 		expect(rulesFor("android")).toEqual({
 			monoFont: "monospace",
 			sheetsBelowStatusBar: false,
@@ -34,6 +37,9 @@ describe("the platform rules", () => {
 			pushService: "fcm",
 			answersInBackground: false,
 			notificationChannels: true,
+			backButton: true,
+			padsForKeyboard: true,
+			fieldsClear: false,
 		});
 	});
 

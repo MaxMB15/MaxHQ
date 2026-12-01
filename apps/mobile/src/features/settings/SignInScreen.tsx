@@ -9,7 +9,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
 
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { LOGIN_HINT, LOGIN_STEPS, type PhoneLoginPage } from "@maxhq/shared/settings/login-steps";
@@ -18,6 +18,7 @@ import type { ScreenProps } from "../../navigation";
 import { color, size } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { ApnsLogin } from "./login-apns";
 import { ClaudeLogin } from "./login-claude";
 import { CodexLogin } from "./login-codex";
@@ -43,7 +44,7 @@ export const SignInScreen = ({ navigation, route }: ScreenProps<"SignIn">) => {
 	const { t } = useI18n();
 	const { login, device } = route.params;
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={LOGIN_STEPS[login].title}
 				back={{ label: t("Back"), onPress: () => navigation.goBack() }}
@@ -58,7 +59,7 @@ export const SignInScreen = ({ navigation, route }: ScreenProps<"SignIn">) => {
 				<Text style={styles.hint}>{LOGIN_HINT[login]}</Text>
 				<Page login={login} device={device} />
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

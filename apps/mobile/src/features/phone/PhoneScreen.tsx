@@ -29,6 +29,7 @@ import { choose } from "../../ui/choose";
 import { Card, CardRow } from "../../ui/Card";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { reachSummary } from "../devices/summary";
 import { nameNote, phoneName } from "../macs/macs";
 import { PairedMacsCard } from "../macs/PairedMacsCard";
@@ -161,7 +162,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 	};
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			{header}
 			<ScrollView
 				ref={scroll}
@@ -215,7 +216,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 					) : null}
 				</Card>
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 
