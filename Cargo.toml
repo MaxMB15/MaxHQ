@@ -99,6 +99,9 @@ russh = { version = "0.65", default-features = false, features = ["ring"] }
 ssh-key = { version = "=0.7.0-rc.11", default-features = false, features = ["ed25519", "std"] }
 # The seed for that key, from the system's random source.
 getrandom = "0.4"
+# The CRT halves of an RSA key file's private exponent, which ring needs to
+# sign with it on Windows. Already in the build through russh.
+crypto-bigint = { version = "0.7.10", default-features = false, features = ["alloc"] }
 # The phone's push key, an X25519 key whose public half the phone makes
 # from its private one. Already in the build through russh.
 curve25519-dalek = { version = "5.0.0", default-features = false, features = ["zeroize"] }

@@ -4,37 +4,49 @@
 //! Logins through russh, for Windows, where openssh can't run: one per SSH
 //! host, which later connections to it reuse the way openssh reuses a
 //! ControlMaster. A host's options come from `ssh -G`, as they do for
-//! openssh. A login signs in with your agent and then your key files,
-//! checks the host key against your `known_hosts` the way your config
-//! asks, and closes once it's gone unused for [`IDLE`].
+//! openssh. A login reaches the host straight, through its `ProxyJump`
+//! hosts or through its `ProxyCommand`, checks the host key or host
+//! certificate against your `known_hosts` the way your config asks, signs
+//! in with your agent and then your key files, and closes once it's gone
+//! unused for [`IDLE`].
 //!
-//! Not yet: `ProxyJump` and `ProxyCommand`, which it refuses with a reason
-//! the app shows, host certificates, keys behind a passphrase, and RSA keys
-//! from a file. RSA keys work through the agent.
+//! Each jump host is a login of its own, with its own config, host key
+//! check and keys, and the next hop's connection is a `direct-tcpip`
+//! channel on it, as `ssh -J` makes.
+//!
+//! Not here: RSA host keys and RSA authorities, which need the `rsa`
+//! crate to check (see [`rsa`]), and a passphrase prompt, so a key behind
+//! a passphrase signs in only from your agent.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use futures::future::BoxFuture;
 use russh::client::{self, Handle, Msg};
-use russh::keys::agent::client::{AgentClient, AgentStream};
-use russh::keys::agent::AgentIdentity;
-use russh::keys::PublicKeyOrCertificate;
-use russh::keys::{Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey};
-use russh::{ChannelMsg, ChannelWriteHalf, Disconnect, Preferred};
+use russh::{ChannelMsg, ChannelOpenFailure, ChannelWriteHalf, Disconnect, Preferred};
 use tokio::task::JoinHandle;
 use tracing::debug;
 
-use super::RUN_TIMEOUT;
+use super::{ssh_reason, RUN_TIMEOUT};
 use crate::pinned::PinnedSsh;
 use crate::setup::Output;
 use crate::ssh_config::{self, is_safe_destination, split_hop, SshConfig};
 use crate::transport::channel::{self, ssh_failure, REASONS};
 use crate::transport::reach::{self, Connect, Io};
 use crate::transport::{Conn, DialError, Rest, CONNECT_TIMEOUT, LOGIN_TIMEOUT};
+#[cfg(test)]
+use host_keys::Verdict;
+use host_keys::{no_common_key, Checker, HostKeys};
+use sign_in::sign_in;
+
+mod host_keys;
+mod proxy;
+mod rsa;
+mod sign_in;
 
 /// How long a login stays up once nothing uses it, as long as a master.
 const IDLE: Duration = Duration::from_secs(600);
@@ -51,12 +63,26 @@ const WINDOWS_AGENT: &str = r"\\.\pipe\openssh-ssh-agent";
 /// The key files ssh tries when its config names none, in its order.
 const DEFAULT_KEYS: [&str; 3] = ["id_rsa", "id_ecdsa", "id_ed25519"];
 
+/// The most jump hosts a route may pass through, which also ends a loop of
+/// jump hosts that name each other.
+const MAX_HOPS: usize = 8;
+
+/// The logins by the host as the route names it, and jump hosts by their
+/// chain.
+type Book = Arc<Mutex<HashMap<String, Arc<Login>>>>;
+
+/// Reads a host's options, as `ssh -G` prints them. Tests swap in their
+/// own.
+type Resolve = Arc<dyn Fn(&str) -> BoxFuture<'static, io::Result<SshConfig>> + Send + Sync>;
+
 /// The logins, one per host.
 pub(in crate::transport) struct Masters {
-    /// Logins by the host as the route names it.
-    logins: Arc<Mutex<HashMap<String, Arc<Login>>>>,
+    logins: Book,
     /// Reaches a host's port. Tests swap in pipes.
     connect: Connect,
+    /// Reads a jump host's options, and a route host's when the caller
+    /// has none.
+    resolve: Resolve,
     /// Where your files are.
     env: Env,
 }
@@ -65,14 +91,20 @@ impl Masters {
     /// No logins yet. `_control_dir` is where openssh would keep masters,
     /// which russh has no use for.
     pub fn new(_control_dir: Option<PathBuf>) -> Self {
-        Self::with(reach::tcp(), Env::current())
+        let resolve: Resolve = Arc::new(|host| {
+            let host = host.to_owned();
+            Box::pin(async move { ssh_config::resolve(&host).await })
+        });
+        Self::with(reach::tcp(), resolve, Env::current())
     }
 
-    /// Reaches hosts through `connect`, with `env` for your files.
-    fn with(connect: Connect, env: Env) -> Self {
+    /// Reaches hosts through `connect` and reads their options with
+    /// `resolve`, with `env` for your files.
+    fn with(connect: Connect, resolve: Resolve, env: Env) -> Self {
         Self {
             logins: Arc::default(),
             connect,
+            resolve,
             env,
         }
     }
@@ -164,43 +196,120 @@ impl Masters {
         let plan = match (pin, config) {
             (Some(pin), _) => Plan::pinned(pin),
             (None, Some(config)) => Plan::from_config(host, config, &self.env)?,
-            (None, None) => {
-                let config = match ssh_config::resolve(host).await {
-                    Ok(config) => config,
-                    Err(err) => {
-                        debug!(%err, "ssh -G didn't answer, so using ssh's defaults");
-                        fallback(host)
-                    }
-                };
-                Plan::from_config(host, &config, &self.env)?
+            (None, None) => Plan::from_config(host, &self.config(host).await, &self.env)?,
+        };
+        self.log_in_as(host.to_owned(), plan, 0, None).await
+    }
+
+    /// What `ssh -G` says about `host`, or ssh's defaults when it can't.
+    async fn config(&self, host: &str) -> SshConfig {
+        match (self.resolve)(host).await {
+            Ok(config) => config,
+            Err(err) => {
+                debug!(%err, "ssh -G didn't answer, so using ssh's defaults");
+                fallback(host)
             }
+        }
+    }
+
+    /// Logs in as `plan` says and keeps the login under `key`. `depth` is
+    /// how many jump hosts lie past this one, and `hop` names it when it's
+    /// one, so its own failures say which host failed.
+    fn log_in_as(
+        &self,
+        key: String,
+        plan: Plan,
+        depth: usize,
+        hop: Option<String>,
+    ) -> BoxFuture<'_, Result<Arc<Login>, DialError>> {
+        Box::pin(async move {
+            let own = |err: DialError| match &hop {
+                Some(hop) => DialError {
+                    reason: format!("jump host {hop}: {}", err.reason),
+                    ..err
+                },
+                None => err,
+            };
+            let (stream, mut carrier) = match &plan.proxy {
+                Proxy::Direct => {
+                    let stream = reach::open_within(
+                        &self.connect,
+                        &plan.host,
+                        plan.port,
+                        &REASONS,
+                        plan.connect_timeout,
+                    )
+                    .await
+                    .map_err(own)?;
+                    (stream, Carrier::None)
+                }
+                Proxy::Jump(hops) => {
+                    let (jump, name) = self.jump(hops, depth).await?;
+                    (forward(&jump, &plan, &name).await?, Carrier::Jump(jump))
+                }
+                Proxy::Command(line) => {
+                    let conn = proxy::run(line).map_err(own)?;
+                    let stream: Box<dyn Io> = Box::new(tokio::io::join(conn.reader, conn.writer));
+                    (stream, Carrier::Command(conn.rest))
+                }
+            };
+            let handle = match tokio::time::timeout(LOGIN_TIMEOUT, log_in(stream, &plan)).await {
+                Ok(Ok(handle)) => handle,
+                Ok(Err(err)) => return Err(own(carrier.explain(err).await)),
+                Err(_) => return Err(own(DialError::refused("SSH login didn't finish"))),
+            };
+            let login = Arc::new(Login {
+                handle: Some(handle),
+                used: Mutex::new(Instant::now()),
+                _carrier: carrier.keep(),
+            });
+            self.logins
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key.clone(), Arc::clone(&login));
+            reap(Arc::downgrade(&self.logins), key, Arc::downgrade(&login));
+            Ok(login)
+        })
+    }
+
+    /// The login to the last of `hops`, through the ones before it, as
+    /// `ssh -J` makes it: the last hop with the others as its own jump
+    /// hosts, each with its own config. Returns the hop's name too.
+    async fn jump(&self, hops: &[String], depth: usize) -> Result<(Arc<Login>, String), DialError> {
+        if depth >= MAX_HOPS {
+            return Err(DialError::refused(
+                "the route goes through too many jump hosts",
+            ));
+        }
+        let Some((last, before)) = hops.split_last() else {
+            return Err(DialError::refused("the ProxyJump names no host"));
         };
-        let stream = reach::open_within(
-            &self.connect,
-            &plan.host,
-            plan.port,
-            &REASONS,
-            plan.connect_timeout,
-        )
-        .await?;
-        let handle = match tokio::time::timeout(LOGIN_TIMEOUT, log_in(stream, &plan)).await {
-            Ok(handle) => handle?,
-            Err(_) => return Err(DialError::refused("SSH login didn't finish")),
+        if !hops.iter().all(|hop| is_safe_destination(hop)) {
+            return Err(DialError::refused("a jump host isn't an SSH host name"));
+        }
+        let key = if before.is_empty() {
+            last.clone()
+        } else {
+            format!("{last} via {}", before.join(","))
         };
-        let login = Arc::new(Login {
-            handle: Some(handle),
-            used: Mutex::new(Instant::now()),
-        });
-        self.logins
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(host.to_owned(), Arc::clone(&login));
-        reap(
-            Arc::downgrade(&self.logins),
-            host.to_owned(),
-            Arc::downgrade(&login),
-        );
-        Ok(login)
+        if let Some(login) = self.existing(&key) {
+            return Ok((login, last.clone()));
+        }
+        let mut config = self.config(last).await;
+        if !before.is_empty() {
+            // The hops before it carry it, whatever its own config says.
+            config.proxy_jump = before.to_vec();
+            config.proxy_command = None;
+        }
+        let label = |err: DialError| DialError {
+            reason: format!("jump host {last}: {}", err.reason),
+            ..err
+        };
+        let plan = Plan::from_config(last, &config, &self.env).map_err(label)?;
+        let login = self
+            .log_in_as(key, plan, depth + 1, Some(last.clone()))
+            .await?;
+        Ok((login, last.clone()))
     }
 
     /// The host's login, unless it's gone.
@@ -248,6 +357,9 @@ struct Login {
     handle: Option<Handle<Checker>>,
     /// When a channel on it last closed.
     used: Mutex<Instant>,
+    /// What carries its connection, such as the jump host's login or the
+    /// `ProxyCommand`, which lasts as long as it does.
+    _carrier: Option<Box<dyn Send + Sync>>,
 }
 
 impl Login {
@@ -278,6 +390,74 @@ impl Drop for Login {
                 let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
             });
         }
+    }
+}
+
+/// What carries a login's connection besides a TCP stream.
+enum Carrier {
+    None,
+    Jump(Arc<Login>),
+    Command(Rest),
+}
+
+impl Carrier {
+    /// Why a login over it failed: what a `ProxyCommand` said on its way
+    /// out, when the connection just closed.
+    async fn explain(&mut self, err: DialError) -> DialError {
+        let Self::Command(rest) = self else {
+            return err;
+        };
+        let said = match rest.stderr.as_mut() {
+            Some(tail) if err.host_down => tail.text().await,
+            _ => return err,
+        };
+        if said.trim().is_empty() {
+            return err;
+        }
+        let read = ssh_reason(&said);
+        DialError {
+            reason: format!("the ProxyCommand failed: {}", read.reason),
+            ..read
+        }
+    }
+
+    /// What the login keeps.
+    fn keep(self) -> Option<Box<dyn Send + Sync>> {
+        match self {
+            Self::None => None,
+            Self::Jump(login) => Some(Box::new(login)),
+            Self::Command(rest) => Some(Box::new(Mutex::new(rest))),
+        }
+    }
+}
+
+/// A `direct-tcpip` channel from the jump host `hop` to `plan`'s host,
+/// within its connect timeout.
+async fn forward(jump: &Login, plan: &Plan, hop: &str) -> Result<Box<dyn Io>, DialError> {
+    let open = jump.handle().channel_open_direct_tcpip(
+        plan.host.clone(),
+        u32::from(plan.port),
+        "127.0.0.1",
+        0,
+    );
+    match tokio::time::timeout(plan.connect_timeout, open).await {
+        Ok(Ok(channel)) => Ok(Box::new(channel.into_stream())),
+        Ok(Err(russh::Error::ChannelOpenFailure(
+            ChannelOpenFailure::AdministrativelyProhibited,
+        ))) => Err(DialError::refused(format!(
+            "jump host {hop} doesn't allow forwarding"
+        ))),
+        Ok(Err(err)) => {
+            debug!(%err, "the jump host didn't forward");
+            Err(DialError::down(format!(
+                "jump host {hop} couldn't reach {}:{}",
+                plan.host, plan.port
+            )))
+        }
+        Err(_) => Err(DialError::down(format!(
+            "jump host {hop} couldn't reach {}:{}",
+            plan.host, plan.port
+        ))),
     }
 }
 
@@ -402,7 +582,22 @@ struct Plan {
     known_hosts: Vec<PathBuf>,
     /// The machine's.
     global_known_hosts: Vec<PathBuf>,
+    /// The name the host's certificate must hold.
+    principal: String,
     connect_timeout: Duration,
+    /// How the login reaches the host.
+    proxy: Proxy,
+}
+
+/// How a login reaches its host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Proxy {
+    /// Straight to its port.
+    Direct,
+    /// Through these jump hosts, nearest first.
+    Jump(Vec<String>),
+    /// Through this command, its tokens filled in.
+    Command(String),
 }
 
 impl Plan {
@@ -420,26 +615,19 @@ impl Plan {
             name: pin.alias.clone(),
             known_hosts: vec![pin.known_hosts.clone()],
             global_known_hosts: Vec::new(),
+            principal: pin.alias.clone(),
             connect_timeout: CONNECT_TIMEOUT,
+            proxy: Proxy::Direct,
         }
     }
 
     /// The login `ssh -G` describes for the route host `route`.
     fn from_config(route: &str, config: &SshConfig, env: &Env) -> Result<Self, DialError> {
-        if !config.proxy_jump.is_empty() {
-            return Err(DialError::refused(
-                "that host goes through ProxyJump, which MaxHQ can't follow on Windows yet",
-            ));
-        }
-        if config.proxy_command.is_some() {
-            return Err(DialError::refused(
-                "that host has a ProxyCommand, which MaxHQ can't run on Windows yet",
-            ));
-        }
         let (destination, _) = split_hop(route);
-        let route_user = destination
-            .rsplit_once('@')
-            .map(|(user, _)| user.to_owned());
+        let (route_user, original) = match destination.rsplit_once('@') {
+            Some((user, host)) => (Some(user.to_owned()), host.to_owned()),
+            None => (None, destination.clone()),
+        };
         let Some(user) = config
             .user
             .clone()
@@ -449,12 +637,26 @@ impl Plan {
             return Err(DialError::refused("there's no SSH login for that host"));
         };
         let host = if config.host_name.is_empty() {
-            destination
-                .rsplit_once('@')
-                .map_or(destination.as_str(), |(_, host)| host)
-                .to_owned()
+            original.clone()
         } else {
             config.host_name.clone()
+        };
+        let port = config.port.unwrap_or(22);
+        // `ssh -J` wins over a `ProxyCommand`, as in ssh.
+        let proxy = if !config.proxy_jump.is_empty() {
+            Proxy::Jump(config.proxy_jump.clone())
+        } else if let Some(command) = &config.proxy_command {
+            let line = fill(command, |token| match token {
+                'h' => Some(host.clone()),
+                'n' => Some(original.clone()),
+                'p' => Some(port.to_string()),
+                'r' => Some(user.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| DialError::refused("the ProxyCommand has a % token MaxHQ can't fill"))?;
+            Proxy::Command(line)
+        } else {
+            Proxy::Direct
         };
         let tokens = Tokens {
             env,
@@ -480,7 +682,11 @@ impl Plan {
                 ..config.clone()
             }
             .known_hosts_name(),
-            port: config.port.unwrap_or(22),
+            principal: config
+                .host_key_alias
+                .clone()
+                .unwrap_or_else(|| host.clone()),
+            port,
             key_files: paths(&config.identity_files),
             agent,
             identities_only: config.identities_only,
@@ -490,6 +696,7 @@ impl Plan {
             connect_timeout: config
                 .connect_timeout
                 .map_or(CONNECT_TIMEOUT, Duration::from_secs),
+            proxy,
             host,
             user,
         })
@@ -539,184 +746,53 @@ impl Tokens<'_> {
     /// `path` with its tokens filled in, or none when it has one this
     /// can't fill.
     fn expand(&self, path: &str) -> Option<PathBuf> {
-        let home = || self.env.home.as_ref().map(|home| home.to_string_lossy());
-        let mut text = String::new();
-        let mut rest = path;
-        if rest == "~" || rest.starts_with("~/") || rest.starts_with("~\\") {
-            text.push_str(&home()?);
-            rest = &rest[1..];
-        } else if let Some(after) = rest.strip_prefix("__PROGRAMDATA__") {
-            text.push_str(&self.env.program_data.as_ref()?.to_string_lossy());
-            rest = after;
-        }
-        let mut chars = rest.chars();
-        while let Some(c) = chars.next() {
-            if c != '%' {
-                text.push(c);
-                continue;
-            }
-            match chars.next()? {
-                '%' => text.push('%'),
-                'd' => text.push_str(&home()?),
-                'u' => text.push_str(self.env.user.as_deref()?),
-                'h' => text.push_str(self.host),
-                'r' => text.push_str(self.user),
-                _ => return None,
-            }
-        }
+        let home = || {
+            self.env
+                .home
+                .as_ref()
+                .map(|home| home.to_string_lossy().into_owned())
+        };
+        let (mut text, rest) = if path == "~" || path.starts_with("~/") || path.starts_with("~\\") {
+            (home()?, &path[1..])
+        } else if let Some(after) = path.strip_prefix("__PROGRAMDATA__") {
+            (
+                self.env
+                    .program_data
+                    .as_ref()?
+                    .to_string_lossy()
+                    .into_owned(),
+                after,
+            )
+        } else {
+            (String::new(), path)
+        };
+        text.push_str(&fill(rest, |token| match token {
+            'd' => home(),
+            'u' => self.env.user.clone(),
+            'h' => Some(self.host.to_owned()),
+            'r' => Some(self.user.to_owned()),
+            _ => None,
+        })?);
         Some(PathBuf::from(text))
     }
 }
 
-/// What a login knows of the host's keys before it connects.
-#[derive(Debug, Default)]
-struct HostKeys {
-    /// The keys `known_hosts` keeps for the host.
-    known: Vec<PublicKey>,
-    /// The keys marked `@revoked` for any host.
-    revoked: Vec<PublicKey>,
-}
-
-impl HostKeys {
-    /// The keys `plan`'s files keep for its host.
-    fn read(plan: &Plan) -> Result<Self, DialError> {
-        let mut keys = Self::default();
-        for file in plan.known_hosts.iter().chain(&plan.global_known_hosts) {
-            match russh::keys::known_hosts::known_host_keys_path(&plan.name, 22, file) {
-                Ok(found) => keys.known.extend(found.into_iter().map(|(_, key)| key)),
-                Err(err) => {
-                    debug!(%err, file = %file.display(), "a known_hosts file doesn't read");
-                    return Err(DialError::refused(
-                        "a known_hosts line for this host doesn't read",
-                    ));
-                }
-            }
-            keys.revoked.extend(revoked(file));
+/// `text` with each `%` token what `token` says it stands for and `%%` a
+/// `%`, or none when it has a token `token` can't fill.
+fn fill(text: &str, token: impl Fn(char) -> Option<String>) -> Option<String> {
+    let mut filled = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            filled.push(c);
+            continue;
         }
-        Ok(keys)
-    }
-
-    /// What to do with the key the host shows.
-    fn verdict(&self, policy: Policy, key: &PublicKey) -> Verdict {
-        let same = |other: &PublicKey| other.key_data() == key.key_data();
-        if self.revoked.iter().any(same) {
-            Verdict::Revoked
-        } else if self.known.iter().any(same) {
-            Verdict::Known
-        } else if policy == Policy::Accept {
-            Verdict::Accept
-        } else if self
-            .known
-            .iter()
-            .any(|known| known.algorithm() == key.algorithm())
-        {
-            Verdict::Changed
-        } else if policy == Policy::AcceptNew {
-            Verdict::Learn
-        } else {
-            Verdict::Unknown
+        match chars.next()? {
+            '%' => filled.push('%'),
+            other => filled.push_str(&token(other)?),
         }
     }
-
-    /// The host key algorithms to ask for, the ones `known_hosts` has for
-    /// the host first, so the host shows a key it can be checked by.
-    fn preferred(&self) -> Vec<Algorithm> {
-        let rsa = |algorithm: &Algorithm| matches!(algorithm, Algorithm::Rsa { .. });
-        let recorded = |algorithm: &Algorithm| {
-            self.known.iter().any(|key| {
-                let known = key.algorithm();
-                known == *algorithm || rsa(&known) && rsa(algorithm)
-            })
-        };
-        let (mut first, rest): (Vec<_>, Vec<_>) = Preferred::DEFAULT
-            .key
-            .iter()
-            .cloned()
-            .partition(|algorithm| recorded(algorithm));
-        first.extend(rest);
-        first
-    }
-}
-
-/// The keys in a `known_hosts` file's `@revoked` lines.
-fn revoked(file: &Path) -> Vec<PublicKey> {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return Vec::new();
-    };
-    text.lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            (words.next()? == "@revoked").then_some(())?;
-            let _hosts = words.next()?;
-            let _kind = words.next()?;
-            russh::keys::parse_public_key_base64(words.next()?).ok()
-        })
-        .collect()
-}
-
-/// What a host key check decided.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Verdict {
-    Known,
-    /// Unknown, and kept, as `accept-new` asks.
-    Learn,
-    /// Not checked, as `no` asks.
-    Accept,
-    Revoked,
-    /// Another key of the same kind is kept for the host.
-    Changed,
-    Unknown,
-    /// The host showed a certificate, which this can't check yet.
-    Certificate,
-}
-
-impl Verdict {
-    /// Whether the login goes on.
-    fn trusts(self) -> bool {
-        matches!(self, Self::Known | Self::Learn | Self::Accept)
-    }
-
-    /// Why the login stopped.
-    fn refusal(self) -> DialError {
-        DialError::refused(match self {
-            Self::Revoked => "the device's host key is revoked in known_hosts",
-            Self::Certificate => "the device shows a host certificate, which MaxHQ can't check yet",
-            _ => "the host key isn't trusted, so ssh to it once by hand",
-        })
-    }
-}
-
-/// Checks the host key and keeps what it decided.
-struct Checker {
-    keys: HostKeys,
-    policy: Policy,
-    /// Where a new key goes, and the name it goes under.
-    learn: Option<(PathBuf, String)>,
-    verdict: Arc<Mutex<Option<Verdict>>>,
-}
-
-impl client::Handler for Checker {
-    type Error = russh::Error;
-
-    async fn check_server_key(
-        &mut self,
-        key: &PublicKeyOrCertificate,
-    ) -> Result<bool, Self::Error> {
-        let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
-            *self.verdict.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(Verdict::Certificate);
-            return Ok(false);
-        };
-        let verdict = self.keys.verdict(self.policy, key);
-        if verdict == Verdict::Learn
-            && let Some((file, name)) = &self.learn
-            && let Err(err) = russh::keys::known_hosts::learn_known_hosts_path(name, 22, key, file)
-        {
-            debug!(%err, "couldn't keep the new host key");
-        }
-        *self.verdict.lock().unwrap_or_else(PoisonError::into_inner) = Some(verdict);
-        Ok(verdict.trusts())
-    }
+    Some(filled)
 }
 
 /// Logs in over `stream` as `plan` says.
@@ -725,6 +801,7 @@ async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<Handle<Checker>, Dia
     let config = Arc::new(client::Config {
         preferred: Preferred {
             key: Cow::Owned(keys.preferred()),
+            host_key_certificates: Cow::Owned(keys.certificates()),
             ..Preferred::DEFAULT
         },
         keepalive_interval: Some(KEEPALIVE),
@@ -736,6 +813,7 @@ async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<Handle<Checker>, Dia
     let checker = Checker {
         keys,
         policy: plan.policy,
+        principal: plan.principal.clone(),
         learn: plan
             .known_hosts
             .first()
@@ -748,120 +826,12 @@ async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<Handle<Checker>, Dia
             let verdict = *verdict.lock().unwrap_or_else(PoisonError::into_inner);
             return Err(match verdict {
                 Some(verdict) if !verdict.trusts() => verdict.refusal(),
-                _ => ssh_failure(&err),
+                _ => no_common_key(&err).unwrap_or_else(|| ssh_failure(&err)),
             });
         }
     };
     sign_in(&mut handle, plan).await?;
     Ok(handle)
-}
-
-/// A key file's public half, and its private half when it opens without a
-/// passphrase.
-struct KeyFile {
-    public: PublicKey,
-    private: Option<PrivateKey>,
-}
-
-/// The key files that read, in order.
-fn key_files(files: &[PathBuf]) -> Vec<KeyFile> {
-    files
-        .iter()
-        .filter_map(|file| match russh::keys::load_secret_key(file, None) {
-            Ok(private) => Some(KeyFile {
-                public: private.public_key().clone(),
-                private: Some(private),
-            }),
-            Err(err) => {
-                // One behind a passphrase still names its key for the agent.
-                let mut public = file.clone().into_os_string();
-                public.push(".pub");
-                let public = russh::keys::load_public_key(PathBuf::from(public)).ok()?;
-                debug!(%err, file = %file.display(), "a key file doesn't open by itself");
-                Some(KeyFile {
-                    public,
-                    private: None,
-                })
-            }
-        })
-        .collect()
-}
-
-/// An agent of either kind.
-type Agent = AgentClient<Box<dyn AgentStream + Send + Unpin>>;
-
-/// Reaches the agent at `path`: a named pipe on Windows, a socket on Unix.
-async fn agent(path: &str) -> Result<Agent, russh::keys::Error> {
-    #[cfg(windows)]
-    let agent = AgentClient::connect_named_pipe(path).await?.dynamic();
-    #[cfg(unix)]
-    let agent = AgentClient::connect_uds(path).await?.dynamic();
-    Ok(agent)
-}
-
-/// The hash an RSA key signs with on this host, or none for other keys.
-async fn rsa_hash(handle: &Handle<Checker>, key: &PublicKey) -> Option<HashAlg> {
-    if !key.algorithm().is_rsa() {
-        return None;
-    }
-    handle
-        .best_supported_rsa_hash()
-        .await
-        .ok()
-        .flatten()
-        .flatten()
-}
-
-/// Signs in with the agent's keys and then the key files.
-async fn sign_in(handle: &mut Handle<Checker>, plan: &Plan) -> Result<(), DialError> {
-    let files = key_files(&plan.key_files);
-    let named = |key: &PublicKey| {
-        files
-            .iter()
-            .any(|file| file.public.key_data() == key.key_data())
-    };
-    if let Some(path) = &plan.agent {
-        match agent(path).await {
-            Ok(mut agent) => {
-                let identities = agent.request_identities().await.unwrap_or_else(|err| {
-                    debug!(%err, "the SSH agent didn't list its keys");
-                    Vec::new()
-                });
-                for identity in identities {
-                    let AgentIdentity::PublicKey { key, .. } = identity else {
-                        continue;
-                    };
-                    if plan.identities_only && !named(&key) {
-                        continue;
-                    }
-                    let hash = rsa_hash(handle, &key).await;
-                    match handle
-                        .authenticate_publickey_with(&plan.user, key, hash, &mut agent)
-                        .await
-                    {
-                        Ok(result) if result.success() => return Ok(()),
-                        Ok(_) => {}
-                        Err(err) => debug!(%err, "the SSH agent didn't sign"),
-                    }
-                }
-            }
-            Err(err) => debug!(%err, "no SSH agent"),
-        }
-    }
-    for file in files {
-        let Some(private) = file.private else {
-            continue;
-        };
-        let hash = rsa_hash(handle, &file.public).await;
-        let key = PrivateKeyWithHashAlg::new(Arc::new(private), hash);
-        match handle.authenticate_publickey(&plan.user, key).await {
-            Ok(result) if result.success() => return Ok(()),
-            Ok(_) => {}
-            Err(err) if handle.is_closed() => return Err(ssh_failure(&err)),
-            Err(err) => debug!(%err, "a key file didn't sign"),
-        }
-    }
-    Err(DialError::refused("SSH sign-in was refused"))
 }
 
 #[cfg(test)]
