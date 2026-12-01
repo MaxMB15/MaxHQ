@@ -62,7 +62,7 @@ pub fn publish(store: &dyn TreeStore, root: &Path, skills: &SkillLock) -> Result
     }
     let target = format!("sets/{hash}");
     let current = root.join(CURRENT);
-    let moved = fs::read_link(&current).ok().as_deref() != Some(Path::new(&target));
+    let moved = fs_ext::read_link(&current).ok().as_deref() != Some(Path::new(&target));
     if moved {
         let temp = root.join(format!(".{CURRENT}.{}.tmp", std::process::id()));
         let _ = fs_ext::remove_link(&temp);

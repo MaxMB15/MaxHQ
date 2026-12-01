@@ -67,8 +67,10 @@ pub fn chown_link(path: &Path, uid: u32, gid: u32) -> io::Result<()> {
 
 /// Makes a link at `link` to `target`, which may be relative to the
 /// link's folder and spelled with `/`. Windows makes a folder's link when
-/// the target is a folder now, and needs Developer Mode or an
-/// administrator to make one at all; without either, the error says so.
+/// the target is a folder now. A link needs Developer Mode or an
+/// administrator there; without either, a folder gets a directory
+/// junction instead, which [`read_link`] reads as `target`, and a file
+/// gets an error that says what to turn on.
 pub fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
     imp::symlink(target.as_ref(), link.as_ref())
 }
@@ -106,9 +108,10 @@ pub fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
 }
 
 /// [`std::fs::read_link`] without Windows' `\\?\` on an absolute target,
-/// as [`canonicalize`] does.
+/// as [`canonicalize`] does. A junction [`symlink`] made in a link's place
+/// reads as the target it was given while it still leads there.
 pub fn read_link(path: impl AsRef<Path>) -> io::Result<PathBuf> {
-    std::fs::read_link(path).map(plain)
+    imp::read_link(path.as_ref())
 }
 
 #[cfg(test)]
