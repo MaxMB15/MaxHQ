@@ -47,6 +47,7 @@ import { Spinner } from "../../ui/Dot";
 import { Header, IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
 import { MarkdownText } from "../../ui/MarkdownText";
+import { Zoomable } from "../../ui/Zoomable";
 import { CodeLines } from "./CodeLines";
 import { binaryNote, fileNote, headerSaveText, lookOf, mimeOf, noViewNote, saveText } from "./file";
 
@@ -258,7 +259,7 @@ const MarkdownFile = ({
 	);
 };
 
-// A picture, filling the space under the header, where a pinch zooms it on iOS.
+// A picture, filling the space under the header, where a pinch zooms it.
 const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: string }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
@@ -273,15 +274,7 @@ const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: st
 			}}
 		>
 			{box ? (
-				<ScrollView
-					style={styles.fill}
-					contentContainerStyle={styles.center}
-					maximumZoomScale={5}
-					minimumZoomScale={1}
-					centerContent
-					showsHorizontalScrollIndicator={false}
-					showsVerticalScrollIndicator={false}
-				>
+				<Zoomable content={box} most={5}>
 					<Image
 						accessible
 						accessibilityRole="image"
@@ -298,7 +291,7 @@ const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: st
 						}
 						style={box}
 					/>
-				</ScrollView>
+				</Zoomable>
 			) : null}
 		</View>
 	);
@@ -451,7 +444,6 @@ export const FileScreen = ({ navigation, route }: ScreenProps<"File">) => {
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
 	fill: { flex: 1 },
-	center: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
 	path: { color: color.mutedForeground, fontSize: size.meta },
 	page: { paddingHorizontal: 16, paddingTop: 12 },
 	web: { flex: 1, backgroundColor: color.background },

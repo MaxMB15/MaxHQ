@@ -64,6 +64,7 @@ import {
 import { pushNavigation, PushSetup } from "./push/PushSetup";
 import { ServicesProvider } from "./services";
 import { color } from "./theme";
+import { ChooseSheet } from "./ui/ChooseSheet";
 import { PictureViewer } from "./ui/Picture";
 
 const Stack = createNativeStackNavigator<Screens>();
@@ -241,6 +242,7 @@ export const App = () => {
 				</NavigationContainer>
 				<PromptAlerts />
 				<PictureViewer />
+				<ChooseSheet />
 				<VisualScreen />
 				<DiagramRenderer />
 				<StatusBar style="light" />
