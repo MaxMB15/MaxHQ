@@ -142,19 +142,6 @@ sign() {
 
 choose_update_key
 
-# Signs a file with the update key into <file>.sig. Arguments after the
-# file go to sign.mjs.
-update_sign() {
-	file=$1
-	shift
-	if [ "${MAXHQ_UNSIGNED_UPDATES:-}" = 1 ]; then
-		warn "MAXHQ_UNSIGNED_UPDATES=1, so $(basename "$file") has no .sig"
-		return 0
-	fi
-	# shellcheck disable=SC2086 # $key_flag is empty or one flag
-	node "$RELEASE/sign.mjs" $key_flag "$@" "$file"
-}
-
 assemble() {
 	[ -d "$app" ] || die "$app doesn't exist; run the build phase first"
 	for bin in maxd maxd-vm; do

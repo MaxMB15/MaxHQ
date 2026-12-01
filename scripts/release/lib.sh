@@ -47,3 +47,18 @@ check_update_keys() {
 		node "$RELEASE/sign.mjs" --next --check || die "MAXHQ_BRIDGE=1 needs the next update key"
 	fi
 }
+
+# Signs a file with the update key choose_update_key picked, into
+# <file>.sig. Arguments after the file go to sign.mjs. With
+# MAXHQ_UNSIGNED_UPDATES=1 it warns and signs nothing, for a local build
+# without the key.
+update_sign() {
+	file=$1
+	shift
+	if [ "${MAXHQ_UNSIGNED_UPDATES:-}" = 1 ]; then
+		warn "MAXHQ_UNSIGNED_UPDATES=1, so $(basename "$file") has no .sig"
+		return 0
+	fi
+	# shellcheck disable=SC2086 # $key_flag is empty or one flag
+	node "$RELEASE/sign.mjs" $key_flag "$@" "$file"
+}

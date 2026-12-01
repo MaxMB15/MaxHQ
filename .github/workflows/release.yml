@@ -10,13 +10,16 @@
 #                   ─> build-ios (iPhone archive)
 #                            ─> release-testflight ─> publish-latest-json ─> sync-dev
 #
-#   prepare-release ─> build-windows (x64, arm64) ─────┬─> sign-desktop ─┐
-#        linux-maxd ─> build-linux (x64, arm64) ───────┘                 ├─> publish-latest-json
+#   prepare-release ─> linux-maxd (x86_64, aarch64) ─┬─> sign-fleet
+#                   ─> windows-maxd (x64, arm64) ────┘
+#
+#        sign-fleet ─> build-windows (x64, arm64) ─────┬─> sign-desktop ─┐
+#        sign-fleet ─> build-linux (x64, arm64) ───────┘                 ├─> publish-latest-json
 #   prepare-release ─> build-android (APK, App Bundle) ─> sign-android ──┘
 #
 # Building and signing run in separate jobs. The build jobs run every
 # dependency's build code, so they get no secret and no token they could
-# write with. The jobs that hold a key (sign-macos, sign-desktop,
+# write with. The jobs that hold a key (sign-macos, sign-fleet, sign-desktop,
 # sign-android, release-testflight) run in the macos-signing environment,
 # which waits for a reviewer to approve each job. They install no dependency
 # and build nothing: they run the platform's signing tools and the release
@@ -26,11 +29,14 @@
 # Nothing ships unless the Mac, iPhone and Linux maxd builds pass.
 # release-testflight uploads the iPhone build only once those have all
 # succeeded, and publish-latest-json publishes the draft only after that
-# upload. The Windows, Linux app and Android jobs hold none of that up:
-# publish-latest-json waits for them to finish and takes what they made, and
-# a platform whose job failed keeps the version it has. "Re-run failed jobs"
-# finishes a release after a failed build or upload, and puts in what a
-# failed Windows, Linux or Android job left out.
+# upload. The Windows maxd, sign-fleet, Windows and Linux app and Android
+# jobs hold none of that up: publish-latest-json waits for them to finish and
+# takes what they made, and a platform whose job failed keeps the version it
+# has. sign-fleet signs the maxd-release.json the Windows and Linux apps
+# carry before they're built, so they can set up other devices as the Mac
+# does; it needs both Linux maxd and leaves out a Windows maxd that failed.
+# "Re-run failed jobs" finishes a release after a failed build or upload,
+# and puts in what a failed Windows, Linux or Android job left out.
 #
 # The tag's message decides whether the draft is published at the end: a line
 # that reads exactly `Publish-Release: true` publishes it. The one-click
@@ -194,8 +200,8 @@ jobs:
           fi
 
   # A static maxd for each Linux CPU, built natively on each, as artifacts
-  # named release-maxd-<target>. The Mac app and the Linux app carry it, and
-  # the release uploads it for Linux devices. release-linux-maxd.yml holds
+  # named release-maxd-<target>. The Mac, Windows and Linux apps carry it,
+  # and the release uploads it for Linux devices. release-linux-maxd.yml holds
   # the jobs, which the dry run calls too.
   linux-maxd:
     needs: [prepare-release]
@@ -635,11 +641,106 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
 
-  # The Windows maxd and installers, unsigned, for x64 and arm64. A failed
-  # one holds up neither the Mac, the iPhone nor publish-latest-json.
+  # maxd for each Windows CPU, as artifacts named windows-maxd-<target>.
+  # sign-fleet puts them in the fleet the Windows and Linux apps carry, and
+  # the release uploads them for Windows devices. A failed one holds up
+  # neither the Mac, the iPhone nor publish-latest-json, and sign-fleet
+  # leaves it out. release-windows-maxd.yml holds the jobs, which the dry run
+  # calls too.
+  windows-maxd:
+    needs: [prepare-release]
+    uses: ./.github/workflows/release-windows-maxd.yml
+    permissions:
+      contents: read
+
+  # The fleet the Windows and Linux apps carry, so they add and update other
+  # devices as the Mac does: every maxd that built, SHA256SUMS, and
+  # maxd-release.json signed with the update key, as sign-macos writes them
+  # into the Mac app. It runs before the app builds, which run every
+  # dependency's build code and so get no key, and hands them the folder as
+  # the artifact named fleet. It needs both Linux maxd; a Windows maxd that
+  # failed is left out, so the Linux app still ships. It runs nothing it
+  # signs. The update key lives in macos-signing, so a reviewer approves the
+  # job before it starts.
+  sign-fleet:
+    needs: [prepare-release, linux-maxd, windows-maxd]
+    if: >-
+      ${{ !cancelled() && needs.prepare-release.result == 'success' &&
+      needs.linux-maxd.result == 'success' }}
+    runs-on: ubuntu-24.04
+    environment: macos-signing
+    permissions:
+      contents: read
+    env:
+      KEY_STATE: ${{ needs.prepare-release.outputs.key-state }}
+      SIGN_KEY: ${{ needs.prepare-release.outputs.sign-key }}
+      NEXT_PUBKEY: ${{ needs.prepare-release.outputs.next-pubkey }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node only: no pnpm and no packages.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      # Outside the checkout, so nothing built can replace a script this job
+      # runs.
+      - name: Download the Linux maxd
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: release-maxd-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/fleet
+
+      # None when the Windows builds failed.
+      - name: Download the Windows maxd
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: windows-maxd-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/fleet
+
+      # As sign-macos checks them, before signing anything.
+      - name: Check the update keys
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY_NEXT: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_NEXT }}
+          TAURI_SIGNING_PRIVATE_KEY_NEXT_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_NEXT_PASSWORD }}
+        run: sh scripts/release/check-update-keys.sh
+
+      # With the key sign-macos signs the Mac's copy with, which every maxd
+      # trusts. The bridge's second signature is for the updater, not this.
+      - name: Write and sign maxd-release.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY_NEXT: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_NEXT }}
+          TAURI_SIGNING_PRIVATE_KEY_NEXT_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_NEXT_PASSWORD }}
+          MAXHQ_UPDATE_KEY: ${{ needs.prepare-release.outputs.sign-key }}
+        run: sh scripts/release/fleet-manifest.sh "$RUNNER_TEMP/fleet"
+
+      # A re-run replaces the fleet an earlier attempt made.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fleet
+          path: ${{ runner.temp }}/fleet/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  # The Windows installers, unsigned, for x64 and arm64, each with the fleet
+  # and its own CPU's maxd. A failed one holds up neither the Mac, the iPhone
+  # nor publish-latest-json. It runs once sign-fleet has, even when one
+  # Windows maxd failed, so the other CPU's app still ships.
   # release-windows.yml holds the jobs, which the dry run calls too.
   build-windows:
-    needs: [prepare-release]
+    needs: [prepare-release, sign-fleet]
+    if: >-
+      ${{ !cancelled() && needs.prepare-release.result == 'success' &&
+      needs.sign-fleet.result == 'success' }}
     uses: ./.github/workflows/release-windows.yml
     permissions:
       contents: read
@@ -648,9 +749,13 @@ jobs:
       update-pubkey: ${{ needs.prepare-release.outputs.next-pubkey }}
 
   # The Linux app for x64 and arm64 as an AppImage, a .deb and an .rpm, with
-  # linux-maxd's static maxd in it. A failed one holds nothing up either.
+  # linux-maxd's static maxd and the fleet in it. A failed one holds nothing
+  # up either. Like build-windows, a failed Windows maxd doesn't stop it.
   build-linux:
-    needs: [prepare-release, linux-maxd]
+    needs: [prepare-release, sign-fleet]
+    if: >-
+      ${{ !cancelled() && needs.prepare-release.result == 'success' &&
+      needs.sign-fleet.result == 'success' }}
     uses: ./.github/workflows/release-linux.yml
     permissions:
       contents: read
@@ -810,8 +915,8 @@ jobs:
   # Uploads maxd, the update manifests, the model catalog and mobile.json
   # once the Mac, iPhone and Linux maxd builds have passed and the iPhone
   # build is in TestFlight, then publishes the draft when the tag asked for
-  # it. It waits for the Windows, Linux app and Android jobs to finish, but
-  # not for them to pass: what they made goes in, and a platform whose job
+  # it. It waits for the Windows maxd, sign-fleet, Windows and Linux app and
+  # Android jobs to finish, but not for them to pass: what they made goes in, and a platform whose job
   # failed is left out until "Re-run failed jobs", which runs this job again.
   publish-latest-json:
     needs:
@@ -820,6 +925,8 @@ jobs:
       - sign-macos
       - build-ios
       - release-testflight
+      - windows-maxd
+      - sign-fleet
       - build-windows
       - build-linux
       - sign-desktop

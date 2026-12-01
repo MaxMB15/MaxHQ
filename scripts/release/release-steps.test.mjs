@@ -2,21 +2,31 @@
 // Copyright (c) 2026 Max Boksem
 
 // The steps the release and its dry run share: sign-desktop.sh,
-// maxd-sums.sh, write-manifests.sh and `mobile.ts android-sign`, run as the
-// workflows run them, and validate-release.sh, which checks a published
-// release.
+// maxd-sums.sh, fleet-manifest.sh, write-manifests.sh and `mobile.ts
+// android-sign`, run as the workflows run them, and validate-release.sh,
+// which checks a published release.
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { desktopAssets, maxdAsset } from "./bundles.mjs";
+import { MANIFEST, SIGNATURE, differences, fleetFiles } from "./fleet-files.mjs";
 import { latestJson, readDesktopSigs, signatureKeyId } from "./latest-json.mjs";
+import { fleetManifest } from "./maxd-release.mjs";
 import { keyIdText, readPublicKey } from "./sign.mjs";
 import { repoVersion as version } from "./version.mjs";
 
@@ -228,6 +238,114 @@ test("maxd-sums.sh sums the Linux maxd and each Windows one there", () => {
 		readFileSync(join(out, "SHA256SUMS"), "utf8"),
 		names.map((name) => `${sha(name)}  ${name}\n`).join("")
 	);
+});
+
+test(
+	"fleet-manifest.sh writes and signs the fleet the Windows and Linux apps carry",
+	{ skip: !haveTauri },
+	() => {
+		const key = throwaway("fleet-key");
+		const out = folder("fleet");
+		const sha = (name) => createHash("sha256").update(`binary ${name}`).digest("hex");
+		const names = [
+			"maxd-x86_64-unknown-linux-musl",
+			"maxd-aarch64-unknown-linux-musl",
+			"maxd-x86_64-pc-windows-msvc",
+		];
+		for (const name of names) writeFileSync(join(out, name), `binary ${name}`);
+		writeFileSync(join(out, SIGNATURE), "stale");
+		const run = sh(
+			"fleet-manifest.sh",
+			[out],
+			bare({ TAURI_SIGNING_PRIVATE_KEY_PATH: key.path })
+		);
+		assert.equal(run.status, 0, run.stderr);
+		const files = [...names, "SHA256SUMS", MANIFEST, SIGNATURE];
+		assert.deepEqual(run.stdout.trim().split("\n"), files);
+		// A Windows build that failed is left out, and the Linux app still ships.
+		assert.match(
+			run.stderr,
+			/has no maxd-aarch64-pc-windows-msvc, so the release goes out without it/
+		);
+		assert.equal(
+			readFileSync(join(out, MANIFEST), "utf8"),
+			fleetManifest(
+				version(),
+				names.map((name) => [name, sha(name)])
+			)
+		);
+		const signer = signatureKeyId(readFileSync(join(out, SIGNATURE), "utf8"));
+		assert.ok(signer.equals(readPublicKey(key.pub).keyId), "a fresh .sig by the key");
+		assert.deepEqual(fleetFiles(out, { version: version() }).sort(), [...files].sort());
+
+		// What package-desktop.mjs and the installer checks refuse.
+		assert.throws(() => fleetFiles(out, { version: "9.9.9" }), /is for .*, not 9\.9\.9/);
+		const windows = join(out, "maxd-x86_64-pc-windows-msvc");
+		writeFileSync(windows, "changed");
+		assert.throws(() => fleetFiles(out, { version: version() }), /doesn't match the binaries/);
+		writeFileSync(windows, "binary maxd-x86_64-pc-windows-msvc");
+		const sums = readFileSync(join(out, "SHA256SUMS"), "utf8");
+		writeFileSync(
+			join(out, "SHA256SUMS"),
+			`${sums}${"0".repeat(64)}  maxd-x86_64-apple-darwin\n`
+		);
+		assert.throws(
+			() => fleetFiles(out, { version: version() }),
+			/lists maxd-x86_64-apple-darwin/
+		);
+		writeFileSync(join(out, "SHA256SUMS"), sums.replace(sha(names[0]), "0".repeat(64)));
+		assert.throws(
+			() => fleetFiles(out, { version: version() }),
+			/doesn't list maxd-x86_64-unknown-linux-musl with its sum/
+		);
+		writeFileSync(join(out, "SHA256SUMS"), sums);
+
+		// An installer's copy holds each file with the same bytes.
+		const copy = folder("fleet-copy");
+		for (const name of files) copyFileSync(join(out, name), join(copy, name));
+		assert.deepEqual(differences(out, files, copy), []);
+		const check = (env = bare()) =>
+			spawnSync(process.execPath, [here("fleet-files.mjs"), "check", out, copy], {
+				encoding: "utf8",
+				env,
+			});
+		assert.equal(check().status, 0, check().stderr);
+		writeFileSync(join(copy, "maxd-aarch64-unknown-linux-musl"), "stripped");
+		rmSync(join(copy, SIGNATURE));
+		assert.deepEqual(differences(out, files, copy), [
+			"maxd-aarch64-unknown-linux-musl",
+			SIGNATURE,
+		]);
+		const wrong = check(bare({ GITHUB_ACTIONS: "true" }));
+		assert.equal(wrong.status, 1);
+		assert.match(
+			wrong.stderr,
+			/^::error::fleet-files\.mjs: .* lacks these or holds other bytes: maxd-aarch64-unknown-linux-musl, maxd-release\.json\.sig/
+		);
+	}
+);
+
+test("fleet-manifest.sh needs the key, unless the build is unsigned", () => {
+	const out = folder("fleet-unsigned");
+	for (const name of ["maxd-x86_64-unknown-linux-musl", "maxd-aarch64-unknown-linux-musl"])
+		writeFileSync(join(out, name), `binary ${name}`);
+	const noKey = sh("fleet-manifest.sh", [out]);
+	assert.equal(noKey.status, 1);
+	assert.match(noKey.stderr, /no usable update key; set MAXHQ_UNSIGNED_UPDATES=1/);
+	assert.ok(!existsSync(join(out, MANIFEST)));
+
+	const unsigned = sh("fleet-manifest.sh", [out], bare({ MAXHQ_UNSIGNED_UPDATES: "1" }));
+	assert.equal(unsigned.status, 0, unsigned.stderr);
+	assert.match(unsigned.stderr, /MAXHQ_UNSIGNED_UPDATES=1, so maxd-release\.json has no \.sig/);
+	assert.ok(!unsigned.stdout.includes(SIGNATURE));
+	assert.throws(() => fleetFiles(out, { version: version() }), /has no maxd-release\.json\.sig/);
+	assert.equal(fleetFiles(out, { version: version(), unsigned: true }).length, 4);
+
+	rmSync(join(out, "maxd-aarch64-unknown-linux-musl"));
+	const short = sh("fleet-manifest.sh", [out], bare({ MAXHQ_UNSIGNED_UPDATES: "1" }));
+	assert.equal(short.status, 1);
+	assert.match(short.stderr, /has no maxd-aarch64-unknown-linux-musl/);
+	assert.match(sh("fleet-manifest.sh", []).stderr, /usage: fleet-manifest.sh <dir>/);
 });
 
 test(
