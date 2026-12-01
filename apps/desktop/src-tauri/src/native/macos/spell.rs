@@ -22,10 +22,8 @@ use objc2_foundation::{
     NSArray, NSInteger, NSOrthography, NSRange, NSString, NSTextCheckingResult, NSTextCheckingType,
 };
 
+use crate::native::spelling::MAX_GUESSES;
 use crate::native::{text, Misspelling};
-
-/// How many guesses the menu offers at most.
-const MAX_GUESSES: usize = 6;
 
 /// Takes calls into the shared checker one at a time.
 static CHECKER: Mutex<()> = Mutex::new(());
@@ -85,8 +83,8 @@ pub fn check(text: &str) -> Vec<Misspelling> {
                     continue;
                 };
                 found.push(Misspelling {
-                    start: offset(start),
-                    end: offset(end),
+                    start: text::offset(start),
+                    end: text::offset(end),
                     word,
                     language: language.clone(),
                 });
@@ -104,12 +102,6 @@ fn misspelled(results: &NSArray<NSTextCheckingResult>) -> impl Iterator<Item = N
         .iter()
         .filter(|result| result.resultType() == NSTextCheckingType::Spelling)
         .map(|result| result.range())
-}
-
-/// An offset for the webview. A composer never holds four billion
-/// characters.
-fn offset(units: usize) -> u32 {
-    u32::try_from(units).unwrap_or(u32::MAX)
 }
 
 /// The checker's guesses for a misspelled word, best first.

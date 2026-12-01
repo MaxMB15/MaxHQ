@@ -85,9 +85,9 @@ objc2-quick-look-thumbnailing = { workspace = true, features = [
 objc2-user-notifications = { workspace = true }
 
 # Off macOS one implementation serves Linux and Windows: arboard for the
-# clipboard, png for its pictures, trash for the Trash, the opener plugin
-# to open and reveal files, and the single-instance plugin, which macOS
-# doesn't need since it starts one copy of an app anyway.
+# clipboard, png for its pictures and thumbnails, trash for the Trash, the
+# opener plugin to open and reveal files, and the single-instance plugin,
+# which macOS doesn't need since it starts one copy of an app anyway.
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 png = "0.18"
@@ -100,25 +100,54 @@ trash = "5.4"
 # connection and the notification queue at once. open gives the openers a
 # link or file goes to as commands the app can start outside an AppImage's
 # environment, and the opener plugin already uses it.
+#
+# Spell check reads the distribution's Hunspell dictionaries with
+# spellbook, in Rust, so there's no C library to link. Thumbnails come from
+# the freedesktop cache, named by the MD5 of a file's URI, or for a picture
+# with none there, from image, which arboard already brings. The spelling
+# menu's Cut, Copy and Paste go through the WebKitGTK webview Tauri runs,
+# and gtk places the menu under the window's own title bar.
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = { workspace = true }
+gtk = "=0.18.2"
+image = { workspace = true }
+md5 = "=0.8.1"
 open = "5.4"
 rustix = { workspace = true, features = ["event"] }
+spellbook = "=0.4.2"
+webkit2gtk = "=2.0.2"
 
 # Windows shows its toasts through WinRT, for the app's AppUserModelID, so
-# it hears their clicks. windows-sys claims that ID, lists it for a build no
-# setup installed, and opens PowerShell as an administrator.
+# it hears their clicks. The same crate reaches the system spell checker,
+# the languages you set in Settings and the shell's thumbnails. windows-sys
+# claims that ID, lists it for a build no setup installed, and opens
+# PowerShell as an administrator.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "Foundation",
+    "System_UserProfile",
     "UI_Notifications",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
 ] }
 windows-sys = { workspace = true, features = [
     "Win32_System_Registry",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# The Linux spell check and thumbnail code is plain Rust, so its tests also
+# run on macOS, and so do the tests of the PNG encoder Linux and Windows
+# share.
+[target.'cfg(unix)'.dev-dependencies]
+image = { workspace = true }
+md5 = "=0.8.1"
+png = "0.18"
+spellbook = "=0.4.2"
 
 [lints]
 workspace = true

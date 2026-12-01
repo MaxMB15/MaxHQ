@@ -18,18 +18,7 @@ use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThr
 use objc2_app_kit::{NSMenu, NSMenuItem, NSView};
 use objc2_foundation::{NSPoint, NSString};
 
-/// What you picked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Picked {
-    /// Nothing, or an edit command the webview carried out itself.
-    Nothing,
-    /// The guess at this index.
-    Guess(usize),
-    /// Ignore Spelling.
-    Ignore,
-    /// Learn Spelling.
-    Learn,
-}
+use crate::native::spelling::{self, Edit, Entry, Picked};
 
 /// The tag of an item that wasn't picked.
 const NOTHING: isize = -1;
@@ -87,65 +76,29 @@ pub fn pop_up(
     let mtm = MainThreadMarker::from(view);
     let target = Target::new(mtm);
     let menu = NSMenu::new(mtm);
-    if let Some(guesses) = guesses {
-        if guesses.is_empty() {
-            // With no action, AppKit shows it disabled.
-            menu.addItem(&item(
+    for entry in spelling::entries(guesses, labels) {
+        let item = match entry {
+            Entry::Choice(title, picked) => item(
                 mtm,
-                &NSString::from_str(&labels.no_guesses),
-                None,
-                None,
-                NOTHING,
-            ));
-        }
-        for (index, guess) in guesses.iter().enumerate() {
-            let tag = isize::try_from(index).unwrap_or(NOTHING);
-            menu.addItem(&item(
-                mtm,
-                &NSString::from_str(guess),
+                &NSString::from_str(title),
                 Some(sel!(pick:)),
                 Some(&target),
-                tag,
-            ));
-        }
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        menu.addItem(&item(
-            mtm,
-            &NSString::from_str(&labels.ignore),
-            Some(sel!(pick:)),
-            Some(&target),
-            IGNORE,
-        ));
-        menu.addItem(&item(
-            mtm,
-            &NSString::from_str(&labels.learn),
-            Some(sel!(pick:)),
-            Some(&target),
-            LEARN,
-        ));
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
+                tag(picked),
+            ),
+            // With no action, AppKit shows it disabled.
+            Entry::Disabled(title) => item(mtm, &NSString::from_str(title), None, None, NOTHING),
+            Entry::Separator => NSMenuItem::separatorItem(mtm),
+            Entry::Edit(title, edit) => {
+                let action = match edit {
+                    Edit::Cut => sel!(cut:),
+                    Edit::Copy => sel!(copy:),
+                    Edit::Paste => sel!(paste:),
+                };
+                item(mtm, &NSString::from_str(title), Some(action), None, NOTHING)
+            }
+        };
+        menu.addItem(&item);
     }
-    menu.addItem(&item(
-        mtm,
-        &NSString::from_str(&labels.cut),
-        Some(sel!(cut:)),
-        None,
-        NOTHING,
-    ));
-    menu.addItem(&item(
-        mtm,
-        &NSString::from_str(&labels.copy),
-        Some(sel!(copy:)),
-        None,
-        NOTHING,
-    ));
-    menu.addItem(&item(
-        mtm,
-        &NSString::from_str(&labels.paste),
-        Some(sel!(paste:)),
-        None,
-        NOTHING,
-    ));
 
     let y = if view.isFlipped() {
         y
@@ -154,6 +107,16 @@ pub fn pop_up(
     };
     menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(x, y), Some(view));
     target.picked()
+}
+
+/// The tag an item that answers with `picked` carries.
+fn tag(picked: Picked) -> isize {
+    match picked {
+        Picked::Nothing => NOTHING,
+        Picked::Guess(index) => isize::try_from(index).unwrap_or(NOTHING),
+        Picked::Ignore => IGNORE,
+        Picked::Learn => LEARN,
+    }
 }
 
 /// A menu item. Without a target, AppKit sends the action to whatever has

@@ -4,32 +4,65 @@
 //! The native pieces on Linux and Windows, where one cross-platform crate
 //! covers both: the Trash through `trash`, showing a file through the
 //! opener plugin, the picker through the dialog plugin and the clipboard
-//! through `arboard`. There's no spell checker or thumbnailer here yet, so
-//! the composer hides spelling and shows icons in place of thumbnails.
+//! through `arboard`. Spell check and thumbnails come from each system, in
+//! `linux` and `win`, and the spelling menu is Tauri's, in [`menu`].
+
+mod menu;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+use win as os;
 
 use std::path::{Path, PathBuf};
 
-use tauri::{Runtime, Webview};
+use tauri::{AppHandle, Manager, Runtime, Webview};
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogResult};
 use tokio::sync::oneshot;
 
-use super::{AttachmentPickerLabels, Misspelling, NativeError, SpellingChoice, SpellingMenuLabels};
+use super::{
+    blocking, encode, fit, speller, spelling, AttachmentPickerLabels, MissingDictionary,
+    Misspelling, NativeError, SpellingChoice, SpellingMenuLabels,
+};
 
-/// Nothing is misspelled while there's no spell checker here.
-pub fn check_spelling(_text: &str) -> Vec<Misspelling> {
-    Vec::new()
+/// The misspelled words in `text`, in the languages you use.
+pub fn check_spelling<R: Runtime>(app: &AppHandle<R>, text: &str) -> Vec<Misspelling> {
+    os::check_spelling(app, text)
 }
 
-/// There's no spelling menu here yet.
+/// The languages you use that have no dictionary, with the package that
+/// adds one. Windows has its own for every language it offers, so only
+/// Linux names any.
+pub fn missing_dictionaries<R: Runtime>(app: &AppHandle<R>) -> Vec<MissingDictionary> {
+    os::missing_dictionaries(app)
+}
+
+/// Shows the spelling menu at a point in the webview: the guesses for
+/// `word`, from the dictionary for `language` when there is one, then
+/// Ignore Spelling and Learn Spelling, then Cut, Copy and Paste.
 pub async fn spelling_menu<R: Runtime>(
-    _webview: &Webview<R>,
-    _word: Option<String>,
-    _language: Option<String>,
-    _x: f64,
-    _y: f64,
-    _labels: SpellingMenuLabels,
+    webview: &Webview<R>,
+    word: Option<String>,
+    language: Option<String>,
+    x: f64,
+    y: f64,
+    labels: SpellingMenuLabels,
 ) -> Result<SpellingChoice, NativeError> {
-    Err(unsupported("the spelling menu"))
+    let app = webview.app_handle().clone();
+    let learner = app.clone();
+    spelling::run(
+        word,
+        move |word| os::guesses(&app, word, language.as_deref()),
+        |guesses| menu::show(webview.clone(), guesses, x, y, labels),
+        speller::ignore,
+        move |word| os::learn(&learner, word),
+    )
+    .await
 }
 
 /// What the picker picks. GTK's and Windows' pickers take files or folders
@@ -134,26 +167,10 @@ pub fn clipboard_image() -> Option<Vec<u8>> {
 }
 
 /// `image`, which `arboard` gives as 8-bit RGBA pixels, as PNG bytes.
-/// Fast compression, since the bytes only go on to the composer.
 fn png(image: &arboard::ImageData<'_>) -> Option<Vec<u8>> {
     let width = u32::try_from(image.width).ok()?;
     let height = u32::try_from(image.height).ok()?;
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    let written = encoder.write_header().and_then(|mut writer| {
-        writer.write_image_data(&image.bytes)?;
-        writer.finish()
-    });
-    match written {
-        Ok(()) => Some(bytes),
-        Err(error) => {
-            tracing::debug!(%error, "couldn't make the clipboard image a PNG");
-            None
-        }
-    }
+    encode::png(width, height, &image.bytes)
 }
 
 /// Reads the clipboard with `read`. An empty clipboard, or one that holds
@@ -172,13 +189,13 @@ fn read_clipboard<T>(
     }
 }
 
-/// There are no thumbnails here yet, so every file shows its icon.
-pub async fn thumbnail(
-    _path: &Path,
-    _size: f64,
-    _scale: f64,
-) -> Result<Option<Vec<u8>>, NativeError> {
-    Ok(None)
+/// A thumbnail of the file at `path` as PNG bytes, `size` CSS pixels
+/// across on a screen with `scale` device pixels to each, or none when the
+/// file should show its icon.
+pub async fn thumbnail(path: &Path, size: f64, scale: f64) -> Result<Option<Vec<u8>>, NativeError> {
+    let path = path.to_owned();
+    let largest = fit::largest(size, scale);
+    blocking(move || os::thumbnail(&path, largest)).await
 }
 
 /// Moves a file to the Trash (the Recycle Bin on Windows), where the file
@@ -192,13 +209,6 @@ pub fn trash(path: &Path) -> Result<(), NativeError> {
 /// none, and through Explorer on Windows.
 pub fn reveal(path: &Path) -> Result<(), NativeError> {
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(NativeError::failed)
-}
-
-/// The error for something this platform doesn't have.
-fn unsupported(what: &str) -> NativeError {
-    NativeError::Unsupported {
-        what: what.to_owned(),
-    }
 }
 
 #[cfg(test)]
@@ -231,20 +241,16 @@ mod tests {
 
     #[test]
     fn a_clipboard_image_becomes_a_png_of_the_same_size() {
-        let pixels = [255, 0, 0, 255, 0, 255, 0, 128];
         let image = arboard::ImageData {
             width: 2,
             height: 1,
-            bytes: pixels.as_slice().into(),
+            bytes: [255, 0, 0, 255, 0, 255, 0, 128].as_slice().into(),
         };
         let bytes = png(&image).unwrap();
-        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        let reader = png::Decoder::new(std::io::Cursor::new(bytes))
             .read_info()
             .unwrap();
-        let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
-        let frame = reader.next_frame(&mut decoded).unwrap();
-        assert_eq!((frame.width, frame.height), (2, 1));
-        assert_eq!(&decoded[..frame.buffer_size()], pixels);
+        assert_eq!((reader.info().width, reader.info().height), (2, 1));
     }
 
     #[test]
