@@ -4,7 +4,7 @@
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
-import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, KeyHome, KeyHomeState, LinkId, MediaFile, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
+import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
 
 /** Commands */
 export const commands = {
@@ -101,9 +101,11 @@ export const commands = {
 	keepAppKeyIn: (home: KeyHome) => typedError<KeyHomeState | null, NativeError>(__TAURI_INVOKE("keep_app_key_in", { home })),
 	/**
 	 *  Finds the misspelled words in the composer's text, with the languages
-	 *  and learned words from System Settings. Each sentence gets its own
-	 *  language guess, so Dutch and English can share a message. Off macOS
-	 *  nothing is ever misspelled.
+	 *  and learned words from the system's settings, so Dutch and English can
+	 *  share a message: macOS guesses each sentence's language, and elsewhere a
+	 *  word is misspelled only when none of your languages knows it. On Linux
+	 *  the languages come from your locale, and a language with no dictionary
+	 *  installed isn't checked.
 	 */
 	checkSpelling: (text: string) => typedError<Misspelling[], NativeError>(__TAURI_INVOKE("check_spelling", { text })),
 	/**
@@ -113,6 +115,12 @@ export const commands = {
 	 *  Ignore and Learn are already done by then.
 	 */
 	spellingMenu: (word: string | null, language: string | null, at: WebviewPoint, labels: SpellingMenuLabels) => typedError<SpellingChoice, NativeError>(__TAURI_INVOKE("spelling_menu", { word, language, at, labels })),
+	/**
+	 *  The languages you use that spell check can't check, for Settings to
+	 *  name with the package that adds each. Only Linux leaves dictionaries to
+	 *  you, so elsewhere it's always empty.
+	 */
+	missingDictionaries: () => typedError<MissingDictionary[], NativeError>(__TAURI_INVOKE("missing_dictionaries")),
 	/**
 	 *  Opens the system picker for files and folders together and resolves
 	 *  with the chosen paths, or none if you cancel.

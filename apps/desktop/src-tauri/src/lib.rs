@@ -97,6 +97,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             key_home::keep_app_key_in,
             native::check_spelling,
             native::spelling_menu,
+            native::missing_dictionaries,
             native::pick_attachments,
             native::read_clipboard_files,
             native::describe_paths,

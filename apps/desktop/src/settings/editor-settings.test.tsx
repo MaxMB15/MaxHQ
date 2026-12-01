@@ -171,6 +171,53 @@ describe("the typing settings", () => {
 	});
 });
 
+describe("spell check off a Mac", () => {
+	beforeAll(installBrowserFakes);
+
+	/** The Composer card where the system checks spelling but doesn't correct, as on Linux. */
+	const renderOffMac = (missing: { language: string; package: string }[]) => {
+		const { native } = fakeNative({ spelling: true, corrects: false });
+		native.missingDictionaries.mockResolvedValue(missing);
+		render(
+			<ServicesProvider source={mock()} ui={createUiStore()}>
+				<ComposerNativeProvider value={native}>
+					<ComposerSettings />
+				</ComposerNativeProvider>
+			</ServicesProvider>
+		);
+		return within(screen.getByRole("region", { name: "Composer" }));
+	};
+
+	it("names each language with no dictionary and the package that adds it", async () => {
+		const page = renderOffMac([
+			{ language: "nl", package: "hunspell-nl" },
+			{ language: "fr-FR", package: "hunspell-fr" },
+		]);
+		expect(
+			await page.findByText(
+				"Spell check has no dictionary for Dutch. Install the hunspell-nl package to add one."
+			)
+		).toBeInTheDocument();
+		expect(
+			page.getByText(
+				"Spell check has no dictionary for French (France). Install the hunspell-fr package to add one."
+			)
+		).toBeInTheDocument();
+	});
+
+	it("keeps Correct spelling automatically off, with the reason", async () => {
+		const page = renderOffMac([]);
+		expect(
+			page.getByRole("switch", { name: "Correct spelling automatically" })
+		).toHaveAttribute("aria-disabled", "true");
+		expect(
+			page.getByText("Only on macOS, where the system fixes words as you type.")
+		).toBeInTheDocument();
+		await act(async () => {});
+		expect(page.queryByText(/has no dictionary/)).not.toBeInTheDocument();
+	});
+});
+
 describe("what Enter does while an agent works", () => {
 	const renderTyping = () => {
 		render(

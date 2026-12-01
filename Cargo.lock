@@ -3546,10 +3546,13 @@ dependencies = [
  "arboard",
  "block2",
  "dbus",
+ "gtk",
+ "image",
  "maxhq-app",
  "maxhq-core",
  "maxhq-os",
  "maxhq-protocol",
+ "md5",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
@@ -3564,6 +3567,7 @@ dependencies = [
  "serde_json",
  "specta",
  "specta-typescript",
+ "spellbook",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3576,6 +3580,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trash",
+ "webkit2gtk",
  "windows",
  "windows-sys 0.61.2",
 ]
@@ -6181,6 +6186,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9bf531215ea70fba8264edecf98f12600462cf359f2038602a47aeda5ecd5b8"
 dependencies = [
  "specta",
+]
+
+[[package]]
+name = "spellbook"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
+dependencies = [
+ "foldhash",
+ "hashbrown 0.17.1",
 ]
 
 [[package]]

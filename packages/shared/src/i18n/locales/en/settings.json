@@ -101,8 +101,8 @@
 	"The Mac's own Cursor login, and an API key for Cursor in containers_linux": "This computer's own Cursor login, and an API key for Cursor in containers",
 	"Waiting for room on this Mac_windows": "Waiting for room on this PC",
 	"Waiting for room on this Mac_linux": "Waiting for room on this computer",
-	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._windows": "Underline misspelled words in the composer and in notes.",
-	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._linux": "Underline misspelled words in the composer and in notes.",
+	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._windows": "Underline misspelled words in the composer and in notes, with guesses on a right-click.",
+	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._linux": "Underline misspelled words in the composer and in notes, with guesses on a right-click.",
 	"Dock badge_windows": "Taskbar badge",
 	"Dock badge_linux": "Icon badge",
 	"How many agents need you, on the bell and on MaxHQ's icon in the Dock_windows": "How many agents need you, on the bell and on MaxHQ's icon in the taskbar",
@@ -1360,5 +1360,6 @@
 	"Not set up": "Not set up",
 	"Models in Local models": "Models in Local models",
 	"Link a device to sign in with OpenRouter on it.": "Link a device to sign in with OpenRouter on it.",
-	"OpenRouter on {{name}}": "OpenRouter on {{name}}"
+	"OpenRouter on {{name}}": "OpenRouter on {{name}}",
+	"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.": "Spell check has no dictionary for {{language}}. Install the {{package}} package to add one."
 }

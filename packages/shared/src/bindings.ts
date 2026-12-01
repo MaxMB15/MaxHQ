@@ -7364,6 +7364,17 @@ export type Mergeable =
 /**  GitHub hasn't worked it out yet. */
 "unknown";
 
+/**
+ *  A language you use that no installed dictionary checks, and the package
+ *  that adds one.
+ */
+export type MissingDictionary = {
+	/**  The language as a BCP 47 tag, such as `nl` or `en-GB`. */
+	language: string,
+	/**  The package to install for it, such as `hunspell-nl`. */
+	package: string,
+};
+
 /**  A word the spell checker doesn't know. */
 export type Misspelling = {
 	/**
@@ -11385,7 +11396,10 @@ word: string } |
  *  check the text again.
  */
 { kind: "ignored" } | 
-/**  The word is now in your macOS dictionary, so check the text again. */
+/**
+ *  The word is now in your dictionary, so check the text again. On
+ *  macOS and Windows that's the system's own, which other apps share.
+ */
 { kind: "learned" };
 
 /**  The interface labels on the spelling menu. */

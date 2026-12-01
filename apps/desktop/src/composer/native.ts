@@ -15,6 +15,7 @@ import type {
 	DropHandlers,
 	FileKind,
 	MenuEntry,
+	MissingDictionary,
 	Misspelling,
 	PathInfo,
 	SpellingChoice,
@@ -23,7 +24,15 @@ import type {
 // The shapes come from the native module, so the composer and the commands
 // can't drift apart.
 export { DROP_OVER_ATTRIBUTE } from "@/native";
-export type { DropHandlers, FileKind, MenuEntry, Misspelling, PathInfo, SpellingChoice };
+export type {
+	DropHandlers,
+	FileKind,
+	MenuEntry,
+	MissingDictionary,
+	Misspelling,
+	PathInfo,
+	SpellingChoice,
+};
 
 /**
  * The native calls the composer makes. Each one rejects only when the call
@@ -32,6 +41,10 @@ export type { DropHandlers, FileKind, MenuEntry, Misspelling, PathInfo, Spelling
 export type ComposerNative = {
 	/** Whether spell check comes from the system. When false, the webview's own runs instead. */
 	readonly hasNativeSpelling: () => boolean;
+	/** Whether the system can also correct words as you type, as macOS can. */
+	readonly correctsSpelling: () => boolean;
+	/** The languages you use that no installed dictionary checks, and the package for each. */
+	readonly missingDictionaries: () => Promise<MissingDictionary[]>;
 	/** The misspelled words in `text`. */
 	readonly checkSpelling: (text: string) => Promise<Misspelling[]>;
 	/**
@@ -88,6 +101,8 @@ export const guessPath = (path: string): PathInfo => {
 /** The stand-in outside the app. */
 export const browserNative: ComposerNative = {
 	hasNativeSpelling: () => false,
+	correctsSpelling: () => false,
+	missingDictionaries: async () => [],
 	checkSpelling: async () => [],
 	spellingMenu: async () => ({ kind: "none" }),
 	pickAttachments: async () => [],

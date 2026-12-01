@@ -101,8 +101,8 @@
 	"The Mac's own Cursor login, and an API key for Cursor in containers_linux": "De eigen Cursor-aanmelding van deze computer en een API-sleutel voor Cursor in containers",
 	"Waiting for room on this Mac_windows": "Wachten op ruimte op deze pc",
 	"Waiting for room on this Mac_linux": "Wachten op ruimte op deze computer",
-	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._windows": "Onderstreep verkeerd gespelde woorden in het invoerveld en in notities.",
-	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._linux": "Onderstreep verkeerd gespelde woorden in het invoerveld en in notities.",
+	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._windows": "Onderstreep verkeerd gespelde woorden in het invoerveld en in notities, met suggesties bij een rechtsklik.",
+	"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click._linux": "Onderstreep verkeerd gespelde woorden in het invoerveld en in notities, met suggesties bij een rechtsklik.",
 	"Dock badge_windows": "Badge op de taakbalk",
 	"Dock badge_linux": "Badge op het icoon",
 	"How many agents need you, on the bell and on MaxHQ's icon in the Dock_windows": "Hoeveel agents je nodig hebben, op de bel en op het icoon van MaxHQ op de taakbalk",
@@ -1360,5 +1360,6 @@
 	"Not set up": "Niet ingesteld",
 	"Models in Local models": "Modellen in Lokale modellen",
 	"Link a device to sign in with OpenRouter on it.": "Koppel een apparaat om je er met OpenRouter op aan te melden.",
-	"OpenRouter on {{name}}": "OpenRouter op {{name}}"
+	"OpenRouter on {{name}}": "OpenRouter op {{name}}",
+	"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.": "De spellingcontrole heeft geen woordenboek voor {{language}}. Installeer het pakket {{package}} om er een toe te voegen."
 }

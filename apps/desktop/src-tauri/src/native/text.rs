@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Text helpers for the spell checker. JavaScript string indexes and
-//! `NSString` ranges both count UTF-16 code units, so every offset here
-//! does too, and a range found in a sentence maps onto the composer's text
-//! by adding where the sentence starts.
+//! Text helpers for the spell checkers. JavaScript string indexes,
+//! `NSString` ranges and the Windows spell checker's offsets all count
+//! UTF-16 code units, so every offset here does too, and a range found in a
+//! sentence maps onto the composer's text by adding where the sentence
+//! starts.
 
 use std::ops::Range;
 
@@ -49,6 +50,12 @@ pub fn sentences(units: &[u16]) -> Vec<Range<usize>> {
 /// for the broken half.
 pub fn slice(units: &[u16], range: Range<usize>) -> Option<String> {
     units.get(range).map(String::from_utf16_lossy)
+}
+
+/// An offset for the webview. A composer never holds four billion
+/// characters.
+pub fn offset(units: usize) -> u32 {
+    u32::try_from(units).unwrap_or(u32::MAX)
 }
 
 /// Records the sentence from `start` to `end`, without trailing
