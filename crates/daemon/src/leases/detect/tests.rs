@@ -587,7 +587,12 @@ const WHPX_OFF: &str = "accel:\n1\nWHPX is not installed or is not enabled.\nacc
 
 #[tokio::test]
 async fn android_on_windows_finds_the_sdk_in_local_app_data() {
-    let sdk = Path::new(HOME).join("AppData/Local/Android/Sdk");
+    // One join per folder, as detection makes them: on Windows a joined
+    // "a/b" keeps its slash, and the emulator's answer is found by the
+    // path's text.
+    let sdk = [HOME, "AppData", "Local", "Android", "Sdk"]
+        .iter()
+        .collect::<PathBuf>();
     let fake = with_windows_sdk(Fake::windows(), &sdk).node("22.0.0");
     let fake = accel_answer(fake, &sdk, WHPX_ON);
     let Ok(Ready::HostEmulator {
@@ -601,7 +606,7 @@ async fn android_on_windows_finds_the_sdk_in_local_app_data() {
 
     // %LOCALAPPDATA% when it's set, in place of the folder under the home.
     let local = Path::new("/elsewhere/Local");
-    let moved = local.join("Android/Sdk");
+    let moved = local.join("Android").join("Sdk");
     let fake = with_windows_sdk(with_windows_sdk(Fake::windows(), &sdk), &moved)
         .env("LOCALAPPDATA", &local.display().to_string())
         .node("22.0.0");
@@ -613,7 +618,9 @@ async fn android_on_windows_finds_the_sdk_in_local_app_data() {
 
     // Windows doesn't look in a Mac's or Linux's folder, nor for `adb`
     // without its `.exe`.
-    let mac = Path::new(HOME).join("Library/Android/sdk");
+    let mac = [HOME, "Library", "Android", "sdk"]
+        .iter()
+        .collect::<PathBuf>();
     let fake = with_windows_sdk(Fake::windows(), &mac).node("22.0.0");
     let missing = android(accel_answer(fake, &mac, WHPX_ON)).await;
     assert!(missing
