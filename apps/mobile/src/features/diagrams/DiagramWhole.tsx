@@ -3,17 +3,16 @@
 
 // A diagram shown whole, in a sheet over the feed. It starts fitting the
 // screen, and a pinch zooms it up to its own size and past it. Close or a
-// swipe down shuts it, and so does Back on Android. Android's scroll views
-// don't zoom, so there it shows at the size it's laid out at, which for a
-// large one is its own, and pans both ways.
+// swipe down shuts it, and so does Back on Android.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
-import { Modal, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
 
 import { color } from "../../theme";
 import { Header } from "../../ui/Header";
+import { Zoomable } from "../../ui/Zoomable";
 import type { Drawing } from "./drawings";
 import { DrawnPage } from "./DrawingView";
 import { wholeLayout } from "./whole";
@@ -31,31 +30,19 @@ const Zoomed = ({ drawing, label, box }: { drawing: DrawnDrawing; label: string;
 		width: Math.max(1, box.width - 2 * INSET),
 		height: Math.max(1, box.height - 2 * INSET),
 	});
-	const page = (
-		<DrawnPage body={drawing.body} width={layout.width} height={layout.height} label={label} />
-	);
-	if (Platform.OS === "ios") {
-		return (
-			<ScrollView
-				style={styles.fill}
-				contentContainerStyle={{ width: layout.width, height: layout.height }}
-				minimumZoomScale={layout.least}
-				maximumZoomScale={layout.most}
-				zoomScale={layout.least}
-				centerContent
-				showsHorizontalScrollIndicator={false}
-				showsVerticalScrollIndicator={false}
-			>
-				{page}
-			</ScrollView>
-		);
-	}
 	return (
-		<ScrollView style={styles.fill} contentContainerStyle={styles.middle} nestedScrollEnabled>
-			<ScrollView horizontal contentContainerStyle={styles.middle} nestedScrollEnabled>
-				<View style={styles.inset}>{page}</View>
-			</ScrollView>
-		</ScrollView>
+		<Zoomable
+			content={{ width: layout.width, height: layout.height }}
+			least={layout.least}
+			most={layout.most}
+		>
+			<DrawnPage
+				body={drawing.body}
+				width={layout.width}
+				height={layout.height}
+				label={label}
+			/>
+		</Zoomable>
 	);
 };
 
@@ -97,6 +84,4 @@ export const DiagramWhole = ({
 const styles = StyleSheet.create({
 	sheet: { flex: 1, backgroundColor: color.background },
 	fill: { flex: 1 },
-	middle: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
-	inset: { padding: INSET },
 });

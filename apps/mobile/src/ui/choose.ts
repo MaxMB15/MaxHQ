@@ -1,24 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A short list of choices in the system's own sheet. Android's alert holds
-// three buttons at most, so it shows two choices at a time with More for
-// the rest, and leaves out the ones you can't pick. Back or a tap outside
-// closes it as Cancel would. `confirm` asks before something that can't be
-// undone, and `answer` asks between two answers.
+// A short list of choices in a sheet: the system's own on iOS, and on
+// Android, whose alert holds three buttons at most, the app's sheet with
+// every choice (ChooseSheet). Back or a tap outside closes it as Cancel
+// would. `confirm` asks before something that can't be undone, and `answer`
+// asks between two answers.
 
 import { t } from "@maxhq/shared/i18n";
 
 import { ActionSheetIOS, Alert, Platform } from "react-native";
 
-export type Choice = {
-	readonly label: string;
-	readonly pick: () => void;
-	/** Red, for one that throws something away. */
-	readonly destructive?: boolean;
-	/** Greyed out, such as the one already picked. */
-	readonly disabled?: boolean;
-};
+import { ask, type Choice } from "./choose-sheet";
+
+export type { Choice };
 
 /** Shows `choices` under `title` and `message`; a pick runs its `pick`, Cancel nothing. */
 export const choose = (title: string, choices: readonly Choice[], message?: string): void => {
@@ -36,11 +31,7 @@ export const choose = (title: string, choices: readonly Choice[], message?: stri
 		);
 		return;
 	}
-	alertPage(
-		title,
-		message,
-		choices.filter((c) => !c.disabled)
-	);
+	ask(title, choices, message);
 };
 
 /** Asks `question` with Cancel and a red `action`; a tap on `action` runs `run`. */
@@ -79,21 +70,4 @@ export const answer = (question: {
 			],
 			{ cancelable: true, onDismiss: () => resolve(null) }
 		)
-	);
-
-const alertPage = (title: string, message: string | undefined, choices: readonly Choice[]) =>
-	Alert.alert(
-		title,
-		message,
-		[
-			...choices.slice(0, 2).map((c) => ({
-				text: c.label,
-				style: c.destructive ? ("destructive" as const) : undefined,
-				onPress: c.pick,
-			})),
-			choices.length > 2
-				? { text: t("More"), onPress: () => alertPage(title, message, choices.slice(2)) }
-				: { text: t("Cancel"), style: "cancel" as const },
-		],
-		{ cancelable: true }
 	);

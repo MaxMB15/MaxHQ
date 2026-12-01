@@ -23,7 +23,6 @@ import {
 	Image,
 	Modal,
 	Pressable,
-	ScrollView,
 	StyleSheet,
 	Text,
 	useWindowDimensions,
@@ -52,6 +51,7 @@ import { Button } from "./Button";
 import { Spinner } from "./Dot";
 import { Close } from "./Icon";
 import type { BlockPicture } from "./markdown";
+import { Zoomable } from "./Zoomable";
 
 /** A picture to show whole: one the app can load now, or one on the agent's device. */
 type Whole = { readonly name: string } & (
@@ -401,15 +401,7 @@ export const PictureThumbs = ({
 const Zoomed = ({ url, label, onFail }: { url: string; label: string; onFail: () => void }) => {
 	const { width, height } = useWindowDimensions();
 	return (
-		<ScrollView
-			style={styles.fill}
-			contentContainerStyle={styles.center}
-			maximumZoomScale={5}
-			minimumZoomScale={1}
-			centerContent
-			showsHorizontalScrollIndicator={false}
-			showsVerticalScrollIndicator={false}
-		>
+		<Zoomable content={{ width, height }} most={5}>
 			<Image
 				accessible
 				accessibilityRole="image"
@@ -419,7 +411,7 @@ const Zoomed = ({ url, label, onFail }: { url: string; label: string; onFail: ()
 				onError={onFail}
 				style={{ width, height }}
 			/>
-		</ScrollView>
+		</Zoomable>
 	);
 };
 

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	androidEnv,
+	APK_PROPERTY,
 	DEBUG_APK,
 	devApkSteps,
 	devInstallStep,
@@ -43,22 +44,29 @@ describe("devApkSteps", () => {
 describe("releaseSteps", () => {
 	it("prebuilds production and builds an APK or an App Bundle", () => {
 		for (const [kind, task] of [
-			["apk", "assembleRelease"],
-			["aab", "bundleRelease"],
+			["apk", "-PmaxhqApk=true :app:assembleRelease"],
+			["aab", ":app:bundleRelease"],
 		] as const) {
 			const steps = releaseSteps(kind);
 			expect(steps.map(line)).toEqual([
 				"expo prebuild --clean --platform android",
-				`./gradlew :app:${task}`,
+				`./gradlew ${task}`,
 			]);
 			for (const step of steps) expect(step.env!.APP_VARIANT).toBe("production");
 		}
 	});
 
-	it("builds both from one Gradle run for the release workflow", () => {
+	it("makes only the APK the build that may install its own updates", () => {
+		expect(releaseSteps("apk")[1]!.args).toContain(APK_PROPERTY);
+		expect(releaseSteps("aab")[1]!.args).not.toContain(APK_PROPERTY);
+		expect(devApkSteps()[1]!.args).not.toContain(APK_PROPERTY);
+	});
+
+	it("builds both for the release workflow, in a Gradle run each", () => {
 		expect(releaseSteps("both").map(line)).toEqual([
 			"expo prebuild --clean --platform android",
-			"./gradlew :app:assembleRelease :app:bundleRelease",
+			"./gradlew -PmaxhqApk=true :app:assembleRelease",
+			"./gradlew :app:bundleRelease",
 		]);
 	});
 

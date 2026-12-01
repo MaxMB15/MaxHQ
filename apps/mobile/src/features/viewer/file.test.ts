@@ -31,6 +31,8 @@ import {
 const AGENT = "agent-1" as AgentId;
 const IOS = rulesFor("ios").opensPdf;
 const ANDROID = rulesFor("android").opensPdf;
+// A phone whose viewer can't draw a PDF, as Android's couldn't before its PDF view.
+const NO_PDF = false;
 
 describe("lookOf", () => {
 	it.each<[string, PhoneOs, string]>([
@@ -42,7 +44,7 @@ describe("lookOf", () => {
 		["shots/home.JPG", "android", "image"],
 		["art/logo.svg", "ios", "text"],
 		["specs/report.pdf", "ios", "pdf"],
-		["specs/report.pdf", "android", "none"],
+		["specs/report.pdf", "android", "pdf"],
 		["models/part.glb", "ios", "none"],
 		["decks/plan.pptx", "ios", "none"],
 		["bin/tool", "ios", "none"],
@@ -133,8 +135,8 @@ describe("the notes for a file not drawn", () => {
 		);
 	});
 
-	it("says Android can't show a PDF, and gives the size of anything else", () => {
-		expect(noViewNote("specs/report.pdf", 2000, ANDROID)).toBe(
+	it("says a phone without a PDF view can't show one, and gives the size of anything else", () => {
+		expect(noViewNote("specs/report.pdf", 2000, NO_PDF)).toBe(
 			"Android can't show PDFs here. Save it to open it in another app."
 		);
 		expect(noViewNote("models/part.glb", 2000, IOS)).toBe(
@@ -165,7 +167,8 @@ describe("where Save's progress shows", () => {
 		expect(noteInPlace("src/app.ts", { state: "loading", sent: 0, total: 0 }, IOS)).toBe(true);
 		expect(noteInPlace("big.log", { state: "large", size: 9e9 }, IOS)).toBe(true);
 		expect(noteInPlace("models/part.glb", ready, IOS)).toBe(true);
-		expect(noteInPlace("specs/report.pdf", ready, ANDROID)).toBe(true);
+		expect(noteInPlace("specs/report.pdf", ready, NO_PDF)).toBe(true);
+		expect(noteInPlace("specs/report.pdf", ready, ANDROID)).toBe(false);
 		expect(noteInPlace("specs/report.pdf", ready, IOS)).toBe(false);
 		expect(noteInPlace("src/app.ts", ready, ANDROID)).toBe(false);
 	});

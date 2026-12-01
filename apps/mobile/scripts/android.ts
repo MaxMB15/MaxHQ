@@ -12,12 +12,17 @@
 // A release build leaves Gradle unsigned (see android-config.ts) and is
 // signed after it with the upload key the ANDROID_KEY* variables hold, so
 // neither the key nor its passwords reach Gradle or the plugins it runs.
+//
+// The APK from GitHub asks to install packages, so it can install its own
+// update; Google Play turns away an app that asks, so the App Bundle
+// doesn't. The push module adds the ask when Gradle gets APK_PROPERTY (see
+// its build.gradle), so the two build in separate Gradle runs.
 
 import { ANDROID_NDK_VERSION, expo, expoEnv, type Step } from "./native.ts";
 
 type Variant = "development" | "production";
 
-/** A release build: the APK, the App Bundle, or both from one Gradle run. */
+/** A release build: the APK, the App Bundle, or both. */
 export type ReleaseKind = "apk" | "aab" | "both";
 
 // What Gradle writes, from the app's folder.
@@ -33,18 +38,15 @@ const prebuild = (variant: Variant) =>
 // Gradle reads the app's config again as it builds, so it gets the same
 // variant prebuild had. Only the app's project builds: its tasks build the
 // modules it links, and the modules' own outputs aren't needed.
-const gradle = (tasks: string[], variant: Variant): Step => ({
+const gradle = (tasks: string[], variant: Variant, properties: string[] = []): Step => ({
 	cmd: "./gradlew",
-	args: tasks.map((task) => `:app:${task}`),
+	args: [...properties, ...tasks.map((task) => `:app:${task}`)],
 	env: expoEnv(variant, false),
 	cwd: "android",
 });
 
-const RELEASE_TASKS: Record<ReleaseKind, string[]> = {
-	apk: ["assembleRelease"],
-	aab: ["bundleRelease"],
-	both: ["assembleRelease", "bundleRelease"],
-};
+/** The Gradle property that makes the build the GitHub APK, which may install its own updates. */
+export const APK_PROPERTY = "-PmaxhqApk=true";
 
 /**
  * The debug APK of the development variant, signed with the debug key. It
@@ -56,12 +58,14 @@ export const devApkSteps = (): Step[] => [
 ];
 
 /**
- * The production app as an APK, an App Bundle or both, unsigned. Both build
- * in one Gradle run, so the native code compiles once for the two.
+ * The production app as an APK, an App Bundle or both, unsigned. Both take
+ * a Gradle run each, since only the APK asks to install packages; the
+ * second reuses what the first compiled, the native code included.
  */
 export const releaseSteps = (kind: ReleaseKind): Step[] => [
 	prebuild("production"),
-	gradle(RELEASE_TASKS[kind], "production"),
+	...(kind === "aab" ? [] : [gradle(["assembleRelease"], "production", [APK_PROPERTY])]),
+	...(kind === "apk" ? [] : [gradle(["bundleRelease"], "production")]),
 ];
 
 /** Where an unsigned release build lands, and where its signed copy goes. */

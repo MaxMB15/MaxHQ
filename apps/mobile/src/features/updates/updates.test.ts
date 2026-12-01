@@ -11,8 +11,10 @@ import { applySnapshot } from "@maxhq/shared/view/replica";
 
 import {
 	afterCheck,
+	apkToInstall,
 	CHECK_EVERY,
 	DEFAULT_PREFS,
+	downloadNote,
 	dueForCheck,
 	hasNewer,
 	isNewer,
@@ -297,8 +299,30 @@ describe("an Android build", () => {
 	});
 
 	it("says a copy from Google Play updates through Play, on Android only", () => {
-		expect(storeNote("apk")).toBe("Installed from Google Play? Play updates MaxHQ for you.");
-		expect(storeNote("testflight")).toBeNull();
+		expect(storeNote("apk", false)).toBe(
+			"Installed from Google Play? Play updates MaxHQ for you."
+		);
+		expect(storeNote("testflight", false)).toBeNull();
+		// The APK from GitHub knows it isn't Play's.
+		expect(storeNote("apk", true)).toBeNull();
+	});
+
+	it("installs in place only in the APK from GitHub, and only a release's APK", () => {
+		// The GitHub APK, which asks to install packages.
+		expect(apkToInstall("apk", true, NEWEST_ANDROID)).toEqual(NEWEST_ANDROID.android);
+		// Play's copy, which may not ask, opens the download instead.
+		expect(apkToInstall("apk", false, NEWEST_ANDROID)).toBeNull();
+		// A release without an Android build has nothing to install.
+		expect(apkToInstall("apk", true, NEWEST)).toBeNull();
+		expect(apkToInstall("apk", true, null)).toBeNull();
+		// iOS updates through TestFlight whatever it's told.
+		expect(apkToInstall("testflight", true, NEWEST_ANDROID)).toBeNull();
+	});
+
+	it("says how far the download is", () => {
+		expect(downloadNote(0, 0)).toBe("Downloading");
+		expect(downloadNote(426, 1000)).toBe("Downloading, 42%");
+		expect(downloadNote(1000, 1000)).toBe("Downloading, 100%");
 	});
 });
 
