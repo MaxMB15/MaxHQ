@@ -4,6 +4,11 @@
 //! What the Windows halves share: handles to processes and their tokens,
 //! users' SIDs, what a file is, and wide strings. Other crates that call Windows
 //! themselves use these too, so it's public, though not part of the API.
+//! [`process`] and [`ip`] answer what `ps`, `lsof` and `route` do on Unix,
+//! for the readers that need it.
+
+pub mod ip;
+pub mod process;
 
 use std::ffi::OsStr;
 use std::io;
@@ -11,7 +16,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Foundation::{LocalFree, FILETIME, HANDLE};
+use windows_sys::Win32::Foundation::{LocalFree, HANDLE};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{
     GetLengthSid, GetTokenInformation, TokenElevation, TokenUser, TOKEN_ELEVATION,
@@ -22,8 +27,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ID_INFO,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 /// `s` as UTF-16 with the NUL Windows wants at the end, refused if it
@@ -254,18 +258,8 @@ pub unsafe fn take_local_string(text: *mut u16) -> String {
 
 /// When the process `process` names started, in 100 ns units since 1601:
 /// two processes with one ID differ in it.
-#[allow(unsafe_code)]
 pub fn started(process: impl AsHandle) -> io::Result<u64> {
-    let zero = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
-    let process = raw(&process.as_handle());
-    // SAFETY: the handle is open for the call, which writes one FILETIME
-    // to each.
-    check(unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) })?;
-    Ok(u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
+    process::times(process).map(|times| times.created)
 }
 
 /// What `GetFileInformationByHandle` says of the open file `file`: its

@@ -25,21 +25,18 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use windows_sys::Wdk::System::Threading::{
-    NtQueryInformationProcess, ProcessCommandLineInformation,
-};
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, HANDLE, STATUS_INFO_LENGTH_MISMATCH,
-    UNICODE_STRING, WAIT_TIMEOUT,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Console::{GenerateConsoleCtrlEvent, CTRL_BREAK_EVENT};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, OpenJobObjectW,
-    SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, OpenJobObjectW, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
 };
 use windows_sys::Win32::System::SystemServices::{JOB_OBJECT_QUERY, JOB_OBJECT_TERMINATE};
 use windows_sys::Win32::System::Threading::{
@@ -246,6 +243,77 @@ pub(super) fn job_by_name(leader: u32) -> io::Result<(OwnedHandle, bool)> {
     Ok((job, true))
 }
 
+/// How many times a group's list is asked for as it grows.
+const TRIES: usize = 4;
+
+/// The IDs of the processes in the group `leader` leads: what the job
+/// holds, which is everything the leader started and theirs in turn,
+/// even those whose parent ended. [`no_process`] when there's no group to
+/// find, as once a leader this process didn't adopt has ended.
+#[allow(unsafe_code)]
+pub fn group_members(leader: u32) -> io::Result<Vec<u32>> {
+    let (job, _) = job_of(leader)?;
+    let start = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
+    // Room for 30 or so first, so one call almost always does.
+    let mut words = 32usize;
+    for _ in 0..TRIES {
+        // u64s, so the list is aligned as its struct needs.
+        let mut buffer = vec![0u64; words];
+        let size = u32::try_from(words * 8).map_err(io::Error::other)?;
+        // SAFETY: the buffer is `size` bytes, which the call writes at
+        // most, and the job is open for queries.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                win::raw(&job),
+                JobObjectBasicProcessIdList,
+                buffer.as_mut_ptr().cast(),
+                size,
+                std::ptr::null_mut(),
+            )
+        };
+        // SAFETY: the call wrote the struct's counts at the start of the
+        // buffer, and they are all it reads here.
+        let (assigned, listed) = unsafe {
+            let list = &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+            (
+                list.NumberOfAssignedProcesses,
+                list.NumberOfProcessIdsInList,
+            )
+        };
+        if ok == 0 {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+                return Err(err);
+            }
+        }
+        if ok == 0 || listed < assigned {
+            // The job grew, so ask again with room for it and a few more.
+            let more = usize::try_from(assigned).map_err(io::Error::other)? + 16;
+            words = (start + more * size_of::<usize>())
+                .div_ceil(8)
+                .max(words * 2);
+            continue;
+        }
+        let fits = (words * 8 - start) / size_of::<usize>();
+        let count = usize::try_from(listed).map_err(io::Error::other)?.min(fits);
+        // SAFETY: `count` IDs follow the counts, all inside the buffer,
+        // whose u64s align them.
+        let ids = unsafe {
+            std::slice::from_raw_parts(
+                buffer.as_ptr().cast::<u8>().add(start).cast::<usize>(),
+                count,
+            )
+        };
+        return Ok(ids
+            .iter()
+            .filter_map(|&id| u32::try_from(id).ok())
+            .collect());
+    }
+    Err(io::Error::other(format!(
+        "process {leader}'s group kept growing while it was read"
+    )))
+}
+
 #[allow(unsafe_code)]
 pub fn stop_group(leader: u32, how: Stop) -> io::Result<()> {
     let (job, leader_runs) = job_of(leader)?;
@@ -357,61 +425,8 @@ pub async fn cmdline(pid: u32) -> io::Result<Option<String>> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
     };
-    let line = command_line(win::raw(&process))?;
+    let line = win::process::command_line(&process)?;
     Ok(Some(super::args::split(&line).join(" ")))
-}
-
-/// The command line the process `process` names started with, as its
-/// parent wrote it.
-#[allow(unsafe_code)]
-fn command_line(process: HANDLE) -> io::Result<String> {
-    let mut size = 0u32;
-    // SAFETY: asked with no buffer, the call only writes the size it
-    // needs to `size`.
-    let status = unsafe {
-        NtQueryInformationProcess(
-            process,
-            ProcessCommandLineInformation,
-            std::ptr::null_mut(),
-            0,
-            &mut size,
-        )
-    };
-    if status != STATUS_INFO_LENGTH_MISMATCH || size == 0 {
-        return Err(io::Error::other(format!(
-            "couldn't size the command line (NTSTATUS {status:#x})"
-        )));
-    }
-    // Aligned for the UNICODE_STRING at its start.
-    let words = usize::try_from(size).map_err(io::Error::other)?.div_ceil(8);
-    let mut buffer = vec![0u64; words];
-    let capacity = u32::try_from(words * 8).map_err(io::Error::other)?;
-    // SAFETY: the buffer is `capacity` bytes, and the call writes at most
-    // that many.
-    let status = unsafe {
-        NtQueryInformationProcess(
-            process,
-            ProcessCommandLineInformation,
-            buffer.as_mut_ptr().cast(),
-            capacity,
-            &mut size,
-        )
-    };
-    if status < 0 {
-        return Err(io::Error::other(format!(
-            "couldn't read the command line (NTSTATUS {status:#x})"
-        )));
-    }
-    // SAFETY: the call wrote a UNICODE_STRING at the start, whose buffer
-    // points into ours, `Length` bytes long.
-    let text = unsafe {
-        let string = &*buffer.as_ptr().cast::<UNICODE_STRING>();
-        if string.Buffer.is_null() {
-            return Ok(String::new());
-        }
-        std::slice::from_raw_parts(string.Buffer, usize::from(string.Length) / 2)
-    };
-    Ok(String::from_utf16_lossy(text))
 }
 
 pub fn is_root() -> bool {
