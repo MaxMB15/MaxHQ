@@ -38,8 +38,8 @@ use uuid::Uuid;
 use super::drivers::STOP_GRACE;
 use super::folders;
 use super::held::{
-    internal_key, is_busy, Held, Hold, HoldRecord, Internal, Open, Reaching, Server, ServerKey,
-    Target, Waiting, Written,
+    internal_key, is_busy, Held, Hold, HoldRecord, Internal, Open, Reaching, Served, Server,
+    ServerKey, Target, Waiting, Written,
 };
 use super::holders::{self, ChildState, Connection, Ended, Event, Holders, Line};
 use super::idem::Outcome;
@@ -584,6 +584,7 @@ impl Manager {
         let failed = Written {
             already: false,
             failed: true,
+            ended: false,
         };
         for (_, action) in parked {
             self.result(action.key(), refused(reason), failed);
@@ -862,6 +863,7 @@ impl Manager {
         let failed = Written {
             already: false,
             failed: true,
+            ended: false,
         };
         for key in routed {
             self.result(
@@ -1431,6 +1433,12 @@ impl Manager {
         let mut hold = Hold::new(record, driver);
         hold.folder_check = check;
         hold.env_ask = ask;
+        if let LoginAuth::ModelServer(server) = &login.auth {
+            hold.served = Some(Served {
+                server: server.clone(),
+                model,
+            });
+        }
         self.holds.insert(session, hold);
         self.met_again(session);
         let launch = holders::launch(session, launch);

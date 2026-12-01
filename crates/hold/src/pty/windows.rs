@@ -405,7 +405,7 @@ fn read_output(mut output: File, chunks: &mpsc::Sender<Vec<u8>>) {
             }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
             Err(err) => {
-                eprintln!("stopped reading the pseudoconsole: {err}");
+                note!("stopped reading the pseudoconsole: {err}");
                 return;
             }
         }

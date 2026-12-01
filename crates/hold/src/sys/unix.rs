@@ -20,7 +20,7 @@ pub(crate) fn leave_session() -> Result<(), String> {
     }
     #[cfg(target_os = "linux")]
     if let Err(err) = rustix::process::set_child_subreaper(Some(rustix::process::getpid())) {
-        eprintln!("couldn't become a child subreaper: {err}");
+        note!("couldn't become a child subreaper: {err}");
     }
     let _ = std::env::set_current_dir("/");
     Ok(())

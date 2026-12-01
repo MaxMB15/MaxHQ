@@ -126,10 +126,12 @@
         "Claude",
         "Codex",
         "Cursor",
+        "OpenRouter",
         "GitHub",
         "Signed in",
         "Not signed in",
         "Not installed",
+        "Not set up",
         "Manage"
       ],
       "title": "Logins"
@@ -266,6 +268,23 @@
       "title": "Cursor in workspaces"
     },
     {
+      "hint": "A pay-as-you-go key for cloud models such as GLM",
+      "id": "settings/openrouter",
+      "link": "maxhq://settings/openrouter",
+      "terms": [
+        "Device",
+        "Sign in with OpenRouter",
+        "Spending limit",
+        "API key",
+        "Get a key",
+        "Sign in again",
+        "Admin key",
+        "Models in Local models",
+        "Not set up"
+      ],
+      "title": "OpenRouter"
+    },
+    {
       "hint": "The App for pushes from workspaces and # lookups, and the repos it reaches",
       "id": "settings/github",
       "link": "maxhq://settings/github",
@@ -365,6 +384,8 @@
         "Linked devices can use this Mac's models",
         "Add server URL",
         "Token, if the server asks for one",
+        "Sign in with OpenRouter",
+        "Spending limit",
         "Local agent settings",
         "Unload models after",
         "KV cache",

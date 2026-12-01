@@ -1149,7 +1149,7 @@ mod tests {
         let Entity::Phone(old) = serde_json::from_value::<Entity>(before).unwrap() else {
             panic!("not a phone");
         };
-        assert_eq!(old.service, None, "a phone from before 61 has no service");
+        assert_eq!(old.service, None, "a phone from before 66 has no service");
 
         let book = Entity::PhoneBook(PhoneBook {
             phone: id,

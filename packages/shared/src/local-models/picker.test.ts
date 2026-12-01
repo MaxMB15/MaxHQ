@@ -6,17 +6,33 @@ import { describe, expect, it } from "vitest";
 import type { Entity } from "../bindings";
 import {
 	DEVBOX_LOCAL,
+	DEVBOX_OPENROUTER_ACCOUNT,
+	DEVBOX_OPENROUTER_SERVER,
 	DOWNLOADING_MODEL,
 	LOADED_MODEL,
 	MAC_LOCAL,
+	MAC_SERVER,
 	OLLAMA_LOCAL,
+	OLLAMA_SERVER,
+	OPENROUTER_ACCOUNT,
+	OPENROUTER_MODEL,
+	OPENROUTER_SERVER,
 } from "../data/mock-local-models";
 import { mockSource } from "../data/mock-source";
 import { DEVBOX, MAC } from "../data/mock-view";
 import { NOW } from "../test/build";
 import { applySnapshot, type ViewState } from "../view/replica";
 
-import { agentOptions, localPickerOptions, localModelTag, opensLocalSetup } from "./picker";
+import {
+	agentOptions,
+	filterModelOptions,
+	localPickerOptions,
+	localModelTag,
+	modelOptionCount,
+	opensLocalSetup,
+	optionModel,
+	serverHeading,
+} from "./picker";
 import { defaultLocalPick, localPicksOn } from "./models";
 import { LOCAL_SETUP_VALUE, localModelKey, modelChoice } from "./select";
 
@@ -31,13 +47,34 @@ const noLocalLogins = (entities: Entity[]): Entity[] =>
 	entities.filter((e) => !(e.entity === "account" && e.login === "model_server"));
 
 describe("the agent picker", () => {
-	it("lists Local once, last, as an agent of its own", async () => {
+	it("lists Local once, after the logins, then each cloud service as an agent of its own", async () => {
 		const view = await load();
 		const options = agentOptions(view, MAC, NOW);
-		expect(options.at(-1)).toMatchObject({ value: MAC_LOCAL, label: "Local" });
+		expect(options.at(-2)).toMatchObject({ value: MAC_LOCAL, label: "Local", mark: "local" });
+		expect(options.at(-1)).toMatchObject({
+			value: OPENROUTER_ACCOUNT,
+			label: "OpenRouter",
+			mark: "cloud",
+		});
 		expect(options.filter((o) => o.label === "Local")).toHaveLength(1);
-		expect(options.slice(0, -1).map((o) => o.label)).not.toContain("Local");
-		expect(agentOptions(view, DEVBOX, NOW, OLLAMA_LOCAL).at(-1)?.value).toBe(OLLAMA_LOCAL);
+		expect(options.slice(0, -2).map((o) => o.label)).not.toContain("Local");
+		expect(options.slice(0, -2).every((o) => o.mark !== undefined)).toBe(true);
+		const devbox = agentOptions(view, DEVBOX, NOW, OLLAMA_LOCAL);
+		expect(devbox.at(-2)?.value).toBe(OLLAMA_LOCAL);
+		expect(devbox.at(-1)?.value).toBe(DEVBOX_OPENROUTER_ACCOUNT);
+	});
+
+	it("keeps Local with its setup text when only a cloud service is set up", async () => {
+		const view = await load((entities) =>
+			entities.filter((e) => !(e.entity === "account" && e.id === MAC_LOCAL))
+		);
+		const options = agentOptions(view, MAC, NOW);
+		expect(options.at(-2)).toMatchObject({
+			value: LOCAL_SETUP_VALUE,
+			label: "Local",
+			detail: "Download a model in Settings first",
+		});
+		expect(options.at(-1)?.value).toBe(OPENROUTER_ACCOUNT);
 	});
 
 	it("still lists Local without a model, and leads to its setup", async () => {
@@ -47,6 +84,7 @@ describe("the agent picker", () => {
 			label: "Local",
 			detail: "Download a model in Settings first",
 			warn: true,
+			mark: "local",
 		});
 		expect(agentOptions(view, DEVBOX, NOW).at(-1)).toMatchObject({
 			value: LOCAL_SETUP_VALUE,
@@ -56,6 +94,41 @@ describe("the agent picker", () => {
 });
 
 describe("the local model picker", () => {
+	it("lists a cloud service's own models alone, which its search finds", async () => {
+		const view = await load();
+		const options = localPickerOptions(view, MAC, OPENROUTER_ACCOUNT);
+		const group = "OpenRouter · $7.42 left";
+		expect(options.map((o) => [o.group, o.label])).toEqual([
+			[group, "Z.ai: GLM 5.3 Flash"],
+			[group, "DeepSeek: DeepSeek V3.2"],
+			[group, "MoonshotAI: Kimi K2.5"],
+			[group, "Qwen: Qwen3 Coder 480B A35B"],
+		]);
+		expect(modelChoice(options[0]!.value)).toEqual({
+			account: OPENROUTER_ACCOUNT,
+			model: localModelKey(OPENROUTER_ACCOUNT, OPENROUTER_MODEL),
+		});
+		expect(filterModelOptions(options, "glm").map((o) => o.label)).toEqual([
+			"Z.ai: GLM 5.3 Flash",
+		]);
+		expect(filterModelOptions(options, "z-ai/glm").map((o) => o.label)).toEqual([
+			"Z.ai: GLM 5.3 Flash",
+		]);
+		// Local's own list leaves it out.
+		expect(localPickerOptions(view, MAC).some((o) => o.group?.startsWith("OpenRouter"))).toBe(
+			false
+		);
+	});
+
+	it("heads a server with credits with its main figure", async () => {
+		const view = await load();
+		const heading = (id: string) => serverHeading(view, view.tables.model_server.get(id)!);
+		expect(heading(OPENROUTER_SERVER)).toBe("OpenRouter · $7.42 left");
+		expect(heading(DEVBOX_OPENROUTER_SERVER)).toBe("OpenRouter on devbox · $4.12 spent");
+		expect(heading(MAC_SERVER)).toBe("This Mac");
+		expect(heading(OLLAMA_SERVER)).toBe("Ollama on gpu-box (not encrypted)");
+	});
+
 	it("groups the Mac's models under This Mac, each with its fit", async () => {
 		const view = await load();
 		const options = localPickerOptions(view, MAC);
@@ -156,5 +229,37 @@ describe("picked values", () => {
 		expect(opensLocalSetup(model, MAC)).toBeNull();
 		expect(modelChoice(model)).toEqual({ account: MAC_LOCAL, model });
 		expect(opensLocalSetup(MAC_LOCAL, MAC)).toBeNull();
+	});
+});
+
+describe("the model search", () => {
+	it("narrows the rows by name or model ID, keeping the setup row", async () => {
+		const view = await load();
+		const options = localPickerOptions(view, MAC);
+		const labels = (query: string) => filterModelOptions(options, query).map((o) => o.label);
+		expect(labels("qwen 27b")).toEqual(["Qwen3.8-27B", "Set up local models…"]);
+		// A local model's ID, past its account in the value.
+		expect(labels("ud-q4_k_xl")).toEqual(["Qwen3.6-35B-A3B", "Set up local models…"]);
+		expect(labels("nothing like it")).toEqual(["Set up local models…"]);
+		expect(labels("")).toEqual(options.map((o) => o.label));
+	});
+
+	it("counts every row but the setup row", async () => {
+		const view = await load();
+		const options = localPickerOptions(view, MAC);
+		expect(modelOptionCount(options)).toBe(options.length - 1);
+		expect(modelOptionCount([{ value: "opus", label: "Opus 4.8" }])).toBe(1);
+	});
+
+	it("reads the model out of each kind of row", () => {
+		expect(optionModel(localModelKey(MAC_LOCAL, LOADED_MODEL))).toBe(LOADED_MODEL);
+		expect(optionModel(`${LOCAL_SETUP_VALUE}|${DEVBOX}|${DOWNLOADING_MODEL}`)).toBe(
+			DOWNLOADING_MODEL
+		);
+		expect(optionModel(`${LOCAL_SETUP_VALUE}|${MAC}`)).toBe("");
+		expect(optionModel(LOCAL_SETUP_VALUE)).toBe("");
+		expect(optionModel("anthropic/z-ai/glm-5.3-flash[1m]")).toBe(
+			"anthropic/z-ai/glm-5.3-flash[1m]"
+		);
 	});
 });

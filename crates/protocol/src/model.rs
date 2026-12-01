@@ -640,7 +640,7 @@ pub enum CredentialKind {
         team_id: String,
     },
     /// The Firebase service account this device pushes to Android phones
-    /// with. Since protocol 61.
+    /// with. Since protocol 66.
     Fcm {
         /// The Firebase project the account belongs to.
         project_id: String,

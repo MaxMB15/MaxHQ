@@ -426,7 +426,7 @@ impl Holder {
                 Ok(read) => self.record(&buf[..read]),
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => {
-                    eprintln!("stopped reading the terminal: {err}");
+                    note!("stopped reading the terminal: {err}");
                     break;
                 }
             }
@@ -630,7 +630,7 @@ impl Holder {
         };
         let path = self.dir.join(EXIT);
         if let Err(err) = files::write_json(&path, &exit) {
-            eprintln!("couldn't write {}: {err}", path.display());
+            note!("couldn't write {}: {err}", path.display());
         }
         state.phase = Phase::Exited(exit);
         state.password = false;
@@ -717,7 +717,7 @@ impl Holder {
         let mut quit = match sys::Quit::watch() {
             Ok(quit) => quit,
             Err(err) => {
-                eprintln!("couldn't watch for signals: {err}");
+                note!("couldn't watch for signals: {err}");
                 return;
             }
         };
@@ -735,7 +735,7 @@ impl Holder {
             return;
         }
         if let Err(err) = files::remove_session(&self.dir) {
-            eprintln!("couldn't remove {}: {err}", self.dir.display());
+            note!("couldn't remove {}: {err}", self.dir.display());
         }
         state.ending = true;
         drop(state);
@@ -922,7 +922,7 @@ async fn serve(holder: Arc<Holder>, stream: LocalStream) {
     if let Err(err) = served
         && err.kind() != io::ErrorKind::BrokenPipe
     {
-        eprintln!("a connection ended: {err}");
+        note!("a connection ended: {err}");
     }
     requests.abort();
 }

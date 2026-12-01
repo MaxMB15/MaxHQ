@@ -11,7 +11,7 @@ import {
 	localPickerOptions,
 	opensLocalSetup,
 } from "@maxhq/shared/local-models/picker";
-import { modelChoice } from "@maxhq/shared/local-models/select";
+import { entryOf, modelChoice } from "@maxhq/shared/local-models/select";
 import {
 	type Choices,
 	deviceOptions,
@@ -121,10 +121,11 @@ export const AgentPickers = ({
 				/>
 				<Picker
 					label={translate("Model")}
+					models
 					value={r.shownModel ?? ""}
 					options={
 						local && r.device
-							? localPickerOptions(view, r.device)
+							? localPickerOptions(view, r.device, entryOf(view, r.account!))
 							: modelOptions(view, r.account)
 					}
 					onChange={(model) => {

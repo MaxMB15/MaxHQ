@@ -148,7 +148,7 @@ pub fn run_holder(args: &[OsString]) -> ExitCode {
         [pty, _dir] if pty == PTY => detach(),
         [pty, dir, flag] if pty == PTY && flag == DETACHED => crate::terminal::hold(Path::new(dir)),
         _ => {
-            eprintln!("usage: maxd hold [--pty] <session or terminal folder>");
+            note!("usage: maxd hold [--pty] <session or terminal folder>");
             ExitCode::from(2)
         }
     }
@@ -159,7 +159,7 @@ fn detach() -> ExitCode {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(err) => {
-            eprintln!("couldn't find this program: {err}");
+            note!("couldn't find this program: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -170,7 +170,7 @@ fn detach() -> ExitCode {
     match sys::spawn_second(&mut second) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("couldn't run {}: {err}", exe.display());
+            note!("couldn't run {}: {err}", exe.display());
             ExitCode::FAILURE
         }
     }
@@ -185,7 +185,7 @@ fn hold(dir: &Path) -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(message) => {
-                eprintln!("{message}");
+                note!("{message}");
                 ExitCode::FAILURE
             }
         }
@@ -203,12 +203,12 @@ where
     let dir = match std::path::absolute(dir) {
         Ok(dir) => dir,
         Err(err) => {
-            eprintln!("couldn't resolve {}: {err}", dir.display());
+            note!("couldn't resolve {}: {err}", dir.display());
             return ExitCode::FAILURE;
         }
     };
     if let Err(message) = sys::leave_session() {
-        eprintln!("{message}");
+        note!("{message}");
         return ExitCode::FAILURE;
     }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -218,7 +218,7 @@ where
     {
         Ok(runtime) => runtime,
         Err(err) => {
-            eprintln!("couldn't start the runtime: {err}");
+            note!("couldn't start the runtime: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -509,7 +509,7 @@ pub(crate) fn say_ready(dir: &Path) {
 
 pub(crate) fn spawn_thread(name: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(err) = thread::Builder::new().name(name.into()).spawn(work) {
-        eprintln!("couldn't start the {name} thread: {err}");
+        note!("couldn't start the {name} thread: {err}");
     }
 }
 
@@ -631,7 +631,7 @@ impl Holder {
     fn persist_pending(&self, state: &State) {
         let path = self.dir.join(PENDING);
         if let Err(err) = files::write_json(&path, &state.pending.to_file()) {
-            eprintln!("couldn't write {}: {err}", path.display());
+            note!("couldn't write {}: {err}", path.display());
         }
     }
 
@@ -650,12 +650,12 @@ impl Holder {
                         "maxhq: left out a line of {bytes} bytes from the agent's output, past the limit of {} bytes",
                         wire::MAX_LINE
                     );
-                    eprintln!("{marker}");
+                    note!("{marker}");
                     self.record(marker);
                 }
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => {
-                    eprintln!("stopped reading the agent's stdout: {err}");
+                    note!("stopped reading the agent's stdout: {err}");
                     break;
                 }
             }
@@ -690,7 +690,7 @@ impl Holder {
                 Ok(n) => self.stderr_log().append(&buf[..n]),
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) => {
-                    eprintln!("stopped reading the agent's stderr: {err}");
+                    note!("stopped reading the agent's stderr: {err}");
                     break;
                 }
             }
@@ -759,7 +759,7 @@ impl Holder {
         };
         let path = self.dir.join(EXIT);
         if let Err(err) = files::write_json(&path, &exit) {
-            eprintln!("couldn't write {}: {err}", path.display());
+            note!("couldn't write {}: {err}", path.display());
         }
         if state.pending.clear() {
             self.persist_pending(&state);
@@ -834,7 +834,7 @@ impl Holder {
         let mut quit = match sys::Quit::watch() {
             Ok(quit) => quit,
             Err(err) => {
-                eprintln!("couldn't watch for signals: {err}");
+                note!("couldn't watch for signals: {err}");
                 return;
             }
         };
@@ -977,7 +977,7 @@ impl Holder {
         match LogReader::open(&self.dir) {
             Ok(reader) => Next::Disk(reader, skip_to),
             Err(err) => {
-                eprintln!("couldn't read the log for a replay: {err}");
+                note!("couldn't read the log for a replay: {err}");
                 Next::Lines(state.tail.after(cursor, BATCH))
             }
         }
@@ -1081,7 +1081,7 @@ async fn serve(holder: Arc<Holder>, stream: LocalStream) {
     if let Err(err) = served
         && err.kind() != io::ErrorKind::BrokenPipe
     {
-        eprintln!("a connection ended: {err}");
+        note!("a connection ended: {err}");
     }
     requests.abort();
 }

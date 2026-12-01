@@ -29,7 +29,7 @@ use super::reads::Source;
 use super::recovery::{Restarts, Resumes};
 use super::vendors::one_process_per_agent;
 use crate::agents::AgentKey;
-use crate::drive::{acp, Action, ChildExit, Driver, Launch, Login};
+use crate::drive::{acp, Action, ChildExit, Driver, Launch, Login, ServerLogin};
 
 /// One agent the manager holds: a Claude session, or a Codex thread.
 /// Sub-agents aren't held on their own; they follow their lead.
@@ -135,6 +135,31 @@ pub struct Held {
     /// Where the agent moved between devices, if it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<Box<Moved>>,
+    /// ACP only: how many fresh sessions tasks started for the agent. The
+    /// IDs of its items carry it, so a new session's turns don't take the
+    /// IDs of the old one's.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub epoch: u32,
+    /// The vendor session the last fresh session a task started left,
+    /// whose late news no longer counts for the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
+    /// The task runs that start a fresh session once the agent's turn
+    /// ends, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fresh: Vec<FreshRun>,
+}
+
+/// A task's run that waits to start the agent's fresh session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreshRun {
+    /// The prompt, as the new session's first message.
+    pub text: String,
+}
+
+/// Whether `count` is zero, so it's left out when stored.
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 /// A session an agent left when it moved to another vendor.
@@ -203,6 +228,9 @@ impl Held {
             cut_at_limit: false,
             limit_resets_at: None,
             moved: None,
+            epoch: 0,
+            left: None,
+            fresh: Vec::new(),
         }
     }
 
@@ -228,6 +256,7 @@ impl Held {
                 .clone()
                 .or_else(|| Some(self.agent.title.clone())),
             tools: None,
+            epoch: self.epoch,
         }
     }
 
@@ -396,6 +425,22 @@ pub struct Hold {
     pub jobs: usize,
     /// How the CLI ended, while that waits on the driver's jobs.
     pub exit: Option<ChildExit>,
+    /// Set while the manager waits for the exit of a CLI a write found
+    /// ended.
+    pub awaiting_exit: bool,
+    /// A local agent's model server as its CLI started on it, and the
+    /// agent's own model then. None for any other CLI, and for a holder an
+    /// earlier run of `maxd` started, whose start this run didn't see.
+    pub served: Option<Served>,
+}
+
+/// The model server a local agent's CLI started on. Only this run of
+/// `maxd` keeps it, so nothing of the token is stored.
+pub struct Served {
+    /// The server's login as the CLI got it.
+    pub server: Arc<ServerLogin>,
+    /// The agent's own model, or none for the server's pick.
+    pub model: Option<String>,
 }
 
 /// A reach or an end put off until the holder's guest link is up.
@@ -440,6 +485,8 @@ impl Hold {
             release: false,
             jobs: 0,
             exit: None,
+            awaiting_exit: false,
+            served: None,
         }
     }
 }
@@ -690,6 +737,8 @@ pub struct Written {
     pub already: bool,
     /// A write didn't reach the CLI.
     pub failed: bool,
+    /// A write found the CLI ended.
+    pub ended: bool,
 }
 
 /// A key the manager makes for its own actions.

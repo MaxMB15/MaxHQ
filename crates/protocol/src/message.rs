@@ -274,7 +274,7 @@ pub struct Capabilities {
     pub skills: bool,
     /// Pairs phones and pushes to them, publishes `Phone` and `PhoneBook`,
     /// and takes the phone requests, first frames, `SetApnsKey` and, since
-    /// protocol 61, `SetFcmKey`. A `maxd` from before it leaves this out,
+    /// protocol 66, `SetFcmKey`. A `maxd` from before it leaves this out,
     /// and reads as false.
     #[serde(default)]
     pub phones: bool,
@@ -1946,7 +1946,7 @@ pub enum ClientMessage {
     },
     /// Gives the device the Firebase service account it pushes to Android
     /// phones with. The device keeps the key and never sends it back.
-    /// Since protocol 61.
+    /// Since protocol 66.
     SetFcmKey {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
@@ -2417,6 +2417,13 @@ impl ClientMessage {
             Self::CursorRules { .. } => CURSOR_RULES_SINCE,
             Self::UseResetCredit { .. } => RESET_CREDITS_SINCE,
             Self::ActOnChat { .. } => DISPATCHER_CHATS_SINCE,
+            Self::ModelAction {
+                action:
+                    ModelAction::SetServerAdminKey { .. }
+                    | ModelAction::BeginOpenRouterSignIn { .. }
+                    | ModelAction::FinishOpenRouterSignIn { .. },
+                ..
+            } => CLOUD_SERVERS_SINCE,
             Self::ModelAction { .. } => LOCAL_MODELS_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
@@ -3122,6 +3129,19 @@ pub const INPUT_MODES_SINCE: u32 = 59;
 /// only the commands sent with `!`. Since protocol 60.
 pub const TYPED_BLOCKS_SINCE: u32 = 60;
 
+/// The protocol version whose `maxd` first starts a fresh vendor session
+/// for each run of a task that names an existing agent with `fresh`, and
+/// marks it with [`crate::timeline::ItemBody::NewSession`]. An older one
+/// queues the prompt as a message on the agent's session. Since protocol
+/// 64.
+pub const FRESH_SESSIONS_SINCE: u32 = 64;
+
+/// The protocol version whose `maxd` first tells cloud model servers, such
+/// as OpenRouter, from hardware you run: [`crate::local_models::ModelServer::cloud`],
+/// a server's credits and its models' output limits, and Sign in with
+/// OpenRouter. An older one reads every server as local. Since protocol 65.
+pub const CLOUD_SERVERS_SINCE: u32 = 65;
+
 /// The protocol version whose `maxd` first reads a secret line, frame kind
 /// [`crate::frame::FrameKind::TerminalSecret`]: it sends the bytes as
 /// terminal input and records that a secret was sent, never the text. An
@@ -3133,20 +3153,20 @@ pub const SECRET_INPUT_SINCE: u32 = 60;
 /// through Firebase Cloud Messaging: it takes [`ClientMessage::SetFcmKey`]
 /// and a [`ClientMessage::SetPushToken`] whose service is
 /// [`PushService::Fcm`]. An older one knows APNs only, so a client doesn't
-/// send it either. Since protocol 61.
-pub const FCM_SINCE: u32 = 61;
+/// send it either. Since protocol 66.
+pub const FCM_SINCE: u32 = 66;
 
 /// The protocol version whose `maxd` first keeps the shell a Windows device
 /// starts for `!` commands and the terminal drawer,
 /// [`DeviceSettingChange::WindowsShell`]. An older one picks it on its own,
-/// so the app hides the choice. Since protocol 62.
-pub const WINDOWS_SHELL_SINCE: u32 = 62;
+/// so the app hides the choice. Since protocol 67.
+pub const WINDOWS_SHELL_SINCE: u32 = 67;
 
 /// The protocol version whose `maxd` on Windows first lists its WSL
 /// distros, [`crate::model::Device::wsl`], and carries a link into one
 /// with `maxd proxy --wsl <distro>`. An older one lists none, so the app
-/// offers no distro of it. Since protocol 63.
-pub const WSL_SINCE: u32 = 63;
+/// offers no distro of it. Since protocol 68.
+pub const WSL_SINCE: u32 = 68;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -3231,10 +3251,13 @@ pub enum ActionOutcome {
         /// The new workspace, which shows its progress.
         workspace: WorkspaceId,
     },
-    /// A Sign in with ChatGPT round is waiting. Open `url` in the browser
-    /// and listen on 127.0.0.1:`callback_port`.
+    /// A sign-in round is waiting. Open `url` in the browser and listen on
+    /// this Mac at `callback_port`: on 127.0.0.1 for Sign in with ChatGPT,
+    /// and on 127.0.0.1 and ::1 for Sign in with OpenRouter, whose page
+    /// sends the browser to `localhost`.
     SignIn {
-        /// The round, for [`ClientMessage::FinishChatGptSignIn`].
+        /// The round, for [`ClientMessage::FinishChatGptSignIn`] or
+        /// [`crate::local_models::ModelAction::FinishOpenRouterSignIn`].
         sign_in: SignInId,
         /// The page to open.
         url: String,
@@ -3641,6 +3664,12 @@ pub enum ActionOutcome {
         probe: ServerProbe,
         /// The models it serves.
         models: Vec<ServerModel>,
+        /// Whether the URL is a known cloud host, which the Add server
+        /// form's Cloud service switch follows until you change it. Since
+        /// [`CLOUD_SERVERS_SINCE`]; an older `maxd` sends none, read as
+        /// false.
+        #[serde(default)]
+        cloud: bool,
     },
 
     /// An outcome from a newer `maxd`. The action went through, and what

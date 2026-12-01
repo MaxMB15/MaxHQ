@@ -190,6 +190,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "INPUT_MODES_SINCE",
             maxhq_protocol::message::INPUT_MODES_SINCE,
         )
+        .constant(
+            "FRESH_SESSIONS_SINCE",
+            maxhq_protocol::message::FRESH_SESSIONS_SINCE,
+        )
+        .constant(
+            "CLOUD_SERVERS_SINCE",
+            maxhq_protocol::message::CLOUD_SERVERS_SINCE,
+        )
         .constant("FCM_SINCE", maxhq_protocol::message::FCM_SINCE)
         .constant(
             "WINDOWS_SHELL_SINCE",

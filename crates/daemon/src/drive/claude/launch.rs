@@ -221,6 +221,23 @@ pub(super) fn login_command(host: &Host, login: &Login) -> Launch {
 /// spare Claude Code's own 32,000 for one answer.
 const LOCAL_OUTPUT_TOKENS: u32 = 4096;
 
+/// The most a cloud agent writes in one answer: Claude Code's own default,
+/// or the model's limit when that's lower. A hosted model's context has
+/// room for it, and a longer answer seldom helps a coding turn.
+const CLOUD_OUTPUT_TOKENS: u32 = 32_000;
+
+/// The output cap of an agent on `server` running `model`.
+fn output_tokens(server: &ServerLogin, model: Option<&str>) -> u32 {
+    if !server.cloud {
+        return LOCAL_OUTPUT_TOKENS;
+    }
+    model
+        .and_then(|model| server.max_outputs.get(model))
+        .map_or(CLOUD_OUTPUT_TOKENS, |limit| {
+            (*limit).min(CLOUD_OUTPUT_TOKENS)
+        })
+}
+
 /// The variables that point Claude Code at a model server instead of
 /// Anthropic, with `model` for every model it would pick on its own, and
 /// the server's context size so it compacts before the server overflows.
@@ -236,7 +253,7 @@ fn server_env(server: &ServerLogin, model: Option<&str>) -> Vec<(OsString, OsStr
         ),
         (
             "CLAUDE_CODE_MAX_OUTPUT_TOKENS".into(),
-            LOCAL_OUTPUT_TOKENS.to_string().into(),
+            output_tokens(server, model).to_string().into(),
         ),
     ];
     if let Some(context) = server.context {
@@ -257,6 +274,18 @@ fn server_env(server: &ServerLogin, model: Option<&str>) -> Vec<(OsString, OsStr
         }
     }
     env
+}
+
+/// Whether an agent's CLI that started on `then`, for an agent running
+/// `model` (or none, for the server's pick), sees the server as `now`
+/// would give it: the same variables, token and tools. A CLI that doesn't
+/// still runs with the old ones, such as a key you replaced or an output
+/// cap from before the server counted as cloud, until it starts again.
+pub fn same_server(then: &ServerLogin, now: &ServerLogin, model: Option<&str>) -> bool {
+    then.token == now.token
+        && then.lean == now.lean
+        && server_env(then, model.or(then.model.as_deref()))
+            == server_env(now, model.or(now.model.as_deref()))
 }
 
 /// `host`'s `claude` with `args` in `cwd`, under `login`'s folder and
@@ -349,6 +378,7 @@ mod tests {
     use crate::testing::{absolute, path_of};
     use maxhq_protocol::ids::{AccountId, DeviceId, WorkspaceId};
     use maxhq_protocol::Secret;
+    use std::collections::BTreeMap;
     use std::fs;
 
     #[test]
@@ -788,8 +818,91 @@ mod tests {
                 context,
                 model: model.map(str::to_owned),
                 lean: true,
+                cloud: false,
+                max_outputs: BTreeMap::from([("qwen3.6-35b-a3b@ud-q4_k_xl".to_owned(), 65_536)]),
             })),
         }
+    }
+
+    /// The output cap a launch under `login` running `model` sets.
+    fn output_cap(login: &Login, model: Option<&str>) -> Option<String> {
+        let launch = command(
+            &host(),
+            login,
+            &place(),
+            Uuid::from_u128(1),
+            false,
+            model,
+            PermissionMode::Ask,
+        );
+        env_value(&launch, "CLAUDE_CODE_MAX_OUTPUT_TOKENS").map(str::to_owned)
+    }
+
+    #[test]
+    fn a_cloud_agent_writes_up_to_its_model_s_limit_capped_at_claude_code_s_own() {
+        let local = server_login(Some("qwen3.6-35b-a3b@ud-q4_k_xl"), Some(65_536));
+        // Hardware you run keeps the small cap, whatever the model says.
+        assert_eq!(output_cap(&local, None).as_deref(), Some("4096"));
+        let LoginAuth::ModelServer(server) = &local.auth else {
+            unreachable!()
+        };
+        let cloud = Login {
+            auth: LoginAuth::ModelServer(std::sync::Arc::new(ServerLogin {
+                base_url: "https://openrouter.ai/api".into(),
+                cloud: true,
+                lean: false,
+                model: Some("z-ai/glm-5.3-flash".into()),
+                max_outputs: BTreeMap::from([
+                    ("z-ai/glm-5.3-flash".to_owned(), 131_072),
+                    ("small".to_owned(), 8_192),
+                ]),
+                ..ServerLogin::clone(server)
+            })),
+            ..local.clone()
+        };
+        // A limit above Claude Code's own default is capped there.
+        assert_eq!(output_cap(&cloud, None).as_deref(), Some("32000"));
+        // The model the agent runs counts, not the server's pick.
+        assert_eq!(output_cap(&cloud, Some("small")).as_deref(), Some("8192"));
+        // A model that says nothing gets the default.
+        assert_eq!(output_cap(&cloud, Some("quiet")).as_deref(), Some("32000"));
+        assert_eq!(CLOUD_OUTPUT_TOKENS, 32_000);
+    }
+
+    #[test]
+    fn a_cli_runs_on_the_same_server_only_while_what_it_was_given_holds() {
+        let local = server_login(Some("qwen3.6-35b-a3b@ud-q4_k_xl"), Some(65_536));
+        let LoginAuth::ModelServer(then) = &local.auth else {
+            unreachable!()
+        };
+        let with = |change: &dyn Fn(&mut ServerLogin)| {
+            let mut now = ServerLogin::clone(then);
+            change(&mut now);
+            now
+        };
+        assert!(same_server(then, then, None));
+        // What the CLI never sees doesn't count: another model's limit.
+        let other_limit = with(&|now| {
+            now.max_outputs.insert("other".into(), 1024);
+        });
+        assert!(same_server(then, &other_limit, None));
+        // A new key, as a sign-in gives, does.
+        let new_key = with(&|now| now.token = Secret::new("new-key".into()));
+        assert!(!same_server(then, &new_key, None));
+        // So does turning cloud, which lifts the output cap.
+        let cloud = with(&|now| now.cloud = true);
+        assert!(!same_server(then, &cloud, None));
+        // And Fewer tools, a context size or the server's pick of model.
+        assert!(!same_server(then, &with(&|now| now.lean = false), None));
+        assert!(!same_server(
+            then,
+            &with(&|now| now.context = Some(32_768)),
+            None
+        ));
+        let picked = with(&|now| now.model = Some("other".into()));
+        assert!(!same_server(then, &picked, None));
+        // An agent with a model of its own doesn't run the server's pick.
+        assert!(same_server(then, &picked, Some("mine")));
     }
 
     #[test]

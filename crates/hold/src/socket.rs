@@ -66,7 +66,7 @@ impl Socket {
                         tokio::spawn(serve(stream));
                     }
                     Err(err) => {
-                        eprintln!("couldn't accept a connection: {err}");
+                        note!("couldn't accept a connection: {err}");
                         tokio::time::sleep(ACCEPT_RETRY).await;
                     }
                 }
