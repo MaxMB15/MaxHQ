@@ -159,7 +159,8 @@ pub fn card(host: &Host<'_>, ask: &Ask, facts: &Facts, waiting: usize) -> Words 
         let signed = match program.signed {
             Signed::Yours => "Your certificate signed it",
             Signed::NotYours => "Your certificate didn't sign it",
-            Signed::Unchecked => "Not checked, since this maxd isn't signed",
+            Signed::Unchecked if host.mac => "Not checked, since this maxd isn't signed",
+            Signed::Unchecked => "Not checked, since maxd checks signatures only on a Mac",
         };
         list.push(fact("Signature", signed));
     }

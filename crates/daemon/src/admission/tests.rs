@@ -127,6 +127,28 @@ fn a_program_beside_the_proven_app_on_a_mac_is_most_likely_not_maxhq() {
 }
 
 #[test]
+fn a_linux_or_windows_card_names_the_program_and_why_its_unchecked() {
+    let mut facts = facts();
+    facts.program = Some(Program {
+        path: Some(PathBuf::from("/home/<user>/.local/bin/agent")),
+        signed: Signed::Unchecked,
+    });
+    let words = card(&host(false), &Ask::Admit, &facts, 0);
+    let got = pairs(&words.facts);
+    assert!(
+        got.contains(&("Program", "/home/<user>/.local/bin/agent")),
+        "{got:?}"
+    );
+    assert!(
+        got.contains(&(
+            "Signature",
+            "Not checked, since maxd checks signatures only on a Mac"
+        )),
+        "{got:?}"
+    );
+}
+
+#[test]
 fn a_phone_frame_asks_for_what_a_phone_may_do() {
     let mut facts = facts();
     facts.phone = true;
@@ -263,10 +285,10 @@ fn a_test_client_dialled_the_socket() {
     let facts = Facts::find(&caller, &[]);
     assert_eq!(facts.transport, Transport::Socket);
     assert!(!facts.same_mac);
-    assert_eq!(
-        facts.program.is_some(),
-        cfg!(any(target_os = "macos", windows))
-    );
+    let program = facts.program.expect("the program that dialled the socket");
+    if cfg!(any(target_os = "macos", windows, target_os = "linux")) {
+        assert!(program.path.is_some(), "{program:?}");
+    }
 
     let nobody = super::facts::Caller {
         pid: None,
