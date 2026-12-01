@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Which Mac's dispatcher a client talks to, the account it runs as there,
-// and why it can't take a request now. The desktop talks to the Mac it runs
-// on, the phone to the Mac it's paired with. Only where a client keeps the
-// account you picked differs between them.
+// Which computer's dispatcher a client talks to, the account it runs as
+// there, and why it can't take a request now. The desktop talks to the
+// computer it runs on, the phone to the computer it's paired with. Only
+// where a client keeps the account you picked differs between them.
 
 import { t } from "../i18n";
+import { wordingFor } from "../lib/os";
 
 import type { Account, AccountId, DeviceId, DeviceLink, Dispatcher } from "../bindings";
 import { all, type ViewState } from "../view/replica";
@@ -20,10 +21,15 @@ const connected = (link: DeviceLink): boolean => link.state.state === "connected
 const firstOf = (links: readonly DeviceLink[]): DeviceId | null =>
 	(links.find(connected) ?? links[0])?.device ?? null;
 
+// The systems whose maxd always runs a dispatcher once it's new enough.
+// Linux is left out: a Linux maxd without one may be a server's, which
+// never gets one.
+const DESKTOP_OS: ReadonlySet<string> = new Set(["macos", "windows"]);
+
 /**
  * The device whose dispatcher this client talks to: the one it runs on,
- * else one that has a dispatcher, else a Mac it links to. A connected one
- * comes first.
+ * else one that has a dispatcher, else a Mac or a PC it links to, whose
+ * MaxHQ may predate its dispatcher. A connected one comes first.
  */
 export const dispatcherDevice = (view: ViewState): DeviceId | null => {
 	const links = all(view, "device_link");
@@ -33,7 +39,7 @@ export const dispatcherDevice = (view: ViewState): DeviceId | null => {
 		links.filter((l) => l.device !== null && test(l.device));
 	return (
 		firstOf(has((d) => view.tables.dispatcher.has(d))) ??
-		firstOf(has((d) => view.tables.device.get(d)?.os === "macos"))
+		firstOf(has((d) => DESKTOP_OS.has(view.tables.device.get(d)?.os ?? "")))
 	);
 };
 
@@ -59,7 +65,14 @@ const offReason = (
 	const name = link?.route.type === "local" ? t("this Mac") : deviceName(view, device);
 	// A link that dropped keeps the dispatcher it last reported.
 	if (link && !connected(link)) return t("Can't reach {{name}}", { name: name });
-	if (!dispatcher) return t("Update MaxHQ on {{name}} to use the dispatcher", { name: name });
+	// Only a Mac's MaxHQ had a dispatcher before; elsewhere it's new. A
+	// device not known yet keeps the interface's own wording.
+	const os = view.tables.device.get(device)?.os;
+	if (!dispatcher)
+		return t("Update MaxHQ on {{name}} to use the dispatcher", {
+			name: name,
+			...(os === undefined ? {} : { context: wordingFor(os) }),
+		});
 	if (!account) return t("Sign in to Claude or Codex on {{name}}", { name: name });
 	return null;
 };

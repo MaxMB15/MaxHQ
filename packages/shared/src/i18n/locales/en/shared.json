@@ -1638,5 +1638,10 @@
 	"Finish signing in in your browser": "Finish signing in in your browser",
 	"Signing in gives {{server}} on this device a new key.": "Signing in gives {{server}} on this device a new key.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Signed in with a new key. You can revoke the old one on OpenRouter's keys page.",
-	"Update this device's maxd to sign in with OpenRouter.": "Update this device's maxd to sign in with OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Update this device's maxd to sign in with OpenRouter.",
+	"Pair a Mac to use the dispatcher_windows": "Pair a PC to use the dispatcher",
+	"Pair a Mac to use the dispatcher_linux": "Pair a computer to use the dispatcher",
+	"Pair a Mac to use the dispatcher_android": "Pair a computer to use the dispatcher",
+	"Update MaxHQ on {{name}} to use the dispatcher_windows": "The dispatcher comes with a newer MaxHQ on {{name}}",
+	"Update MaxHQ on {{name}} to use the dispatcher_linux": "The dispatcher comes with a newer MaxHQ on {{name}}"
 }

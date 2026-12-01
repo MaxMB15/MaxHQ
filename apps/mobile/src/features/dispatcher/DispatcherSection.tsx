@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The dispatcher's settings on this phone: whether its bar always shows on
-// the home screen, and which of the Mac's accounts it runs as.
+// the home screen, and which of its computer's accounts it runs as.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -11,6 +11,7 @@ import { useStore } from "zustand";
 
 import { dispatcherAccountLabel, dispatcherAccounts } from "@maxhq/shared/dispatch/plan";
 import { dispatcherReach } from "@maxhq/shared/dispatch/reach";
+import { wordingFor } from "@maxhq/shared/lib/os";
 import { accountName } from "@maxhq/shared/status/usage";
 
 import { useView } from "../../services";
@@ -27,6 +28,10 @@ export const DispatcherSection = () => {
 	const view = useView((s) => s.view);
 	const reach = dispatcherReach(view, prefs.account);
 	const accounts = dispatcherAccounts(view, reach.device);
+	// The text names the dispatcher's computer by its system, not the phone's.
+	const wording = {
+		context: wordingFor(reach.device ? view.tables.device.get(reach.device)?.os : undefined),
+	};
 
 	const pickBar = () =>
 		choose(
@@ -50,7 +55,8 @@ export const DispatcherSection = () => {
 		<Card
 			title={t("Dispatcher")}
 			note={t(
-				"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm."
+				"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.",
+				wording
 			)}
 		>
 			<CardRow
@@ -67,7 +73,8 @@ export const DispatcherSection = () => {
 				note={
 					reach.account
 						? t(
-								"Without a pick, the Mac's first Claude account, else its first Codex one"
+								"Without a pick, the Mac's first Claude account, else its first Codex one",
+								wording
 							)
 						: (reach.off ?? undefined)
 				}

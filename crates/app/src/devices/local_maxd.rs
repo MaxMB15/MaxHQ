@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(
             start(),
             Err(failed(
-                "maxd service install failed with exit status: 4".to_owned()
+                "maxd service install --desktop failed with exit status: 4".to_owned()
             ))
         );
 

@@ -490,5 +490,9 @@
 	"Couldn't change the effort level. {{reason}}": "Impossible de changer le niveau d'effort. {{reason}}",
 	"This build gets no pushes": "Ce build ne reçoit pas de notifications push",
 	"It was built without the signing that push needs.": "Il a été compilé sans la signature dont le push a besoin.",
-	"It was built without the signing that push needs._android": "Il a été compilé sans le fichier google-services.json de Firebase, dont le push a besoin."
+	"It was built without the signing that push needs._android": "Il a été compilé sans le fichier google-services.json de Firebase, dont le push a besoin.",
+	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._windows": "Fais ta demande dans la barre de l'écran d'accueil. Le dispatcher fonctionne sur le PC et n'exécute aucun plan sans ta confirmation.",
+	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._linux": "Fais ta demande dans la barre de l'écran d'accueil. Le dispatcher fonctionne sur l'ordinateur et n'exécute aucun plan sans ta confirmation.",
+	"Without a pick, the Mac's first Claude account, else its first Codex one_windows": "Sans choix, le premier compte Claude du PC, sinon son premier compte Codex",
+	"Without a pick, the Mac's first Claude account, else its first Codex one_linux": "Sans choix, le premier compte Claude de l'ordinateur, sinon son premier compte Codex"
 }
