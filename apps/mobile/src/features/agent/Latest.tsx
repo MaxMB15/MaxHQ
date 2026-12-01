@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 // The button that takes the feed back to its newest rows, shown while
-// you're scrolled up, as the desktop's Jump to latest. It sits just over
-// the box it's put in, the composer's. A dot says rows came in since you
-// left the end.
+// you're scrolled up, as the desktop's Jump to latest. It floats at the
+// bottom of the box it's put in, the feed's, just over the composer. A dot
+// says rows came in since you left the end.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -33,8 +33,7 @@ export const Latest = ({ fresh, onPress }: { fresh: boolean; onPress: () => void
 const styles = StyleSheet.create({
 	button: {
 		position: "absolute",
-		bottom: "100%",
-		marginBottom: 10,
+		bottom: 10,
 		alignSelf: "center",
 		height: 30,
 		flexDirection: "row",

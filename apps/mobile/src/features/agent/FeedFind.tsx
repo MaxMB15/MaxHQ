@@ -32,14 +32,14 @@ import { createFeedFind, type FeedGoal } from "./find";
 
 /**
  * The find of an agent's feed, going to each match in `listRef`. Going
- * there stops the feed following new output, through `atEndRef`.
+ * there calls `stopFollow`, so new output leaves the feed at the match.
  */
 export const useFeedFind = (
 	agent: AgentId,
 	timeline: Timeline,
 	rows: readonly FeedRow[],
 	listRef: RefObject<FlatList<FeedRow> | null>,
-	atEndRef: RefObject<boolean>
+	stopFollow: () => void
 ) => {
 	const { source } = useServices();
 	const feed = useMemo(() => createFeedFind(source, agent, timeline), [source, agent, timeline]);
@@ -81,9 +81,9 @@ export const useFeedFind = (
 		const stays = went.current?.row === goal.row && seen.current.rows.has(goal.row);
 		went.current = goal;
 		if (stays) return;
-		atEndRef.current = false;
+		stopFollow();
 		listRef.current?.scrollToIndex({ index, viewPosition: 0.3 });
-	}, [goal, rows, listRef, atEndRef]);
+	}, [goal, rows, listRef, stopFollow]);
 
 	// Your prompts marks the prompt nearest the same row.
 	const topRow = useCallback(() => seen.current.top, []);

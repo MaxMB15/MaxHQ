@@ -8,7 +8,9 @@
 // end when the feed has none. Looking at a done agent marks it seen. Until
 // the devices answer, an agent the view doesn't have yet shows Loading.
 // Pulling the feed down tries the devices again and reloads its newest
-// page. Scrolled up, a Latest button takes it back to the end. Find, from
+// page. New output keeps the feed at its end while you read there, and a
+// finger on the feed stops that until it comes to rest at the end again.
+// Scrolled up, a Latest button over the feed takes it back. Find, from
 // the header or More, searches the whole feed and goes to each match, and
 // Your prompts, from More, jumps to a prompt you sent. The header's second
 // line opens the agent's details. Over the composer sit the clone, moved,
@@ -46,13 +48,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { ACTIVITY_LABEL, agentLook } from "@maxhq/shared/status/activity";
 import { formatClock } from "@maxhq/shared/status/format";
 import { agentKindName } from "@maxhq/shared/status/agent-kind";
-import {
-	type FeedAway,
-	feedAway,
-	type FeedRow,
-	feedIndexOf,
-	rowsSince,
-} from "@maxhq/shared/timeline/output";
+import { type FeedRow, feedIndexOf, rowsSince } from "@maxhq/shared/timeline/output";
 import { useTimeline } from "@maxhq/shared/timeline/use-timeline";
 import { lookAt } from "@maxhq/shared/view/seen";
 import { attentionOf, deviceName } from "@maxhq/shared/view/select";
@@ -76,6 +72,7 @@ import { Composer } from "./Composer";
 import { ExportBar, useConversationExport } from "./ExportConversation";
 import { FeedProvider, useFeedRows } from "./feed-context";
 import { FindBar, FindButton, useFeedFind } from "./FeedFind";
+import { useFeedFollow } from "./FeedFollow";
 import { FeedItem } from "./FeedRow";
 import { FinishedAgent } from "./FinishedAgent";
 import { PlaceLine, SkillsChip } from "./HeaderLine";
@@ -89,10 +86,6 @@ import { PortOffers } from "./PortOffers";
 import { PromptsSheet } from "./PromptsSheet";
 import { useShownTitle } from "./renames";
 import { ResumeBanner } from "./ResumeBanner";
-
-// How close to the bottom counts as reading the newest rows, so new ones
-// keep the feed at the end.
-const AT_END = 80;
 
 type Back = { label: string; onPress: () => void };
 
@@ -218,11 +211,10 @@ const AgentBody = ({
 	const keyboard = useKeyboardShown();
 	const list = useRef<FlatList<FeedRow>>(null);
 	// Opened for a prompt, the feed waits at that card instead of the end.
-	const atEnd = useRef(attention === undefined);
+	const follow = useFeedFollow(list, rows, attention === undefined);
 	// The prompt the feed last went to, so each push moves it once.
 	const went = useRef<AttentionId | undefined>(undefined);
-	const found = useFeedFind(agent.id, timeline, rows, list, atEnd);
-	const [away, setAway] = useState<FeedAway>(null);
+	const found = useFeedFind(agent.id, timeline, rows, list, follow.stop);
 	// Your prompts, open with the row at the top of the feed as it opened.
 	const [prompts, setPrompts] = useState<{ row: string | undefined } | null>(null);
 	const exporting = useConversationExport(agent);
@@ -236,13 +228,17 @@ const AgentBody = ({
 	);
 
 	const scroll = feedScroll(rows, attention, status !== "loading");
+	const { end: toEnd, stop } = follow;
 	useEffect(() => {
 		if (scroll === null || went.current === attention) return;
 		went.current = attention;
-		atEnd.current = scroll === "end";
-		if (scroll === "end") list.current?.scrollToEnd({ animated: false });
-		else list.current?.scrollToIndex({ index: scroll, viewPosition: 0.3, animated: false });
-	}, [scroll, attention]);
+		if (scroll === "end") {
+			toEnd(false);
+			return;
+		}
+		stop();
+		list.current?.scrollToIndex({ index: scroll, viewPosition: 0.3, animated: false });
+	}, [scroll, attention, toEnd, stop]);
 
 	// The prompt the agent waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
@@ -298,107 +294,104 @@ const AgentBody = ({
 			<RunChipBar agent={agent.id} />
 			{exporting.loading ? <ExportBar /> : null}
 			<ConnectionBanner />
-			<FindProvider store={found.find.store}>
-				<FeedProvider agent={agent} device={device} store={timeline.store}>
-					<FlatList
-						ref={list}
-						data={rows}
-						keyExtractor={(row) => row.id}
-						contentContainerStyle={styles.content}
-						renderItem={renderItem}
-						// Rows are short, so a screen holds many of them.
-						initialNumToRender={24}
-						onViewableItemsChanged={found.onViewableItemsChanged}
-						ListHeaderComponent={
-							<View style={[styles.head, headed ? styles.headed : null]}>
-								{hasOlder ? (
-									<Pressable
-										accessibilityRole="button"
-										disabled={loadingOlder}
-										onPress={timeline.loadOlder}
-										style={styles.olderButton}
-									>
-										<Text style={styles.older}>
-											{loadingOlder
-												? t("Loading")
-												: t("Load earlier activity")}
-										</Text>
-									</Pressable>
-								) : null}
-								{status === "loading" ? (
-									<Text style={styles.note}>{t("Loading")}</Text>
-								) : null}
-								{error ? <Text style={styles.failed}>{error}</Text> : null}
-								<MovedBanner agent={agent} way="from" />
-								{observed && !hasOlder ? (
-									<Divider icon={null}>
-										{t(
-											"Started in a terminal at {{time}}. History comes from the session file.",
-											{ time: formatClock(agent.started_at) }
-										)}
-									</Divider>
-								) : null}
-							</View>
-						}
-						ListFooterComponent={
-							<>
-								{pending ? (
-									<View style={styles.pending}>
-										<AttentionCard
-											prompt={promptOfEvent(pending)}
-											vendor={agent.vendor}
-											place={device}
-										/>
-									</View>
-								) : null}
-								{observed && agent.link.state === "down" ? (
-									<View style={styles.pending}>
+			<View style={styles.feed}>
+				<FindProvider store={found.find.store}>
+					<FeedProvider agent={agent} device={device} store={timeline.store}>
+						<FlatList
+							ref={list}
+							data={rows}
+							keyExtractor={(row) => row.id}
+							contentContainerStyle={styles.content}
+							renderItem={renderItem}
+							// Rows are short, so a screen holds many of them.
+							initialNumToRender={24}
+							onViewableItemsChanged={found.onViewableItemsChanged}
+							ListHeaderComponent={
+								<View style={[styles.head, headed ? styles.headed : null]}>
+									{hasOlder ? (
+										<Pressable
+											accessibilityRole="button"
+											disabled={loadingOlder}
+											onPress={timeline.loadOlder}
+											style={styles.olderButton}
+										>
+											<Text style={styles.older}>
+												{loadingOlder
+													? t("Loading")
+													: t("Load earlier activity")}
+											</Text>
+										</Pressable>
+									) : null}
+									{status === "loading" ? (
+										<Text style={styles.note}>{t("Loading")}</Text>
+									) : null}
+									{error ? <Text style={styles.failed}>{error}</Text> : null}
+									<MovedBanner agent={agent} way="from" />
+									{observed && !hasOlder ? (
 										<Divider icon={null}>
-											{agent.link.since !== null
-												? t("Session in the terminal ended at {{time}}", {
-														time: formatClock(agent.link.since),
-													})
-												: t("Session in the terminal ended")}
+											{t(
+												"Started in a terminal at {{time}}. History comes from the session file.",
+												{ time: formatClock(agent.started_at) }
+											)}
 										</Divider>
-									</View>
-								) : null}
-							</>
-						}
-						onScroll={({ nativeEvent: e }) => {
-							const end =
-								e.contentOffset.y + e.layoutMeasurement.height >=
-								e.contentSize.height - AT_END;
-							atEnd.current = end;
-							setAway((was) => feedAway(was, rows, end));
-						}}
-						scrollEventThrottle={100}
-						onContentSizeChange={() => {
-							if (atEnd.current) list.current?.scrollToEnd({ animated: false });
-						}}
-						onScrollToIndexFailed={({ index: at, averageItemLength }) => {
-							list.current?.scrollToOffset({
-								offset: at * averageItemLength,
-								animated: false,
-							});
-							setTimeout(
-								() => list.current?.scrollToIndex({ index: at, viewPosition: 0.3 }),
-								100
-							);
-						}}
-						keyboardShouldPersistTaps="handled"
-						keyboardDismissMode="interactive"
-						refreshControl={refreshControl}
-					/>
-				</FeedProvider>
-			</FindProvider>
+									) : null}
+								</View>
+							}
+							ListFooterComponent={
+								<>
+									{pending ? (
+										<View style={styles.pending}>
+											<AttentionCard
+												prompt={promptOfEvent(pending)}
+												vendor={agent.vendor}
+												place={device}
+											/>
+										</View>
+									) : null}
+									{observed && agent.link.state === "down" ? (
+										<View style={styles.pending}>
+											<Divider icon={null}>
+												{agent.link.since !== null
+													? t(
+															"Session in the terminal ended at {{time}}",
+															{
+																time: formatClock(agent.link.since),
+															}
+														)
+													: t("Session in the terminal ended")}
+											</Divider>
+										</View>
+									) : null}
+								</>
+							}
+							{...follow.props}
+							onScrollToIndexFailed={({ index: at, averageItemLength }) => {
+								list.current?.scrollToOffset({
+									offset: at * averageItemLength,
+									animated: false,
+								});
+								setTimeout(
+									() =>
+										list.current?.scrollToIndex({
+											index: at,
+											viewPosition: 0.3,
+										}),
+									100
+								);
+							}}
+							keyboardShouldPersistTaps="handled"
+							keyboardDismissMode="interactive"
+							refreshControl={refreshControl}
+						/>
+					</FeedProvider>
+				</FindProvider>
+				{/* After the list, so it draws over the feed and takes the tap. */}
+				{follow.away ? (
+					<Latest fresh={rowsSince(follow.away, rows)} onPress={() => toEnd()} />
+				) : null}
+			</View>
 			{/* The keyboard covers the home indicator, so its inset applies only while it's down. */}
 			<View style={{ paddingBottom: keyboard ? 0 : insets.bottom }}>
-				{away ? (
-					<Latest
-						fresh={rowsSince(away, rows)}
-						onPress={() => list.current?.scrollToEnd()}
-					/>
-				) : null}
 				<CloneBanner workspace={agent.workspace} />
 				<MovedBanner agent={agent} way="to" />
 				{observed ? null : <ResumeBanner agent={agent} />}
@@ -415,9 +408,12 @@ const AgentBody = ({
 				top={prompts}
 				onClose={() => setPrompts(null)}
 				onJump={(row) => {
-					atEnd.current = row === "end";
-					if (row === "end") list.current?.scrollToEnd();
-					else list.current?.scrollToIndex({ index: row, viewPosition: 0 });
+					if (row === "end") {
+						toEnd();
+						return;
+					}
+					stop();
+					list.current?.scrollToIndex({ index: row, viewPosition: 0 });
 				}}
 			/>
 		</KeyboardAvoidingView>
@@ -426,6 +422,7 @@ const AgentBody = ({
 
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
+	feed: { flex: 1 },
 	content: { paddingHorizontal: 14, paddingVertical: 14 },
 	pending: { marginTop: 12 },
 	gone: { padding: 16 },
