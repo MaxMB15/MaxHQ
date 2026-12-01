@@ -26,7 +26,6 @@ import {
 	myNotices,
 	nameForwards,
 	noticeForwards,
-	offerCards,
 	onForward,
 	openPortCount,
 	opensOutside,
@@ -34,6 +33,7 @@ import {
 	portSections,
 	showsPorts,
 	useMyForwards,
+	waitingOffers,
 	watchMyForwards,
 } from "./running";
 
@@ -176,19 +176,23 @@ describe("ports and processes", () => {
 		expect(sections.others.map((p) => p.port)).toEqual([5432]);
 	});
 
-	it("offers each of the agent's ports above the composer, unless dismissed or not now", () => {
-		const ports = [port("p1", 5173), port("p2", 9229), port("p3", 3000, { agent: other.id })];
+	it("stacks the agent's ports that wait on you, newest first", () => {
+		const ports = [
+			port("p1", 5173),
+			port("p2", 9229, { first_seen: NOW - 1000 }),
+			port("p3", 3000, { agent: other.id }),
+			port("p4", 8080, { first_seen: NOW - 2000 }),
+			port("p5", 4000, { gone_since: NOW - 500 }),
+			port("p6", 6006, { first_seen: NOW - 3000 }),
+		];
 		keepForward(ports[0]!, { forward: "fwd-1", local_port: 5173 });
-		const view = viewOf(ports, [forward("fwd-1", "p1", 5173)]);
+		// The Mac forwards 8080. That reaches only the Mac, so it still waits here.
+		const view = viewOf(ports, [forward("fwd-1", "p1", 5173), forward("fwd-mac", "p4", 8080)]);
 
-		const cards = offerCards(view, lead.id, mine(), new Set(), true);
-		expect(cards.map((card) => [card.port.port, card.forward?.local ?? null])).toEqual([
-			[5173, 5173],
-			[9229, null],
-		]);
-		expect(offerCards(view, lead.id, mine(), new Set(["p2"]), true)).toHaveLength(1);
-		// A device that can't take a forward now still shows the ones the phone has.
-		expect(offerCards(view, lead.id, mine(), new Set(), false)).toHaveLength(1);
+		const numbers = (dismissed: ReadonlySet<string>) =>
+			waitingOffers(view, lead.id, mine(), dismissed).map((p) => p.port);
+		expect(numbers(new Set())).toEqual([9229, 8080, 6006]);
+		expect(numbers(new Set(["p2"]))).toEqual([8080, 6006]);
 	});
 
 	it("keeps the notices about stopped forwards to the ones this phone opened", () => {

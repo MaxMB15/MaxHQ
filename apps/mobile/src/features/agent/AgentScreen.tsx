@@ -13,8 +13,10 @@
 // Scrolled up, a Latest button over the feed takes it back. Find, from
 // the header or More, searches the whole feed and goes to each match, and
 // Your prompts, from More, jumps to a prompt you sent. The header's second
-// line opens the agent's details. Over the composer sit the clone, moved,
-// resume and port banners, as on the desktop.
+// line opens the agent's details. Ports the agent's processes listen on
+// stack at the top of the feed, and the ones this phone forwards show as
+// chips under the header. Over the composer sit the clone, moved and resume
+// banners, as on the desktop.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -82,7 +84,7 @@ import { Divider } from "./Notices";
 import { feedScroll, missingAgent } from "./opening";
 import { OutsideBanner, SessionMoved } from "./OutsideBanner";
 import { loadPermissions, permissions, useHeldPermission } from "./permissions";
-import { PortOffers } from "./PortOffers";
+import { ForwardChips, PortOffers } from "./PortOffers";
 import { PromptsSheet } from "./PromptsSheet";
 import { useShownTitle } from "./renames";
 import { ResumeBanner } from "./ResumeBanner";
@@ -290,10 +292,12 @@ const AgentBody = ({
 			<PullChips agent={agent} />
 			<Automations agent={agent} />
 			<LeaseChips agent={agent.id} bar />
+			<ForwardChips agent={agent} />
 			<SkillsChip agent={agent.id} />
 			<RunChipBar agent={agent.id} />
 			{exporting.loading ? <ExportBar /> : null}
 			<ConnectionBanner />
+			<PortOffers agent={agent} />
 			<View style={styles.feed}>
 				<FindProvider store={found.find.store}>
 					<FeedProvider agent={agent} device={device} store={timeline.store}>
@@ -395,7 +399,6 @@ const AgentBody = ({
 				<CloneBanner workspace={agent.workspace} />
 				<MovedBanner agent={agent} way="to" />
 				{observed ? null : <ResumeBanner agent={agent} />}
-				<PortOffers agent={agent} />
 				{hasComposer(agent) ? (
 					<Composer key={agent.id} agent={agent} device={device} queued={queued} />
 				) : (
