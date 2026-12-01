@@ -38,6 +38,18 @@ pub(crate) fn unsupported(what: &str) -> std::io::Error {
     )
 }
 
+/// The UTF-16 units in `bytes`, little-endian as Windows writes them. An odd
+/// last byte is left out.
+pub fn utf16_le(bytes: &[u8]) -> Vec<u16> {
+    let (pairs, _) = bytes.as_chunks::<2>();
+    pairs.iter().copied().map(u16::from_le_bytes).collect()
+}
+
+#[test]
+fn utf16_le_reads_pairs_and_drops_an_odd_byte() {
+    assert_eq!(utf16_le(&[0x41, 0, 0xAC, 0x20, 7]), [0x41, 0x20AC]);
+}
+
 /// Held by the tests that start processes or make sockets. A child holds a
 /// copy of every socket until it starts its program or exits, and on macOS,
 /// which marks a socket close-on-exec only after making it, for good. While

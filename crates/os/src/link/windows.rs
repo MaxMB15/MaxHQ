@@ -136,11 +136,7 @@ fn names(data: &[u8]) -> Option<(PathBuf, PathBuf)> {
     let names = data.get(16..)?;
     let name = |offset: usize, len: usize| {
         let bytes = names.get(offset..offset.checked_add(len)?)?;
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
-        Some(OsString::from_wide(&units))
+        Some(OsString::from_wide(&crate::utf16_le(bytes)))
     };
     let substitute = name(number(8)?, number(10)?)?;
     let print = name(number(12)?, number(14)?)?;

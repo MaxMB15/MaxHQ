@@ -241,11 +241,7 @@ pub fn task_file_bytes(xml: &str) -> Vec<u8> {
 /// byte order mark is read as UTF-8.
 pub fn task_file_text(bytes: &[u8]) -> Option<String> {
     match bytes.strip_prefix(&[0xff, 0xfe]) {
-        Some(units) if units.len() % 2 == 0 => {
-            let (pairs, _) = units.as_chunks::<2>();
-            let units: Vec<u16> = pairs.iter().copied().map(u16::from_le_bytes).collect();
-            String::from_utf16(&units).ok()
-        }
+        Some(units) if units.len() % 2 == 0 => String::from_utf16(&maxhq_os::utf16_le(units)).ok(),
         Some(_) => None,
         None => String::from_utf8(bytes.to_vec()).ok(),
     }
