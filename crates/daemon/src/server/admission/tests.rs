@@ -212,8 +212,13 @@ async fn a_program_without_the_key_gets_a_card_after_the_delay() {
             Some("The socket on mac")
         );
         assert!(consent.risk.ends_with("until it disconnects."));
-        // Windows names the program from its process, as a Mac does.
-        assert_eq!(fact(&card, "Program").is_some(), cfg!(windows));
+        // Windows and Linux name the program from its process, as a Mac
+        // does from its signature, and say why it went unchecked.
+        assert!(fact(&card, "Program").is_some());
+        assert_eq!(
+            fact(&card, "Signature"),
+            Some("Not checked, since maxd checks signatures only on a Mac")
+        );
     }
     // The proven app shows the card, so the alert doesn't.
     assert!(fake.shown().is_empty());

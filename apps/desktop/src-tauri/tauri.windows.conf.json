@@ -26,7 +26,12 @@
 			},
 			"nsis": {
 				"installMode": "currentUser",
-				"displayLanguageSelector": false
+				"displayLanguageSelector": false,
+				"installerHooks": "windows/hooks.nsh"
+			},
+			"wix": {
+				"fragmentPaths": ["windows/maxd-uninstall.wxs"],
+				"componentGroupRefs": ["MaxdUninstallGroup"]
 			}
 		}
 	}

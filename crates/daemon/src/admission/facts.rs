@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 //! What a card says about the program it's about: how it reached `maxd`
-//! and, on a Mac or Windows, which program it is.
+//! and, when it dialled the socket, which program it is.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -49,7 +49,7 @@ pub struct Facts {
     pub transport: Transport,
     /// Whether its first frame named a paired phone.
     pub phone: bool,
-    /// On a Mac or Windows, the program that dialled the socket.
+    /// The program that dialled the socket, when one did.
     pub program: Option<codesign::Program>,
     /// When it first asked.
     pub asked_at: Timestamp,
@@ -64,7 +64,7 @@ impl Facts {
     /// the Security framework.
     pub fn find(caller: &Caller, apps: &[i32]) -> Self {
         let how = transport(caller.pid, caller.phone);
-        let local = cfg!(any(target_os = "macos", windows)) && how == Transport::Socket;
+        let local = how == Transport::Socket;
         Self {
             says: caller.says.clone(),
             transport: how,
@@ -81,9 +81,8 @@ impl Facts {
 }
 
 /// The program `caller` runs, from its token, or from its process when
-/// the token names none, as it never does on Windows. A connection from
+/// the token names none, as it never does off the Mac. A connection from
 /// `maxd` itself runs `maxd`.
-#[cfg(any(target_os = "macos", windows))]
 fn program(caller: &Caller) -> Option<codesign::Program> {
     if caller.pid.is_some_and(own) {
         return Some(codesign::own(own_exe().cloned()));
@@ -93,11 +92,6 @@ fn program(caller: &Caller) -> Option<codesign::Program> {
         program.path = caller.pid.and_then(exe_of);
     }
     Some(program)
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn program(_caller: &Caller) -> Option<codesign::Program> {
-    None
 }
 
 /// How the process `pid` reached `maxd`, when its first frame named a

@@ -7,7 +7,12 @@
 
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { isThisMac, listsAppKeys } from "@maxhq/shared/settings/app-keys";
-import { type DeviceFields, sameDeviceFields } from "@maxhq/shared/settings/device-settings";
+import {
+	type DeviceFields,
+	keepsAwake,
+	readsCursorUsage,
+	sameDeviceFields,
+} from "@maxhq/shared/settings/device-settings";
 import { offersSkills } from "@maxhq/shared/skills/library";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -30,8 +35,10 @@ export const draftOf = (typed: Typed | null, value: number): string | null =>
 
 /** The cards only some devices get. */
 export type SomeCards = {
-	/** Sleep and Cursor usage. */
-	readonly mac: boolean;
+	/** Sleep, on a device whose `maxd` keeps it awake. */
+	readonly sleep: boolean;
+	/** Cursor usage, on a device whose `maxd` reads it. */
+	readonly cursor: boolean;
 	/** New workspaces, on a device with Incus. */
 	readonly workspaces: boolean;
 	readonly library: boolean;
@@ -42,7 +49,8 @@ export type SomeCards = {
 export const someCards = (view: ViewState, device: DeviceId): SomeCards => {
 	const record = view.tables.device.get(device);
 	return {
-		mac: record?.os === "macos",
+		sleep: keepsAwake(view, device),
+		cursor: readsCursorUsage(view, device),
 		workspaces: Boolean(record?.workspace_host),
 		library: offersSkills(view, device),
 		network: view.tables.network_access.has(device),

@@ -197,7 +197,9 @@ pub async fn send_test_notification(
 
 /// Opens this app's page under Notifications in System Settings, or the
 /// Notifications page of Windows Settings. Linux has no settings page to
-/// link to.
+/// link to, so the settings page never offers it there: a Linux desktop
+/// shows notifications whenever it has a server for them, and never
+/// refuses them.
 #[tauri::command]
 #[specta::specta]
 pub fn open_notification_settings() -> Result<(), NativeError> {

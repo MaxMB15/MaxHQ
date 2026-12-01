@@ -57,6 +57,12 @@ pub(super) fn installed(_bundled: &Path, _home: Option<&Path>) -> Option<PathBuf
     layout().map(|layout| layout.program())
 }
 
+/// The uninstallers take `maxd` out, so it watches no file.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn app_file(_bundled: &Path) -> Option<PathBuf> {
+    None
+}
+
 /// The layout in MaxHQ's folder, `%LOCALAPPDATA%\MaxHQ`.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn layout() -> Option<MaxdLayout> {

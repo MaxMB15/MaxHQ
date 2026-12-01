@@ -52,10 +52,12 @@ import {
 import {
 	type DeviceFields as Fields,
 	deviceSettingsOf,
+	cursorUsageText,
 	keepAwakeOptions,
 	keepsAwake,
 	nameOptions,
 	PLACEMENT_OPTIONS,
+	readsCursorUsage,
 	sameDeviceFields as same,
 	settingsWhy,
 } from "@maxhq/shared/settings/device-settings";
@@ -239,7 +241,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Memory"),
 				translate("Recent items kept in memory per agent"),
 				translate("History kept per agent"),
-				...(keepsAwake(record?.os)
+				...(keepsAwake(view, device)
 					? [
 							translate("Sleep"),
 							translate("Keep this Mac awake", { context: wordingFor(record?.os) }),
@@ -693,7 +695,7 @@ const Cards = ({
 							/>
 						</Row>
 					</CardPart>
-					{keepsAwake(os) ? (
+					{keepsAwake(view, device) ? (
 						<CardPart
 							title={translate("Sleep")}
 							label={translate("Sleep settings for {{name}}", { name: name })}
@@ -1077,7 +1079,7 @@ export const ClaudeArtifactsCard = () => {
 	);
 };
 
-/** A Mac's row in the Cursor usage card. */
+/** A device's row in the Cursor usage card. */
 const CursorRow = ({ device, name, view }: { device: DeviceId; name: string; view: ViewState }) => {
 	useI18n();
 	const now = useNow(5000);
@@ -1103,29 +1105,20 @@ const CursorRow = ({ device, name, view }: { device: DeviceId; name: string; vie
 export const CURSOR_USAGE_TERMS: readonly string[] = ["Enable Cursor usage"];
 
 /**
- * The Cursor usage card, a row for each Mac, since the Cursor CLI keeps
- * its login in the Keychain and only a Mac can read it. Nothing shows
- * without a Mac.
+ * The Cursor usage card, a row for each device whose `maxd` reads the
+ * Cursor CLI's login: a Mac, or a Linux or Windows device on a `maxd` that
+ * reads it there. Nothing shows without one.
  */
 export const CursorUsageCard = () => {
 	useI18n();
 	const view = useViewOf(EVERY_DEVICE);
-	const macs = accountDevices(view).filter(
-		({ device }) => view.tables.device.get(device)?.os === "macos"
-	);
-	if (macs.length === 0) return null;
+	const readers = accountDevices(view).filter(({ device }) => readsCursorUsage(view, device));
+	if (readers.length === 0) return null;
+	const text = cursorUsageText(readers.map(({ device }) => view.tables.device.get(device)?.os));
 	return (
-		<Section
-			title={translate("Cursor usage")}
-			hint={translate("Off by default. One Mac covers the whole account")}
-		>
-			<Row
-				title={translate("Enable Cursor usage")}
-				sub={translate(
-					"maxd reads the Cursor CLI's saved login from the Keychain, and macOS asks you once to allow it. It then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working."
-				)}
-			/>
-			{macs.map(({ device, name }) => (
+		<Section title={translate("Cursor usage")} hint={text.hint}>
+			<Row title={translate("Enable Cursor usage")} sub={text.sub} />
+			{readers.map(({ device, name }) => (
 				<CursorRow key={device} device={device} name={name} view={view} />
 			))}
 		</Section>

@@ -35,6 +35,14 @@ pub use claim::{ClaimedLink, LinkClaimDetails};
 /// How long a newly set-up device has to say hello.
 const HELLO_WITHIN: Duration = Duration::from_secs(60);
 
+/// Why there's nowhere to keep the setup key: the system gave no data
+/// folder, which is in Application Support on a Mac.
+const NO_DATA_FOLDER: &str = if cfg!(target_os = "macos") {
+    "This Mac has no Application Support folder"
+} else {
+    concat!(this_computer!(This), " has no folder for MaxHQ's data")
+};
+
 /// Host keys waiting for your OK, across every setup running.
 static CONFIRMS: LazyLock<Confirmations> = LazyLock::new(Confirmations::default);
 
@@ -432,7 +440,7 @@ impl<C: Connector> App<C> {
         run: &Run<'_>,
         secrets: Vec<SetupSecret>,
     ) -> Result<(LinkId, DeviceId), String> {
-        let paths = prepare::paths().ok_or("This Mac has no Application Support folder")?;
+        let paths = prepare::paths().ok_or(NO_DATA_FOLDER)?;
         let binaries = BinaryDirs::for_app();
         let binary = |target: &str| {
             binaries

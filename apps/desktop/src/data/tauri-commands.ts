@@ -174,7 +174,9 @@ export const commands = {
 	/**
 	 *  Opens this app's page under Notifications in System Settings, or the
 	 *  Notifications page of Windows Settings. Linux has no settings page to
-	 *  link to.
+	 *  link to, so the settings page never offers it there: a Linux desktop
+	 *  shows notifications whenever it has a server for them, and never
+	 *  refuses them.
 	 */
 	openNotificationSettings: () => typedError<null, NativeError>(__TAURI_INVOKE("open_notification_settings")),
 	/**

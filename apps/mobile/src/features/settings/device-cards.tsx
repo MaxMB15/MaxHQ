@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The cards of a device's settings that every device has, and the Mac's
-// and Incus host's own, as the desktop shows them: the mode and effort new
+// The cards of a device's settings that every device has, and the ones
+// only some devices get, as the desktop shows them: the mode and effort new
 // agents start at, the inbox, usage limits, placement, idle agents,
 // memory, setup-tokens, sleep, Cursor usage, new workspaces and the skill
 // library. Each saves all of the device's settings with its part changed.
@@ -14,8 +14,10 @@ import { failureOf } from "@maxhq/shared/data/failure";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import { modeOptions } from "@maxhq/shared/new-agent/spec";
 import { AUTO_QUESTION, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
+import { wordingFor } from "@maxhq/shared/lib/os";
 import {
-	KEEP_AWAKE_OPTIONS,
+	cursorUsageText,
+	keepAwakeOptions,
 	nameOptions,
 	PLACEMENT_OPTIONS,
 } from "@maxhq/shared/settings/device-settings";
@@ -277,48 +279,49 @@ export const SetupTokensCard = ({ view, device, name, lets, why, saver }: CardPr
 	);
 };
 
-/** Sleep and Cursor usage, which only a Mac has. */
-export const MacCards = ({ lets, why, saver }: CardProps) => {
+/** When the device's `maxd` keeps it awake, worded for its system. */
+export const SleepCard = ({ view, device, lets, why, saver }: CardProps) => {
 	const { t } = useI18n();
 	const { shown, save, noteFor } = saver;
-	const off = isOff(why.offline, lets);
+	const os = view.tables.device.get(device)?.os;
+	const wording = { context: wordingFor(os) };
 	return (
-		<>
-			<Card title={t("Sleep")} note={t("On the charger by default")}>
-				<PickRow
-					label={t("Keep this Mac awake")}
-					sub={
-						why.offline ??
-						t(
-							"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac."
-						)
-					}
-					value={shown.keep_awake}
-					options={KEEP_AWAKE_OPTIONS}
-					off={off}
-					note={noteFor("awake")}
-					onPick={(mode) => void save("awake", { keep_awake: mode as KeepAwake })}
-				/>
-			</Card>
-			<Card
-				title={t("Cursor usage")}
-				note={t("Off by default. One Mac covers the whole account")}
-			>
-				<SwitchRow
-					label={t("Enable Cursor usage")}
-					sub={
-						why.offline ??
-						t(
-							"maxd reads the Cursor CLI's saved login from the Keychain, and macOS asks you once to allow it. It then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working."
-						)
-					}
-					value={shown.cursor_usage}
-					off={off}
-					onChange={(on) => void save("cursor", { cursor_usage: on })}
-				/>
-				<PartNote note={noteFor("cursor")} />
-			</Card>
-		</>
+		<Card title={t("Sleep")} note={t("On the charger by default")}>
+			<PickRow
+				label={t("Keep this Mac awake", wording)}
+				sub={
+					why.offline ??
+					t(
+						"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac.",
+						wording
+					)
+				}
+				value={shown.keep_awake}
+				options={keepAwakeOptions(os)}
+				off={isOff(why.offline, lets)}
+				note={noteFor("awake")}
+				onPick={(mode) => void save("awake", { keep_awake: mode as KeepAwake })}
+			/>
+		</Card>
+	);
+};
+
+/** Whether the device's `maxd` reads this month's Cursor usage, worded for its system. */
+export const CursorCard = ({ view, device, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	const text = cursorUsageText([view.tables.device.get(device)?.os]);
+	return (
+		<Card title={t("Cursor usage")} note={text.hint}>
+			<SwitchRow
+				label={t("Enable Cursor usage")}
+				sub={why.offline ?? text.sub}
+				value={shown.cursor_usage}
+				off={isOff(why.offline, lets)}
+				onChange={(on) => void save("cursor", { cursor_usage: on })}
+			/>
+			<PartNote note={noteFor("cursor")} />
+		</Card>
 	);
 };
 

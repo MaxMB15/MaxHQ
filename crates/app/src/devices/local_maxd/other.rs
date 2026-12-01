@@ -14,6 +14,7 @@
 //! and links the build's folder with a junction rather than the program
 //! with a symbolic link.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,24 @@ pub(super) fn stage(bundled: &Path, home: Option<&Path>) -> io::Result<PathBuf> 
 #[cfg_attr(windows, allow(dead_code))]
 pub(super) fn installed(_bundled: &Path, home: Option<&Path>) -> Option<PathBuf> {
     home.map(|home| MaxdLayout::new(home).program())
+}
+
+/// The file that goes when you remove the app, which `maxd` watches so it
+/// can uninstall itself then: the AppImage, since what it mounts goes
+/// whenever the app quits, or `bundled` when a deb or rpm put it in `/usr`
+/// or `/opt`. A build from source names none, so deleting it leaves the
+/// service be.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+pub(super) fn app_file(bundled: &Path) -> Option<PathBuf> {
+    app_file_in(bundled, std::env::var_os("APPIMAGE"))
+}
+
+/// [`app_file`], with the AppImage's path the runtime gives in `APPIMAGE`.
+fn app_file_in(bundled: &Path, appimage: Option<OsString>) -> Option<PathBuf> {
+    if let Some(appimage) = appimage.map(PathBuf::from) {
+        return appimage.is_absolute().then_some(appimage);
+    }
+    (bundled.starts_with("/usr") || bundled.starts_with("/opt")).then(|| bundled.to_owned())
 }
 
 /// Copies `bundled` into `layout`'s versions, as `versions/<build>/maxd`
@@ -228,6 +247,32 @@ mod tests {
             io::ErrorKind::NotFound
         );
         assert_eq!(scratch.builds(), [first]);
+    }
+
+    #[test]
+    fn the_app_file_is_the_appimage_or_a_packages_maxd() {
+        let mounted = Path::new("/tmp/.mount_MaxHQ1/usr/bin/maxd");
+        let appimage = "/home/<user>/Apps/MaxHQ.AppImage";
+        assert_eq!(
+            app_file_in(mounted, Some(appimage.into())).as_deref(),
+            Some(Path::new(appimage))
+        );
+        assert_eq!(app_file_in(mounted, Some("MaxHQ.AppImage".into())), None);
+        assert_eq!(app_file_in(mounted, None), None);
+        for packaged in ["/usr/bin/maxd", "/opt/MaxHQ/maxd"] {
+            assert_eq!(
+                app_file_in(Path::new(packaged), None).as_deref(),
+                Some(Path::new(packaged))
+            );
+        }
+        assert_eq!(
+            app_file_in(
+                Path::new("/home/<user>/src/MaxHQ/target/release/maxd"),
+                None
+            ),
+            None,
+            "a build from source"
+        );
     }
 
     #[test]

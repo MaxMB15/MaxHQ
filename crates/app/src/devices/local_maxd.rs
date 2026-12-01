@@ -14,6 +14,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use maxhq_core::service::APP_ENV;
+
 use super::{failed, lock, Connector, Devices};
 use crate::registry::{local_link, Registry};
 use crate::request::CommandError;
@@ -43,7 +45,9 @@ impl<C: Connector> Devices<C> {
     /// first copied out to `~/.local/lib/maxhq/versions`, and the service
     /// runs that copy through `~/.local/bin/maxd`. On Windows the copy
     /// goes to `%LOCALAPPDATA%\MaxHQ\versions`, and the service runs it
-    /// through the junction `bin\current` beside them.
+    /// through the junction `bin\current` beside them. On Linux the app
+    /// also names the file that goes when you remove it, the AppImage or
+    /// the package's `maxd`, so `maxd` can uninstall itself then.
     pub async fn start_local_maxd(&self) -> Result<(), CommandError> {
         self.start_local_maxd_in(crate::app_update::home()).await
     }
@@ -54,8 +58,10 @@ impl<C: Connector> Devices<C> {
         if let Some(reason) = os::misplaced(&maxd) {
             return Err(failed(reason.to_owned()));
         }
+        let app = os::app_file(&maxd);
         let program = self.place_maxd(maxd, home).await?;
-        self.run_maxd(program, vec!["service", "install"]).await?;
+        self.run_maxd(program, vec!["service", "install"], app)
+            .await?;
         self.refresh_links(Some(local_link()))
     }
 
@@ -91,7 +97,7 @@ impl<C: Connector> Devices<C> {
         if delete_data {
             args.push("--delete-data");
         }
-        self.run_maxd(maxd, args).await?;
+        self.run_maxd(maxd, args, None).await?;
         self.refresh_links(Some(local_link()))
     }
 
@@ -165,10 +171,17 @@ impl<C: Connector> Devices<C> {
     }
 
     /// Runs `maxd` with `args` on a blocking thread, and waits for it.
-    async fn run_maxd(&self, maxd: PathBuf, args: Vec<&'static str>) -> Result<(), CommandError> {
+    /// `app` names the file that goes when you remove the app, for
+    /// `maxd service install` on Linux.
+    async fn run_maxd(
+        &self,
+        maxd: PathBuf,
+        args: Vec<&'static str>,
+        app: Option<PathBuf>,
+    ) -> Result<(), CommandError> {
         self.core
             .runtime
-            .spawn_blocking(move || run(&maxd, &args))
+            .spawn_blocking(move || run(&maxd, &args, app.as_deref()))
             .await
             .map_err(|error| failed(format!("Running maxd stopped: {error}")))?
     }
@@ -182,14 +195,21 @@ fn present(maxd: &Path) -> Result<(), CommandError> {
     Err(failed(format!("There's no maxd at {}", maxd.display())))
 }
 
-/// Runs `maxd` with `args`. A failure gives what `maxd` wrote to stderr.
-fn run(maxd: &Path, args: &[&str]) -> Result<(), CommandError> {
+/// Runs `maxd` with `args`, and with `app` in [`APP_ENV`]. A failure
+/// gives what `maxd` wrote to stderr.
+fn run(maxd: &Path, args: &[&str], app: Option<&Path>) -> Result<(), CommandError> {
     present(maxd)?;
     let command = format!("maxd {}", args.join(" "));
     // The copy was just written, so a fork elsewhere in the app can still
     // hold it open for a moment.
     let output = maxhq_os::proc::retry_busy_blocking(|| {
-        Command::new(maxd).args(args).stdin(Stdio::null()).output()
+        let mut command = Command::new(maxd);
+        command.args(args).stdin(Stdio::null());
+        match app {
+            Some(app) => command.env(APP_ENV, app),
+            None => command.env_remove(APP_ENV),
+        };
+        command.output()
     })
     .map_err(|error| failed(format!("Couldn't run maxd: {error}")))?;
     if output.status.success() {

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Entity } from "@maxhq/shared/bindings";
+import { type Entity, FCM_SINCE } from "@maxhq/shared/bindings";
 import { deviceSettingsOf } from "@maxhq/shared/settings/device-settings";
 import { device, entities, link } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
@@ -16,6 +16,7 @@ const view = applySnapshot({
 		...entities({
 			devices: [
 				device({ id: "dev-mac", os: "macos" }),
+				device({ id: "dev-pc", os: "windows" }),
 				device({
 					id: "dev-box",
 					workspace_host: { networks: ["guarded"], pools: ["ssd"] },
@@ -23,6 +24,7 @@ const view = applySnapshot({
 			],
 			links: [
 				link({ id: "mac", route: { type: "local" } }),
+				link({ id: "pc", protocol: FCM_SINCE }),
 				link({
 					id: "box",
 					capabilities: {
@@ -72,7 +74,8 @@ describe("draftOf", () => {
 describe("someCards", () => {
 	it("gives a Mac its sleep and Cursor cards and its app keys", () => {
 		expect(someCards(view, "dev-mac")).toEqual({
-			mac: true,
+			sleep: true,
+			cursor: true,
 			workspaces: false,
 			library: false,
 			network: false,
@@ -80,9 +83,14 @@ describe("someCards", () => {
 		});
 	});
 
+	it("gives a PC on a ported maxd its sleep and Cursor cards", () => {
+		expect(someCards(view, "dev-pc")).toMatchObject({ sleep: true, cursor: true });
+	});
+
 	it("gives an Incus host its workspaces, and what its maxd offers", () => {
 		expect(someCards(view, "dev-box")).toEqual({
-			mac: false,
+			sleep: false,
+			cursor: false,
 			workspaces: true,
 			library: true,
 			network: true,

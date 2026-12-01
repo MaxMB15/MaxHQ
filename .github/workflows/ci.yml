@@ -33,7 +33,7 @@ env:
 # The desktop-linux job packs an unsigned debug bundle, so the Linux packaging
 # can't break unnoticed. The desktop-windows job does the same for the NSIS
 # setup and the MSI, then installs the app, starts it and keeps screenshots of
-# its window.
+# its window, and checks that uninstalling it takes maxd's service with it.
 jobs:
   # The pre-commit hook runs the same checks, but a commit made with
   # --no-verify skips them.
@@ -344,6 +344,33 @@ jobs:
           if ($app.HasExited) { throw "The app quit within a minute, with $($app.ExitCode)." }
           Write-Output "The app still runs after a minute."
           Stop-Process -Id $app.Id -Force
+
+      # Removing the app takes maxd's logon task with it (the uninstall hook
+      # in apps/desktop/src-tauri/windows). The app copies maxd out behind
+      # the bin\current junction before it installs the service, so this
+      # does the same by hand, then runs the uninstaller.
+      - name: Uninstall the app
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'MaxHQ'
+          $build = Join-Path $dir 'versions\ci'
+          New-Item -ItemType Directory -Force $build, (Join-Path $dir 'bin') | Out-Null
+          Copy-Item (Join-Path $dir 'maxd.exe') $build
+          New-Item -ItemType Junction -Path (Join-Path $dir 'bin\current') -Target $build | Out-Null
+          & (Join-Path $dir 'bin\current\maxd.exe') service install
+          if ($LASTEXITCODE -ne 0) { throw "maxd service install ended with $LASTEXITCODE." }
+          $task = Join-Path $dir 'maxd-task.xml'
+          if (-not (Test-Path $task)) { throw "maxd service install wrote no task file." }
+          # _?= runs the uninstaller in place, so the wait covers its work.
+          $uninstall = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') `
+            -ArgumentList '/S', "_?=$dir" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "The uninstaller ended with $($uninstall.ExitCode)." }
+          if (Test-Path $task) { throw "The uninstaller left maxd's task file." }
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          schtasks /Query /TN "MaxHQ maxd $sid" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "Task Scheduler still has maxd's logon task." }
+          $global:LASTEXITCODE = 0
+          Write-Output "The uninstaller removed maxd's logon task."
 
       - name: Upload the screenshots
         if: always()

@@ -28,3 +28,9 @@ pub(super) fn stage(bundled: &Path, _home: Option<&Path>) -> io::Result<PathBuf>
 pub(super) fn installed(bundled: &Path, _home: Option<&Path>) -> Option<PathBuf> {
     Some(bundled.to_owned())
 }
+
+/// `maxd` watches its own program inside the app, which the LaunchAgent
+/// names, so the app names no other file.
+pub(super) fn app_file(_bundled: &Path) -> Option<PathBuf> {
+    None
+}

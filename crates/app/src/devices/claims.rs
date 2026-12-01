@@ -54,7 +54,7 @@ impl<C: Connector> Devices<C> {
     pub fn forget_identity(&self, link: LinkId) -> Result<(), CommandError> {
         if link == local_link() {
             return Err(CommandError::Failed {
-                message: "This Mac always reaches its own maxd".to_owned(),
+                message: concat!(this_computer!(This), " always reaches its own maxd").to_owned(),
             });
         }
         lock(&self.core.registry).forget_identity(link)?;

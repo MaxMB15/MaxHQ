@@ -539,7 +539,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub fn service_program(home: &Path) -> Option<PathBuf> {
     if cfg!(target_os = "linux") {
         let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-        unit_program(&config_home(home, xdg.as_deref()))
+        unit_program(&maxhq_core::service::config_home(home, xdg.as_deref()))
     } else if cfg!(windows) {
         maxhq_core::service::task_program_here()
     } else {
@@ -559,16 +559,6 @@ fn launch_agent_program(home: &Path) -> Option<PathBuf> {
 fn unit_program(config_home: &Path) -> Option<PathBuf> {
     let unit = std::fs::read_to_string(maxhq_core::service::unit_file(config_home)).ok()?;
     maxhq_core::service::program_in_unit(&unit)
-}
-
-/// Where systemd looks for user units' folder: `XDG_CONFIG_HOME` when it's
-/// an absolute path, as the spec wants, and `~/.config` otherwise. `maxd
-/// service install` writes its unit by the same rule.
-fn config_home(home: &Path, xdg: Option<&Path>) -> PathBuf {
-    match xdg {
-        Some(dir) if dir.is_absolute() => dir.to_owned(),
-        _ => home.join(".config"),
-    }
 }
 
 /// Your home folder: `HOME` on Unix, if it's set, and your profile
@@ -1100,14 +1090,6 @@ mod tests {
             maxhq_protocol::ids::LinkId::generate()
         ));
         let config = dir.join(".config");
-        assert_eq!(config_home(&dir, None), config);
-        assert_eq!(
-            config_home(&dir, Some(Path::new("relative/config"))),
-            config,
-            "systemd skips a relative XDG_CONFIG_HOME"
-        );
-        assert_eq!(config_home(&dir, Some(&dir.join("xdg"))), dir.join("xdg"));
-
         assert_eq!(unit_program(&config), None);
         let units = config.join("systemd/user");
         std::fs::create_dir_all(&units).unwrap();
