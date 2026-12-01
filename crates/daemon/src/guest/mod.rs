@@ -65,6 +65,8 @@ mod tests;
 pub(crate) use crate::guestlink::wire::Outbox;
 #[cfg(unix)]
 pub(crate) use role::{main, Files, Tunnels};
+#[cfg(unix)]
+pub(crate) use ssh::serve_stdio;
 
 /// `maxd guest` on Windows, where the guest role can't run, so every
 /// subcommand says so.
@@ -72,4 +74,11 @@ pub(crate) use role::{main, Files, Tunnels};
 pub fn main(_args: &[&str]) -> Option<std::process::ExitCode> {
     eprintln!("maxd guest runs inside a Linux container, not on Windows");
     Some(std::process::ExitCode::FAILURE)
+}
+
+/// `maxd proxy --ssh` on Windows, which serves SSH only from inside a WSL
+/// distro or another Unix machine.
+#[cfg(not(unix))]
+pub fn serve_stdio(_data: &std::path::Path) -> Result<(), String> {
+    Err("maxd proxy --ssh runs inside a WSL distro, not on Windows itself".to_owned())
 }

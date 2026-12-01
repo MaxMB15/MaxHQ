@@ -130,9 +130,11 @@ const USAGE: &str = "usage:
   maxd proxy --guest-ssh <workspace>
                            join stdin and stdout to a container's SSH, for
                            an editor's Remote-SSH
-  maxd proxy --wsl <distro>
-                           join stdin and stdout to the socket of the maxd
-                           in this PC's WSL distro, through wsl.exe
+  maxd proxy --ssh         serve SSH on stdin and stdout as this user, for
+                           an editor that reaches a WSL distro through its PC
+  maxd proxy --wsl <distro> [--ssh | --guest-ssh <workspace>]
+                           the same, through wsl.exe, for the maxd in this
+                           PC's WSL distro
   maxd proxy --peer <device>
                            join stdin and stdout to the socket for another
                            device's maxd; that device's key runs this
@@ -225,13 +227,6 @@ fn main() -> ExitCode {
     match args.as_slice() {
         ["run"] => run(),
         ["proxy"] => proxy(),
-        ["proxy", "--guest-ssh", workspace] => match proxy::workspace(workspace) {
-            Some(workspace) => proxy_with(proxy::Mode::GuestSsh(workspace)),
-            None => usage_error(),
-        },
-        ["proxy", "--wsl", distro] if maxhq_client::wsl::is_distro_name(distro) => {
-            proxy_with(proxy::Mode::Wsl((*distro).to_owned()))
-        }
         ["proxy", "--peer", device] => match proxy::device(device) {
             Some(device) => proxy_as(&ClientMessage::Peer { device }),
             None => usage_error(),
@@ -242,6 +237,10 @@ fn main() -> ExitCode {
         },
         ["proxy", "--pair", pair] => match proxy::pair(pair) {
             Some(pair) => proxy_as(&ClientMessage::Pair { pair }),
+            None => usage_error(),
+        },
+        ["proxy", rest @ ..] => match proxy::parse(rest) {
+            Some(mode) => proxy_with(mode),
             None => usage_error(),
         },
         ["authorize-key", kind, key, "--app", app, label] => {
@@ -1213,23 +1212,24 @@ fn trust_app_key(key: &str, label: &str) -> Result<(), String> {
 
 /// `maxd proxy`, carrying what `mode` says.
 fn proxy_with(mode: proxy::Mode) -> ExitCode {
-    if let proxy::Mode::Wsl(distro) = &mode {
-        return match proxy::run_wsl(distro) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("maxd proxy: {err}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    let Some(socket) = paths::socket() else {
-        eprintln!("maxd proxy: {}", RunError::NoSocket);
-        return ExitCode::FAILURE;
-    };
     let carried = match mode {
-        proxy::Mode::Plain => proxy::run(&socket),
-        proxy::Mode::GuestSsh(workspace) => proxy::run_guest_ssh(&socket, workspace),
-        proxy::Mode::Wsl(_) => return ExitCode::FAILURE,
+        proxy::Mode::Wsl { distro, inner } => {
+            proxy::run_wsl(&distro, &inner).map_err(|err| err.to_string())
+        }
+        proxy::Mode::Ssh => paths::data_dir()
+            .ok_or_else(|| RunError::NoDataDir.to_string())
+            .and_then(|data| guest::serve_stdio(&data)),
+        proxy::Mode::Plain | proxy::Mode::GuestSsh(_) => {
+            let Some(socket) = paths::socket() else {
+                eprintln!("maxd proxy: {}", RunError::NoSocket);
+                return ExitCode::FAILURE;
+            };
+            match mode {
+                proxy::Mode::GuestSsh(workspace) => proxy::run_guest_ssh(&socket, workspace),
+                _ => proxy::run(&socket),
+            }
+            .map_err(|err| err.to_string())
+        }
     };
     match carried {
         Ok(()) => ExitCode::SUCCESS,

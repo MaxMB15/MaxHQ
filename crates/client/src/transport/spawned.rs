@@ -54,7 +54,7 @@ pub(crate) fn dial_wsl(distro: &str) -> Result<Conn, DialError> {
     if !wsl::is_distro_name(distro) {
         return Err(DialError::refused("that isn't a WSL distro's name"));
     }
-    dial_spawned(wsl::PROGRAM, &wsl::proxy_args(distro)).map_err(|err| {
+    dial_spawned(wsl::PROGRAM, &wsl::proxy_args(distro, &[])).map_err(|err| {
         if err.reason.contains("isn't on this machine") {
             DialError::refused("WSL isn't installed on this PC")
         } else {

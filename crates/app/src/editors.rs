@@ -548,9 +548,13 @@ fn reach(workspace: &Workspace, route: Option<Route>) -> Result<Reach, CommandEr
         Some(Route::Local) => Ok(Reach::Here),
         Some(Route::Ssh { host }) => Ok(Reach::Ssh { host }),
         Some(Route::Wsl { distro, via: None }) => Ok(Reach::Wsl { distro }),
-        Some(Route::Wsl { via: Some(_), .. }) => Err(failed(
-            "A WSL distro on another PC can't open in an editor from here yet",
-        )),
+        // The entry in MaxHQ's SSH files goes through the PC's `maxd`.
+        Some(Route::Wsl {
+            distro,
+            via: Some(_),
+        }) => Ok(Reach::Ssh {
+            host: ssh_config::wsl_alias(workspace.device, &distro),
+        }),
         None => Err(failed("No route to this device")),
     }
 }
@@ -1485,14 +1489,19 @@ pub(crate) mod tests {
                 distro: "Ubuntu".into()
             })
         );
-        assert!(reach(
-            &folder,
-            Some(Route::Wsl {
-                distro: "Ubuntu".into(),
-                via: Some("dev@pc".into())
+        let slug = folder.device.0.simple();
+        assert_eq!(
+            reach(
+                &folder,
+                Some(Route::Wsl {
+                    distro: "Ubuntu-24.04".into(),
+                    via: Some("dev@pc".into())
+                })
+            ),
+            Ok(Reach::Ssh {
+                host: format!("wsl-ubuntu-24-04.{slug}.maxhq")
             })
-        )
-        .is_err());
+        );
         assert_eq!(reach(&folder, None), Err(failed("No route to this device")));
     }
 
