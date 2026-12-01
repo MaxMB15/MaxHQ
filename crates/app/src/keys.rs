@@ -59,7 +59,7 @@ impl Key {
         match self {
             Key::Ssh | Key::Push => "the phone's key",
             Key::Token(_) => "a device's token",
-            Key::App => "this Mac's app key",
+            Key::App => concat!(this_computer!(), "'s app key"),
         }
     }
 }

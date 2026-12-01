@@ -320,7 +320,12 @@ async fn a_refusal_says_whether_the_device_trusted_the_key_before() {
     assert_eq!(
         keys.run(&device).await,
         Ok(Verdict::Refused(
-            "devbox doesn't trust this Mac's app key: you said no".into()
+            concat!(
+                "devbox doesn't trust ",
+                this_computer!(),
+                "'s app key: you said no"
+            )
+            .into()
         ))
     );
     let view = keys.view();
@@ -342,7 +347,12 @@ async fn a_refusal_says_whether_the_device_trusted_the_key_before() {
     assert_eq!(
         keys.run(&device).await,
         Ok(Verdict::Refused(
-            "devbox no longer trusts this Mac's app key: removed".into()
+            concat!(
+                "devbox no longer trusts ",
+                this_computer!(),
+                "'s app key: removed"
+            )
+            .into()
         ))
     );
     assert!(keys.view().refusals[0].trusted_before);
@@ -368,7 +378,8 @@ async fn only_an_unknown_key_asks_to_go_in_and_maxds_prefix_stays_out_of_the_rea
         assert_eq!(
             keys.run(&device).await,
             Ok(Verdict::Refused(format!(
-                "devbox doesn't trust this Mac's app key: {shown}"
+                concat!("devbox doesn't trust ", this_computer!(), "'s app key: {}"),
+                shown
             )))
         );
         assert_eq!(device.sent(), vec![prove(&public, false)], "no enroll");

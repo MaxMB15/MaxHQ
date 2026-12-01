@@ -364,7 +364,11 @@ impl AppKeys {
         let record = {
             let mut state = self.state();
             if state.record.previous.is_some() {
-                return Err("This Mac's new app key hasn't reached every device yet".into());
+                return Err(concat!(
+                    this_computer!(This),
+                    "'s new app key hasn't reached every device yet"
+                )
+                .into());
             }
             let next = fresh()?;
             state
@@ -494,9 +498,15 @@ impl AppKeys {
             }
             let name = steps.name();
             return Ok(Verdict::Refused(if plan.trusted {
-                format!("{name} no longer trusts this Mac's app key: {reason}")
+                format!(
+                    concat!("{} no longer trusts ", this_computer!(), "'s app key: {}"),
+                    name, reason
+                )
             } else {
-                format!("{name} doesn't trust this Mac's app key: {reason}")
+                format!(
+                    concat!("{} doesn't trust ", this_computer!(), "'s app key: {}"),
+                    name, reason
+                )
             }));
         }
         if let Some((_, old)) = &plan.previous {
