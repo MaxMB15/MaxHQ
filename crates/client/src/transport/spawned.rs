@@ -17,8 +17,14 @@ use crate::wsl;
 /// app has none to share.
 pub(crate) fn dial_spawned(program: &str, args: &[String]) -> Result<Conn, DialError> {
     let mut command = std::process::Command::new(program);
+    command.args(args);
+    spawn(command, program)
+}
+
+/// Starts `command` and opens a stream through it, as [`dial_spawned`]
+/// does. A reason names it `program`.
+pub(crate) fn spawn(mut command: std::process::Command, program: &str) -> Result<Conn, DialError> {
     command
-        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The russh logins against an in-process russh server, whose sessions
-//! answer a command with `ran <command>` and a line on stderr, and the
-//! plans they log in by.
+//! The russh logins against in-process russh servers on a pretend network,
+//! whose sessions answer a command with `ran <command>` and a line on
+//! stderr, and the plans they log in by. The key files, the agent and the
+//! routes through other hosts have tests of their own below.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
 
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::ssh_key::LineEnding;
+use russh::keys::{Algorithm, Certificate, PrivateKey, PublicKey};
 use russh::server::{self, Auth, ChannelOpenHandle, PublicKeyOffer, VerifiedPublicKey};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 
 use super::*;
+
+mod host_checks;
+mod keys;
+mod routes;
 
 /// Where the server is.
 const DEVBOX: &str = "devbox.example";
@@ -26,19 +32,146 @@ fn key(seed: u8) -> PrivateKey {
 }
 
 /// A `known_hosts` line for `key` under `name`.
-fn line(name: &str, key: &PrivateKey) -> String {
-    format!("{name} {}\n", key.public_key().to_openssh().unwrap())
+fn line(name: &str, key: &PublicKey) -> String {
+    format!("{name} {}\n", key.to_openssh().unwrap())
 }
 
-/// One session on the far side, which lets `dev` in with `allowed`.
-struct Session {
+/// One SSH server on the pretend network.
+#[derive(Clone)]
+struct Server {
+    host_key: PrivateKey,
+    /// The key it lets `dev` in with.
     allowed: PublicKey,
+    certificates: Vec<Certificate>,
+    /// Its key algorithms, which are also the signature algorithms it says
+    /// it takes.
+    keys: Vec<Algorithm>,
+    /// Whether it opens `direct-tcpip` channels, as a jump host does.
+    forwards: bool,
+}
+
+impl Server {
+    fn new(host_key: PrivateKey, allowed: &PrivateKey) -> Self {
+        Self {
+            host_key,
+            allowed: allowed.public_key().clone(),
+            certificates: Vec::new(),
+            keys: Preferred::DEFAULT.key.to_vec(),
+            forwards: false,
+        }
+    }
+}
+
+/// The servers by host and port, and what reached them.
+#[derive(Default)]
+struct Net {
+    servers: Mutex<HashMap<(String, u16), Server>>,
+    /// How many connections reached each host, by any route.
+    reached: Mutex<HashMap<String, usize>>,
+    /// How many of those came straight from the client.
+    direct: Mutex<HashMap<String, usize>>,
+    /// The keys clients offered, and the signature algorithm each was
+    /// offered with, in order.
+    offers: Mutex<Vec<(Algorithm, PublicKey)>>,
+}
+
+impl Net {
+    fn add(&self, host: &str, port: u16, server: Server) {
+        self.servers
+            .lock()
+            .unwrap()
+            .insert((host.to_owned(), port), server);
+    }
+
+    /// Changes the server at `host` and `port`.
+    fn change(&self, host: &str, port: u16, change: impl FnOnce(&mut Server)) {
+        let mut servers = self.servers.lock().unwrap();
+        change(servers.get_mut(&(host.to_owned(), port)).expect("a server"));
+    }
+
+    /// A connection to the server at `host` and `port`.
+    fn open(self: &Arc<Self>, host: &str, port: u16) -> io::Result<tokio::io::DuplexStream> {
+        let server = self
+            .servers
+            .lock()
+            .unwrap()
+            .get(&(host.to_owned(), port))
+            .cloned()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionRefused))?;
+        count(&self.reached, host);
+        let (ours, theirs) = tokio::io::duplex(64 * 1024);
+        self.serve(server, theirs);
+        Ok(ours)
+    }
+
+    /// Runs `server` on `stream`.
+    fn serve(
+        self: &Arc<Self>,
+        server: Server,
+        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    ) {
+        let config = Arc::new(server::Config {
+            methods: MethodSet::from(&[MethodKind::PublicKey][..]),
+            auth_rejection_time: Duration::ZERO,
+            auth_rejection_time_initial: Some(Duration::ZERO),
+            keys: vec![server.host_key.clone()],
+            certificates: server.certificates.clone(),
+            preferred: Preferred {
+                key: Cow::Owned(server.keys.clone()),
+                ..Preferred::DEFAULT
+            },
+            inactivity_timeout: None,
+            ..Default::default()
+        });
+        let session = Session {
+            net: Arc::clone(self),
+            server,
+            channels: HashMap::new(),
+        };
+        tokio::spawn(async move {
+            if let Ok(running) = server::run_stream(config, stream, session).await {
+                let _ = running.await;
+            }
+        });
+    }
+
+    /// How the client reaches a host's port.
+    fn connect(self: &Arc<Self>) -> Connect {
+        let net = Arc::clone(self);
+        Arc::new(move |host, port| {
+            count(&net.direct, host);
+            let opened = net.open(host, port);
+            Box::pin(async move { Ok(Box::new(opened?) as Box<dyn Io>) })
+        })
+    }
+
+    fn reached(&self, host: &str) -> usize {
+        self.reached.lock().unwrap().get(host).copied().unwrap_or(0)
+    }
+
+    fn direct(&self, host: &str) -> usize {
+        self.direct.lock().unwrap().get(host).copied().unwrap_or(0)
+    }
+
+    fn offers(&self) -> Vec<(Algorithm, PublicKey)> {
+        self.offers.lock().unwrap().clone()
+    }
+}
+
+fn count(counts: &Mutex<HashMap<String, usize>>, host: &str) {
+    *counts.lock().unwrap().entry(host.to_owned()).or_default() += 1;
+}
+
+/// One session on a server, which lets `dev` in with its allowed key.
+struct Session {
+    net: Arc<Net>,
+    server: Server,
     channels: HashMap<ChannelId, Channel<server::Msg>>,
 }
 
 impl Session {
     fn check(&self, user: &str, key: &PublicKey) -> Auth {
-        if user == "dev" && key.key_data() == self.allowed.key_data() {
+        if user == "dev" && key.key_data() == self.server.allowed.key_data() {
             Auth::Accept
         } else {
             Auth::reject()
@@ -54,6 +187,11 @@ impl server::Handler for Session {
         user: &str,
         offer: PublicKeyOffer<'_>,
     ) -> Result<Auth, Self::Error> {
+        self.net
+            .offers
+            .lock()
+            .unwrap()
+            .push((offer.algorithm.clone(), offer.public_key.clone()));
         Ok(self.check(user, offer.public_key))
     }
 
@@ -93,20 +231,54 @@ impl server::Handler for Session {
         self.channels.remove(&id);
         Ok(())
     }
+
+    /// Joins the channel to the server it names, as a jump host does.
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<server::Msg>,
+        host_to_connect: &str,
+        port_to_connect: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if !self.server.forwards {
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        }
+        let far = u16::try_from(port_to_connect)
+            .map_err(io::Error::other)
+            .and_then(|port| self.net.open(host_to_connect, port));
+        match far {
+            Ok(mut far) => {
+                reply.accept().await;
+                tokio::spawn(async move {
+                    let mut near = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut near, &mut far).await;
+                });
+            }
+            Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
+        }
+        Ok(())
+    }
 }
 
-/// Logins to one server over pipes, with your files in a folder of their
-/// own.
+/// Logins on the pretend network, with your files in a folder of their own
+/// and your SSH config what [`Rig::resolves`] says. The agent it names
+/// isn't there until a test starts one.
 struct Rig {
     masters: Masters,
     dir: PathBuf,
+    net: Arc<Net>,
+    configs: Arc<Mutex<HashMap<String, SshConfig>>>,
     host_key: PrivateKey,
-    /// How many times a login reached the server.
-    connections: Arc<AtomicUsize>,
 }
 
 impl Rig {
-    /// A server with host key 1 that lets in key 2, which is in
+    /// A server at devbox with host key 1 that lets in key 2, which is in
     /// `~/id_ed25519`.
     fn new() -> Self {
         Self::signing_in_with(&key(2))
@@ -114,57 +286,45 @@ impl Rig {
 
     /// The same server, with `key` in `~/id_ed25519`.
     fn signing_in_with(key_in_file: &PrivateKey) -> Self {
-        let host_key = key(1);
-        let dir = std::env::temp_dir().join(format!("maxhq-sessions-{}", fastrand::u64(..)));
+        // Short, so a socket in it fits macOS' limit on socket paths.
+        let dir = std::env::temp_dir().join(format!("mxs-{:x}", fastrand::u64(..)));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("id_ed25519"),
             key_in_file.to_openssh(LineEnding::LF).unwrap().as_bytes(),
         )
         .unwrap();
-        let config = Arc::new(server::Config {
-            methods: MethodSet::from(&[MethodKind::PublicKey][..]),
-            keys: vec![host_key.clone()],
-            inactivity_timeout: None,
-            ..Default::default()
-        });
-        let allowed = key(2).public_key().clone();
-        let connections = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&connections);
-        let connect: Connect = Arc::new(move |host, port| {
-            let config = Arc::clone(&config);
-            let allowed = allowed.clone();
-            let counted = Arc::clone(&counted);
-            let host = host.to_owned();
-            Box::pin(async move {
-                if host != DEVBOX || port != PORT {
-                    return Err(io::Error::from(io::ErrorKind::ConnectionRefused));
-                }
-                counted.fetch_add(1, Ordering::SeqCst);
-                let (ours, theirs) = tokio::io::duplex(64 * 1024);
-                let session = Session {
-                    allowed,
-                    channels: HashMap::new(),
-                };
-                tokio::spawn(async move {
-                    if let Ok(running) = server::run_stream(config, theirs, session).await {
-                        let _ = running.await;
-                    }
-                });
-                Ok(Box::new(ours) as Box<dyn Io>)
-            })
-        });
+        let host_key = key(1);
+        let net = Arc::new(Net::default());
+        net.add(DEVBOX, PORT, Server::new(host_key.clone(), &key(2)));
+        let configs = Arc::default();
         let env = Env {
             home: Some(dir.clone()),
             user: Some("someone".into()),
-            ..Env::default()
+            auth_sock: Some(no_agent(&dir)),
+            program_data: None,
         };
         Self {
-            masters: Masters::with(connect, env),
+            masters: masters(&net, &configs, env),
             dir,
+            net,
+            configs,
             host_key,
-            connections,
         }
+    }
+
+    /// Asks the agent at `path` from now on.
+    fn use_agent(&mut self, path: String) {
+        let env = Env {
+            auth_sock: Some(path),
+            ..self.masters.env.clone()
+        };
+        self.masters = masters(&self.net, &self.configs, env);
+    }
+
+    /// What `ssh -G` says about `host` from now on.
+    fn resolves(&self, host: &str, config: SshConfig) {
+        self.configs.lock().unwrap().insert(host.to_owned(), config);
     }
 
     /// What `ssh -G devbox` would say, with `strict` for
@@ -185,20 +345,37 @@ impl Rig {
         self.dir.join("known_hosts")
     }
 
-    /// Keeps the server's real key in `known_hosts`.
+    /// Keeps these keys in `known_hosts`, and nothing else.
+    fn know(&self, keys: &[(&str, &PrivateKey)]) {
+        let text: String = keys
+            .iter()
+            .map(|(name, key)| line(name, key.public_key()))
+            .collect();
+        std::fs::write(self.known_hosts(), text).unwrap();
+    }
+
+    /// Keeps the devbox's real key in `known_hosts`.
     fn trust(&self) {
-        std::fs::write(self.known_hosts(), line(NAME, &self.host_key)).unwrap();
+        self.know(&[(NAME, &self.host_key)]);
+    }
+
+    /// Puts `text` in a file in your folder.
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.dir.join(name), text).unwrap();
     }
 
     async fn dial(&self, strict: &str) -> Result<Conn, DialError> {
-        let config = Self::config(strict);
+        self.dial_with(&Self::config(strict)).await
+    }
+
+    async fn dial_with(&self, config: &SshConfig) -> Result<Conn, DialError> {
         self.masters
-            .dial("devbox", Some(&config), None, "maxd proxy")
+            .dial("devbox", Some(config), None, "maxd proxy")
             .await
     }
 
     fn connections(&self) -> usize {
-        self.connections.load(Ordering::SeqCst)
+        self.net.reached(DEVBOX)
     }
 }
 
@@ -206,6 +383,29 @@ impl Drop for Rig {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// Logins over `net` that read their config from `configs`. A host with
+/// none falls back to ssh's defaults, which look only in the rig's folder.
+fn masters(net: &Arc<Net>, configs: &Arc<Mutex<HashMap<String, SshConfig>>>, env: Env) -> Masters {
+    let configs = Arc::clone(configs);
+    let resolve: Resolve = Arc::new(move |host| {
+        let found = configs.lock().unwrap().get(host).cloned();
+        Box::pin(async move { found.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound)) })
+    });
+    Masters::with(net.connect(), resolve, env)
+}
+
+/// Where an agent would be, if one ran: never the real one.
+#[cfg(unix)]
+fn no_agent(dir: &Path) -> String {
+    dir.join("no-agent").to_string_lossy().into_owned()
+}
+
+/// Where an agent would be, if one ran: never the real one.
+#[cfg(windows)]
+fn no_agent(_dir: &Path) -> String {
+    format!(r"\\.\pipe\maxhq-test-no-agent-{:x}", fastrand::u64(..))
 }
 
 /// Everything the far side sends before it closes.
@@ -293,7 +493,7 @@ async fn accept_new_keeps_a_new_host_key() {
     let conn = rig.dial("accept-new").await.unwrap();
     assert_eq!(read_all(conn).await, "ran maxd proxy\n");
     let kept = std::fs::read_to_string(rig.known_hosts()).unwrap();
-    assert_eq!(kept.trim(), line(NAME, &rig.host_key).trim());
+    assert_eq!(kept.trim(), line(NAME, rig.host_key.public_key()).trim());
 
     // And a strict login reads it back.
     rig.masters.forget("devbox").await;
@@ -303,7 +503,7 @@ async fn accept_new_keeps_a_new_host_key() {
 #[tokio::test]
 async fn a_changed_host_key_is_refused_even_with_accept_new() {
     let rig = Rig::new();
-    std::fs::write(rig.known_hosts(), line(NAME, &key(9))).unwrap();
+    rig.know(&[(NAME, &key(9))]);
     let refused = reason(rig.dial("accept-new").await);
     assert!(refused.contains("isn't trusted"), "{refused}");
 }
@@ -311,15 +511,9 @@ async fn a_changed_host_key_is_refused_even_with_accept_new() {
 #[tokio::test]
 async fn a_revoked_host_key_is_refused_even_when_its_known() {
     let rig = Rig::new();
-    let revoked = format!(
-        "@revoked * {}",
-        line(NAME, &rig.host_key).split_once(' ').unwrap().1
-    );
-    std::fs::write(
-        rig.known_hosts(),
-        format!("{}{revoked}", line(NAME, &rig.host_key)),
-    )
-    .unwrap();
+    let known = line(NAME, rig.host_key.public_key());
+    let revoked = format!("@revoked * {}", known.split_once(' ').unwrap().1);
+    std::fs::write(rig.known_hosts(), format!("{known}{revoked}")).unwrap();
     let refused = reason(rig.dial("no").await);
     assert!(refused.contains("revoked"), "{refused}");
 }
@@ -344,7 +538,11 @@ async fn a_key_the_server_doesnt_take_is_refused() {
 async fn a_pinned_login_uses_only_the_pin() {
     let rig = Rig::new();
     let known_hosts = rig.dir.join("pinned_known_hosts");
-    std::fs::write(&known_hosts, line("maxhq-devbox", &rig.host_key)).unwrap();
+    std::fs::write(
+        &known_hosts,
+        line("maxhq-devbox", rig.host_key.public_key()),
+    )
+    .unwrap();
     let pin = PinnedSsh {
         host: DEVBOX.into(),
         port: PORT,
@@ -422,7 +620,9 @@ fn a_plan_follows_what_the_windows_ssh_prints() {
                 path(r"C:\Users\dev/.ssh/known_hosts2"),
             ],
             global_known_hosts: vec![path(r"C:\ProgramData/ssh/ssh_known_hosts")],
+            principal: "devbox.example".into(),
             connect_timeout: Duration::from_secs(5),
+            proxy: Proxy::Direct,
         }
     );
 }
@@ -441,6 +641,7 @@ fn a_plan_finds_the_agent_and_the_login() {
     assert_eq!(plan.user, "ops");
     assert_eq!(plan.port, 22);
     assert_eq!(plan.name, "devbox.example");
+    assert_eq!(plan.principal, "devbox.example");
     assert_eq!(plan.agent.as_deref(), Some("/tmp/agent.sock"));
     assert_eq!(plan.policy, Policy::Strict);
     assert_eq!(plan.connect_timeout, CONNECT_TIMEOUT);
@@ -453,30 +654,8 @@ fn a_plan_finds_the_agent_and_the_login() {
     let plan = Plan::from_config("devbox", &named, &env).unwrap();
     assert_eq!(plan.user, "dev");
     assert_eq!(plan.name, "box");
+    assert_eq!(plan.principal, "box");
     assert_eq!(plan.agent.as_deref(), Some(r"C:\Users\dev/agent"));
-}
-
-#[test]
-fn jump_hosts_and_proxy_commands_are_refused_with_a_reason() {
-    let jump = SshConfig {
-        host_name: "devbox.example".into(),
-        proxy_jump: vec!["bastion".into()],
-        ..SshConfig::default()
-    };
-    let refused = Plan::from_config("devbox", &jump, &windows_env()).unwrap_err();
-    assert!(refused.reason.contains("ProxyJump"), "{}", refused.reason);
-
-    let command = SshConfig {
-        host_name: "devbox.example".into(),
-        proxy_command: Some("ssh -W %h:%p bastion".into()),
-        ..SshConfig::default()
-    };
-    let refused = Plan::from_config("devbox", &command, &windows_env()).unwrap_err();
-    assert!(
-        refused.reason.contains("ProxyCommand"),
-        "{}",
-        refused.reason
-    );
 }
 
 #[test]
@@ -492,6 +671,7 @@ fn without_ssh_the_defaults_stand_in() {
     let plan = Plan::from_config("ops@devbox.example:2200", &config, &windows_env()).unwrap();
     assert_eq!(plan.name, "[devbox.example]:2200");
     assert_eq!(plan.key_files.len(), DEFAULT_KEYS.len());
+    assert_eq!(plan.proxy, Proxy::Direct);
 }
 
 #[test]
@@ -511,62 +691,4 @@ fn tokens_ssh_cant_fill_drop_the_path() {
         Some(PathBuf::from("C:/keys/dev-100%"))
     );
     assert_eq!(tokens.expand("C:/keys/%"), None);
-}
-
-#[test]
-fn host_key_checks_follow_the_config() {
-    assert_eq!(Policy::from_config(Some("true")), Policy::Strict);
-    assert_eq!(Policy::from_config(Some("ask")), Policy::Strict);
-    assert_eq!(Policy::from_config(None), Policy::Strict);
-    assert_eq!(Policy::from_config(Some("accept-new")), Policy::AcceptNew);
-    assert_eq!(Policy::from_config(Some("false")), Policy::Accept);
-
-    let shown = key(1).public_key().clone();
-    let other = key(2).public_key().clone();
-    let keys = |known: &[&PublicKey], revoked: &[&PublicKey]| HostKeys {
-        known: known.iter().map(|key| (*key).clone()).collect(),
-        revoked: revoked.iter().map(|key| (*key).clone()).collect(),
-    };
-    let none = keys(&[], &[]);
-    assert_eq!(none.verdict(Policy::Strict, &shown), Verdict::Unknown);
-    assert_eq!(none.verdict(Policy::AcceptNew, &shown), Verdict::Learn);
-    assert_eq!(none.verdict(Policy::Accept, &shown), Verdict::Accept);
-    let known = keys(&[&other, &shown], &[]);
-    assert_eq!(known.verdict(Policy::Strict, &shown), Verdict::Known);
-    let changed = keys(&[&other], &[]);
-    assert_eq!(changed.verdict(Policy::AcceptNew, &shown), Verdict::Changed);
-    assert_eq!(changed.verdict(Policy::Accept, &shown), Verdict::Accept);
-    let revoked = keys(&[&shown], &[&shown]);
-    assert_eq!(revoked.verdict(Policy::Accept, &shown), Verdict::Revoked);
-    for verdict in [
-        Verdict::Revoked,
-        Verdict::Changed,
-        Verdict::Unknown,
-        Verdict::Certificate,
-    ] {
-        assert!(!verdict.trusts());
-    }
-}
-
-#[test]
-fn the_host_shows_a_key_known_hosts_has_first() {
-    let ecdsa = PublicKey::from_openssh(
-        "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBMFCbMNeoNiJCJlHqjYRa3en6HDiNQMK/gEOaC92ddat6+RwjGqmzcpGwflo6Zq+6RrJ2bAOKQYmPiAbyKC0edA=",
-    );
-    let keys = HostKeys {
-        known: ecdsa.into_iter().collect(),
-        revoked: Vec::new(),
-    };
-    let order = keys.preferred();
-    assert_eq!(
-        order[0],
-        Algorithm::Ecdsa {
-            curve: russh::keys::EcdsaCurve::NistP256
-        }
-    );
-    assert_eq!(order.len(), Preferred::DEFAULT.key.len());
-    assert_eq!(
-        HostKeys::default().preferred(),
-        Preferred::DEFAULT.key.to_vec()
-    );
 }

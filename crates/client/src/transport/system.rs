@@ -19,7 +19,6 @@ use maxhq_protocol::ids::DeviceId;
 use maxhq_protocol::link::Route;
 
 use super::local::dial_local;
-#[cfg(any(unix, test))]
 use super::shorten;
 use super::spawned::dial_wsl;
 use super::{Conn, DialError, Transport, PROXY_COMMAND, WINDOWS_PROXY_COMMAND};
@@ -224,9 +223,8 @@ impl Shells {
     }
 }
 
-/// Reads OpenSSH's stderr for why a login failed. Only the OpenSSH path
-/// on Unix has that stderr to read.
-#[cfg(any(unix, test))]
+/// Reads OpenSSH's stderr for why a login failed: the system's ssh on
+/// Unix, or a `ProxyCommand` that runs ssh on Windows.
 pub(crate) fn ssh_reason(text: &str) -> DialError {
     let lower = text.to_ascii_lowercase();
     let has = |needle: &str| lower.contains(needle);

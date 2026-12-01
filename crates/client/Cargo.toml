@@ -17,7 +17,7 @@ publish.workspace = true
 default = ["system-ssh", "tailscale"]
 system-ssh = ["dep:base64", "dep:openssh", "dep:sha2"]
 tailscale = ["dep:base64", "dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-util"]
-russh = ["dep:russh"]
+russh = ["dep:crypto-bigint", "dep:ring", "dep:russh"]
 ws = [
     "dep:base64",
     "dep:bytes",
@@ -34,6 +34,7 @@ ws = [
 [dependencies]
 base64 = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
+crypto-bigint = { workspace = true, optional = true }
 directories.workspace = true
 fastrand.workspace = true
 futures.workspace = true
@@ -64,6 +65,8 @@ openssh = { workspace = true, optional = true }
 rustix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
+crypto-bigint.workspace = true
+ring.workspace = true
 russh.workspace = true
 
 [dev-dependencies]
