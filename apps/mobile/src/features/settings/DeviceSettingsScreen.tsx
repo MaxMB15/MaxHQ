@@ -32,11 +32,12 @@ import {
 	InboxCard,
 	LibraryCard,
 	LimitsCard,
-	MacCards,
+	CursorCard,
 	MemoryCard,
 	NewAgentsCard,
 	PlacementCard,
 	SetupTokensCard,
+	SleepCard,
 	WorkspacesCard,
 } from "./device-cards";
 import { NetworkCard, OnTheMacCard } from "./device-network";
@@ -60,7 +61,8 @@ const Cards = (section: SectionProps) => {
 			<IdleCard {...props} />
 			<MemoryCard {...props} />
 			<SetupTokensCard {...props} />
-			{some.mac ? <MacCards {...props} /> : null}
+			{some.sleep ? <SleepCard {...props} /> : null}
+			{some.cursor ? <CursorCard {...props} /> : null}
 			{some.workspaces ? <WorkspacesCard {...props} /> : null}
 			{some.library ? <LibraryCard {...props} /> : null}
 			{some.network ? <NetworkCard {...props} /> : null}

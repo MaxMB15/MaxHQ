@@ -8,7 +8,7 @@
 // same, the placement and keep-awake choices, and why a part can't change.
 
 import { setsEffort } from "../agent-view/effort";
-import type { DeviceId } from "../bindings";
+import { type DeviceId, FCM_SINCE } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
 import { t } from "../i18n";
 import { wordingFor } from "../lib/os";
@@ -17,6 +17,7 @@ import { runsLocalModels } from "../local-models/select";
 import type { Option } from "../new-agent/spec";
 import { sameTestHostSettings, testHostSettingsOf } from "../test-hosts/hosts";
 import type { ViewState } from "../view/replica";
+import { linkForDevice } from "../view/select";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
@@ -117,12 +118,52 @@ export const PLACEMENT_OPTIONS: readonly Option[] = [
 ];
 
 /**
- * Whether a device's `maxd` can keep it from sleeping. Only a Mac's can
- * today, through its power assertions. Linux and Windows join here once
- * their `maxd` holds the system awake and the device says so, so a server
- * on an older `maxd` never shows a setting that does nothing.
+ * Whether `device` is a Mac, or a Linux or Windows device whose `maxd` came
+ * with the port: protocol FCM_SINCE, the port's first, is also the first
+ * whose `maxd` holds those systems awake and reads Cursor's login there.
+ * An older one does neither, so its settings would do nothing.
  */
-export const keepsAwake = (os: string | null | undefined): boolean => os === "macos";
+const macOrPortedPc = (view: ViewState, device: DeviceId): boolean => {
+	const os = view.tables.device.get(device)?.os;
+	if (os === "macos") return true;
+	if (os !== "linux" && os !== "windows") return false;
+	const protocol = linkForDevice(view, device)?.protocol ?? null;
+	return protocol !== null && protocol >= FCM_SINCE;
+};
+
+/** Whether a device's `maxd` can keep it from sleeping. */
+export const keepsAwake = (view: ViewState, device: DeviceId): boolean =>
+	macOrPortedPc(view, device);
+
+/** Whether a device's `maxd` can read this month's Cursor usage. */
+export const readsCursorUsage = (view: ViewState, device: DeviceId): boolean =>
+	macOrPortedPc(view, device);
+
+/**
+ * The Cursor usage card's note and line for the systems of the devices it
+ * lists. A Mac's `maxd` reads the Cursor CLI's login from the Keychain, and
+ * a Linux or Windows one from the CLI's own auth.json, so a card with both
+ * says both. A Mac-only card keeps the Mac's words.
+ */
+export const cursorUsageText = (
+	oses: readonly (string | null | undefined)[]
+): { readonly hint: string; readonly sub: string } => {
+	const pc = oses.find((os) => wordingFor(os) !== undefined);
+	const wording = { context: wordingFor(pc) };
+	return {
+		hint: t("Off by default. One Mac covers the whole account", wording),
+		sub:
+			pc !== undefined && oses.includes("macos")
+				? t(
+						"maxd reads the Cursor CLI's saved login from the Keychain on a Mac, where macOS asks you once to allow it, and from the CLI's auth.json file on Linux and Windows. It then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.",
+						wording
+					)
+				: t(
+						"maxd reads the Cursor CLI's saved login from the Keychain, and macOS asks you once to allow it. It then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.",
+						wording
+					),
+	};
+};
 
 /** When a device's `maxd` keeps it awake, worded for the device's system. */
 export const keepAwakeOptions = (os: string | null | undefined): readonly Option[] => {
@@ -135,7 +176,8 @@ export const keepAwakeOptions = (os: string | null | undefined): readonly Option
 			},
 			get detail() {
 				return t(
-					"Awake whenever it's plugged in. On battery, only while an agent is working."
+					"Awake whenever it's plugged in. On battery, only while an agent is working.",
+					wording
 				);
 			},
 		},
@@ -171,9 +213,6 @@ export const keepAwakeOptions = (os: string | null | undefined): readonly Option
 		},
 	];
 };
-
-/** When a Mac's `maxd` keeps it awake. */
-export const KEEP_AWAKE_OPTIONS: readonly Option[] = keepAwakeOptions("macos");
 
 /** Names to pick from, such as a host's Incus networks, each its own label. */
 export const nameOptions = (names: readonly string[]): Option[] =>

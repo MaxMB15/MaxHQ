@@ -3,17 +3,17 @@
 
 import { describe, expect, it } from "vitest";
 
-import { EFFORT_SINCE, type Entity, type Tool } from "../bindings";
-import { entities, link } from "../test/build";
+import { EFFORT_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
+import { device, entities, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
 import {
 	deviceSettingsOf,
-	KEEP_AWAKE_OPTIONS,
 	keepAwakeOptions,
 	keepsAwake,
 	nameOptions,
 	PLACEMENT_OPTIONS,
+	readsCursorUsage,
 	sameDeviceFields,
 	settingsWhy,
 } from "./device-settings";
@@ -82,13 +82,13 @@ describe("choices", () => {
 	it("lists placement and keep-awake in the desktop's order", () => {
 		expect(PLACEMENT_OPTIONS.map((o) => o.value)).toEqual(["prefer", "normal"]);
 		expect(PLACEMENT_OPTIONS[0]?.detail).toBe("Counts twice when MaxHQ weighs devices");
-		expect(KEEP_AWAKE_OPTIONS.map((o) => o.value)).toEqual([
+		expect(keepAwakeOptions("macos").map((o) => o.value)).toEqual([
 			"charger",
 			"always",
 			"working",
 			"off",
 		]);
-		expect(KEEP_AWAKE_OPTIONS[0]?.label).toBe("On the charger");
+		expect(keepAwakeOptions("macos")[0]?.label).toBe("On the charger");
 	});
 
 	it("words keep-awake for the device's own system", () => {
@@ -101,10 +101,47 @@ describe("choices", () => {
 		expect(keepAwakeOptions("macos")[2]?.detail).toBe(
 			"Awake only while an agent on this Mac is working."
 		);
-		expect(keepsAwake("macos")).toBe(true);
-		expect(keepsAwake("linux")).toBe(false);
-		expect(keepsAwake("windows")).toBe(false);
-		expect(keepsAwake(undefined)).toBe(false);
+	});
+
+	it("says a PC with no battery counts as on the charger, and leaves the Mac's words", () => {
+		expect(keepAwakeOptions("macos")[0]?.detail).toBe(
+			"Awake whenever it's plugged in. On battery, only while an agent is working."
+		);
+		expect(keepAwakeOptions("windows")[0]?.detail).toBe(
+			"Awake whenever it's plugged in, as a PC with no battery always is. On battery, only while an agent is working."
+		);
+		expect(keepAwakeOptions("linux")[0]?.detail).toBe(
+			"Awake whenever it's plugged in, as a computer with no battery always is. On battery, only while an agent is working."
+		);
+	});
+
+	it("keeps a Mac awake, and a PC whose maxd came with the port", () => {
+		const fleet = applySnapshot({
+			seq: 1,
+			entities: entities({
+				devices: [
+					device({ id: "dev-mac", os: "macos" }),
+					device({ id: "dev-pc", os: "windows" }),
+					device({ id: "dev-box", os: "linux" }),
+					device({ id: "dev-old", os: "linux" }),
+					device({ id: "dev-phone", os: "android" }),
+				],
+				links: [
+					link({ id: "mac", protocol: FCM_SINCE - 1 }),
+					link({ id: "pc", protocol: FCM_SINCE }),
+					link({ id: "box", protocol: FCM_SINCE + 2 }),
+					link({ id: "old", protocol: FCM_SINCE - 1 }),
+					link({ id: "phone", protocol: FCM_SINCE }),
+				],
+			}),
+		});
+		const holds = (id: string) => [keepsAwake(fleet, id), readsCursorUsage(fleet, id)];
+		expect(holds("dev-mac")).toEqual([true, true]);
+		expect(holds("dev-pc")).toEqual([true, true]);
+		expect(holds("dev-box")).toEqual([true, true]);
+		expect(holds("dev-old")).toEqual([false, false]);
+		expect(holds("dev-phone")).toEqual([false, false]);
+		expect(holds("dev-missing")).toEqual([false, false]);
 	});
 
 	it("labels names as themselves", () => {

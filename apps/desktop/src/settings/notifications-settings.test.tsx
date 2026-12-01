@@ -50,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
 	clearMocks();
 	delete app.isTauri;
+	vi.restoreAllMocks();
 });
 
 // The group's two cards, as the Settings page shows them.
@@ -121,6 +122,9 @@ describe("the Notifications page", () => {
 
 	it("opens System Settings when macOS says no", async () => {
 		access = { permission: "denied", badge: false };
+		vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"
+		);
 		await renderPage();
 		expect(await screen.findByRole("status")).toHaveTextContent(
 			"turned off for MaxHQ in System Settings"
@@ -129,6 +133,16 @@ describe("the Notifications page", () => {
 			card("Notifications").getByRole("button", { name: "Open System Settings" })
 		);
 		await waitFor(() => expect(sent("open_notification_settings")).toHaveLength(1));
+	});
+
+	it("never offers a settings page on Linux, which has none to open", async () => {
+		access = { permission: "denied", badge: false };
+		vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+			"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15"
+		);
+		await renderPage();
+		await screen.findByRole("status");
+		expect(card("Notifications").queryByRole("button", { name: /Settings$/ })).toBeNull();
 	});
 
 	it("reads macOS again when the window comes back", async () => {
