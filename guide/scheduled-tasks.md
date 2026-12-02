@@ -11,7 +11,7 @@ How to send a prompt to an agent on a schedule, from a webhook or on GitHub even
 <!-- id: scheduled-tasks/new -->
 <!-- covers: settings/scheduled-tasks -->
 
-A scheduled task sends a prompt to an agent each time it runs. Its device runs it, so it works with your Mac closed. Click New task in Settings › Scheduled tasks.
+A scheduled task sends a prompt to an agent each time it runs. Its device runs it, so a task on another device runs whether your computer is on or not. Click New task in Settings › Scheduled tasks.
 
 1. Open Settings and pick Scheduled tasks.
 2. Click New task.

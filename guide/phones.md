@@ -5,15 +5,15 @@ Copyright (c) 2026 Max Boksem
 
 # Phones
 
-How to pair an iPhone with your devices, what the phone app does, how it reaches your devices, and how pushes reach the phone.
+How to pair an iPhone or an Android phone with your devices, what the phone app does, how it reaches your devices, and how pushes reach the phone.
 
 ## Pair a phone
 <!-- id: phones/pair -->
 <!-- covers: settings/phones -->
 
-Pair a phone from the Mac's Settings with a code you scan in MaxHQ on the phone. The code works once, for 10 minutes.
+Pair a phone from Settings in MaxHQ on your computer, with a code you scan in MaxHQ on the phone. The code works once, for 10 minutes. A Mac, a Windows PC and a Linux computer pair the same way, and so do an iPhone and an Android phone.
 
-1. On the Mac, open Settings, then Devices and phones, and pick the Phones tab.
+1. On your computer, open Settings, then Devices and phones, and pick the Phones tab.
 2. Under Add phone, tick the Devices the phone can reach.
 3. With more than one ticked, pick the one to Pair through.
 4. Click Show the code. The Pairing code shows.
@@ -24,7 +24,7 @@ The phone then lists the devices it can reach. If the code ran out, the phone sa
 ## What the phone app does
 <!-- id: phones/app -->
 
-The phone app shows the same agents as the Mac, so you can follow and answer them away from your desk.
+The phone app shows the same agents as the desktop app, so you can follow and answer them away from your desk. The iPhone app comes through TestFlight. The Android app is an APK on MaxHQ's releases page, for Android 7.0 or later, and its update button reads Download update where an iPhone's reads Update in TestFlight.
 
 The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select.
 
@@ -32,9 +32,9 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings….
 - Devices lists each device. Tap one for its page, with its workspaces, New workspace, test machine leases and licences to accept.
 - Usage shows your plans' limits and any banked Codex resets. Only the desktop app can use one.
-- Settings has This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices.
+- Settings has This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices. Where the phone's labels say Mac, they read PC once you pair Windows PCs, and computer for Linux, for a mix, or on Android before the first pairing, so Paired Macs reads Paired PCs or Paired computers.
 
-The phone reaches each device through maxd, the same service the Mac uses. Some of these need Let this phone do everything; see below.
+The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
 
 ## Let a phone reach a device over the network
 <!-- id: phones/network-access -->
@@ -53,11 +53,11 @@ Each signed-in phone has Revoke on the card. The phone has to pair again to reac
 <!-- id: phones/address -->
 <!-- covers: settings/device/connection -->
 
-When the phone reaches a device over SSH, it dials the same address the Mac uses. Set another one when the phone can't reach that address, such as a name only the Mac's SSH config knows.
+When the phone reaches a device over SSH, it dials the same address your computer uses. Set another one when the phone can't reach that address, such as a name only your computer's SSH config knows.
 
 1. In Settings, open the device's tab under Devices and phones and find Connection.
 2. Under Address for the phone, type where a phone dials it, such as devbox.example.com:22.
-3. Leave it empty to use the one the Mac uses.
+3. Leave it empty to use the one your computer uses.
 
 ## Get pushes on the phone
 <!-- id: phones/pushes -->
@@ -65,12 +65,14 @@ When the phone reaches a device over SSH, it dials the same address the Mac uses
 
 Each device pushes to your phone itself, with your own key: an Apple APNs key for an iPhone, a Firebase key for an Android phone. Until a device holds the key the phone needs, it can't push to the phone.
 
-1. On the Mac, open Settings, then Devices and phones, and find Phone pushes on the Phones tab.
+1. On your computer, open Settings, then Devices and phones, and find Phone pushes on the Phones tab.
 2. Fill in the Key ID and Team ID, choose the Private key file, tick the devices and send it under Send the key.
 3. Push keys devices hold lists which device holds which key.
-4. On the phone, turn on Notifications in MaxHQ's settings. iOS asks once.
+4. On the phone, turn on Notifications in MaxHQ's settings. iOS asks once, and Android 13 and later asks first too.
 
 For an Android phone, send the Firebase key under Android pushes on the same tab instead: choose the Service account key file and send it under Send the Firebase key. Firebase keys devices hold lists which device holds it.
+
+An Android phone also needs an app built with your own Firebase project's google-services.json. The APK on MaxHQ's releases page has none yet, so it gets no pushes, and its settings say "This build gets no pushes".
 
 After pairing, the Phones card names any device without the key that phone needs, with Add the key file. Every paired device sends pushes. What a push says is sealed to the phone's own key. See [Settings](settings.md).
 
@@ -84,19 +86,21 @@ The phone's Notifications switches pick the kinds of push you get. Every kind is
 - Finished: a turn ended while you were away.
 - Limit: an agent waits for a usage limit to reset.
 
-None arrive for the agent on screen. A permission push has a Deny button that answers without opening the app, once the phone is unlocked. To allow, open the push and answer in the app. If iOS keeps them off, the row says so, with Open Settings.
+None arrive for the agent on screen. A permission push has a Deny button that answers without opening the app, once the phone is unlocked. On Android before 12, Deny opens MaxHQ to answer. To allow, open the push and answer in the app. If the phone's system keeps them off, the row says so, with Open Settings.
+
+On Android, prompts can sound while Do Not Disturb is on. Under Sound through Do Not Disturb, Allow opens Android's list of apps with Do Not Disturb access, which Android needs first. The other kinds arrive quietly, as on an iPhone.
 
 ## Let a phone do everything
 <!-- id: phones/everything -->
 <!-- covers: settings/phones -->
 
-Let this phone do everything is a switch on each phone's row in the Phones card, on the Phones tab of the Mac's Settings. It's off by default.
+Let this phone do everything is a switch on each phone's row in the Phones card, on the Phones tab of Settings on your computer. It's off by default.
 
 1. Open Settings, then Devices and phones, pick the Phones tab and find the phone.
 2. Turn on Let this phone do everything.
 3. Read what it allows, then choose Let it do everything, or Keep it off.
 
-With it on, anyone holding the phone could start agents or set them to Auto or Full access, run commands and open shells on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs this Mac. It stays on until you turn it off there. A device that isn't connected gets it once it's back.
+With it on, anyone holding the phone could start agents or set them to Auto or Full access, run commands and open shells on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs your computer. It stays on until you turn it off there. A device that isn't connected gets it once it's back.
 
 With it off, the phone can still follow your agents and act on the ones that run:
 
@@ -112,21 +116,21 @@ It can't start or move agents, set one to Auto or Full access, save a scheduled 
 <!-- id: phones/remove -->
 <!-- covers: settings/phones -->
 
-Each phone in the Phones card, on the Phones tab of the Mac's Settings, shows the devices that let it in, with Remove and, where it needs one, New code.
+Each phone in the Phones card, on the Phones tab of Settings on your computer, shows the devices that let it in, with Remove and, where it needs one, New code.
 
 - Remove takes the phone off every device. It has to pair again to reach them.
 - Not signed in on a device means the phone hasn't signed in there over the network yet. Click New code, then open MaxHQ on the phone within 10 minutes.
-- A phone's name is the one typed in This phone's name when it paired, iPhone unless you changed it. Neither the Mac nor the phone renames it. To change it, pair the phone again with a new name. The phone's This phone card says so.
+- A phone's name is the one typed in This phone's name when it paired, iPhone or Android unless you changed it. Neither your computer nor the phone renames it. To change it, pair the phone again with a new name. The phone's This phone card says so.
 
-On the phone, Paired Macs has Forget, which makes the phone forget that Mac's devices and sign out of them.
+On the phone, Paired Macs has Forget, which makes the phone forget that computer's devices and sign out of them.
 
-## Use a phone with more than one Mac
+## Use a phone with more than one computer
 <!-- id: phones/several-macs -->
 
-A phone can pair with several Macs, each with its own devices.
+A phone can pair with several computers, each with its own devices. The labels below are the ones for Macs, and read PC or computer as above.
 
 1. On the phone, open Paired Macs and choose Pair with another Mac.
-2. Scan the code from the Phones tab in the other Mac's Settings. This code adds a Mac, and your other Macs stay paired.
-3. Under Show your Macs, pick Together to mix every Mac's agents, or One at a time to show one Mac's agents, devices and cards.
+2. Scan the code from the Phones tab in the other computer's Settings. This code adds a Mac, and your other Macs stay paired.
+3. Under Show your Macs, pick Together to mix every computer's agents, or One at a time to show one computer's agents, devices and cards.
 
-Forget on one Mac leaves the others paired. A device that another Mac also lists stays.
+Forget on one computer leaves the others paired. A device that another computer also lists stays.

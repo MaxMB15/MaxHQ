@@ -33,7 +33,7 @@ The mode says what an agent may do without asking you. Pick it in the New agent 
 - **Plan only** reads and plans, and changes nothing. Codex doesn't have it.
 - **Full access** never asks. Use it in a workspace container.
 
-Each device sets the **Default mode** for new agents in its **New agents** card. It's Auto on the Mac and Full access on remote devices until you change it. Running agents keep theirs.
+Each device sets the **Default mode** for new agents in its **New agents** card. It's Auto on the computer the app runs on and Full access on remote devices until you change it. Running agents keep theirs.
 
 ## Set how hard an agent thinks
 <!-- id: agents-composer/effort -->
@@ -51,7 +51,7 @@ New agents start at the level their device sets. To change that, open the device
 <!-- id: agents-composer/send -->
 <!-- covers: shortcut/send-or-queue-while-the-agent-works shortcut/send-at-once-to-steer-the-agent shortcut/new-line shortcut/bring-back-an-earlier-message-with-the-caret-at-the-start settings/composer -->
 
-Type in the composer at the bottom of an agent's pane and press Enter. Shift-Enter or Option-Enter starts a new line.
+Type in the composer at the bottom of an agent's pane and press Enter. Shift-Enter or Option-Enter starts a new line. Off a Mac, Option is Alt.
 
 While the agent works, Enter does what **While an agent works, Enter** says in the **Composer** card, under **Chat and agents** in Settings:
 
@@ -62,7 +62,7 @@ While the agent works, Enter does what **While an agent works, Enter** says in t
 
 With the caret at the start, the Up and Down arrows bring back earlier messages.
 
-Under **Typing** on the same page, **Check spelling** underlines misspelled words in the composer and in notes, and **Correct spelling automatically** lets macOS fix words as you type.
+Under **Typing** on the same page, **Check spelling** underlines misspelled words in the composer and in notes, and **Correct spelling automatically** lets macOS fix words as you type. It's only on macOS, and greyed out on Windows and Linux.
 
 ## Change or send a queued message
 <!-- id: agents-composer/queue -->
@@ -162,7 +162,7 @@ The sidebar works as an inbox: agents that need you rise to **Needs you**, and t
 
 A settled agent moves to the **Settled** shelf and MaxHQ stops its process. New activity brings it back. Press ⇧⌘P to pin an agent to the top. ⌘Z undoes the last change while its notice shows.
 
-**Needs you** holds only agents waiting on an answer, such as an approval card or a question. An agent that finished a turn you haven't read stays under its project, marked **Done, unread**, and ⌘J skips it. The bell and the Dock badge still count it while **Finished** is picked under **Badge** in Settings, under **Notifications**, as it is at first. Opening the agent clears it.
+**Needs you** holds only agents waiting on an answer, such as an approval card or a question. An agent that finished a turn you haven't read stays under its project, marked **Done, unread**, and ⌘J skips it. The bell and the app's badge still count it while **Finished** is picked under **Badge** in Settings, under **Notifications**, as it is at first. Opening the agent clears it.
 
 Right-click an agent, or click its **⋯**, for **Settle**, **Snooze**, **Pin**, **Rename** and more. Select several to act on them at once.
 

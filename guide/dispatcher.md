@@ -10,13 +10,13 @@ The box at the top of the window takes a request in plain words and carries it o
 ## What the dispatcher is
 <!-- id: dispatcher/what-it-is -->
 
-The dispatcher is an agent on your Mac that runs MaxHQ for you. It reads your projects and agents, makes the changes you ask for, and asks first for risky ones. It can't change your files.
+The dispatcher is an agent on your computer that runs MaxHQ for you. It reads your projects and agents, makes the changes you ask for, and asks first for risky ones. It can't change your files.
 
 You type a request in **Ask the dispatcher** at the top of the window, such as "Start an agent in example-app to fix the failing login test". The dispatcher reads what it needs, asks you about anything the request leaves open, then does it or shows a plan under the box. Nothing in a plan runs until you confirm.
 
 It also answers questions about MaxHQ itself, such as where a setting lives, from this guide.
 
-On a phone, the box uses the dispatcher of the Mac it's paired with.
+On a phone, the box uses the dispatcher of the computer it's paired with.
 
 ## Ask the dispatcher to do something
 <!-- id: dispatcher/ask -->
@@ -47,7 +47,7 @@ An item can start an agent, message an agent, make a scheduled task, move an age
 <!-- id: dispatcher/acts -->
 <!-- covers: tool/manage_agent tool/manage_project tool/manage_workspace tool/manage_task tool/manage_device tool/manage_permission -->
 
-Ask for a change and the dispatcher makes it at once when it's safe, such as renaming an agent, snoozing it, changing an idle agent's model, hiding a project or turning a scheduled task off. It also starts and messages agents and makes scheduled tasks on this Mac when you ask. A card under its answer says what it did, such as "Renamed Fix login to Auth fix", and names the device when the change was on another one.
+Ask for a change and the dispatcher makes it at once when it's safe, such as renaming an agent, snoozing it, changing an idle agent's model, hiding a project or turning a scheduled task off. It also starts and messages agents and makes scheduled tasks on this computer when you ask. A card under its answer says what it did, such as "Renamed Fix login to Auth fix", and names the device when the change was on another one.
 
 These wait in a plan for you to confirm, even when you asked for them:
 
@@ -81,7 +81,7 @@ Act directly is on by default. Turn it off and every change waits in a plan unti
 1. Open Settings (⌘,) and pick **Dispatcher**.
 2. Under **Changes**, turn off **Act directly**.
 
-With it on, deleting, stopping busy agents and granting permissions still ask. This Mac's maxd keeps the switch. An older maxd greys it out and says to update it first.
+With it on, deleting, stopping busy agents and granting permissions still ask. This computer's maxd keeps the switch. An older maxd greys it out and says to update it first.
 
 ## Ask how to do something in MaxHQ
 <!-- id: dispatcher/how-to -->
@@ -141,9 +141,9 @@ Hover a chat, or move to it with Tab, for its buttons:
 <!-- id: dispatcher/account -->
 <!-- covers: settings/dispatcher -->
 
-The dispatcher runs on one of this Mac's Claude or Codex accounts. The panel's title says which, such as "Dispatcher, as" and the account.
+The dispatcher runs on one of this computer's Claude or Codex accounts. The panel's title says which, such as "Dispatcher, as" and the account.
 
 1. Open Settings (⌘,) and pick **Dispatcher**.
 2. Under **Account**, pick one in **Runs as**.
 
-Without a pick, it takes the first Claude account, else the first Codex one. With no account on this Mac, the page asks you to sign in to Claude or Codex on this Mac first.
+Without a pick, it takes the first Claude account, else the first Codex one. With no account on this computer, the page says "Sign in to Claude or Codex on this Mac first". Windows says this PC there, and Linux this computer.

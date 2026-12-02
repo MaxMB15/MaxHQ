@@ -5,12 +5,12 @@ Copyright (c) 2026 Max Boksem
 
 # Notifications
 
-How MaxHQ tells you an agent needs you: the bell in the title bar, alerts in Notification Center, sounds, the Dock badge, and pushes to your phones.
+How MaxHQ tells you an agent needs you: the bell in the title bar, alerts from your system, sounds, the badge on the app's icon, and pushes to your phones.
 
 ## See what needs you with the bell
 <!-- id: notifications/bell -->
 
-The bell in the title bar counts the agents that need you, the same ones the Dock badge counts. Click it to see them, and the notifications before them.
+The bell in the title bar counts the agents that need you, the same ones the badge on MaxHQ's icon counts. Click it to see them, and the notifications before them.
 
 - Now lists the agents that need you, each with why, such as "Asking you a question" or "Reported an error". An agent waiting on you "Stays until you answer it", and one that failed "Stays until it runs again". Click a row to open the agent at its prompt.
 - Earlier lists past notifications from every connected device, newest first. Unread ones have a dot. Show more loads the next 20. An agent you deleted reads "This agent is gone".
@@ -23,14 +23,14 @@ Opening an agent anywhere marks its notifications read. Turn off Show the badge 
 <!-- id: notifications/turn-on -->
 <!-- covers: settings/notifications -->
 
-Turn on Show notifications in Settings › Notifications to get alerts from your agents in Notification Center. macOS has to allow them too.
+Turn on Show notifications in Settings › Notifications to get alerts from your agents. They show in Notification Center on a Mac, the notification center on Windows, and as desktop notifications on Linux. The system has to allow them too.
 
 1. Open Settings and pick Notifications.
 2. Turn on Show notifications.
 3. Click Send a test notification. The first time, macOS asks whether MaxHQ may notify you.
-4. If the page says macOS turned them off, click Open System Settings and allow MaxHQ there.
+4. If the page says notifications are turned off for MaxHQ, click Open System Settings and allow MaxHQ there. On Windows the button reads Open Windows Settings.
 
-The test shows one notification whichever alert kinds are on.
+The test shows one notification whichever alert kinds are on. The top line says what the system allows, such as "macOS shows MaxHQ's notifications." Windows says Windows, and Linux says your system. Linux has no settings button, and shows notifications only with a notification server running. Without one the line reads "This build can't show notifications."
 
 ## Pick which alerts you get
 <!-- id: notifications/alerts -->
@@ -56,28 +56,28 @@ Under Sounds in Settings › Notifications, Prompts plays a sound for alerts tha
 
 Sounds follow the alert kinds you picked, so a kind that's off makes no sound either.
 
-## Show a count on the bell and the Dock icon
+## Show a count on the bell and the app's icon
 <!-- id: notifications/dock-badge -->
 <!-- covers: settings/notifications shortcut/open-the-next-agent-waiting-on-you -->
 
-Show the badge, under Badge in Settings › Notifications, puts how many agents need you on the bell and on MaxHQ's Dock icon. It's on at first. Turn it off and neither shows a count, though the bell still opens its lists. Each agent counts once.
+Show the badge, under Badge in Settings › Notifications, puts how many agents need you on the bell and on MaxHQ's icon: in the Dock on a Mac, the taskbar on Windows, and your dock or panel on Linux. It's on at first. Turn it off and neither shows a count, though the bell still opens its lists. Each agent counts once.
 
-Pick what counts, for the bell and the Dock badge alike:
+Pick what counts, for the bell and the icon alike:
 
 - Waiting on you: a permission, a question or a consent card.
 - Finished: a turn ended and you haven't opened it.
 - Failed or stopped with an error.
 
-macOS hides the Dock badge when notifications or badges for MaxHQ are off in System Settings, and the bell still counts. To work through the agents the badge counts, press ⌘J to open the next agent waiting on you.
+macOS hides the Dock badge when notifications or badges for MaxHQ are off in System Settings, and the bell still counts. Windows and Linux show the count whatever the notification settings say. To work through the agents the badge counts, press ⌘J to open the next agent waiting on you.
 
 ## Get alerts on your phone
 <!-- id: notifications/phone -->
 
-Every paired device pushes the same alert kinds to your phones, so you hear about an agent with your Mac closed. The pushes need a key set up once, in Settings › Phone pushes.
+Every paired device pushes the same alert kinds to your phones, so you hear about an agent with your computer closed. The pushes need a key set up once, in Settings › Phone pushes.
 
 1. Pair the phone on the Phones tab of Settings › Devices and phones.
 2. Set up the key in Settings › Phone pushes. Each device then holds it and sends pushes itself.
-3. On the phone, open Settings › Notifications and tap Turn on. iOS asks once.
+3. On the phone, open Settings › Notifications and tap Turn on. iOS asks once, and so does Android 13 or later.
 4. Pick the kinds the phone gets on the same page.
 
 No push arrives for the agent the phone has on screen.

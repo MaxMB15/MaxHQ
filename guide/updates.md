@@ -5,9 +5,9 @@ Copyright (c) 2026 Max Boksem
 
 # Updates
 
-How to keep the Mac app, maxd on your other devices and their agent CLIs up to date, and how to see which versions you run.
+How to keep the app, maxd on your other devices and their agent CLIs up to date, and how to see which versions you run.
 
-## Update the Mac app
+## Update the app
 <!-- id: updates/app -->
 <!-- covers: settings/updates -->
 
@@ -17,7 +17,7 @@ Settings › Updates shows the app's version and whether a newer one is out. Cli
 2. Read the Version row. It says MaxHQ is up to date, or which version is available.
 3. Click What's new to read about it, then Update now.
 
-MaxHQ downloads the update, puts it in place and restarts. With Check for updates automatically on, it checks a little after it opens and then every few hours, and asks with a window you can answer with Update now or Later.
+MaxHQ downloads the update, puts it in place and restarts. On Windows, the setup that installed MaxHQ runs again to do it, the NSIS setup for one user or the MSI for everyone on the PC. With Check for updates automatically on, it checks a little after it opens and then every few hours, and asks with a window you can answer with Update now or Later.
 
 ## Check for updates from the status bar
 <!-- id: updates/status-bar -->
@@ -36,10 +36,18 @@ The button checks only when you click it. Check for updates automatically in Set
 
 The Version row in Settings › Updates says why when MaxHQ can't update itself. Most often it runs from the wrong place.
 
+On a Mac:
+
 - "Running from its disk image": drag MaxHQ to Applications and open it from there.
 - "A temporary copy": macOS runs a copy because you opened it where it was downloaded. Move it to Applications and open it from there.
 - "Only from the Applications folder": move it there.
-- "Built from source": a copy you built yourself doesn't update. Build the new version the same way.
+
+On Linux:
+
+- "Installed from a package": a .deb or .rpm belongs to its package manager. Get the new package from MaxHQ's releases page.
+- "Can't replace its AppImage in this folder": move the AppImage to a folder you can write to, like ~/Applications.
+
+A copy you built yourself says "Built from source" and doesn't update. Build the new version the same way. On Windows and Linux, a copy moved somewhere by hand says the same, so install it with its setup or run the AppImage instead.
 
 When a check fails, the row says why. Click Check now to try again.
 

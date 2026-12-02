@@ -20,6 +20,8 @@ The permission mode sets what an agent does without asking. Pick it in the compo
 
 New agents on a device start in that device's Default mode, on the New agents card of the device's tab in Settings. Local ACP agents don't offer Auto.
 
+Agents on Windows run without a sandbox, so a command you let one run can do whatever your user can. They still ask for permission as their mode says. A Windows device's New agents card says so under Default mode, and so does the top of Settings › Permissions when the app runs on Windows.
+
 ## Use Auto mode
 <!-- id: permissions/auto -->
 

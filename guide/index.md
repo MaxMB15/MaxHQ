@@ -18,13 +18,13 @@ Each page covers one part of MaxHQ in short, task-shaped sections. Start with Ge
 - [Projects and workspaces](projects.md): projects, their settings, workspaces in containers and pull requests.
 - [Devices and links](devices.md): adding devices, maxd, links between devices and each device's settings.
 - [Local models](local-models.md): Local agents on your own hardware or a server you pick, and the Local models page.
-- [Phones](phones.md): pairing an iPhone, what the phone app does and how pushes reach it.
+- [Phones](phones.md): pairing an iPhone or Android phone, what the phone app does and how pushes reach it.
 - [Notes](notes.md): notes in Markdown for you and a project's agents.
 - [Terminals and ! commands](terminals.md): terminals beside an agent and commands from the composer.
-- [Ports and forwards](ports.md): ports agents listen on and forwarding them to this Mac.
+- [Ports and forwards](ports.md): ports agents listen on and forwarding them to this computer.
 - [Skills](skills.md): the skill library, global skills and each project's skills.
 - [Scheduled tasks](scheduled-tasks.md): prompts on a schedule, from a webhook or on GitHub events.
-- [Notifications](notifications.md): alerts, sounds, the Dock badge and phone pushes.
+- [Notifications](notifications.md): alerts, sounds, the app's badge and phone pushes.
 - [Permissions](permissions.md): what agents may do without asking, and how far agent tools go.
 - [Updates](updates.md): keeping the app, maxd and the agent CLIs up to date.
 - [Settings](settings.md): every Settings page and what its labels do.
