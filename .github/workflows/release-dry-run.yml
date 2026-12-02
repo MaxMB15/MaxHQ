@@ -10,14 +10,13 @@
 # upload ends up in the dry-run-release artifact, and the fleet the
 # installers carry in the fleet artifact.
 #
-# It runs on the cross-platform branches when a release file changes, and on
-# demand.
+# It runs on pushes to dev that change a release file, and on demand.
 
 name: Release dry run
 
 on:
   push:
-    branches: [int/cross-platform, "xplat/**"]
+    branches: [dev]
     paths:
       - .github/workflows/release*.yml
       - .github/actions/**
