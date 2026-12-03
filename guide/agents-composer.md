@@ -33,7 +33,7 @@ The mode says what an agent may do without asking you. Pick it in the New agent 
 - **Plan only** reads and plans, and changes nothing. Codex doesn't have it.
 - **Full access** never asks. Use it in a workspace container.
 
-Each device sets the **Default mode** for new agents in its **New agents** card. It's Auto on the computer the app runs on and Full access on remote devices until you change it. Running agents keep theirs.
+Each device sets the **Default mode** for new agents in its **New agents** card. It's Auto on a Mac and Full access on Windows and Linux until you change it. Running agents keep theirs.
 
 ## Set how hard an agent thinks
 <!-- id: agents-composer/effort -->

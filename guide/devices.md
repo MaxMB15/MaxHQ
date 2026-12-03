@@ -177,7 +177,7 @@ Tailscale is optional. Every feature works over plain SSH, and Tailscale only ad
 <!-- id: devices/new-agents -->
 <!-- covers: settings/device/new-agents -->
 
-Each device's settings are on its tab in Settings, under Devices and phones. Open it from Settings on the device's page, or pick the device's tab there. The New agents card sets the mode and effort new agents there start with. By default that's Auto on the computer the app runs on and Full access on remote devices. A Windows device's card notes that its agents run without a sandbox. See [Permissions](permissions.md).
+Each device's settings are on its tab in Settings, under Devices and phones. Open it from Settings on the device's page, or pick the device's tab there. The New agents card sets the mode and effort new agents there start with. By default that's Auto on a Mac and Full access on Windows and Linux. A Windows device's card notes that its agents run without a sandbox. See [Permissions](permissions.md).
 
 - Default mode: new agents here start in this mode unless you pick another. Running agents keep theirs.
 - Claude Code effort and Codex effort: the Effort level new agents start at, on a slider over the levels the device's logins list. Until you pick one, each agent starts at its model's own level.
