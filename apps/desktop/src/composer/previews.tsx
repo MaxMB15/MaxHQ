@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // What the text box shows in place of Markdown it can't draw over its own
-// characters: a diagram, a formula, a table, a callout or, in a note, a
+// characters: a diagram, a formula, a callout or, in a note, a
 // picture or raw HTML such as `<details>`. They use the feed's own views, so
 // what you see here is what the message shows once sent. ProseMirror owns the
 // text box, so each one sits in a small DOM node of its own.
@@ -14,9 +14,9 @@ import { Markdown, type Written } from "@/agent-view/markdown";
 import { loadMath, mathHtml, MathView } from "@/agent-view/math";
 
 /** The blocks that draw whole. */
-export type BlockKind = "mermaid" | "math" | "table" | "callout" | "image" | "html";
+export type BlockKind = "mermaid" | "math" | "callout" | "image" | "html";
 
-// A table with a pill keeps its source, so no piece ever draws from here.
+// A block with a pill keeps its source, so no piece ever draws from here.
 const WRITTEN: Written = { draw: () => null, plain: () => null };
 
 const Shown = ({ kind, source, reply }: { kind: BlockKind; source: string; reply: boolean }) => {
@@ -25,7 +25,6 @@ const Shown = ({ kind, source, reply }: { kind: BlockKind; source: string; reply
 			return <DiagramPreview source={source} />;
 		case "math":
 			return <MathView source={source} display />;
-		case "table":
 		case "image":
 			return <Markdown text={source} written={WRITTEN} />;
 		// A note draws a callout as a reply would, and the composer as a

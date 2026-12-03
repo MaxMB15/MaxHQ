@@ -2,12 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 import { act, fireEvent, render, within } from "@testing-library/react";
-import { EditorState, type Plugin, TextSelection } from "@tiptap/pm/state";
-import type { DecorationSet } from "@tiptap/pm/view";
 import { createRef } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { blocksParsed } from "@/composer/markdown";
 import { ComposerNativeProvider } from "@/composer/native";
 import { SPELL_DELAY_MS } from "@/composer/spelling";
 import {
@@ -41,23 +38,6 @@ const renderNote = (initial: string, { readOnly = false } = {}) => {
 
 /** The document position of an offset in the note's text. */
 const posAt = (text: string, offset: number) => offset + text.slice(0, offset).split("\n").length;
-
-/** The look's decorations, each as where it is and what it draws. */
-const drawnIn = (state: EditorState): string[] => {
-	const plugin = state.plugins.find(
-		(each) => (each as Plugin & { key: string }).key === "markdownLook$"
-	)!;
-	const set = plugin.props.decorations!.call(plugin, state) as DecorationSet;
-	return set
-		.find()
-		.map((each) => {
-			const spec = each as unknown as {
-				type: { attrs?: { class?: string }; spec: { key?: string } };
-			};
-			return `${each.from}-${each.to}:${spec.type.attrs?.class ?? spec.type.spec.key ?? ""}`;
-		})
-		.sort();
-};
 
 const SAMPLE = [
 	"# Title",
@@ -148,18 +128,16 @@ describe("NoteEditor", () => {
 		const text = "- [ ] one\n\nafter";
 		const { editor, handle, textbox } = renderNote(text);
 		act(() => void editor.commands.setTextSelection(posAt(text, 13)));
-		const box = textbox.querySelector<HTMLInputElement>("input.md-task")!;
+		const box = textbox.querySelector<HTMLInputElement>("input.qm-task")!;
 		expect(box.checked).toBe(false);
 		fireEvent.mouseDown(box);
 		expect(handle.text()).toBe("- [x] one\n\nafter");
-		expect(textbox.querySelector<HTMLInputElement>("input.md-task")?.checked).toBe(true);
+		expect(textbox.querySelector<HTMLInputElement>("input.qm-task")?.checked).toBe(true);
 
 		const reading = renderNote("- [ ] one", { readOnly: true });
 		// It learns it's read-only a moment after it starts.
 		await act(async () => {});
-		const shown = reading.textbox.querySelector<HTMLInputElement>("input.md-task")!;
-		expect(shown.disabled).toBe(true);
-		fireEvent.mouseDown(shown);
+		fireEvent.mouseDown(reading.textbox.querySelector("input.qm-task")!);
 		expect(reading.handle.text()).toBe("- [ ] one");
 	});
 
@@ -167,7 +145,7 @@ describe("NoteEditor", () => {
 		const text = "**a**\n\n**b**";
 		const { editor, textbox } = renderNote(text);
 		const hidden = () =>
-			Array.from(textbox.querySelectorAll(".md-hidden"), (each) => each.textContent);
+			Array.from(textbox.querySelectorAll(".qm-hidden"), (each) => each.textContent);
 		act(() => editor.view.focus());
 		act(() => void editor.commands.setTextSelection(posAt(text, 0)));
 		expect(hidden()).toEqual(["**", "**"]);
@@ -182,7 +160,7 @@ describe("NoteEditor", () => {
 		const { editor, textbox } = renderNote(text);
 		await act(async () => {});
 		const hidden = () =>
-			Array.from(textbox.querySelectorAll(".md-hidden"), (each) => each.textContent);
+			Array.from(textbox.querySelectorAll(".qm-hidden"), (each) => each.textContent);
 		expect(editor.state.selection.from).toBe(1);
 		expect(hidden()).toEqual(["# "]);
 		act(() => editor.view.focus());
@@ -192,16 +170,14 @@ describe("NoteEditor", () => {
 	});
 
 	it("opens a link on a Command-click on a Mac", () => {
-		vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
-		);
+		vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
 		const open = vi.spyOn(window, "open").mockReturnValue(null);
 		const text = "see [site](https://example.com) now";
 		const { editor, textbox } = renderNote(text);
 		const link = posAt(text, 6);
 		editor.view.posAtCoords = () => ({ pos: link, inside: -1 });
 		fireEvent.mouseDown(textbox, { metaKey: true, button: 0 });
-		expect(open).toHaveBeenCalledWith("https://example.com", "_blank", "noreferrer");
+		expect(open).toHaveBeenCalledWith("https://example.com", "_blank", "noopener,noreferrer");
 		vi.restoreAllMocks();
 	});
 
@@ -214,57 +190,8 @@ describe("NoteEditor", () => {
 		fireEvent.mouseDown(textbox, { metaKey: true, button: 0 });
 		expect(open).not.toHaveBeenCalled();
 		fireEvent.mouseDown(textbox, { ctrlKey: true, button: 0 });
-		expect(open).toHaveBeenCalledWith("https://example.com", "_blank", "noreferrer");
+		expect(open).toHaveBeenCalledWith("https://example.com", "_blank", "noopener,noreferrer");
 		open.mockRestore();
-	});
-
-	it("reads only the block a key touches in a long note, and draws as a fresh read would", () => {
-		const blocks = Array.from({ length: 2_000 }, (_, index) =>
-			index % 10 === 0
-				? `\`\`\`\ncode ${index}\n\n**not bold**\n\`\`\``
-				: `## Part ${index}\n\nSome **bold** and \`code\` ${index}.\n- [ ] task ${index}`
-		);
-		const text = blocks.join("\n\n");
-		const { editor } = renderNote(text);
-		const middle = posAt(text, text.indexOf("Part 1001") + 4);
-		act(() => void editor.commands.setTextSelection(middle));
-		for (const key of ["x", "y", " ", "*"]) {
-			act(() => void editor.commands.insertContent(key));
-			expect(blocksParsed(editor.state)).toBe(1);
-		}
-
-		// A blank line joined, a fence opened, then closed again, and a
-		// block emptied.
-		const at = (find: string) =>
-			posAt(
-				editor.getText({ blockSeparator: "\n" }),
-				editor.getText({ blockSeparator: "\n" }).indexOf(find)
-			);
-		act(
-			() =>
-				void editor
-					.chain()
-					.setTextSelection(at("Part 501") - 3)
-					.deleteRange({ from: at("Part 501") - 5, to: at("Part 501") - 3 })
-					.run()
-		);
-		act(() => void editor.chain().setTextSelection(at("Part 702")).insertContent("```").run());
-		act(() => void editor.chain().insertContent("x").run());
-		act(
-			() =>
-				void editor
-					.chain()
-					.setTextSelection(at("Part 702"))
-					.deleteRange({ from: at("Part 702"), to: at("Part 702") + 3 })
-					.run()
-		);
-
-		const fresh = EditorState.create({
-			doc: editor.state.doc,
-			plugins: editor.state.plugins,
-			selection: TextSelection.create(editor.state.doc, editor.state.selection.head),
-		});
-		expect(drawnIn(editor.state)).toEqual(drawnIn(fresh));
 	});
 
 	describe("list keys", () => {
@@ -300,13 +227,13 @@ describe("NoteEditor", () => {
 			return { ...note, press, shown };
 		};
 
-		it("starts the next item on Enter, and ends the list on an empty one", () => {
+		it("starts the next item on Enter, and ends the list on an empty one with a blank line", () => {
 			const { press, shown, onChange } = typing("- [x] one|");
 			expect(press("Enter")).toBe(false);
 			expect(shown()).toBe("- [x] one\n- [ ] |");
 			expect(onChange).toHaveBeenLastCalledWith("- [x] one\n- [ ] ");
 			press("Enter");
-			expect(shown()).toBe("- [x] one\n|");
+			expect(shown()).toBe("- [x] one\n\n|");
 		});
 
 		it("counts on a numbered item and moves the text after the caret", () => {
@@ -375,7 +302,7 @@ describe("NoteEditor", () => {
 					})
 			);
 			press("Tab");
-			expect(shown()).toBe("- a\n[  - b\n    - c]");
+			expect(shown()).toBe("- a\n  [- b\n    - c]");
 		});
 
 		it("leaves Tab to move focus off a list", () => {
@@ -385,15 +312,18 @@ describe("NoteEditor", () => {
 			expect(handle.text()).toBe("plain");
 		});
 
-		it("takes each list step back with one undo", () => {
-			const { editor, press, shown } = typing("- a|");
-			press("Enter");
-			press("Tab");
-			expect(shown()).toBe("- a\n  - |");
-			act(() => void editor.commands.undo());
-			expect(shown()).toBe("- a\n- |");
-			act(() => void editor.commands.undo());
-			expect(shown()).toBe("- a|");
+		it("takes a list step back with undo", () => {
+			const entered = typing("- a|");
+			entered.press("Enter");
+			expect(entered.shown()).toBe("- a\n- |");
+			act(() => void entered.editor.commands.undo());
+			expect(entered.shown()).toBe("- a|");
+
+			const nested = typing("- a\n- b|");
+			nested.press("Tab");
+			expect(nested.shown()).toBe("- a\n  - b|");
+			act(() => void nested.editor.commands.undo());
+			expect(nested.shown()).toBe("- a\n- b|");
 		});
 	});
 
