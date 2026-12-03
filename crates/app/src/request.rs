@@ -290,6 +290,10 @@ pub enum Request {
     StageOffered {
         device: DeviceId,
         paths: Vec<String>,
+        /// The agent they're for, whose vendor's limits a picture is
+        /// fitted to.
+        #[serde(default)]
+        agent: Option<AgentId>,
     },
     /// Readies files or folders the `@` menu found in an agent's folder, by
     /// the paths the search gave, with one result for each, in order. They
@@ -303,6 +307,9 @@ pub enum Request {
         name: String,
         mime: String,
         data: String,
+        /// The agent they're for, as for [`Request::StageOffered`].
+        #[serde(default)]
+        agent: Option<AgentId>,
     },
     /// Stops an upload or download. Its channel hears that it failed.
     CancelTransfer { transfer: TransferId },
@@ -2038,8 +2045,12 @@ impl<C: Connector> App<C> {
                 answer,
                 refs,
             } => Response::Answer(devices.answer(event, answer, refs).await?),
-            Request::StageOffered { device, paths } => {
-                let stage = |path| stage_path(devices, device, path);
+            Request::StageOffered {
+                device,
+                paths,
+                agent,
+            } => {
+                let stage = |path| stage_path(devices, device, path, agent);
                 Response::StageOffered(stage_each(&self.offered, paths, stage).await)
             }
             Request::StageFound { agent, paths } => {
@@ -2047,6 +2058,7 @@ impl<C: Connector> App<C> {
                 for path in paths {
                     let action = ClientMessage::StageAttachment {
                         key: IdempotencyKey::generate(),
+                        agent: None,
                         source: AttachmentSource::Found { agent, path },
                     };
                     replies.push(devices.act(action).await.into());
@@ -2058,9 +2070,10 @@ impl<C: Connector> App<C> {
                 name,
                 mime,
                 data,
+                agent,
             } => {
                 let source = AttachmentSource::Bytes { name, mime, data };
-                Response::StagePasted(devices.stage(device, source).await?)
+                Response::StagePasted(devices.stage(device, source, agent).await?)
             }
             Request::CancelTransfer { transfer } => {
                 devices.cancel_transfer(transfer);

@@ -23,6 +23,7 @@ pub mod fleet;
 pub mod forwards;
 #[cfg(feature = "desktop")]
 pub mod hang_watch;
+pub mod heic;
 pub mod hidden;
 pub mod host_fix;
 pub mod keys;

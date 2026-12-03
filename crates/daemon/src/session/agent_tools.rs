@@ -1885,8 +1885,9 @@ async fn install_source(
             .unwrap_or_else(|err| Err(format!("the read stopped: {err}")))?
         }
         PlaceHost::Guest { .. } => {
+            // A skill to install, not a picture for an agent.
             let staged = files
-                .stage_found(place, AttachmentId::generate(), &path)
+                .stage_found(place, AttachmentId::generate(), &path, None)
                 .await?;
             (PathBuf::from(staged.path), staged.bytes)
         }

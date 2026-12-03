@@ -6,11 +6,10 @@
 //!
 //! - Agents take PNG, JPEG, GIF and WebP. HEIC, HEIF, TIFF and BMP become a
 //!   JPEG, or a PNG when parts of the picture can be seen through.
-//! - Claude takes up to 8000 pixels a side, shrinks anything past about
-//!   1568 itself, takes 2000 a side when a message holds many pictures, and
-//!   5 MB a picture once encoded on some of its hosts. Codex shrinks past
-//!   2048, and Cursor says nothing. So one target fits them all: a long
-//!   edge of [`LONG_EDGE`] and [`BYTE_CAP`] bytes.
+//! - Each vendor's agents get their own [`Target`], a long edge and a byte
+//!   cap, from the device's settings (see
+//!   [`maxhq_protocol::pictures::PictureSettings`]). With fitting off a
+//!   picture goes as it came, and nothing here is called.
 //! - A picture within both goes as it came, byte for byte. One past either
 //!   shrinks, keeping its shape, and a JPEG is saved at lower qualities and
 //!   smaller sizes until it's within the byte cap.
@@ -29,18 +28,12 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, ImageResult};
+use maxhq_os::picture::{self as system, Heif, Saved};
+pub use maxhq_protocol::pictures::PictureTarget as Target;
 use maxhq_protocol::timeline::PictureFit;
 use thiserror::Error;
 
 use crate::thumbnail;
-
-/// The longest edge a picture goes to an agent at, in pixels. A larger one
-/// shrinks to it, keeping its shape.
-pub const LONG_EDGE: u32 = 2000;
-
-/// The most bytes a picture goes to an agent as: 5 MB once base64 adds a
-/// third.
-pub const BYTE_CAP: usize = 3_750_000;
 
 /// How large a picture's file can be and still be read to fit it.
 pub const READ_CAP: u64 = 64 * 1024 * 1024;
@@ -73,8 +66,10 @@ impl Format {
     /// The format of the picture in `bytes`, from how it starts, or none when
     /// it's no picture known here.
     pub fn detect(bytes: &[u8]) -> Option<Self> {
-        if let Some(format) = heif_brand(bytes) {
-            return Some(format);
+        match system::heif(bytes) {
+            Some(Heif::Heic) => return Some(Self::Heic),
+            Some(Heif::Heif) => return Some(Self::Heif),
+            None => {}
         }
         Some(match image::guess_format(bytes).ok()? {
             ImageFormat::Png => Self::Png,
@@ -155,37 +150,6 @@ pub fn is_picture_extension(extension: &str) -> bool {
     })
 }
 
-/// HEIC or HEIF, from the brands in the file's first box. AVIF shares the
-/// container and is neither.
-fn heif_brand(bytes: &[u8]) -> Option<Format> {
-    const HEIC: [&[u8; 4]; 8] = [
-        b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"hevm", b"hevs",
-    ];
-    if bytes.get(4..8)? != b"ftyp" {
-        return None;
-    }
-    let size = usize::try_from(u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?)).ok()?;
-    let major: &[u8; 4] = bytes.get(8..12)?.try_into().ok()?;
-    if HEIC.contains(&major) {
-        return Some(Format::Heic);
-    }
-    if major != b"mif1" && major != b"msf1" {
-        return None;
-    }
-    let compatible = bytes.get(16..size.min(bytes.len()).max(16))?;
-    let (brands, _) = compatible.as_chunks::<4>();
-    if brands.iter().any(|brand| HEIC.contains(&brand)) {
-        Some(Format::Heic)
-    } else if brands
-        .iter()
-        .any(|brand| brand == b"avif" || brand == b"avis")
-    {
-        None
-    } else {
-        Some(Format::Heif)
-    }
-}
-
 /// A picture saved again to fit what agents take.
 #[derive(Debug)]
 pub struct Fitted {
@@ -213,7 +177,6 @@ impl Fitted {
 #[derive(Debug, Error)]
 pub enum FitError {
     /// Nothing on this device decodes the format. A Mac decodes them all.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     #[error("{0} pictures can't be converted on this device. Save it as JPEG or PNG and attach it again")]
     Unsupported(&'static str),
     /// The picture didn't decode.
@@ -226,31 +189,31 @@ pub enum FitError {
     },
 }
 
-/// The picture in `bytes` saved again to fit what agents take, or none when
-/// it goes as it is: it fits already, it's no picture known here, or it's in
+/// The picture in `bytes` saved again to fit `target`, or none when it
+/// goes as it is: it fits already, it's no picture known here, or it's in
 /// a format agents take and won't decode, so they get the same chance at it
 /// they always had. A format agents don't take must convert, or it's
 /// refused.
-pub fn fit(bytes: &[u8]) -> Result<Option<Fitted>, FitError> {
+pub fn fit(bytes: &[u8], target: Target) -> Result<Option<Fitted>, FitError> {
     let Some(from) = Format::detect(bytes) else {
         return Ok(None);
     };
     if from.taken() {
-        return Ok(shrink(bytes, from));
+        return Ok(shrink(bytes, from, target));
     }
-    convert(bytes, from).map(Some)
+    convert(bytes, from, target).map(Some)
 }
 
 /// A picture in a format agents take, shrunk when it's past the long edge
 /// or the byte cap. Only the header is read to tell.
-fn shrink(bytes: &[u8], from: Format) -> Option<Fitted> {
+fn shrink(bytes: &[u8], from: Format, target: Target) -> Option<Fitted> {
     let fitted = long_edge(bytes).and_then(|long| {
-        if long <= LONG_EDGE && bytes.len() <= BYTE_CAP {
+        if long <= target.long_edge && bytes.len() <= cap(target) {
             return Ok(None);
         }
         let (picture, profile) = decode(bytes)?;
         let lossless = matches!(from, Format::Png | Format::Gif);
-        save(&picture, profile, lossless, long, BYTE_CAP).map(Some)
+        save(&picture, profile, lossless, long, target).map(Some)
     });
     match fitted {
         Ok(saved) => saved.map(|(bytes, format, long_edge)| Fitted {
@@ -266,14 +229,19 @@ fn shrink(bytes: &[u8], from: Format) -> Option<Fitted> {
     }
 }
 
+/// The target's byte cap.
+fn cap(target: Target) -> usize {
+    usize::try_from(target.bytes).unwrap_or(usize::MAX)
+}
+
 /// A picture in a format agents don't take, as a JPEG or PNG.
-fn convert(bytes: &[u8], from: Format) -> Result<Fitted, FitError> {
+fn convert(bytes: &[u8], from: Format, target: Target) -> Result<Fitted, FitError> {
     let failed = |reason: String| FitError::Failed {
         format: from.name(),
         reason,
     };
     let (picture, profile, long) = match from {
-        Format::Heic | Format::Heif => by_system(bytes, from)?,
+        Format::Heic | Format::Heif => by_system(bytes, from, target)?,
         _ => match decode(bytes) {
             Ok((picture, profile)) => {
                 let long = picture.width().max(picture.height());
@@ -281,12 +249,12 @@ fn convert(bytes: &[u8], from: Format) -> Result<Fitted, FitError> {
             }
             // The system reads what the decoders here don't, such as a
             // TIFF compressed in a way they lack.
-            Err(_) if cfg!(target_os = "macos") => by_system(bytes, from)?,
+            Err(_) if cfg!(target_os = "macos") => by_system(bytes, from, target)?,
             Err(error) => return Err(failed(error.to_string())),
         },
     };
-    let (bytes, format, long_edge) = save(&picture, profile, false, long, BYTE_CAP)
-        .map_err(|error| failed(error.to_string()))?;
+    let (bytes, format, long_edge) =
+        save(&picture, profile, false, long, target).map_err(|error| failed(error.to_string()))?;
     Ok(Fitted {
         bytes,
         format,
@@ -295,25 +263,26 @@ fn convert(bytes: &[u8], from: Format) -> Result<Fitted, FitError> {
     })
 }
 
-/// The picture decoded by the system, already within [`LONG_EDGE`], with
-/// the long edge it had.
-#[cfg(target_os = "macos")]
-fn by_system(bytes: &[u8], from: Format) -> Result<(DynamicImage, Option<Vec<u8>>, u32), FitError> {
+/// The picture decoded by the system, already within the target's long
+/// edge, with the long edge it had. Only a Mac has a decoder for HEIC.
+fn by_system(
+    bytes: &[u8],
+    from: Format,
+    target: Target,
+) -> Result<(DynamicImage, Option<Vec<u8>>, u32), FitError> {
     let failed = |reason: String| FitError::Failed {
         format: from.name(),
         reason,
     };
-    let (png, long) = system::png(bytes, LONG_EDGE).map_err(failed)?;
+    let (png, long) =
+        system::convert(bytes, Some(target.long_edge), Saved::Png).map_err(|error| match error
+            .kind()
+        {
+            std::io::ErrorKind::Unsupported => FitError::Unsupported(from.name()),
+            _ => failed(error.to_string()),
+        })?;
     let (picture, profile) = decode(&png).map_err(|error| failed(error.to_string()))?;
     Ok((picture, profile, long))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn by_system(
-    _bytes: &[u8],
-    from: Format,
-) -> Result<(DynamicImage, Option<Vec<u8>>, u32), FitError> {
-    Err(FitError::Unsupported(from.name()))
 }
 
 /// The long edge the picture in `bytes` says it has, from its header.
@@ -351,7 +320,7 @@ pub fn encode(
     picture.write_with_encoder(encoder)
 }
 
-/// The picture saved within [`LONG_EDGE`] and `cap` bytes: its bytes,
+/// The picture saved within the target's long edge and bytes: its bytes,
 /// their format, and the long edge it shrank to from `long`, if it did.
 /// One with see-through parts stays a PNG. `lossless` tries a PNG first for
 /// an opaque one too, as for a screenshot, before a JPEG at falling
@@ -362,11 +331,12 @@ fn save(
     profile: Option<Vec<u8>>,
     lossless: bool,
     long: u32,
-    cap: usize,
+    target: Target,
 ) -> ImageResult<(Vec<u8>, Format, Option<u32>)> {
+    let cap = cap(target);
     let clear = thumbnail::see_through(picture);
     let own = picture.width().max(picture.height());
-    let mut edge = own.min(LONG_EDGE);
+    let mut edge = own.min(target.long_edge);
     loop {
         let last = edge <= SMALLEST_EDGE;
         let sized = if edge < own {
@@ -402,209 +372,26 @@ fn save(
     }
 }
 
-/// The calls into ImageIO, which decodes HEIC on a Mac.
-#[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
-mod system {
-    use std::ptr;
-
-    use core_foundation::base::{kCFAllocatorDefault, CFType, CFTypeRef, TCFType};
-    use core_foundation::boolean::CFBoolean;
-    use core_foundation::data::{CFData, CFDataCreateMutable, CFDataRef, CFMutableDataRef};
-    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
-    use core_foundation::number::CFNumber;
-    use core_foundation::string::{CFString, CFStringRef};
-
-    #[link(name = "ImageIO", kind = "framework")]
-    unsafe extern "C" {
-        static kCGImageSourceCreateThumbnailFromImageAlways: CFStringRef;
-        static kCGImageSourceCreateThumbnailWithTransform: CFStringRef;
-        static kCGImageSourceThumbnailMaxPixelSize: CFStringRef;
-        static kCGImagePropertyPixelWidth: CFStringRef;
-        static kCGImagePropertyPixelHeight: CFStringRef;
-        fn CGImageSourceCreateWithData(data: CFDataRef, options: CFDictionaryRef) -> CFTypeRef;
-        fn CGImageSourceGetPrimaryImageIndex(source: CFTypeRef) -> usize;
-        fn CGImageSourceCopyPropertiesAtIndex(
-            source: CFTypeRef,
-            index: usize,
-            options: CFDictionaryRef,
-        ) -> CFDictionaryRef;
-        fn CGImageSourceCreateThumbnailAtIndex(
-            source: CFTypeRef,
-            index: usize,
-            options: CFDictionaryRef,
-        ) -> CFTypeRef;
-        #[cfg(test)]
-        fn CGImageSourceCreateImageAtIndex(
-            source: CFTypeRef,
-            index: usize,
-            options: CFDictionaryRef,
-        ) -> CFTypeRef;
-        fn CGImageDestinationCreateWithData(
-            data: CFMutableDataRef,
-            kind: CFStringRef,
-            count: usize,
-            options: CFDictionaryRef,
-        ) -> CFTypeRef;
-        fn CGImageDestinationAddImage(
-            destination: CFTypeRef,
-            image: CFTypeRef,
-            properties: CFDictionaryRef,
-        );
-        fn CGImageDestinationFinalize(destination: CFTypeRef) -> bool;
-    }
-
-    /// The picture in `bytes`, upright and within `long_edge`, as a PNG,
-    /// with the long edge it had. Nothing the camera noted goes with it.
-    pub fn png(bytes: &[u8], long_edge: u32) -> Result<(Vec<u8>, u32), String> {
-        let source = source(bytes).ok_or("the system can't read it")?;
-        // SAFETY: `source` is a live image source.
-        let index = unsafe { CGImageSourceGetPrimaryImageIndex(source.as_CFTypeRef()) };
-        let long = long_side(&source, index).ok_or("the system can't tell its size")?;
-        let options = CFDictionary::from_CFType_pairs(&[
-            (key(Key::Always), CFBoolean::true_value().as_CFType()),
-            (key(Key::Transform), CFBoolean::true_value().as_CFType()),
-            (
-                key(Key::MaxSize),
-                CFNumber::from(i64::from(long.min(long_edge))).as_CFType(),
-            ),
-        ]);
-        // SAFETY: `source` is a live image source and `options` a live
-        // dictionary. A Create call's result is the caller's to release.
-        let image = unsafe {
-            CGImageSourceCreateThumbnailAtIndex(
-                source.as_CFTypeRef(),
-                index,
-                options.as_concrete_TypeRef(),
-            )
-        };
-        if image.is_null() {
-            return Err("the system can't decode it".to_owned());
-        }
-        // SAFETY: as above, released once when `image` drops.
-        let image = unsafe { CFType::wrap_under_create_rule(image) };
-        let png = write(&image, "public.png").ok_or("the system can't save it as a PNG")?;
-        Ok((png, long))
-    }
-
-    /// The picture in `bytes` saved as `kind`, a type such as `public.heic`,
-    /// or none when the system can't write that type here.
-    #[cfg(test)]
-    pub fn saved_as(bytes: &[u8], kind: &str) -> Option<Vec<u8>> {
-        let source = source(bytes)?;
-        // SAFETY: `source` is a live image source, and null options are
-        // allowed. A Create call's result is the caller's to release.
-        let image =
-            unsafe { CGImageSourceCreateImageAtIndex(source.as_CFTypeRef(), 0, ptr::null()) };
-        if image.is_null() {
-            return None;
-        }
-        // SAFETY: as above, released once when `image` drops.
-        let image = unsafe { CFType::wrap_under_create_rule(image) };
-        write(&image, kind)
-    }
-
-    /// An image source over `bytes`.
-    fn source(bytes: &[u8]) -> Option<CFType> {
-        let data = CFData::from_buffer(bytes);
-        // SAFETY: `data` is a live CFData, and null options are allowed.
-        let source =
-            unsafe { CGImageSourceCreateWithData(data.as_concrete_TypeRef(), ptr::null()) };
-        // SAFETY: a Create call's result is the caller's to release, which
-        // the create rule does on drop. The source keeps its own hold on
-        // `data`.
-        (!source.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(source) })
-    }
-
-    /// The longer of the picture's width and height, in pixels.
-    fn long_side(source: &CFType, index: usize) -> Option<u32> {
-        // SAFETY: `source` is a live image source, and null options are
-        // allowed.
-        let properties = unsafe {
-            CGImageSourceCopyPropertiesAtIndex(source.as_CFTypeRef(), index, ptr::null())
-        };
-        if properties.is_null() {
-            return None;
-        }
-        // SAFETY: a Copy call's result is the caller's to release, which the
-        // create rule does on drop.
-        let properties: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_create_rule(properties) };
-        let side = |name| {
-            properties
-                .find(key(name))
-                .and_then(|value| value.downcast::<CFNumber>())
-                .and_then(|number| number.to_i64())
-                .and_then(|number| u32::try_from(number).ok())
-        };
-        Some(side(Key::Width)?.max(side(Key::Height)?))
-    }
-
-    /// `image` encoded as `kind`, with no properties of its own.
-    fn write(image: &CFType, kind: &str) -> Option<Vec<u8>> {
-        // SAFETY: the default allocator, and no cap on the length.
-        let raw = unsafe { CFDataCreateMutable(kCFAllocatorDefault, 0) };
-        if raw.is_null() {
-            return None;
-        }
-        // SAFETY: a Create call's result is the caller's to release, which
-        // the create rule does on drop. `raw` stays valid while `out` lives.
-        let out = unsafe { CFData::wrap_under_create_rule(raw as CFDataRef) };
-        let kind = CFString::new(kind);
-        // SAFETY: `raw` is a live mutable data and `kind` a live string, and
-        // null options are allowed.
-        let destination = unsafe {
-            CGImageDestinationCreateWithData(raw, kind.as_concrete_TypeRef(), 1, ptr::null())
-        };
-        if destination.is_null() {
-            return None;
-        }
-        // SAFETY: as above, released once when `destination` drops.
-        let destination = unsafe { CFType::wrap_under_create_rule(destination) };
-        // SAFETY: `destination` and `image` are live, and no properties
-        // means none of the source's metadata is written.
-        let done = unsafe {
-            CGImageDestinationAddImage(
-                destination.as_CFTypeRef(),
-                image.as_CFTypeRef(),
-                ptr::null(),
-            );
-            CGImageDestinationFinalize(destination.as_CFTypeRef())
-        };
-        done.then(|| out.bytes().to_vec())
-    }
-
-    /// Which constant the framework names a key with.
-    #[derive(Clone, Copy)]
-    enum Key {
-        Always,
-        Transform,
-        MaxSize,
-        Width,
-        Height,
-    }
-
-    fn key(name: Key) -> CFString {
-        // SAFETY: the keys are constants the framework keeps for the life
-        // of the process, so taking them under the get rule retains them.
-        unsafe {
-            CFString::wrap_under_get_rule(match name {
-                Key::Always => kCGImageSourceCreateThumbnailFromImageAlways,
-                Key::Transform => kCGImageSourceCreateThumbnailWithTransform,
-                Key::MaxSize => kCGImageSourceThumbnailMaxPixelSize,
-                Key::Width => kCGImagePropertyPixelWidth,
-                Key::Height => kCGImagePropertyPixelHeight,
-            })
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::codecs::bmp::BmpEncoder;
     use image::codecs::tiff::TiffEncoder;
     use image::{GenericImageView, Rgb, RgbImage, Rgba, RgbaImage};
+
+    /// The target for a vendor whose documentation gives none.
+    const SHARED: Target = Target {
+        long_edge: 2000,
+        bytes: 3_750_000,
+    };
+
+    /// The shared long edge with a byte cap of `bytes`.
+    fn capped(bytes: usize) -> Target {
+        Target {
+            long_edge: SHARED.long_edge,
+            bytes: u32::try_from(bytes).unwrap(),
+        }
+    }
 
     /// A picture with a gradient, so a resize has something to blend.
     fn gradient(width: u32, height: u32) -> DynamicImage {
@@ -719,19 +506,19 @@ mod tests {
     #[test]
     fn a_picture_that_fits_goes_as_it_came() {
         let png = saved(&gradient(2000, 40), ImageFormat::Png);
-        assert!(fit(&png).unwrap().is_none());
+        assert!(fit(&png, SHARED).unwrap().is_none());
         let photo = jpeg(&gradient(1200, 900));
-        assert!(fit(&photo).unwrap().is_none());
-        assert!(fit(b"not a picture").unwrap().is_none());
+        assert!(fit(&photo, SHARED).unwrap().is_none());
+        assert!(fit(b"not a picture", SHARED).unwrap().is_none());
         // One in a format agents take that won't decode goes as it is too.
         let mut broken = saved(&gradient(3000, 10), ImageFormat::Png);
         broken.truncate(60);
-        assert!(fit(&broken).unwrap().is_none());
+        assert!(fit(&broken, SHARED).unwrap().is_none());
     }
 
     #[test]
     fn a_large_picture_shrinks_to_the_long_edge_keeping_its_shape() {
-        let wide = fit(&saved(&gradient(2400, 300), ImageFormat::Png))
+        let wide = fit(&saved(&gradient(2400, 300), ImageFormat::Png), SHARED)
             .unwrap()
             .expect("shrunk");
         assert_eq!(shape(&wide.bytes), (Format::Png, (2000, 250)));
@@ -743,9 +530,25 @@ mod tests {
             }
         );
 
-        let tall = fit(&jpeg(&gradient(150, 2400))).unwrap().expect("shrunk");
+        let tall = fit(&jpeg(&gradient(150, 2400)), SHARED)
+            .unwrap()
+            .expect("shrunk");
         assert_eq!(shape(&tall.bytes), (Format::Jpeg, (125, 2000)));
         assert_eq!(tall.from, Format::Jpeg);
+    }
+
+    #[test]
+    fn each_vendor_gets_a_picture_at_its_own_long_edge() {
+        use maxhq_protocol::pictures::{PictureSettings, PictureVendor};
+        let settings = PictureSettings::default();
+        let png = saved(&gradient(2400, 300), ImageFormat::Png);
+        let to = |vendor| fit(&png, settings.target(vendor).unwrap()).unwrap();
+        // Claude takes up to 2576 pixels, so it goes as it came.
+        assert!(to(PictureVendor::Claude).is_none());
+        let codex = to(PictureVendor::Codex).expect("shrunk");
+        assert_eq!(shape(&codex.bytes), (Format::Png, (2048, 256)));
+        let cursor = to(PictureVendor::Cursor).expect("shrunk");
+        assert_eq!(shape(&cursor.bytes), (Format::Png, (2000, 250)));
     }
 
     #[test]
@@ -755,12 +558,13 @@ mod tests {
         let photo = jpeg(&picture);
         assert!(photo.len() < png.len());
         // A PNG within the cap stays one.
-        let (bytes, format, long_edge) = save(&picture, None, true, 600, png.len()).unwrap();
+        let (bytes, format, long_edge) =
+            save(&picture, None, true, 600, capped(png.len())).unwrap();
         assert_eq!((format, long_edge), (Format::Png, None));
         assert_eq!(shape(&bytes), (Format::Png, (600, 400)));
         // Past it, an opaque picture goes as a JPEG of the same size.
         let cap = (png.len() + photo.len()) / 2;
-        let (bytes, format, long_edge) = save(&picture, None, true, 600, cap).unwrap();
+        let (bytes, format, long_edge) = save(&picture, None, true, 600, capped(cap)).unwrap();
         assert_eq!((format, long_edge), (Format::Jpeg, None));
         assert!(bytes.len() <= cap);
         assert_eq!(shape(&bytes), (Format::Jpeg, (600, 400)));
@@ -774,7 +578,7 @@ mod tests {
         encode(&DynamicImage::ImageRgb8(picture.to_rgb8()), encoder, None).unwrap();
         // No quality fits at full size, and a quarter smaller one does.
         let cap = lowest.len() * 3 / 4;
-        let (bytes, format, long_edge) = save(&picture, None, false, 800, cap).unwrap();
+        let (bytes, format, long_edge) = save(&picture, None, false, 800, capped(cap)).unwrap();
         assert_eq!((format, long_edge), (Format::Jpeg, Some(600)));
         assert!(bytes.len() <= cap, "{} past {cap}", bytes.len());
         assert_eq!(shape(&bytes), (Format::Jpeg, (600, 450)));
@@ -785,12 +589,12 @@ mod tests {
         let picture = noise(800, 600, true);
         let png = saved(&picture, ImageFormat::Png);
         let cap = png.len() * 3 / 4;
-        let (bytes, format, long_edge) = save(&picture, None, false, 800, cap).unwrap();
+        let (bytes, format, long_edge) = save(&picture, None, false, 800, capped(cap)).unwrap();
         assert_eq!((format, long_edge), (Format::Png, Some(600)));
         assert!(bytes.len() <= cap, "{} past {cap}", bytes.len());
         assert!(image::load_from_memory(&bytes).unwrap().color().has_alpha());
         // At the smallest edge it goes whatever its size.
-        let (_, format, long_edge) = save(&picture, None, false, 800, 10).unwrap();
+        let (_, format, long_edge) = save(&picture, None, false, 800, capped(10)).unwrap();
         assert_eq!((format, long_edge), (Format::Png, Some(SMALLEST_EDGE)));
     }
 
@@ -801,7 +605,7 @@ mod tests {
         opaque
             .write_with_encoder(TiffEncoder::new(&mut tiff))
             .unwrap();
-        let fitted = fit(tiff.get_ref()).unwrap().expect("converted");
+        let fitted = fit(tiff.get_ref(), SHARED).unwrap().expect("converted");
         assert_eq!(shape(&fitted.bytes), (Format::Jpeg, (64, 48)));
         assert_eq!(
             fitted.note(),
@@ -815,14 +619,14 @@ mod tests {
         opaque
             .write_with_encoder(BmpEncoder::new(&mut bmp))
             .unwrap();
-        let fitted = fit(&bmp).unwrap().expect("converted");
+        let fitted = fit(&bmp, SHARED).unwrap().expect("converted");
         assert_eq!(shape(&fitted.bytes), (Format::Jpeg, (64, 48)));
         assert_eq!(fitted.from, Format::Bmp);
 
         let clear = DynamicImage::ImageRgba8(RgbaImage::from_fn(40, 30, |x, _| {
             Rgba([200, 10, 10, if x < 20 { 255 } else { 0 }])
         }));
-        let fitted = fit(&saved(&clear, ImageFormat::Tiff))
+        let fitted = fit(&saved(&clear, ImageFormat::Tiff), SHARED)
             .unwrap()
             .expect("converted");
         assert_eq!(shape(&fitted.bytes), (Format::Png, (40, 30)));
@@ -858,7 +662,7 @@ mod tests {
             .unwrap();
         assert!(photo.windows(6).any(|window| window == b"Exif\0\0"));
 
-        let fitted = fit(&photo).unwrap().expect("shrunk");
+        let fitted = fit(&photo, SHARED).unwrap().expect("shrunk");
         assert!(!fitted.bytes.windows(6).any(|window| window == b"Exif\0\0"));
         // The turn is in the pixels now: it stands taller than wide.
         assert_eq!(shape(&fitted.bytes), (Format::Jpeg, (100, 2000)));
@@ -871,7 +675,7 @@ mod tests {
         let mut encoder = PngEncoder::new(&mut png);
         encoder.set_icc_profile(profile.clone()).unwrap();
         gradient(2200, 100).write_with_encoder(encoder).unwrap();
-        let fitted = fit(&png).unwrap().expect("shrunk");
+        let fitted = fit(&png, SHARED).unwrap().expect("shrunk");
         let mut decoder = thumbnail::open(&fitted.bytes, DECODE_CAP).unwrap();
         assert_eq!(decoder.icc_profile().unwrap(), Some(profile));
     }
@@ -880,12 +684,12 @@ mod tests {
     #[test]
     fn a_heic_photo_converts_through_the_system() {
         let png = saved(&gradient(2100, 1050), ImageFormat::Png);
-        let Some(heic) = system::saved_as(&png, "public.heic") else {
+        let Ok(heic) = system::save_as(&png, "public.heic") else {
             eprintln!("skipped: this Mac can't write HEIC");
             return;
         };
         assert_eq!(Format::detect(&heic), Some(Format::Heic));
-        let fitted = fit(&heic).unwrap().expect("converted");
+        let fitted = fit(&heic, SHARED).unwrap().expect("converted");
         assert_eq!(shape(&fitted.bytes), (Format::Jpeg, (2000, 1000)));
         assert_eq!(
             fitted.note(),
@@ -896,9 +700,9 @@ mod tests {
         );
         assert!(!fitted.bytes.windows(6).any(|window| window == b"Exif\0\0"));
 
-        let small = system::saved_as(&saved(&gradient(300, 200), ImageFormat::Png), "public.heic")
+        let small = system::save_as(&saved(&gradient(300, 200), ImageFormat::Png), "public.heic")
             .expect("written as above");
-        let fitted = fit(&small).unwrap().expect("converted");
+        let fitted = fit(&small, SHARED).unwrap().expect("converted");
         assert_eq!(shape(&fitted.bytes), (Format::Jpeg, (300, 200)));
         assert_eq!(fitted.note().long_edge, None);
     }
@@ -907,7 +711,7 @@ mod tests {
     #[test]
     fn heic_is_refused_where_nothing_decodes_it() {
         let heic = ftyp(b"heic", &[b"mif1", b"heic"]);
-        let error = fit(&heic).unwrap_err();
+        let error = fit(&heic, SHARED).unwrap_err();
         assert!(matches!(error, FitError::Unsupported("HEIC")));
         assert_eq!(
             error.to_string(),
@@ -923,8 +727,27 @@ mod tests {
             .unwrap();
         bmp.truncate(40);
         assert!(matches!(
-            fit(&bmp),
+            fit(&bmp, SHARED),
             Err(FitError::Failed { format: "BMP", .. })
         ));
+    }
+
+    #[test]
+    fn a_very_large_photo_is_within_the_decode_cap() {
+        // A JPEG's start, with 16320 by 12240 pixels in three components.
+        let mut bytes = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+        bytes.extend([1; 64]);
+        bytes.extend([0xff, 0xc0, 0, 17, 8]);
+        bytes.extend(12240u16.to_be_bytes());
+        bytes.extend(16320u16.to_be_bytes());
+        bytes.extend([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
+        bytes.extend([0xff, 0xc4, 0, 20, 0, 1]);
+        bytes.extend([0; 16]);
+        bytes.extend([0xff, 0xc4, 0, 20, 0x10, 1]);
+        bytes.extend([0; 16]);
+        bytes.extend([0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0]);
+        bytes.extend([0; 16]);
+        bytes.extend([0xff, 0xd9]);
+        assert!(crate::thumbnail::open(&bytes, DECODE_CAP).is_ok());
     }
 }

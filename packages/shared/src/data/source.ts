@@ -481,20 +481,28 @@ export type DataSource = HelperCalls & {
 		answer: AttentionAnswer,
 		refs?: readonly InlineRef[]
 	) => Promise<ActionResult>;
-	/** Readies files or folders on a device to send, one result for each path. */
-	readonly stageAttachments: (device: DeviceId, paths: string[]) => Promise<ActionResult[]>;
+	/**
+	 * Readies files or folders on a device to send, one result for each path.
+	 * `agent` is who they're for, so a picture fits its vendor's limits.
+	 */
+	readonly stageAttachments: (
+		device: DeviceId,
+		paths: string[],
+		agent?: AgentId | null
+	) => Promise<ActionResult[]>;
 	/**
 	 * Readies files or folders the `@` menu found in an agent's folder, by
 	 * the paths `findPaths` gave, one result for each. They stage on the
 	 * agent's device from the folder the search looked in.
 	 */
 	readonly stageFound: (agent: AgentId, paths: string[]) => Promise<ActionResult[]>;
-	/** Readies pasted bytes to send to an agent on a device. */
+	/** Readies pasted bytes to send to an agent on a device, as for `stageAttachments`. */
 	readonly stagePasted: (
 		device: DeviceId,
 		name: string,
 		mime: string,
-		bytes: Uint8Array
+		bytes: Uint8Array,
+		agent?: AgentId | null
 	) => Promise<ActionResult>;
 	/** Changes a device's settings. */
 	readonly setDeviceSettings: (settings: DeviceSettings) => Promise<ActionResult>;

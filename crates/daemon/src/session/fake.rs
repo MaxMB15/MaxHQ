@@ -1691,8 +1691,12 @@ pub type Delivered = (Place, Vec<AttachmentId>);
 /// One send the fake collected: where, for which call, and the paths.
 pub type Collected = (Place, String, Vec<String>);
 
-/// One path the `@` menu found that the fake copied out: where, and the path.
-pub type Found = (Place, String);
+/// One path the `@` menu found that the fake copied out: where, the path,
+/// and what a picture was fitted to.
+pub type Found = (Place, String, Option<crate::picture::Target>);
+
+/// One file an open checked: where, and the path.
+pub type Opened = (Place, String);
 
 /// File delivery that moves staged attachments into the place's folder by
 /// name only, and records each delivery.
@@ -1706,7 +1710,7 @@ pub struct FakeFiles {
     delivered: Arc<Mutex<Vec<Delivered>>>,
     collected: Arc<Mutex<Vec<Collected>>>,
     found: Arc<Mutex<Vec<Found>>>,
-    looked: Arc<Mutex<Vec<Found>>>,
+    looked: Arc<Mutex<Vec<Opened>>>,
     shown: Arc<Mutex<Vec<(Place, String, String)>>>,
 }
 
@@ -1749,7 +1753,7 @@ impl FakeFiles {
     }
 
     /// Each file an open checked, and where, in order.
-    pub fn looked(&self) -> Vec<Found> {
+    pub fn looked(&self) -> Vec<Opened> {
         lock(&self.looked).clone()
     }
 
@@ -1858,8 +1862,9 @@ impl AgentFiles for FakeFiles {
         place: &Place,
         id: AttachmentId,
         path: &str,
+        target: Option<crate::picture::Target>,
     ) -> BoxFuture<Result<AttachmentRef, String>> {
-        lock(&self.found).push((place.clone(), path.to_owned()));
+        lock(&self.found).push((place.clone(), path.to_owned(), target));
         let name = Path::new(path).file_name().map_or_else(
             || path.to_owned(),
             |name| name.to_string_lossy().into_owned(),
@@ -1871,7 +1876,7 @@ impl AgentFiles for FakeFiles {
         };
         let staged = self
             .attachments
-            .stage(id, &empty)
+            .stage(id, &empty, target)
             .map_err(|err| err.to_string());
         Box::pin(async move { staged })
     }

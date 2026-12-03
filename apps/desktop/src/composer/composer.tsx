@@ -437,7 +437,7 @@ const ComposerBody = ({
 	const editor = useRef<PromptEditorHandle>(null);
 	const box = useRef<HTMLDivElement>(null);
 	const target: UploadTarget | null = remote ? { type: "agent", agent: agent.id } : null;
-	const context: StageContext = { source, device, native, target };
+	const context: StageContext = { source, device, native, target, agent: agent.id };
 	const [draft, setDraft] = useKept<EditorChange>(draftKey(agent.id), EMPTY_CHANGE);
 	/** What the box opens with: the draft kept while the app runs, or the one this Mac saved. */
 	const [initial] = useState((): readonly Segment[] => {

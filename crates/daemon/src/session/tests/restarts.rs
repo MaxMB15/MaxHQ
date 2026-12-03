@@ -299,6 +299,7 @@ async fn an_agent_starts_in_its_own_worktree_in_a_container() {
     let outcome = h
         .act(|key| ClientMessage::StageAttachment {
             key,
+            agent: None,
             source: AttachmentSource::Bytes {
                 name: "shot.png".into(),
                 mime: "image/png".into(),
@@ -409,7 +410,11 @@ async fn what_the_path_search_finds_in_a_container_comes_out_of_it() {
         path: "src/main.rs".into(),
     };
     let outcome = h
-        .act(|key| ClientMessage::StageAttachment { key, source })
+        .act(|key| ClientMessage::StageAttachment {
+            key,
+            source,
+            agent: None,
+        })
         .await;
     let ActionOutcome::Staged { attachment } = outcome else {
         panic!("the file wasn't staged: {outcome:?}");
@@ -425,6 +430,11 @@ async fn what_the_path_search_finds_in_a_container_comes_out_of_it() {
     assert_eq!(found[0].0.cwd, Path::new(&worktree));
     assert_eq!(found[0].0.host, PlaceHost::Guest { workspace: ws });
     assert_eq!(found[0].1, "src/main.rs");
+    assert_eq!(
+        found[0].2.map(|target| target.long_edge),
+        Some(2576),
+        "fitted to what Claude takes"
+    );
     let outcome = h
         .act(|key| ClientMessage::SendInput {
             key,
@@ -1651,7 +1661,7 @@ async fn save_keep_awake(h: &mut Harness, mode: KeepAwake) {
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {
             key,
-            settings: keep_awake(mode),
+            settings: Box::new(keep_awake(mode)),
         })
         .await;
     assert_eq!(outcome, ActionOutcome::Done);
@@ -1776,7 +1786,7 @@ async fn a_settings_change_reaches_power_at_once() {
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {
             key,
-            settings: elsewhere,
+            settings: Box::new(elsewhere),
         })
         .await;
     assert!(reason(&outcome).contains("another device"), "{outcome:?}");

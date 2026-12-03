@@ -633,6 +633,9 @@ async fn an_upload_to_a_workspace_relays_through_its_guest() {
             transfer,
             agent: None,
             entries: walk.entries.clone(),
+            // An agent not started yet meets the shared limits.
+            fit: maxhq_protocol::pictures::PictureSettings::default()
+                .target(maxhq_protocol::pictures::PictureVendor::Other),
         }
     );
     peer.send(&GuestToHost::TransferCredit {
@@ -668,6 +671,8 @@ async fn an_upload_to_a_workspace_relays_through_its_guest() {
         paths: vec![format!("{ATTACHMENTS_DIR}/staged/{transfer}/data.txt")],
         thumbnail: None,
         text: None,
+        fitted: None,
+        bytes: None,
     })
     .await;
     let outcome = loop {

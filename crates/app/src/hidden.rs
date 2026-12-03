@@ -82,7 +82,7 @@ fn is_mac(merge: &Merge, device: DeviceId) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use maxhq_client::LinkEvent;
     use maxhq_protocol::model::{Device, HiddenProjects};
     use maxhq_protocol::state::Change;
@@ -98,7 +98,8 @@ mod tests {
         })
     }
 
-    fn device(id: &str, os: &str) -> Entity {
+    /// A device that runs `os`.
+    pub(crate) fn device(id: &str, os: &str) -> Entity {
         Entity::Device(Device {
             id: DeviceId::derive(id),
             name: id.into(),

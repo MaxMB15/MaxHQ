@@ -73,7 +73,8 @@ describe("the visual pill", () => {
 			DEVICE,
 			"visual-weekly-usage.html",
 			"text/html",
-			expect.any(Uint8Array)
+			expect.any(Uint8Array),
+			AGENT
 		);
 	});
 

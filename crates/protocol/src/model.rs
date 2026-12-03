@@ -1241,6 +1241,15 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::limits::AgentLimits::is_default"
     )]
     pub agent_limits: crate::limits::AgentLimits,
+    /// Whether pictures are fitted to what agents take, and each vendor's
+    /// long edge and size cap. A `maxd` from before
+    /// [`crate::message::PICTURE_SETTINGS_SINCE`] leaves it out, which
+    /// reads as the defaults: fitting on, at each vendor's own limits.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::pictures::PictureSettings::is_default"
+    )]
+    pub pictures: Box<crate::pictures::PictureSettings>,
 }
 
 impl DeviceSettings {
@@ -1280,6 +1289,7 @@ impl DeviceSettings {
             local_models,
             windows_shell,
             agent_limits,
+            pictures,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1417,6 +1427,11 @@ impl DeviceSettings {
                 value: agent_limits.clone(),
             });
         }
+        if differs(&|old| old.pictures == *pictures) {
+            changes.push(Change::Pictures {
+                value: pictures.clone(),
+            });
+        }
         changes
     }
 
@@ -1455,6 +1470,7 @@ impl DeviceSettings {
             DeviceSettingChange::LocalModels { value } => self.local_models = value,
             DeviceSettingChange::WindowsShell { value } => self.windows_shell = value,
             DeviceSettingChange::AgentLimits { value } => self.agent_limits = value,
+            DeviceSettingChange::Pictures { value } => self.pictures = value,
         }
     }
 
@@ -1531,6 +1547,7 @@ impl DeviceSettingChange {
             Self::LocalModels { .. } => crate::message::LOCAL_MODELS_SINCE,
             Self::WindowsShell { .. } => crate::message::WINDOWS_SHELL_SINCE,
             Self::AgentLimits { .. } => crate::message::AGENT_LIMITS_SINCE,
+            Self::Pictures { .. } => crate::message::PICTURE_SETTINGS_SINCE,
             _ => 26,
         }
     }
@@ -1693,6 +1710,11 @@ pub enum DeviceSettingChange {
     AgentLimits {
         /// What it becomes.
         value: crate::limits::AgentLimits,
+    },
+    /// See [`DeviceSettings::pictures`].
+    Pictures {
+        /// What it becomes.
+        value: Box<crate::pictures::PictureSettings>,
     },
 }
 

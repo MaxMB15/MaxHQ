@@ -41,6 +41,7 @@ mod moved;
 mod note_tools;
 mod owner_words;
 mod pace;
+pub(crate) mod pictures;
 mod places;
 mod previews;
 mod pulls;

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { type Entity, FCM_SINCE } from "@maxhq/shared/bindings";
 import { deviceSettingsOf } from "@maxhq/shared/settings/device-settings";
+import { filledPictures, withLimit } from "@maxhq/shared/settings/pictures";
 import { device, entities, link } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
@@ -60,6 +61,15 @@ describe("shownFields", () => {
 	it("shows the device's once it changes", () => {
 		const moved = { ...current, placement: "prefer" as const };
 		expect(shownFields({ fields: picked, from: current }, moved)).toBe(moved);
+	});
+
+	it("shows a picture limit you picked until the device's pictures change", () => {
+		const pictures = filledPictures(current.pictures);
+		expect(pictures.fit).toBe(true);
+		const limit = { ...current, pictures: withLimit(pictures, "codex", "long_edge", 1024) };
+		expect(shownFields({ fields: limit, from: current }, current)).toBe(limit);
+		const off = { ...current, pictures: { ...pictures, fit: false } };
+		expect(shownFields({ fields: limit, from: current }, off)).toBe(off);
 	});
 });
 

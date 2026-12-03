@@ -143,6 +143,8 @@ describe("createStaging", () => {
 		const files = await settled(staging);
 		expect(files[0]).toMatchObject({ state: "ready", kind: "image", ref: { id: "p1" } });
 		expect(calls.pasted[0]?.slice(0, 3)).toEqual([DEVICE, "photo.jpg", "image/jpeg"]);
+		// The agent goes along, so a picture fits its vendor.
+		expect(calls.pasted[0]?.[4]).toBe(AGENT);
 		expect(allReady(files)).toBe(true);
 	});
 

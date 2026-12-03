@@ -12,10 +12,12 @@ import {
 	type Entity,
 	FCM_SINCE,
 	type NetworkAccess,
+	PICTURE_SETTINGS_SINCE,
 	WINDOWS_SHELL_SINCE,
 } from "@maxhq/shared/bindings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
 import { NO_LIMIT_WARNING } from "@maxhq/shared/settings/memory";
+import { filledPictures } from "@maxhq/shared/settings/pictures";
 import { LOADED_MODEL, MAC_SERVER } from "@maxhq/shared/data/mock-local-models";
 import { DEVBOX, MAC } from "@maxhq/shared/data/mock-view";
 import { LOCAL_MODEL_DEFAULTS } from "@maxhq/shared/local-models/models";
@@ -171,6 +173,7 @@ describe("device settings", () => {
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(await section("Mac")).findByText("Saved")).toBeInTheDocument();
 		expect(await mode("Mac")).toHaveTextContent("Ask first");
@@ -206,6 +209,7 @@ describe("device settings", () => {
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 	});
 
@@ -265,6 +269,7 @@ describe("device settings", () => {
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 	});
 
@@ -338,6 +343,7 @@ describe("device settings", () => {
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 	});
@@ -378,6 +384,7 @@ describe("device settings", () => {
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 	});
 
@@ -432,6 +439,7 @@ describe("device settings", () => {
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 		expect(days).toHaveValue("14");
@@ -497,6 +505,7 @@ describe("device settings", () => {
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 		expect(within(section).getByRole("switch", { name: "Snooze at the limit" })).toBeChecked();
@@ -901,6 +910,88 @@ describe("memory", () => {
 		const region = await memory("devbox");
 		// The two above, and the memory mode, the agent cap and the CPU cap.
 		expect(within(region).getAllByText("Connect to devbox to change it.")).toHaveLength(5);
+	});
+});
+
+describe("pictures", () => {
+	const pictures = (name: string) => screen.findByRole("region", { name: `Pictures on ${name}` });
+	const fit = async (name: string) =>
+		within(await pictures(name)).getByRole("switch", { name: "Fit pictures for agents" });
+	const edge = async (name: string, vendor: string) =>
+		within(await pictures(name)).getByRole("combobox", {
+			name: new RegExp(`^Long edge for ${vendor},`),
+		});
+	const cap = async (name: string, vendor: string) =>
+		within(await pictures(name)).getByRole("combobox", {
+			name: new RegExp(`^Size cap for ${vendor},`),
+		});
+
+	// The mock source with devbox's maxd from before the setting.
+	const before = (source: DataSource): DataSource => ({
+		...source,
+		snapshot: async () => {
+			const snapshot = await source.snapshot();
+			const entities = snapshot.entities.map((e): Entity =>
+				e.entity === "device_link" && e.device === "dev-devbox"
+					? { ...e, protocol: PICTURE_SETTINGS_SINCE - 1 }
+					: e
+			);
+			return { ...snapshot, entities };
+		},
+	});
+
+	it("fits by default at each vendor's own limits, and says what off risks", async () => {
+		await renderDevice("link-devbox");
+		expect(await fit("devbox")).toBeChecked();
+		expect(await edge("devbox", "Claude Code")).toHaveTextContent("Default (2,576 px)");
+		expect(await edge("devbox", "Codex")).toHaveTextContent("Default (2,048 px)");
+		expect(await edge("devbox", "Local models")).toHaveTextContent("Default (2,000 px)");
+		expect(await cap("devbox", "Cursor")).toHaveTextContent("Default (3.75 MB)");
+		expect(
+			within(await pictures("devbox")).getByText(
+				/Off sends each picture as it came, and an agent may refuse a big one\./
+			)
+		).toBeInTheDocument();
+	});
+
+	it("saves a vendor's long edge, keeping the other settings", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		await choose(await edge("Mac", "Cursor"), "1,568 px");
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-mac",
+				memory_items: 256,
+				pictures: expect.objectContaining({ fit: true, cursor: { long_edge: 1568 } }),
+			})
+		);
+		expect(await within(await pictures("Mac")).findByText("Saved")).toBeInTheDocument();
+		expect(await edge("Mac", "Cursor")).toHaveTextContent("1,568 px");
+	});
+
+	it("turns fitting off, which leaves the limits nothing to do", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		fireEvent.click(await fit("Mac"));
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({ pictures: expect.objectContaining({ fit: false }) })
+		);
+		await waitFor(async () => expect(await fit("Mac")).not.toBeChecked());
+		expect(await edge("Mac", "Claude Code")).toBeDisabled();
+	});
+
+	it("can't change on a maxd from before the setting", async () => {
+		await renderDevice("link-devbox", "connected", before);
+		const toggle = await fit("devbox");
+		expect(toggle).toHaveAttribute("aria-disabled", "true");
+		expect(await edge("devbox", "Codex")).toBeDisabled();
+		expect(
+			within(await pictures("devbox")).getByText(
+				"devbox's maxd is too old for these. Update it first."
+			)
+		).toBeInTheDocument();
 	});
 });
 

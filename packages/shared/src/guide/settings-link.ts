@@ -56,6 +56,7 @@ export const DEVICE_CARDS = [
 	"new-agents",
 	"inbox",
 	"resources",
+	"pictures",
 	"terminals",
 	"setup-tokens",
 	"workspaces",

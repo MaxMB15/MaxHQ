@@ -10,8 +10,10 @@
 //! The host's word is checked like a client's: a path stays beneath those
 //! folders, and no link on the way is followed.
 //!
-//! A picture's preview and a document's text are made beside what lands
-//! (see [`crate::sidecar`]), and the host hears of them with its path.
+//! A picture is fitted to the target the host names, as staging on the
+//! host fits one, before the agent's user gets it. A picture's preview and
+//! a document's text are made beside what lands (see [`crate::sidecar`]),
+//! and the host hears of them with its path.
 //!
 //! Running as root, the guest gives what lands for an agent to the user
 //! CLIs run as, before it moves into that agent's folder. The agent's
@@ -36,6 +38,8 @@ use maxhq_protocol::guest::{
 };
 use maxhq_protocol::ids::{AgentId, SessionId, TransferId};
 use maxhq_protocol::message::{ErrorCode, ManifestEntry};
+use maxhq_protocol::pictures::PictureTarget;
+use maxhq_protocol::timeline::PictureFit;
 use maxhq_transfer::manifest::{self, Layout};
 use maxhq_transfer::{send, Failure, Room, DEVICE_QUOTA};
 use maxhq_wire::Closed;
@@ -100,6 +104,7 @@ enum Event {
         out: Arc<dyn Out>,
         agent: Option<AgentId>,
         entries: Vec<ManifestEntry>,
+        fit: Option<PictureTarget>,
     },
     /// The host sent `FetchBegin` or `FetchFiles` again, which is `begin`.
     FetchAgain {
@@ -313,13 +318,15 @@ impl Files {
                 transfer,
                 agent,
                 entries,
+                fit,
             } => {
                 let again = Event::Again {
                     out: out.clone(),
                     agent,
                     entries: entries.clone(),
+                    fit,
                 };
-                self.begin(transfer, again, |job| upload(job, agent, entries), out);
+                self.begin(transfer, again, |job| upload(job, agent, entries, fit), out);
             }
             HostToGuest::FetchBegin { transfer, ref path } => {
                 let wanted = Wanted::Path(path.clone());
@@ -531,11 +538,13 @@ impl Job {
                         out,
                         agent,
                         entries,
+                        fit,
                     } => begins.push((
                         HostToGuest::UploadBegin {
                             transfer: self.transfer,
                             agent,
                             entries,
+                            fit,
                         },
                         out,
                     )),
@@ -557,25 +566,37 @@ impl Job {
     }
 }
 
+/// What fitting a picture that landed did to it, and its bytes after.
+type Fitted = (PictureFit, u64);
+
 /// How an upload's landing ended.
 enum Landed {
-    /// It's in place at these paths, with what was made beside it.
-    Stored(Vec<String>, Sidecars),
+    /// It's in place at these paths, with what was made beside it and
+    /// what fitting did.
+    Stored(Vec<String>, Sidecars, Option<Fitted>),
     /// The host went quiet or its link dropped, and what landed stays.
     Kept,
     /// The host gave up.
     Cancelled,
 }
 
-async fn upload(mut job: Job, agent: Option<AgentId>, entries: Vec<ManifestEntry>) {
+async fn upload(
+    mut job: Job,
+    agent: Option<AgentId>,
+    entries: Vec<ManifestEntry>,
+    fit: Option<PictureTarget>,
+) {
     let incoming = job.shared.incoming(job.transfer);
-    match land(&mut job, agent, entries).await {
-        Ok(Landed::Stored(paths, made)) => {
+    match land(&mut job, agent, entries, fit).await {
+        Ok(Landed::Stored(paths, made, fitted)) => {
+            let (fitted, bytes) = fitted.unzip();
             job.send(GuestToHost::UploadStored {
                 transfer: job.transfer,
                 paths,
                 thumbnail: made.thumbnail,
                 text: made.text.and_then(|text| text.to_str().map(str::to_owned)),
+                fitted,
+                bytes,
             })
             .await;
         }
@@ -594,14 +615,15 @@ async fn land(
     job: &mut Job,
     mut agent: Option<AgentId>,
     entries: Vec<ManifestEntry>,
+    mut fit: Option<PictureTarget>,
 ) -> Result<Landed, Failure> {
     let checked = disk::one_top(&entries)?;
     let top = manifest::tops(&checked)
         .first()
         .and_then(|entry| entry.parts.first().cloned())
         .ok_or_else(|| Failure::new(ErrorCode::BadMessage, None, "an upload has nothing in it"))?;
-    if let Some((paths, made)) = placed(&job.shared, job.transfer, agent, &top).await? {
-        return Ok(Landed::Stored(paths, made));
+    if let Some((paths, made)) = placed(&job.shared, job.transfer, agent).await? {
+        return Ok(Landed::Stored(paths, made, None));
     }
     clean(&job.shared).await;
     let shared = job.shared.clone();
@@ -619,9 +641,9 @@ async fn land(
     let mut tick = disk::ticker();
     loop {
         if land.is_done() {
-            return finish(&shared, job.transfer, agent, &incoming, &top)
+            return finish(&shared, job.transfer, agent, &incoming, &top, fit)
                 .await
-                .map(|(paths, made)| Landed::Stored(paths, made));
+                .map(|(paths, made, fitted)| Landed::Stored(paths, made, fitted));
         }
         let ticking = !land.is_synced();
         match job.next(ticking.then_some(&mut tick)).await {
@@ -648,6 +670,7 @@ async fn land(
                 out,
                 agent: wanted,
                 entries: resent,
+                fit: refit,
             }) => {
                 job.out = out;
                 if resent != entries {
@@ -658,6 +681,7 @@ async fn land(
                     ));
                 }
                 agent = wanted;
+                fit = refit;
                 job.credit(land.resume().await?).await;
             }
             Next::Event(Event::Cancel) => return Ok(Landed::Cancelled),
@@ -670,68 +694,75 @@ async fn land(
 }
 
 /// The paths of an upload that landed already, and what's beside it,
-/// moving it out of the staging folder when an agent is named now.
+/// moving it out of the staging folder when an agent is named now. It's
+/// found by its folder, since a fitted picture landed under a new name.
 async fn placed(
     shared: &Arc<Shared>,
     transfer: TransferId,
     agent: Option<AgentId>,
-    top: &str,
 ) -> Result<Option<(Vec<String>, Sidecars)>, Failure> {
     let id = transfer.to_string();
     let wanted = shared.landing(agent).join(&id);
     let staged = shared.landing(None).join(&id);
-    let top = top.to_owned();
     let shared = shared.clone();
     disk::blocking(move || {
         let fail = |err: std::io::Error| Failure::io(&err, None);
         let found = |path: PathBuf| path_of(&path).map(|at| Some((vec![at], sidecar::read(&path))));
-        if exists(&wanted.join(&top)) {
-            return found(wanted.join(&top));
+        if let Some(path) = sidecar::attachment_in(&wanted) {
+            return found(path);
         }
-        if let Some(agent) = agent.filter(|_| exists(&staged.join(&top))) {
-            shared.hand_over(agent, &staged.join(&top));
-            if let Some(parent) = wanted.parent() {
-                fs::create_dir_all(parent).map_err(fail)?;
-            }
-            fs::rename(&staged, &wanted).map_err(fail)?;
-            return found(wanted.join(&top));
+        let Some((agent, path)) = agent.zip(sidecar::attachment_in(&staged)) else {
+            return Ok(None);
+        };
+        shared.hand_over(agent, &path);
+        if let Some(parent) = wanted.parent() {
+            fs::create_dir_all(parent).map_err(fail)?;
         }
-        Ok(None)
+        fs::rename(&staged, &wanted).map_err(fail)?;
+        let name = path.file_name().unwrap_or_default();
+        found(wanted.join(name))
     })
     .await
 }
 
-/// Moves a landed upload into place, makes its preview or text, and
-/// gives its path and those.
+/// Fits a landed picture to `fit`, moves the upload into place, makes its
+/// preview or text, and gives its path, those and what fitting did.
 async fn finish(
     shared: &Arc<Shared>,
     transfer: TransferId,
     agent: Option<AgentId>,
     incoming: &Path,
     top: &str,
-) -> Result<(Vec<String>, Sidecars), Failure> {
+    fit: Option<PictureTarget>,
+) -> Result<(Vec<String>, Sidecars, Option<Fitted>), Failure> {
     let into = shared.landing(agent).join(transfer.to_string());
     let from = incoming.join(top);
-    let to = into.join(top);
     let incoming = incoming.to_owned();
     let shared = shared.clone();
     disk::blocking(move || {
         let fail = |err: std::io::Error| Failure::io(&err, None);
+        // Fitted while it's still root's, before the agent's user gets it.
+        let (from, _, fitted) =
+            crate::session::attach::fit(from, None, fit).map_err(crate::transfer::stage_failed)?;
+        let fitted = match fitted {
+            Some(note) => Some((note, fs::metadata(&from).map_err(fail)?.len())),
+            None => None,
+        };
         if let Some(agent) = agent {
             shared.hand_over(agent, &from);
         }
+        let to = into.join(from.file_name().unwrap_or_default());
         fs::create_dir_all(&into).map_err(fail)?;
         fs::rename(&from, &to).map_err(fail)?;
         let _ = maxhq_transfer::remove_tree(&incoming);
         let path = path_of(&to)?;
-        Ok((vec![path], sidecar::make(&to, None, &shared.extractor)))
+        Ok((
+            vec![path],
+            sidecar::make(&to, None, &shared.extractor),
+            fitted,
+        ))
     })
     .await
-}
-
-/// Whether something is at `path`, without following a link there.
-fn exists(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok()
 }
 
 /// Whether the guest runs as root. Off Linux there's no `/proc`, which

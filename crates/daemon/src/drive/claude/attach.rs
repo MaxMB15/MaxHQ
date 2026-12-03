@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 //! How attachments reach Claude. Images and PDFs go inline as content
-//! blocks while they fit, an image with a long edge past 2000 pixels
-//! shrunk to it in its own format. Every attachment is also named by path
+//! blocks while they fit, a picture as staging fitted it to the agent's
+//! vendor (see [`crate::picture`]), or by path when it's past the long edge
+//! the API takes. Every attachment is also named by path
 //! on a line of its own after the text (see [`maxhq_core::attached`]), so
 //! the model can open it with its own tools, and a document's line names
 //! the text read out of it. A message with context pills names the files
@@ -17,12 +18,6 @@
 use std::fs;
 use std::path::Path;
 
-use image::codecs::gif::GifEncoder;
-use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::PngEncoder;
-use image::codecs::webp::WebPEncoder;
-use image::imageops::FilterType;
-use image::{ImageError, ImageFormat, ImageResult};
 use maxhq_core::attached::{self, Attached};
 use maxhq_core::context::{self, Sent};
 use maxhq_protocol::context::InlineRef;
@@ -32,15 +27,17 @@ use serde_json::{json, Value};
 
 use super::wire;
 use crate::drive::Staged;
-use crate::picture::{self, LONG_EDGE};
+use crate::picture;
 use crate::sidecar;
 
 /// How many bytes of files one message sends inline, before encoding. The
 /// API takes 32 MB a request once encoded, and base64 adds a third.
 pub const INLINE_BUDGET: u64 = 20 * 1024 * 1024;
 
-/// The quality a shrunk JPEG is saved at, out of 100.
-const JPEG_QUALITY: u8 = 90;
+/// The longest edge the API takes in a picture sent inline, in pixels.
+/// Staging fits pictures well within it, so one past it came with fitting
+/// off, and goes by path for the CLI's own reader, which shrinks it.
+const API_LONG_EDGE: u32 = 8000;
 
 /// The line that started the listing older messages have.
 const HEADING: &str = "Attached files:";
@@ -258,29 +255,21 @@ enum Inline {
     Unreadable,
 }
 
-/// The block for one inline file, taken out of `budget`. A picture past
-/// `LONG_EDGE` goes shrunk, so its size once shrunk is what counts.
+/// The block for one inline file as it was staged, taken out of `budget`.
 fn inline_block(path: &Path, media: &str, budget: &mut u64) -> Inline {
     let pdf = media == "application/pdf";
     let Ok(meta) = fs::metadata(path) else {
         return Inline::Unreadable;
     };
-    let most = if pdf {
-        *budget
-    } else {
-        (*budget).max(picture::READ_CAP)
-    };
-    if meta.len() > most {
+    if meta.len() > *budget {
         return Inline::TooLarge;
     }
     let Ok(bytes) = fs::read(path) else {
         return Inline::Unreadable;
     };
-    let Some(bytes) = (if pdf { Some(bytes) } else { fit(bytes, media) }) else {
-        return Inline::TooLarge;
-    };
     let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    if size > *budget {
+    let past_edge = !pdf && picture::long_edge(&bytes).is_ok_and(|long| long > API_LONG_EDGE);
+    if size > *budget || past_edge {
         return Inline::TooLarge;
     }
     *budget -= size;
@@ -289,57 +278,6 @@ fn inline_block(path: &Path, media: &str, budget: &mut u64) -> Inline {
         "type": kind,
         "source": {"type": "base64", "media_type": media, "data": base64(&bytes)},
     }))
-}
-
-/// A picture's bytes with its long edge cut to `LONG_EDGE`, in the format
-/// `media` names. A picture that already fits, or that can't be read as
-/// one, comes back as it is. One too large to decode gets none, since a
-/// canvas that large as it is would have the API refuse the message.
-fn fit(bytes: Vec<u8>, media: &str) -> Option<Vec<u8>> {
-    let Some(format) = ImageFormat::from_mime_type(media) else {
-        return Some(bytes);
-    };
-    match shrink(&bytes, format) {
-        Ok(Some(shrunk)) => Some(shrunk),
-        Ok(None) => Some(bytes),
-        Err(ImageError::Limits(error)) => {
-            tracing::debug!(%error, media, "naming a picture by its path, since it's too large to shrink");
-            None
-        }
-        Err(error) => {
-            tracing::debug!(%error, media, "sending a picture as it is, since it couldn't be shrunk");
-            Some(bytes)
-        }
-    }
-}
-
-/// The picture shrunk to fit `LONG_EDGE` and encoded as `format`, or none
-/// when it already fits. Only the header is read to tell. Staging fits
-/// most pictures already (see [`crate::picture`]), so this is for one that
-/// came another way.
-fn shrink(bytes: &[u8], format: ImageFormat) -> ImageResult<Option<Vec<u8>>> {
-    if picture::long_edge(bytes)? <= LONG_EDGE {
-        return Ok(None);
-    }
-    let (decoded, profile) = picture::decode(bytes)?;
-    let shrunk = decoded.resize(LONG_EDGE, LONG_EDGE, FilterType::CatmullRom);
-    let mut out = Vec::new();
-    match format {
-        ImageFormat::Png => picture::encode(&shrunk, PngEncoder::new(&mut out), profile)?,
-        ImageFormat::Jpeg => picture::encode(
-            &shrunk,
-            JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY),
-            profile,
-        )?,
-        // A GIF keeps its first frame only.
-        ImageFormat::Gif => picture::encode(&shrunk, GifEncoder::new(&mut out), profile)?,
-        // The only WebP encoder here is lossless.
-        ImageFormat::WebP => {
-            picture::encode(&shrunk, WebPEncoder::new_lossless(&mut out), profile)?
-        }
-        _ => return Ok(None),
-    }
-    Ok(Some(out))
 }
 
 /// Standard base64 with padding.
@@ -367,7 +305,6 @@ pub fn base64(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::testing::TempDir;
-    use std::io;
 
     fn lead() -> AgentId {
         "0199a7c2-0000-7000-8000-000000000001".parse().unwrap()
@@ -564,11 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn names_a_picture_too_large_to_decode_by_path() {
-        let name = "drive::claude::attach::tests::names_a_picture_too_large_to_decode_by_path";
-        if crate::testing::apart(name) {
-            return;
-        }
+    fn names_a_picture_past_the_apis_long_edge_by_path() {
         let dir = TempDir::new();
         fs::write(dir.path().join("huge.png"), crate::testing::HUGE_PNG).unwrap();
         let files = [staged(dir.path(), "huge.png", AttachmentKind::Image, None)];
@@ -577,6 +510,7 @@ mod tests {
             inline_block(&files[0].path, "image/png", &mut budget),
             Inline::TooLarge
         ));
+        assert_eq!(budget, INLINE_BUDGET);
         // It doesn't go inline as it is, where the API would refuse it.
         let content = content("look", &[], &files, lead(), true);
         assert_eq!(content.blocks.len(), 1);
@@ -584,26 +518,7 @@ mod tests {
         assert!(text.contains("huge.png"), "{text}");
     }
 
-    #[test]
-    fn a_very_large_photo_is_within_the_shrink_cap() {
-        // A JPEG's start, with 16320 by 12240 pixels in three components.
-        let mut bytes = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
-        bytes.extend([1; 64]);
-        bytes.extend([0xff, 0xc0, 0, 17, 8]);
-        bytes.extend(12240u16.to_be_bytes());
-        bytes.extend(16320u16.to_be_bytes());
-        bytes.extend([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
-        bytes.extend([0xff, 0xc4, 0, 20, 0, 1]);
-        bytes.extend([0; 16]);
-        bytes.extend([0xff, 0xc4, 0, 20, 0x10, 1]);
-        bytes.extend([0; 16]);
-        bytes.extend([0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0]);
-        bytes.extend([0; 16]);
-        bytes.extend([0xff, 0xd9]);
-        assert!(crate::thumbnail::open(&bytes, picture::DECODE_CAP).is_ok());
-    }
-
-    /// A picture with a gradient, so a resize has something to blend.
+    /// A picture with a gradient.
     fn picture(width: u32, height: u32) -> image::RgbImage {
         image::RgbImage::from_fn(width, height, |x, y| {
             image::Rgb([(x % 256) as u8, (y % 256) as u8, 128])
@@ -619,102 +534,45 @@ mod tests {
             .expect("valid base64")
     }
 
-    /// A sent picture's format and size.
-    fn shape(bytes: &[u8]) -> (image::ImageFormat, (u32, u32)) {
-        let format = image::guess_format(bytes).expect("a known format");
-        let decoded = image::load_from_memory(bytes).expect("a picture");
-        (format, (decoded.width(), decoded.height()))
-    }
-
     #[test]
-    fn shrinks_a_large_picture_to_its_long_edge_in_its_own_format() {
+    fn sends_a_picture_as_staging_left_it_byte_for_byte() {
+        // Staging fitted it to the agent's vendor, or left it whole with
+        // fitting off, so nothing here shrinks it again.
         let dir = TempDir::new();
-        picture(2400, 300)
-            .save(dir.path().join("wide.png"))
-            .unwrap();
-        picture(150, 2400)
-            .save(dir.path().join("tall.jpg"))
-            .unwrap();
-        let files = [
-            staged(dir.path(), "wide.png", AttachmentKind::Image, None),
-            staged(dir.path(), "tall.jpg", AttachmentKind::Image, None),
-        ];
-        let content = content("", &[], &files, lead(), true);
-        assert_eq!(content.blocks.len(), 3);
-        assert_eq!(content.blocks[1]["source"]["media_type"], "image/png");
-        assert_eq!(
-            shape(&sent(&content.blocks[1])),
-            (image::ImageFormat::Png, (2000, 250))
-        );
-        assert_eq!(content.blocks[2]["source"]["media_type"], "image/jpeg");
-        assert_eq!(
-            shape(&sent(&content.blocks[2])),
-            (image::ImageFormat::Jpeg, (125, 2000))
-        );
-    }
-
-    #[test]
-    fn a_shrunk_picture_keeps_the_format_its_name_says() {
-        let dir = TempDir::new();
-        // PNG bytes under a JPEG name go as a JPEG, so the data matches
-        // the media type sent with it.
-        let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgb8(picture(2200, 100))
-            .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png)
-            .unwrap();
-        fs::write(dir.path().join("photo.jpg"), &bytes).unwrap();
-        let files = [staged(dir.path(), "photo.jpg", AttachmentKind::Image, None)];
-        let content = content("", &[], &files, lead(), true);
-        assert_eq!(content.blocks[1]["source"]["media_type"], "image/jpeg");
-        assert_eq!(
-            shape(&sent(&content.blocks[1])),
-            (image::ImageFormat::Jpeg, (2000, 91))
-        );
-    }
-
-    #[test]
-    fn sends_a_picture_that_fits_byte_for_byte() {
-        let dir = TempDir::new();
-        picture(2000, 40).save(dir.path().join("edge.png")).unwrap();
+        picture(2400, 40).save(dir.path().join("wide.png")).unwrap();
         let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/claude-m2/red.png");
         fs::copy(fixture, dir.path().join("red.png")).unwrap();
         let files = [
-            staged(dir.path(), "edge.png", AttachmentKind::Image, None),
+            staged(dir.path(), "wide.png", AttachmentKind::Image, None),
             staged(dir.path(), "red.png", AttachmentKind::Image, None),
         ];
         let content = content("", &[], &files, lead(), true);
         assert_eq!(
             sent(&content.blocks[1]),
-            fs::read(dir.path().join("edge.png")).unwrap()
+            fs::read(dir.path().join("wide.png")).unwrap()
         );
         assert_eq!(sent(&content.blocks[2]), fs::read(fixture).unwrap());
     }
 
     #[test]
-    fn a_picture_past_the_budget_goes_inline_once_shrunk() {
+    fn a_picture_past_the_budget_goes_by_path() {
         let dir = TempDir::new();
-        let path = dir.path().join("big.jpg");
-        image::RgbImage::from_pixel(2400, 600, image::Rgb([200, 40, 40]))
-            .save(&path)
-            .unwrap();
+        let path = dir.path().join("photo.jpg");
+        picture(600, 400).save(&path).unwrap();
         let size = fs::metadata(&path).unwrap().len();
-        let mut budget = size - 1;
+        let mut budget = size;
         let Inline::Sent(block) = inline_block(&path, "image/jpeg", &mut budget) else {
-            panic!("the shrunk picture fits");
+            panic!("it fits the budget exactly");
         };
-        let shrunk = u64::try_from(sent(&block).len()).unwrap();
-        assert_eq!(budget, size - 1 - shrunk);
-        assert_eq!(
-            shape(&sent(&block)),
-            (image::ImageFormat::Jpeg, (2000, 500))
-        );
+        assert_eq!(budget, 0);
+        assert_eq!(u64::try_from(sent(&block).len()).unwrap(), size);
 
-        let mut budget = 10;
+        let mut budget = size - 1;
         assert!(matches!(
             inline_block(&path, "image/jpeg", &mut budget),
             Inline::TooLarge
         ));
-        assert_eq!(budget, 10);
+        assert_eq!(budget, size - 1);
     }
 
     #[test]

@@ -30,6 +30,7 @@ use maxhq_protocol::model::{
     ModelChoice, PauseReason, PermissionMode, ProjectSettings, Usage, UsagePeriod, UsageSource,
     UsageWindow, Vendor, WorkspaceLocation,
 };
+use maxhq_protocol::pictures::{PictureLimit, PictureSettings};
 use maxhq_protocol::state::{Change, Entity, EntityKey, Seq};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
@@ -550,7 +551,10 @@ impl Harness {
             ..hub::default_settings(&device())
         };
         let outcome = self
-            .act(|key| ClientMessage::SetDeviceSettings { key, settings })
+            .act(|key| ClientMessage::SetDeviceSettings {
+                key,
+                settings: Box::new(settings),
+            })
             .await;
         assert_eq!(outcome, ActionOutcome::Done);
     }
@@ -590,7 +594,11 @@ impl Harness {
             data: base64::engine::general_purpose::STANDARD.encode(bytes),
         };
         let outcome = self
-            .act(|key| ClientMessage::StageAttachment { key, source })
+            .act(|key| ClientMessage::StageAttachment {
+                key,
+                source,
+                agent: None,
+            })
             .await;
         let ActionOutcome::Staged { attachment } = outcome else {
             panic!("the bytes weren't staged: {outcome:?}");
@@ -1932,6 +1940,7 @@ async fn attachments_are_staged_then_moved_when_sent() {
     let outcome = h
         .act(|key| ClientMessage::StageAttachment {
             key,
+            agent: None,
             source: AttachmentSource::Path { path },
         })
         .await;
@@ -1942,6 +1951,7 @@ async fn attachments_are_staged_then_moved_when_sent() {
     let outcome = h
         .act(|key| ClientMessage::StageAttachment {
             key,
+            agent: None,
             source: AttachmentSource::Bytes {
                 name: "shot.png".into(),
                 mime: "image/png".into(),
@@ -2299,6 +2309,81 @@ async fn a_show_copies_its_page_and_checks_what_it_replaces() {
     .await;
 }
 
+/// Stages the file at `path` for `agent`, as the composer does.
+async fn stage_for(h: &mut Harness, path: &Path, agent: Option<AgentId>) -> AttachmentRef {
+    let path = path.display().to_string();
+    let outcome = h
+        .act(|key| ClientMessage::StageAttachment {
+            key,
+            agent,
+            source: AttachmentSource::Path { path },
+        })
+        .await;
+    let ActionOutcome::Staged { attachment } = outcome else {
+        panic!("the picture wasn't staged: {outcome:?}");
+    };
+    attachment
+}
+
+#[tokio::test]
+async fn a_picture_fits_the_vendor_its_staged_for_until_fitting_is_off() {
+    let mut h = Harness::new();
+    let (claude, _) = h.start_claude(None).await;
+    let (codex, _) = h.start_codex("t1").await;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(3000, 150, image::Rgb([200, 30, 30]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let wide = h.dir.path().join("wide.png");
+    fs::write(&wide, png.get_ref()).unwrap();
+    let edge = |staged: &AttachmentRef| image::image_dimensions(&staged.path).unwrap().0;
+
+    assert_eq!(edge(&stage_for(&mut h, &wide, Some(claude)).await), 2576);
+    assert_eq!(edge(&stage_for(&mut h, &wide, Some(codex)).await), 2048);
+    // An older app names no agent, so the shared limits hold.
+    assert_eq!(edge(&stage_for(&mut h, &wide, None).await), 2000);
+
+    // A limit you set wins over the vendor's.
+    let pictures = PictureSettings {
+        codex: PictureLimit {
+            long_edge: Some(1024),
+            size_kb: None,
+        },
+        ..Default::default()
+    };
+    let settings = DeviceSettings {
+        pictures: Box::new(pictures.clone()),
+        ..hub::default_settings(&device())
+    };
+    let outcome = h
+        .act(|key| ClientMessage::SetDeviceSettings {
+            key,
+            settings: Box::new(settings),
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(edge(&stage_for(&mut h, &wide, Some(codex)).await), 1024);
+
+    // Off sends the picture as it came.
+    let settings = DeviceSettings {
+        pictures: Box::new(PictureSettings {
+            fit: false,
+            ..pictures
+        }),
+        ..hub::default_settings(&device())
+    };
+    let outcome = h
+        .act(|key| ClientMessage::SetDeviceSettings {
+            key,
+            settings: Box::new(settings),
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let original = stage_for(&mut h, &wide, Some(claude)).await;
+    assert_eq!(original.fitted, None);
+    assert_eq!(fs::read(&original.path).unwrap(), png.into_inner());
+}
+
 #[tokio::test]
 async fn device_settings_are_stored_and_published() {
     let mut h = Harness::new();
@@ -2327,6 +2412,13 @@ async fn device_settings_are_stored_and_published() {
         shell_integration: true,
         windows_shell: Default::default(),
         agent_limits: Default::default(),
+        pictures: Box::new(PictureSettings {
+            cursor: PictureLimit {
+                long_edge: Some(1568),
+                size_kb: Some(2000),
+            },
+            ..Default::default()
+        }),
         read_other_agents: true,
         dispatcher_acts: true,
         chat_gap_minutes: 30,
@@ -2336,7 +2428,7 @@ async fn device_settings_are_stored_and_published() {
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {
             key,
-            settings: settings.clone(),
+            settings: Box::new(settings.clone()),
         })
         .await;
     assert_eq!(outcome, ActionOutcome::Done);
@@ -2357,7 +2449,7 @@ async fn device_settings_are_stored_and_published() {
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {
             key,
-            settings: elsewhere,
+            settings: Box::new(elsewhere),
         })
         .await;
     assert!(reason(&outcome).contains("another device"), "{outcome:?}");
@@ -2613,7 +2705,7 @@ async fn turning_cursor_usage_on_checks_usage_now() {
     let mut settings = hub::default_settings(&device());
     let save = |key, settings: &DeviceSettings| ClientMessage::SetDeviceSettings {
         key,
-        settings: settings.clone(),
+        settings: Box::new(settings.clone()),
     };
     settings.snooze_at_limit = true;
     assert_eq!(h.act(|key| save(key, &settings)).await, ActionOutcome::Done);

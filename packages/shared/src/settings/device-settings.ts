@@ -25,6 +25,7 @@ import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
 import { DEFAULT_SETTLE_DAYS, keepsInboxes } from "./inbox";
 import { continuesAtLimit } from "./limits";
 import { DEFAULT_HISTORY_MIB, DEFAULT_MEMORY_ITEMS, keepsMemoryLimits } from "./memory";
+import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
 import { knowsSetupTokens } from "./setup-tokens";
@@ -65,6 +66,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		test_hosts: testHostSettingsOf(view, device),
 		windows_shell: kept?.windows_shell ?? "auto",
 		agent_limits: agentLimitsOf(view, device),
+		pictures: filledPictures(kept?.pictures),
 	};
 };
 
@@ -91,6 +93,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.agent_limits.memory_mode === b.agent_limits.memory_mode &&
 	a.agent_limits.memory_cap_gib === b.agent_limits.memory_cap_gib &&
 	a.agent_limits.cores === b.agent_limits.cores &&
+	samePictures(filledPictures(a.pictures), filledPictures(b.pictures)) &&
 	a.read_other_agents === b.read_other_agents &&
 	a.claude_artifacts === b.claude_artifacts &&
 	a.dispatcher_acts === b.dispatcher_acts &&
@@ -244,6 +247,8 @@ export type SettingsWhy = {
 	readonly local: string | null;
 	/** The memory and CPU limits for agents. */
 	readonly agentLimits: string | null;
+	/** How pictures are fitted for agents. */
+	readonly pictures: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -283,5 +288,6 @@ export const settingsWhy = (
 		artifacts: tooOld(knowsClaudeArtifacts(view, device), false),
 		local: tooOld(runsLocalModels(view, device), true),
 		agentLimits: tooOld(keepsAgentLimits(view, device), true),
+		pictures: tooOld(keepsPictureSettings(view, device), true),
 	};
 };

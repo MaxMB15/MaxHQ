@@ -39,7 +39,8 @@
         "Queue",
         "Steer",
         "Check spelling",
-        "Correct spelling automatically"
+        "Correct spelling automatically",
+        "Convert HEIC photos to JPEG"
       ],
       "title": "Composer"
     },
@@ -545,6 +546,21 @@
         "Keep this Mac awake"
       ],
       "title": "Resources"
+    },
+    {
+      "id": "settings/device/pictures",
+      "link": "maxhq://device/{device}/pictures",
+      "terms": [
+        "Fit pictures for agents",
+        "Each vendor's limits",
+        "Claude Code",
+        "Codex",
+        "Cursor",
+        "Cloud services",
+        "Local models",
+        "Other agents"
+      ],
+      "title": "Pictures"
     },
     {
       "id": "settings/device/terminals",

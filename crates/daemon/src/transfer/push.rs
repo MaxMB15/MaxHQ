@@ -30,11 +30,13 @@ pub(super) fn unreachable() -> Failure {
     )
 }
 
-/// Sends what `walk` found to the guest, and gives where it landed.
+/// Sends what `walk` found to the guest, which fits a picture to `fit`,
+/// and gives where it landed.
 pub(super) async fn push(
     task: &mut Task,
     link: &GuestLink,
     agent: Option<AgentId>,
+    fit: Option<crate::picture::Target>,
     walk: &Walk,
 ) -> Result<GuestStored, Stop> {
     let transfer = task.transfer;
@@ -43,6 +45,7 @@ pub(super) async fn push(
         transfer,
         agent,
         entries: walk.entries.clone(),
+        fit,
     };
     link.message(&begin).await.map_err(|_| down())?;
     let mut pump = Pump::new(Source::new(walk));

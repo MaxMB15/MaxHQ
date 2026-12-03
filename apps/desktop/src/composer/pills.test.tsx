@@ -642,7 +642,8 @@ describe("an agent on another device", () => {
 			DEVICE,
 			"agent-a3.md",
 			"text/markdown",
-			new TextEncoder().encode("# Agent a3\n")
+			new TextEncoder().encode("# Agent a3\n"),
+			AGENT
 		);
 		await waitFor(() => expect(textIn(textbox)).toBe(""));
 	});

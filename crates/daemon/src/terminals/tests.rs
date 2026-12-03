@@ -622,6 +622,7 @@ async fn a_terminal_runs_the_shell_the_device_picks() {
         value: Entity::DeviceSettings(maxhq_protocol::model::DeviceSettings {
             windows_shell: WindowsShell::Pwsh,
             agent_limits: Default::default(),
+            pictures: Default::default(),
             ..settings
         }),
     }]);

@@ -667,7 +667,10 @@ impl Harness {
             ..hub::default_settings(&self.host)
         };
         let outcome = self
-            .act(|key| ClientMessage::SetDeviceSettings { key, settings })
+            .act(|key| ClientMessage::SetDeviceSettings {
+                key,
+                settings: Box::new(settings),
+            })
             .await;
         assert_eq!(outcome, ActionOutcome::Done);
     }

@@ -37,12 +37,12 @@ use super::held::{
 };
 use super::idem::{Outcome, Seen};
 use super::loading::Later;
-use super::places;
 use super::reads::{ReadKind, Reader, Source, Subagent};
 use super::revive::{AgentSpawn, Cli};
 use super::timeline::MAX_PAGE;
 use super::vendors::{full_access_relaunches, speaks_acp, takes_effort};
 use super::{is_queued, refused, Input, Manager};
+use super::{pictures, places};
 use crate::drive::{acp, claude, Action, Message, Place, PlaceHost, Staged};
 use crate::hub::{Command, Hub};
 use crate::recipe;
@@ -521,11 +521,11 @@ impl Manager {
             } => Some(self.remove_allowed_edit(device, project, kind)),
             ClientMessage::ContinueHere { agent, .. } => self.continue_here(key, agent),
             ClientMessage::TakeOver { agent, mode, .. } => self.take_over(key, agent, mode),
-            ClientMessage::StageAttachment { source, .. } => {
-                self.stage(key, source);
+            ClientMessage::StageAttachment { source, agent, .. } => {
+                self.stage(key, source, agent);
                 None
             }
-            ClientMessage::SetDeviceSettings { settings, .. } => Some(self.settings(settings)),
+            ClientMessage::SetDeviceSettings { settings, .. } => Some(self.settings(*settings)),
             ClientMessage::UpdateDeviceSettings {
                 device, changes, ..
             } => Some(self.update_settings(device, changes)),
@@ -1896,16 +1896,20 @@ impl Manager {
     }
 
     /// Stages an attachment off the loop, since it may copy a large file.
-    fn stage(&self, key: IdempotencyKey, source: AttachmentSource) {
-        if let AttachmentSource::Found { agent, path } = source {
-            return self.stage_found(key, agent, path);
+    /// A picture is fitted for `agent`, the one it's for, or for the agent
+    /// whose folder it's found in when the client names none.
+    fn stage(&self, key: IdempotencyKey, source: AttachmentSource, agent: Option<AgentId>) {
+        if let AttachmentSource::Found { agent: from, path } = source {
+            let target = pictures::target(&self.hub, Some(agent.unwrap_or(from)));
+            return self.stage_found(key, from, path, target);
         }
+        let target = pictures::target(&self.hub, agent);
         let attachments = self.attachments.clone();
         let tx = self.tx.clone();
         let id = AttachmentId::generate();
         tokio::task::spawn_blocking(move || {
             let result = attachments
-                .stage(id, &source)
+                .stage(id, &source, target)
                 .map_err(|err| err.to_string());
             let _ = tx.send(Input::Staged { key, result });
         });
@@ -1916,7 +1920,13 @@ impl Manager {
     /// as one a pasted message names. The path can't leave those folders or
     /// follow a link out of them. A container agent's file comes out of its
     /// container, as one its send tool sends does.
-    fn stage_found(&self, key: IdempotencyKey, agent: AgentId, path: String) {
+    fn stage_found(
+        &self,
+        key: IdempotencyKey,
+        agent: AgentId,
+        path: String,
+        target: Option<crate::picture::Target>,
+    ) {
         let tx = self.tx.clone();
         let place = match self.found_place(agent) {
             Ok(place) => place,
@@ -1938,12 +1948,12 @@ impl Manager {
                         .map_err(|failure| format!("{path}: {}", failure.message))?;
                     let path = found.to_string_lossy().into_owned();
                     attachments
-                        .stage(id, &AttachmentSource::Path { path })
+                        .stage(id, &AttachmentSource::Path { path }, target)
                         .map_err(|err| err.to_string())
                 })
                 .await
                 .unwrap_or_else(|err| Err(format!("the copy stopped: {err}"))),
-                PlaceHost::Guest { .. } => files.stage_found(&place, id, &path).await,
+                PlaceHost::Guest { .. } => files.stage_found(&place, id, &path, target).await,
             };
             let _ = tx.send(Input::Staged { key, result });
         });
