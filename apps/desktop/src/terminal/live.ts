@@ -36,6 +36,11 @@ export const registryOf = (services: Services): Registry | null => {
 				onFailure: (_terminal, message) => showFailure(noticesOf(services), message),
 			})
 		: null;
+	// A terminal can close on its device with no view showing it.
+	if (registry)
+		services.view.subscribe((state, before) => {
+			if (state.view.tables.terminal !== before.view.tables.terminal) registry.sweep();
+		});
 	registries.set(services, registry);
 	return registry;
 };

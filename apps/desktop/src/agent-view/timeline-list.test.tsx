@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
@@ -11,12 +11,22 @@ import type { DataSource } from "@maxhq/shared/data/source";
 import type { TimelineItem, TimelineUpdate } from "@maxhq/shared/bindings";
 import { NOW } from "@maxhq/shared/test/build";
 import { timelineItem } from "@maxhq/shared/timeline/build";
-import { openTimeline } from "@maxhq/shared/timeline/store";
+import { openTimeline, type Timeline } from "@maxhq/shared/timeline/store";
 
 import { askForRequest, clearRequests } from "./request";
 import { clearSnapshots, TimelineList } from "./timeline-list";
 
 const ROW = 100;
+
+// The engine's own collector, which a new context gets once the flag is on.
+// The app's types leave out Node's, so these are the two calls it needs.
+type Builtins = {
+	getBuiltinModule(id: "node:v8"): { setFlagsFromString: (flags: string) => void };
+	getBuiltinModule(id: "node:vm"): { runInNewContext: (code: string) => unknown };
+};
+const node = (globalThis as unknown as { process: Builtins }).process;
+node.getBuiltinModule("node:v8").setFlagsFromString("--expose-gc");
+const collectGarbage = node.getBuiltinModule("node:vm").runInNewContext("gc") as () => void;
 
 // jsdom lays nothing out, so give the list a window and every row a height.
 // A hidden pane is out of the page, where everything measures zero.
@@ -149,6 +159,56 @@ const openList = () => {
 			{ container }
 		);
 	return { mount, push: (update: TimelineUpdate) => act(() => push(update)), loadOlder };
+};
+
+/**
+ * Shows a list on a timeline of its own, unmounts it and closes the timeline,
+ * as a pane does once its last lease ends. No closure here holds the
+ * timeline: in a test build React keeps where each element was made, and
+ * with it whatever that function's closures hold.
+ */
+const showThenClose = async (): Promise<WeakRef<Timeline>> => {
+	let push: (update: TimelineUpdate) => void = () => {};
+	const source = {
+		...mockSource({ tick: false }),
+		openTimeline: async (
+			_agent: string,
+			onUpdate: (update: TimelineUpdate, live: boolean) => void
+		) => {
+			push = (update) => onUpdate(update, false);
+			return () => {};
+		},
+	} satisfies DataSource;
+	const timeline = openTimeline(source, "a1", { schedule: (flush) => flush() });
+	const row: RowContext = {
+		agent: "a1",
+		vendor: "claude",
+		timeline: timeline.store,
+		readOnly: false,
+		remote: false,
+		answer: async () => ({ status: "ok", data: { status: "done" } }),
+		subAgentsShown: false,
+		toggleSubAgents: () => {},
+	};
+	const { unmount } = render(
+		<ServicesProvider source={source}>
+			<RowProvider value={row}>
+				<TimelineList
+					agent="a1"
+					timeline={timeline}
+					observed={false}
+					startedAt={NOW}
+					ended={false}
+					endedAt={null}
+				/>
+			</RowProvider>
+		</ServicesProvider>
+	);
+	await act(async () => {});
+	act(() => push(reset(20, false)));
+	unmount();
+	timeline.close();
+	return new WeakRef(timeline);
 };
 
 // Lets the virtualizer finish a scroll it is still checking, a few frames on.
@@ -295,6 +355,40 @@ describe("timeline list", () => {
 		expect(scroller.scrollTop).toBe(place);
 		expect(rowsInView(scroller)).not.toHaveLength(0);
 		box.remove();
+	});
+
+	it("is back where you left it when it mounts again on the same timeline", async () => {
+		const { mount, push } = openList();
+		const first = mount();
+		await act(async () => {});
+		push(reset(200, false));
+		const before = screen.getByRole("region", { name: "Conversation" });
+		await waitFor(() => expect(atEnd(before)).toBe(true));
+		scrollUp(before, 3000);
+		const place = before.scrollTop;
+
+		first.unmount();
+		mount();
+
+		const scroller = screen.getByRole("region", { name: "Conversation" });
+		await waitFor(() => expect(scroller.scrollTop).toBe(place));
+		expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+	});
+
+	it("lets a closed timeline go, with the place it kept", async () => {
+		const gone = await showThenClose();
+		cleanup();
+		// The first try shares the task that made the WeakRef, which keeps the
+		// timeline till the task ends. Later tries are tasks of their own, past
+		// the timers the list left behind. A try checks a boolean, as a failed
+		// one keeps its error and the error would keep the timeline.
+		await vi.waitFor(
+			() => {
+				collectGarbage();
+				expect(gone.deref() === undefined, "the closed timeline is still held").toBe(true);
+			},
+			{ timeout: 2000, interval: 50 }
+		);
 	});
 
 	it("doesn't load earlier items while its pane is hidden", async () => {

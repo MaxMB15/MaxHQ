@@ -10,12 +10,22 @@ import { useCallback, useState } from "react";
 const LIMIT = 2000;
 
 const kept = new Map<string, unknown>();
+/** What frees a value the limit drops, such as a draft's file previews. */
+const disposers = new Map<string, (value: never) => void>();
 
-/** Keeps a value under its key. */
-export const keep = (key: string, value: unknown) => {
+/** Keeps a value under its key, with what frees it should the limit drop it. */
+export const keep = <T>(key: string, value: T, dispose?: (value: T) => void) => {
 	kept.delete(key);
 	kept.set(key, value);
-	if (kept.size > LIMIT) kept.delete(kept.keys().next().value as string);
+	if (dispose) disposers.set(key, dispose);
+	else disposers.delete(key);
+	if (kept.size <= LIMIT) return;
+	const oldest = kept.keys().next().value as string;
+	const dropped = kept.get(oldest);
+	const free = disposers.get(oldest);
+	kept.delete(oldest);
+	disposers.delete(oldest);
+	free?.(dropped as never);
 };
 
 /** The value kept under a key, or `initial` when there's none. */
@@ -36,4 +46,7 @@ export const useKept = <T>(key: string, initial: T): [T, (value: T) => void] => 
 };
 
 /** Forgets everything kept, for tests. */
-export const clearKept = () => kept.clear();
+export const clearKept = () => {
+	kept.clear();
+	disposers.clear();
+};

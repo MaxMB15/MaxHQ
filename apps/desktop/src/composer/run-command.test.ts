@@ -7,7 +7,14 @@ import type { ActionResult } from "@maxhq/shared/data/source";
 import { JUST_RAN_MS } from "@maxhq/shared/terminal/handoff";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
-import { forgetNewest, opensPanelNow, startRun, startSessionRun } from "./run-command";
+import {
+	firstAskHere,
+	forgetNewest,
+	opensPanelNow,
+	STARTED_KEPT,
+	startRun,
+	startSessionRun,
+} from "./run-command";
 
 afterEach(forgetNewest);
 
@@ -95,5 +102,22 @@ describe("the newest command started here", () => {
 		await startSessionRun(away, noView, { ...RUN, fresh: false });
 
 		expect(opensPanelNow({ terminal: "s1", block: 4 }, true)).toBe(false);
+	});
+});
+
+describe("the commands started here that may ask for a password", () => {
+	const opened = (terminal: string) => ({
+		openTerminal: async (): Promise<ActionResult> => ({
+			status: "ok",
+			data: { status: "terminal_opened", terminal },
+		}),
+	});
+
+	it("keeps only the newest", async () => {
+		for (let i = 0; i <= STARTED_KEPT; i++) await startRun(opened(`run-${i}`), noView, RUN);
+
+		expect(firstAskHere("run-0")).toBe(false);
+		expect(firstAskHere("run-1")).toBe(true);
+		expect(firstAskHere(`run-${STARTED_KEPT}`)).toBe(true);
 	});
 });

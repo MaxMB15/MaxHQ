@@ -96,11 +96,15 @@ const denyInPlace = async (services: Services, target: PushTarget) => {
 // A response can come both from the listener and as the last response
 // after a reload, so each is handled once.
 const responded = new Set<string>();
+// The newest responses are enough to tell, so a long session keeps no more.
+const RESPONDED_KEPT = 50;
 
 const respond = async (services: Services, response: Notifications.NotificationResponse) => {
 	const once = `${response.notification.request.identifier} ${response.actionIdentifier}`;
 	if (responded.has(once)) return;
 	responded.add(once);
+	if (responded.size > RESPONDED_KEPT)
+		responded.delete(responded.values().next().value as string);
 	const target = pushTarget(payloadOf(response.notification));
 	if (!target) return;
 	if (response.actionIdentifier === DENY_ACTION) {

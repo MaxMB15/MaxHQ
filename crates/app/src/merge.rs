@@ -40,9 +40,10 @@ use maxhq_protocol::model::{Activity, InboxChange, Project};
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 
-/// How many deltas the view keeps. A window never asks for old ones, so
-/// this only has to cover the deltas in flight.
-const KEEP_DELTAS: usize = 256;
+/// How many deltas the view keeps: none. Each one goes to the windows as
+/// it's made and a window never asks for old ones, so kept ones would only
+/// hold copies of entities.
+const KEEP_DELTAS: usize = 0;
 
 /// How far a claim follows its chain, such as a forward to its port, the
 /// port's agent, that agent's parent and its workspace. A device can report a
@@ -681,6 +682,7 @@ pub(crate) mod tests {
     };
     use maxhq_protocol::netaccess::NetworkAccess;
     use maxhq_protocol::skills::SkillLibrary;
+    use maxhq_protocol::state::Seq;
     use maxhq_protocol::time::Timestamp;
 
     pub(crate) fn spec(name: &str) -> LinkSpec {
@@ -1234,6 +1236,16 @@ pub(crate) mod tests {
         assert!(merge
             .link_event(nl, link_state(&spec("nl"), connected()))
             .is_none());
+    }
+
+    #[test]
+    fn the_view_keeps_no_deltas_once_they_are_made() {
+        let mut merge = connected_merge(&["nl"]);
+        let nl = spec("nl").id;
+        let entities = vec![project("maxhq"), workspace_on("nl", "/w", "maxhq")];
+        assert!(merge.link_event(nl, LinkEvent::Synced(entities)).is_some());
+        // With none kept, catching up from before them needs a snapshot.
+        assert_eq!(merge.store().since(Seq::default()), None);
     }
 
     fn device_entity(device: &str, build: &str) -> Entity {

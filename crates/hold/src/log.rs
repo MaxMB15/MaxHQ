@@ -363,4 +363,23 @@ mod tests {
         assert_eq!(after, [4, 5]);
         assert!(tail.after(5, 10).is_empty());
     }
+
+    #[test]
+    fn a_holder_keeps_a_mebibyte_of_output_in_memory() {
+        let cap = crate::Limits::default().memory_tail;
+        assert_eq!(cap, 1024 * 1024);
+        let mut tail = Tail::new(cap);
+        let line = text(&"x".repeat(4096));
+        for seq in 1..=1024 {
+            tail.push(Entry {
+                seq,
+                at: Timestamp(0),
+                text: line.clone(),
+            });
+        }
+        assert!(tail.bytes <= cap, "{}", tail.bytes);
+        // The oldest lines are left to the log on disk.
+        assert!(!tail.covers(0));
+        assert!(tail.covers(1023));
+    }
 }

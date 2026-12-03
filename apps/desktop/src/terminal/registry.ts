@@ -10,6 +10,8 @@
 // The first place attaches to the terminal's output, from where the view
 // ends, and the last one gone detaches it a while later, so a row that
 // scrolls past or a tab you flick through doesn't attach again each time.
+// A view shown nowhere goes once its terminal closes, or once sixteen others
+// are shown nowhere too.
 // A reset or a gap in the offsets clears the view and goes on from where
 // the device starts over. At most eight views draw with the GPU, the one
 // with focus first and then the ones shown most lately. The rest, and any
@@ -36,6 +38,13 @@ export const DETACH_AFTER = 30_000;
 
 /** How many views draw with the GPU at once. */
 export const GPU_BUDGET = 8;
+
+/**
+ * How many views of terminals shown nowhere stay, each with its scrollback.
+ * Past it the ones shown least lately go, and show again from what the
+ * device holds.
+ */
+export const DETACHED_LIMIT = 16;
 
 /** How a host shows a terminal. */
 export type Placement = {
@@ -70,6 +79,7 @@ export type RegistryOptions = {
 	readonly onFailure?: (terminal: TerminalId, message: string) => void;
 	readonly detachAfter?: number;
 	readonly gpuBudget?: number;
+	readonly detachedLimit?: number;
 };
 
 /** The window's live terminals. */
@@ -94,6 +104,8 @@ export type Registry = {
 	readonly paste: (terminal: TerminalId, text: string) => void;
 	/** Lets go of a terminal that closed, at once. */
 	readonly forget: (terminal: TerminalId) => void;
+	/** Lets go of the views of terminals that closed, once nothing shows them. */
+	readonly sweep: () => void;
 	readonly dispose: () => void;
 };
 
@@ -149,6 +161,7 @@ export const createRegistry = ({
 	onFailure,
 	detachAfter = DETACH_AFTER,
 	gpuBudget = GPU_BUDGET,
+	detachedLimit = DETACHED_LIMIT,
 }: RegistryOptions): Registry => {
 	const entries = new Map<TerminalId, Entry>();
 	let clock = 0;
@@ -274,12 +287,19 @@ export const createRegistry = ({
 		entries.delete(entry.terminal);
 	};
 
+	/** Whether nothing shows the view, nor will soon, nor waits to paste in it. */
+	const idle = (entry: Entry) =>
+		entry.spots.length === 0 && entry.timer === null && entry.pastes.length === 0;
+
 	const release = (entry: Entry) => {
 		entry.timer = null;
 		if (entry.spots.length > 0) return;
 		if (!exists(entry.terminal)) return drop(entry);
 		if (entry.attached) stream.detach(entry.terminal);
 		entry.attached = false;
+		const detached = [...entries.values()].filter(idle).sort((a, b) => a.used - b.used);
+		for (const old of detached.slice(0, Math.max(0, detached.length - detachedLimit)))
+			drop(old);
 	};
 
 	return {
@@ -330,6 +350,10 @@ export const createRegistry = ({
 			if (!entry) return;
 			drop(entry);
 			rank();
+		},
+		sweep: () => {
+			for (const entry of [...entries.values()])
+				if (idle(entry) && !exists(entry.terminal)) drop(entry);
 		},
 		dispose: () => {
 			for (const entry of [...entries.values()]) drop(entry);

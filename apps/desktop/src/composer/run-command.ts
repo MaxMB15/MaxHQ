@@ -43,8 +43,19 @@ export const runSize = (width: number, cellWidth: number): TerminalSize => ({
  * The commands this window started that haven't asked for a password yet.
  * The first time one does, its secure field takes focus, so a password
  * typed straight after the command goes to it and not to the composer.
+ * Most never ask, so only the newest are kept.
  */
 const startedHere = new Set<TerminalId>();
+
+/** How many of those commands it keeps. */
+export const STARTED_KEPT = 64;
+
+const startHere = (terminal: TerminalId) => {
+	startedHere.delete(terminal);
+	startedHere.add(terminal);
+	if (startedHere.size > STARTED_KEPT)
+		startedHere.delete(startedHere.values().next().value as TerminalId);
+};
 
 /** Whether this window started the command in `terminal` and it hasn't asked for a password yet. */
 export const firstAskHere = (terminal: TerminalId): boolean => startedHere.has(terminal);
@@ -146,7 +157,7 @@ export const startSessionRun = async (
 	const ran = sessionRanOf(result);
 	if (ran) {
 		// Each command's first ask for a password takes focus.
-		startedHere.add(ran.terminal);
+		startHere(ran.terminal);
 		startedNow(ran.terminal, ran.block);
 		return { ran };
 	}
@@ -158,7 +169,7 @@ export const startSessionRun = async (
 
 /** Notes that this window started the command, and puts its output pill in unless it's private. */
 const follow = (view: () => ViewState, run: Run, terminal: TerminalId) => {
-	startedHere.add(terminal);
+	startHere(terminal);
 	startedNow(terminal, null);
 	if (!run.private) {
 		const state = view();

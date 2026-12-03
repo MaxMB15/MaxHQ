@@ -10,8 +10,15 @@ use maxhq_protocol::attention::AnswerOutcome;
 use maxhq_protocol::ids::IdempotencyKey;
 use maxhq_protocol::message::{ActionOutcome, ServerMessage};
 
+use super::timeline::json_len;
+
 /// How many finished keys are remembered.
 pub const KEEP_KEYS: usize = 1024;
+
+/// About how many bytes of finished outcomes are remembered, as JSON. A
+/// tool's answer can hold screenshots, so a count alone could keep
+/// gigabytes. The newest outcome stays whatever its size.
+pub const KEEP_BYTES: usize = 32 << 20;
 
 /// A finished key's outcome.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +30,14 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// About how many bytes it holds.
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Action(outcome) => json_len(outcome),
+            Self::Answer(outcome) => json_len(outcome),
+        }
+    }
+
     /// The message that tells a client.
     pub fn message(&self, key: IdempotencyKey) -> ServerMessage {
         match self {
@@ -49,11 +64,15 @@ pub enum Seen {
     Done(Outcome),
 }
 
-/// The keys in flight and the last [`KEEP_KEYS`] finished.
+/// The keys in flight and the last [`KEEP_KEYS`] finished, up to
+/// [`KEEP_BYTES`] of outcomes.
 pub struct Keys<W> {
     running: HashMap<IdempotencyKey, Vec<W>>,
-    done: HashMap<IdempotencyKey, Outcome>,
+    /// Each finished key's outcome and its size.
+    done: HashMap<IdempotencyKey, (Outcome, usize)>,
     order: VecDeque<IdempotencyKey>,
+    /// The sizes in `done` added up.
+    bytes: usize,
 }
 
 impl<W> Keys<W> {
@@ -63,13 +82,14 @@ impl<W> Keys<W> {
             running: HashMap::new(),
             done: HashMap::new(),
             order: VecDeque::new(),
+            bytes: 0,
         }
     }
 
     /// Looks a key up, and adds `waiter` to the ones told when it finishes
     /// unless it already has.
     pub fn begin(&mut self, key: IdempotencyKey, waiter: W) -> Seen {
-        if let Some(outcome) = self.done.get(&key) {
+        if let Some((outcome, _)) = self.done.get(&key) {
             return Seen::Done(outcome.clone());
         }
         match self.running.get_mut(&key) {
@@ -86,7 +106,7 @@ impl<W> Keys<W> {
 
     /// The key's outcome, if it finished.
     pub fn done(&self, key: IdempotencyKey) -> Option<&Outcome> {
-        self.done.get(&key)
+        self.done.get(&key).map(|(outcome, _)| outcome)
     }
 
     /// Whether the key is still running.
@@ -101,11 +121,16 @@ impl<W> Keys<W> {
             return Vec::new();
         }
         let waiters = self.running.remove(&key).unwrap_or_default();
-        self.done.insert(key, outcome);
+        let bytes = outcome.bytes();
+        self.done.insert(key, (outcome, bytes));
         self.order.push_back(key);
-        while self.order.len() > KEEP_KEYS {
-            if let Some(old) = self.order.pop_front() {
-                self.done.remove(&old);
+        self.bytes += bytes;
+        while self.order.len() > KEEP_KEYS || (self.bytes > KEEP_BYTES && self.order.len() > 1) {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            if let Some((_, bytes)) = self.done.remove(&old) {
+                self.bytes -= bytes;
             }
         }
         waiters
@@ -144,5 +169,30 @@ mod tests {
         }
         assert_eq!(keys.begin(key(0), ()), Seen::New);
         assert!(matches!(keys.begin(key(1), ()), Seen::Done(_)));
+    }
+
+    #[test]
+    fn large_outcomes_are_kept_only_up_to_the_byte_budget() {
+        let refused = |bytes| {
+            Outcome::Action(ActionOutcome::Refused {
+                reason: "x".repeat(bytes),
+            })
+        };
+        let mut keys = Keys::new();
+        for n in 0..8 {
+            keys.begin(key(n), ());
+            keys.finish(key(n), refused(KEEP_BYTES / 4));
+        }
+        assert!(keys.bytes <= KEEP_BYTES, "kept {} bytes", keys.bytes);
+        assert_eq!(keys.begin(key(0), ()), Seen::New, "the oldest went");
+        assert!(matches!(keys.begin(key(7), ()), Seen::Done(_)));
+
+        keys.begin(key(9), ());
+        keys.finish(key(9), refused(KEEP_BYTES + 1));
+        assert!(
+            matches!(keys.begin(key(9), ()), Seen::Done(_)),
+            "the newest stays whatever its size"
+        );
+        assert_eq!(keys.order.len(), 1);
     }
 }

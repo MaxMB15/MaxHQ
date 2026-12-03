@@ -18,7 +18,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "@/agent-view/markdown";
 import { LinkFolder } from "@/agent-view/markdown-link";
 import { OpenInButton } from "@/agent-view/open-in";
-import { useTimeline } from "@/agent-view/use-timeline";
 import { ZoomPicture } from "@/agent-view/zoom-picture";
 import { useServices, useView } from "@/app/services";
 import { useTheme } from "@/app/theme";
@@ -37,6 +36,7 @@ import {
 } from "@maxhq/shared/agent-view/viewer-files";
 import type { AgentId } from "@maxhq/shared/bindings";
 import type { Theme } from "@maxhq/shared/theme/theme";
+import { createTimelineStore } from "@maxhq/shared/timeline/store";
 import { isRemoteDevice } from "@/ports";
 import { VisualFrame } from "@/visuals/visual-frame";
 
@@ -74,8 +74,9 @@ const MarkdownFile = ({
 		};
 	}, [url, size]);
 	// Pictures the file names come from the agent's device, which they find
-	// through the row the timeline would give them.
-	const timeline = useTimeline(agent);
+	// through the row the timeline would give them. Nothing here reads the
+	// timeline itself, so the row gets an empty one rather than opening it.
+	const [timeline] = useState(createTimelineStore);
 	const found = useView((s) => s.view.tables.agent.get(agent));
 	const device = useView((s) =>
 		found ? s.view.tables.workspace.get(found.workspace)?.device : undefined
@@ -87,7 +88,7 @@ const MarkdownFile = ({
 				? {
 						agent,
 						vendor: found.vendor,
-						timeline: timeline.store,
+						timeline,
 						readOnly: true,
 						remote,
 						answer: (attention, answer, refs) => source.answer(attention, answer, refs),
@@ -95,7 +96,7 @@ const MarkdownFile = ({
 						toggleSubAgents: noSubAgents,
 					}
 				: null,
-		[agent, found, timeline.store, remote, source]
+		[agent, found, timeline, remote, source]
 	);
 	if (failure) return <Empty>{failure}</Empty>;
 	if (text === null || !row) return <Empty>{t("Reading…")}</Empty>;

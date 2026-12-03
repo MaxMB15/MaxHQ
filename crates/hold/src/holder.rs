@@ -82,12 +82,13 @@ enum ReadLine {
 
 /// Reads a line of up to `cap` bytes into `buf`, without its newline. A longer
 /// one is read past and not kept, so a line with no end can't fill the memory.
+/// The room a long line took goes back before the next one is read.
 fn read_line_within(
     reader: &mut impl BufRead,
     buf: &mut Vec<u8>,
     cap: usize,
 ) -> io::Result<ReadLine> {
-    buf.clear();
+    wire::clear_buf(buf);
     let read = reader
         .by_ref()
         .take(cap as u64 + 1)
@@ -102,7 +103,7 @@ fn read_line_within(
     if read <= cap {
         return Ok(ReadLine::Kept);
     }
-    buf.clear();
+    wire::clear_buf(buf);
     let skipped = reader.skip_until(b'\n')?;
     Ok(ReadLine::TooLong((read + skipped) as u64))
 }
@@ -1229,5 +1230,23 @@ mod tests {
         let found = read_line_within(&mut reader, &mut buf, 4).unwrap();
         assert_eq!(found, ReadLine::TooLong(1 << 20));
         assert!(buf.capacity() < 1 << 16, "{}", buf.capacity());
+    }
+
+    #[test]
+    fn a_long_line_gives_its_room_back_on_the_next_read() {
+        let long = vec![b'x'; 1 << 20];
+        let text = [&long[..], b"\nshort\n", &long[..], b"\n"].concat();
+        let mut reader = BufReader::new(text.as_slice());
+        let mut buf = Vec::new();
+        let cap = 4 * wire::KEEP_BUF;
+        let found = read_line_within(&mut reader, &mut buf, 2 << 20).unwrap();
+        assert_eq!((found, buf.len()), (ReadLine::Kept, 1 << 20));
+        let found = read_line_within(&mut reader, &mut buf, cap).unwrap();
+        assert_eq!((found, &buf[..]), (ReadLine::Kept, &b"short"[..]));
+        assert!(buf.capacity() <= wire::KEEP_BUF, "{}", buf.capacity());
+        // A line past the cap gives back what it filled before it was cut.
+        let found = read_line_within(&mut reader, &mut buf, cap).unwrap();
+        assert_eq!(found, ReadLine::TooLong((1 << 20) + 1));
+        assert!(buf.capacity() <= wire::KEEP_BUF, "{}", buf.capacity());
     }
 }

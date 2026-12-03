@@ -356,12 +356,11 @@ impl Delivery {
             }
             _ => None,
         });
-        let mut folders = self
-            .lock()
-            .folders
-            .get(&project)
-            .cloned()
-            .unwrap_or_default();
+        let mut folders = {
+            let mut state = self.lock();
+            state.forget_gone_folders(project);
+            state.folders.get(&project).cloned().unwrap_or_default()
+        };
         let mut failed = Vec::new();
         let mut changed = Vec::new();
         for workspace in &workspaces {
@@ -685,7 +684,8 @@ impl Delivery {
 
     /// Publishes where a project's skills stand on this device.
     fn publish(&self, project: ProjectId) {
-        let state = self.lock();
+        let mut state = self.lock();
+        state.forget_gone_folders(project);
         let Some(skills) = state.locks.get(&project) else {
             return;
         };
@@ -740,6 +740,27 @@ impl State {
         let moved = checkout.pack != pack;
         checkout.pack = pack;
         moved
+    }
+
+    /// Forgets the project's folder checkouts that are gone from disk, as
+    /// a removed worktree is. One that comes back is noted again when it
+    /// next gets skills.
+    fn forget_gone_folders(&mut self, project: ProjectId) {
+        let Some(folders) = self.folders.get_mut(&project) else {
+            return;
+        };
+        let gone: Vec<PathBuf> = folders
+            .iter()
+            .filter(|path| !path.is_dir())
+            .cloned()
+            .collect();
+        for path in gone {
+            folders.remove(&path);
+            self.seen.remove(&path);
+            if let Some(checkouts) = self.checkouts.get_mut(&project) {
+                checkouts.remove(&path.display().to_string());
+            }
+        }
     }
 }
 

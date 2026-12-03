@@ -61,7 +61,7 @@ import {
 	wholeOf,
 	withRestored,
 } from "../composer/draft";
-import { openBox } from "../composer/open-boxes";
+import { openBox, sendFromBox } from "../composer/open-boxes";
 import { usePillField } from "../composer/PillField";
 import { sendDraft } from "../composer/send";
 import { askAutoDefault, autoConsent } from "./auto-consent";
@@ -226,6 +226,8 @@ export const Composer = ({
 	const press = async (mode: SendMode) => {
 		if (sending) return;
 		setSending(true);
+		// The agent's screen keeps this box until the send ends.
+		const done = sendFromBox(agent.id);
 		try {
 			if (stop) {
 				await run("stop", () => source.interrupt(agent.id));
@@ -258,6 +260,7 @@ export const Composer = ({
 			setError(failure);
 		} finally {
 			setSending(false);
+			done();
 		}
 	};
 

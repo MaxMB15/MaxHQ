@@ -75,6 +75,14 @@ describe("a file pane", () => {
 		expect(document.querySelector("iframe")).toBeNull();
 	});
 
+	it("draws a Markdown file without opening the agent's timeline", async () => {
+		const source = mockSource({ now: () => NOW, tick: false });
+		const openTimeline = vi.spyOn(source, "openTimeline");
+		show("docs/usage-popover.md", source);
+		expect(await screen.findByRole("heading", { name: "Usage popover" })).toBeInTheDocument();
+		expect(openTimeline).not.toHaveBeenCalled();
+	});
+
 	it("hands any other file to a frame that may run scripts and nothing else", async () => {
 		show("design/meter-stand.glb");
 		const frame = await framed();

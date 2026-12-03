@@ -400,6 +400,26 @@ impl Sessions {
         let _ = self.tx.send(Input::Remembered { agent, done });
         wait.await.unwrap_or_default()
     }
+
+    /// What the manager keeps that could grow.
+    #[cfg(test)]
+    pub async fn kept(&self) -> Kept {
+        let (done, wait) = oneshot::channel();
+        let _ = self.tx.send(Input::Kept { done });
+        wait.await.unwrap_or_default()
+    }
+}
+
+/// What the manager keeps that could grow, for a test to check it goes.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub struct Kept {
+    /// The agents whose timelines it keeps.
+    pub timelines: Vec<AgentId>,
+    /// How many dropped timelines' last seqs it keeps.
+    pub retired: usize,
+    /// How many attention answers it keeps.
+    pub answers: usize,
 }
 
 impl Sessions {
@@ -717,6 +737,9 @@ enum Input {
         agent: AgentId,
         done: oneshot::Sender<(Option<usize>, usize)>,
     },
+    /// A test asks what the manager keeps.
+    #[cfg(test)]
+    Kept { done: oneshot::Sender<Kept> },
 }
 
 /// The manager's state, owned by its task.
@@ -1325,6 +1348,14 @@ impl Manager {
             Input::Remembered { agent, done } => {
                 let _ = done.send(self.remembered(agent));
             }
+            #[cfg(test)]
+            Input::Kept { done } => {
+                let _ = done.send(Kept {
+                    timelines: self.timelines.keys().copied().collect(),
+                    retired: self.retired.len(),
+                    answers: self.answers.len(),
+                });
+            }
         }
     }
 
@@ -1618,9 +1649,22 @@ impl Manager {
     /// microseconds, so a seq a client kept from an earlier run never
     /// matches, and it's above any timeline this run dropped.
     fn base(&self, agent: AgentId) -> u64 {
-        let now = self.clock.wall().0.saturating_mul(1000);
         let retired = self.retired.get(&agent).map_or(0, |seq| seq + 1);
-        now.max(retired)
+        self.now_seq().max(retired)
+    }
+
+    /// The time in microseconds, where a new timeline's seq starts.
+    fn now_seq(&self) -> u64 {
+        self.clock.wall().0.saturating_mul(1000)
+    }
+
+    /// Notes the last seq of the agent's timeline, which went, so a new one
+    /// starts above it. It forgets those a new timeline starts above
+    /// anyway, being behind the time.
+    fn retire(&mut self, agent: AgentId, timeline: &Timeline) {
+        let now = self.now_seq();
+        self.retired.retain(|_, seq| *seq >= now);
+        self.retired.insert(agent, timeline.seq().0);
     }
 
     /// An empty timeline for the agent, as [`Manager::timeline_mut`] makes
@@ -1850,6 +1894,8 @@ impl Manager {
         if let Err(err) = self.db.put_answer(&row) {
             warn!(%err, %event, "couldn't store the answer");
         }
+        let since = self.answers_since();
+        self.answers.retain(|_, row| row.at >= since);
         self.answers.insert(event, row);
     }
 

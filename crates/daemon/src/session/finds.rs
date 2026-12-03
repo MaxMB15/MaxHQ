@@ -6,7 +6,8 @@
 //! each item shows is kept per agent with the timeline seq it's for, and
 //! only the items that changed since are worked out again. The counts of
 //! a query are kept by agent, query and seq, so stepping through matches
-//! only selects again. Both are bounded, and the work runs off the loop.
+//! only selects again. Both are bounded, the work runs off the loop, and
+//! what goes unused for ten minutes, or whose timeline went, is let go.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -39,6 +40,10 @@ const SHOWN_BYTES: usize = 64 << 20;
 /// How many queries' counts are kept.
 const COUNTS: usize = 8;
 
+/// How many of the manager's checks, a minute apart, what find worked out
+/// stays unused before it goes.
+const UNUSED_CHECKS: u32 = 10;
+
 /// What each item of a timeline shows, by item.
 type ShownItems = HashMap<ItemId, Arc<Searchable>>;
 
@@ -50,6 +55,8 @@ struct Shown {
     agent: AgentId,
     seq: Seq,
     items: Arc<ShownItems>,
+    /// The checks since it was last used.
+    unused: u32,
 }
 
 /// How often a query shows in each item of an agent's timeline, as of a
@@ -60,6 +67,8 @@ struct Counted {
     query: String,
     seq: Seq,
     counts: Counts,
+    /// The checks since it was last used.
+    unused: u32,
 }
 
 /// The caches, least recently used first.
@@ -85,7 +94,8 @@ impl Finds {
             .counted
             .iter()
             .position(|kept| kept.agent == agent && kept.seq == seq && kept.query == query)?;
-        let kept = caches.counted.remove(at)?;
+        let mut kept = caches.counted.remove(at)?;
+        kept.unused = 0;
         let counts = kept.counts.clone();
         caches.counted.push_back(kept);
         Some(counts)
@@ -93,9 +103,31 @@ impl Finds {
 
     /// What an agent's items show, as of the seq it was kept at.
     fn shown(&self, agent: AgentId) -> Option<(Seq, Arc<ShownItems>)> {
-        let caches = self.lock();
-        let kept = caches.shown.iter().find(|kept| kept.agent == agent)?;
+        let mut caches = self.lock();
+        let kept = caches.shown.iter_mut().find(|kept| kept.agent == agent)?;
+        kept.unused = 0;
         Some((kept.seq, kept.items.clone()))
+    }
+
+    /// Lets go of what was kept for an agent whose timeline went.
+    pub(super) fn forget(&self, agent: AgentId) {
+        let mut caches = self.lock();
+        caches.shown.retain(|kept| kept.agent != agent);
+        caches.counted.retain(|kept| kept.agent != agent);
+    }
+
+    /// Counts one of the manager's minute checks, and lets go of what went
+    /// unused for [`UNUSED_CHECKS`] of them.
+    pub(super) fn age(&self) {
+        let mut caches = self.lock();
+        let caches = &mut *caches;
+        for unused in (caches.shown.iter_mut().map(|kept| &mut kept.unused))
+            .chain(caches.counted.iter_mut().map(|kept| &mut kept.unused))
+        {
+            *unused += 1;
+        }
+        caches.shown.retain(|kept| kept.unused < UNUSED_CHECKS);
+        caches.counted.retain(|kept| kept.unused < UNUSED_CHECKS);
     }
 
     /// Keeps what an agent's items show at `seq`, unless what's kept is
@@ -121,6 +153,7 @@ impl Finds {
             query,
             seq,
             counts,
+            unused: 0,
         });
         if caches
             .shown
@@ -137,7 +170,12 @@ impl Finds {
         if caches.shown.len() >= SHOWN_AGENTS {
             caches.shown.pop_front();
         }
-        caches.shown.push_back(Shown { agent, seq, items });
+        caches.shown.push_back(Shown {
+            agent,
+            seq,
+            items,
+            unused: 0,
+        });
     }
 }
 
@@ -330,5 +368,58 @@ fn searchable(item: ToCount) -> Option<(ItemId, Arc<Searchable>)> {
                 None
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keep(finds: &Finds, agent: AgentId) {
+        let id = ItemId("i1".into());
+        let shown = Arc::new(Searchable::of(&ItemBody::AssistantMessage {
+            text: "hello".into(),
+            streaming: false,
+        }));
+        let items = Arc::new(HashMap::from([(id.clone(), shown)]));
+        finds.keep(
+            agent,
+            Seq(1),
+            items,
+            "hello".into(),
+            Arc::new(vec![(id, 1)]),
+        );
+    }
+
+    fn kept(finds: &Finds, agent: AgentId) -> (bool, bool) {
+        let shown = finds.shown(agent).is_some();
+        let counted = finds.counts(agent, "hello", Seq(1)).is_some();
+        (shown, counted)
+    }
+
+    #[test]
+    fn what_find_kept_goes_once_unused_for_ten_checks() {
+        let finds = Finds::default();
+        let (used, unused) = (AgentId::generate(), AgentId::generate());
+        keep(&finds, used);
+        keep(&finds, unused);
+        for _ in 0..UNUSED_CHECKS - 1 {
+            finds.age();
+            assert_eq!(kept(&finds, used), (true, true));
+        }
+        finds.age();
+        assert_eq!(kept(&finds, used), (true, true));
+        assert_eq!(kept(&finds, unused), (false, false));
+    }
+
+    #[test]
+    fn what_find_kept_goes_with_its_timeline() {
+        let finds = Finds::default();
+        let (gone, other) = (AgentId::generate(), AgentId::generate());
+        keep(&finds, gone);
+        keep(&finds, other);
+        finds.forget(gone);
+        assert_eq!(kept(&finds, gone), (false, false));
+        assert_eq!(kept(&finds, other), (true, true));
     }
 }

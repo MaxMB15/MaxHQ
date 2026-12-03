@@ -345,47 +345,10 @@ fn mib(bytes: u64) -> f64 {
     bytes as f64 / MIB as f64
 }
 
-/// The process's footprint now and at its most, in bytes: the physical
-/// footprint on macOS, as Activity Monitor shows it.
-#[cfg(target_os = "macos")]
+/// The process's footprint now and at its most, in bytes, as
+/// [`crate::memory::footprint`] reads it.
 fn footprint() -> Option<(u64, u64)> {
-    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
-    #[allow(unsafe_code)]
-    // SAFETY: the buffer is a zeroed `rusage_info_v4`, the size the flavor
-    // asks for, and it outlives the call.
-    let code = unsafe {
-        libc::proc_pid_rusage(
-            std::process::id() as libc::c_int,
-            libc::RUSAGE_INFO_V4,
-            info.as_mut_ptr().cast(),
-        )
-    };
-    if code != 0 {
-        return None;
-    }
-    #[allow(unsafe_code)]
-    // SAFETY: the call succeeded, so it filled the buffer in, and every
-    // field is a plain number anyway.
-    let info = unsafe { info.assume_init() };
-    Some((info.ri_phys_footprint, info.ri_lifetime_max_phys_footprint))
-}
-
-/// The process's resident memory now and at its most, in bytes.
-#[cfg(target_os = "linux")]
-fn footprint() -> Option<(u64, u64)> {
-    let status = fs::read_to_string("/proc/self/status").ok()?;
-    let field = |name: &str| {
-        status.lines().find_map(|line| {
-            let kib = line.strip_prefix(name)?.trim().strip_suffix("kB")?;
-            kib.trim().parse::<u64>().ok().map(|kib| kib * 1024)
-        })
-    };
-    Some((field("VmRSS:")?, field("VmHWM:")?))
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn footprint() -> Option<(u64, u64)> {
-    None
+    crate::memory::footprint::own().map(|footprint| (footprint.now, footprint.peak))
 }
 
 /// Writes a transcript like a long working session's at `<dir>/<name>.jsonl`,

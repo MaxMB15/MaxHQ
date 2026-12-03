@@ -16,7 +16,8 @@
 // line opens the agent's details. Ports the agent's processes listen on
 // stack at the top of the feed, and the ones this phone forwards show as
 // chips under the header. Over the composer sit the clone, moved and resume
-// banners, as on the desktop.
+// banners, as on the desktop. Hidden under other screens for a while, it
+// lets its feed go and loads it again, at the end, when it shows.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -41,11 +42,13 @@ import { FindProvider } from "@maxhq/shared/agent-view/find-context";
 import {
 	finishedLead,
 	finishedNote,
+	finishedTitle,
 	subAgentLead,
 	useKeepSubAgent,
 } from "@maxhq/shared/agent-view/finished";
 import { movedTo } from "@maxhq/shared/agent-view/outside";
 import type { Agent, AgentId, AttentionId } from "@maxhq/shared/bindings";
+import { useShownLately } from "@maxhq/shared/data/shown-lately";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { ACTIVITY_LABEL, agentLook } from "@maxhq/shared/status/activity";
 import { formatClock } from "@maxhq/shared/status/format";
@@ -63,6 +66,7 @@ import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfEvent } from "../attention/prompt";
+import { useBoxSending } from "../composer/open-boxes";
 import { PullChips } from "../pulls";
 import { Automations } from "../tasks";
 import { LeaseChips } from "../test-hosts/LeaseChips";
@@ -81,7 +85,7 @@ import { PlaceLine, SkillsChip } from "./HeaderLine";
 import { Latest } from "./Latest";
 import { MovedBanner } from "./MovedBanner";
 import { Divider } from "./Notices";
-import { feedScroll, missingAgent } from "./opening";
+import { feedScroll, missingAgent, opensAtEnd } from "./opening";
 import { OutsideBanner, SessionMoved } from "./OutsideBanner";
 import { loadPermissions, permissions, useHeldPermission } from "./permissions";
 import { ForwardChips, PortOffers } from "./PortOffers";
@@ -94,11 +98,37 @@ type Back = { label: string; onPress: () => void };
 export const AgentScreen = ({ navigation, route }: ScreenProps<"Agent">) => {
 	const { t } = useI18n();
 
-	const agent = useView((s) => s.view.tables.agent.get(route.params.agent));
+	const id = route.params.agent;
+	const agent = useView((s) => s.view.tables.agent.get(id));
 	const back = { label: t("Back to agents"), onPress: () => navigation.goBack() };
+	// A screen under others lets its feed go a while after it was hidden, so
+	// screens left on the stack don't each hold a feed in memory and keep
+	// their agent's CLI from its idle release, and opens it again when it
+	// shows. It keeps the feed while a message it sent is on its way.
+	const focused = useIsFocused();
+	const sending = useBoxSending(id);
+	const kept = useShownLately(focused || sending);
+	// The prompt the feed last went to, so each push moves it once, kept
+	// here while the screen lets its feed go.
+	const [went, setWent] = useState<AttentionId | undefined>(undefined);
 
-	if (!agent) return <MissingAgent id={route.params.agent} back={back} />;
-	return <AgentBody agent={agent} attention={route.params.attention} back={back} />;
+	if (!kept) {
+		return (
+			<View style={styles.screen}>
+				<Header title={agent?.title ?? finishedTitle(id) ?? ""} back={back} />
+			</View>
+		);
+	}
+	if (!agent) return <MissingAgent id={id} back={back} />;
+	return (
+		<AgentBody
+			agent={agent}
+			attention={route.params.attention}
+			went={went}
+			onWent={setWent}
+			back={back}
+		/>
+	);
 };
 
 /**
@@ -172,10 +202,14 @@ const useLookingAt = (agent: Agent) => {
 const AgentBody = ({
 	agent,
 	attention,
+	went,
+	onWent,
 	back,
 }: {
 	agent: Agent;
 	attention?: AttentionId;
+	went?: AttentionId;
+	onWent: (attention: AttentionId | undefined) => void;
 	back: Back;
 }) => {
 	const { t } = useI18n();
@@ -213,9 +247,7 @@ const AgentBody = ({
 	const keyboard = useKeyboardShown();
 	const list = useRef<FlatList<FeedRow>>(null);
 	// Opened for a prompt, the feed waits at that card instead of the end.
-	const follow = useFeedFollow(list, rows, attention === undefined);
-	// The prompt the feed last went to, so each push moves it once.
-	const went = useRef<AttentionId | undefined>(undefined);
+	const follow = useFeedFollow(list, rows, opensAtEnd(attention, went));
 	const found = useFeedFind(agent.id, timeline, rows, list, follow.stop);
 	// Your prompts, open with the row at the top of the feed as it opened.
 	const [prompts, setPrompts] = useState<{ row: string | undefined } | null>(null);
@@ -232,15 +264,15 @@ const AgentBody = ({
 	const scroll = feedScroll(rows, attention, status !== "loading");
 	const { end: toEnd, stop } = follow;
 	useEffect(() => {
-		if (scroll === null || went.current === attention) return;
-		went.current = attention;
+		if (scroll === null || went === attention) return;
+		onWent(attention);
 		if (scroll === "end") {
 			toEnd(false);
 			return;
 		}
 		stop();
 		list.current?.scrollToIndex({ index: scroll, viewPosition: 0.3, animated: false });
-	}, [scroll, attention, toEnd, stop]);
+	}, [scroll, attention, went, onWent, toEnd, stop]);
 
 	// The prompt the agent waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;

@@ -734,8 +734,8 @@ fn stays(item: &TimelineItem) -> bool {
             .any(|image| image.thumbnail.is_none())
 }
 
-/// How many bytes `event` takes as JSON.
-fn json_len(event: &TimelineEvent) -> usize {
+/// How many bytes `value` takes as JSON, counted without writing it down.
+pub(super) fn json_len<T: serde::Serialize>(value: &T) -> usize {
     struct Count(usize);
     impl io::Write for Count {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -747,7 +747,7 @@ fn json_len(event: &TimelineEvent) -> usize {
         }
     }
     let mut count = Count(0);
-    let _ = serde_json::to_writer(&mut count, event);
+    let _ = serde_json::to_writer(&mut count, value);
     count.0
 }
 

@@ -1718,6 +1718,21 @@ async fn a_prompt_survives_a_reconnect_and_takes_one_answer() {
 }
 
 #[tokio::test]
+async fn answers_from_over_a_week_ago_are_forgotten() {
+    let mut h = Harness::new();
+    for summary in ["Run cargo test?", "Push to main?"] {
+        let (agent, session) = h.start_claude(None).await;
+        let asked = h.prompt(agent, summary);
+        h.ask(session, &asked).await;
+        let key = IdempotencyKey::generate();
+        h.phone.send(answer(key, asked.id));
+        assert_eq!(h.phone.answered(key).await, AnswerOutcome::Accepted);
+        assert_eq!(h.sessions.kept().await.answers, 1);
+        h.clock.advance(Duration::from_secs(8 * 24 * 60 * 60));
+    }
+}
+
+#[tokio::test]
 async fn the_pills_in_a_typed_answer_reach_the_agent_as_in_a_message() {
     let mut h = Harness::new();
     let (agent, session) = h.start_claude(None).await;

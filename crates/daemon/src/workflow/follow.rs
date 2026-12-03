@@ -64,6 +64,8 @@ pub trait World {
     fn guest_agents(&self, workspace: WorkspaceId) -> Vec<GuestAgent>;
     /// Makes the summary entities exactly `runs`.
     fn publish(&self, runs: Vec<WorkflowRun>);
+    /// Forgets what it noted of agents that left, on every tick.
+    fn forget_gone(&self) {}
 }
 
 /// Names a client's stream.
@@ -156,11 +158,13 @@ impl Follower {
         }
         let open: HashSet<ProjectId> = self.opens.values().map(|o| o.key.project).collect();
         let roots = world.roots(&open);
-        self.scans
-            .retain(|path, _| roots.iter().any(|r| &r.path == path));
+        // Before the scans go, since they say which folders had variables.
         for path in self.envs_to_forget(&roots) {
             self.envs.forget(&path);
         }
+        self.scans
+            .retain(|path, _| roots.iter().any(|r| &r.path == path));
+        self.forget_gone_guests(world);
         self.runs
             .retain(|_, f| roots.iter().any(|r| r.path == f.root));
 
@@ -195,7 +199,17 @@ impl Follower {
             }
             self.fallback(files, project, &*agents, &facts);
         }
+        world.forget_gone();
         self.publish(world);
+    }
+
+    /// Stops following the runs of container workspaces that are gone.
+    fn forget_gone_guests(&mut self, world: &dyn World) {
+        let mut workspaces: Vec<WorkspaceId> = self.guests.values().map(|(w, _)| *w).collect();
+        workspaces.sort();
+        workspaces.dedup();
+        workspaces.retain(|w| world.guest_project(*w).is_none());
+        self.guests.retain(|_, (w, _)| !workspaces.contains(w));
     }
 
     /// Scans a folder, and starts following the runs it has that aren't
@@ -721,6 +735,8 @@ nodes:
         agents: FakeAgents,
         /// The agents in the container `box`.
         pub(crate) guest_agents: Vec<GuestAgent>,
+        /// The container workspaces, `box` until it's deleted.
+        containers: Vec<WorkspaceId>,
         published: RefCell<Vec<Vec<WorkflowRun>>>,
     }
 
@@ -733,6 +749,7 @@ nodes:
             }],
             agents: FakeAgents::default(),
             guest_agents: Vec::new(),
+            containers: vec![WorkspaceId::derive("box")],
             published: RefCell::default(),
         }
     }
@@ -768,7 +785,7 @@ nodes:
             Box::new(Borrowed(&self.agents))
         }
         fn guest_project(&self, workspace: WorkspaceId) -> Option<ProjectId> {
-            (workspace == WorkspaceId::derive("box")).then(project)
+            self.containers.contains(&workspace).then(project)
         }
         fn forwarded(&self, _workspace: WorkspaceId) -> Vec<u16> {
             vec![3000]
@@ -1015,6 +1032,40 @@ nodes:
             runs.detail(&MemFiles::default(), &key(), "plan"),
             Detail::Guest(w) if w == box_
         ));
+    }
+
+    #[test]
+    fn a_deleted_containers_runs_go_on_the_next_tick() {
+        let mut world = world();
+        let mut runs = follower();
+        let box_ = WorkspaceId::derive("box");
+        runs.take_guest(&world, box_, snapshot(), Vec::new())
+            .unwrap();
+        let now = Instant::now();
+        runs.tick(&MemFiles::default(), &world, now);
+        assert_eq!(world.last().len(), 1);
+
+        world.containers.clear();
+        runs.tick(&MemFiles::default(), &world, now + TICK);
+        assert!(world.last().is_empty());
+        assert!(matches!(
+            runs.detail(&MemFiles::default(), &key(), "plan"),
+            Detail::Here(ActionOutcome::Refused { .. })
+        ));
+    }
+
+    #[test]
+    fn a_folder_no_longer_followed_loses_its_variables() {
+        let mut world = world();
+        let envs = Envs::default();
+        let mut runs = Follower::new(device(), envs.clone(), Duration::ZERO);
+        let now = Instant::now();
+        runs.tick(&files("busy"), &world, now);
+        assert!(envs.has(Path::new(ROOT)));
+
+        world.roots.clear();
+        runs.tick(&files("busy"), &world, now + TICK);
+        assert!(!envs.has(Path::new(ROOT)));
     }
 
     /// One agent in the container, as the host sends it.

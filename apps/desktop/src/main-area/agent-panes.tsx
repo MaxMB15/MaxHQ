@@ -41,7 +41,7 @@ import {
 import { AgentView } from "@/agent-view";
 import { FinishedView } from "@/agent-view/finished-view";
 import { SessionMoved } from "@/agent-view/outside-banner";
-import { useServices, useView } from "@/app/services";
+import { useServices, useUi, useView } from "@/app/services";
 import { useTheme } from "@/app/theme";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { ActivityDot } from "@/components/status/dots";
@@ -59,6 +59,7 @@ import {
 	WORKFLOW_PANE,
 } from "@/layout/panes";
 import { ariaKeys, keyHint, SHORTCUTS, type Shortcut, watchShortcuts } from "@/layout/shortcuts";
+import { useWindowVisible } from "@/layout/shown";
 import { windowLabel } from "@/layout/storage";
 import { syncPanes } from "@/layout/sync";
 import { revealTab } from "@/layout/tab-strip";
@@ -72,6 +73,7 @@ import { VisualPaneFor } from "@/visuals/visual-view";
 import { CanvasPaneFor } from "@/workflow/canvas-pane";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { movedTo } from "@maxhq/shared/agent-view/outside";
+import { useShownLately } from "@maxhq/shared/data/shown-lately";
 import { finishedLead, finishedNote } from "@maxhq/shared/agent-view/finished";
 import { agentLook } from "@maxhq/shared/status/activity";
 import { noteSummary } from "@maxhq/shared/view/notes";
@@ -466,18 +468,30 @@ const TerminalPane = ({ params }: IDockviewPanelProps<TerminalParams>) => (
  * What a pane shows: its agent's view, mounted while the pane is open. A
  * sub-agent gone with its session points to where the session went, and
  * one that finished shows its history.
+ *
+ * A pane out of sight a while lets the view go, and with it the agent's
+ * timeline, so the device can stop the agent's CLI once it idles. Showing
+ * the tab mounts the view again. The draft and its files are kept apart
+ * from the view, and a send in progress keeps the view till it's done.
  */
-const AgentPane = ({ params }: IDockviewPanelProps<AgentParams>) => {
+const AgentPane = ({ api, params }: IDockviewPanelProps<AgentParams>) => {
 	const { t } = useI18n();
 
 	const agent = useView((s) => s.view.tables.agent.get(params.agent));
 	const moved = useView((s) => (agent ? null : movedTo(s.view.tables.agent, params.agent)));
+	const [sending, setSending] = useState(false);
+	const panelVisible = usePanelVisible(api);
+	const windowVisible = useWindowVisible();
+	// The panes stay mounted under the devices view, but you can't see them.
+	const projects = useUi((s) => s.mode === "projects");
+	const kept = useShownLately((panelVisible && windowVisible && projects) || sending);
 	if (moved)
 		return (
 			<div className="grid h-full place-items-center px-8">
 				<SessionMoved lead={moved} />
 			</div>
 		);
+	if (!kept) return <div className="h-full bg-background" />;
 	if (!agent)
 		return (
 			<FinishedOr agent={params.agent}>
@@ -486,7 +500,7 @@ const AgentPane = ({ params }: IDockviewPanelProps<AgentParams>) => {
 		);
 	return (
 		<ErrorBoundary part="agent pane" className="bg-background">
-			<AgentView agent={agent} />
+			<AgentView agent={agent} onSending={setSending} />
 		</ErrorBoundary>
 	);
 };
