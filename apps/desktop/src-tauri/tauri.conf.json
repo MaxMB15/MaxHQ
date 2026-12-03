@@ -28,8 +28,8 @@
 			}
 		],
 		"security": {
-			"csp": "default-src 'self'; connect-src ipc: http://ipc.localhost maxmedia: http://maxmedia.localhost; img-src 'self' data: blob: maxmedia: http://maxmedia.localhost; media-src 'self' maxmedia: http://maxmedia.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src maxview: http://maxview.localhost",
-			"devCsp": "default-src 'self'; connect-src ipc: http://ipc.localhost maxmedia: http://maxmedia.localhost; img-src 'self' data: blob: maxmedia: http://maxmedia.localhost; media-src 'self' maxmedia: http://maxmedia.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src maxview: http://maxview.localhost http://localhost:1420",
+			"csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src ipc: http://ipc.localhost maxmedia: http://maxmedia.localhost; img-src 'self' data: blob: maxmedia: http://maxmedia.localhost; media-src 'self' maxmedia: http://maxmedia.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src maxview: http://maxview.localhost",
+			"devCsp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src ipc: http://ipc.localhost maxmedia: http://maxmedia.localhost; img-src 'self' data: blob: maxmedia: http://maxmedia.localhost; media-src 'self' maxmedia: http://maxmedia.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src maxview: http://maxview.localhost http://localhost:1420",
 			"dangerousDisableAssetCspModification": ["style-src"]
 		}
 	},

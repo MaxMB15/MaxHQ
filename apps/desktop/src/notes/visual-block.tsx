@@ -16,7 +16,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { memo, type MouseEvent, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
-import type { VisualControls, VisualHost } from "@/composer/markdown";
+import type { VisualControls, VisualHost } from "@/composer/look";
 import { VisualCard } from "@/visuals/visual-card";
 import type { Visual } from "@maxhq/shared/visuals/fence";
 

@@ -40,6 +40,12 @@ describe("the webview's content policy", () => {
 		expect(rest(devPolicy)).toEqual(rest(policy));
 	});
 
+	// Quietmark's core is WebAssembly, compiled from bytes in the scripts.
+	// That needs its own word; eval and inline scripts stay off.
+	it("compiles WebAssembly but runs no other code from text", () => {
+		expect(policy.get("script-src")).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+	});
+
 	it("doesn't allow the asset scheme, which the app never turns on", () => {
 		expect(conf.app.security.csp).not.toContain("asset");
 	});

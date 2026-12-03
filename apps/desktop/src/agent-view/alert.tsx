@@ -160,9 +160,6 @@ const INKS: Readonly<Record<Tone, string>> = {
 const lookOf = (kind: string) =>
 	Object.hasOwn(LOOKS, kind) ? LOOKS[kind as AlertKind] : LOOKS.note;
 
-/** A callout's colour. */
-export const alertTone = (kind: string): Tone => lookOf(kind).tone;
-
 /** The classes of the quote that holds a callout. */
 export const alertEdge = (kind: string): string => EDGES[lookOf(kind).tone];
 

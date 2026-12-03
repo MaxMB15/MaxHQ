@@ -13,12 +13,10 @@
 // flashes for a moment so it's seen.
 //
 // Enter on a list item starts the next one, or ends the list on an empty
-// item, and Tab and Shift-Tab move list items in and out. The text work is
-// in the shared notes lists module; here the keys only hand it over. In a
-// code block, and anywhere else, Enter and Shift-Enter break the line, and
-// Tab off a list moves focus as usual. Option-Up and Option-Down move the
-// selection's lines, and with Shift copy them, from the shared notes module
-// too.
+// item, and Tab and Shift-Tab move list items in and out, as the look's
+// keys do. Shift-Enter breaks the line, and Tab off a list moves focus as
+// usual. Option-Up and Option-Down move the selection's lines, and with
+// Shift copy them, from the shared notes module.
 //
 // Spelling checks the composer's way, by the typing settings.
 //
@@ -33,7 +31,7 @@ import "@/composer/composer.css";
 import "./editor.css";
 
 import { applyReplacements, replacementsBetween } from "@maxhq/shared/notes/diff";
-import { continueList, type ListEdit, shiftList } from "@maxhq/shared/notes/lists";
+import type { ListEdit } from "@maxhq/shared/notes/lists";
 import { copyLines, moveLines } from "@maxhq/shared/notes/move-lines";
 import { type Placed, placedAt, placeVisual, transferredVisual } from "@maxhq/shared/notes/visuals";
 import type { Visual } from "@maxhq/shared/visuals/fence";
@@ -42,7 +40,6 @@ import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import { UndoRedo } from "@tiptap/extensions";
 import { Extension } from "@tiptap/core";
-import { splitBlock } from "@tiptap/pm/commands";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseNode, type Schema, Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
@@ -63,12 +60,8 @@ import { useComposerNative } from "@/composer/native";
 import { Spelling } from "@/composer/spelling";
 import { useEditorTyping, useSpellingSwitch } from "@/composer/typing-prefs";
 import { markedTextOf } from "@/composer/doc";
-import {
-	enterAddsLine,
-	MarkdownLook,
-	type MarkdownLookOptions,
-	visualLinesAt,
-} from "@/composer/markdown";
+import { noteLook, visualLinesAt } from "@/composer/look";
+import { coreOf, editTransaction, selectionOf } from "quietmark-prosemirror";
 
 import { NoteVisualBlocks, useNoteVisuals } from "./visual-block";
 
@@ -90,16 +83,6 @@ type NoteEditorProps = {
 	onBlur?(): void;
 	/** Says why a visual pasted or dropped in couldn't go in. */
 	onRefuse?(why: string): void;
-};
-
-/** The longest note, past which it stays plain text. */
-const NOTE_LOOK: MarkdownLookOptions = {
-	maxLength: 1024 * 1024,
-	foldLines: true,
-	tasks: true,
-	links: true,
-	images: true,
-	html: true,
 };
 
 /** How long a change from elsewhere stays lit. */
@@ -163,8 +146,8 @@ const offsetOf = (doc: ProseNode, pos: number): number => {
 	return offset + $pos.parentOffset;
 };
 
-/** Makes a list key's edit as one undo step, and places the selection it gives. */
-const applyListEdit = (view: EditorView, text: string, edit: ListEdit) => {
+/** Makes a line key's edit as one undo step, and places the selection it gives. */
+const applyLineEdit = (view: EditorView, text: string, edit: ListEdit) => {
 	const { state } = view;
 	const tr = state.tr;
 	const positionOf = positionsIn(text);
@@ -233,29 +216,19 @@ const lineKeys = (view: EditorView, event: KeyboardEvent): boolean => {
 	const { text, offsets } = textAndSelection(view);
 	const direction = event.key === "ArrowUp" ? -1 : 1;
 	const edit = (event.shiftKey ? copyLines : moveLines)(text, offsets, direction);
-	if (edit.replacements.length > 0) applyListEdit(view, text, edit);
+	if (edit.replacements.length > 0) applyLineEdit(view, text, edit);
 	return true;
 };
 
-/** Enter, Shift-Enter, Tab and Shift-Tab in a note: lists carry on, and move in and out. */
-const listKeys = (view: EditorView, event: KeyboardEvent): boolean => {
+/** Tab and Shift-Tab move a list item in and out. Anywhere else they move focus. */
+const tabKeys = (view: EditorView, event: KeyboardEvent): boolean => {
 	if (!view.editable || event.isComposing || event.keyCode === 229) return false;
-	if (event.altKey || event.metaKey || event.ctrlKey) return false;
-	if (event.key !== "Enter" && event.key !== "Tab") return false;
-	if (event.key === "Enter" && event.shiftKey) {
-		event.preventDefault();
-		return splitBlock(view.state, view.dispatch);
-	}
-	// A line in a code block that looks like an item is only code.
-	if (enterAddsLine(view.state)) return false;
-	const { text, offsets } = textAndSelection(view);
-	const edit =
-		event.key === "Enter"
-			? continueList(text, offsets)
-			: shiftList(text, offsets, event.shiftKey);
+	if (event.key !== "Tab" || event.altKey || event.metaKey || event.ctrlKey) return false;
+	const { state } = view;
+	const edit = coreOf(state)?.key(selectionOf(state), event.shiftKey ? "ShiftTab" : "Tab");
 	if (!edit) return false;
 	event.preventDefault();
-	if (edit.replacements.length > 0) applyListEdit(view, text, edit);
+	view.dispatch(editTransaction(state, edit, true).scrollIntoView());
 	return true;
 };
 
@@ -314,7 +287,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 			Paragraph,
 			Text,
 			UndoRedo,
-			MarkdownLook.configure({ ...NOTE_LOOK, visuals: visuals.host }),
+			noteLook(visuals.host),
 			CodeColours,
 			IncomingFlash,
 			...(nativeSpelling
@@ -357,7 +330,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 				// A copy is the text as written, one line break between lines.
 				clipboardTextSerializer: (slice) =>
 					slice.content.textBetween(0, slice.content.size, "\n"),
-				handleKeyDown: (view, event) => lineKeys(view, event) || listKeys(view, event),
+				handleKeyDown: (view, event) => lineKeys(view, event) || tabKeys(view, event),
 				// Pasted text goes in as plain lines, blank ones and all.
 				handlePaste: (view, event) => {
 					const visual = event.clipboardData && transferredVisual(event.clipboardData);

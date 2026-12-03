@@ -4,7 +4,11 @@
 import "@testing-library/jest-dom/vitest";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import { cleanup, configure } from "@testing-library/react";
+import { initInline } from "quietmark/inline";
 import { afterEach } from "vitest";
+
+// The text boxes' Markdown core, which the app loads before it draws.
+initInline();
 
 // A dialog or menu can take more than a second to show on a busy machine,
 // which fails the commit hook for nothing. A real miss still fails.

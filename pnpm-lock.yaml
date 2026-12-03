@@ -176,6 +176,12 @@ importers:
       mermaid:
         specifier: ^11.17.2
         version: 11.17.2
+      quietmark:
+        specifier: 0.1.2
+        version: 0.1.2
+      quietmark-prosemirror:
+        specifier: 0.1.2
+        version: 0.1.2(@tiptap/core@3.31.3(@tiptap/pm@3.31.3))(@tiptap/pm@3.31.3)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6)
       react:
         specifier: 'catalog:'
         version: 19.3.0
@@ -5051,6 +5057,24 @@ packages:
   qified@0.10.1:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
     engines: {node: '>=20'}
+
+  quietmark-prosemirror@0.1.2:
+    resolution: {integrity: sha512-BF0/yWgWaNvgK0fn08VG0iLExuGg/K77RKJ/IQOJuGoHhN2XAfFaJpRjsEh9/oUPuTAqx9MDtJR3huKbXcJ/OA==}
+    peerDependencies:
+      '@tiptap/core': ^3.0.0
+      '@tiptap/pm': ^3.0.0
+      prosemirror-model: ^1.22.0
+      prosemirror-state: ^1.4.0
+      prosemirror-transform: ^1.9.0
+      prosemirror-view: ^1.33.0
+    peerDependenciesMeta:
+      '@tiptap/core':
+        optional: true
+      '@tiptap/pm':
+        optional: true
+
+  quietmark@0.1.2:
+    resolution: {integrity: sha512-34LGE+YTXidj+FnjTddjFGZJOLScQw1Yf++KspzIPTOcNO8bbqlmEmM26hOjQ9ZO0IwixDl43vFiVZcSThVDGQ==}
 
   range-parser@1.2.1:
     resolution: {integrity: sha512-Hrgsx+orqoygnmhFbKaHE6c296J+HTAQXoxEF6gNupROmmGJRoyzfG3ccAveqCBrwr/2yxQ5BVd/GTl5agOwSg==}
@@ -11660,6 +11684,19 @@ snapshots:
   qified@0.10.1:
     dependencies:
       hookified: 2.2.0
+
+  quietmark-prosemirror@0.1.2(@tiptap/core@3.31.3(@tiptap/pm@3.31.3))(@tiptap/pm@3.31.3)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6):
+    dependencies:
+      prosemirror-model: 1.25.12
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.3
+      prosemirror-view: 1.42.6
+      quietmark: 0.1.2
+    optionalDependencies:
+      '@tiptap/core': 3.31.3(@tiptap/pm@3.31.3)
+      '@tiptap/pm': 3.31.3
+
+  quietmark@0.1.2: {}
 
   range-parser@1.2.1: {}
 

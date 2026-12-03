@@ -46,7 +46,7 @@ import { dropTimelineFile } from "./file-drop";
 import type { GitPillsStore } from "@maxhq/shared/pills/git-pills";
 import { type GitHover, gitHoverAt, GitPills } from "./git-pills";
 import type { ComposerNative } from "./native";
-import { enterAddsLine, MarkdownLook } from "./markdown";
+import { composerLook, enterAddsLine } from "./look";
 import { insertLink, PastedLinks, swapLink } from "./pasted-links";
 import { pillAt, PillDrag, pressPill } from "./pill-drag";
 import { PILL_EXTENSIONS } from "./pill-nodes";
@@ -278,7 +278,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		...PILL_EXTENSIONS,
 		GitPills.configure({ store: gitPills }),
 		PastedLinks,
-		MarkdownLook,
+		composerLook(),
 		CodeColours,
 		...(nativeSpelling ? [Spelling.configure({ native, on: typing.mode === "native" })] : []),
 	]);
@@ -362,13 +362,17 @@ export const PromptEditor = (props: PromptEditorProps) => {
 				}
 				if (pillKeys(view, event)) return true;
 				if (event.key === "Enter") {
-					event.preventDefault();
 					const withModifier = event.metaKey || event.ctrlKey;
+					// In a code block the look's own Enter adds the line.
 					if (
-						event.shiftKey ||
-						event.altKey ||
-						(!withModifier && enterAddsLine(view.state))
+						!event.shiftKey &&
+						!event.altKey &&
+						!withModifier &&
+						enterAddsLine(view.state)
 					)
+						return false;
+					event.preventDefault();
+					if (event.shiftKey || event.altKey)
 						return splitBlock(view.state, view.dispatch);
 					latest.current.onEnter(withModifier);
 					return true;
