@@ -37,6 +37,7 @@ export type Part =
 	| "effort"
 	| "inbox"
 	| "limits"
+	| "resetNotice"
 	| "placement"
 	| "idle"
 	| "memory"

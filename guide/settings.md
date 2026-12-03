@@ -13,6 +13,8 @@ What Settings holds, where to find each setting, and what its labels do. Setting
 
 Click the gear at the top of the window, or press `⌘,` (`Ctrl+,` off a Mac). Settings opens where you left it.
 
+At the top, Activity shows a year of agent turns on all your devices as a grid of days, with the total and your streaks. The phone's settings start with it too.
+
 - The left column lists the groups: General, Chat and agents, Notifications, Accounts, Devices and phones, Permissions and Projects. Click one to scroll the page to it. The group you're in is marked as you scroll.
 - Under Their own views are Skills, Scheduled tasks, Local models and Keyboard shortcuts. Skills, Scheduled tasks and Local models open in place of the page, with Back at the top. Keyboard shortcuts shows its list over any view.
 - A login's Manage and a project's Open also open a view in place of the page. Back, or Esc, returns to the page where you were. A second Esc closes Settings.

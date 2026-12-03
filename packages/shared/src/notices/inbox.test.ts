@@ -227,6 +227,23 @@ describe("the Earlier list", () => {
 		]);
 	});
 
+	it("shows a notice about an account, which has no agent to be gone", () => {
+		const rows = earlierRows(
+			viewOf([ask]),
+			[notice({ id: 1, agent: null, kind: "reset_expiring", title: "Codex", project: null })],
+			NOW,
+			BADGE_REASONS
+		);
+		expect(rows.map(({ agent, what, gone, place }) => ({ agent, what, gone, place }))).toEqual([
+			{
+				agent: null,
+				what: "A banked Codex reset expires soon",
+				gone: false,
+				place: "Home Mac",
+			},
+		]);
+	});
+
 	it("leaves out what an agent in Now still wants, and keeps what came before", () => {
 		const view = viewOf([ask, question, done, crashed]);
 		const notices = [
@@ -387,6 +404,11 @@ describe("the notice log", () => {
 		await log.dismiss(nowRow({ agent: "done", reason: "finished" }));
 		await log.dismiss(nowRow({ agent: "old", dismissible: false }));
 		expect(markSeen.mock.calls).toEqual([["done"]]);
+		expect(setInbox).toHaveBeenCalledTimes(1);
+		// One about an account has no agent to read or clear.
+		const reads = readNotices.mock.calls.length;
+		await log.dismiss({ ...nowRow({ agent: "account" }), agent: null });
+		expect(readNotices).toHaveBeenCalledTimes(reads);
 		expect(setInbox).toHaveBeenCalledTimes(1);
 	});
 

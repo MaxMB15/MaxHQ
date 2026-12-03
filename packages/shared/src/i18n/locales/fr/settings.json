@@ -1391,5 +1391,10 @@
 	"Agents that use the most": "Agents qui consomment le plus",
 	"Unload hidden conversations after": "Décharger les conversations masquées après",
 	"An agent you can't see, such as a tab behind another or a screen you left, keeps its conversation loaded this long. Then it unloads to save memory and loads again when you come back. Never keeps them all loaded, which uses more memory.": "Un agent que vous ne voyez pas, comme un onglet derrière un autre ou un écran que vous avez quitté, garde sa conversation chargée pendant cette durée. Elle est ensuite déchargée pour économiser la mémoire et se recharge à votre retour. Jamais les garde toutes chargées, ce qui consomme plus de mémoire.",
-	"the hidden conversations setting": "le réglage des conversations masquées"
+	"the hidden conversations setting": "le réglage des conversations masquées",
+	"Banked resets": "Réinitialisations en réserve",
+	"Banked resets on {{name}}": "Réinitialisations en réserve sur {{name}}",
+	"Notice before one expires": "Avis avant l'expiration",
+	"1 day before by default": "1 jour avant par défaut",
+	"{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.": "{{name}} vous prévient avant qu'une réinitialisation Codex en réserve de l'un de ses comptes expire, sur la cloche et sur vos téléphones, même quand l'app est fermée."
 }

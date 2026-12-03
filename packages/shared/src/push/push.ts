@@ -26,6 +26,7 @@ import {
 import { approvalChoices } from "../agent-view/answer";
 import type { ActionResult } from "../data/source";
 import { agentSynced } from "../status/reach";
+import { inboxOf, isCleared } from "../view/inbox";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
 
@@ -202,6 +203,12 @@ export const pushTarget = (payload: unknown): PushTarget | null => {
 	};
 };
 
+/** How maxd names what a push about an account points at, as one before a banked reset expires. */
+const ACCOUNT_PUSH = "account:";
+
+/** Whether a push is about an account rather than an agent, so a tap opens Usage. */
+export const aboutAccount = (target: PushTarget): boolean => target.agent.startsWith(ACCOUNT_PUSH);
+
 /** The payload of the note that stands in for a button whose answer didn't go. */
 export const targetPayload = (target: PushTarget): Record<string, unknown> => ({
 	m: { agent: target.agent, attention: target.attention },
@@ -312,11 +319,29 @@ export const UNREACHED_TITLE = "Open MaxHQ to answer";
 /** A notification still in Notification Center, and what it points at. */
 export type Presented = { readonly id: string; readonly target: PushTarget | null };
 
+/** How maxd names a finished turn's push, which a phone shows under that ID. */
+const FINISHED_PUSH = "done:";
+
+/**
+ * Whether what a push says is over: a prompt answered, or cleared from the
+ * bell since it was asked, or a finished turn seen or cleared from the
+ * bell. Other pushes stay.
+ */
+const pushOver = (view: ViewState, id: string, target: PushTarget): boolean => {
+	const agent = view.tables.agent.get(target.agent);
+	if (target.attention !== null) {
+		const asked = view.tables.attention.get(target.attention);
+		return !asked || (agent !== undefined && isCleared(inboxOf(agent), asked.created_at));
+	}
+	return id.startsWith(FINISHED_PUSH) && agent?.activity.state !== "done_unread";
+};
+
 /**
  * The notifications that are done with: every one for the agent on
- * screen, and each prompt no longer open. A prompt counts as answered only
- * once its agent's device has synced, so a phone that can't reach the
- * device, or hasn't heard from it yet, keeps it.
+ * screen, and each whose prompt or finished turn is over, as the bell
+ * clears them on any screen. It counts as over only once its agent's
+ * device has synced, so a phone that can't reach the device, or hasn't
+ * heard from it yet, keeps it.
  */
 export const handledNotifications = (
 	presented: readonly Presented[],
@@ -327,8 +352,7 @@ export const handledNotifications = (
 	presented.flatMap(({ id, target }) => {
 		if (!target) return [];
 		if (target.agent === shown) return [id];
-		if (target.attention === null || view.tables.attention.has(target.attention)) return [];
-		return agentSynced(view, target.agent, now) ? [id] : [];
+		return pushOver(view, id, target) && agentSynced(view, target.agent, now) ? [id] : [];
 	});
 
 /**

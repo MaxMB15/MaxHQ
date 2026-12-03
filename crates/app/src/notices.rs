@@ -34,8 +34,11 @@ impl<C: Connector> App<C> {
     }
 
     /// Marks the agent's notices read on its device, or every notice on
-    /// every device with no agent.
+    /// every device with no agent. The bell's Dismiss and Mark all as read
+    /// come this way, so their alerts leave the system's notification
+    /// center here, whatever the devices answer.
     pub async fn read_notices(&self, agent: Option<AgentId>) -> Result<(), CommandError> {
+        self.view.dismiss_alerts(agent);
         let device = match agent {
             Some(agent) => match self.view.read(|merge| agent_device(merge, agent)) {
                 Some(device) => Some(device),
@@ -48,8 +51,10 @@ impl<C: Connector> App<C> {
             .await
     }
 
-    /// Empties every connected device's log.
+    /// Empties every connected device's log, and takes every alert off
+    /// the system's notification center.
     pub async fn clear_notices(&self) -> Result<(), CommandError> {
+        self.view.dismiss_alerts(None);
         self.settle_notices(NoticeCall::Clear, None).await
     }
 
@@ -140,7 +145,7 @@ mod tests {
         Notice {
             id,
             device: DeviceId::derive(device),
-            agent: AgentId::derive("a"),
+            agent: Some(AgentId::derive("a")),
             kind: NoticeKind::Finished,
             title: "Fix the login".into(),
             project: None,

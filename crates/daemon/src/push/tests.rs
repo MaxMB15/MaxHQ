@@ -495,6 +495,48 @@ async fn push_skips_the_agent_a_phone_shows_until_presence_runs_out() {
 }
 
 #[tokio::test]
+async fn a_notice_about_no_agent_goes_at_once_by_the_limit_switch() {
+    let mut h = Harness::new().await;
+    h.push
+        .set_token(phone("phone-a"), token(TOKEN_A, &[PushKind::Limit]));
+    h.push
+        .set_token(phone("phone-b"), token(TOKEN_B, &[PushKind::NeedsInput]));
+    // A phone that shows an agent still gets a notice about none.
+    h.push.presence(phone("phone-a"), Some(agent_id()));
+    let notification = Notification {
+        id: "reset:account:5:24".into(),
+        agent: AgentId::derive("reset:account:5:24"),
+        title: "Work".into(),
+        subtitle: Some("devbox".into()),
+        body: "A banked Codex reset expires in 1 day".into(),
+        sound: false,
+    };
+    let about = "0199a7c2-0000-7000-8000-000000000005".to_owned();
+    let out = h
+        .push
+        .announced(&notification, about.clone(), PushKind::Limit);
+    assert_eq!(out.len(), 1, "only the phone that takes limits");
+    for out in out {
+        assert_eq!(h.push.send(out).await, Sent::Done);
+    }
+    let got = h.fake.take();
+    assert_eq!(got[0].path, format!("/3/device/{TOKEN_A}"));
+    assert_eq!(got[0].headers["apns-collapse-id"], "reset:account:5:24");
+    assert_eq!(got[0].body["aps"]["thread-id"], about);
+    assert!(got[0].body["aps"].get("sound").is_none());
+    assert_eq!(
+        opened(&got[0], phone("phone-a")),
+        serde_json::json!({
+            "title": "Work",
+            "subtitle": "devbox",
+            "body": "A banked Codex reset expires in 1 day",
+            "agent": about,
+            "device": h.hub.device().id,
+        })
+    );
+}
+
+#[tokio::test]
 async fn push_follows_each_phones_switches() {
     let mut h = Harness::new().await;
     h.push

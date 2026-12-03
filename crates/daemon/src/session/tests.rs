@@ -136,6 +136,7 @@ fn make_hub(dir: &Path, db: &Db, host: &Device) -> Hub {
             login: LoginKind::ConfigDir,
             origin: None,
             model_server: None,
+            reset_notice: None,
         }),
     }));
     hub
@@ -743,6 +744,7 @@ impl Harness {
             login,
             origin: None,
             model_server: None,
+            reset_notice: None,
         }));
         id
     }
@@ -782,6 +784,7 @@ impl Harness {
             login: LoginKind::AcpCommand,
             origin: None,
             model_server: None,
+            reset_notice: None,
         }));
         account
     }
@@ -2330,6 +2333,7 @@ async fn device_settings_are_stored_and_published() {
         read_other_agents: true,
         dispatcher_acts: true,
         chat_gap_minutes: 30,
+        reset_notice_hours: 24,
         local_models: Default::default(),
         claude_artifacts: true,
     };

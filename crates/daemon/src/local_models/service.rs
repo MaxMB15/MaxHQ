@@ -492,6 +492,7 @@ impl Service {
             usage_failure: None,
             acp: None,
             model_server: Some(server),
+            reset_notice: None,
         }
     }
 

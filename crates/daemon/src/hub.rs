@@ -31,9 +31,9 @@ use maxhq_core::store::Store;
 use maxhq_protocol::ids::{AccountId, AgentId, InstanceId, ProjectId, WorkspaceId};
 use maxhq_protocol::model::{
     Account, Activity, Agent, AgentLink, CloneProgress, Control, Device, DeviceSettings, Inbox,
-    ModelChoice, PermissionMode, Project, Usage, Workspace, WorkspaceLocation,
+    ModelChoice, PermissionMode, Project, ResetNotice, Usage, Workspace, WorkspaceLocation,
     DEFAULT_CHAT_GAP_MINUTES, DEFAULT_HISTORY_MIB, DEFAULT_IDLE_RELEASE_MINUTES,
-    DEFAULT_MEMORY_ITEMS,
+    DEFAULT_MEMORY_ITEMS, DEFAULT_RESET_NOTICE_HOURS,
 };
 use maxhq_protocol::pulls::{PullKey, PullLink};
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey, Seq, Snapshot};
@@ -133,6 +133,9 @@ struct State {
     /// When each account's banked resets expire, as last listed. A reading
     /// that doesn't list them shows these while its count is the same.
     reset_expiry: HashMap<AccountId, Listed>,
+    /// The last notice sent before one of each account's banked resets
+    /// expires, in this run, which its account shows.
+    reset_notices: HashMap<AccountId, ResetNotice>,
     /// Where each account's models are kept across restarts, once `maxd`
     /// says. None in tests that don't need it.
     models_db: Option<Db>,
@@ -236,6 +239,7 @@ impl Hub {
                     from_clis: HashMap::new(),
                     reset_credits: HashMap::new(),
                     reset_expiry: HashMap::new(),
+                    reset_notices: HashMap::new(),
                     models_db: None,
                     inboxes: HashMap::new(),
                     pulls: HashMap::new(),
@@ -548,6 +552,14 @@ impl Hub {
         let state = self.lock();
         let usage = state.from_clis.get(&account)?.usage.as_ref()?;
         Some(usage.checked_at)
+    }
+
+    /// Shows on the account that a notice went before one of its banked
+    /// resets expires, so the app can show it too.
+    pub fn reset_notice_sent(&self, account: AccountId, notice: ResetNotice) {
+        let mut state = self.lock();
+        state.reset_notices.insert(account, notice);
+        self.refresh_account(&mut state, account);
     }
 
     /// How many resets an account has banked as last read, and when their
@@ -977,6 +989,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         read_other_agents: true,
         dispatcher_acts: true,
         chat_gap_minutes: DEFAULT_CHAT_GAP_MINUTES,
+        reset_notice_hours: DEFAULT_RESET_NOTICE_HOURS,
         local_models: Default::default(),
         claude_artifacts: true,
     }
@@ -1268,6 +1281,9 @@ impl State {
                 .filter(|listed| usage.reset_credits == Some(listed.count))
                 .map(|listed| listed.expiry.clone());
         }
+        if let Some(notice) = self.reset_notices.get(&id) {
+            account.reset_notice = Some(*notice);
+        }
         account
     }
 }
@@ -1529,6 +1545,7 @@ mod tests {
             login: Default::default(),
             origin: None,
             model_server: None,
+            reset_notice: None,
         });
         let listed = vec![ModelChoice {
             id: "gpt-6.1-sol".into(),
@@ -1605,6 +1622,7 @@ mod tests {
                 login: Default::default(),
                 origin: None,
                 model_server: None,
+                reset_notice: None,
             }),
         }
     }

@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 //! The notification log: every alert about this device's own agents, by
-//! the rules the Mac's notifications and the phone pushes share, kept in
-//! `maxd.db` so the app's inbox can list what came before. The newest
-//! [`NOTICES_KEPT`] stay. A client lists, marks read and clears them with
+//! the rules the Mac's notifications and the phone pushes share, and each
+//! notice before a banked reset expires, kept in `maxd.db` so the app's
+//! inbox can list what came before. The newest [`NOTICES_KEPT`] stay. A client lists, marks read and clears them with
 //! [`ClientMessage::Notices`](maxhq_protocol::ClientMessage::Notices).
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,7 +13,7 @@ use maxhq_core::notify::{project_name, Alert, Notification, NotificationSender, 
 use maxhq_core::store::Store;
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
 use maxhq_protocol::ids::{AgentId, DeviceId};
-use maxhq_protocol::message::ActionOutcome;
+use maxhq_protocol::message::{ActionOutcome, RESET_NOTICE_SINCE};
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
@@ -42,18 +42,41 @@ struct Record {
 /// A notice before it has a row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Raised {
-    agent: AgentId,
+    /// The agent it's about, or none for one about an account.
+    agent: Option<AgentId>,
     at: Timestamp,
     record: Record,
 }
 
-/// Keeps a notice, then drops the oldest past [`NOTICES_KEPT`].
-fn record(conn: &Connection, raised: &Raised) -> rusqlite::Result<()> {
+impl Raised {
+    /// A notice that a banked reset of the account called `title` expires
+    /// soon.
+    pub fn reset_expiring(title: String, at: Timestamp) -> Self {
+        Self {
+            agent: None,
+            at,
+            record: Record {
+                kind: NoticeKind::ResetExpiring,
+                title,
+                project: None,
+                summary: None,
+            },
+        }
+    }
+}
+
+/// Keeps a notice, then drops the oldest past [`NOTICES_KEPT`]. One about
+/// an account keeps an empty agent.
+pub(crate) fn record(conn: &Connection, raised: &Raised) -> rusqlite::Result<()> {
     let record = serde_json::to_string(&raised.record)
         .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+    let agent = raised
+        .agent
+        .map(|agent| agent.to_string())
+        .unwrap_or_default();
     conn.execute(
         "INSERT INTO notices (agent, at, read_at, record) VALUES (?1, ?2, NULL, ?3)",
-        params![raised.agent.to_string(), raised.at.0 as i64, record],
+        params![agent, raised.at.0 as i64, record],
     )?;
     conn.execute(
         "DELETE FROM notices WHERE id NOT IN \
@@ -64,15 +87,23 @@ fn record(conn: &Connection, raised: &Raised) -> rusqlite::Result<()> {
 }
 
 /// The newest `limit` notices, at most [`NOTICES_KEPT`], and how many the
-/// log holds. A row that doesn't read is skipped.
-fn page(conn: &Connection, device: DeviceId, limit: u32) -> rusqlite::Result<NoticePage> {
+/// log holds. Those about an account only with `accounts`, as a client
+/// from before them can't read one. A row that doesn't read is skipped.
+fn page(
+    conn: &Connection,
+    device: DeviceId,
+    limit: u32,
+    accounts: bool,
+) -> rusqlite::Result<NoticePage> {
+    let only = if accounts { "" } else { " WHERE agent != ''" };
     let (total, unread) = conn.query_row(
-        "SELECT COUNT(*), COUNT(*) - COUNT(read_at) FROM notices",
+        &format!("SELECT COUNT(*), COUNT(*) - COUNT(read_at) FROM notices{only}"),
         [],
         |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?)),
     )?;
-    let mut query = conn
-        .prepare("SELECT id, agent, at, read_at, record FROM notices ORDER BY id DESC LIMIT ?1")?;
+    let mut query = conn.prepare(&format!(
+        "SELECT id, agent, at, read_at, record FROM notices{only} ORDER BY id DESC LIMIT ?1"
+    ))?;
     let rows = query.query_map(params![limit.min(NOTICES_KEPT)], |row| {
         Ok((
             row.get::<_, u32>(0)?,
@@ -85,8 +116,11 @@ fn page(conn: &Connection, device: DeviceId, limit: u32) -> rusqlite::Result<Not
     let mut notices = Vec::new();
     for row in rows {
         let (id, agent, at, read_at, record) = row?;
-        let (Ok(agent), Ok(record)) = (agent.parse(), serde_json::from_str::<Record>(&record))
-        else {
+        let agent = match agent.as_str() {
+            "" => Ok(None),
+            agent => agent.parse().map(Some),
+        };
+        let (Ok(agent), Ok(record)) = (agent, serde_json::from_str::<Record>(&record)) else {
             continue;
         };
         let time = |ms: i64| Timestamp(u64::try_from(ms).unwrap_or(0));
@@ -125,8 +159,15 @@ fn read(conn: &Connection, agent: Option<AgentId>, at: Timestamp) -> rusqlite::R
     .map(|_| ())
 }
 
-/// Answers a call on `device`'s log, which must be this one's.
-pub async fn answer(db: Db, me: DeviceId, device: DeviceId, call: NoticeCall) -> ActionOutcome {
+/// Answers a call on `device`'s log, which must be this one's, from a
+/// client that speaks `protocol`.
+pub async fn answer(
+    db: Db,
+    me: DeviceId,
+    device: DeviceId,
+    call: NoticeCall,
+    protocol: u32,
+) -> ActionOutcome {
     if device != me {
         return ActionOutcome::Refused {
             reason: OTHER_DEVICE.to_owned(),
@@ -135,9 +176,8 @@ pub async fn answer(db: Db, me: DeviceId, device: DeviceId, call: NoticeCall) ->
     let run = move || {
         let conn = db.lock();
         match call {
-            NoticeCall::List { limit } => {
-                page(&conn, me, limit).map(|page| ActionOutcome::Notices { page })
-            }
+            NoticeCall::List { limit } => page(&conn, me, limit, protocol >= RESET_NOTICE_SINCE)
+                .map(|page| ActionOutcome::Notices { page }),
             NoticeCall::Read { agent } => {
                 read(&conn, agent, Timestamp::now()).map(|()| ActionOutcome::Done)
             }
@@ -273,7 +313,7 @@ impl Log {
                     .map(|event| show_hidden(event.summary.trim()))
                     .filter(|summary| !summary.is_empty());
                 Some(Raised {
-                    agent: agent.id,
+                    agent: Some(agent.id),
                     at,
                     record: Record {
                         kind,

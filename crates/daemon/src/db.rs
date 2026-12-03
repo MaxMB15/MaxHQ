@@ -263,6 +263,14 @@ pub fn migrations() -> Migrations<'static> {
             "CREATE TABLE turns (at INTEGER NOT NULL, agent TEXT NOT NULL, \
              PRIMARY KEY (at, agent)) WITHOUT ROWID;",
         ),
+        // The notices sent before a banked Codex reset expires, one for
+        // each reset and lead time, so a restart never sends one again. A
+        // row goes once its reset has expired, as `crate::reset_notice`
+        // keeps new ones.
+        M::up(
+            "CREATE TABLE reset_notices (account TEXT NOT NULL, expires_at INTEGER NOT NULL, \
+             hours INTEGER NOT NULL, PRIMARY KEY (account, expires_at, hours)) WITHOUT ROWID;",
+        ),
     ])
 }
 
@@ -2260,6 +2268,7 @@ mod tests {
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
+            reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
         }

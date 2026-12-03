@@ -11,6 +11,9 @@
 //! prompt or per state, and goes away when the state it was about clears.
 //! `maxd` has no panes, so for it nothing covers an alert.
 //!
+//! An account's device says when it sent a notice before one of the
+//! account's banked resets expires, and the app shows that notice too.
+//!
 //! The rules live in [`Notifier`], and a [`NotificationSender`] puts the
 //! result on screen or on its way to a phone, so tests check the rules
 //! with a fake sender.
@@ -18,10 +21,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
-use maxhq_protocol::ids::{AgentId, AttentionId};
-use maxhq_protocol::model::{Activity, Agent, Vendor};
+use maxhq_protocol::ids::{AccountId, AgentId, AttentionId};
+use maxhq_protocol::model::{Account, Activity, Agent, ResetNotice, Vendor};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
+use maxhq_protocol::time::Timestamp;
 
 use crate::store::Store;
 
@@ -55,6 +59,13 @@ pub trait NotificationSender: Send {
     /// it.
     fn alert(&self, notification: &Notification, alert: Alert, kind: PushKind) {
         let _ = (alert, kind);
+        self.deliver(notification);
+    }
+    /// Shows a notice that isn't about an agent, such as one before a
+    /// banked reset expires, which the `kind` switch turns off. A sender
+    /// that only takes alerts about agents, as `maxd`'s do, drops it.
+    fn notice(&self, notification: &Notification, kind: PushKind) {
+        let _ = kind;
         self.deliver(notification);
     }
     /// Takes these notifications off screen, if they're still there.
@@ -139,6 +150,8 @@ pub struct Notifier {
     seen: HashMap<AgentId, Activity>,
     /// What's on screen now, by ID.
     shown: BTreeMap<String, (AgentId, Alert)>,
+    /// The last reset notice each account the app could see had.
+    resets: HashMap<AccountId, Option<ResetNotice>>,
 }
 
 impl Notifier {
@@ -150,6 +163,7 @@ impl Notifier {
             sender,
             seen: HashMap::new(),
             shown: BTreeMap::new(),
+            resets: HashMap::new(),
         }
     }
 
@@ -170,6 +184,14 @@ impl Notifier {
                 Change::Remove {
                     key: EntityKey::Attention(attention),
                 } => self.clear(|_, alert| alert == Alert::NeedsInput(*attention)),
+                Change::Upsert {
+                    value: Entity::Account(account),
+                } => self.account(account, store),
+                Change::Remove {
+                    key: EntityKey::Account(account),
+                } => {
+                    self.resets.remove(account);
+                }
                 _ => {}
             }
         }
@@ -219,6 +241,24 @@ impl Notifier {
         }
     }
 
+    /// Shows the notice an account's device sent before one of its banked
+    /// resets expires. A notice the account already had when the app first
+    /// saw it went while the app wasn't looking, so it doesn't show.
+    fn account(&mut self, account: &Account, store: &Store) {
+        let now = account.reset_notice;
+        let was = self.resets.insert(account.id, now);
+        if let (Some(was), Some(notice)) = (was, now)
+            && was != Some(notice)
+        {
+            let device = match store.get(&EntityKey::Device(account.device)) {
+                Some(Entity::Device(device)) => Some(device.name.clone()),
+                _ => None,
+            };
+            let notification = reset_notice(account, notice, device.as_deref(), Timestamp::now());
+            self.sender.notice(&notification, PushKind::Limit);
+        }
+    }
+
     /// Puts an alert about an agent on screen.
     fn show(&mut self, alert: Alert, agent: &Agent, store: &Store) {
         let id = alert.id(agent.id);
@@ -246,6 +286,20 @@ impl Notifier {
     /// clears it but you.
     pub fn deliver(&self, notification: &Notification) {
         self.sender.deliver(notification);
+    }
+
+    /// Takes alerts off screen because you cleared them from the bell: the
+    /// ones about `agent`, or with none every notification from the app,
+    /// those that aren't about an agent's state too. Like a pane that takes
+    /// them, they don't come back while their state holds.
+    pub fn dismiss(&mut self, agent: Option<AgentId>) {
+        match agent {
+            Some(agent) => self.clear(|id, _| id == agent),
+            None => {
+                self.shown.clear();
+                self.sender.remove_all();
+            }
+        }
     }
 
     /// Takes every shown alert that `gone` picks off screen.
@@ -315,6 +369,53 @@ pub fn place(agent: &Agent, store: &Store) -> Option<String> {
         (Some(project), Some(device)) => Some(format!("{project} on {device}")),
         (project, device) => project.or(device),
     }
+}
+
+/// The notification that one of `account`'s banked resets expires soon,
+/// on `device`, at `now`. It's about no agent, so its agent is one no agent
+/// has, and a click on it opens nothing.
+pub fn reset_notice(
+    account: &Account,
+    notice: ResetNotice,
+    device: Option<&str>,
+    now: Timestamp,
+) -> Notification {
+    let id = format!(
+        "reset:{}:{}:{}",
+        account.id, notice.expires_at.0, notice.hours
+    );
+    let label = account.label.trim();
+    let title = if label.is_empty() {
+        account.vendor.name()
+    } else {
+        label
+    };
+    let left = notice.expires_at.0.saturating_sub(now.0);
+    Notification {
+        agent: AgentId::derive(&id),
+        id,
+        title: show_hidden(title),
+        subtitle: device.map(show_hidden),
+        body: format!(
+            "A banked {} reset expires in {}",
+            account.vendor.name(),
+            time_left(left)
+        ),
+        sound: false,
+    }
+}
+
+/// `ms` in words, to the hour, or to the day from a day on.
+fn time_left(ms: u64) -> String {
+    const HOUR: u64 = 60 * 60 * 1000;
+    let hours = (ms + HOUR / 2) / HOUR;
+    let (count, unit) = match hours {
+        0 => return "less than an hour".to_owned(),
+        1..24 => (hours, "hour"),
+        _ => ((hours + 12) / 24, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural}")
 }
 
 /// What the notification says happened.
@@ -865,6 +966,152 @@ mod tests {
         h.focus(None);
         h.to(Activity::DoneUnread);
         assert!(h.sender.take().is_empty(), "it doesn't come back");
+    }
+
+    #[test]
+    fn clearing_from_the_bell_takes_alerts_off_screen_for_good() {
+        let mut h = harness();
+        let (attention, event) = prompt("tests");
+        h.to(Activity::Busy);
+        h.set(other(Activity::Busy));
+        h.set(other(Activity::DoneUnread));
+        h.apply(vec![
+            Change::Upsert {
+                value: Entity::Agent(agent(needs(attention))),
+            },
+            event,
+        ]);
+        h.sender.take();
+
+        // Dismissing one agent's row takes only its alerts.
+        h.notifier.dismiss(Some(id()));
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Remove(vec![format!("needs-input:{attention}")])]
+        );
+        h.to(needs(attention));
+        assert!(h.sender.take().is_empty(), "the same prompt stays away");
+
+        // Clear and Mark all as read take every notification, the ones
+        // the notifier doesn't track too.
+        h.notifier.dismiss(None);
+        assert_eq!(h.sender.take(), [Sent::RemoveAll]);
+        h.set(other(Activity::DoneUnread));
+        h.look(None, &[]);
+        assert!(h.sender.take().is_empty(), "nothing is left to take");
+
+        // What comes next alerts again.
+        let (again, event) = prompt("again");
+        h.apply(vec![
+            Change::Upsert {
+                value: Entity::Agent(agent(needs(again))),
+            },
+            event,
+        ]);
+        assert_eq!(h.sender.delivered(), [format!("needs-input:{again}")]);
+    }
+
+    fn codex_account(notice: Option<ResetNotice>) -> Change {
+        Change::Upsert {
+            value: Entity::Account(Account {
+                id: AccountId::derive("codex"),
+                device: DeviceId::derive("nl"),
+                vendor: Vendor::Codex,
+                label: "Work".into(),
+                login: maxhq_protocol::model::LoginKind::ConfigDir,
+                origin: None,
+                config_dir: "/home/me/.codex".into(),
+                email: None,
+                organization: None,
+                plan: None,
+                models: Vec::new(),
+                usage: None,
+                usage_failure: None,
+                acp: None,
+                model_server: None,
+                reset_notice: notice,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_reset_notice_shows_once_when_the_device_sends_it() {
+        const HOUR: u64 = 60 * 60 * 1000;
+        let mut h = harness();
+        let expires_at = Timestamp(Timestamp::now().0 + 24 * HOUR + 60_000);
+        let day = ResetNotice {
+            expires_at,
+            hours: 24,
+        };
+
+        // One the account had when the app first saw it already went.
+        h.apply(vec![codex_account(Some(day))]);
+        assert!(h.sender.take().is_empty());
+        h.apply(vec![codex_account(None)]);
+
+        h.apply(vec![codex_account(Some(day))]);
+        let sent = h.sender.take();
+        let [Sent::Deliver(note)] = sent.as_slice() else {
+            panic!("one notice: {sent:?}");
+        };
+        let id = format!("reset:{}:{}:24", AccountId::derive("codex"), expires_at.0);
+        assert_eq!(note.id, id);
+        assert_eq!(note.title, "Work");
+        assert_eq!(note.subtitle.as_deref(), Some("devbox"));
+        assert_eq!(note.body, "A banked Codex reset expires in 1 day");
+        assert!(!note.sound);
+
+        // The same notice again, or the account again, says nothing.
+        h.apply(vec![codex_account(Some(day))]);
+        assert!(h.sender.take().is_empty());
+
+        // The next lead time for the same reset is its own notice.
+        let hour = ResetNotice {
+            expires_at,
+            hours: 1,
+        };
+        h.apply(vec![codex_account(Some(hour))]);
+        assert_eq!(
+            h.sender.delivered(),
+            [format!(
+                "reset:{}:{}:1",
+                AccountId::derive("codex"),
+                expires_at.0
+            )]
+        );
+    }
+
+    #[test]
+    fn a_reset_notice_says_how_long_is_left() {
+        const HOUR: u64 = 60 * 60 * 1000;
+        let at = |hours: u64, extra: u64| {
+            let mut account = match codex_account(None) {
+                Change::Upsert {
+                    value: Entity::Account(account),
+                } => account,
+                _ => unreachable!(),
+            };
+            account.label = String::new();
+            let notice = ResetNotice {
+                expires_at: Timestamp(1_000 + hours * HOUR + extra),
+                hours: 0,
+            };
+            reset_notice(&account, notice, None, Timestamp(1_000))
+        };
+        let note = at(1, 0);
+        assert_eq!(note.title, "Codex", "no label");
+        assert_eq!(note.subtitle, None);
+        assert_eq!(note.body, "A banked Codex reset expires in 1 hour");
+        assert_eq!(
+            at(0, 10 * 60_000).body,
+            "A banked Codex reset expires in less than an hour"
+        );
+        assert_eq!(at(5, 0).body, "A banked Codex reset expires in 5 hours");
+        assert_eq!(at(72, 0).body, "A banked Codex reset expires in 3 days");
+        assert_eq!(
+            at(0, 0).body,
+            "A banked Codex reset expires in less than an hour"
+        );
     }
 
     #[test]

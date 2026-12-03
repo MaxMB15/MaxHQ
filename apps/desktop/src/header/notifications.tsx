@@ -10,7 +10,9 @@
 // Dismiss take the rows out of Now, waiting and failed agents too, while
 // each agent keeps its card. Now also lists each process an agent let run
 // away, newest first, and the bell and the Dock count those rows too: they
-// go the same way, and on every device, as `maxd` keeps their clears.
+// go the same way, and on every device, as `maxd` keeps their clears. A
+// notice about an account, as before a banked reset expires, opens Accounts
+// in Settings.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
@@ -187,6 +189,10 @@ export const NotificationBell = () => {
 	};
 	const openRow = (row: InboxRow) => {
 		setOpen(false);
+		if (row.agent === null) {
+			openSettings(services, { kind: "page", at: "accounts" });
+			return;
+		}
 		openAgent(services, row.agent);
 		const agent = view.tables.agent.get(row.agent);
 		if (agent?.activity.state === "needs_input")

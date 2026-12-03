@@ -7,7 +7,9 @@
 // the box it went to. Loops that share rows get lanes apart, nested by span
 // with the shortest nearest the boxes. The ends on one box spread out in an
 // order where none of their lines cross, and each loop's counter sits on
-// its own lane, clear of the other loops and counters.
+// its own lane, clear of the other loops and counters. A box with others
+// right of it takes its loops from below instead, on a channel under it, so
+// they don't run through the boxes beside it.
 
 /** A point, in whatever space the view draws in. */
 export type Point = { readonly x: number; readonly y: number };
@@ -18,6 +20,12 @@ export type LoopEnd = {
 	readonly top: number;
 	readonly bottom: number;
 	readonly right: number;
+	/**
+	 * For a box with others right of it, where its loops meet it from below:
+	 * the x they come up at, and the y of the channel they run along to their
+	 * lanes. The box's bottom is at `bottom`.
+	 */
+	readonly under?: Point;
 };
 
 /** A counter's size. */
@@ -110,16 +118,26 @@ const SELF_IN = 1;
 const SELF_OUT = 2;
 const DOWN = 3;
 
+// How far apart the channels under one row of boxes run.
+const CHANNEL = 4;
+
+/** Where one loop's end sits: the y its lane turns at, and for an end from below, the x it comes up at. */
+type PortAt = { readonly y: number; readonly x?: number };
+
 /**
- * The y of each loop's two ends. The ends on one box spread around its
- * middle so none of their lines cross: of the lanes that run up, the inner
- * leaves highest; of the ones that run down, the inner leaves lowest.
+ * Where each loop's two ends sit. The ends on one box's side spread around
+ * its middle so none of their lines cross: of the lanes that run up, the
+ * inner leaves highest; of the ones that run down, the inner leaves lowest.
+ * Under a row of boxes, the leftmost end takes the deepest channel, so no
+ * channel crosses the way up to another box. On one box, the lanes that
+ * run down come up left of the ones that run up, the inner one first going
+ * down and the outer one first going up.
  */
-const portYs = (
+const portsOf = (
 	plans: readonly LoopPlan[],
 	xs: readonly number[],
 	spacing: LaneSpacing
-): { from: number; to: number }[] => {
+): { from: PortAt; to: PortAt }[] => {
 	const boxes = new Map<string, { end: LoopEnd; ports: Port[] }>();
 	plans.forEach((plan, loop) => {
 		for (const side of ["from", "to"] as const) {
@@ -138,8 +156,23 @@ const portYs = (
 			boxes.set(end.key, box);
 		}
 	});
-	const ys = plans.map(() => ({ from: 0, to: 0 }));
+	const at = plans.map((): { from: PortAt; to: PortAt } => ({ from: { y: 0 }, to: { y: 0 } }));
+	const rows = new Map<number, { x: number; port: Port }[]>();
 	for (const { end, ports } of boxes.values()) {
+		const { under } = end;
+		if (under) {
+			// Going down first, inner lanes first; then a loop on the box itself;
+			// then going up, outer lanes first.
+			const rank = (port: Port) => (port.way === DOWN ? 0 : port.way === UP ? 2 : 1);
+			const order = (port: Port) => (port.way === UP ? -xs[port.loop]! : xs[port.loop]!);
+			ports.sort((a, b) => rank(a) - rank(b) || order(a) - order(b) || a.way - b.way);
+			const row = rows.get(under.y) ?? [];
+			ports.forEach((port, k) =>
+				row.push({ x: under.x + (k - (ports.length - 1) / 2) * spacing.port, port })
+			);
+			rows.set(under.y, row);
+			continue;
+		}
 		// Inner lanes first going up, and outer lanes first going down.
 		const order = (port: Port) =>
 			port.way === UP || port.way === SELF_OUT ? xs[port.loop]! : -xs[port.loop]!;
@@ -147,10 +180,16 @@ const portYs = (
 		const room = end.bottom - end.top - 2 * spacing.inset;
 		const gap = ports.length > 1 ? Math.min(spacing.port, room / (ports.length - 1)) : 0;
 		ports.forEach((port, k) => {
-			ys[port.loop]![port.side] = middle(end) + (k - (ports.length - 1) / 2) * gap;
+			at[port.loop]![port.side] = { y: middle(end) + (k - (ports.length - 1) / 2) * gap };
 		});
 	}
-	return ys;
+	for (const [y, row] of rows) {
+		row.sort((a, b) => a.x - b.x);
+		row.forEach(({ x, port }, k) => {
+			at[port.loop]![port.side] = { x, y: y + ((row.length - 1) / 2 - k) * CHANNEL };
+		});
+	}
+	return at;
 };
 
 const segmentsOf = (points: readonly Point[]): Rect[] =>
@@ -196,15 +235,26 @@ const placeBadge = (
 	return { x, y };
 };
 
+// The stretch between a box and its loop's lane: in from the box's right,
+// or down from its bottom to the channel under it.
+const stub = (end: LoopEnd, port: PortAt): Point[] =>
+	port.x === undefined
+		? [{ x: end.right, y: port.y }]
+		: [
+				{ x: port.x, y: end.bottom },
+				{ x: port.x, y: port.y },
+			];
+
 /** Routes loops beside a column of boxes, in the order given. */
 export const routeLoops = (plans: readonly LoopPlan[], spacing: LaneSpacing): LoopPath[] => {
 	const xs = laneXs(plans, spacing.step);
-	const ys = portYs(plans, xs, spacing);
+	const ports = portsOf(plans, xs, spacing);
+	const ys = ports.map(({ from, to }) => ({ from: from.y, to: to.y }));
 	const points = plans.map((plan, i): Point[] => [
-		{ x: plan.from.right, y: ys[i]!.from },
+		...stub(plan.from, ports[i]!.from),
 		{ x: xs[i]!, y: ys[i]!.from },
 		{ x: xs[i]!, y: ys[i]!.to },
-		{ x: plan.to.right, y: ys[i]!.to },
+		...stub(plan.to, ports[i]!.to).reverse(),
 	]);
 	const segments = points.map(segmentsOf);
 	const labels: Point[] = [];

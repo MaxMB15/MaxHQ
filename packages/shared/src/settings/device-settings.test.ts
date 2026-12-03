@@ -31,6 +31,7 @@ const NEW_SETTINGS = {
 	shell_integration: true,
 	read_other_agents: true,
 	claude_artifacts: true,
+	reset_notice_hours: 24,
 } as Entity;
 
 const view = applySnapshot({
@@ -160,6 +161,7 @@ describe("settingsWhy", () => {
 			offline,
 			inbox: offline,
 			limits: offline,
+			resetNotice: offline,
 			idle: offline,
 			memory: offline,
 			tokens: offline,
@@ -177,6 +179,7 @@ describe("settingsWhy", () => {
 			offline: null,
 			inbox: null,
 			limits: null,
+			resetNotice: null,
 			idle: null,
 			memory: null,
 			tokens: null,
@@ -195,6 +198,7 @@ describe("settingsWhy", () => {
 		expect(why.inbox).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.memory).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.limits).toBe("oldbox's maxd is too old for this. Update it first.");
+		expect(why.resetNotice).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.idle).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.effort).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.shell).toBe("oldbox's maxd is too old for this. Update it first.");

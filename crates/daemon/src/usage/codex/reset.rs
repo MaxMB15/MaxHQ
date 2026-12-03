@@ -261,6 +261,7 @@ mod tests {
                 login: LoginKind::ConfigDir,
                 origin: None,
                 model_server: None,
+                reset_notice: None,
             }),
         }]);
         (hub, fake, id)

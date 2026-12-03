@@ -10,6 +10,9 @@ use crate::push::tests::{agent_id, agent_titled, prompt};
 
 const TITLE: &str = "Fix the login";
 
+/// The protocol a client of this build speaks.
+const NOW: u32 = maxhq_protocol::PROTOCOL_VERSION;
+
 fn device() -> DeviceId {
     DeviceId::derive("devbox")
 }
@@ -46,7 +49,7 @@ fn agent(activity: Activity) -> Change {
 
 fn raised(agent: AgentId, at: u64, kind: NoticeKind) -> Raised {
     Raised {
-        agent,
+        agent: Some(agent),
         at: Timestamp(at),
         record: Record {
             kind,
@@ -90,7 +93,7 @@ fn the_log_keeps_each_alert_with_its_kind_and_wording() {
 
     let finished = log.observe(vec![agent(Activity::DoneUnread)]);
     assert_eq!(finished.len(), 1);
-    assert_eq!(finished[0].agent, agent_id());
+    assert_eq!(finished[0].agent, Some(agent_id()));
     assert_eq!(finished[0].record.title, TITLE);
     assert_eq!(finished[0].record.project.as_deref(), Some("example-app"));
     assert_eq!(kinds(finished), vec![(NoticeKind::Finished, None)]);
@@ -126,7 +129,7 @@ fn a_page_is_the_newest_first_and_the_log_keeps_the_newest_500() {
     for at in 0..u64::from(NOTICES_KEPT) + 5 {
         record(&conn, &raised(agent_id(), at, NoticeKind::Finished)).unwrap();
     }
-    let first = page(&conn, device(), 20).unwrap();
+    let first = page(&conn, device(), 20, true).unwrap();
     assert_eq!(first.total, NOTICES_KEPT);
     assert_eq!(first.unread, NOTICES_KEPT);
     assert_eq!(first.notices.len(), 20);
@@ -134,7 +137,7 @@ fn a_page_is_the_newest_first_and_the_log_keeps_the_newest_500() {
     assert_eq!(first.notices[19].at, Timestamp(485));
     assert!(first.notices.iter().all(|notice| notice.device == device()));
 
-    let all = page(&conn, device(), 10_000).unwrap();
+    let all = page(&conn, device(), 10_000, true).unwrap();
     assert_eq!(all.notices.len(), NOTICES_KEPT as usize);
     assert_eq!(
         all.notices.last().unwrap().at,
@@ -153,17 +156,17 @@ fn reading_marks_one_agents_notices_or_all_and_clear_empties_the_log() {
         record(&conn, &raised(other, 2, NoticeKind::Finished)).unwrap();
         record(&conn, &raised(agent_id(), 3, NoticeKind::Finished)).unwrap();
         read(&conn, Some(agent_id()), Timestamp(10)).unwrap();
-        let after = page(&conn, device(), 20).unwrap();
+        let after = page(&conn, device(), 20, true).unwrap();
         assert_eq!(after.unread, 1);
-        let unread: Vec<AgentId> = after
+        let unread: Vec<Option<AgentId>> = after
             .notices
             .iter()
             .filter(|notice| notice.read_at.is_none())
             .map(|notice| notice.agent)
             .collect();
-        assert_eq!(unread, vec![other]);
+        assert_eq!(unread, vec![Some(other)]);
         read(&conn, None, Timestamp(11)).unwrap();
-        let all = page(&conn, device(), 20).unwrap();
+        let all = page(&conn, device(), 20, true).unwrap();
         assert_eq!(all.unread, 0);
         assert_eq!(all.notices[2].read_at, Some(Timestamp(10)), "kept its time");
     }
@@ -172,13 +175,14 @@ fn reading_marks_one_agents_notices_or_all_and_clear_empties_the_log() {
         .build()
         .unwrap();
     rt.block_on(async {
-        let cleared = answer(db.clone(), device(), device(), NoticeCall::Clear).await;
+        let cleared = answer(db.clone(), device(), device(), NoticeCall::Clear, NOW).await;
         assert_eq!(cleared, ActionOutcome::Done);
         let listed = answer(
             db.clone(),
             device(),
             device(),
             NoticeCall::List { limit: 20 },
+            NOW,
         )
         .await;
         assert_eq!(
@@ -188,7 +192,27 @@ fn reading_marks_one_agents_notices_or_all_and_clear_empties_the_log() {
             }
         );
         let elsewhere = DeviceId::derive("elsewhere");
-        let refused = answer(db, device(), elsewhere, NoticeCall::Clear).await;
+        let refused = answer(db, device(), elsewhere, NoticeCall::Clear, NOW).await;
         assert!(matches!(refused, ActionOutcome::Refused { .. }));
     });
+}
+
+#[test]
+fn a_reset_notice_has_no_agent_and_an_older_client_never_sees_one() {
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.lock();
+    record(&conn, &raised(agent_id(), 1, NoticeKind::Finished)).unwrap();
+    record(&conn, &Raised::reset_expiring("Work".into(), Timestamp(2))).unwrap();
+
+    let page_now = page(&conn, device(), 20, true).unwrap();
+    assert_eq!((page_now.total, page_now.unread), (2, 2));
+    let reset = &page_now.notices[0];
+    assert_eq!(reset.agent, None);
+    assert_eq!(reset.kind, NoticeKind::ResetExpiring);
+    assert_eq!(reset.title, "Work");
+
+    let older = page(&conn, device(), 20, false).unwrap();
+    assert_eq!((older.total, older.unread), (1, 1));
+    assert_eq!(older.notices.len(), 1);
+    assert_eq!(older.notices[0].agent, Some(agent_id()));
 }

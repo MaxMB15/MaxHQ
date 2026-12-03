@@ -1386,5 +1386,10 @@
 	"Agents that use the most": "Agents that use the most",
 	"Unload hidden conversations after": "Unload hidden conversations after",
 	"An agent you can't see, such as a tab behind another or a screen you left, keeps its conversation loaded this long. Then it unloads to save memory and loads again when you come back. Never keeps them all loaded, which uses more memory.": "An agent you can't see, such as a tab behind another or a screen you left, keeps its conversation loaded this long. Then it unloads to save memory and loads again when you come back. Never keeps them all loaded, which uses more memory.",
-	"the hidden conversations setting": "the hidden conversations setting"
+	"the hidden conversations setting": "the hidden conversations setting",
+	"Banked resets": "Banked resets",
+	"Banked resets on {{name}}": "Banked resets on {{name}}",
+	"Notice before one expires": "Notice before one expires",
+	"1 day before by default": "1 day before by default",
+	"{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.": "{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed."
 }

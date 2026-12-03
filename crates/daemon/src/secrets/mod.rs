@@ -130,6 +130,7 @@ fn login_account(
         usage_failure: None,
         acp: None,
         model_server: None,
+        reset_notice: None,
     }
 }
 

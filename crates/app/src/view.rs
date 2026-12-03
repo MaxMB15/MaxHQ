@@ -166,6 +166,12 @@ impl View {
         }
     }
 
+    /// Takes alerts you cleared from the bell off screen: `agent`'s, or
+    /// every notification from the app with none.
+    pub fn dismiss_alerts(&self, agent: Option<AgentId>) {
+        self.lock().notifier.dismiss(agent);
+    }
+
     /// Says that `device` refused a change the outbox held for it, and why.
     pub fn refused(&self, queued: &Queued, device: &str, reason: &str) {
         let state = self.lock();
@@ -201,7 +207,7 @@ impl State {
 pub(crate) mod tests {
     use super::*;
     use crate::merge::tests::{agent, connected, link_state, spec, unreachable};
-    use crate::notify::tests::FakeSender;
+    use crate::notify::tests::{FakeSender, Sent};
     use maxhq_client::LinkEvent;
     use maxhq_protocol::ids::AttentionId;
     use maxhq_protocol::model::Activity;
@@ -354,5 +360,24 @@ pub(crate) mod tests {
             ("b", Activity::NeedsInput { attention: second }),
         ]);
         assert_eq!(sender.delivered(), [format!("needs-input:{first}")]);
+    }
+
+    #[test]
+    fn clearing_the_bell_takes_its_banners_off_screen() {
+        let (view, set, sender) = with_agents();
+        set(&[("a", Activity::Busy), ("b", Activity::Busy)]);
+        set(&[("a", Activity::DoneUnread), ("b", Activity::DoneUnread)]);
+        assert_eq!(sender.delivered().len(), 2);
+
+        // Dismiss and opening an agent take only that agent's.
+        view.dismiss_alerts(Some(AgentId::derive("a")));
+        assert_eq!(
+            sender.take(),
+            [Sent::Remove(vec![format!("done:{}", AgentId::derive("a"))])]
+        );
+
+        // Clear and Mark all as read take every one the app showed.
+        view.dismiss_alerts(None);
+        assert_eq!(sender.take(), [Sent::RemoveAll]);
     }
 }

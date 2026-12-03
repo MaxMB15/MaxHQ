@@ -3,9 +3,10 @@
 
 // The cards of a device's settings that every device has, and the ones
 // only some devices get, as the desktop shows them: the mode and effort new
-// agents start at, the inbox, usage limits, placement, idle agents,
-// memory, setup-tokens, sleep, Cursor usage, new workspaces and the skill
-// library. Each saves all of the device's settings with its part changed.
+// agents start at, the inbox, usage limits, banked resets, placement, idle
+// agents, memory, setup-tokens, sleep, Cursor usage, new workspaces and the
+// skill library. Each saves all of the device's settings with its part
+// changed.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -34,6 +35,7 @@ import {
 } from "@maxhq/shared/settings/device-settings";
 import { idleReleaseOptions } from "@maxhq/shared/settings/idle-release";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
+import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import {
 	historyOptions,
 	memoryItemsOptions,
@@ -191,6 +193,30 @@ export const LimitsCard = ({ lets, why, saver }: CardProps) => {
 				onChange={(on) => void save("limits", { continue_codex_at_limit: on })}
 			/>
 			<PartNote note={noteFor("limits")} />
+		</Card>
+	);
+};
+
+export const ResetNoticeCard = ({ name, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Card title={t("Banked resets")} note={t("1 day before by default")}>
+			<PickRow
+				label={t("Notice before one expires")}
+				sub={
+					why.resetNotice ??
+					t(
+						"{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.",
+						{ name }
+					)
+				}
+				value={String(shown.reset_notice_hours)}
+				options={resetNoticeOptions(shown.reset_notice_hours)}
+				off={isOff(why.resetNotice, lets)}
+				note={noteFor("resetNotice")}
+				onPick={(hours) => void save("resetNotice", { reset_notice_hours: Number(hours) })}
+			/>
 		</Card>
 	);
 };
