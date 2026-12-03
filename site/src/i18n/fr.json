@@ -151,7 +151,7 @@
 	"Package": "Paquet",
 	"Page not found": "Page introuvable",
 	"Pages": "Pages",
-	"Pair your phone with a QR code. It reaches your devices directly, over SSH or TLS pinned at pairing, and tells you when an agent asks for permission. Allow or deny right from the notification.": "Jumelez votre téléphone avec un QR code. Il joint vos appareils directement, via SSH ou TLS épinglé au jumelage, et vous prévient quand un agent demande une autorisation. Autorisez ou refusez depuis la notification même.",
+	"Pair your phone with a QR code. It reaches your devices directly, over SSH or TLS pinned at pairing, and tells you when an agent asks for permission. Deny right from the notification, or open it to allow.": "Jumelez votre téléphone avec un QR code. Il joint vos appareils directement, via SSH ou TLS épinglé au jumelage, et vous prévient quand un agent demande une autorisation. Refusez depuis la notification même, ou ouvrez-la pour autoriser.",
 	"Permission requests wait at the top. Allow once, allow a command for good, or deny.": "Les demandes d'autorisation attendent en haut. Autorisez une fois, autorisez une commande définitivement, ou refusez.",
 	"Phone": "Téléphone",
 	"Phone app": "Application mobile",

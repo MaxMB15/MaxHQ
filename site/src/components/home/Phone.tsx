@@ -46,7 +46,7 @@ export const Phone = () => {
 					>
 						<p className="lede">
 							{t(
-								"Pair your phone with a QR code. It reaches your devices directly, over SSH or TLS pinned at pairing, and tells you when an agent asks for permission. Allow or deny right from the notification."
+								"Pair your phone with a QR code. It reaches your devices directly, over SSH or TLS pinned at pairing, and tells you when an agent asks for permission. Deny right from the notification, or open it to allow."
 							)}
 						</p>
 					</SectionHead>

@@ -151,7 +151,7 @@
 	"Package": "Pakket",
 	"Page not found": "Pagina niet gevonden",
 	"Pages": "Pagina's",
-	"Pair your phone with a QR code. It reaches your devices directly, over SSH or TLS pinned at pairing, and tells you when an agent asks for permission. Allow or deny right from the notification.": "Koppel je telefoon met een QR-code. Hij bereikt je apparaten rechtstreeks, via SSH of via TLS die bij het koppelen wordt vastgezet, en laat je weten wanneer een agent om toestemming vraagt. Sta toe of weiger direct vanuit de melding.",
+	"Pair your phone with a QR code. It reaches your devices directly, over SSH or TLS pinned at pairing, and tells you when an agent asks for permission. Deny right from the notification, or open it to allow.": "Koppel je telefoon met een QR-code. Hij bereikt je apparaten rechtstreeks, via SSH of via TLS die bij het koppelen wordt vastgezet, en laat je weten wanneer een agent om toestemming vraagt. Weiger direct vanuit de melding, of open de melding om toe te staan.",
 	"Permission requests wait at the top. Allow once, allow a command for good, or deny.": "Toestemmingsverzoeken staan bovenaan. Sta één keer toe, sta een opdracht voorgoed toe, of weiger.",
 	"Phone": "Telefoon",
 	"Phone app": "Telefoonapp",
