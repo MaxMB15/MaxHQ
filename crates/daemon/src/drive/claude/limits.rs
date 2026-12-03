@@ -67,6 +67,7 @@ pub fn usage(info: &Value, at: Timestamp) -> Option<Usage> {
         source: UsageSource::ClaudeProbe,
         windows,
         reset_credits: None,
+        reset_credit_expiry: None,
     })
 }
 

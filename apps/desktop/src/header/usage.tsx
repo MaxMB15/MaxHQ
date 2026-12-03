@@ -9,12 +9,14 @@
 // reads as used up, and a used-up week leaves nothing in the 5-hour window.
 // Cursor shows its month meters once a Mac turns Cursor usage on, and a
 // link to its dashboard otherwise. A Codex account says how many resets it
-// has banked, and Use reset spends one once you confirm. Below the accounts,
-// a cloud model server with credits, such as OpenRouter, shows what's left.
+// has banked and when the next one expires, and Use reset spends one once
+// you confirm. Opening the popover asks each device to list those expiry
+// dates unless it did lately. Below the accounts, a cloud model server with
+// credits, such as OpenRouter, shows what's left.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
@@ -30,6 +32,8 @@ import {
 	canUseReset,
 	resetCredits,
 	resetCreditsLine,
+	type ResetExpiryLine,
+	resetExpiryLine,
 	type ResetLine,
 	resetQuestion,
 	resetRunning,
@@ -231,11 +235,26 @@ const TONE: Record<ResetLine["tone"], string> = {
 	failed: "text-status-error-text",
 };
 
+/** The color of the line that says when the banked resets expire. */
+const EXPIRY_TONE: Record<ResetExpiryLine["tone"], string> = {
+	quiet: "text-muted-foreground",
+	warn: "text-status-busy-text",
+};
+
 /**
- * A Codex account's banked resets, with Use reset where its device can
- * spend one. It asks first, since a reset can't be undone.
+ * A Codex account's banked resets and when the next one expires, with Use
+ * reset where its device can spend one. It asks first, since a reset can't
+ * be undone.
  */
-const ResetCredits = ({ account, view }: { account: Account; view: ViewState }) => {
+const ResetCredits = ({
+	account,
+	view,
+	now,
+}: {
+	account: Account;
+	view: ViewState;
+	now: Timestamp;
+}) => {
 	const { t } = useI18n();
 
 	const services = useServicesIfAny();
@@ -243,6 +262,7 @@ const ResetCredits = ({ account, view }: { account: Account; view: ViewState }) 
 	const spend = useStore(spender?.store ?? NO_SPENDS, (s) => s.spends.get(account.id));
 	const count = resetCredits(account);
 	const banked = resetCreditsLine(account);
+	const expiry = resetExpiryLine(account, now);
 	const usable = spender !== null && canUseReset(view, account);
 	const running = spend?.state === "running";
 	if (!banked && !spend) return null;
@@ -269,6 +289,9 @@ const ResetCredits = ({ account, view }: { account: Account; view: ViewState }) 
 						</button>
 					) : null}
 				</div>
+			) : null}
+			{banked && expiry ? (
+				<p className={cn("text-[11px]", EXPIRY_TONE[expiry.tone])}>{expiry.text}</p>
 			) : null}
 			{spend?.state === "done" ? (
 				<p role="status" className={cn("text-[11px]", TONE[spend.line.tone])}>
@@ -355,7 +378,7 @@ export const AccountSection = ({
 			) : null}
 			{note ? <p className="text-[11px] text-status-busy-text">{note}</p> : null}
 			<ModelSection models={modelUsage(account)} now={now} />
-			<ResetCredits account={account} view={view} />
+			<ResetCredits account={account} view={view} now={now} />
 			{failureNote ? (
 				<p className="text-[11px] text-muted-foreground">{failureNote}</p>
 			) : null}
@@ -500,6 +523,11 @@ const UsageDetails = ({ view }: { view: ViewState }) => {
 
 	const { source } = useServices();
 	const now = useNow(1000);
+	// Each device lists when its banked Codex resets expire, unless it did
+	// lately. A device from before protocol 72 can't, which is fine.
+	useEffect(() => {
+		void source.usageOpened();
+	}, [source]);
 	const list = useMemo(() => subscriptions(accountList(view)), [view]);
 	const checked = newestUsageCheck(view);
 	return (

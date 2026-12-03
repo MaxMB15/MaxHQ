@@ -198,6 +198,7 @@ mod tests {
             limits: Vec::new(),
             complete: false,
             reset_credits: None,
+            reset_credit_expiry: None,
         };
         let mut seen = ROLLOUTS.subscribe();
         report_rollout(account, reading(20));

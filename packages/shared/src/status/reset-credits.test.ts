@@ -1,24 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
 	RESET_CREDITS_SINCE,
 	type Account,
 	type ActionOutcome,
 	type Request,
+	type Timestamp,
 	type Usage,
 } from "../bindings";
 import { mockResetCredits } from "../data/mock-reset-credits";
 import type { Ask, Result } from "../data/request-source";
-import { account, entities, link, NOW } from "../test/build";
+import { formatDate, setLanguageChoice } from "../i18n";
+import { account, entities, link, MIN, NOW } from "../test/build";
 import { applySnapshot, type ViewState } from "../view/replica";
 import {
 	canUseReset,
 	resetCreditCalls,
 	resetCredits,
 	resetCreditsLine,
+	resetExpiry,
+	resetExpiryLine,
 	resetLine,
 	resetQuestion,
 	resetRunning,
@@ -41,6 +45,21 @@ const codex = (count: number | null, over: Partial<Account> = {}): Account =>
 		usage: usage(count),
 		...over,
 	});
+
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/** Local noon on a day, as the clock reads it. NOW is 25 October 2026. */
+const noon = (year: number, month: number, day: number): Timestamp =>
+	new Date(year, month - 1, day, 12).getTime();
+
+/** A Codex account with `count` banked that maxd listed as expiring at `expiry`. */
+const listed = (count: number, expiry: (Timestamp | null)[] | null | undefined): Account =>
+	codex(count, { usage: { ...usage(count), reset_credit_expiry: expiry } });
+
+/** What the expiry line says at NOW. */
+const says = (count: number, expiry: (Timestamp | null)[]) =>
+	resetExpiryLine(listed(count, expiry), NOW)?.text;
 
 /** A view whose Mac link speaks `protocol`. */
 const viewWith = (protocol: number | null, accounts: Account[]): ViewState =>
@@ -107,6 +126,85 @@ describe("banked resets", () => {
 	});
 });
 
+describe("when banked resets expire", () => {
+	afterEach(() => setLanguageChoice("en"));
+
+	it("says how long the next one has, from within the hour to a date", () => {
+		expect(says(1, [NOW + 30 * MIN])).toBe("Expires within the hour");
+		expect(says(2, [NOW + 30 * MIN, NOW + 9 * DAY])).toBe("Next expires within the hour");
+		expect(says(1, [NOW + HOUR])).toBe("Expires in 1 hour");
+		expect(says(2, [NOW + 9 * DAY, NOW + 5 * HOUR + 59 * MIN])).toBe("Next expires in 5 hours");
+		expect(says(1, [NOW + DAY])).toBe("Expires in 1 day");
+		expect(says(2, [NOW + 2 * DAY + 23 * HOUR, NOW + 9 * DAY])).toBe("Next expires in 2 days");
+		expect(says(2, [noon(2026, 12, 20), noon(2026, 12, 14)])).toBe("Next expires Dec 14");
+		// A date in another year says the year.
+		expect(says(1, [noon(2027, 1, 3)])).toBe("Expires Jan 3, 2027");
+	});
+
+	it("turns to the warning tone under three days", () => {
+		const tone = (at: Timestamp) => resetExpiryLine(listed(1, [at]), NOW)?.tone;
+		expect(tone(NOW + 30 * MIN)).toBe("warn");
+		expect(tone(NOW + 3 * DAY - MIN)).toBe("warn");
+		expect(tone(NOW + 3 * DAY)).toBe("quiet");
+		expect(tone(noon(2026, 12, 14))).toBe("quiet");
+		expect(resetExpiryLine(listed(1, [null]), NOW)?.tone).toBe("quiet");
+	});
+
+	it("says plainly when some or all never expire", () => {
+		expect(says(1, [null])).toBe("Never expires");
+		expect(says(3, [null, null, null])).toBe("None of them expire");
+		expect(says(3, [null, noon(2026, 12, 14), null])).toBe(
+			"Next expires Dec 14 · 2 never expire"
+		);
+		expect(says(2, [NOW + 2 * DAY, null])).toBe("Next expires in 2 days · 1 never expires");
+	});
+
+	it("says how many Codex listed when it cut the list short, with no dates made up", () => {
+		expect(says(5, [noon(2026, 12, 20), noon(2026, 12, 14)])).toBe(
+			"Next expires Dec 14 · Codex gave dates for 2 of 5"
+		);
+		// The two it listed never expire, but the other three might.
+		expect(says(5, [null, null])).toBe("2 never expire · Codex gave dates for 2 of 5");
+		expect(resetExpiry(listed(5, [null, noon(2026, 12, 14)]), NOW)).toEqual({
+			count: 5,
+			next: noon(2026, 12, 14),
+			never: 1,
+			listed: 2,
+		});
+	});
+
+	it("leaves out a date already past", () => {
+		expect(says(2, [NOW - HOUR, NOW + 2 * DAY])).toBe("Next expires in 2 days");
+		expect(says(1, [NOW - HOUR])).toBeUndefined();
+		expect(says(1, [NOW])).toBeUndefined();
+	});
+
+	it("says nothing until maxd lists them, or with none banked", () => {
+		// A maxd from before protocol 72 never lists them.
+		expect(resetExpiryLine(codex(2), NOW)).toBeUndefined();
+		expect(resetExpiryLine(listed(2, null), NOW)).toBeUndefined();
+		expect(resetExpiryLine(listed(2, []), NOW)).toBeUndefined();
+		expect(resetExpiryLine(listed(0, [NOW + DAY]), NOW)).toBeUndefined();
+		expect(resetExpiry(listed(0, [NOW + DAY]), NOW)).toBeNull();
+		const claude = codex(2, {
+			vendor: "claude",
+			label: "Claude",
+			usage: { ...usage(2), reset_credit_expiry: [NOW + DAY] },
+		});
+		expect(resetExpiryLine(claude, NOW)).toBeUndefined();
+	});
+
+	it("writes the date in the interface language", () => {
+		setLanguageChoice("nl");
+		const date = formatDate(noon(2026, 12, 14), { month: "short", day: "numeric" });
+		expect(date).not.toBe("Dec 14");
+		expect(says(2, [noon(2026, 12, 14), noon(2026, 12, 20)])).toBe(
+			`Volgende verloopt op ${date}`
+		);
+		expect(says(2, [NOW + 2 * DAY, NOW + 9 * DAY])).toBe("Volgende verloopt over 2 dagen");
+	});
+});
+
 describe("a spend's line", () => {
 	const answer = (outcome: "reset" | "nothing_to_reset" | "no_credit" | "already_redeemed") =>
 		resetLine({ status: "ok", data: { status: "reset_credit", outcome } });
@@ -163,6 +261,16 @@ describe("the calls", () => {
 		expect(asked).toEqual([{ kind: "use_reset_credit", account: "acct-codex" }]);
 	});
 
+	it("says the usage view opened in one request", async () => {
+		const asked: Request[] = [];
+		const ask: Ask = async (request) => {
+			asked.push(request);
+			return { status: "ok", data: null } as never;
+		};
+		expect(await resetCreditCalls(ask).usageOpened()).toEqual({ status: "ok", data: null });
+		expect(asked).toEqual([{ kind: "usage_opened" }]);
+	});
+
 	it("spends a sample reset and empties the windows", async () => {
 		let shown: Account | undefined = codex(2);
 		const calls = mockResetCredits({
@@ -177,6 +285,7 @@ describe("the calls", () => {
 		});
 		expect(shown?.usage?.reset_credits).toBe(1);
 		expect(shown?.usage?.windows.map((w) => w.used_percent)).toEqual([0]);
+		expect(shown?.usage?.reset_credit_expiry).toBeUndefined();
 		await calls.useResetCredit("acct-codex");
 		expect(await calls.useResetCredit("acct-codex")).toEqual({
 			status: "ok",
@@ -184,6 +293,19 @@ describe("the calls", () => {
 		});
 		expect(shown?.usage?.reset_credits).toBe(0);
 		expect((await calls.useResetCredit("acct-gone")).status).toBe("error");
+	});
+
+	it("spends the sample reset that expires soonest", async () => {
+		let shown: Account | undefined = listed(2, [NOW + DAY, NOW + 9 * DAY]);
+		const calls = mockResetCredits({
+			get: (id) => (shown?.id === id ? shown : undefined),
+			set: (next) => {
+				shown = next;
+			},
+		});
+		await calls.useResetCredit("acct-codex");
+		expect(shown?.usage?.reset_credit_expiry).toEqual([NOW + 9 * DAY]);
+		expect(await calls.usageOpened()).toEqual({ status: "ok", data: null });
 	});
 });
 

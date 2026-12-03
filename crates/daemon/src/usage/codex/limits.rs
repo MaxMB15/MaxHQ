@@ -4,11 +4,12 @@
 //! Turns the rate limits Codex reports into usage windows. The app-server
 //! names fields in camel case and rollouts in snake case, and both give a
 //! limit a primary and a secondary window. The app-server also says how
-//! many resets the account has banked, which a rollout doesn't.
+//! many resets the account has banked, which a rollout doesn't, and when
+//! asked, lists them with when each expires.
 
 use maxhq_protocol::model::{Usage, UsagePeriod, UsageSource, UsageWindow};
 use maxhq_protocol::time::Timestamp;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The limit every Codex plan has. Its windows are the account's own, so
 /// they have no scope.
@@ -41,6 +42,17 @@ pub struct Reading {
     /// that doesn't say leaves the count to the hub, which keeps the last
     /// one read.
     pub reset_credits: Option<u32>,
+    /// When each banked reset the report listed expires, soonest first and
+    /// `None` for one that never expires. `None` when the report listed
+    /// none, as one read without the list doesn't.
+    pub reset_credit_expiry: Option<Vec<Option<Timestamp>>>,
+}
+
+/// The params of `account/rateLimits/read`. Listing the banked resets is a
+/// separate lookup on Codex's side, so only a read that needs their expiry
+/// dates asks for it, and the rest get only the count.
+pub fn params(list_resets: bool) -> Value {
+    json!({ "excludeResetCreditDetails": !list_resets })
 }
 
 /// The field names in one format.
@@ -94,17 +106,41 @@ pub fn from_app_server(result: &Value, checked_at: Timestamp) -> Reading {
         limits,
         complete: true,
         reset_credits: reset_credits(result),
+        reset_credit_expiry: reset_credit_expiry(result),
     }
 }
 
-/// The banked resets in a rate-limit result, read with
-/// `excludeResetCreditDetails`, so only the count comes back.
+/// How many resets a rate-limit result says are banked.
 fn reset_credits(result: &Value) -> Option<u32> {
     let count = result
         .get("rateLimitResetCredits")?
         .get("availableCount")?
         .as_u64()?;
     Some(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+/// When each banked reset in a rate-limit result expires, soonest first
+/// and never last, or None when the result has no list. Only resets still
+/// available count, and one whose expiry is neither a time nor null is
+/// left out rather than guessed. Codex may cap the list, so it can hold
+/// fewer than the count.
+fn reset_credit_expiry(result: &Value) -> Option<Vec<Option<Timestamp>>> {
+    let credits = result
+        .get("rateLimitResetCredits")?
+        .get("credits")?
+        .as_array()?;
+    let mut expiry: Vec<Option<Timestamp>> = credits
+        .iter()
+        .filter(|credit| credit.get("status").and_then(Value::as_str) == Some("available"))
+        .filter_map(|credit| match credit.get("expiresAt")? {
+            Value::Null => Some(None),
+            at => at
+                .as_u64()
+                .map(|secs| Some(Timestamp(secs.saturating_mul(1000)))),
+        })
+        .collect();
+    expiry.sort_by_key(|at| at.map_or(u64::MAX, |at| at.0));
+    Some(expiry)
 }
 
 /// The limit in a `token_count` event's `rate_limits`, written at
@@ -123,14 +159,15 @@ pub fn from_rollout(rate_limits: &Value, checked_at: Timestamp) -> Option<Readin
         limits: vec![limit(id, rate_limits, &ROLLOUT)],
         complete: false,
         reset_credits: None,
+        reset_credit_expiry: None,
     })
 }
 
 /// The usage to show once `reading` arrives, given what showed before. A
-/// reading older than that changes nothing. The count of banked resets is
-/// the reading's own and isn't carried here: a count carried with a newer
-/// reading would win over a newer count read after a reset was spent, so
-/// the hub keeps the last count read instead.
+/// reading older than that changes nothing. The count of banked resets and
+/// their expiry dates are the reading's own and aren't carried here: a
+/// count carried with a newer reading would win over a newer count read
+/// after a reset was spent, so the hub keeps the last ones read instead.
 pub fn merge(earlier: Option<Usage>, reading: &Reading) -> Option<Usage> {
     if let Some(shown) = &earlier
         && shown.checked_at > reading.checked_at
@@ -159,6 +196,7 @@ pub fn merge(earlier: Option<Usage>, reading: &Reading) -> Option<Usage> {
         source: reading.source,
         windows,
         reset_credits: reading.reset_credits,
+        reset_credit_expiry: reading.reset_credit_expiry.clone(),
     })
 }
 
@@ -282,6 +320,7 @@ mod tests {
                 window(Some("codex_retired"), 10_080, 5.0, 9),
             ],
             reset_credits: Some(5),
+            reset_credit_expiry: None,
         };
         let usage = merge(Some(earlier), &app_server_reading()).unwrap();
         let scopes: Vec<_> = usage
@@ -357,6 +396,95 @@ mod tests {
             from_app_server(&result, Timestamp(1)).reset_credits,
             Some(0)
         );
+    }
+
+    /// A reset as Codex lists it, expiring at `expires` in unix seconds.
+    fn credit(id: &str, status: &str, expires: Value) -> Value {
+        json!({
+            "id": id,
+            "grantedAt": 1_790_000_000,
+            "expiresAt": expires,
+            "status": status,
+            "resetType": "codexRateLimits",
+            "title": null,
+            "description": null
+        })
+    }
+
+    /// The expiry dates a result with `count` banked and `credits` listed
+    /// shows.
+    fn listed(count: u32, credits: Value) -> Option<Vec<Option<Timestamp>>> {
+        let result = json!({
+            "rateLimitResetCredits": { "availableCount": count, "credits": credits }
+        });
+        let reading = from_app_server(&result, Timestamp(1));
+        assert_eq!(reading.reset_credits, Some(count));
+        let usage = merge(None, &reading).unwrap();
+        assert_eq!(usage.reset_credit_expiry, reading.reset_credit_expiry);
+        reading.reset_credit_expiry
+    }
+
+    #[test]
+    fn a_read_without_the_list_has_no_dates() {
+        assert_eq!(listed(2, Value::Null), None);
+        assert_eq!(app_server_reading().reset_credit_expiry, None);
+        // A rollout never lists them.
+        let rate_limits = json!({ "limit_id": "codex", "primary": null });
+        let rollout = from_rollout(&rate_limits, Timestamp(1)).unwrap();
+        assert_eq!(rollout.reset_credit_expiry, None);
+    }
+
+    #[test]
+    fn an_empty_list_has_no_dates_to_show() {
+        assert_eq!(listed(0, json!([])), Some(Vec::new()));
+    }
+
+    #[test]
+    fn listed_resets_expire_soonest_first_and_never_last() {
+        let credits = json!([
+            credit("later", "available", json!(1_800_000_000)),
+            credit("never", "available", Value::Null),
+            credit("soon", "available", json!(1_795_000_000)),
+        ]);
+        assert_eq!(
+            listed(3, credits),
+            Some(vec![
+                Some(Timestamp(1_795_000_000_000)),
+                Some(Timestamp(1_800_000_000_000)),
+                None
+            ])
+        );
+    }
+
+    #[test]
+    fn a_capped_list_shows_only_the_dates_it_has() {
+        let credits = json!([credit("one", "available", json!(1_795_000_000))]);
+        assert_eq!(
+            listed(5, credits),
+            Some(vec![Some(Timestamp(1_795_000_000_000))])
+        );
+    }
+
+    #[test]
+    fn spent_resets_and_unreadable_dates_are_left_out() {
+        let credits = json!([
+            credit("spent", "redeemed", json!(1_790_000_000)),
+            credit("spending", "redeeming", json!(1_790_000_000)),
+            credit("odd", "unknown", json!(1_790_000_000)),
+            credit("garbled", "available", json!("next week")),
+            json!({ "id": "bare", "status": "available" }),
+            credit("kept", "available", json!(1_795_000_000)),
+        ]);
+        assert_eq!(
+            listed(2, credits),
+            Some(vec![Some(Timestamp(1_795_000_000_000))])
+        );
+    }
+
+    #[test]
+    fn only_a_read_that_lists_the_resets_asks_for_them() {
+        assert_eq!(params(true), json!({ "excludeResetCreditDetails": false }));
+        assert_eq!(params(false), json!({ "excludeResetCreditDetails": true }));
     }
 
     #[test]

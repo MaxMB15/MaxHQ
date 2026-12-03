@@ -1482,6 +1482,7 @@ async fn every_effect_a_driver_reports_is_carried_out() {
             spend: None,
         }],
         reset_credits: None,
+        reset_credit_expiry: None,
     };
     let models = vec![ModelChoice {
         id: "opus".into(),

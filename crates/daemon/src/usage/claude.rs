@@ -58,6 +58,8 @@ pub async fn run(hub: Hub) {
             _ = tick.tick() => Some(None),
             command = commands.recv(), if listening => match command {
                 Ok(Command::RefreshUsage(account)) => Some(account),
+                // Claude banks no resets to list.
+                Ok(Command::UsageOpened) => None,
                 // Requests went missing, and checking every login covers them.
                 Err(RecvError::Lagged(_)) => Some(None),
                 Err(RecvError::Closed) => {
@@ -248,6 +250,7 @@ mod tests {
                 spend: None,
             }],
             reset_credits: None,
+            reset_credit_expiry: None,
         }
     }
 

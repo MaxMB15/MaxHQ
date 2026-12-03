@@ -6,7 +6,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
 import { ConfirmHost } from "@/components/confirm";
-import { type AccountId, type ActionOutcome, RESET_CREDITS_SINCE } from "@maxhq/shared/bindings";
+import {
+	type AccountId,
+	type ActionOutcome,
+	RESET_CREDITS_SINCE,
+	type Timestamp,
+} from "@maxhq/shared/bindings";
 import { mockSource } from "@maxhq/shared/data/mock-source";
 import { CODEX, MAC } from "@maxhq/shared/data/mock-view";
 import type { Result } from "@maxhq/shared/data/request-source";
@@ -15,7 +20,9 @@ import { MIN, NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
-import { AccountSection, Bar } from "./usage";
+import { AccountSection, Bar, UsageMeter } from "./usage";
+
+const DAY = 24 * 60 * MIN;
 
 const plans = async () => {
 	const view = applySnapshot(await mockSource({ now: () => NOW, tick: false }).snapshot());
@@ -99,14 +106,27 @@ describe("AccountSection", () => {
 	});
 });
 
-/** The sample view with the Codex Pro login's resets banked and the Mac's maxd at `protocol`. */
-const banked = async (count: number, protocol: number = RESET_CREDITS_SINCE) => {
+/** When each banked reset expires, null for one that never does. */
+type Expiry = readonly (Timestamp | null)[];
+
+/**
+ * The sample view with the Codex Pro login's resets banked, listed as
+ * expiring at `expiry`, and the Mac's maxd at `protocol`.
+ */
+const banked = async (count: number, protocol: number = RESET_CREDITS_SINCE, expiry?: Expiry) => {
 	const snapshot = await mockSource({ now: () => NOW, tick: false }).snapshot();
 	const view = applySnapshot({
 		...snapshot,
 		entities: snapshot.entities.map((e) => {
 			if (e.entity === "account" && e.id === CODEX && e.usage) {
-				return { ...e, usage: { ...e.usage, reset_credits: count } };
+				return {
+					...e,
+					usage: {
+						...e.usage,
+						reset_credits: count,
+						reset_credit_expiry: expiry && [...expiry],
+					},
+				};
 			}
 			if (e.entity === "device_link" && e.device === MAC) return { ...e, protocol };
 			return e;
@@ -120,8 +140,13 @@ const banked = async (count: number, protocol: number = RESET_CREDITS_SINCE) => 
 type Spend = (account: AccountId) => Promise<Result<ActionOutcome>>;
 
 /** The Codex section in a window whose resets go to `useResetCredit`. */
-const renderBanked = async (useResetCredit: Spend, count = 2, protocol?: number) => {
-	const { view, plan } = await banked(count, protocol);
+const renderBanked = async (
+	useResetCredit: Spend,
+	count = 2,
+	protocol?: number,
+	expiry?: Expiry
+) => {
+	const { view, plan } = await banked(count, protocol, expiry);
 	const source = { ...mockSource({ now: () => NOW, tick: false }), useResetCredit };
 	render(
 		<ServicesProvider source={source} ui={createUiStore()}>
@@ -221,6 +246,46 @@ describe("banked resets", () => {
 		const section = await renderBanked(vi.fn<Spend>(), 0);
 		expect(within(section).queryByText(/banked/)).toBeNull();
 		expect(within(section).queryByRole("button", { name: "Use reset" })).toBeNull();
+	});
+
+	it("says when the next one expires, in the warning tone once it's close", async () => {
+		const section = await renderBanked(vi.fn<Spend>(), 2, undefined, [
+			NOW + 20 * DAY,
+			NOW + 2 * DAY + MIN,
+		]);
+		const line = within(section).getByText("Next expires in 2 days");
+		expect(line).toHaveClass("text-status-busy-text");
+	});
+
+	it("says plainly when none of them expire, quietly and without Use reset", async () => {
+		const section = await renderBanked(vi.fn<Spend>(), 2, RESET_CREDITS_SINCE - 1, [
+			null,
+			null,
+		]);
+		const line = within(section).getByText("None of them expire");
+		expect(line).toHaveClass("text-muted-foreground");
+		expect(within(section).queryByRole("button", { name: "Use reset" })).toBeNull();
+	});
+
+	it("says nothing about expiry until the device lists them", async () => {
+		const section = await renderBanked(vi.fn<Spend>(), 2);
+		expect(within(section).getByText("2 resets banked")).toBeInTheDocument();
+		expect(within(section).queryByText(/expire/i)).toBeNull();
+	});
+});
+
+describe("UsageMeter", () => {
+	it("asks the devices to list the reset expiry dates when it opens", async () => {
+		const usageOpened = vi.fn(async () => ({ status: "ok" as const, data: null }));
+		const source = { ...mockSource({ now: () => NOW, tick: false }), usageOpened };
+		render(
+			<ServicesProvider source={source} ui={createUiStore()}>
+				<UsageMeter />
+			</ServicesProvider>
+		);
+		expect(usageOpened).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: /^Plan usage/ }));
+		await waitFor(() => expect(usageOpened).toHaveBeenCalledTimes(1));
 	});
 });
 

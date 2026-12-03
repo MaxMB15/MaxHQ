@@ -805,6 +805,15 @@ impl<C: Connector> Devices<C> {
         }
     }
 
+    /// Says you opened the usage view, so every device lists when its
+    /// banked Codex resets expire unless it did lately. A device from before
+    /// [`maxhq_protocol::message::RESET_EXPIRY_SINCE`] can't read it and is
+    /// skipped.
+    pub async fn usage_opened(&self) {
+        // It only hurries a read, so a device that didn't take it is fine.
+        let _ = self.send_everywhere(ClientMessage::UsageOpened {}).await;
+    }
+
     /// Probes one device's link now, or every device's.
     pub fn refresh_links(&self, link: Option<LinkId>) -> Result<(), CommandError> {
         let links = lock(&self.core.links);
@@ -4100,6 +4109,13 @@ pub(crate) mod tests {
         let mut every = vec![local.id, nl.id];
         every.sort();
         assert_eq!(sent, every, "a refresh of everything asks every device");
+
+        block_on(h.devices.usage_opened());
+        let opened: Vec<(LinkId, Call)> = h.fake.calls();
+        assert_eq!(opened.len(), 2, "opening the usage view tells every device");
+        assert!(opened
+            .iter()
+            .all(|(_, call)| *call == Call::Send(ClientMessage::UsageOpened {})));
     }
 
     #[test]

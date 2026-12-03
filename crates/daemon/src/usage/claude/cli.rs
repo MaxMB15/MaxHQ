@@ -435,6 +435,7 @@ pub fn read_reply(line: &str, now: Timestamp) -> Option<Result<Usage, String>> {
         source: UsageSource::ClaudeProbe,
         windows,
         reset_credits: None,
+        reset_credit_expiry: None,
     }))
 }
 
