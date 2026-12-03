@@ -41,13 +41,25 @@ export const TONE: Record<Tone, string> = {
 };
 
 /** A short word with a tone behind it. */
-export const Badge = ({ tone, children }: { tone: Tone; children: string }) => {
+export const Badge = ({
+	tone,
+	children,
+	className,
+	title,
+}: {
+	tone: Tone;
+	children: string;
+	className?: string;
+	title?: string;
+}) => {
 	useI18n();
 	return (
 		<span
+			title={title}
 			className={cn(
 				"inline-flex h-[20px] shrink-0 items-center rounded-[5px] px-1.5 text-[11px] font-[600]",
-				TONE[tone]
+				TONE[tone],
+				className
 			)}
 		>
 			{children}

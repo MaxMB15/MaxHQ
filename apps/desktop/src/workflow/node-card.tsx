@@ -24,6 +24,18 @@ export const LOOP_TONE = {
 	bad: { stroke: "stroke-status-error", text: "text-status-error-text" },
 } as const;
 
+/**
+ * An edge's or lane's stroke: solid where the run got to, dashed and
+ * quieter ahead. Both stand out 3:1 from the background in either theme.
+ */
+export const EDGE = {
+	reached: "stroke-muted-foreground",
+	ahead: "stroke-subtle-foreground",
+	dash: "3 3",
+	/** The dash and its gap, which dashes repeat by. */
+	period: 6,
+} as const;
+
 const DetailLists = ({
 	node,
 	onDetail,

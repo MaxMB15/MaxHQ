@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // What the canvas draws, worked out from a run: where each card and group
-// box sits, the edges between cards, the loops on a lane to their right,
+// box sits, the edges between cards, the loops on lanes to their right,
 // and the timeline's rows and bars. The layout comes from ELK, which a
 // view runs on the graph `elkGraph` builds and reads back with `fromElk`,
 // or from `columnLayout` where ELK can't run. It depends only on the
@@ -21,7 +21,10 @@ import type {
 } from "../bindings";
 import { formatDuration } from "../status/format";
 import { glyphOf } from "./glyphs";
-import { loopTone } from "./layout";
+import { type BadgeSize, type LoopEnd, type Point, routeLoops } from "./lanes";
+import { loopCount, loopTone } from "./layout";
+
+export type { Point } from "./lanes";
 
 /** A card's size. */
 export const CARD = { width: 200, height: 56 } as const;
@@ -30,10 +33,9 @@ export const CARD = { width: 200, height: 56 } as const;
 const PAD = { top: 30, side: 12, bottom: 12 } as const;
 // The gap between cards in the fallback column.
 const GAP = 28;
-// How far right of the widest node the first loop runs, and between loops.
-const LANE = { first: 28, step: 16 } as const;
-
-export type Point = { readonly x: number; readonly y: number };
+// How far right of what sits beside it a loop runs at least, how far apart
+// lanes sit, and how far apart two loop ends on one box sit at most.
+const LANE = { first: 28, step: 20, port: 16, inset: 10 } as const;
 
 export type Box = {
 	readonly x: number;
@@ -72,6 +74,10 @@ export type CanvasLayout = {
 export type ElkGraph = {
 	readonly id: string;
 	readonly layoutOptions?: Readonly<Record<string, string>>;
+	readonly ports?: readonly {
+		readonly id: string;
+		readonly layoutOptions?: Readonly<Record<string, string>>;
+	}[];
 	readonly x?: number;
 	readonly y?: number;
 	readonly width?: number;
@@ -96,9 +102,13 @@ export const ELK_OPTIONS: Readonly<Record<string, string>> = {
 	"elk.hierarchyHandling": "INCLUDE_CHILDREN",
 	"elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
 	"elk.edgeRouting": "ORTHOGONAL",
-	"elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+	// Centers a chain of cards over a wide group, where Brandes-Koepf lines
+	// it up with one member and the fans around the group come out lopsided.
+	"elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
 	"elk.spacing.nodeNode": "28",
 	"elk.layered.spacing.nodeNodeBetweenLayers": "40",
+	// Keeps a fan's split clear of the card it leaves, so its trunk shows.
+	"elk.layered.spacing.edgeNodeBetweenLayers": "20",
 	"elk.json.shapeCoords": "ROOT",
 	"elk.json.edgeCoords": "ROOT",
 };
@@ -107,6 +117,9 @@ export const ELK_OPTIONS: Readonly<Record<string, string>> = {
 // them under a prefix each.
 const nodeKey = (id: string) => `n:${id}`;
 const groupKey = (id: string) => `g:${id}`;
+// A card's port, for the edges of a fan.
+const outKey = (id: string) => `n:${id}:out`;
+const inKey = (id: string) => `n:${id}:in`;
 
 /**
  * The edges ELK lays out: the ones that point forward in the workflow's
@@ -153,30 +166,74 @@ const itemsOf = (shape: RunShape): Item[] => {
 	return items;
 };
 
-const card = (node: NodeShape): ElkGraph => ({ id: nodeKey(node.id), ...CARD });
+// The ids that turn up more than once.
+const repeated = (ids: readonly string[]): Set<string> => {
+	const seen = new Set<string>();
+	const twice = new Set<string>();
+	for (const id of ids) (seen.has(id) ? twice : seen).add(id);
+	return twice;
+};
+
+/**
+ * Which nodes fan. A node several nodes need fans out: its edges leave
+ * from one port, so ELK draws one trunk that splits near the nodes it leads
+ * to. A node that needs several fans in the same way, from the nodes that
+ * don't fan out themselves. No edge joins a fan at both ends. ELK's
+ * mergeEdges does, and then edges that meet in one gap share a line
+ * between nodes that aren't joined.
+ */
+const fansOf = (edges: readonly { from: string; to: string }[]) => {
+	const out = repeated(edges.map((edge) => edge.from));
+	const into = repeated(edges.filter((edge) => !out.has(edge.from)).map((edge) => edge.to));
+	return { out, into };
+};
+
+type Fans = ReturnType<typeof fansOf>;
+
+const card = (node: NodeShape, fans: Fans): ElkGraph => {
+	const ports = [
+		...(fans.out.has(node.id)
+			? [{ id: outKey(node.id), layoutOptions: { "elk.port.side": "SOUTH" } }]
+			: []),
+		...(fans.into.has(node.id)
+			? [{ id: inKey(node.id), layoutOptions: { "elk.port.side": "NORTH" } }]
+			: []),
+	];
+	if (ports.length === 0) return { id: nodeKey(node.id), ...CARD };
+	return {
+		id: nodeKey(node.id),
+		...CARD,
+		layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
+		ports,
+	};
+};
 
 /** The graph ELK lays a shape out from. */
-export const elkGraph = (shape: RunShape): ElkGraph => ({
-	id: "root",
-	layoutOptions: ELK_OPTIONS,
-	children: itemsOf(shape).map((item) =>
-		item.kind === "node"
-			? card(item.node)
-			: {
-					id: groupKey(item.id),
-					layoutOptions: {
-						"elk.direction": "DOWN",
-						"elk.padding": `[top=${PAD.top},left=${PAD.side},bottom=${PAD.bottom},right=${PAD.side}]`,
-					},
-					children: item.members.map(card),
-				}
-	),
-	edges: forwardEdges(shape).map(({ from, to }, i) => ({
-		id: `e${i}`,
-		sources: [nodeKey(from)],
-		targets: [nodeKey(to)],
-	})),
-});
+export const elkGraph = (shape: RunShape): ElkGraph => {
+	const edges = forwardEdges(shape);
+	const fans = fansOf(edges);
+	return {
+		id: "root",
+		layoutOptions: ELK_OPTIONS,
+		children: itemsOf(shape).map((item) =>
+			item.kind === "node"
+				? card(item.node, fans)
+				: {
+						id: groupKey(item.id),
+						layoutOptions: {
+							"elk.direction": "DOWN",
+							"elk.padding": `[top=${PAD.top},left=${PAD.side},bottom=${PAD.bottom},right=${PAD.side}]`,
+						},
+						children: item.members.map((member) => card(member, fans)),
+					}
+		),
+		edges: edges.map(({ from, to }, i) => ({
+			id: `e${i}`,
+			sources: [fans.out.has(from) ? outKey(from) : nodeKey(from)],
+			targets: [fans.into.has(to) && !fans.out.has(from) ? inKey(to) : nodeKey(to)],
+		})),
+	};
+};
 
 const boxOf = (graph: ElkGraph): Box => ({
 	x: graph.x ?? 0,
@@ -262,12 +319,15 @@ export const columnLayout = (shape: RunShape): CanvasLayout => {
 	return { hash: shape.hash, nodes, groups, edges };
 };
 
-/** A loop's route on the lane right of the widest node. */
+/** A loop's route on a lane of its own, right of what sits beside it. */
 export type LoopRoute = {
 	readonly loop: LoopState;
 	readonly points: readonly Point[];
-	/** Where its counter sits. */
+	/** Where its counter's center sits. */
 	readonly label: Point;
+	/** What its counter says, and the counter's size. */
+	readonly text: string;
+	readonly badge: BadgeSize;
 	/** Whether it hasn't run yet, which draws it dashed and quiet. */
 	readonly possible: boolean;
 	readonly tone: Tone;
@@ -277,45 +337,96 @@ export type LoopRoute = {
 const endOf = (layout: CanvasLayout, id: string): Box | undefined =>
 	layout.nodes.get(id) ?? layout.groups.find((group) => group.id === id);
 
+const loopEnd = (key: string, box: Box): LoopEnd => ({
+	key,
+	top: box.y,
+	bottom: box.y + box.height,
+	right: box.x + box.width,
+});
+
+// The box around a route.
+const boundsOf = (points: readonly Point[]): Box => {
+	const xs = points.map((p) => p.x);
+	const ys = points.map((p) => p.y);
+	const x = Math.min(...xs);
+	const y = Math.min(...ys);
+	return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+};
+
+/** A loop counter's size on the canvas, for its text at 10px. */
+export const canvasBadge = (text: string): BadgeSize => ({
+	width: Math.max(16, Math.ceil(text.length * 6.2 + 10)),
+	height: 16,
+});
+
 /**
- * The loops to draw, each on a lane of its own right of the widest node,
- * the shortest nearest. Loops that haven't run show only with `possible`.
+ * The loops to draw, each on a lane of its own right of the cards, groups
+ * and edges beside its span, nested by span with the shortest nearest.
+ * Loops that haven't run show only with `possible`.
  */
 export const loopRoutes = (
 	layout: CanvasLayout,
 	loops: readonly LoopState[],
 	possible: boolean
 ): LoopRoute[] => {
-	const boxes = [...layout.nodes.values(), ...layout.groups];
-	const right = Math.max(0, ...boxes.map((box) => box.x + box.width));
-	const placed = loops.flatMap((loop) => {
+	const shown = loops.flatMap((loop) => {
 		if (loop.count === 0 && !possible) return [];
 		const from = endOf(layout, loop.from);
 		const to = endOf(layout, loop.to);
 		if (!from || !to) return [];
-		const middle = (box: Box) => box.y + box.height / 2;
-		// A loop on one node leaves its lower half and comes back to its upper.
-		const self = from === to;
-		const y0 = self ? middle(from) + from.height / 4 : middle(from);
-		const y1 = self ? middle(to) - to.height / 4 : middle(to);
-		return [{ loop, from, to, y0, y1 }];
+		const text = loop.count === 0 ? "0" : loopCount(loop);
+		return [{ loop, from: loopEnd(loop.from, from), to: loopEnd(loop.to, to), text }];
 	});
-	placed.sort((a, b) => Math.abs(a.y0 - a.y1) - Math.abs(b.y0 - b.y1));
-	return placed.map(({ loop, from, to, y0, y1 }, i) => {
-		const lane = right + LANE.first + i * LANE.step;
-		return {
-			loop,
-			points: [
-				{ x: from.x + from.width, y: y0 },
-				{ x: lane, y: y0 },
-				{ x: lane, y: y1 },
-				{ x: to.x + to.width, y: y1 },
-			],
-			label: { x: lane, y: (y0 + y1) / 2 },
-			possible: loop.count === 0,
-			tone: loop.count === 0 ? "neutral" : loopTone(loop),
-		};
+	const beside = [
+		...layout.nodes.values(),
+		...layout.groups,
+		...layout.edges.map((edge) => boundsOf(edge.points)),
+	];
+	const plans = shown.map(({ from, to, text }) => {
+		const top = Math.min(from.top, to.top);
+		const bottom = Math.max(from.bottom, to.bottom);
+		// Strictly inside, so the edges that only arrive on the span's top
+		// card don't push its lane out past them.
+		const rights = beside
+			.filter((box) => box.y < bottom && top < box.y + box.height)
+			.map((box) => box.x + box.width);
+		return { from, to, base: Math.max(0, ...rights) + LANE.first, badge: canvasBadge(text) };
 	});
+	const paths = routeLoops(plans, LANE);
+	return shown.map(({ loop, text }, i) => ({
+		loop,
+		points: paths[i]!.points,
+		label: paths[i]!.label,
+		text,
+		badge: plans[i]!.badge,
+		possible: loop.count === 0,
+		tone: loop.count === 0 ? "neutral" : loopTone(loop),
+	}));
+};
+
+const lengthOf = (points: readonly Point[]): number =>
+	points
+		.slice(1)
+		.reduce((sum, p, k) => sum + Math.hypot(p.x - points[k]!.x, p.y - points[k]!.y), 0);
+
+/**
+ * Where each edge's dashes start, by edge id. The edges of a fan out share
+ * their start and dash in step from there. The edges of a fan in share
+ * their end instead, so they start where their dashes meet in step at it,
+ * and their shared stretch reads dashed rather than nearly solid.
+ */
+export const dashOffsets = (edges: readonly CanvasEdge[], period: number): Map<string, number> => {
+	const endKey = (edge: CanvasEdge) => {
+		const end = edge.points.at(-1)!;
+		return `${end.x},${end.y}`;
+	};
+	const shared = repeated(edges.map(endKey));
+	return new Map(
+		edges.map((edge) => [
+			edge.id,
+			shared.has(endKey(edge)) ? (period - (lengthOf(edge.points) % period)) % period : 0,
+		])
+	);
 };
 
 /** An SVG path through points, in straight lines. */

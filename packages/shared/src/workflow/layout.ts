@@ -15,6 +15,7 @@ import type {
 	RunShape,
 	Tone,
 } from "../bindings";
+import { type BadgeSize, type LoopEnd, type LoopPath, routeLoops } from "./lanes";
 
 /** Whether a node counts as finished in a group's count. */
 export const isSettled = (status: NodeStatus): boolean => status === "done" || status === "skipped";
@@ -103,13 +104,18 @@ export const groupStatus = (statuses: readonly NodeStatus[]): NodeStatus =>
 export const openAtFirst = (shape: RunShape): Set<string> =>
 	new Set(shape.groups.filter((group) => !group.collapsed).map((group) => group.id));
 
-/** The row a node shows on, which is its group's while that's folded. */
-export const rowOf = (rows: readonly TabRow[], node: string): number =>
-	rows.findIndex((row) =>
+/**
+ * The row a node shows on, which is its group's while that's folded. A
+ * loop can go back to a whole group, so a group's id finds its row too.
+ */
+export const rowOf = (rows: readonly TabRow[], node: string): number => {
+	const row = rows.findIndex((row) =>
 		row.kind === "node"
 			? row.node.id === node
 			: !row.open && row.members.some((member) => member.id === node)
 	);
+	return row >= 0 ? row : rows.findIndex((row) => row.kind === "group" && row.id === node);
+};
 
 /** A loop drawn in the right gutter, from the row it went back from up to the row it went to. */
 export type LoopArc = {
@@ -140,6 +146,55 @@ export const loopArcs = (rows: readonly TabRow[], loops: readonly LoopState[]): 
 /** A loop's counter, such as "2/3" or "2". */
 export const loopCount = (loop: LoopState): string =>
 	loop.budget === null ? `${loop.count}` : `${loop.count}/${loop.budget}`;
+
+// The gutter's lanes: the first one's x from the rows' right edge, the step
+// to the next, and how two loop ends on one row spread.
+const GUTTER = { first: 12, step: 16, port: 6, inset: 8 } as const;
+// The narrowest gutter, which a single loop and its counter fit in.
+const GUTTER_MIN = 24;
+// A counter's room past its loop at the gutter's outer edge.
+const GUTTER_END = 3;
+
+/** A counter's size in the gutter, for its text at 10px. */
+export const gutterBadge = (text: string): BadgeSize => ({
+	width: Math.max(14, Math.ceil(text.length * 5.6 + 8)),
+	height: 14,
+});
+
+/** A loop in the gutter: its route and its counter, with x from the rows' right edge. */
+export type GutterLoop = LoopArc & LoopPath & { readonly text: string; readonly badge: BadgeSize };
+
+/**
+ * The loops in the gutter beside the rows, each on a lane of its own,
+ * nested by span with the shortest nearest the rows, and how wide the
+ * gutter needs to be for them and their counters.
+ */
+export const gutterLoops = (
+	arcs: readonly LoopArc[],
+	rowHeight: number
+): { loops: GutterLoop[]; width: number } => {
+	const end = (row: number): LoopEnd => ({
+		key: `${row}`,
+		top: row * rowHeight,
+		bottom: (row + 1) * rowHeight,
+		right: 0,
+	});
+	const texts = arcs.map((arc) => loopCount(arc.loop));
+	const plans = arcs.map((arc, i) => ({
+		from: end(arc.from),
+		to: end(arc.to),
+		base: GUTTER.first,
+		badge: gutterBadge(texts[i]!),
+	}));
+	const loops = routeLoops(plans, GUTTER).map((path, i) => ({
+		...arcs[i]!,
+		...path,
+		text: texts[i]!,
+		badge: plans[i]!.badge,
+	}));
+	const reach = loops.map((loop) => loop.label.x + loop.badge.width / 2 + GUTTER_END);
+	return { loops, width: Math.ceil(Math.max(GUTTER_MIN, ...reach)) };
+};
 
 const ORCHESTRATED: ReadonlySet<NodeStatus> = new Set(["busy", "waiting_child", "waiting_human"]);
 

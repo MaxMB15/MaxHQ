@@ -34,6 +34,7 @@ import type {
 	WorkflowRunId,
 } from "@maxhq/shared/bindings";
 import { formatDuration, plural } from "@maxhq/shared/status/format";
+import { pathThrough } from "@maxhq/shared/workflow/canvas";
 import { badgeTone, glyphOf } from "@maxhq/shared/workflow/glyphs";
 import type { RunLoad } from "@maxhq/shared/workflow/use-run";
 
@@ -41,15 +42,15 @@ import { Chevron } from "@/sidebar/agent-row";
 import { RightClickMenu } from "@/sidebar/project-menu";
 
 import { NodeGlyph } from "./glyph";
-import { LOOP_TONE, NodeCard } from "./node-card";
+import { EDGE, LOOP_TONE, NodeCard } from "./node-card";
 import {
 	groupStatus,
+	type GutterLoop,
+	gutterLoops,
 	holdsAgent,
 	isReached,
 	isSettled,
-	type LoopArc,
 	loopArcs,
-	loopCount,
 	nodeAgent,
 	openAtFirst,
 	type TabRow,
@@ -60,10 +61,13 @@ import {
 export const ROW = 36;
 /** The lane gutter's width, left of each label. */
 const GUTTER = 40;
-/** The loop gutter's width, right of each row. */
-const LOOPS = 24;
 // Where each lane runs in the gutter.
 const LANE_X = [12, 28] as const;
+// A row's badge: one line, cut short with its full text on hover. Words
+// give way once the label is down to its least width, so a narrow pane
+// keeps some of the label; a token as short as "x5" never cuts.
+const rowBadge = (text: string) =>
+	cn("block max-w-24 truncate leading-[20px]", text.length > 3 && "min-w-0 shrink");
 
 const center = (row: number) => row * ROW + ROW / 2;
 
@@ -223,8 +227,8 @@ const LaneLayer = ({
 					d={path.d}
 					fill="none"
 					strokeWidth={1.5}
-					strokeDasharray={path.solid ? undefined : "3 3"}
-					className={path.solid ? "stroke-status-off" : "stroke-track"}
+					strokeDasharray={path.solid ? undefined : EDGE.dash}
+					className={path.solid ? EDGE.reached : EDGE.ahead}
 				/>
 			))}
 			{brackets.map((d, i) => (
@@ -240,29 +244,31 @@ const LaneLayer = ({
 	);
 };
 
-/** The loops that ran, as arcs from the row they went back from up to the row they went to. */
-const LoopLayer = ({ arcs, height }: { arcs: readonly LoopArc[]; height: number }) => {
-	useI18n();
+/**
+ * The loops that ran, in a gutter right of the rows: each on a lane of its
+ * own from the row it went back from to the row it went to, with its
+ * counter on its lane.
+ */
+const LoopGutter = ({
+	loops,
+	width,
+	height,
+}: {
+	loops: readonly GutterLoop[];
+	width: number;
+	height: number;
+}) => {
+	const { t } = useI18n();
 	return (
-		<div
-			aria-hidden
-			className="pointer-events-none absolute top-0 right-0"
-			style={{ width: LOOPS }}
-		>
-			<svg width={LOOPS} height={height} className="absolute top-0 left-0 overflow-visible">
-				{arcs.map(({ loop, from, to, tone }, i) => {
-					const reach = 10 + (i % 3) * 5;
-					const y0 = center(from);
-					const y1 = center(to);
+		<div className="pointer-events-none absolute top-0 right-0" style={{ width, height }}>
+			<svg aria-hidden width={width} height={height} className="absolute top-0 left-0">
+				{loops.map(({ loop, points, tone }) => {
+					const end = points.at(-1)!;
 					return (
 						<g key={`${loop.from}-${loop.to}`} className={LOOP_TONE[tone].stroke}>
+							<path d={pathThrough(points)} fill="none" strokeWidth={1.4} />
 							<path
-								d={`M 2 ${y0} C ${reach} ${y0} ${reach} ${y1} 2 ${y1}`}
-								fill="none"
-								strokeWidth={1.4}
-							/>
-							<path
-								d={`M 6 ${y1 - 3} L 2 ${y1} L 6 ${y1 + 3}`}
+								d={`M ${end.x + 4} ${end.y - 3} L ${end.x} ${end.y} L ${end.x + 4} ${end.y + 3}`}
 								fill="none"
 								strokeWidth={1.4}
 								strokeLinecap="round"
@@ -271,6 +277,28 @@ const LoopLayer = ({ arcs, height }: { arcs: readonly LoopArc[]; height: number 
 					);
 				})}
 			</svg>
+			{loops.map(({ loop, label, badge, text, tone }) => (
+				<span
+					key={`${loop.from}-${loop.to}`}
+					role="img"
+					aria-label={t("{{value1}} went round {{value2}}", {
+						value1: loop.label ?? t("Loop"),
+						value2: text,
+					})}
+					className={cn(
+						"absolute grid place-items-center rounded-full bg-subpanel text-[10px] leading-none font-[650] tabular-nums",
+						LOOP_TONE[tone].text
+					)}
+					style={{
+						left: label.x - badge.width / 2,
+						top: label.y - badge.height / 2,
+						width: badge.width,
+						height: badge.height,
+					}}
+				>
+					{text}
+				</span>
+			))}
 		</div>
 	);
 };
@@ -342,7 +370,7 @@ export const NodeRow = memo(
 						title={node.note ? `${shape.label}\n${node.note}` : shape.label}
 						aria-label={`${shape.label}, ${glyphOf(node.status, node.provisional).label}${agent ? t(", opens its agent") : ""}`}
 						onClick={click}
-						className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+						className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-hidden text-left"
 						style={{ paddingLeft: GUTTER }}
 					>
 						<NodeGlyph
@@ -353,7 +381,7 @@ export const NodeRow = memo(
 						/>
 						<span
 							className={cn(
-								"min-w-0 flex-1 truncate text-xs",
+								"min-w-12 flex-1 truncate text-xs",
 								selected
 									? "text-foreground"
 									: ghost || node.status === "queued"
@@ -364,7 +392,12 @@ export const NodeRow = memo(
 							{shape.label}
 						</span>
 						{node.badges.slice(0, 2).map((badge) => (
-							<Badge key={badge.text} tone={badgeTone(badge.tone)}>
+							<Badge
+								key={badge.text}
+								tone={badgeTone(badge.tone)}
+								className={rowBadge(badge.text)}
+								title={badge.text}
+							>
 								{badge.text}
 							</Badge>
 						))}
@@ -397,7 +430,6 @@ export const NodeRow = memo(
 							/>
 						</PopoverPopup>
 					</Popover>
-					<span aria-hidden className="shrink-0" style={{ width: LOOPS }} />
 				</li>
 			</RightClickMenu>
 		);
@@ -430,7 +462,7 @@ const GroupRow = ({
 					value3: plural(row.members.length, "node"),
 				})}
 				onClick={() => onToggle(row.id)}
-				className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+				className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-hidden text-left"
 				style={{ paddingLeft: GUTTER }}
 			>
 				<NodeGlyph
@@ -455,7 +487,6 @@ const GroupRow = ({
 				</span>
 				<Chevron closed={!row.open} />
 			</button>
-			<span aria-hidden className="shrink-0" style={{ width: LOOPS }} />
 		</li>
 	);
 };
@@ -487,7 +518,7 @@ const RunRows = ({
 		() => tabRows(shape, (id) => nodes.get(id)?.status, open),
 		[shape, nodes, open]
 	);
-	const arcs = useMemo(() => loopArcs(rows, loops), [rows, loops]);
+	const gutter = useMemo(() => gutterLoops(loopArcs(rows, loops), ROW), [rows, loops]);
 	const toggle = (group: string) =>
 		setOpen((was) => {
 			const next = new Set(was);
@@ -497,7 +528,11 @@ const RunRows = ({
 	return (
 		<div className="relative animate-reveal-down">
 			<LaneLayer rows={rows} nodes={nodes} />
-			<ul aria-label={t("Nodes")} className="flex flex-col">
+			<ul
+				aria-label={t("Nodes")}
+				className="flex flex-col"
+				style={{ paddingRight: gutter.width }}
+			>
 				{rows.map((row) => {
 					if (row.kind === "group") {
 						return (
@@ -526,24 +561,9 @@ const RunRows = ({
 					);
 				})}
 			</ul>
-			{arcs.length > 0 ? <LoopLayer arcs={arcs} height={rows.length * ROW} /> : null}
-			{arcs.map(({ loop, from, to, tone }) => (
-				<span
-					key={`${loop.from}-${loop.to}`}
-					role="img"
-					aria-label={t("{{value1}} went round {{value2}}", {
-						value1: loop.label ?? t("Loop"),
-						value2: loopCount(loop),
-					})}
-					className={cn(
-						"absolute right-0 w-6 text-center text-[9.5px] font-[650] tabular-nums",
-						LOOP_TONE[tone].text
-					)}
-					style={{ top: (center(from) + center(to)) / 2 - 7 }}
-				>
-					{loopCount(loop)}
-				</span>
-			))}
+			{gutter.loops.length > 0 ? (
+				<LoopGutter loops={gutter.loops} width={gutter.width} height={rows.length * ROW} />
+			) : null}
 		</div>
 	);
 };

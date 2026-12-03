@@ -3,7 +3,7 @@
 
 // One run on a canvas you pan and zoom: a card per node where ELK put it,
 // group boxes around their members, edges down from what a node needs,
-// and loops on a lane to the right. Every card reads its own node, so a
+// and loops on lanes to the right. Every card reads its own node, so a
 // status change draws one card again, and the layout changes only with the
 // shape. A click on a card opens its agent, Command splits, and a card
 // with no agent opens its popover, as the More button on any card does.
@@ -43,6 +43,7 @@ import {
 	type CanvasEdge,
 	type CanvasLayout,
 	CARD,
+	dashOffsets,
 	type GroupBox,
 	type LoopRoute,
 	loopRoutes,
@@ -58,7 +59,7 @@ import {
 } from "@maxhq/shared/workflow/layout";
 
 import { NodeGlyph } from "./glyph";
-import { LOOP_TONE, NodeCard } from "./node-card";
+import { EDGE, LOOP_TONE, NodeCard } from "./node-card";
 
 /** What every card acts through. It stays the same while the run is shown. */
 type CanvasActions = {
@@ -210,31 +211,50 @@ Group.displayName = "Group";
 
 const NODE_TYPES: NodeTypes = { card: Card, group: Group };
 
-/** An edge, solid once the node it leads to is reached. */
-const Edge = memo(({ edge }: { edge: CanvasEdge }) => {
+/**
+ * An edge drawn solid once the node it leads to is reached, over the dashed
+ * one every edge has. Where edges share a stretch, one that's reached
+ * covers it solid, and a stretch none reached stays dashed.
+ */
+const ReachedEdge = memo(({ edge }: { edge: CanvasEdge }) => {
 	useI18n();
 
 	const { run } = useActions();
 	const reached = useRunValue(run, (s) => isReached(s.nodes.get(edge.to)?.status ?? "queued"));
+	if (!reached) return null;
 	return (
 		<path
 			d={pathThrough(edge.points)}
 			fill="none"
 			strokeWidth={1.5}
-			strokeDasharray={reached ? undefined : "3 3"}
 			markerEnd="url(#canvas-arrow)"
-			className={reached ? "stroke-status-off" : "stroke-track"}
+			className={EDGE.reached}
 		/>
 	);
 });
-Edge.displayName = "Edge";
+ReachedEdge.displayName = "ReachedEdge";
+
+// An arrowhead for the end of an edge, in the edge's color.
+const Arrow = ({ id, className }: { id: string; className: string }) => (
+	<marker
+		id={id}
+		viewBox="0 0 8 8"
+		refX={7}
+		refY={4}
+		markerWidth={7}
+		markerHeight={7}
+		orient="auto"
+	>
+		<path d="M 1 1 L 7 4 L 1 7" fill="none" strokeWidth={1.4} className={className} />
+	</marker>
+);
 
 /** A loop on its lane, with how many times it went round. */
 const Loop = ({ route }: { route: LoopRoute }) => {
 	const { t } = useI18n();
 
 	const tone = LOOP_TONE[route.tone];
-	const { loop, label } = route;
+	const { loop, label, badge } = route;
 	const end = route.points.at(-1)!;
 	return (
 		<g className={tone.stroke}>
@@ -251,7 +271,14 @@ const Loop = ({ route }: { route: LoopRoute }) => {
 				strokeLinecap="round"
 			/>
 			<g transform={`translate(${label.x} ${label.y})`}>
-				<rect x={-13} y={-8} width={26} height={16} rx={8} className="fill-background" />
+				<rect
+					x={-badge.width / 2}
+					y={-badge.height / 2}
+					width={badge.width}
+					height={badge.height}
+					rx={badge.height / 2}
+					className="fill-background"
+				/>
 				<text
 					role="img"
 					aria-label={
@@ -269,7 +296,7 @@ const Loop = ({ route }: { route: LoopRoute }) => {
 					stroke="none"
 					className={cn("fill-current tabular-nums", tone.text)}
 				>
-					{route.possible ? "0" : loopCount(loop)}
+					{route.text}
 				</text>
 			</g>
 		</g>
@@ -279,6 +306,7 @@ const Loop = ({ route }: { route: LoopRoute }) => {
 /** The edges and loops, drawn in the canvas's own coordinates. */
 const Lines = ({ layout, loops }: { layout: CanvasLayout; loops: readonly LoopRoute[] }) => {
 	useI18n();
+	const offsets = useMemo(() => dashOffsets(layout.edges, EDGE.period), [layout]);
 	return (
 		<ViewportPortal>
 			<svg
@@ -287,26 +315,24 @@ const Lines = ({ layout, loops }: { layout: CanvasLayout; loops: readonly LoopRo
 				className="pointer-events-none absolute top-0 left-0 overflow-visible"
 			>
 				<defs>
-					<marker
-						id="canvas-arrow"
-						viewBox="0 0 8 8"
-						refX={7}
-						refY={4}
-						markerWidth={7}
-						markerHeight={7}
-						orient="auto"
-					>
-						<path
-							d="M 1 1 L 7 4 L 1 7"
-							fill="none"
-							strokeWidth={1.4}
-							className="stroke-status-off"
-						/>
-					</marker>
+					<Arrow id="canvas-arrow" className={EDGE.reached} />
+					<Arrow id="canvas-arrow-ahead" className={EDGE.ahead} />
 				</defs>
 				<g aria-hidden>
 					{layout.edges.map((edge) => (
-						<Edge key={edge.id} edge={edge} />
+						<path
+							key={edge.id}
+							d={pathThrough(edge.points)}
+							fill="none"
+							strokeWidth={1.5}
+							strokeDasharray={EDGE.dash}
+							strokeDashoffset={offsets.get(edge.id)}
+							markerEnd="url(#canvas-arrow-ahead)"
+							className={EDGE.ahead}
+						/>
+					))}
+					{layout.edges.map((edge) => (
+						<ReachedEdge key={edge.id} edge={edge} />
 					))}
 				</g>
 				{loops.map((route) => (
