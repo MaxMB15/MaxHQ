@@ -712,8 +712,15 @@ fn the_ssh_connections_maxd_kept_open_are_closed() {
     assert_eq!(
         changes(&fake),
         [
-            exit(runtime.join(".ssh-connectionAbC123/master")),
-            exit(runtime.join("mux/.ssh-connectionGhI789/master")),
+            // Joined one part at a time, as the walk builds them, so the
+            // separators match on Windows too.
+            exit(runtime.join(".ssh-connectionAbC123").join("master")),
+            exit(
+                runtime
+                    .join("mux")
+                    .join(".ssh-connectionGhI789")
+                    .join("master")
+            ),
         ]
     );
 }
