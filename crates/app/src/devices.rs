@@ -4910,6 +4910,7 @@ pub(crate) mod tests {
             vendor: Vendor::Claude,
             device: DeviceId::derive("nl"),
             excerpt: None,
+            level: Default::default(),
         };
         let like = AttentionAnswer::Text {
             text: "Like \u{FFFC}".into(),

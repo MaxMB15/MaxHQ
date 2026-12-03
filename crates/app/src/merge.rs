@@ -601,6 +601,7 @@ fn claim(entity: &Entity) -> Claim {
         Entity::Admission(admission) => Claim::Device(admission.device),
         Entity::ModelServer(server) => Claim::Device(server.device),
         Entity::LocalModels(models) => Claim::Device(models.device),
+        Entity::AgentControls(controls) => Claim::Device(controls.device),
         // A guest's agents and ports come through its host, under the host's
         // ID, so these hang from a workspace that host reports.
         Entity::Agent(agent) => Claim::Through(

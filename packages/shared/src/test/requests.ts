@@ -340,6 +340,30 @@ export const ACTIONS: Case[] = [
 		{ kind: "revoke_permission", permission: "permission-1" },
 	],
 	[
+		"grantControl",
+		(s) => s.grantControl("agent-1", "device-1", "agent-2", "device-2", "reply_ends", "key-1"),
+		{
+			kind: "grant_control",
+			holder: "agent-1",
+			holder_device: "device-1",
+			target: "agent-2",
+			target_device: "device-2",
+			until: "reply_ends",
+			message: "key-1",
+		},
+	],
+	[
+		"takeBackControl",
+		(s) => s.takeBackControl("agent-1", "device-1", "agent-2", "device-2"),
+		{
+			kind: "take_back_control",
+			holder: "agent-1",
+			holder_device: "device-1",
+			target: "agent-2",
+			target_device: "device-2",
+		},
+	],
+	[
 		"mintKey",
 		(s) => s.mintKey("device-1", "ci-bot", PERMISSION),
 		{ kind: "mint_key", device: "device-1", name: "ci-bot", permission: PERMISSION },

@@ -105,6 +105,9 @@ impl Harness {
             limits: Limits::default(),
             test_kinds: vec![TestKind::IosSimulator],
             leave_container: leave,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         };
         self.give(permission).await
     }
@@ -508,6 +511,9 @@ async fn a_ticked_box_keeps_nothing_on_a_permission_an_agent_doesnt_hold() {
         limits: Limits::default(),
         test_kinds: Vec::new(),
         leave_container: LeaveContainer::Ask,
+        reach: None,
+        picks: Vec::new(),
+        starts: true,
     })
     .await;
     let origin = AgentOrigin {

@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use maxhq_protocol::acp::{AcpAgent, AcpEnvValue};
-use maxhq_protocol::agents::{AccessKey, MoveTo, Permission};
+use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission};
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
@@ -610,6 +610,26 @@ pub enum Request {
     GrantPermission { permission: Permission },
     /// Takes a permission off every connected device.
     RevokePermission { permission: PermissionId },
+    /// Gives an agent control of another with a pill, on the holder's
+    /// device and then the target's. The app sends it before the message
+    /// the pill is in.
+    GrantControl {
+        holder: AgentId,
+        holder_device: DeviceId,
+        target: AgentId,
+        target_device: DeviceId,
+        #[serde(default)]
+        until: ControlUntil,
+        #[serde(default)]
+        message: Option<IdempotencyKey>,
+    },
+    /// Takes back the control a pill gave an agent of another.
+    TakeBackControl {
+        holder: AgentId,
+        holder_device: DeviceId,
+        target: AgentId,
+        target_device: DeviceId,
+    },
     /// Makes an access key on a device, which holds `permission`.
     MintKey {
         device: DeviceId,
@@ -1172,6 +1192,8 @@ pub enum Response {
     ListPermissions(Vec<Permission>),
     GrantPermission(ActionOutcome),
     RevokePermission(ActionOutcome),
+    GrantControl(ActionOutcome),
+    TakeBackControl(ActionOutcome),
     MintKey(ActionOutcome),
     ListKeys(Vec<AccessKey>),
     ListDeviceLinks(Vec<PeerLink>),
@@ -1404,6 +1426,8 @@ impl Request {
             Self::ListPermissions { .. } => "list_permissions",
             Self::GrantPermission { .. } => "grant_permission",
             Self::RevokePermission { .. } => "revoke_permission",
+            Self::GrantControl { .. } => "grant_control",
+            Self::TakeBackControl { .. } => "take_back_control",
             Self::MintKey { .. } => "mint_key",
             Self::ListKeys { .. } => "list_keys",
             Self::ListDeviceLinks { .. } => "list_device_links",
@@ -1636,6 +1660,8 @@ impl Response {
             Self::ListPermissions(_) => "list_permissions",
             Self::GrantPermission(_) => "grant_permission",
             Self::RevokePermission(_) => "revoke_permission",
+            Self::GrantControl(_) => "grant_control",
+            Self::TakeBackControl(_) => "take_back_control",
             Self::MintKey(_) => "mint_key",
             Self::ListKeys(_) => "list_keys",
             Self::ListDeviceLinks(_) => "list_device_links",
@@ -2497,6 +2523,31 @@ impl<C: Connector> App<C> {
             Request::RevokePermission { permission } => {
                 Response::RevokePermission(self.revoke_permission(permission).await?)
             }
+            Request::GrantControl {
+                holder,
+                holder_device,
+                target,
+                target_device,
+                until,
+                message,
+            } => Response::GrantControl(
+                self.grant_control(
+                    (holder, holder_device),
+                    (target, target_device),
+                    until,
+                    message,
+                )
+                .await?,
+            ),
+            Request::TakeBackControl {
+                holder,
+                holder_device,
+                target,
+                target_device,
+            } => Response::TakeBackControl(
+                self.take_back_control((holder, holder_device), (target, target_device))
+                    .await?,
+            ),
             Request::MintKey {
                 device,
                 name,
@@ -4003,6 +4054,8 @@ mod tests {
             json!({"kind": "list_permissions", "device": null}),
             json!({"kind": "grant_permission", "permission": permission.clone()}),
             json!({"kind": "revoke_permission", "permission": permission["id"]}),
+            json!({"kind": "grant_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac, "until": "reply_ends"}),
+            json!({"kind": "take_back_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac}),
             json!({"kind": "mint_key", "device": mac, "name": "ci-bot", "permission": permission}),
             json!({"kind": "list_keys", "device": mac}),
             json!({"kind": "list_device_links", "device": mac}),
@@ -5068,7 +5121,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 175);
+        assert_eq!(kinds.len() + mac_only.len(), 177);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

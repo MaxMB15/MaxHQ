@@ -44,6 +44,7 @@ mod pace;
 mod places;
 mod previews;
 mod pulls;
+mod reach;
 mod reads;
 mod recovery;
 mod recycle;
@@ -205,6 +206,7 @@ pub fn start(config: Config) -> Sessions {
     // The tasks, hidden projects and names are in the state before any
     // client syncs.
     manager.publish_tasks();
+    manager.publish_controls();
     manager.load_hidden();
     manager.load_command_rules();
     manager.load_names();

@@ -79,6 +79,7 @@ mod notes_card;
 mod pace;
 mod phone_switch;
 mod pulls;
+mod reach;
 mod renames;
 mod restarts;
 mod running;
@@ -1751,6 +1752,7 @@ async fn the_pills_in_a_typed_answer_reach_the_agent_as_in_a_message() {
         vendor: Vendor::Claude,
         device: DeviceId::derive("mac"),
         excerpt: None,
+        level: Default::default(),
     };
     let typed = "No, do what \u{FFFC} did";
     let key = IdempotencyKey::generate();

@@ -38,7 +38,8 @@ use maxhq_client::pinned::{PinnedSsh, Pins};
 use maxhq_client::{Client, LinkError, LinkEvent, LinkHandle, LinkSpec};
 use maxhq_core::authorized_keys;
 use maxhq_protocol::agents::{
-    AgentMoveStep, PeerBook, PeerCall, PeerEntry, PeerRequest, PeerWake, ToolAnswer,
+    AgentMoveStep, PeerBook, PeerCall, PeerEntry, PeerRequest, PeerWake, Permission, PickTarget,
+    ToolAnswer,
 };
 use maxhq_protocol::frame;
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, LinkId, ModelServerId, StreamId};
@@ -1309,8 +1310,8 @@ impl Peers {
     }
 
     /// The devices this one keeps a link up to: when it takes no SSH
-    /// logins, the home of each permission that names it, and each device
-    /// whose local agents use its models.
+    /// logins, the home of each permission that names it or picks an agent
+    /// on it, and each device whose local agents use its models.
     fn held(&self) -> BTreeSet<DeviceId> {
         let users = {
             let state = self.lock();
@@ -1324,7 +1325,7 @@ impl Peers {
             Ok(permissions) => permissions
                 .into_iter()
                 .map(|(permission, _)| permission)
-                .filter(|permission| permission.home != me && permission.devices.contains(&me))
+                .filter(|permission| permission.home != me && reaches(permission, me))
                 .map(|permission| permission.home)
                 .collect(),
             Err(err) => {
@@ -1558,6 +1559,14 @@ pub fn peer_key() -> ActionOutcome {
 /// Answers `AuthorizePeer`.
 pub fn authorize(device: DeviceId, public_key: &str) -> ActionOutcome {
     done(installed().and_then(|peers| peers.authorize(device, public_key)))
+}
+
+/// Whether a permission kept here acts on `me`: it names the device, or
+/// picks an agent on it, as control given with a pill does.
+fn reaches(permission: &Permission, me: DeviceId) -> bool {
+    permission.devices.contains(&me)
+        || (permission.picks.iter())
+            .any(|pick| matches!(pick.target, PickTarget::Agent { device, .. } if device == me))
 }
 
 /// Answers `RevokePeer`.

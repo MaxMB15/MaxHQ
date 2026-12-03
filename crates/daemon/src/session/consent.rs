@@ -17,7 +17,9 @@ use maxhq_core::leases::LeaseCall;
 use maxhq_core::tools::agents::WAIT;
 use maxhq_core::tools::Call;
 use maxhq_protocol::agents::{Actor, LeaveContainer, Permission, ToolCall};
-use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionEvent, AttentionKind};
+use maxhq_protocol::attention::{
+    AnswerOutcome, AttentionAnswer, AttentionEvent, AttentionKind, AttentionOption,
+};
 use maxhq_protocol::ids::{
     AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, PermissionId, WorkspaceId,
 };
@@ -214,6 +216,29 @@ impl Manager {
         summary: String,
         question: Question,
     ) -> (AttentionId, TimelineItem) {
+        // No buttons: the phone answers in the app, never from the lock
+        // screen, and the inbox sends you to the feed.
+        self.open_card(
+            feed,
+            name,
+            summary,
+            question,
+            AttentionKind::Question,
+            Vec::new(),
+        )
+    }
+
+    /// Opens a timed card as [`Self::open_timed_card`] does, as an event of
+    /// `kind` with the buttons `options`, which a notification can offer.
+    pub(super) fn open_card(
+        &mut self,
+        feed: AgentId,
+        name: &str,
+        summary: String,
+        question: Question,
+        kind: AttentionKind,
+        options: Vec<AttentionOption>,
+    ) -> (AttentionId, TimelineItem) {
         let now = self.clock.wall();
         let event = AttentionId::generate();
         let item = TimelineItem {
@@ -234,11 +259,9 @@ impl Manager {
         let attention = AttentionEvent {
             id: event,
             agent: feed,
-            kind: AttentionKind::Question,
+            kind,
             summary,
-            // No buttons: the phone answers in the app, never from the
-            // lock screen, and the inbox sends you to the feed.
-            options: Vec::new(),
+            options,
             accepts_text: false,
             created_at: now,
             expires_at: Some(Timestamp(now.0.saturating_add(WAIT * 1000))),
@@ -354,6 +377,7 @@ impl Manager {
         } else {
             let reason = if notes { NOTES_DENIED } else { DENIED };
             for pending in asking.calls() {
+                self.drop_passes(pending.caller.agent);
                 self.reply_now(pending.reply, Err(reason.into()));
             }
         }
@@ -376,6 +400,7 @@ impl Manager {
                 _ => UNANSWERED,
             };
             for pending in asking.calls() {
+                self.drop_passes(pending.caller.agent);
                 self.reply_now(pending.reply, Err(reason.into()));
             }
         }
@@ -735,6 +760,7 @@ pub(super) fn consent_card(
         rows: Vec::new(),
         remember,
         edit: None,
+        reach: None,
     };
     let choice = |label: &str, description: &str| QuestionOption {
         label: label.to_owned(),

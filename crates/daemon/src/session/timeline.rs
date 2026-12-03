@@ -1123,6 +1123,7 @@ pub(crate) mod tests {
             vendor: Vendor::Claude,
             device,
             excerpt: None,
+            level: Default::default(),
         };
         let sent = |id: &str, device: DeviceId| TimelineItem {
             body: ItemBody::UserMessage {

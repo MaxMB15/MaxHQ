@@ -395,6 +395,9 @@ async fn an_agent_in_a_container_lists_only_the_agents_it_may_reach() {
             limits: Limits::default(),
             test_kinds: Vec::new(),
             leave_container: leave,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         })
         .await;
 

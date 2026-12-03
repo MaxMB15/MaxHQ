@@ -38,6 +38,7 @@ use super::held::{
 use super::idem::{Outcome, Seen};
 use super::loading::Later;
 use super::places;
+use super::reach::read_only;
 use super::reads::{ReadKind, Reader, Source, Subagent};
 use super::revive::{AgentSpawn, Cli};
 use super::timeline::MAX_PAGE;
@@ -212,6 +213,8 @@ impl Manager {
             | ClientMessage::GrantPermission { .. }
             | ClientMessage::RevokePermission { .. }
             | ClientMessage::ListPermissions { .. }
+            | ClientMessage::GrantControl { .. }
+            | ClientMessage::TakeBackControl { .. }
             | ClientMessage::MintKey { .. }
             | ClientMessage::ListKeys { .. } => return self.agent_message(conn, message),
             ClientMessage::SaveTask { .. }
@@ -410,13 +413,32 @@ impl Manager {
             }
         }
         // A message a person sent seals its agent's session cards once it
-        // goes; one from an agent's tools doesn't.
+        // goes; one from an agent's tools doesn't. Only a person's own
+        // message or start gives an agent control with a pill, too.
+        let person = self.clients.get(&conn).is_some_and(|viewer| viewer.person);
         if let ClientMessage::SendInput { input, .. } = &message
-            && self.clients.get(&conn).is_some_and(|viewer| viewer.person)
+            && person
         {
             self.yours.insert(key);
             self.owner_words
                 .sent(key, &input.text, self.held_back(conn));
+        }
+        if matches!(message, ClientMessage::StartAgent { .. }) && person {
+            self.yours.insert(key);
+        }
+        // A phone whose switch is off can't give control, nor can a
+        // connection signed in with a key, so their pills read at read.
+        let mut message = message;
+        if !self.person_app(conn) || self.held_back(conn) {
+            match &mut message {
+                ClientMessage::SendInput { input, .. } => read_only(&mut input.refs),
+                ClientMessage::StartAgent { spec, .. } => {
+                    if let Some(first) = &mut spec.first {
+                        read_only(&mut first.refs);
+                    }
+                }
+                _ => {}
+            }
         }
         if let Some(outcome) = self.action(key, message) {
             self.finish(key, Outcome::Action(outcome));
@@ -595,6 +617,8 @@ impl Manager {
                 self.answer_task_card(conn, key, event, &answer, by)
             } else if self.is_move_card(event) {
                 self.answer_move_card(conn, key, event, &answer, by)
+            } else if self.is_reach_card(event) {
+                self.answer_reach_card(conn, key, event, &answer, by)
             } else if self.needs_switch_answer(conn, agent, event, &answer) {
                 AnswerOutcome::UnknownEvent
             } else if open.ours {
@@ -662,8 +686,13 @@ impl Manager {
     /// Codex agent exists once the app-server makes its thread. A folder is
     /// looked up off the loop first, since that reads its checkout.
     fn start_agent(&mut self, key: IdempotencyKey, mut spec: AgentSpec) -> Option<ActionOutcome> {
+        let yours = self.yours.contains(&key);
         if let Some(first) = &mut spec.first {
             self.keep_shared(&mut first.refs);
+            // A pill at control gives control only in your own start.
+            if !yours {
+                read_only(&mut first.refs);
+            }
         }
         if let Err(reason) = self.account_dir(&spec) {
             return Some(refused(reason));
@@ -1377,6 +1406,9 @@ impl Manager {
         self.keep_shared(&mut message.refs);
         if self.yours.remove(&key) {
             self.seal_cards(lead, &message.refs, true);
+        } else {
+            // A pill at control gives control only in your own message.
+            read_only(&mut message.refs);
         }
         if self.waits_for_memory(lead, mode) {
             self.line_up(key, lead, message);

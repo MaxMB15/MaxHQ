@@ -355,6 +355,7 @@ fn call(tool: &str) -> PeerCall {
         },
         permission: PermissionId::derive("p"),
         level: 0,
+        pills: Vec::new(),
         call: ToolCall {
             tool: tool.into(),
             arguments: json!({}),
@@ -565,6 +566,9 @@ async fn a_device_that_takes_no_ssh_holds_a_link_to_its_permissions_home() {
             limits: Limits::default(),
             test_kinds: Vec::new(),
             leave_container: LeaveContainer::Ask,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         })
         .unwrap();
     laptop.peers.sweep();

@@ -334,6 +334,7 @@ fn attached(agent: AgentId, title: &str) -> InlineRef {
         vendor: Vendor::Claude,
         device: device().id,
         excerpt: None,
+        level: Default::default(),
     }
 }
 

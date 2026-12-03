@@ -170,6 +170,7 @@ mod tests {
             vendor: Vendor::Claude,
             device: DeviceId::derive("mac"),
             excerpt: None,
+            level: Default::default(),
         }
     }
 
@@ -315,6 +316,7 @@ mod tests {
             vendor: Vendor::Codex,
             device: DeviceId::derive("mac"),
             excerpt: None,
+            level: Default::default(),
         };
         let mut carried = Carried::default();
         carried.keep(&[older, quote("old words"), pr(3, "Old title")]);

@@ -143,6 +143,9 @@ mod tests {
             limits: Limits::default(),
             test_kinds: Vec::new(),
             leave_container: LeaveContainer::Ask,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         };
         db.put_permission(&permission).unwrap();
         db.set_started(permission.id, 3).unwrap();
@@ -176,6 +179,9 @@ mod tests {
             limits: Limits::default(),
             test_kinds: Vec::new(),
             leave_container: LeaveContainer::Never,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         };
         let mut record = serde_json::to_value(&permission).unwrap();
         record.as_object_mut().unwrap().remove("leave_container");

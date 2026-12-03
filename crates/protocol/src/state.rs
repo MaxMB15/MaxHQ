@@ -14,6 +14,7 @@ use thiserror::Error;
 
 use crate::acp::AcpAgent;
 use crate::admission::{Admission, AppKey};
+use crate::agents::AgentControls;
 use crate::attention::AttentionEvent;
 use crate::dispatch::{Dispatcher, DispatcherChat};
 use crate::frame::MAX_FRAME_LEN;
@@ -152,6 +153,9 @@ pub enum Entity {
     /// A device's hardware, model catalog and model files. Since
     /// [`crate::message::LOCAL_MODELS_SINCE`].
     LocalModels(LocalModels),
+    /// The control one agent holds over another through a pill, as a
+    /// device keeps it. Since [`crate::message::AGENT_ACCESS_SINCE`].
+    AgentControls(AgentControls),
 }
 
 /// Names one entity, for removal and lookup.
@@ -274,6 +278,8 @@ pub enum EntityKey {
     ModelServer(ModelServerId),
     /// A device's local models, named by the device.
     LocalModels(DeviceId),
+    /// A device's control grants, named by the device.
+    AgentControls(DeviceId),
 }
 
 impl Entity {
@@ -334,6 +340,7 @@ impl Entity {
             Self::DispatcherChat(chat) => EntityKey::DispatcherChat(chat.agent),
             Self::ModelServer(server) => EntityKey::ModelServer(server.id),
             Self::LocalModels(models) => EntityKey::LocalModels(models.device),
+            Self::AgentControls(controls) => EntityKey::AgentControls(controls.device),
         }
     }
 }

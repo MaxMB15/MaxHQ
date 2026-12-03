@@ -35,6 +35,9 @@ fn permission(holder: Actor, limits: Limits) -> Permission {
         limits,
         test_kinds: Vec::new(),
         leave_container: LeaveContainer::Ask,
+        reach: None,
+        picks: Vec::new(),
+        starts: true,
     }
 }
 
@@ -777,6 +780,7 @@ async fn a_message_from_another_device_keeps_the_one_mark_its_home_added() {
         by: Actor::Agent { agent: caller },
         permission: given.id,
         level: 0,
+        pills: Vec::new(),
         call: ToolCall {
             tool: "send_agent".into(),
             arguments: json!({"request_id": "m1", "agent": target, "text": marked}),
@@ -1179,6 +1183,9 @@ fn leasing(lead: AgentId, kinds: Vec<TestKind>) -> Permission {
     Permission {
         test_kinds: kinds,
         leave_container: LeaveContainer::Ask,
+        reach: None,
+        picks: Vec::new(),
+        starts: true,
         ..permission(Actor::Agent { agent: lead }, Limits::default())
     }
 }
@@ -1269,6 +1276,7 @@ async fn another_device_cant_lease_here() {
         by: Actor::Agent { agent: caller },
         permission: given.id,
         level: 0,
+        pills: Vec::new(),
         call: ToolCall {
             tool: "lease_open".into(),
             arguments: json!({"kind": "linux"}),
@@ -1301,6 +1309,7 @@ async fn what_a_device_this_one_no_longer_links_to_started_here_stops() {
         by: Actor::Agent { agent: caller },
         permission: given.id,
         level: 0,
+        pills: Vec::new(),
         call: ToolCall {
             tool: "start_agent".into(),
             arguments: start,
@@ -1327,6 +1336,7 @@ async fn an_agent_on_another_device_reads_here_while_the_switch_is_on() {
         by,
         permission: maxhq_core::agents::read_right_id(),
         level: 0,
+        pills: Vec::new(),
         call: ToolCall {
             tool: tool.into(),
             arguments,
