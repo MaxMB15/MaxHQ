@@ -10,9 +10,9 @@ What MaxHQ does, a tour of its window, and how to start your first agent.
 ## What MaxHQ does
 <!-- id: getting-started/what-maxhq-does -->
 
-MaxHQ starts and watches coding agents, such as Claude Code, Codex and Cursor, on your Mac and your other devices, all from one window.
+MaxHQ starts and watches coding agents, such as Claude Code, Codex and Cursor, on your computer and your other devices, all from one window. The app runs on macOS, Windows and Linux, and a phone app on iPhone and Android.
 
-Each device runs a small service called maxd. It starts the agents, keeps their conversations and answers the app. The Mac app shows the agents of every device together, grouped by project, so an agent on devbox sits next to one on your Mac when both work on owner/repo.
+Each device runs a small service called maxd. It starts the agents, keeps their conversations and answers the app. The app shows the agents of every device together, grouped by project, so an agent on devbox sits next to one on your computer when both work on owner/repo.
 
 An agent you start yourself in a terminal shows up too. MaxHQ follows it there, and you can take it over later; see [Agents and the composer](agents-composer.md).
 
@@ -20,12 +20,12 @@ An agent you start yourself in a terminal shows up too. MaxHQ follows it there, 
 <!-- id: getting-started/window -->
 <!-- covers: shortcut/show-or-hide-the-sidebar shortcut/resize-the-sidebar-on-its-edge-with-focus -->
 
-The sidebar on the left lists your agents, the main area shows the ones you open, and the title bar holds the dispatcher, usage and Settings.
+The sidebar on the left lists your agents, the main area shows the ones you open, and the title bar holds the dispatcher, usage and Settings. The keys on these pages are a Mac's. On Windows and Linux, ⌘ reads Ctrl and ⌥ reads Alt; see [Keyboard shortcuts](shortcuts.md).
 
 From left to right, the title bar has:
 
 1. The sidebar button, which hides or shows the sidebar (⌘B).
-2. The sun button, **Keep the screen on**, which stops the screen dimming and the Mac sleeping, on battery too.
+2. The sun button, **Keep the screen on**, which stops the screen dimming and your computer sleeping, on battery too. Closing the lid still sleeps it.
 3. The **Ask the dispatcher** box. See [The dispatcher](dispatcher.md).
 4. The usage meter, with **Plan usage** for each account, the **Fullest context windows** and **Check usage now**.
 5. The bell, which counts the agents that need you. Click it for **Now** and **Earlier**; see [Notifications](notifications.md). ⌘J opens the next agent waiting on you.
@@ -44,7 +44,7 @@ The usage meter in the title bar shows how much of each vendor's plan you've use
 - **Fullest context windows** lists the agents closest to filling their context.
 - **Check usage now** reads usage again, and **Updated** says when it last did.
 
-A window at 99% or more reads as used up. Only the account's own windows mark its agents as at the limit, not a model's. Cursor shows its month meters once a Mac turns Cursor usage on, and a link to its dashboard otherwise. A Local agent has no plan, so it has no meter; see [Local models](local-models.md).
+A window at 99% or more reads as used up. Only the account's own windows mark its agents as at the limit, not a model's. Cursor shows its month meters once a device turns Cursor usage on, and a link to its dashboard otherwise. A Local agent has no plan, so it has no meter; see [Local models](local-models.md).
 
 ## Use a banked Codex reset
 <!-- id: getting-started/codex-resets -->
@@ -79,7 +79,7 @@ Type in **Filter** (⌥⌘F) to narrow the list. Enter opens the first agent it 
 
 MaxHQ builds the project list from where your agents work, so you never add a project by hand.
 
-- Checkouts of the same remote share one project, on every device. An agent in ~/code/example-app on your Mac and one in the same repository on devbox both sit under it.
+- Checkouts of the same remote share one project, on every device. An agent in ~/code/example-app on your computer and one in the same repository on devbox both sit under it.
 - A checkout with no remote is a project of its own, named by its device and folder.
 - An agent started in a terminal shows up under its project as soon as it runs.
 
@@ -93,7 +93,7 @@ Right-click a project, or click its **⋯** button, for **New agent**, **Pull re
 
 Pick **Devices** at the top of the sidebar to list your agents by where they run, with each device's connection.
 
-The list starts with this Mac, then each network, then each device, with its container workspaces under it. Click a device to open its page.
+The list starts with this computer, then each network, then each device, with its container workspaces under it. Click a device to open its page.
 
 At the foot of the list:
 
@@ -101,15 +101,17 @@ At the foot of the list:
 - **Refresh all** checks every device again.
 - The update capsule shows only when updates wait, such as **Update 2 devices and 3 CLIs**, with **Update everything** next to it. Click the capsule to see this app's version and what each device gets. See [Updates](updates.md).
 
-## Start maxd on this Mac
+## Start maxd on this computer
 <!-- id: getting-started/start-maxd -->
 
-MaxHQ needs maxd running on your Mac. When the app can't reach it, a notice offers **Start maxd**.
+MaxHQ needs maxd running on your computer. When the app can't reach it, a notice says "Can't reach maxd on this Mac" and offers **Start maxd**. Windows says this PC there, and Linux this computer.
 
 1. Click **Start maxd** in the notice.
 2. Wait for your agents to show up in the sidebar.
 
-This Mac's own page can also start maxd, or uninstall it. To open it, pick **Devices** at the top of the sidebar and click this Mac.
+This computer's own page can also start maxd, or uninstall it. To open it, pick **Devices** at the top of the sidebar and click this computer.
+
+Starting maxd also starts it each time you log in, or sign in on Windows. It runs as a login item on a Mac, a task on Windows and a systemd user service on Linux.
 
 ## Open Settings
 <!-- id: getting-started/settings -->

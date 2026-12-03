@@ -24,7 +24,7 @@ For an SSH route, Copy SSH command lets you try the same login in a terminal. Ta
 
 A banner at the top says when MaxHQ lost a device. It reconnects on its own, and what you see until then is what the device last sent.
 
-- "You are offline": this Mac has no network. MaxHQ reconnects once you're back.
+- "You are offline": your computer has no network. MaxHQ reconnects once you're back.
 - "Reconnecting to" a device: the link dropped and MaxHQ is setting it up again.
 - "Can't reach" a device, or your devices: MaxHQ keeps trying in the background.
 
@@ -33,26 +33,32 @@ The banner also says when the device last answered. Open the device's page to se
 ## Let a new app connect to a device
 <!-- id: troubleshooting/waiting-approval -->
 
-"Waiting for approval on devbox" means devbox doesn't know this app's key yet. Allow it from MaxHQ on a Mac that already connects to devbox.
+"Waiting for approval on devbox" means devbox doesn't know this app's key yet. Allow it from MaxHQ on a computer that already connects to devbox.
 
-1. On that Mac, open MaxHQ. The sidebar lists each program asking to get in, such as "Let this program control devbox?". Click it to open the device's page.
+1. On that computer, open MaxHQ. The sidebar lists each program asking to get in, such as "Let this program control devbox?". Click it to open the device's page.
 2. Read the card: what the device knows about the program, such as how it reached maxd and its key.
 3. Click Trust its key. As the card says, "A yes adds the key to App keys in devbox's settings, until you remove it." Don't allow, the first button, keeps it out.
-4. Back on the new Mac, the device connects by itself.
+4. Back on the new computer, the device connects by itself.
 
 - The card shows once a program has waited 10 seconds without proving a key the device trusts. One nobody answers in 10 minutes counts as Don't allow.
 - A program with no app key gets Allow until it disconnects instead. Then nothing is kept, and it asks again next time.
-- A Mac with no MaxHQ app connected shows the card as a macOS alert from maxd, with Don't allow as its default button.
+- A Mac with no MaxHQ app connected shows the card as a macOS alert from maxd, with Don't allow as its default button. Windows and Linux have no such alert, so the card shows only in a connected app.
+- On Windows and Linux, and on a Mac whose maxd isn't signed, maxd doesn't check a program's signature. The Signature row says so, and a device that trusts no key yet trusts the first one offered. App keys lists it as First key offered.
 - A phone shows the card too, but says "Answer this on the Mac".
 
-## Start maxd on this Mac
+## Start maxd on this computer
 <!-- id: troubleshooting/mac-maxd -->
 
-Agents on this Mac need maxd running. When MaxHQ can't reach it, the Mac's page says why and offers Start maxd.
+Agents on this computer need maxd running. When MaxHQ can't reach it, the computer's page says why and offers Start maxd.
 
-1. Open this Mac's page from the Devices view of the sidebar.
-2. Read "Can't reach maxd on this Mac" and its reason.
+1. Open this computer's page from the Devices view of the sidebar.
+2. Read "Can't reach maxd on this Mac" and its reason. Windows says this PC, and Linux this computer.
 3. Click Start maxd.
+
+Start maxd won't install maxd from a copy of the app that runs from the wrong place:
+
+- On a Mac, from a disk image or a copy macOS moved aside: "Move MaxHQ to your Applications folder, open it from there, then start maxd again."
+- On Windows, from inside a zip in the temp folder: "Install MaxHQ with its setup and open it from the Start menu, then start maxd again."
 
 If maxd was uninstalled, Start maxd puts it back. To make a running maxd start fresh, click Restart maxd on the device's page. Wind down for restart first asks busy agents to finish the step they're on, so the restart doesn't cut them off.
 
@@ -98,7 +104,7 @@ Other states on the agent's dot:
 <!-- id: troubleshooting/stuck-agent -->
 <!-- covers: shortcut/stop-the-agent-s-turn -->
 
-When an agent hangs in a turn, stop the turn and send it a message. Press ⌘. or click Stop in the composer.
+When an agent hangs in a turn, stop the turn and send it a message. Press ⌘. (Ctrl+. on Windows and Linux) or click Stop in the composer.
 
 1. Check the feed for a permission or question card first. The agent may be waiting on you.
 2. Press ⌘. to stop the turn.
@@ -119,11 +125,16 @@ A device's page also says when its maxd is older than the app, or newer, in whic
 ## Find maxd's log
 <!-- id: troubleshooting/logs -->
 
-maxd writes what it does to a log on each device. On a Mac it's the file ~/Library/Logs/MaxHQ/maxd.log. On Linux, read it with `journalctl --user -u maxd.service`.
+maxd writes what it does to a log on each device.
 
-- When maxd is installed on a Mac, it says "maxd runs now and at every login, and logs to" that file.
-- When maxd starts and the file is over 16 MiB, it moves it to maxd.log.1, over the one before, and starts a fresh one. On Linux the journal trims itself.
+- On a Mac it's the file ~/Library/Logs/MaxHQ/maxd.log. When maxd is installed there, it says "maxd runs now and at every login, and logs to" that file.
+- On Windows it's `%LOCALAPPDATA%\MaxHQ\data\Logs\maxd.log`. Install says "maxd runs now and each time you sign in, and logs to" that file. Lines from the program that starts maxd begin "maxd launcher:".
+- On Linux, maxd logs to the journal. Install says "maxd runs now and whenever your user manager starts. See its log with `journalctl --user -u maxd.service`."
+
+More about the log:
+
+- On a Mac and on Windows, when maxd starts and the file is over 16 MiB, it moves to maxd.log.1, over the one before, and a fresh one starts. On Linux the journal trims itself.
 - RUST_LOG sets how much maxd logs when you run `maxd run` yourself, such as RUST_LOG=debug.
-- MaxHQ has no log viewer. Open the file in Console or a text editor.
+- MaxHQ has no log viewer. Open the file in a text editor, or in Console on a Mac.
 - The MaxHQ app keeps no log file of its own.
 - `maxd service uninstall --delete-data` removes the logs along with maxd's data.

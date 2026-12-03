@@ -74,7 +74,7 @@ Type ! at the start of the composer to run a shell command instead of sending a 
 1. Type ! at the very start. The composer shows a Shell tag and Send becomes Run.
 2. Type the command, such as pnpm test, and press ↩.
 3. The command runs in the Agent shell, so cd and export carry over to the next one.
-4. Press ⌥↩ instead to run it in a fresh shell of its own.
+4. Press ⌥↩ instead to run it in a fresh shell of its own. Off a Mac, press Alt+Enter.
 
 The hints under the composer read "↩ run · ⌥↩ fresh shell · !! private · ⌃` full terminal". Click the last one to open the terminal panel on the Agent shell.
 
@@ -203,6 +203,6 @@ Folder fields, such as Folder in New agent, suggest paths from the device you pi
 
 1. Start typing a path, such as ~/code/example-app. The list reads "Tab completes · ↩ picks · on" the device.
 2. Press Tab to complete, ↩ to pick, or Esc to close the list.
-3. Click Browse… to look instead. On this Mac it opens the system's folder picker. On another device it opens MaxHQ's folder browser, with Up, Show hidden, New folder and Choose.
+3. Click Browse… to look instead. On this computer it opens the system's folder picker. On another device it opens MaxHQ's folder browser, with Up, Show hidden, New folder and Choose.
 
-Drop a Finder folder on another device's field and MaxHQ says "That folder is on this Mac." If that device has a checkout of the same repo, click Use that. An older maxd says to update it to browse its folders.
+Drop a folder from Finder, File Explorer or your file manager on another device's field and MaxHQ says "That folder is on this Mac." Windows says this PC, and Linux this computer. If that device has a checkout of the same repo, click Use that. An older maxd says to update it to browse its folders.

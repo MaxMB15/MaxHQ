@@ -23,11 +23,12 @@ The links below point at the latest release.
 | Linux, x64           | [AppImage](../../releases/latest/download/MaxHQ_x64.AppImage), [.deb](../../releases/latest/download/MaxHQ_x64.deb) or [.rpm](../../releases/latest/download/MaxHQ_x64.rpm)             |
 | Linux, arm64         | [AppImage](../../releases/latest/download/MaxHQ_aarch64.AppImage), [.deb](../../releases/latest/download/MaxHQ_aarch64.deb) or [.rpm](../../releases/latest/download/MaxHQ_aarch64.rpm) |
 | Android              | [MaxHQ.apk](../../releases/latest/download/MaxHQ.apk)                                                                                                                                   |
+| iPhone               | A TestFlight beta, by invitation for now                                                                                                                                                |
 
 - macOS 15 or later: open the DMG and drag MaxHQ to Applications. The Mac app is signed and notarized.
 - Windows 10 or later: run the setup. It installs for your user alone and needs no admin rights. The installer has no code signature yet, so SmartScreen warns the first time. Choose More info, then Run anyway. The MSI is for installs that Group Policy or Intune manage.
 - Linux: the AppImage runs on most distributions without installing. The `.deb` is for Debian and Ubuntu, the `.rpm` for Fedora and RHEL. Each needs Ubuntu 22.04's glibc or newer.
-- Android 7.0 or later: install the APK from the release page.
+- Android 7.0 or later: install the APK from the release page. Releases carry it from the first one signed with the Android release key, so the link finds nothing until then.
 
 Each desktop app carries its own `maxd` and a static `maxd` for x86_64 and arm64 Linux, which it copies to the Linux devices you add. The Windows and Linux apps also carry `maxd` for both Windows CPUs. The same binaries are on each release as `maxd-x86_64-unknown-linux-musl`, `maxd-aarch64-unknown-linux-musl`, `maxd-x86_64-pc-windows-msvc` and `maxd-aarch64-pc-windows-msvc`, with their sums in `SHA256SUMS`. The app checks for updates against the latest release.
 
