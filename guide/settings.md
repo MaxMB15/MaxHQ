@@ -90,7 +90,7 @@ The Accounts group has a table with a row for each login agents use, Claude, Cod
 <!-- id: settings/agent-tools -->
 <!-- covers: settings/other-agents settings/grants settings/new-permissions settings/claude-artifacts settings/access-keys settings/app-keys settings/remembered-answers -->
 
-The Permissions group sets what agents may do to each other, and what tools outside MaxHQ may do on your devices. Between agents comes first, then Outside tools.
+The Permissions group sets what agents may do to each other, and what tools outside MaxHQ may do on your devices. Between agents comes first, then Outside tools, then Folders and disks on a Mac.
 
 - Other agents: a row for each device with Agents can read other agents, on by default. Off, agents there read only the agents you attach or quote. Starting, messaging or stopping agents always needs your permission.
 - Grants: Agents allowed to run agents lists each agent you allowed, with Revoke. Allow one from its agent's menu, with Allow to run agents.
@@ -100,6 +100,7 @@ The Permissions group sets what agents may do to each other, and what tools outs
 - Access keys, For tools outside MaxHQ, such as a bot: New access key takes a Key name and the device it's kept on, then what it may use and its limits. Make key makes it. Each key shows where its file is, Copy MCP command for the command a tool runs, and Revoke. The page never shows the key itself.
 - App keys: the apps each device trusts to do everything there, one row per key, with Remove. This Mac's app key shows the key this computer's app signs with. Make a new app key moves every device to a new key for this computer, and asks first. On Windows and Linux, Where the key is kept says whether it's in the keyring or a file.
 - Remembered answers: the answers this computer keeps to the questions that ask for your consent. Auto mode says whether you confirmed it. Forget makes picking Auto mode ask again.
+- Full Disk Access, on a Mac: whether MaxHQ has it, what it allows, and Open System Settings to turn it on, so macOS stops asking about each folder. See [Troubleshooting](troubleshooting.md).
 
 See [Permissions](permissions.md).
 

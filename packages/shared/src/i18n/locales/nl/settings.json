@@ -1364,5 +1364,16 @@
 	"Models in Local models": "Modellen in Lokale modellen",
 	"Link a device to sign in with OpenRouter on it.": "Koppel een apparaat om je er met OpenRouter op aan te melden.",
 	"OpenRouter on {{name}}": "OpenRouter op {{name}}",
-	"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.": "De spellingcontrole heeft geen woordenboek voor {{language}}. Installeer het pakket {{package}} om er een toe te voegen."
+	"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.": "De spellingcontrole heeft geen woordenboek voor {{language}}. Installeer het pakket {{package}} om er een toe te voegen.",
+	"Full Disk Access": "Volledige schijftoegang",
+	"This Mac's maxd": "maxd van deze Mac",
+	"Checking…": "Controleren…",
+	"macOS didn't say": "macOS gaf geen antwoord",
+	"Folders and disks": "Mappen en schijven",
+	"Full Disk Access settings": "Instellingen voor volledige schijftoegang",
+	"macOS asks once before MaxHQ reads a folder like this.": "macOS vraagt één keer toestemming voordat MaxHQ een map als deze leest.",
+	"One switch covers MaxHQ, this Mac's maxd and the agents they start.": "Eén schakelaar geldt voor MaxHQ, de maxd van deze Mac en de agents die ze starten.",
+	"This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.": "De maxd van deze Mac draait vanuit {{path}}, buiten MaxHQ, dus macOS vraagt er apart naar. Voeg dat bestand ook toe onder Volledige schijftoegang, met de knop +.",
+	"Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.": "Zonder deze toegang vraagt macOS toestemming voordat MaxHQ of een agent je map Bureaublad, Documenten of Downloads, een schijf of de gegevens van een andere app leest, één keer per plek. Systeeminstellingen kan vragen om MaxHQ te stoppen en opnieuw te openen nadat je het aanzet.",
+	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "Met deze toegang kunnen agents alles lezen wat je account kan lezen, ook Mail, Berichten en browsergegevens. Zonder vraagt macOS één keer per map."
 }

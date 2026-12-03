@@ -4,7 +4,7 @@
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
-import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
+import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
 
 /** Commands */
 export const commands = {
@@ -187,6 +187,10 @@ export const commands = {
 	 *  refuses them.
 	 */
 	openNotificationSettings: () => typedError<null, NativeError>(__TAURI_INVOKE("open_notification_settings")),
+	/**  Whether this app has Full Disk Access, and whether `maxd` needs it too. */
+	fullDiskAccess: () => typedError<FullDiskAccess, NativeError>(__TAURI_INVOKE("full_disk_access")),
+	/**  Opens Privacy & Security > Full Disk Access in System Settings. */
+	openFullDiskAccessSettings: () => typedError<null, NativeError>(__TAURI_INVOKE("open_full_disk_access_settings")),
 	/**
 	 *  Whether the sun is on, or nothing where the system can't keep its
 	 *  screen on, so the header leaves it out.

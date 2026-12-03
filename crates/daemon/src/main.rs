@@ -60,6 +60,7 @@ mod fleet;
 mod folder_trust;
 mod folders;
 mod github_events;
+mod guarded;
 mod guest;
 mod guestlink;
 mod hooks;

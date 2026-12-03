@@ -525,7 +525,7 @@ pub fn local_maxd(facts: LocalFacts<'_>) -> LocalMaxd {
 }
 
 /// Whether two paths name one file, through links too.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b
         || match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
             (Ok(a), Ok(b)) => a == b,

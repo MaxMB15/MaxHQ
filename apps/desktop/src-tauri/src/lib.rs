@@ -12,6 +12,7 @@ mod key_home;
 mod launch;
 mod native;
 mod notify;
+mod privacy;
 mod screen;
 mod terminal;
 mod terminal_stream;
@@ -110,6 +111,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             notify::notification_permission,
             notify::send_test_notification,
             notify::open_notification_settings,
+            privacy::full_disk_access,
+            privacy::open_full_disk_access_settings,
             screen::screen_on,
             screen::set_screen_on,
             updater::app_update,

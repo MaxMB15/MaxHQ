@@ -10,6 +10,7 @@
 import type { ComponentType } from "react";
 
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
+import { onMac } from "@/native/platform";
 import { SHORTCUT_GROUPS, shortcutRows } from "@/shortcut-list/rows";
 import { SKILLS_LIBRARY_TERMS } from "@/skills/library-page";
 import { PROJECT_SKILLS_TERMS } from "@/skills/skills-tab";
@@ -46,6 +47,7 @@ import {
 } from "../device-settings";
 import { DISPATCHER_TERMS, DispatcherSettingsPage } from "../dispatcher-settings";
 import { DOCK_BADGE_TERMS, DockBadgeSection } from "../dock-badge-settings";
+import { FULL_DISK_ACCESS_TERMS, FullDiskAccessSection } from "../full-disk-access-settings";
 import {
 	COMPOSER_TERMS,
 	ComposerSettings,
@@ -106,8 +108,13 @@ export type PageEntry = {
 	readonly terms: readonly string[];
 	/** The small heading it sits under in its group, if any, as its key. */
 	readonly under?: string;
+	/** Whether it shows on the system the page runs on, when only some have it. */
+	readonly shows?: () => boolean;
 	readonly Body: ComponentType<{ readonly results: Results | null }>;
 };
+
+/** Whether `entry` shows on the system the page runs on. */
+export const showsHere = (entry: PageEntry): boolean => entry.shows?.() ?? true;
 
 /** The page's cards, in order. */
 export const PAGE: readonly PageEntry[] = [
@@ -263,6 +270,16 @@ export const PAGE: readonly PageEntry[] = [
 		Body: RememberedAnswersCard,
 	},
 	{
+		card: "full-disk-access",
+		group: "permissions",
+		title: "Full Disk Access",
+		scope: "mac",
+		terms: FULL_DISK_ACCESS_TERMS,
+		under: "Folders and disks",
+		shows: onMac,
+		Body: FullDiskAccessSection,
+	},
+	{
 		card: "projects",
 		group: "projects",
 		title: "Projects",
@@ -366,7 +383,7 @@ export const buildIndex = (view: ViewState): SearchIndex => {
 	}));
 	return {
 		groups: GROUPS.map(({ group, label }) => ({ group, label: translate(label) })),
-		cards: PAGE.map((entry) => ({
+		cards: PAGE.filter(showsHere).map((entry) => ({
 			card: entry.card,
 			group: entry.group,
 			title: translate(entry.title),

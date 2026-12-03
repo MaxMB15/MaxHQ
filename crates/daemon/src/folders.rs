@@ -18,6 +18,8 @@ use maxhq_protocol::ids::{DeviceId, IdempotencyKey};
 use maxhq_protocol::message::ActionOutcome;
 use tokio::sync::{OnceCell, Semaphore};
 
+use crate::guarded::guarded;
+
 /// The most entries a listing holds. The device keeps the names that match
 /// a field's filter before it cuts the listing short, so any name you type
 /// shows, however far down the folder it sorts.
@@ -231,16 +233,19 @@ fn read(
         listing.truncated = true;
     }
     listing.entries = kept.into_iter().map(|(.., entry)| entry).collect();
-    if !tag_checkouts(me, &path, &mut listing.entries, deadline) {
+    if !tag_checkouts(me, home, &path, &mut listing.entries, deadline) {
         listing.truncated = true;
     }
     Ok(listing)
 }
 
 /// Tags each folder in `entries` that's the top of a checkout with its
-/// branch and project, until `deadline`. Whether it got to the end.
+/// branch and project, until `deadline`. Whether it got to the end. A
+/// folder macOS asks about stays untagged, since looking inside would ask
+/// before you picked it.
 fn tag_checkouts(
     me: DeviceId,
+    home: Option<&Path>,
     folder: &Path,
     entries: &mut [FolderEntry],
     deadline: Instant,
@@ -249,7 +254,10 @@ fn tag_checkouts(
         if Instant::now() > deadline {
             return false;
         }
-        entry.checkout = checkout(me, &folder.join(&entry.name));
+        let path = folder.join(&entry.name);
+        if !guarded(&path, home) {
+            entry.checkout = checkout(me, &path);
+        }
     }
     true
 }
@@ -560,11 +568,29 @@ mod tests {
             entry.checkout = None;
         }
         let gone = Instant::now() - Duration::from_millis(1);
-        assert!(!tag_checkouts(me(), tmp.path(), &mut entries, gone));
+        assert!(!tag_checkouts(me(), None, tmp.path(), &mut entries, gone));
         assert!(entries.iter().all(|entry| entry.checkout.is_none()));
         let later = Instant::now() + READ_FOR;
-        assert!(tag_checkouts(me(), tmp.path(), &mut entries, later));
+        assert!(tag_checkouts(me(), None, tmp.path(), &mut entries, later));
         assert!(entries[0].checkout.is_some());
+    }
+
+    #[test]
+    fn a_mac_looks_inside_desktop_only_once_you_open_it() {
+        let tmp = TempDir::new();
+        let home = tmp.path();
+        for repo in ["Desktop", "Desktop/notes", "code"] {
+            fs::create_dir_all(home.join(repo).join(".git")).unwrap();
+            fs::write(home.join(repo).join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        }
+        let tagged = |path: &str, name: &str| {
+            let listing = read(me(), Some(home), path, false, false, None).unwrap();
+            let entry = listing.entries.iter().find(|entry| entry.name == name);
+            entry.unwrap().checkout.is_some()
+        };
+        assert_eq!(tagged("~", "Desktop"), !cfg!(target_os = "macos"));
+        assert!(tagged("~", "code"));
+        assert!(tagged("~/Desktop", "notes"));
     }
 
     #[test]

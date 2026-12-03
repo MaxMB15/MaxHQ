@@ -1364,5 +1364,16 @@
 	"Models in Local models": "Modelle in Lokale Modelle",
 	"Link a device to sign in with OpenRouter on it.": "Verbinde ein Gerät, um dich darauf mit OpenRouter anzumelden.",
 	"OpenRouter on {{name}}": "OpenRouter auf {{name}}",
-	"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.": "Die Rechtschreibprüfung hat kein Wörterbuch für {{language}}. Installiere das Paket {{package}}, um eines hinzuzufügen."
+	"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.": "Die Rechtschreibprüfung hat kein Wörterbuch für {{language}}. Installiere das Paket {{package}}, um eines hinzuzufügen.",
+	"Full Disk Access": "Festplattenvollzugriff",
+	"This Mac's maxd": "maxd dieses Macs",
+	"Checking…": "Wird geprüft…",
+	"macOS didn't say": "macOS gibt keine Auskunft",
+	"Folders and disks": "Ordner und Laufwerke",
+	"Full Disk Access settings": "Einstellungen für Festplattenvollzugriff",
+	"macOS asks once before MaxHQ reads a folder like this.": "macOS fragt einmal nach, bevor MaxHQ einen Ordner wie diesen liest.",
+	"One switch covers MaxHQ, this Mac's maxd and the agents they start.": "Ein Schalter gilt für MaxHQ, den maxd dieses Macs und die Agenten, die sie starten.",
+	"This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.": "Der maxd dieses Macs läuft aus {{path}}, außerhalb von MaxHQ, daher fragt macOS getrennt danach. Füge diese Datei mit der Taste + ebenfalls unter Festplattenvollzugriff hinzu.",
+	"Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.": "Ohne ihn fragt macOS nach, bevor MaxHQ oder ein Agent deinen Schreibtisch-, Dokumente- oder Downloads-Ordner, ein Laufwerk oder die Daten einer anderen App liest, einmal für jeden. Die Systemeinstellungen bitten eventuell darum, MaxHQ zu beenden und neu zu öffnen, nachdem du ihn einschaltest.",
+	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "Mit ihm können Agenten alles lesen, was dein Account lesen kann, auch Mail, Nachrichten und Browserdaten. Ohne ihn fragt macOS einmal für jeden Ordner."
 }

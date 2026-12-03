@@ -44,6 +44,7 @@ export const PAGE_CARDS = [
 	"access-keys",
 	"app-keys",
 	"remembered-answers",
+	"full-disk-access",
 	"projects",
 ] as const;
 
