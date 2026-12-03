@@ -156,6 +156,7 @@ describe("the More sheet", () => {
 			"Details",
 			"Ports and processes",
 			"Copy and export…",
+			"Agent access",
 			"Move to…",
 			"Stop agent",
 			"Delete agent",
@@ -169,6 +170,7 @@ describe("the More sheet", () => {
 			"details",
 			"running",
 			"copyOut",
+			"access",
 		]);
 	});
 
@@ -193,10 +195,11 @@ describe("the More sheet", () => {
 		expect(moreChoices(at(AGENT_LIMITS_SINCE, watched), watched)).not.toContain("usage");
 	});
 
-	it("offers Allowed to run agents only while it holds a permission", () => {
+	it("offers Agent access for every agent, after Copy and export", () => {
 		const { view, agent: target } = controls();
-		expect(moreChoices(view, target)).not.toContain("allowed");
-		expect(moreChoices(view, target, true)).toContain("allowed");
+		const choices = moreChoices(view, target);
+		expect(choices[choices.indexOf("copyOut") + 1]).toBe("access");
+		expect(MORE_LABEL.access).toBe("Agent access");
 	});
 
 	it("offers Sub-agents for a lead that has some, and no Move for one that moved", () => {
@@ -258,6 +261,7 @@ describe("the More sheet", () => {
 			"details",
 			"running",
 			"copyOut",
+			"access",
 			"move",
 			"delete",
 		]);

@@ -13,7 +13,7 @@ import expo.modules.notifications.notifications.model.NotificationResponse
 
 /**
  * Answers a Deny pressed on a notification while the app is closed or in
- * the background. It runs the app's JavaScript task of the same name,
+ * the background, or a reach request's Allow once. It runs the app's JavaScript task of the same name,
  * starting the app's code without a screen when it isn't running, and
  * the task answers through the core as the iPhone's background answer
  * does. The service stops once the task ends, or after a minute.
@@ -46,6 +46,8 @@ class DenyTask : HeadlessJsTaskService() {
         Intent(context, DenyTask::class.java).apply {
           putExtra("id", request.identifier)
           putExtra("data", request.content.body?.toString() ?: "{}")
+          // Deny, or a reach request's Allow once.
+          putExtra("action", response.actionIdentifier)
         }
       return try {
         context.startService(intent) ?: return false

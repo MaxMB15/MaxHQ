@@ -18,6 +18,24 @@ struct PushMessage: Codable, Equatable {
     let device: String
     let attention: String?
     let options: [Choice]?
+
+    /// The category of a request to reach another agent, which shows Allow
+    /// once beside Deny, as the app names it.
+    static let reachCategory = "agent-reach"
+
+    /// Whether it's a request to reach another agent: maxd sends one as a
+    /// permission push whose choices are Allow once and Deny and nothing else.
+    var isReach: Bool {
+        guard let options, options.count == 2 else { return false }
+        return Set(options.map(\.id)) == ["allow_once", "deny"]
+    }
+
+    /// The category to show it in: a permission push that's a request to
+    /// reach another agent gets Allow once beside Deny, and the rest keep
+    /// the one maxd sent.
+    func category(for sent: String) -> String {
+        sent == "permission" && isReach ? Self.reachCategory : sent
+    }
 }
 
 enum PushOpenError: Error {

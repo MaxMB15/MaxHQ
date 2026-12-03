@@ -7,8 +7,10 @@
 // box for a reason with the no on its end. When the agent wants no as the
 // default, the no leads the buttons instead. A question shows each of its
 // questions with their options and a box for your own answer, and Dismiss
-// beside its submit button skips them and stops the turn. Once it's
-// answered it says how, and an answer that came too late says so.
+// beside its submit button skips them and stops the turn. A card that asks
+// for your consent, or about an agent reaching past its grant, lays itself
+// out. Once it's answered it says how, and an answer that came too late
+// says so.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -27,6 +29,7 @@ import {
 	useSend,
 } from "@maxhq/shared/agent-view/answer";
 import { DISMISS, dismissSent, SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
+import { reachOf } from "@maxhq/shared/agent-access/reach-card";
 import { nameOf } from "@maxhq/shared/folders/path";
 import type { AttentionAnswer, FileEdit, Question, Vendor } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -41,6 +44,7 @@ import { AttachedField, Input } from "../../ui/Field";
 import { PatchView } from "../agent/PatchView";
 import { ConsentBlock } from "./ConsentBlock";
 import { DETAIL_LINES, moreBelow, type Prompt } from "./prompt";
+import { ReachBlock } from "./ReachBlock";
 
 // How much of a row each button takes, as the desktop's: the yes, the
 // others a little wider for their longer words, and a no a little narrower.
@@ -58,6 +62,7 @@ export const AttentionCard = ({
 	onOpen,
 	changes,
 	dismiss,
+	lasting = false,
 }: {
 	prompt: Prompt;
 	vendor: Vendor;
@@ -72,6 +77,11 @@ export const AttentionCard = ({
 	changes?: readonly FileEdit[] | null;
 	/** Set where its questions can be dismissed: in the feed of an agent MaxHQ runs. */
 	dismiss?: Dismissal;
+	/**
+	 * Whether the agent's device takes this phone's gated requests, so a
+	 * card about an agent's reach offers Always.
+	 */
+	lasting?: boolean;
 }) => {
 	const { t } = useI18n();
 
@@ -102,6 +112,7 @@ export const AttentionCard = ({
 	// A card that asks for your consent lays itself out, with its own buttons.
 	const [first] = prompt.questions;
 	const consent = first?.consent ?? null;
+	const reach = first ? reachOf(first) : null;
 	const inbox = title !== undefined;
 	const ago = prompt.since !== null ? formatAgoShort(prompt.since, now) : null;
 	const waiting =
@@ -176,7 +187,15 @@ export const AttentionCard = ({
 				{where ? <Text style={styles.where}>{where}</Text> : null}
 			</Pressable>
 			{changes ? <PatchView changes={changes} /> : null}
-			{open && first && consent ? (
+			{open && first && reach ? (
+				<ReachBlock
+					question={first}
+					ask={reach}
+					lasting={lasting}
+					busy={busy}
+					onSubmit={submit}
+				/>
+			) : open && first && consent ? (
 				<ConsentBlock question={first} consent={consent} busy={busy} onSubmit={submit} />
 			) : open ? (
 				prompt.questions.map((question) => (

@@ -8,6 +8,7 @@
 
 import { t } from "@maxhq/shared/i18n";
 
+import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { decidedLine } from "@maxhq/shared/agent-view/answer";
 import { SKIP_WORDS, wasDismissed } from "@maxhq/shared/agent-view/dismiss";
 import { isClipped, showHidden } from "@maxhq/shared/status/format";
@@ -104,11 +105,15 @@ export const promptOfItem = (item: FeedCard, event: AttentionEvent | undefined):
 		};
 	}
 	const first = item.questions[0];
+	// A reach card words its title from its facts, in the reader's language.
+	const reach = first ? reachOf(first) : null;
 	return {
 		attention: item.attention,
 		title:
 			item.questions.length === 1 && first
-				? (first.consent?.title ?? first.header ?? t("Question"))
+				? reach
+					? reachTitle(reach)
+					: (first.consent?.title ?? first.header ?? t("Question"))
 				: t("{{count}} questions", { count: item.questions.length }),
 		clipped: false,
 		reason: null,

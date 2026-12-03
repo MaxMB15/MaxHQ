@@ -18,8 +18,9 @@ import expo.modules.notifications.service.interfaces.PresentationDelegate
  * changes so Deny answers from the notification as on an iPhone. Its
  * manifest entry outranks expo's own, so expo sends every event here.
  *
- * A Deny that doesn't open the app goes to [DenyTask], which answers
- * through the app's code in the background, and the notification goes,
+ * A Deny that doesn't open the app, or a reach request's Allow once, goes
+ * to [DenyTask], which answers through the app's code in the background,
+ * and the notification goes,
  * as an iPhone's does once a button is pressed. If the task can't start,
  * the press goes to the app as before, and the app answers it when it
  * next opens.
@@ -35,7 +36,7 @@ open class PushResponses : NotificationsService() {
 
   override fun onReceiveNotificationResponse(context: Context, intent: Intent) {
     val response = getNotificationResponseFromBroadcastIntent(intent)
-    if (isBackgroundDeny(response) && DenyTask.start(context, response)) {
+    if (isBackgroundAnswer(response) && DenyTask.start(context, response)) {
       getPresentationDelegate(context).dismissNotifications(listOf(response.notification.notificationRequest.identifier))
       return
     }
@@ -63,7 +64,11 @@ open class PushResponses : NotificationsService() {
     /** The Deny button's identifier, as the app's category names it. */
     internal const val DENY = "deny"
 
-    internal fun isBackgroundDeny(response: NotificationResponse): Boolean =
-      response.actionIdentifier == DENY && !response.action.opensAppToForeground()
+    /** A reach request's Allow once button, which answers the same way. */
+    internal const val ALLOW_ONCE = "allow_once"
+
+    internal fun isBackgroundAnswer(response: NotificationResponse): Boolean =
+      (response.actionIdentifier == DENY || response.actionIdentifier == ALLOW_ONCE) &&
+        !response.action.opensAppToForeground()
   }
 }

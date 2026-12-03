@@ -13,12 +13,17 @@ import { applySnapshot } from "../view/replica";
 import { FCM_SINCE } from "../bindings";
 import {
 	aboutAccount,
+	ALLOW_ONCE_ACTION,
 	answerFromButton,
+	answerPushButton,
 	awaitingPushUpdate,
+	buttonAnswer,
 	DEFAULT_KINDS,
+	DENY_ACTION,
 	denyAnswer,
 	denyFromButton,
 	handledNotifications,
+	isReachPush,
 	PUSH_KINDS,
 	pushEnvironment,
 	pushTarget,
@@ -293,6 +298,50 @@ describe("denyFromButton", () => {
 		const answer = async () => DONE;
 		expect(await denyFromButton(target, inView, answer, 20_000, noWait)).toBe("unreached");
 		expect(looks).toBe(1);
+	});
+});
+
+describe("a reach request's push", () => {
+	const REACH = [
+		{ id: "allow_once", label: "Allow once", kind: "allow_once" },
+		{ id: "deny", label: "Deny", kind: "reject_once" },
+	];
+	const DONE: ActionResult = { status: "ok", data: { status: "done" } };
+	const noWait = async () => undefined;
+	const target = { agent: AGENT, attention: ATTENTION, options: REACH };
+
+	it("knows a reach request by its two choices", () => {
+		expect(isReachPush(REACH)).toBe(true);
+		expect(isReachPush(CLAUDE)).toBe(false);
+		expect(isReachPush([...REACH, { id: "always", label: "Always" }])).toBe(false);
+	});
+
+	it("allows once only on a reach request, and denies any", () => {
+		expect(buttonAnswer(ALLOW_ONCE_ACTION, REACH)).toEqual({
+			type: "option",
+			id: "allow_once",
+		});
+		expect(buttonAnswer(DENY_ACTION, REACH)).toEqual({ type: "option", id: "deny" });
+		expect(buttonAnswer(ALLOW_ONCE_ACTION, CLAUDE)).toBeNull();
+		expect(buttonAnswer("always", REACH)).toBeNull();
+	});
+
+	it("sends the button's answer", async () => {
+		const sent: unknown[] = [];
+		const answer = async (...args: unknown[]) => (sent.push(args), DONE);
+		const inView = () => undefined;
+		expect(await answerPushButton(ALLOW_ONCE_ACTION, target, inView, answer, 0, noWait)).toBe(
+			"sent"
+		);
+		expect(await answerPushButton(DENY_ACTION, target, inView, answer, 0, noWait)).toBe("sent");
+		expect(sent).toEqual([
+			[ATTENTION, { type: "option", id: "allow_once" }],
+			[ATTENTION, { type: "option", id: "deny" }],
+		]);
+		const other = { ...target, options: CLAUDE };
+		expect(await answerPushButton(ALLOW_ONCE_ACTION, other, inView, answer, 0, noWait)).toBe(
+			"unreached"
+		);
 	});
 });
 

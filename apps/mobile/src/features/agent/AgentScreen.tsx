@@ -74,6 +74,7 @@ import { LeaseChips } from "../test-hosts/LeaseChips";
 import { RunChipBar } from "../workflow/RunChips";
 import { AgentMore } from "./AgentMore";
 import { CloneBanner } from "./CloneBanner";
+import { ControlChips } from "./ControlChips";
 import { hasComposer } from "./compose";
 import { Composer } from "./Composer";
 import { ExportBar, useConversationExport } from "./ExportConversation";
@@ -88,7 +89,7 @@ import { MovedBanner } from "./MovedBanner";
 import { Divider } from "./Notices";
 import { feedScroll, missingAgent, opensAtEnd } from "./opening";
 import { OutsideBanner, SessionMoved } from "./OutsideBanner";
-import { loadPermissions, permissions, useHeldPermission } from "./permissions";
+import { loadPermissions, permissions } from "./permissions";
 import { ForwardChips, PortOffers } from "./PortOffers";
 import { PromptsSheet } from "./PromptsSheet";
 import { useShownTitle } from "./renames";
@@ -254,7 +255,6 @@ const AgentBody = ({
 	// Your prompts, open with the row at the top of the feed as it opened.
 	const [prompts, setPrompts] = useState<{ row: string | undefined } | null>(null);
 	const exporting = useConversationExport(agent);
-	const held = useHeldPermission(agent);
 	const allows = canAllow(agent);
 	useEffect(() => {
 		if (allows) void loadPermissions(permissions, source);
@@ -306,7 +306,6 @@ const AgentBody = ({
 						<FindButton find={found.find} />
 						<AgentMore
 							agent={agent}
-							held={held}
 							onFind={found.find.open}
 							onPrompts={() => setPrompts({ row: found.topRow() })}
 							onExport={exporting.run}
@@ -329,6 +328,7 @@ const AgentBody = ({
 			<LeaseChips agent={agent.id} bar />
 			<ForwardChips agent={agent} />
 			<SkillsChip agent={agent.id} />
+			<ControlChips agent={agent.id} />
 			<RunChipBar agent={agent.id} />
 			{exporting.loading ? <ExportBar /> : null}
 			<ConnectionBanner />

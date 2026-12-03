@@ -25,6 +25,7 @@ final class NotificationService: UNNotificationServiceExtension {
         content.title = message.title
         content.subtitle = message.subtitle ?? ""
         content.body = message.body
+        content.categoryIdentifier = message.category(for: content.categoryIdentifier)
         // The app reads the agent, the request and its choices from "m".
         if let opened = try? JSONEncoder().encode(message),
            let json = try? JSONSerialization.jsonObject(with: opened)

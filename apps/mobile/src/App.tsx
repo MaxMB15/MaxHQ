@@ -21,6 +21,7 @@ import { createSource } from "./data";
 import { AgentInfoScreen } from "./features/agent/AgentInfoScreen";
 import { AgentScreen } from "./features/agent/AgentScreen";
 import { MoveScreen } from "./features/agent/MoveScreen";
+import { AgentAccessScreen } from "./features/agent/AgentAccessScreen";
 import { AgentLimitsScreen } from "./features/agent/AgentLimitsScreen";
 import { RunningScreen } from "./features/agent/RunningScreen";
 import { SubAgentsScreen } from "./features/agent/SubAgentsScreen";
@@ -143,6 +144,7 @@ const linking: LinkingOptions<Screens> = {
 			Running: "running/:agent",
 			AgentLimits: "agent-limits/:agent",
 			SubAgents: "sub-agents/:agent",
+			AgentAccess: "agent-access/:agent",
 			NewAgent: "new-agent",
 			Skills: "skills/:project",
 			SkillLibrary: "skill-library",
@@ -185,6 +187,11 @@ export const App = () => {
 						<Stack.Screen
 							name="SubAgents"
 							component={SubAgentsScreen}
+							getId={agentPageId}
+						/>
+						<Stack.Screen
+							name="AgentAccess"
+							component={AgentAccessScreen}
 							getId={agentPageId}
 						/>
 						<Stack.Screen

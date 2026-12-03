@@ -86,6 +86,8 @@ export type Screens = {
 	AgentLimits: { readonly agent: AgentId };
 	/** A lead agent's sub-agents and its context window. */
 	SubAgents: { readonly agent: AgentId };
+	/** What an agent's grant reaches, and who can reach the agent. */
+	AgentAccess: { readonly agent: AgentId };
 	/** The form that starts an agent, in `project` when one is given. */
 	NewAgent: { readonly project?: ProjectId } | undefined;
 	/** A project's skills on each device that keeps them, with its proposals. */

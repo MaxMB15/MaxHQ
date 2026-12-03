@@ -7,10 +7,9 @@
 // level on a slider in a small dialog, as the desktop's composer does,
 // links a pull request to it in a sheet, opens its details, its sub-agents
 // and its ports and processes, copies its session ID and exports the
-// conversation, revokes its permission to run agents, opens the Move sheet,
-// and stops it or deletes one MaxHQ holds after asking. The screen goes back
-// to the agents once it's gone, and a control that fails says why in an
-// alert.
+// conversation, opens its agent access and the Move sheet, and stops it or
+// deletes one MaxHQ holds after asking. The screen goes back to the agents
+// once it's gone, and a control that fails says why in an alert.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
@@ -71,15 +70,12 @@ export const askRevoke = (source: PermissionSource, held: Permission): void =>
 
 export const AgentMore = ({
 	agent,
-	held,
 	onFind,
 	onPrompts,
 	onExport,
 	onDeleted,
 }: {
 	agent: Agent;
-	/** The permission to run agents it holds, which the sheet can revoke. */
-	held: Permission | undefined;
 	onFind: () => void;
 	/** Opens the list of your prompts. */
 	onPrompts: () => void;
@@ -112,7 +108,6 @@ export const AgentMore = ({
 			run("stop the agent", () => source.stopAgent(agent.id))
 		);
 	const askAuto = (yes: () => void) => confirm(AUTO_QUESTION, AUTO_QUESTION.action, yes);
-	const confirmRevoke = () => held && askRevoke(source, held);
 	const copyOut = (now: Agent) => {
 		const sheet = copyOutSheet(now, (what: CopyOut) => {
 			if (what !== "session") return onExport(what);
@@ -166,14 +161,14 @@ export const AgentMore = ({
 			running: () => navigation.navigate("Running", { agent: now.id }),
 			usage: () => navigation.navigate("AgentLimits", { agent: now.id }),
 			copyOut: () => copyOut(now),
-			allowed: confirmRevoke,
+			access: () => navigation.navigate("AgentAccess", { agent: now.id }),
 			move: () => navigation.navigate("MoveAgent", { agent: now.id }),
 			stop: confirmStop,
 			delete: confirmDelete,
 		};
 		choose(
 			title,
-			moreChoices(view, now, held !== undefined).map((choice) => ({
+			moreChoices(view, now).map((choice) => ({
 				label: t(MORE_LABEL[choice]),
 				destructive: choice === "delete",
 				pick: picks[choice],
