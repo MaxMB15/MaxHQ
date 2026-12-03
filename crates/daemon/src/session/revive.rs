@@ -523,7 +523,7 @@ impl Manager {
                     self.unhold(lead);
                     if let Reaching::Start(_) = reaching {
                         if let Some(timeline) = self.timelines.remove(&lead) {
-                            self.retired.insert(lead, timeline.seq().0);
+                            self.retire(lead, &timeline);
                         }
                     } else {
                         // It's an outside session again.

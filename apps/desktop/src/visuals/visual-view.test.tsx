@@ -5,7 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { visualActions } from "./actions";
-import { clearVisualPages, keepVisualPage } from "./tab-pages";
+import { clearVisualPages, KEPT_PAGES, keepVisualPage, visualPage } from "./tab-pages";
 import { zoomedFrame } from "./visual-frame";
 import { VisualPaneFor, VisualView } from "./visual-view";
 
@@ -100,6 +100,18 @@ describe("a visual's pane", () => {
 		const { container } = render(<VisualPaneFor pageKey="gone" close={close} />);
 		expect(close).toHaveBeenCalledTimes(1);
 		expect(container).toBeEmptyDOMElement();
+	});
+
+	it("keeps the pages opened most lately, and an open pane its own", () => {
+		const first = keepVisualPage(VISUAL);
+		const close = vi.fn();
+		const { rerender } = render(<VisualPaneFor pageKey={first} close={close} />);
+		for (let i = 0; i < KEPT_PAGES; i++) keepVisualPage({ ...VISUAL, html: `<p>${i}</p>` });
+		expect(visualPage(first)).toBeUndefined();
+		expect(visualPage(keepVisualPage({ ...VISUAL, html: "<p>0</p>" }))).toBeDefined();
+		rerender(<VisualPaneFor pageKey={first} close={close} />);
+		expect(screen.getByRole("heading")).toHaveTextContent("Login flow mockup");
+		expect(close).not.toHaveBeenCalled();
 	});
 });
 

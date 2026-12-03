@@ -39,6 +39,7 @@ const setup = (
 		marksOf?: (terminal: TerminalId) => boolean;
 		answersOf?: (terminal: TerminalId) => boolean;
 		gpuBudget?: number;
+		detachedLimit?: number;
 	} = {}
 ) => {
 	const { stream, emit, output } = fakeStream();
@@ -56,6 +57,7 @@ const setup = (
 		answersOf: over.answersOf,
 		detachAfter: 30_000,
 		gpuBudget: over.gpuBudget,
+		detachedLimit: over.detachedLimit,
 	});
 	return { registry, stream, emit, output, views };
 };
@@ -185,6 +187,31 @@ describe("the terminal registry", () => {
 		expect(stream.detach).toHaveBeenCalledWith("t-1");
 		expect(views[0]!.disposed()).toBe(true);
 		expect(registry.view("t-1")).toBeNull();
+	});
+
+	it("drops a detached view once its terminal closes, and none still shown", () => {
+		const there = new Set<TerminalId>(["t-1", "t-2"]);
+		const { registry, views } = setup({ exists: (terminal) => there.has(terminal) });
+		registry.place("t-1", host(), { interactive: true })();
+		registry.place("t-2", host(), { interactive: true });
+		vi.advanceTimersByTime(30_000);
+		expect(views[0]!.disposed()).toBe(false);
+		there.clear();
+		registry.sweep();
+		expect(views[0]!.disposed()).toBe(true);
+		expect(registry.view("t-1")).toBeNull();
+		// A view still shown goes only once nothing shows it.
+		expect(views[1]!.disposed()).toBe(false);
+	});
+
+	it("keeps only the views shown most lately among those shown nowhere", () => {
+		const { registry, views } = setup({ detachedLimit: 1 });
+		registry.place("t-1", host(), { interactive: true })();
+		registry.place("t-2", host(), { interactive: true })();
+		vi.advanceTimersByTime(30_000);
+		expect(views[0]!.disposed()).toBe(true);
+		expect(views[1]!.disposed()).toBe(false);
+		expect(registry.view("t-2")).toBe(views[1]);
 	});
 
 	it("sends typing and the size only from a place that takes keys", () => {

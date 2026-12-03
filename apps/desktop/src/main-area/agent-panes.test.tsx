@@ -12,6 +12,8 @@ import type { AgentId } from "@maxhq/shared/bindings";
 import { pillsIn } from "@/composer/testing";
 import { mockSource } from "@/data/mock-source";
 import { CLAUDE } from "@maxhq/shared/data/mock-view";
+import { LINGER_MS } from "@maxhq/shared/data/shared-opens";
+import { HIDDEN_LINGER_MS } from "@maxhq/shared/data/shown-lately";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
@@ -179,6 +181,63 @@ describe("agent panes", () => {
 		const moved = await screen.findByRole("region", { name: "Session continues in MaxHQ" });
 		fireEvent.click(within(moved).getByRole("button", { name: "Open session" }));
 		expect(heading()).toHaveTextContent("Release checklist");
+	});
+});
+
+describe("a hidden agent pane", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	// The sample source, with each agent's timeline opens and closes heard.
+	const heardSource = () => {
+		const source = mockSource({ now: () => NOW, tick: false });
+		const open = source.openTimeline;
+		const opened: AgentId[] = [];
+		const closed: AgentId[] = [];
+		vi.spyOn(source, "openTimeline").mockImplementation(async (agent, onUpdate) => {
+			opened.push(agent);
+			const stop = await open(agent, onUpdate);
+			return () => {
+				closed.push(agent);
+				stop();
+			};
+		});
+		return { source, opened, closed };
+	};
+
+	it("lets its agent's timeline go a while after it hides, and opens it again when shown", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+		const { source, opened, closed } = heardSource();
+		const { ui } = renderApp(source);
+		fireEvent.click(await row(/M1 observe milestone/));
+		const m1 = ui.getState().selectedAgent!;
+		await waitFor(() => expect(opened).toContain(m1));
+		fireEvent.click(await row(/Release checklist/));
+		expect(heading()).toHaveTextContent("Release checklist");
+
+		// Hidden behind another tab, it keeps the timeline a while.
+		act(() => {
+			vi.advanceTimersByTime(HIDDEN_LINGER_MS - 1000);
+		});
+		act(() => {
+			vi.advanceTimersByTime(LINGER_MS);
+		});
+		expect(closed).not.toContain(m1);
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		act(() => {
+			vi.advanceTimersByTime(LINGER_MS);
+		});
+		await waitFor(() => expect(closed).toContain(m1));
+
+		const tab = screen.getByRole("tab", { name: "M1 observe milestone" });
+		fireEvent.pointerDown(tab, { button: 0 });
+		fireEvent.pointerUp(tab, { button: 0 });
+		fireEvent.click(tab);
+		expect(heading()).toHaveTextContent("M1 observe milestone");
+		await waitFor(() => expect(opened.filter((agent) => agent === m1)).toHaveLength(2));
 	});
 });
 

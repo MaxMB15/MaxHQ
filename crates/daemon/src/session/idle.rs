@@ -49,13 +49,15 @@ impl Manager {
     /// Stops the CLI of each agent idle for longer than the device's
     /// setting allows, then each Codex app-server none of whose threads is
     /// in use. It looks once a minute, and lets go of local agents' CLIs
-    /// whose model server changed at the same time.
+    /// whose model server changed at the same time, and of what find kept
+    /// and stopped using.
     pub(super) async fn release_idle(&mut self) {
         let now = self.clock.now();
         if self.idle.next_check.is_some_and(|at| at > now) {
             return;
         }
         self.idle.next_check = Some(now + CHECK_EVERY);
+        self.finds.age();
         if self.winding.is_some() {
             return;
         }

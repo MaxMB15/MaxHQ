@@ -9,7 +9,7 @@ import { entities, link, MIN, NOW } from "@maxhq/shared/test/build";
 import type { FeedRow } from "@maxhq/shared/timeline/output";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
-import { feedScroll, missingAgent } from "./opening";
+import { feedScroll, missingAgent, opensAtEnd } from "./opening";
 
 const viewOf = (links: DeviceLink[]) => applySnapshot({ seq: 1, entities: entities({ links }) });
 
@@ -57,5 +57,20 @@ describe("feedScroll", () => {
 
 	it("stays put when opened for no prompt", () => {
 		expect(feedScroll([line, card("p", "e1")], undefined, true)).toBeNull();
+	});
+});
+
+describe("opensAtEnd", () => {
+	it("opens at the end when opened for no prompt", () => {
+		expect(opensAtEnd(undefined, undefined)).toBe(true);
+	});
+
+	it("waits for the prompt's card the first time", () => {
+		expect(opensAtEnd("e1", undefined)).toBe(false);
+	});
+
+	it("opens at the end once it went to the prompt, as after the screen let its feed go", () => {
+		expect(opensAtEnd("e1", "e1")).toBe(true);
+		expect(opensAtEnd("e2", "e1")).toBe(false);
 	});
 });

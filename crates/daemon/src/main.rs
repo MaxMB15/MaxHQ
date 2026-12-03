@@ -71,6 +71,7 @@ mod incus;
 mod later;
 mod leases;
 mod local_models;
+mod memory;
 mod moves;
 mod netaccess;
 mod notes;

@@ -7,7 +7,8 @@
 //! count against the rate limit, makes it young again. The `#` lookup, the
 //! PR viewer and the watcher all read through it. At most [`MAX_ENTRIES`]
 //! replies and [`MAX_BYTES`] are kept, the least recently used going
-//! first. Nothing here holds a token.
+//! first, and a reply [`KEEP_STALE`] past its time to live goes too.
+//! Nothing here holds a token.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,7 +25,16 @@ use crate::secrets::Secrets;
 /// The most replies kept.
 pub(super) const MAX_ENTRIES: usize = 512;
 /// The most bytes of replies kept, about.
-pub(super) const MAX_BYTES: usize = 32 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 8 * 1024 * 1024;
+/// How long a reply past its time to live is kept for its ETag. Each
+/// commit's checks have their own path, so without it a reply nobody reads
+/// again stays until the caps push it out. It outlasts the watcher's
+/// slowest usual cadence, a quiet PR read every 5 minutes at half speed.
+const KEEP_STALE: Duration = Duration::from_secs(20 * 60);
+/// What one JSON value costs in memory besides its text, about: the value
+/// itself, its share of the map or list holding it, and the allocator's
+/// rounding.
+const VALUE_BYTES: usize = 64;
 
 /// The replies kept.
 #[derive(Default)]
@@ -75,9 +85,9 @@ impl Cache {
         Some(entry.value.clone())
     }
 
-    /// Keeps `value` under `key` for `ttl`, dropping the least recently
-    /// used replies past the caps. A reply larger than the whole cache
-    /// isn't kept.
+    /// Keeps `value` under `key` for `ttl`, dropping the replies kept past
+    /// their time, then the least recently used past the caps. A reply
+    /// larger than the whole cache isn't kept.
     fn keep(
         &mut self,
         key: String,
@@ -88,6 +98,7 @@ impl Cache {
     ) -> Arc<Value> {
         let value = Arc::new(value);
         self.remove(&key);
+        self.drop_stale(now);
         let size = key.len() + size_of(&value);
         if size > MAX_BYTES {
             return value;
@@ -123,6 +134,18 @@ impl Cache {
         }
     }
 
+    /// Drops the replies [`KEEP_STALE`] past their time to live.
+    fn drop_stale(&mut self, now: Timestamp) {
+        let bytes = &mut self.bytes;
+        self.entries.retain(|_, entry| {
+            let keep = now < entry.at.after(entry.ttl + KEEP_STALE);
+            if !keep {
+                *bytes -= entry.size;
+            }
+            keep
+        });
+    }
+
     /// Drops every reply whose path, in lowercase, `drop` picks, however it
     /// was read.
     pub(super) fn forget(&mut self, drop: impl Fn(&str) -> bool) {
@@ -148,20 +171,18 @@ fn path_of(key: &str) -> &str {
     key.split_once(' ').map_or(key, |(_, path)| path)
 }
 
-/// About how many bytes `value` takes, without writing it out.
+/// About how many bytes `value` takes in memory, without writing it out.
 fn size_of(value: &Value) -> usize {
-    match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) => 8,
-        Value::String(text) => text.len() + 8,
-        Value::Array(items) => items.iter().map(size_of).sum::<usize>() + 8,
-        Value::Object(fields) => {
-            fields
-                .iter()
-                .map(|(name, value)| name.len() + size_of(value))
-                .sum::<usize>()
-                + 8
-        }
-    }
+    let inside = match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+        Value::String(text) => text.len(),
+        Value::Array(items) => items.iter().map(size_of).sum(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(name, value)| name.len() + size_of(value))
+            .sum(),
+    };
+    VALUE_BYTES + inside
 }
 
 /// What GitHub is read with.
@@ -340,6 +361,38 @@ mod tests {
         cache.keep("app /x/2".into(), json!(2), None, TTL, NOW);
         cache.forget(|path| path == "/x/1");
         assert_eq!(cache.len(), 1);
-        assert_eq!(cache.bytes, "app /x/2".len() + 8);
+        assert_eq!(cache.bytes, "app /x/2".len() + VALUE_BYTES);
+    }
+
+    #[test]
+    fn a_reply_long_past_its_time_goes_at_the_next_keep() {
+        let mut cache = Cache::default();
+        cache.keep("app /old".into(), json!(1), Some("\"e\"".into()), TTL, NOW);
+        cache.keep("app /read".into(), json!(2), Some("\"f\"".into()), TTL, NOW);
+        // Kept for its ETag a while past its time to live, and young again
+        // once GitHub says it's unchanged.
+        let later = NOW.after(TTL + KEEP_STALE / 2);
+        cache.keep("app /a".into(), json!(3), None, TTL, later);
+        assert_eq!(cache.etag("app /old").as_deref(), Some("\"e\""));
+        assert!(cache.still("app /read", later).is_some());
+
+        let much_later = NOW.after(TTL + KEEP_STALE);
+        cache.keep("app /b".into(), json!(4), None, TTL, much_later);
+        assert_eq!(cache.etag("app /old"), None);
+        assert_eq!(cache.etag("app /read").as_deref(), Some("\"f\""));
+        assert_eq!(cache.len(), 3);
+        let left = ["app /read", "app /a", "app /b"];
+        let bytes: usize = left.iter().map(|key| key.len() + VALUE_BYTES).sum();
+        assert_eq!(cache.bytes, bytes);
+    }
+
+    #[test]
+    fn sizes_count_what_each_value_costs_in_memory() {
+        let fields: serde_json::Map<String, Value> = (0..100)
+            .map(|n| (format!("f{n:02}"), Value::Null))
+            .collect();
+        assert!(size_of(&Value::Object(fields)) >= 6400);
+        assert!(size_of(&json!([null, null])) >= 192);
+        assert_eq!(size_of(&json!("abc")), VALUE_BYTES + 3);
     }
 }

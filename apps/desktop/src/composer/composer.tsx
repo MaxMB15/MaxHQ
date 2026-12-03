@@ -192,6 +192,8 @@ export type ComposerProps = {
 	 * ⌘. stops the turn while focus is anywhere in it.
 	 */
 	readonly dropTarget?: Element | null;
+	/** Hears when a send starts and ends, so the pane stays mounted till it's done. */
+	readonly onSending?: (sending: boolean) => void;
 };
 
 /** The first free name among `pasted-image.png`, `pasted-image-2.png` and on. */
@@ -226,6 +228,14 @@ const EMPTY_CHANGE: EditorChange = { text: "", segments: [], caret: 0, held: new
 /** Where an agent's draft is kept, and the files its pills stand for. */
 const draftKey = (agent: AgentId) => `draft:${agent}`;
 const draftFilesKey = (agent: AgentId) => `draft-files:${agent}`;
+
+/** The draft files a mounted composer holds. */
+const holding = new WeakSet<AttachmentsStore>();
+
+/** Frees draft files no one can reach anymore, revoking their image previews. */
+const dropFiles = (files: AttachmentsStore) => {
+	if (!holding.has(files)) files.getState().clear();
+};
 
 /** Where a walk through an agent's earlier messages is kept, with the draft it put aside. */
 const walkKey = (agent: AgentId) => `history:${agent}`;
@@ -347,7 +357,14 @@ const linkedItem = async (
 };
 
 /** The composer for one agent, or nothing for an agent MaxHQ doesn't hold. */
-export const Composer = ({ agent, device, queued, timeline, dropTarget }: ComposerProps) => {
+export const Composer = ({
+	agent,
+	device,
+	queued,
+	timeline,
+	dropTarget,
+	onSending,
+}: ComposerProps) => {
 	useI18n();
 	const record = useView((state) => state.view.tables.agent.get(agent));
 	if (!record || record.control === "observed") return null;
@@ -359,6 +376,7 @@ export const Composer = ({ agent, device, queued, timeline, dropTarget }: Compos
 			queued={queued}
 			timeline={timeline}
 			dropTarget={dropTarget}
+			onSending={onSending}
 		/>
 	);
 };
@@ -369,12 +387,14 @@ const ComposerBody = ({
 	queued,
 	timeline,
 	dropTarget,
+	onSending,
 }: {
 	agent: Agent;
 	device: DeviceId;
 	queued: readonly TimelineItem[];
 	timeline: TimelineStore;
 	dropTarget: Element | null | undefined;
+	onSending: ((sending: boolean) => void) | undefined;
 }) => {
 	const { language } = useI18n();
 	const services = useServices();
@@ -436,6 +456,11 @@ const ComposerBody = ({
 	useSessionPills(agent.id, timeline, draft.segments, editor, where);
 	const [waitingForFiles, setWaitingForFiles] = useState(false);
 	const [sending, setSending] = useState(false);
+	useEffect(() => {
+		if (!sending || !onSending) return;
+		onSending(true);
+		return () => onSending(false);
+	}, [sending, onSending]);
 	const [over, setOver] = useState(false);
 	// The dragged agents over it, past its own agent.
 	const [agentOver, setAgentOver] = useState<readonly Agent[] | null>(null);
@@ -456,6 +481,10 @@ const ComposerBody = ({
 	);
 
 	useEffect(() => () => gitPills.getState().dispose(), [gitPills]);
+	useEffect(() => {
+		holding.add(attachments);
+		return () => void holding.delete(attachments);
+	}, [attachments]);
 
 	/** The agent as a pill, on the device its workspace is on. */
 	const agentRef = (other: Agent): AgentRef =>
@@ -650,7 +679,7 @@ const ComposerBody = ({
 	const changed = (change: EditorChange) => {
 		setDraft(change);
 		saveDraft(change.segments);
-		keepDraft(draftFilesKey(agent.id), attachments);
+		keepDraft(draftFilesKey(agent.id), attachments, dropFiles);
 		const store = attachments.getState();
 		// The draft a walk through earlier messages put aside keeps its files for Down.
 		const aside = keptValue<HistoryPosition | null>(walkKey(agent.id), null)?.draft ?? [];

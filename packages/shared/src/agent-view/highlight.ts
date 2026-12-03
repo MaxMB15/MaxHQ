@@ -156,30 +156,52 @@ export type Highlighter = {
 
 const CACHE_SIZE = 300;
 
+/**
+ * The most code the cache holds, in characters. Its tokens take many times
+ * that, so a few large files would otherwise hold tens of megabytes.
+ */
+export const CACHE_CHARS = 1_000_000;
+
 // With the length and language beside it, two blocks sharing a key is
 // unlikely enough for a display cache.
 const keyOf = (code: string, lang: Language) => `${lang}:${code.length}:${fnv1a(code)}`;
 
-/** A highlighter that runs `run` for code it hasn't highlighted yet. */
-export const createHighlighter = (run: Highlight): Highlighter => {
-	const cache = new Map<string, Lines>();
+/** Highlighted lines and the length of the code they came from. */
+type Cached = { readonly lines: Lines; readonly chars: number };
+
+/**
+ * A highlighter that runs `run` for code it hasn't highlighted yet, and
+ * caches up to `chars` characters of code.
+ */
+export const createHighlighter = (run: Highlight, chars = CACHE_CHARS): Highlighter => {
+	const cache = new Map<string, Cached>();
+	let held = 0;
 	// Code already on its way, so two rows with the same code share one job.
 	const inflight = new Map<string, Promise<Lines | null>>();
 
 	const cachedLines = (code: string, lang: Language): Lines | undefined => {
 		const key = keyOf(code, lang);
-		const lines = cache.get(key);
-		if (lines) {
+		const found = cache.get(key);
+		if (found) {
 			// Most recently used goes last, so the oldest is the first to go.
 			cache.delete(key);
-			cache.set(key, lines);
+			cache.set(key, found);
 		}
-		return lines;
+		return found?.lines;
 	};
 
-	const remember = (key: string, lines: Lines) => {
-		cache.set(key, lines);
-		if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value as string);
+	const forgetOldest = () => {
+		const [key, oldest] = cache.entries().next().value as [string, Cached];
+		cache.delete(key);
+		held -= oldest.chars;
+	};
+
+	// Code larger than the whole cache isn't kept: its view holds its lines.
+	const remember = (key: string, lines: Lines, size: number) => {
+		if (size > chars) return;
+		cache.set(key, { lines, chars: size });
+		held += size;
+		while (cache.size > CACHE_SIZE || held > chars) forgetOldest();
 	};
 
 	const highlight = (
@@ -196,7 +218,7 @@ export const createHighlighter = (run: Highlight): Highlighter => {
 			job = run(code, lang)
 				.catch(() => null)
 				.then((lines) => {
-					if (lines) remember(key, lines);
+					if (lines) remember(key, lines, code.length);
 					return lines;
 				})
 				.finally(() => inflight.delete(key));

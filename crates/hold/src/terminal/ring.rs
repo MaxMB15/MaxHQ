@@ -42,7 +42,20 @@ impl Ring {
         let over = (self.bytes.len() + data.len()).saturating_sub(self.cap);
         self.bytes.drain(..over);
         self.start += (over + skipped) as u64;
+        self.make_room(data.len());
         self.bytes.extend(data);
+    }
+
+    /// Grows the room for `more` bytes by doubling, but never past the cap.
+    /// Left to itself a `VecDeque` doubles past it, so reads of an odd size
+    /// could leave a full ring holding nearly twice the cap.
+    fn make_room(&mut self, more: usize) {
+        let need = self.bytes.len() + more;
+        let room = self.bytes.capacity();
+        if need > room {
+            let grown = need.max(room * 2).min(self.cap);
+            self.bytes.reserve_exact(grown - self.bytes.len());
+        }
     }
 
     /// Where a reader that has everything before `after` carries on, and
@@ -99,6 +112,23 @@ mod tests {
         ring.push(b"0123456789xyz");
         assert_eq!((ring.start(), ring.end()), (15, 23));
         assert_eq!(ring.read(15, 100).unwrap(), b"56789xyz");
+    }
+
+    #[test]
+    fn a_full_ring_takes_no_more_room_than_its_cap() {
+        let mut ring = Ring::new(RING_BYTES);
+        // Reads of 1000 bytes double the room to just under the cap, and
+        // once more to nearly twice it.
+        for _ in 0..3 * RING_BYTES / 1000 {
+            ring.push(&[b'x'; 1000]);
+        }
+        assert_eq!(ring.end() - ring.start(), RING_BYTES as u64);
+        assert!(
+            ring.bytes.capacity() <= RING_BYTES,
+            "{}",
+            ring.bytes.capacity()
+        );
+        assert_eq!(ring.read(ring.end() - 3, 10).unwrap(), b"xxx");
     }
 
     #[test]

@@ -602,9 +602,17 @@ impl Manager {
         if let Some(lead) = self.parents.remove(&agent) {
             self.subs.remove(&agent);
             self.pace.forget(agent);
+            self.forget_cards(agent);
             self.hub.apply_held([Change::Remove {
                 key: EntityKey::Agent(agent),
             }]);
+            // A finished Claude sub-agent is read back from its transcript
+            // when it's opened, so its timeline can go. Other vendors keep
+            // theirs, having nowhere to read it back from.
+            let vendor = self.held.get(&lead).map(Held::vendor);
+            if vendor == Some(Vendor::Claude) {
+                self.drop_unwatched([agent]);
+            }
             self.publish(lead);
             return;
         }

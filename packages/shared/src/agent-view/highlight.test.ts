@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from "vitest";
 
+import { HIGHLIGHT_BYTES } from "./code-text";
 import {
+	CACHE_CHARS,
 	codeColors,
 	createHighlighter,
 	isBold,
@@ -107,5 +109,31 @@ describe("createHighlighter", () => {
 		for (let i = 0; i < 299; i++) await highlighter.highlight(`code ${i}`, "go");
 		expect(highlighter.cachedLines("first", "go")).toBeDefined();
 		expect(highlighter.cachedLines("second", "go")).toBeUndefined();
+	});
+
+	it("forgets the oldest code once the cache holds more characters than it may", async () => {
+		const highlighter = createHighlighter(async (code) => linesOf(code), 100);
+		const first = "a".repeat(60);
+		const second = "b".repeat(60);
+		await highlighter.highlight(first, "go");
+		expect(highlighter.cachedLines(first, "go")).toBeDefined();
+		await highlighter.highlight(second, "go");
+		expect(highlighter.cachedLines(first, "go")).toBeUndefined();
+		expect(highlighter.cachedLines(second, "go")).toBeDefined();
+	});
+
+	it("gives code larger than the whole cache its colours without keeping them", async () => {
+		const highlighter = createHighlighter(async (code) => linesOf(code), 100);
+		await highlighter.highlight("small", "go");
+		const large = "x".repeat(101);
+		expect(await highlighter.highlight(large, "go", Number.POSITIVE_INFINITY)).toEqual(
+			linesOf(large)
+		);
+		expect(highlighter.cachedLines(large, "go")).toBeUndefined();
+		expect(highlighter.cachedLines("small", "go")).toBeDefined();
+	});
+
+	it("has room for the largest file the viewer colours", () => {
+		expect(HIGHLIGHT_BYTES).toBeLessThanOrEqual(CACHE_CHARS);
 	});
 });

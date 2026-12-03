@@ -19,6 +19,16 @@ export const missingAgent = (
 ): "loading" | "gone" =>
 	status.state === "loading" || stillSyncing(view, now) ? "loading" : "gone";
 
+/**
+ * Whether the feed opens at its end: when it wasn't opened for a prompt, or
+ * when it went to that prompt before, as a screen that let its feed go
+ * while hidden opens it again at the end.
+ */
+export const opensAtEnd = (
+	attention: AttentionId | undefined,
+	went: AttentionId | undefined
+): boolean => attention === undefined || attention === went;
+
 /** Where the feed goes for a prompt: its card's row, the end, or nowhere yet. */
 export type FeedScroll = number | "end" | null;
 
