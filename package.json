@@ -6,11 +6,11 @@
 	"packageManager": "pnpm@12.8.1+sha512.f64ba907507f5ceafe06c8d38e6052d0179444580ec1279ddd5bfc11cb48aa8a2644b66598e07e761da84872a9fc57d5f902b87fa49d024198d558612aabbe45",
 	"scripts": {
 		"prepare": "sh scripts/install-hooks.sh",
-		"format": "prettier --write \"{apps,packages}/**/*.{ts,tsx,js,jsx,json,css,md,html}\" \"scripts/**/*.{mjs,md}\" \".github/**/*.{yml,yaml}\" \"*.{json,mjs,yaml,md}\"",
-		"format:check": "prettier --check \"{apps,packages}/**/*.{ts,tsx,js,jsx,json,css,md,html}\" \"scripts/**/*.{mjs,md}\" \".github/**/*.{yml,yaml}\" \"*.{json,mjs,yaml,md}\"",
-		"lint": "pnpm check:translations && pnpm check:guide && eslint apps/desktop apps/mobile packages scripts",
-		"lint:fix": "eslint apps/desktop apps/mobile packages scripts --fix",
-		"typecheck": "pnpm --filter ./apps/desktop --filter ./apps/mobile --filter ./packages/shared typecheck",
+		"format": "prettier --write \"{apps,packages}/**/*.{ts,tsx,js,jsx,json,css,md,html}\" \"site/**/*.{ts,tsx,js,jsx,mjs,json,css,md,html}\" \"scripts/**/*.{mjs,md}\" \".github/**/*.{yml,yaml}\" \"*.{json,mjs,yaml,md}\"",
+		"format:check": "prettier --check \"{apps,packages}/**/*.{ts,tsx,js,jsx,json,css,md,html}\" \"site/**/*.{ts,tsx,js,jsx,mjs,json,css,md,html}\" \"scripts/**/*.{mjs,md}\" \".github/**/*.{yml,yaml}\" \"*.{json,mjs,yaml,md}\"",
+		"lint": "pnpm check:translations && pnpm check:guide && eslint apps/desktop apps/mobile packages scripts site",
+		"lint:fix": "eslint apps/desktop apps/mobile packages scripts site --fix",
+		"typecheck": "pnpm --filter ./apps/desktop --filter ./apps/mobile --filter ./packages/shared --filter ./site typecheck",
 		"dev": "pnpm --filter ./apps/desktop tauri:dev",
 		"dev:web": "pnpm --filter ./apps/desktop dev",
 		"mobile": "pnpm --filter ./apps/mobile",
@@ -22,11 +22,12 @@
 		"tauri": "pnpm --filter ./apps/desktop tauri",
 		"bindings": "MAXHQ_REGENERATE=1 cargo test -p maxhq-protocol -p maxhq-desktop generated_",
 		"guide:map": "MAXHQ_REGENERATE=1 cargo test -p maxhq-core generated_guide && pnpm --filter ./apps/desktop exec vitest run src/guide/map.test.ts --update=all",
-		"test": "cargo test --workspace && pnpm --filter ./apps/desktop test && pnpm --filter ./apps/mobile test && pnpm --filter ./packages/shared test && node --test \"scripts/**/*.test.mjs\"",
+		"test": "cargo test --workspace && pnpm --filter ./apps/desktop test && pnpm --filter ./apps/mobile test && pnpm --filter ./packages/shared test && pnpm --filter ./site test && node --test \"scripts/**/*.test.mjs\"",
 		"test:rust": "cargo test --workspace",
 		"test:desktop": "pnpm --filter ./apps/desktop test",
 		"test:mobile": "pnpm --filter ./apps/mobile test",
 		"test:shared": "pnpm --filter ./packages/shared test",
+		"test:site": "pnpm --filter ./site test",
 		"test:scripts": "node --test \"scripts/**/*.test.mjs\"",
 		"bench": "cargo bench --workspace --bench '*' --",
 		"check:ai-files": "sh scripts/check-ai-files.sh",
@@ -39,6 +40,9 @@
 		"{apps,packages}/**/*.{ts,tsx,js,jsx,json,css,md,html}": [
 			"prettier --write"
 		],
+		"site/**/*.{ts,tsx,js,jsx,mjs,json,css,md,html}": [
+			"prettier --write"
+		],
 		"scripts/**/*.{mjs,md}": [
 			"prettier --write"
 		],
@@ -48,7 +52,7 @@
 		"./*.{json,mjs,yaml,md}": [
 			"prettier --write"
 		],
-		"{apps,packages,scripts}/**/*.{ts,tsx,mjs}": [
+		"{apps,packages,scripts,site}/**/*.{ts,tsx,mjs}": [
 			"eslint --fix"
 		],
 		"*.rs": [

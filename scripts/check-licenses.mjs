@@ -35,6 +35,11 @@ const exceptions = new Map([
 	// mdn-data is CSS reference data under CC0, which asks nothing of us. It
 	// comes with react-native-svg, for the phone's icons.
 	["mdn-data", "CC0-1.0"],
+	// The website serves these two fonts. The SIL Open Font License lets them
+	// ship with any program as long as the license goes too, so the site's
+	// build copies it next to them (site/scripts/build.mjs).
+	["@fontsource-variable/archivo", "OFL-1.1"],
+	["@fontsource-variable/geist-mono", "OFL-1.1"],
 ]);
 
 // Packages whose package.json names no license, with the license their
