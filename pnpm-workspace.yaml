@@ -5,6 +5,7 @@ packages:
   - apps/desktop
   - apps/mobile
   - packages/shared
+  - site
 
 # Versions that more than one package.json uses. ESLint runs from the root and
 # parses with TypeScript, so it gets the same TypeScript as the app. React is
