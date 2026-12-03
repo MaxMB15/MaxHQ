@@ -20519,6 +20519,23 @@
           "description": "When the vendor reported these numbers, which can be earlier than\nwhen `maxd` read them from a cache.",
           "$ref": "#/$defs/Timestamp"
         },
+        "reset_credit_expiry": {
+          "description": "When each banked reset Codex listed expires, soonest first, with\n`None` for one that never expires. Codex may list fewer than\n[`Self::reset_credits`] and says nothing of the rest. Unset when\n`maxd` hasn't read the list for the count shown, for other vendors,\nand from a `maxd` from before [`crate::message::RESET_EXPIRY_SINCE`].\nSince protocol 72.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "reset_credits": {
           "description": "How many rate-limit resets Codex holds banked for the account,\nwhich [`crate::message::ClientMessage::UseResetCredit`] spends.\nUnset for other vendors, when Codex didn't say, and from a `maxd`\nfrom before [`crate::message::RESET_CREDITS_SINCE`]. Since\nprotocol 58.",
           "type": [

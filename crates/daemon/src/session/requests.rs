@@ -255,6 +255,7 @@ impl Manager {
             | ClientMessage::Sync { .. }
             | ClientMessage::MarkSeen { .. }
             | ClientMessage::RefreshUsage { .. }
+            | ClientMessage::UsageOpened {}
             | ClientMessage::Ping { .. }
             | ClientMessage::CreateWorkspace { .. }
             | ClientMessage::StartWorkspace { .. }

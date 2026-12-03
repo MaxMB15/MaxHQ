@@ -51,6 +51,9 @@ pub const KEEP_DELTAS: usize = 4096;
 pub enum Command {
     /// Check usage now, for one account or all of them.
     RefreshUsage(Option<AccountId>),
+    /// A client opened its usage view, so list when banked resets expire
+    /// unless that was read lately.
+    UsageOpened,
 }
 
 /// A lead agent's activity changed, as its observer or the session manager
@@ -127,6 +130,9 @@ struct State {
     /// Each account's banked resets as last read, and when. A reading
     /// that doesn't say, such as a rollout's, shows this count.
     reset_credits: HashMap<AccountId, (Timestamp, u32)>,
+    /// When each account's banked resets expire, as last listed. A reading
+    /// that doesn't list them shows these while its count is the same.
+    reset_expiry: HashMap<AccountId, Listed>,
     /// Where each account's models are kept across restarts, once `maxd`
     /// says. None in tests that don't need it.
     models_db: Option<Db>,
@@ -167,6 +173,17 @@ struct Named {
 struct FromCli {
     models: Vec<ModelChoice>,
     usage: Option<Usage>,
+}
+
+/// The expiry dates of an account's banked resets, as one reading listed
+/// them.
+struct Listed {
+    /// When that reading was made.
+    at: Timestamp,
+    /// How many were banked then.
+    count: u32,
+    /// When each expires, as [`Usage::reset_credit_expiry`] has it.
+    expiry: Vec<Option<Timestamp>>,
 }
 
 /// A client's starting point: the state it lacks, then every later delta.
@@ -218,6 +235,7 @@ impl Hub {
                     taking_over: HashSet::new(),
                     from_clis: HashMap::new(),
                     reset_credits: HashMap::new(),
+                    reset_expiry: HashMap::new(),
                     models_db: None,
                     inboxes: HashMap::new(),
                     pulls: HashMap::new(),
@@ -530,6 +548,19 @@ impl Hub {
         let state = self.lock();
         let usage = state.from_clis.get(&account)?.usage.as_ref()?;
         Some(usage.checked_at)
+    }
+
+    /// How many resets an account has banked as last read, and when their
+    /// expiry dates were last listed and for how many.
+    pub fn banked_resets(&self, account: AccountId) -> (Option<u32>, Option<(Timestamp, u32)>) {
+        let state = self.lock();
+        (
+            state.reset_credits.get(&account).map(|(_, count)| *count),
+            state
+                .reset_expiry
+                .get(&account)
+                .map(|listed| (listed.at, listed.count)),
+        )
     }
 
     /// The workspace for a folder on this device, creating it and its
@@ -1177,13 +1208,14 @@ impl State {
 
     /// An account reported without models keeps the ones its CLI reported,
     /// and keeps its CLI's usage while that's the newer reading. Its usage
-    /// shows the banked resets last read from either.
+    /// shows the banked resets last read from either, and when they expire
+    /// as last listed while the count is the same.
     fn with_cli_reports(&mut self, mut account: Account) -> Account {
         let id = account.id;
         let reported = self.from_clis.get(&id);
         let cli_usage = reported.and_then(|reported| reported.usage.as_ref());
-        // A count moves only when it changes, so a count this shows on a
-        // later reading never outweighs one read after it.
+        // A count or list moves only when it changes, so one this shows on
+        // a later reading never outweighs one read after it.
         for usage in account.usage.iter().chain(cli_usage) {
             if let Some(count) = usage.reset_credits {
                 let last = self
@@ -1192,6 +1224,20 @@ impl State {
                     .or_insert((usage.checked_at, count));
                 if last.1 != count && last.0 <= usage.checked_at {
                     *last = (usage.checked_at, count);
+                }
+                if let Some(expiry) = &usage.reset_credit_expiry {
+                    let changed = self.reset_expiry.get(&id).is_none_or(|listed| {
+                        listed.at <= usage.checked_at
+                            && (listed.count != count || listed.expiry != *expiry)
+                    });
+                    if changed {
+                        let listed = Listed {
+                            at: usage.checked_at,
+                            count,
+                            expiry: expiry.clone(),
+                        };
+                        self.reset_expiry.insert(id, listed);
+                    }
                 }
             }
         }
@@ -1210,10 +1256,16 @@ impl State {
                 }
             }
         }
-        if let Some(usage) = &mut account.usage
-            && let Some((_, count)) = self.reset_credits.get(&id)
-        {
-            usage.reset_credits = Some(*count);
+        if let Some(usage) = &mut account.usage {
+            if let Some((_, count)) = self.reset_credits.get(&id) {
+                usage.reset_credits = Some(*count);
+            }
+            // A list read for another count no longer says which are left.
+            usage.reset_credit_expiry = self
+                .reset_expiry
+                .get(&id)
+                .filter(|listed| usage.reset_credits == Some(listed.count))
+                .map(|listed| listed.expiry.clone());
         }
         account
     }
@@ -1507,24 +1559,33 @@ mod tests {
         assert!(models(&third, id).is_empty());
     }
 
-    fn reset_credits(hub: &Hub, account: AccountId) -> Option<u32> {
+    fn shown_usage(hub: &Hub, account: AccountId) -> Option<Usage> {
         match hub.get(&EntityKey::Account(account)) {
-            Some(Entity::Account(account)) => account.usage?.reset_credits,
+            Some(Entity::Account(account)) => account.usage,
             other => panic!("no account: {other:?}"),
         }
     }
 
-    #[test]
-    fn a_reading_that_doesnt_say_shows_the_last_banked_resets() {
-        let hub = hub();
-        let id = AccountId::derive("codex");
-        let usage = |at: u64, count: Option<u32>| Usage {
+    fn reset_credits(hub: &Hub, account: AccountId) -> Option<u32> {
+        shown_usage(hub, account)?.reset_credits
+    }
+
+    fn reset_expiry(hub: &Hub, account: AccountId) -> Option<Vec<Option<Timestamp>>> {
+        shown_usage(hub, account)?.reset_credit_expiry
+    }
+
+    fn codex_usage(at: u64, count: Option<u32>) -> Usage {
+        Usage {
             checked_at: Timestamp(at),
             source: maxhq_protocol::model::UsageSource::CodexAppServer,
             windows: Vec::new(),
             reset_credits: count,
-        };
-        let account = |usage: Usage| Change::Upsert {
+            reset_credit_expiry: None,
+        }
+    }
+
+    fn codex_account(id: AccountId, usage: Usage) -> Change {
+        Change::Upsert {
             value: Entity::Account(Account {
                 id,
                 device: DeviceId::derive("test"),
@@ -1542,7 +1603,15 @@ mod tests {
                 origin: None,
                 model_server: None,
             }),
-        };
+        }
+    }
+
+    #[test]
+    fn a_reading_that_doesnt_say_shows_the_last_banked_resets() {
+        let hub = hub();
+        let id = AccountId::derive("codex");
+        let usage = codex_usage;
+        let account = |usage: Usage| codex_account(id, usage);
         hub.apply([account(usage(10, Some(2)))]);
         assert_eq!(reset_credits(&hub, id), Some(2));
 
@@ -1564,6 +1633,47 @@ mod tests {
         // A newer one does.
         hub.apply([account(usage(50, Some(0)))]);
         assert_eq!(reset_credits(&hub, id), Some(0));
+    }
+
+    #[test]
+    fn the_listed_expiry_dates_last_while_the_count_does() {
+        let hub = hub();
+        let id = AccountId::derive("codex");
+        let account = |usage: Usage| codex_account(id, usage);
+        let listed = |at: u64, count: u32, expiry: Vec<Option<Timestamp>>| Usage {
+            reset_credit_expiry: Some(expiry),
+            ..codex_usage(at, Some(count))
+        };
+        let two = vec![Some(Timestamp(5_000)), None];
+        hub.apply([account(listed(10, 2, two.clone()))]);
+        assert_eq!(reset_expiry(&hub, id), Some(two.clone()));
+        assert_eq!(hub.banked_resets(id), (Some(2), Some((Timestamp(10), 2))));
+
+        // Reads that only count, or a rollout that says nothing, keep them.
+        hub.apply([account(codex_usage(20, Some(2)))]);
+        assert_eq!(reset_expiry(&hub, id), Some(two.clone()));
+        hub.set_usage(id, codex_usage(30, None));
+        assert_eq!(reset_expiry(&hub, id), Some(two.clone()));
+        // The same list again doesn't count as a new one.
+        hub.apply([account(listed(35, 2, two.clone()))]);
+        assert_eq!(hub.banked_resets(id), (Some(2), Some((Timestamp(10), 2))));
+
+        // Once a reset is spent the old list no longer says which is left.
+        hub.set_usage(id, codex_usage(40, Some(1)));
+        assert_eq!(reset_expiry(&hub, id), None);
+        assert_eq!(hub.banked_resets(id), (Some(1), Some((Timestamp(10), 2))));
+
+        // A list for the new count shows, and an older one changes nothing.
+        let one = vec![None];
+        hub.set_usage(id, listed(50, 1, one.clone()));
+        assert_eq!(reset_expiry(&hub, id), Some(one.clone()));
+        hub.apply([account(listed(38, 2, two.clone()))]);
+        assert_eq!(reset_expiry(&hub, id), Some(one));
+        assert_eq!(hub.banked_resets(id), (Some(1), Some((Timestamp(50), 1))));
+
+        // None left shows no dates.
+        hub.apply([account(codex_usage(60, Some(0)))]);
+        assert_eq!(reset_expiry(&hub, id), None);
     }
 
     fn inbox(hub: &Hub) -> Inbox {

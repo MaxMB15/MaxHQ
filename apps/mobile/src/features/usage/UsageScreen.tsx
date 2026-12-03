@@ -3,20 +3,22 @@
 
 // Plan usage, as the desktop's usage popover shows it: each Claude and
 // Codex login with its windows, how much of each is used and when it
-// resets, and Cursor's month once a Mac turns Cursor usage on. Below them,
-// a cloud model server with credits, such as OpenRouter, shows what's
-// left. Pulling the list down checks usage now.
+// resets, and Cursor's month once a Mac turns Cursor usage on. A Codex
+// login says how many resets it has banked and when the next one expires,
+// which opening the screen asks each device to list unless it did lately.
+// Below them, a cloud model server with credits, such as OpenRouter, shows
+// what's left. Pulling the list down checks usage now.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { type CreditsView, serverCreditRows } from "@maxhq/shared/local-models/credits";
 import { formatAgo, formatPercent } from "@maxhq/shared/status/format";
-import { resetCreditsLine } from "@maxhq/shared/status/reset-credits";
+import { resetCreditsLine, resetExpiryLine } from "@maxhq/shared/status/reset-credits";
 import {
 	accountName,
 	accountWindows,
@@ -56,6 +58,9 @@ export const UsageScreen = ({ navigation }: ScreenProps<"Usage">) => {
 	const credited = serverCreditRows(view, now);
 	const checked = newestUsageCheck(view);
 	const [failure, setFailure] = useState<string | null>(null);
+	useEffect(() => {
+		void source.usageOpened();
+	}, [source]);
 	const refreshControl = usePullToRefresh(() => {
 		setFailure(null);
 		return source.refreshUsage(null).then(
@@ -133,6 +138,7 @@ const AccountSection = ({
 	const note = weekNote(windows, now);
 	// Only the desktop app spends a reset, so the phone shows the count alone.
 	const banked = resetCreditsLine(account);
+	const expiry = banked ? resetExpiryLine(account, now) : undefined;
 	return (
 		<View style={[styles.account, !first && styles.line, limited && styles.limited]}>
 			<View style={styles.head}>
@@ -148,6 +154,11 @@ const AccountSection = ({
 			))}
 			{note ? <Text style={[styles.note, styles.busyText]}>{note}</Text> : null}
 			{banked ? <Text style={styles.note}>{banked}</Text> : null}
+			{expiry ? (
+				<Text style={[styles.note, expiry.tone === "warn" && styles.busyText]}>
+					{expiry.text}
+				</Text>
+			) : null}
 			{failureNote ? <Text style={styles.note}>{failureNote}</Text> : null}
 		</View>
 	);

@@ -119,6 +119,19 @@
       ]
     },
     {
+      "description": "Says you opened the usage view, so `maxd` reads when each banked\nCodex reset expires unless it read that lately. Nothing else is\nread and nothing is answered. Since protocol 72,\n[`RESET_EXPIRY_SINCE`].",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "usage_opened"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
       "description": "Checks the connection is alive.",
       "type": "object",
       "properties": {

@@ -780,6 +780,7 @@ export const ACTIONS: Case[] = [
 export const UNITS: Case[] = [
 	["markSeen", (s) => s.markSeen("agent-1"), { kind: "mark_seen", agent: "agent-1" }],
 	["refreshUsage", (s) => s.refreshUsage(null), { kind: "refresh_usage", account: null }],
+	["usageOpened", (s) => s.usageOpened(), { kind: "usage_opened" }],
 	["refreshLinks", (s) => s.refreshLinks("link-1"), { kind: "refresh_links", link: "link-1" }],
 	["restartMaxd", (s) => s.restartMaxd("link-1"), { kind: "restart_maxd", link: "link-1" }],
 	["removeDevice", (s) => s.removeDevice("link-1"), { kind: "remove_device", link: "link-1" }],

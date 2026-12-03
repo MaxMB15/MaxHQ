@@ -2,16 +2,23 @@
 // Copyright (c) 2026 Max Boksem
 
 // A Codex account's banked rate-limit resets. The usage popover and the
-// phone's Usage card say how many are banked under the account. On the
-// desktop, Use reset spends one, which can't be undone, so it asks first
-// and shows only where the account's device has a maxd that knows the
-// request. Codex makes the request with its own sign-in on that device.
+// phone's Usage card say how many are banked under the account, and when
+// the next one expires once maxd has listed them. On the desktop, Use reset
+// spends one, which can't be undone, so it asks first and shows only where
+// the account's device has a maxd that knows the request. Codex makes the
+// request with its own sign-in on that device.
 
 import { createStore } from "zustand/vanilla";
 
-import { t } from "../i18n";
+import { formatDate, t } from "../i18n";
 
-import { RESET_CREDITS_SINCE, type Account, type AccountId, type ActionOutcome } from "../bindings";
+import {
+	RESET_CREDITS_SINCE,
+	type Account,
+	type AccountId,
+	type ActionOutcome,
+	type Timestamp,
+} from "../bindings";
 import type { Ask, Result } from "../data/request-source";
 import { errorText } from "../timeline/store";
 import type { ViewState } from "../view/replica";
@@ -26,11 +33,17 @@ export type ResetCreditCalls = {
 	 * login it is. Only the desktop app may: every other client is refused.
 	 */
 	readonly useResetCredit: (account: AccountId) => Promise<Result<ActionOutcome>>;
+	/**
+	 * Says the usage view opened, so each device lists when its banked
+	 * Codex resets expire unless it did lately. It only hurries a read.
+	 */
+	readonly usageOpened: () => Promise<Result<null>>;
 };
 
 /** The banked reset calls, each one request over `ask`. */
 export const resetCreditCalls = (ask: Ask): ResetCreditCalls => ({
 	useResetCredit: (account) => ask({ kind: "use_reset_credit", account }),
+	usageOpened: () => ask({ kind: "usage_opened" }),
 });
 
 /** How many resets a Codex account has banked, or null when nothing said. */
@@ -42,6 +55,109 @@ export const resetCreditsLine = (account: Account): string | undefined => {
 	const count = resetCredits(account);
 	if (count === null || count <= 0) return undefined;
 	return t("{{count, number}} reset banked", { count });
+};
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+/** How close the next expiry is when its line turns to the warning tone. */
+export const EXPIRY_WARNING = 3 * DAY;
+
+/** When a Codex account's banked resets expire, as far as Codex listed them. */
+export type ResetExpiry = {
+	/** How many are banked. */
+	readonly count: number;
+	/** The soonest listed expiry still to come, or null when none listed has one. */
+	readonly next: Timestamp | null;
+	/** How many of those listed never expire. */
+	readonly never: number;
+	/** How many Codex listed, which can be fewer than are banked. */
+	readonly listed: number;
+};
+
+/**
+ * When the account's banked resets expire, or null when none are banked or
+ * maxd hasn't listed them for the count shown. A date already past is left
+ * out, since the next check takes that reset off the count.
+ */
+export const resetExpiry = (account: Account, now: Timestamp): ResetExpiry | null => {
+	const count = resetCredits(account);
+	const listed = account.usage?.reset_credit_expiry;
+	if (count === null || count <= 0 || !listed?.length) return null;
+	let next: Timestamp | null = null;
+	let never = 0;
+	for (const at of listed) {
+		if (at === null) never += 1;
+		else if (at > now && (next === null || at < next)) next = at;
+	}
+	return { count, next, never, listed: Math.min(listed.length, count) };
+};
+
+/**
+ * When `at` comes, as the expiry line says it: within the hour, in hours
+ * under a day, in whole days under a week, and as a date after that, with
+ * the year when it isn't this one. `only` says it's the one reset banked.
+ */
+const expiresText = (at: Timestamp, now: Timestamp, only: boolean): string => {
+	const left = at - now;
+	if (left < HOUR) return only ? t("Expires within the hour") : t("Next expires within the hour");
+	if (left < DAY) {
+		const count = Math.floor(left / HOUR);
+		return only
+			? t("Expires in {{count, number}} hours", { count })
+			: t("Next expires in {{count, number}} hours", { count });
+	}
+	if (left < 7 * DAY) {
+		const count = Math.floor(left / DAY);
+		return only
+			? t("Expires in {{count, number}} days", { count })
+			: t("Next expires in {{count, number}} days", { count });
+	}
+	const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+	const date = formatDate(at, {
+		month: "short",
+		day: "numeric",
+		...(sameYear ? {} : { year: "numeric" }),
+	});
+	return only ? t("Expires {{date}}", { date }) : t("Next expires {{date}}", { date });
+};
+
+/** The line under the banked count that says when they expire, and how it reads. */
+export type ResetExpiryLine = {
+	readonly text: string;
+	/** `warn` when the next one expires within {@link EXPIRY_WARNING}. */
+	readonly tone: "quiet" | "warn";
+};
+
+/**
+ * When a Codex account's banked resets expire, such as "Next expires Dec
+ * 14" or "Expires in 2 days", with those that never expire said plainly. A
+ * list Codex cut short says how many it listed rather than guess the rest.
+ * None when maxd hasn't listed them, as one from before protocol 72 never
+ * does.
+ */
+export const resetExpiryLine = (account: Account, now: Timestamp): ResetExpiryLine | undefined => {
+	const expiry = resetExpiry(account, now);
+	if (!expiry) return undefined;
+	const { count, next, never, listed } = expiry;
+	const parts: string[] = [];
+	if (next !== null) parts.push(expiresText(next, now, count === 1));
+	if (next === null && never >= count) {
+		parts.push(count === 1 ? t("Never expires") : t("None of them expire"));
+	} else if (never > 0) {
+		parts.push(t("{{count, number}} never expires", { count: never }));
+	}
+	if (parts.length === 0) return undefined;
+	if (listed < count) {
+		parts.push(
+			t("Codex gave dates for {{listed, number}} of {{total, number}}", {
+				listed,
+				total: count,
+			})
+		);
+	}
+	const soon = next !== null && next - now < EXPIRY_WARNING;
+	return { text: parts.join(" · "), tone: soon ? "warn" : "quiet" };
 };
 
 /**
@@ -125,7 +241,7 @@ export type ResetSpends = { readonly spends: ReadonlyMap<AccountId, ResetSpend> 
  * line outlives the popover closing. A second press while one is out sends
  * nothing.
  */
-export const resetSpends = (calls: ResetCreditCalls) => {
+export const resetSpends = (calls: Pick<ResetCreditCalls, "useResetCredit">) => {
 	const store = createStore<ResetSpends>(() => ({ spends: new Map() }));
 	const put = (account: AccountId, spend: ResetSpend) =>
 		store.setState((s) => ({ spends: new Map(s.spends).set(account, spend) }));

@@ -1824,6 +1824,14 @@ pub struct Usage {
     /// protocol 58.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<u32>,
+    /// When each banked reset Codex listed expires, soonest first, with
+    /// `None` for one that never expires. Codex may list fewer than
+    /// [`Self::reset_credits`] and says nothing of the rest. Unset when
+    /// `maxd` hasn't read the list for the count shown, for other vendors,
+    /// and from a `maxd` from before [`crate::message::RESET_EXPIRY_SINCE`].
+    /// Since protocol 72.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_credit_expiry: Option<Vec<Option<Timestamp>>>,
 }
 
 /// Where a usage reading came from.

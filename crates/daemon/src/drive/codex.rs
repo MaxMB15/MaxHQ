@@ -718,7 +718,7 @@ impl CodexServer {
         if self.rpc.waiting(|call| matches!(call, Call::RateLimits)) {
             return;
         }
-        let params = json!({ "excludeResetCreditDetails": true });
+        let params = crate::usage::codex::limits::params(false);
         self.rpc
             .send("account/rateLimits/read", params, Call::RateLimits, fx);
     }

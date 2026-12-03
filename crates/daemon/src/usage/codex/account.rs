@@ -6,6 +6,11 @@
 //! stops it again, unless an agent's app-server for the login read the
 //! limits lately, which shows them already. The first check also lists
 //! the models, so the app can offer them before an agent runs.
+//!
+//! Checks read only how many resets are banked. Listing them with their
+//! expiry dates is a separate lookup on Codex's side, so a check asks for
+//! the list only when it can have changed or you're looking: see
+//! [`wants_list`].
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,6 +43,15 @@ const LAST_RETRY: Duration = CHECK_EVERY;
 /// How recent an agent's reading of the limits has to be for a check to
 /// skip its own: a check apart, and a minute for its app-server to answer.
 const FRESH: Duration = Duration::from_secs(CHECK_EVERY.as_secs() + 60);
+
+/// How long a list of the banked resets lasts while the count stays the
+/// same. A reset that expires as another is granted leaves the count
+/// unchanged, and this finds it within the hour at one lookup an hour.
+const LIST_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// How old the list may be when you open the usage view before it's read
+/// again, so opening it often costs at most one lookup in this long.
+const LIST_OPENED: Duration = Duration::from_secs(10 * 60);
 
 /// What the app shows before the first check, and keeps unless you rename
 /// the account.
@@ -74,10 +88,23 @@ pub fn initial(home: &Home, hub: &Hub) -> Account {
 enum Wake {
     /// Time to read the limits.
     Check,
+    /// A client opened its usage view.
+    Opened,
     /// A rollout showed newer limits.
     Rollout,
     /// Nothing to act on.
     Nothing,
+}
+
+/// Why a wait between checks ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Woke {
+    /// The time ran out.
+    Timer,
+    /// You asked for a check.
+    Refresh,
+    /// You opened the usage view and the list of banked resets is due.
+    Opened,
 }
 
 /// The account task's state between wakes.
@@ -89,6 +116,9 @@ struct Watch {
     rollouts: watch::Receiver<HashMap<AccountId, Reading>>,
     /// Whether the models were listed since the last failed start.
     listed: bool,
+    /// When this task last asked Codex to list the banked resets, and how
+    /// many were banked then, whether or not a list came back.
+    asked_list: Option<(Timestamp, u32)>,
 }
 
 /// Keeps one login's account entity current until the process exits.
@@ -107,16 +137,18 @@ async fn watch_with(hub: Hub, home: Home, program: impl Fn() -> Option<PathBuf>)
         home,
         account,
         listed: false,
+        asked_list: None,
     };
     task.take_rollout();
     task.publish();
     let mut retry = FIRST_RETRY;
-    let mut asked = false;
+    let mut woke = Woke::Timer;
     loop {
-        let wait = if !asked && task.read_lately() {
+        let opened = woke == Woke::Opened;
+        let wait = if woke == Woke::Timer && task.read_lately() && !task.list_due() {
             CHECK_EVERY
         } else {
-            match task.read(&program).await {
+            match task.read(&program, opened).await {
                 Ok(()) => {
                     retry = FIRST_RETRY;
                     CHECK_EVERY
@@ -134,23 +166,51 @@ async fn watch_with(hub: Hub, home: Home, program: impl Fn() -> Option<PathBuf>)
                 }
             }
         };
-        asked = task.wait(wait).await;
+        woke = task.wait(wait).await;
     }
+}
+
+/// Whether a check should list the banked resets with their expiry dates,
+/// given how many are banked, the last list and whether you just opened
+/// the usage view: when the count differs from that list's, since a reset
+/// was spent, granted or expired; when the list is [`LIST_EVERY`] old; and
+/// when you open the view and it's [`LIST_OPENED`] old. The first check
+/// lists them unless it's known none are banked, so a count needs no
+/// second read, and after that with none banked there's nothing to list.
+fn wants_list(
+    count: Option<u32>,
+    last: Option<(Timestamp, u32)>,
+    opened: bool,
+    now: Timestamp,
+) -> bool {
+    let Some((at, listed)) = last else {
+        return count != Some(0);
+    };
+    let Some(count) = count.filter(|count| *count > 0) else {
+        return false;
+    };
+    let age = Duration::from_millis(now.0.saturating_sub(at.0));
+    listed != count || age >= LIST_EVERY || (opened && age >= LIST_OPENED)
 }
 
 impl Watch {
     /// Starts an app-server, reads the login and its limits, and the models
-    /// when they weren't listed yet, then stops it.
-    async fn read(&mut self, program: &impl Fn() -> Option<PathBuf>) -> Result<(), Error> {
+    /// when they weren't listed yet, then stops it. `opened` says you just
+    /// opened the usage view.
+    async fn read(
+        &mut self,
+        program: &impl Fn() -> Option<PathBuf>,
+        opened: bool,
+    ) -> Result<(), Error> {
         let program = program().ok_or(Error::NotFound)?;
         let mut server = AppServer::start(&program, &self.home.dir).await?;
-        let read = self.read_from(&mut server).await;
+        let read = self.read_from(&mut server, opened).await;
         server.stop().await;
         read
     }
 
     /// [`Watch::read`] through an app-server that started.
-    async fn read_from(&mut self, server: &mut AppServer) -> Result<(), Error> {
+    async fn read_from(&mut self, server: &mut AppServer, opened: bool) -> Result<(), Error> {
         if !self.listed {
             match list_models(server).await {
                 Ok(models) => {
@@ -161,9 +221,49 @@ impl Watch {
                 Err(error) => tracing::debug!(%error, "codex model/list failed"),
             }
         }
-        check(server, &mut self.account).await?;
+        let list = self.wants_list(opened);
+        check(server, &mut self.account, list).await?;
+        let now = Timestamp::now();
+        let count = self
+            .account
+            .usage
+            .as_ref()
+            .and_then(|usage| usage.reset_credits);
+        // A count this check read that differs from the list's lists them
+        // now rather than a check later.
+        let again = !list && count.is_some() && wants_list(count, self.last_list(), false, now);
+        if list || again {
+            self.asked_list = Some((now, count.unwrap_or(0)));
+        }
+        if again && let Err(error) = read_limits(server, &mut self.account, true).await {
+            tracing::debug!(%error, "couldn't list the codex resets");
+        }
         self.publish();
         Ok(())
+    }
+
+    /// The last list of the banked resets: this task's own ask, or a newer
+    /// one, such as the read after a reset was spent.
+    fn last_list(&self) -> Option<(Timestamp, u32)> {
+        let (_, shown) = self.hub.banked_resets(self.account.id);
+        self.asked_list
+            .into_iter()
+            .chain(shown)
+            .max_by_key(|(at, _)| *at)
+    }
+
+    /// Whether a check now should list the banked resets, as [`wants_list`]
+    /// says for the count shown.
+    fn wants_list(&self, opened: bool) -> bool {
+        let (count, _) = self.hub.banked_resets(self.account.id);
+        wants_list(count, self.last_list(), opened, Timestamp::now())
+    }
+
+    /// Whether the banked resets are due a list though an agent read the
+    /// limits lately, which needs a count read to go by.
+    fn list_due(&self) -> bool {
+        let (count, _) = self.hub.banked_resets(self.account.id);
+        count.is_some() && wants_list(count, self.last_list(), false, Timestamp::now())
     }
 
     /// Whether an agent's app-server for the login read the limits within
@@ -178,13 +278,14 @@ impl Watch {
     }
 
     /// Waits before the next check. A request to refresh ends the wait
-    /// early and returns true, and rollouts still count meanwhile.
-    async fn wait(&mut self, duration: Duration) -> bool {
+    /// early, and so does opening the usage view when the banked resets
+    /// are due a list. Rollouts still count meanwhile.
+    async fn wait(&mut self, duration: Duration) -> Woke {
         let deadline = tokio::time::sleep(duration);
         tokio::pin!(deadline);
         loop {
             let wake = tokio::select! {
-                () = &mut deadline => return false,
+                () = &mut deadline => return Woke::Timer,
                 command = self.commands.recv() => self.command(command),
                 changed = self.rollouts.changed() => match changed {
                     Ok(()) => Wake::Rollout,
@@ -192,12 +293,13 @@ impl Watch {
                 },
             };
             match wake {
-                Wake::Check => return true,
+                Wake::Check => return Woke::Refresh,
+                Wake::Opened if self.wants_list(true) => return Woke::Opened,
                 Wake::Rollout => {
                     self.take_rollout();
                     self.publish();
                 }
-                Wake::Nothing => {}
+                Wake::Opened | Wake::Nothing => {}
             }
         }
     }
@@ -208,6 +310,7 @@ impl Watch {
             Ok(Command::RefreshUsage(None)) => Wake::Check,
             Ok(Command::RefreshUsage(Some(id))) if id == self.account.id => Wake::Check,
             Ok(Command::RefreshUsage(Some(_))) => Wake::Nothing,
+            Ok(Command::UsageOpened) => Wake::Opened,
             // A missed refresh might have been for this account.
             Err(broadcast::error::RecvError::Lagged(_)) => Wake::Check,
             Err(broadcast::error::RecvError::Closed) => Wake::Nothing,
@@ -248,20 +351,32 @@ impl Watch {
     }
 }
 
-/// Reads the login and its limits into `account`. Usage from before stays
-/// when the check fails.
-pub async fn check(server: &mut AppServer, account: &mut Account) -> Result<(), Error> {
+/// Reads the login and its limits into `account`, with the banked resets
+/// listed when `list_resets`. Usage from before stays when the check
+/// fails.
+pub async fn check(
+    server: &mut AppServer,
+    account: &mut Account,
+    list_resets: bool,
+) -> Result<(), Error> {
     let read = server
         .call(Method::ReadAccount, json!({ "refreshToken": false }))
         .await?;
     let (email, plan) = login(&read)?;
     account.email = email;
     account.plan = plan;
+    read_limits(server, account, list_resets).await
+}
+
+/// Reads the limits into `account`, with the banked resets listed when
+/// `list_resets`.
+async fn read_limits(
+    server: &mut AppServer,
+    account: &mut Account,
+    list_resets: bool,
+) -> Result<(), Error> {
     let limits = server
-        .call(
-            Method::ReadRateLimits,
-            json!({ "excludeResetCreditDetails": true }),
-        )
+        .call(Method::ReadRateLimits, limits::params(list_resets))
         .await?;
     let reading = limits::from_app_server(&limits, Timestamp::now());
     account.usage = limits::merge(account.usage.take(), &reading);
@@ -301,6 +416,7 @@ mod tests {
     use super::*;
     use maxhq_protocol::ids::{BootId, DeviceId};
     use maxhq_protocol::model::{Device, Usage, UsageSource};
+    use maxhq_protocol::state::EntityKey;
 
     fn hub() -> Hub {
         Hub::new(
@@ -333,7 +449,7 @@ mod tests {
         let hub = hub();
         let mut account = initial(&home(&fake), &hub);
         let mut server = AppServer::start(&fake.program, &fake.home).await.unwrap();
-        check(&mut server, &mut account).await.unwrap();
+        check(&mut server, &mut account, false).await.unwrap();
         assert_eq!(account.label, "Codex");
         assert_eq!(account.email.as_deref(), Some("dev@example.com"));
         assert_eq!(account.plan.as_deref(), Some("plus"));
@@ -350,11 +466,11 @@ mod tests {
         let hub = hub();
         let mut account = initial(&home(&fake), &hub);
         let mut server = AppServer::start(&fake.program, &fake.home).await.unwrap();
-        check(&mut server, &mut account).await.unwrap();
+        check(&mut server, &mut account, false).await.unwrap();
         let good = account.usage.clone();
 
         fake.remove("limits.json");
-        let error = check(&mut server, &mut account).await.unwrap_err();
+        let error = check(&mut server, &mut account, false).await.unwrap_err();
         assert!(!error.needs_restart());
         assert_eq!(account.usage, good);
 
@@ -362,7 +478,7 @@ mod tests {
             "account.json",
             &json!({ "account": null, "requiresOpenaiAuth": true }),
         );
-        let error = check(&mut server, &mut account).await.unwrap_err();
+        let error = check(&mut server, &mut account, false).await.unwrap_err();
         assert!(matches!(error, Error::LoggedOut));
         assert_eq!(account.usage, good);
     }
@@ -479,6 +595,7 @@ mod tests {
             source: UsageSource::CodexAppServer,
             windows: Vec::new(),
             reset_credits: None,
+            reset_credit_expiry: None,
         };
         hub.set_usage(home.account(hub.device().id), usage);
         let program = fake.program.clone();
@@ -507,8 +624,143 @@ mod tests {
         task.abort();
     }
 
+    #[test]
+    fn the_resets_are_listed_when_the_count_moves_hourly_and_on_opening() {
+        let at = Timestamp(1_000_000_000);
+        let later = |minutes: u64| Timestamp(at.0 + minutes * 60_000);
+        // The first check lists them unless none are known to be banked.
+        assert!(wants_list(None, None, false, at));
+        assert!(wants_list(Some(2), None, false, at));
+        assert!(!wants_list(Some(0), None, false, at));
+
+        // A list lasts the hour while the count stays the same.
+        let last = Some((at, 2));
+        assert!(!wants_list(Some(2), last, false, later(5)));
+        assert!(!wants_list(Some(2), last, false, later(59)));
+        assert!(wants_list(Some(2), last, false, later(60)));
+        // A count that moved lists them at once.
+        assert!(wants_list(Some(1), last, false, later(5)));
+        assert!(wants_list(Some(3), last, false, later(5)));
+        // With none banked, or no count read, there's nothing to list.
+        assert!(!wants_list(Some(0), last, false, later(120)));
+        assert!(!wants_list(None, last, false, later(120)));
+
+        // Opening the usage view lists them once the list is ten minutes
+        // old.
+        assert!(!wants_list(Some(2), last, true, later(9)));
+        assert!(wants_list(Some(2), last, true, later(10)));
+    }
+
+    /// The rate-limit reads sent so far, each true when it listed the
+    /// banked resets.
+    fn limit_reads(fake: &FakeHome) -> Vec<bool> {
+        fake.requests()
+            .iter()
+            .filter(|request| request["method"] == "account/rateLimits/read")
+            .map(|request| request["params"]["excludeResetCreditDetails"] == false)
+            .collect()
+    }
+
+    /// The rate-limit reads once `checks` checks have stopped their
+    /// app-servers, after a little longer so a read too many shows.
+    async fn reads(fake: &FakeHome, checks: usize) -> Vec<bool> {
+        for _ in 0..200 {
+            if fake.stops() >= checks {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        limit_reads(fake)
+    }
+
+    /// The limits `account/rateLimits/read` answers, with `count` banked
+    /// and the given expiry dates listed.
+    fn banked(count: u32, expires: &[u64]) -> Value {
+        let credits: Vec<Value> = expires
+            .iter()
+            .map(|at| {
+                json!({
+                    "id": format!("credit-{at}"),
+                    "grantedAt": 1_790_000_000,
+                    "expiresAt": at,
+                    "status": "available",
+                    "resetType": "codexRateLimits",
+                    "title": null,
+                    "description": null
+                })
+            })
+            .collect();
+        json!({
+            "rateLimits": { "limitId": "codex", "primary": null, "secondary": null },
+            "rateLimitResetCredits": { "availableCount": count, "credits": credits }
+        })
+    }
+
+    /// The expiry dates the account shows.
+    fn shown_expiry(hub: &Hub, home: &Home) -> Option<Vec<Option<Timestamp>>> {
+        let key = EntityKey::Account(home.account(hub.device().id));
+        match hub.get(&key) {
+            Some(Entity::Account(account)) => account.usage?.reset_credit_expiry,
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_task_lists_the_resets_only_when_they_can_have_changed() {
+        let fake = FakeHome::new("codex-task-list");
+        fake.write("limits.json", &banked(2, &[1_795_000_000, 1_796_000_000]));
+        let hub = hub();
+        let home = home(&fake);
+        let id = home.account(hub.device().id);
+        let program = fake.program.clone();
+        let task = tokio::spawn(watch_with(hub.clone(), home.clone(), move || {
+            Some(program.clone())
+        }));
+        assert_eq!(reads(&fake, 1).await, [true], "the first check lists them");
+        let both = vec![
+            Some(Timestamp(1_795_000_000_000)),
+            Some(Timestamp(1_796_000_000_000)),
+        ];
+        assert_eq!(shown_expiry(&hub, &home), Some(both));
+
+        // Opening the usage view right after reads nothing more, and a
+        // refresh with the count unchanged reads only the count.
+        hub.send(Command::UsageOpened);
+        assert_eq!(reads(&fake, 1).await, [true]);
+        hub.send(Command::RefreshUsage(None));
+        assert_eq!(reads(&fake, 2).await, [true, false]);
+
+        // A check whose count moved lists them again at once.
+        fake.write("limits.json", &banked(1, &[1_796_000_000]));
+        hub.send(Command::RefreshUsage(None));
+        assert_eq!(reads(&fake, 3).await, [true, false, false, true]);
+        assert_eq!(
+            shown_expiry(&hub, &home),
+            Some(vec![Some(Timestamp(1_796_000_000_000))])
+        );
+
+        // An agent's reading with another count makes opening the view
+        // list them.
+        let usage = Usage {
+            checked_at: Timestamp::now(),
+            source: UsageSource::CodexAppServer,
+            windows: Vec::new(),
+            reset_credits: Some(3),
+            reset_credit_expiry: None,
+        };
+        hub.set_usage(id, usage);
+        assert_eq!(shown_expiry(&hub, &home), None, "the list was for one");
+        fake.write("limits.json", &banked(3, &[1_795_500_000, 1_796_000_000]));
+        hub.send(Command::UsageOpened);
+        assert_eq!(reads(&fake, 4).await, [true, false, false, true, true]);
+        assert_eq!(shown_expiry(&hub, &home).map(|list| list.len()), Some(2));
+        task.abort();
+    }
+
     /// Reads the real `~/.codex` once, through the real `codex app-server`,
-    /// and prints the plan and windows without the email. Run it with
+    /// and prints the plan, windows and banked resets without the email.
+    /// Run it with
     /// `cargo test -p maxd -- --ignored real_codex_usage --nocapture`.
     #[tokio::test]
     #[ignore = "reads the real ~/.codex through codex app-server"]
@@ -518,7 +770,7 @@ mod tests {
         let hub = hub();
         let mut account = initial(&home, &hub);
         let mut server = AppServer::start(&program, &home.dir).await.unwrap();
-        check(&mut server, &mut account).await.unwrap();
+        check(&mut server, &mut account, true).await.unwrap();
         drop(server);
         println!("codex: {}", program.display());
         println!("config_dir: {}", account.config_dir);
@@ -528,6 +780,14 @@ mod tests {
         println!(
             "source: {:?}, checked_at: {}",
             usage.source, usage.checked_at.0
+        );
+        println!(
+            "resets banked: {:?}, expiring at {:?}",
+            usage.reset_credits,
+            usage.reset_credit_expiry.map(|list| list
+                .iter()
+                .map(|at| at.map(|at| at.0 / 1000))
+                .collect::<Vec<_>>())
         );
         for window in usage.windows {
             println!(

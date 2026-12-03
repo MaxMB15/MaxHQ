@@ -3,7 +3,8 @@
 
 // The banked reset calls of the sample data and of tests. A reset takes
 // one from the account's count and empties its windows, as Codex does, and
-// an account with none banked has nothing to spend.
+// an account with none banked has nothing to spend. The sample spends the
+// one that expires soonest. Opening the usage view has nothing to read.
 
 import type { Account, AccountId } from "../bindings";
 import type { ResetCreditCalls } from "../status/reset-credits";
@@ -29,9 +30,11 @@ export const mockResetCredits = (accounts: {
 			usage: {
 				...usage,
 				reset_credits: count - 1,
+				reset_credit_expiry: usage.reset_credit_expiry?.slice(1),
 				windows: usage.windows.map((w) => ({ ...w, used_percent: 0 })),
 			},
 		});
 		return { status: "ok", data: { status: "reset_credit", outcome: "reset" } };
 	},
+	usageOpened: async () => ({ status: "ok", data: null }),
 });

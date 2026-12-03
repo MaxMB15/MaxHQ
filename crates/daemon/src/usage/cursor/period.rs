@@ -115,6 +115,7 @@ pub fn usage(body: &Value, checked_at: Timestamp) -> Option<Usage> {
         source: UsageSource::CursorDashboard,
         windows,
         reset_credits: None,
+        reset_credit_expiry: None,
     })
 }
 

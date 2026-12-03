@@ -5,8 +5,9 @@
 //! undone. Only the app asks, for an explicit click after you confirm, and
 //! the server refuses everyone else first. A short-lived app-server for the
 //! account's `CODEX_HOME` sends the request with Codex's own sign-in, then
-//! reads the limits again so the reset shows at once. A reset that landed
-//! is passed on, so the agents its limit held can carry on.
+//! reads the limits again, with the banked resets listed, so the reset and
+//! when the rest expire show at once. A reset that landed is passed on, so
+//! the agents its limit held can carry on.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -199,11 +200,14 @@ fn landed(outcome: ResetCreditOutcome) -> bool {
     }
 }
 
-/// Reads the limits again and shows them. When that fails, the account's
-/// next check does it.
+/// Reads the limits again, with the banked resets listed since the count
+/// moved, and shows them. When that fails, the account's next check does
+/// it.
 async fn reread(hub: &Hub, account: AccountId, server: &mut AppServer) {
-    let params = json!({ "excludeResetCreditDetails": true });
-    match server.call(Method::ReadRateLimits, params).await {
+    match server
+        .call(Method::ReadRateLimits, limits::params(true))
+        .await
+    {
         Ok(result) => {
             let reading = limits::from_app_server(&result, Timestamp::now());
             let shown = match hub.get(&EntityKey::Account(account)) {
@@ -376,7 +380,18 @@ mod tests {
         fake.write("consume.json", &json!({ "outcome": "reset" }));
         let mut limits: Value =
             serde_json::from_str(include_str!("fixtures/rate_limits.json")).unwrap();
-        limits["rateLimitResetCredits"]["availableCount"] = json!(1);
+        limits["rateLimitResetCredits"] = json!({
+            "availableCount": 1,
+            "credits": [{
+                "id": "credit-1",
+                "grantedAt": 1_790_000_000,
+                "expiresAt": 1_795_000_000,
+                "status": "available",
+                "resetType": "codexRateLimits",
+                "title": null,
+                "description": null
+            }]
+        });
         fake.write("limits.json", &limits);
         let key = IdempotencyKey::generate();
 
@@ -403,9 +418,20 @@ mod tests {
         );
         assert_eq!(
             requests[3]["params"],
-            json!({ "excludeResetCreditDetails": true })
+            json!({ "excludeResetCreditDetails": false })
         );
         assert_eq!(reset_credits(&hub, id), Some(1), "the reread shows at once");
+        let expiry = match hub.get(&EntityKey::Account(id)) {
+            Some(Entity::Account(account)) => {
+                account.usage.and_then(|usage| usage.reset_credit_expiry)
+            }
+            _ => None,
+        };
+        assert_eq!(
+            expiry,
+            Some(vec![Some(Timestamp(1_795_000_000_000))]),
+            "and when the one left expires"
+        );
         assert_eq!(fake.stops(), 1, "the app-server stops after");
     }
 

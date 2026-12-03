@@ -61,6 +61,8 @@ A line under the account then says what came of it. A spent reset can't be undon
 - Codex makes the request itself, with its own sign-in on the device that holds the login, the same way it reads the limits.
 - **Use reset** shows once the device's maxd is new enough to spend one, for logins the Codex CLI holds itself.
 
+Banked resets can expire. A line under the count says when the next one does, such as "Next expires Dec 14", or "Expires in 2 days" for your only one. It changes color when the next one expires within three days. Resets that never expire say so, such as "1 never expires". When Codex lists only some of them, the line says how many it gave dates for and leaves the rest out. Opening **Plan usage** asks each device for the dates unless it checked in the last 10 minutes, and each device checks again about once an hour and whenever its count changes. A device with an older maxd shows the count only.
+
 ## See your agents by project
 <!-- id: getting-started/projects -->
 <!-- covers: view/projects shortcut/filter-the-agents shortcut/open-the-first-agent-the-filter-shows shortcut/clear-the-filter-then-leave-it shortcut/move-between-the-agents-on-an-agent-with-focus shortcut/open-the-agent-on-an-agent-with-focus -->

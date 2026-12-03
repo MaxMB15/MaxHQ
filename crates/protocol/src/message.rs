@@ -346,6 +346,11 @@ pub enum ClientMessage {
         /// The account to check, or none for every account on the device.
         account: Option<AccountId>,
     },
+    /// Says you opened the usage view, so `maxd` reads when each banked
+    /// Codex reset expires unless it read that lately. Nothing else is
+    /// read and nothing is answered. Since protocol 72,
+    /// [`RESET_EXPIRY_SINCE`].
+    UsageOpened {},
     /// Checks the connection is alive.
     Ping {
         /// Echoed in the pong.
@@ -2416,6 +2421,7 @@ impl ClientMessage {
             Self::Notices { .. } => NOTICES_SINCE,
             Self::CursorRules { .. } => CURSOR_RULES_SINCE,
             Self::UseResetCredit { .. } => RESET_CREDITS_SINCE,
+            Self::UsageOpened {} => RESET_EXPIRY_SINCE,
             Self::ActOnChat { .. } => DISPATCHER_CHATS_SINCE,
             Self::ModelAction {
                 action:
@@ -2621,6 +2627,7 @@ impl ClientMessage {
             | Self::Answer { .. }
             | Self::MarkSeen { .. }
             | Self::RefreshUsage { .. }
+            | Self::UsageOpened {}
             | Self::Ping { .. }
             | Self::OpenTimeline { .. }
             | Self::LoadOlder { .. }
@@ -3112,6 +3119,12 @@ pub const ALLOWED_EDITS_SINCE: u32 = 57;
 /// for [`ClientMessage::UseResetCredit`]. An older one refuses the
 /// message, so the app hides the button. Since protocol 58.
 pub const RESET_CREDITS_SINCE: u32 = 58;
+
+/// The protocol version whose `maxd` first lists when a Codex account's
+/// banked resets expire, in [`crate::model::Usage::reset_credit_expiry`],
+/// and reads that list sooner for [`ClientMessage::UsageOpened`]. An older
+/// one sends no dates, so the app shows only the count. Since protocol 72.
+pub const RESET_EXPIRY_SINCE: u32 = 72;
 
 /// The protocol version whose `maxd` first answers the queries a program
 /// sends its terminal, such as where the cursor is, and says how the

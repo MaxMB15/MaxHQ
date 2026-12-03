@@ -1341,6 +1341,10 @@ impl Connection {
                 self.hub.send(Command::RefreshUsage(account));
                 Ok(())
             }
+            ClientMessage::UsageOpened {} => {
+                self.hub.send(Command::UsageOpened);
+                Ok(())
+            }
             ClientMessage::Ping { nonce } => self.send(&ServerMessage::Pong { nonce }).await,
             // Terminals answer only the app and proven phones.
             message @ (ClientMessage::TerminalOpen { .. }
@@ -3161,6 +3165,10 @@ pub(crate) mod tests {
             .await;
         let command = timeout(WAIT, commands.recv()).await.unwrap().unwrap();
         assert_eq!(command, Command::RefreshUsage(Some(account)));
+
+        client.send(&ClientMessage::UsageOpened {}).await;
+        let command = timeout(WAIT, commands.recv()).await.unwrap().unwrap();
+        assert_eq!(command, Command::UsageOpened);
     }
 
     #[tokio::test]

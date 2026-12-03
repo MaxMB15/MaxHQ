@@ -39,6 +39,7 @@ pub fn cached(state: &[u8], now: Timestamp) -> Option<Usage> {
         source: UsageSource::ClaudeCache,
         windows,
         reset_credits: None,
+        reset_credit_expiry: None,
     })
 }
 

@@ -92,6 +92,10 @@ pub enum Request {
     SetShown { shown: Shown },
     /// Checks usage now, for one account or every account.
     RefreshUsage { account: Option<AccountId> },
+    /// Says you opened the usage view, so each device lists when its banked
+    /// Codex resets expire unless it did lately. A device from before
+    /// [`maxhq_protocol::message::RESET_EXPIRY_SINCE`] is skipped.
+    UsageOpened,
     /// Spends one of a Codex account's banked rate-limit resets, which
     /// can't be undone, through the `maxd` of the device the login is on.
     /// Only the desktop app sends it, after you confirm it there, and a
@@ -1016,6 +1020,7 @@ pub enum Response {
     MarkSeen,
     SetShown,
     RefreshUsage,
+    UsageOpened,
     #[cfg(feature = "desktop")]
     UseResetCredit(ActionOutcome),
     RefreshLinks,
@@ -1247,6 +1252,7 @@ impl Request {
             Self::MarkSeen { .. } => "mark_seen",
             Self::SetShown { .. } => "set_shown",
             Self::RefreshUsage { .. } => "refresh_usage",
+            Self::UsageOpened => "usage_opened",
             #[cfg(feature = "desktop")]
             Self::UseResetCredit { .. } => "use_reset_credit",
             Self::RefreshLinks { .. } => "refresh_links",
@@ -1474,6 +1480,7 @@ impl Response {
             Self::MarkSeen => "mark_seen",
             Self::SetShown => "set_shown",
             Self::RefreshUsage => "refresh_usage",
+            Self::UsageOpened => "usage_opened",
             #[cfg(feature = "desktop")]
             Self::UseResetCredit(_) => "use_reset_credit",
             Self::RefreshLinks => "refresh_links",
@@ -1730,6 +1737,10 @@ impl<C: Connector> App<C> {
             Request::RefreshUsage { account } => {
                 devices.refresh_usage(account).await?;
                 Response::RefreshUsage
+            }
+            Request::UsageOpened => {
+                devices.usage_opened().await;
+                Response::UsageOpened
             }
             #[cfg(feature = "desktop")]
             Request::UseResetCredit { account } => {
@@ -3701,6 +3712,7 @@ mod tests {
             json!({"kind": "mark_seen", "agent": a}),
             json!({"kind": "set_shown", "shown": {"focused": a, "visible": [a]}}),
             json!({"kind": "refresh_usage", "account": null}),
+            json!({"kind": "usage_opened"}),
             json!({"kind": "use_reset_credit", "account": personal}),
             json!({"kind": "refresh_links", "link": devbox}),
             json!({"kind": "add_device", "host": "dev@other"}),
@@ -4977,7 +4989,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 170);
+        assert_eq!(kinds.len() + mac_only.len(), 171);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

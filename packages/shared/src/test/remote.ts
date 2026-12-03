@@ -51,6 +51,7 @@ type RemoteCalls = Pick<
 	| "removeCommandRule"
 	| "removeAllowedEdit"
 	| "useResetCredit"
+	| "usageOpened"
 	| "gitIdentity"
 	| "windDown"
 	| "restartMaxd"
@@ -171,6 +172,7 @@ export const remoteCalls = (): RemoteCalls => ({
 		status: "ok",
 		data: { status: "reset_credit", outcome: "no_credit" },
 	}),
+	usageOpened: async () => OK,
 	gitIdentity: async () => ({ name: null, email: null }),
 	windDown: done,
 	restartMaxd: async () => OK,
