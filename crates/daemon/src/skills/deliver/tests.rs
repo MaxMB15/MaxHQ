@@ -400,6 +400,7 @@ async fn a_removed_worktree_is_forgotten_and_the_apply_goes_on() {
     assert!(!state.folders[&setup.project].contains(&worktree));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_container_gets_its_set_on_a_read_only_disk_once_and_links_to_it() {
     let mut state = IncusState::default();

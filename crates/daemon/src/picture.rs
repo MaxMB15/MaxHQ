@@ -173,15 +173,12 @@ fn heif_brand(bytes: &[u8]) -> Option<Format> {
         return None;
     }
     let compatible = bytes.get(16..size.min(bytes.len()).max(16))?;
-    let brands: Vec<&[u8]> = compatible.chunks_exact(4).collect();
-    if brands
-        .iter()
-        .any(|brand| HEIC.iter().any(|heic| brand == heic))
-    {
+    let (brands, _) = compatible.as_chunks::<4>();
+    if brands.iter().any(|brand| HEIC.contains(&brand)) {
         Some(Format::Heic)
     } else if brands
         .iter()
-        .any(|brand| *brand == b"avif" || *brand == b"avis")
+        .any(|brand| brand == b"avif" || brand == b"avis")
     {
         None
     } else {
