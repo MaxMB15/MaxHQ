@@ -35,6 +35,11 @@ allowBuilds:
 # install in CI fails on a version that's too new.
 minimumReleaseAge: 4320
 
+# The live-preview editor comes from the same author, whose releases the app
+# takes on the day they ship.
+minimumReleaseAgeExclude:
+  - expo-quietmark
+
 # pnpm 12 records its own version in a first document in pnpm-lock.yaml.
 # GitHub's dependency graph reads only that document, so it would see no
 # dependencies and close every Dependabot alert. See
