@@ -1,0 +1,263 @@
+{
+	"html_url": "https://github.com/Example-User/MaxHQ/releases/tag/v1.2.3",
+	"tag_name": "v1.2.3",
+	"name": "MaxHQ v1.2.3",
+	"draft": false,
+	"prerelease": false,
+	"created_at": "2026-01-02T02:00:00Z",
+	"published_at": "2026-01-02T03:04:05Z",
+	"assets": [
+		{
+			"name": "MaxHQ_aarch64.dmg",
+			"content_type": "application/x-apple-diskimage",
+			"state": "uploaded",
+			"size": 114000000,
+			"digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_aarch64.dmg"
+		},
+		{
+			"name": "MaxHQ_x64.dmg",
+			"content_type": "application/x-apple-diskimage",
+			"state": "uploaded",
+			"size": 117000000,
+			"digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_x64.dmg"
+		},
+		{
+			"name": "MaxHQ_1.2.3_aarch64.app.tar.gz",
+			"content_type": "application/x-gtar",
+			"state": "uploaded",
+			"size": 101000000,
+			"digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_1.2.3_aarch64.app.tar.gz"
+		},
+		{
+			"name": "MaxHQ_1.2.3_aarch64.app.tar.gz.sig",
+			"content_type": "application/pgp-signature",
+			"state": "uploaded",
+			"size": 440,
+			"digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_1.2.3_aarch64.app.tar.gz.sig"
+		},
+		{
+			"name": "MaxHQ_1.2.3_x64.app.tar.gz",
+			"content_type": "application/x-gtar",
+			"state": "uploaded",
+			"size": 104000000,
+			"digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_1.2.3_x64.app.tar.gz"
+		},
+		{
+			"name": "MaxHQ_1.2.3_x64.app.tar.gz.sig",
+			"content_type": "application/pgp-signature",
+			"state": "uploaded",
+			"size": 436,
+			"digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_1.2.3_x64.app.tar.gz.sig"
+		},
+		{
+			"name": "MaxHQ_x64-setup.exe",
+			"content_type": "application/x-msdownload",
+			"state": "uploaded",
+			"size": 62000000,
+			"digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_x64-setup.exe"
+		},
+		{
+			"name": "MaxHQ_aarch64-setup.exe",
+			"content_type": "application/x-msdownload",
+			"state": "uploaded",
+			"size": 60000000,
+			"digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_aarch64-setup.exe"
+		},
+		{
+			"name": "MaxHQ_x64.msi",
+			"content_type": "application/x-msi",
+			"state": "uploaded",
+			"size": 64000000,
+			"digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_x64.msi"
+		},
+		{
+			"name": "MaxHQ_aarch64.msi",
+			"content_type": "application/x-msi",
+			"state": "uploaded",
+			"size": 62000000,
+			"digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_aarch64.msi"
+		},
+		{
+			"name": "MaxHQ_x64.AppImage",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 150000000,
+			"digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_x64.AppImage"
+		},
+		{
+			"name": "MaxHQ_aarch64.AppImage",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 148000000,
+			"digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_aarch64.AppImage"
+		},
+		{
+			"name": "MaxHQ_x64.deb",
+			"content_type": "application/vnd.debian.binary-package",
+			"state": "uploaded",
+			"size": 58000000,
+			"digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_x64.deb"
+		},
+		{
+			"name": "MaxHQ_aarch64.deb",
+			"content_type": "application/vnd.debian.binary-package",
+			"state": "uploaded",
+			"size": 56000000,
+			"digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_aarch64.deb"
+		},
+		{
+			"name": "MaxHQ_x64.rpm",
+			"content_type": "application/x-rpm",
+			"state": "uploaded",
+			"size": 58000000,
+			"digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_x64.rpm"
+		},
+		{
+			"name": "MaxHQ_aarch64.rpm",
+			"content_type": "application/x-rpm",
+			"state": "uploaded",
+			"size": 56000000,
+			"digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_aarch64.rpm"
+		},
+		{
+			"name": "MaxHQ.apk",
+			"content_type": "application/vnd.android.package-archive",
+			"state": "uploaded",
+			"size": 90000000,
+			"digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ.apk"
+		},
+		{
+			"name": "MaxHQ.aab",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 70000000,
+			"digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ.aab"
+		},
+		{
+			"name": "maxd-x86_64-unknown-linux-musl",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 81000000,
+			"digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-x86_64-unknown-linux-musl"
+		},
+		{
+			"name": "maxd-aarch64-unknown-linux-musl",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 79000000,
+			"digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-aarch64-unknown-linux-musl"
+		},
+		{
+			"name": "maxd-x86_64-pc-windows-msvc",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 70000000,
+			"digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-x86_64-pc-windows-msvc"
+		},
+		{
+			"name": "maxd-aarch64-pc-windows-msvc",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 68000000,
+			"digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-aarch64-pc-windows-msvc"
+		},
+		{
+			"name": "SHA256SUMS",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 390,
+			"digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/SHA256SUMS"
+		},
+		{
+			"name": "latest.json",
+			"content_type": "application/json",
+			"state": "uploaded",
+			"size": 3600,
+			"digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/latest.json"
+		},
+		{
+			"name": "latest-v2.json",
+			"content_type": "application/json",
+			"state": "uploaded",
+			"size": 3600,
+			"digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/latest-v2.json"
+		},
+		{
+			"name": "mobile.json",
+			"content_type": "application/json",
+			"state": "uploaded",
+			"size": 209,
+			"digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/mobile.json"
+		},
+		{
+			"name": "model-catalog.json",
+			"content_type": "application/json",
+			"state": "uploaded",
+			"size": 12055,
+			"digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/model-catalog.json"
+		},
+		{
+			"name": "model-catalog.json.sig",
+			"content_type": "application/pgp-signature",
+			"state": "uploaded",
+			"size": 404,
+			"digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/model-catalog.json.sig"
+		}
+	]
+}

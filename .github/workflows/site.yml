@@ -1,0 +1,225 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+# Builds the website in site/ and publishes it to the repository's GitHub
+# Pages site, <owner>.github.io/MaxHQ/. The build asks GitHub's releases API
+# for the latest release, so the page links each file with its size, and
+# reads the download counts and quality records from the site-data branch.
+# The jobs that write site-data also redraw the README's badges there.
+#
+# Pull requests build with the made-up release in site/fixtures/release.json
+# and the data in site/fixtures/data. They never reach the network or the
+# site-data branch, and publish nothing.
+#
+# Everything else builds main and publishes it, so a run never puts an older
+# page back:
+#   - a push to main that changes the site,
+#   - a daily run, which first adds the day's download counts to site-data.
+#     GitHub only keeps each file's running total, so a day without a run is a
+#     day missing from the history,
+#   - Quality finishing on main, which has just added a record to site-data,
+#   - Release finishing, and a release published by hand later. release.yml
+#     publishes with GITHUB_TOKEN, which starts no workflows, so its own
+#     publish only reaches this workflow through the finished run,
+#   - a manual run from main. A manual run from another branch builds that
+#     branch and publishes nothing.
+#
+# Every run that publishes takes a fresh download snapshot first. Jobs that
+# write site-data, here and in quality.yml, share the site-data concurrency
+# group so they take turns. Pages deploys the uploaded build directly, with no
+# gh-pages branch to race on.
+name: Website
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - "site/**"
+      - "scripts/site/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/actions/setup-frontend/**"
+      - ".github/workflows/site.yml"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "scripts/site/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/actions/setup-frontend/**"
+      - ".github/workflows/site.yml"
+  # Fires when a full release is published and when a pre-release is changed to
+  # one, as long as GitHub's own token didn't do it.
+  release:
+    types: [released]
+  # Once a day, at an hour with little else running.
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+  # workflow_run starts from main's copy of this file whichever branch the
+  # other run was on, so the jobs below check the branch themselves. Release
+  # runs from a tag, so its branch is the tag's name. None of the jobs check
+  # out the other run's commit.
+  workflow_run:
+    workflows: [Quality, Release]
+    types: [completed]
+
+permissions: {}
+
+# A newer push to a pull request cancels the old build. Runs on main finish,
+# and when several wait, only the newest runs, which builds main as it is then.
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A release event runs from the release's tag, and Pages only takes deploys
+  # from main unless the owner allows tags. So the release's run only starts
+  # a manual run on main, which GITHUB_TOKEN is allowed to do.
+  handoff:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start a run on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # Only main writes site-data. Schedules and workflow_run always run on main,
+  # so this leaves out pull requests, the release's own run and manual runs
+  # from other branches.
+  downloads:
+    if: >-
+      ${{ github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion != 'cancelled' &&
+      (github.event.workflow_run.name == 'Release' || github.event.workflow_run.head_branch == 'main'))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: site-data
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Fetch the site data
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sh scripts/site/data-branch.sh fetch "$RUNNER_TEMP/site-data"
+
+      # The token only raises the API's rate limit. When GitHub can't be
+      # reached the script writes nothing and fails, and the build goes on with
+      # the last snapshot.
+      - name: Take the download snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/site/downloads.mjs --out "$RUNNER_TEMP/site-data" --repo "$GITHUB_REPOSITORY"
+
+      # The README shows these by a relative path into site-data, so each write
+      # redraws them from what it's about to publish.
+      - name: Draw the README badges
+        run: node scripts/site/badges.mjs --data "$RUNNER_TEMP/site-data"
+
+      - name: Publish the site data
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sh scripts/site/data-branch.sh publish "$RUNNER_TEMP/site-data" "Downloads on $(date -u +%F)"
+
+  build:
+    needs: downloads
+    # Runs when downloads failed or was skipped, as on pull requests, so the
+    # page still goes out with the last snapshot.
+    if: >-
+      ${{ !cancelled() && github.event_name != 'release' &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion != 'cancelled' &&
+      (github.event.workflow_run.name == 'Release' || github.event.workflow_run.head_branch == 'main'))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Pull requests and manual runs build their own commit. The rest build
+      # main as it is now rather than the commit that started them, which can
+      # be older by the time they run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ (github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch') && 'main' || '' }}
+          persist-credentials: false
+
+      - name: Set up the frontend
+        uses: ./.github/actions/setup-frontend
+
+      - name: Use the fixture data
+        if: github.event_name == 'pull_request'
+        run: echo "SITE_DATA_DIR=$GITHUB_WORKSPACE/site/fixtures/data" >> "$GITHUB_ENV"
+
+      # Empty before quality.yml and the downloads job first write it.
+      - name: Fetch the site data
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          sh scripts/site/data-branch.sh fetch "$RUNNER_TEMP/site-data"
+          echo "SITE_DATA_DIR=$RUNNER_TEMP/site-data" >> "$GITHUB_ENV"
+
+      - name: Test the site
+        run: pnpm --filter ./site test
+
+      # The token only raises the API's rate limit, and the build never prints
+      # it.
+      - name: Build the site
+        env:
+          SITE_RELEASE_FIXTURE: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          GITHUB_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+        run: pnpm --filter ./site build
+
+      # The coverage reports go under the site at quality/reports/. Search
+      # engines would list them, and a robots.txt can't keep them out, since
+      # crawlers only read the one at the root of <owner>.github.io. So each
+      # page gets a noindex tag.
+      - name: Add the quality reports
+        run: |
+          set -euo pipefail
+          if [ -d "$SITE_DATA_DIR/quality/reports" ]; then
+            mkdir -p site/dist/quality
+            rm -rf site/dist/quality/reports
+            cp -R "$SITE_DATA_DIR/quality/reports" site/dist/quality/reports
+            find site/dist/quality/reports -name '*.html' -exec sed -i 's|<head>|<head><meta name="robots" content="noindex">|' {} +
+          fi
+          du -sh site/dist
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/dist
+
+  # A failed download snapshot still lets the build through, and a job's
+  # default check would skip this one for it, so it asks for the build only.
+  deploy:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
