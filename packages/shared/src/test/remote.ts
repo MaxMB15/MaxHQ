@@ -25,6 +25,7 @@ import { noTerminals } from "../data/mock-terminals";
 import { noFolders } from "../data/mock-folders";
 import { noNotices } from "../data/mock-notices";
 import { noCursorRules } from "../data/mock-cursor-rules";
+import { noUsageDays } from "../data/mock-usage-days";
 import { noSessions } from "../data/mock-sessions";
 import { noTestHosts } from "../data/mock-test-hosts";
 
@@ -133,6 +134,7 @@ type RemoteCalls = Pick<
 	| keyof typeof noFolders
 	| keyof typeof noNotices
 	| keyof typeof noCursorRules
+	| keyof typeof noUsageDays
 	| keyof typeof noSessions
 >;
 
@@ -276,5 +278,6 @@ export const remoteCalls = (): RemoteCalls => ({
 	...noFolders,
 	...noNotices,
 	...noCursorRules,
+	...noUsageDays,
 	...noSessions,
 });

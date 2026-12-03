@@ -1572,5 +1572,18 @@
 	"Finish signing in in your browser": "Rond het aanmelden af in je browser",
 	"Signing in gives {{server}} on this device a new key.": "Aanmelden geeft {{server}} op dit apparaat een nieuwe sleutel.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Aangemeld met een nieuwe sleutel. Je kunt de oude intrekken op de sleutelpagina van OpenRouter.",
-	"Update this device's maxd to sign in with OpenRouter.": "Werk maxd op dit apparaat bij om je aan te melden met OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Werk maxd op dit apparaat bij om je aan te melden met OpenRouter.",
+	"{{date}}: no turns": "{{date}}: geen beurten",
+	"{{date}}: {{turns}}, {{agents}}": "{{date}}: {{turns}}, {{agents}}",
+	"{{count, number}} turn_one": "{{count, number}} beurt",
+	"{{count, number}} turn_other": "{{count, number}} beurten",
+	"{{count, number}} turns in the last year_one": "{{count, number}} beurt in het afgelopen jaar",
+	"{{count, number}} turns in the last year_other": "{{count, number}} beurten in het afgelopen jaar",
+	"Longest streak: {{days}}": "Langste reeks: {{days}}",
+	"Current streak: {{days}}": "Huidige reeks: {{days}}",
+	"Not counted while offline: {{names}}.": "Niet geteld zolang ze offline zijn: {{names}}.",
+	"Not counted until maxd is updated: {{names}}.": "Niet geteld tot maxd is bijgewerkt: {{names}}.",
+	"Couldn't count: {{names}}.": "Kon niet tellen: {{names}}.",
+	"Less": "Minder",
+	"Counting turns": "Beurten tellen"
 }

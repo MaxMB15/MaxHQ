@@ -2634,7 +2634,8 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::ListFolder { device, .. }
         | ClientMessage::MakeFolder { device, .. }
         | ClientMessage::Notices { device, .. }
-        | ClientMessage::CursorRules { device, .. } => device_targets(merge, *device),
+        | ClientMessage::CursorRules { device, .. }
+        | ClientMessage::UsageDays { device, .. } => device_targets(merge, *device),
         ClientMessage::StartWorkspace { workspace, .. }
         | ClientMessage::StopWorkspace { workspace, .. }
         | ClientMessage::DeleteWorkspace { workspace, .. }
@@ -3358,6 +3359,13 @@ pub(crate) mod tests {
                             path: "~/.cursor/cli-config.json".to_owned(),
                             rules: Vec::new(),
                         },
+                    })),
+                    false,
+                ),
+                // A device with no turns counts nothing each day.
+                ClientMessage::UsageDays { bounds, .. } => (
+                    record.acts.pop_front().or(Some(ActionOutcome::UsageDays {
+                        days: vec![Default::default(); bounds.len().saturating_sub(1)],
                     })),
                     false,
                 ),

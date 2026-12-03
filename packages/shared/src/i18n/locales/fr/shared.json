@@ -1616,5 +1616,20 @@
 	"Finish signing in in your browser": "Terminez la connexion dans votre navigateur",
 	"Signing in gives {{server}} on this device a new key.": "La connexion donne une nouvelle clé à {{server}} sur cet appareil.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Connecté avec une nouvelle clé. Vous pouvez révoquer l'ancienne sur la page des clés d'OpenRouter.",
-	"Update this device's maxd to sign in with OpenRouter.": "Mettez à jour maxd sur cet appareil pour vous connecter avec OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Mettez à jour maxd sur cet appareil pour vous connecter avec OpenRouter.",
+	"{{date}}: no turns": "{{date}} : aucun tour",
+	"{{date}}: {{turns}}, {{agents}}": "{{date}} : {{turns}}, {{agents}}",
+	"{{count, number}} turn_one": "{{count, number}} tour",
+	"{{count, number}} turn_many": "{{count, number}} tours",
+	"{{count, number}} turn_other": "{{count, number}} tours",
+	"{{count, number}} turns in the last year_one": "{{count, number}} tour sur la dernière année",
+	"{{count, number}} turns in the last year_many": "{{count, number}} tours sur la dernière année",
+	"{{count, number}} turns in the last year_other": "{{count, number}} tours sur la dernière année",
+	"Longest streak: {{days}}": "Plus longue série : {{days}}",
+	"Current streak: {{days}}": "Série en cours : {{days}}",
+	"Not counted while offline: {{names}}.": "Non comptés tant qu'ils sont hors ligne : {{names}}.",
+	"Not counted until maxd is updated: {{names}}.": "Non comptés tant que maxd n'est pas à jour : {{names}}.",
+	"Couldn't count: {{names}}.": "Comptage impossible : {{names}}.",
+	"Less": "Moins",
+	"Counting turns": "Comptage des tours"
 }

@@ -123,6 +123,7 @@ import { DEPTH } from "../bindings";
 import type { FolderCalls } from "../folders/requests";
 import type { OpenRouterCalls } from "../local-models/openrouter";
 import type { CursorRuleCalls } from "../settings/cursor-rules";
+import type { UsageDayCalls } from "../settings/usage-calendar";
 import type { ResetCreditCalls } from "../status/reset-credits";
 import type { NoticeCalls } from "../notices/requests";
 import type { GitItemRef } from "../pills/draft";
@@ -341,14 +342,15 @@ export type MockControls = {
 
 /**
  * The calls that live with their own helpers: the terminal's, the
- * session's, the folders', the notices', Cursor's rules', the banked
- * resets' and Sign in with OpenRouter's.
+ * session's, the folders', the notices', Cursor's rules', the usage
+ * calendar's, the banked resets' and Sign in with OpenRouter's.
  */
 type HelperCalls = TerminalCalls &
 	SessionCalls &
 	FolderCalls &
 	NoticeCalls &
 	CursorRuleCalls &
+	UsageDayCalls &
 	ResetCreditCalls &
 	OpenRouterCalls;
 

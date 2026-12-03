@@ -51,6 +51,7 @@ use crate::tasks::{HookAddress, Run, Task, TaskDelivery};
 use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
 use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate};
+use crate::usage_days::DayUsage;
 use crate::workflow::{NodeDetail, RunKey, WorkflowUpdate};
 use crate::{OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION};
 
@@ -2290,6 +2291,22 @@ pub enum ClientMessage {
         call: CursorRuleCall,
     },
 
+    /// Counts the turns a device's lead agents started in each of the days
+    /// `bounds` marks, for the usage calendar. The outcome is
+    /// [`ActionOutcome::UsageDays`]. Only the app and phones may send it.
+    /// Since protocol 73, [`USAGE_DAYS_SINCE`].
+    UsageDays {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device whose turns they are.
+        device: DeviceId,
+        /// Where each day starts, oldest first, and then where the last one
+        /// ends: one more than the days, which are at most
+        /// [`crate::usage_days::USAGE_DAYS_MAX`]. The sender's own
+        /// midnights, so the days are its days.
+        bounds: Vec<Timestamp>,
+    },
+
     /// Spends one of a Codex account's banked rate-limit resets through
     /// `codex app-server`, which resets the account's limits now and can't
     /// be undone. The outcome is [`ActionOutcome::ResetCredit`]. Only the
@@ -2399,6 +2416,7 @@ impl ClientMessage {
             Self::ListFolder { .. } | Self::MakeFolder { .. } => FOLDERS_SINCE,
             Self::Notices { .. } => NOTICES_SINCE,
             Self::CursorRules { .. } => CURSOR_RULES_SINCE,
+            Self::UsageDays { .. } => USAGE_DAYS_SINCE,
             Self::UseResetCredit { .. } => RESET_CREDITS_SINCE,
             Self::ActOnChat { .. } => DISPATCHER_CHATS_SINCE,
             Self::ModelAction {
@@ -2592,6 +2610,7 @@ impl ClientMessage {
             | Self::SessionEnd { key, .. }
             | Self::Notices { key, .. }
             | Self::CursorRules { key, .. }
+            | Self::UsageDays { key, .. }
             | Self::UseResetCredit { key, .. }
             | Self::ModelAction { key, .. } => Some(*key),
             Self::Hello(_)
@@ -3123,6 +3142,11 @@ pub const FRESH_SESSIONS_SINCE: u32 = 64;
 /// OpenRouter. An older one reads every server as local. Since protocol 65.
 pub const CLOUD_SERVERS_SINCE: u32 = 65;
 
+/// The protocol version whose `maxd` first counts the turns its agents
+/// start, for [`ClientMessage::UsageDays`]. An older one refuses it, so the
+/// usage calendar leaves that device out. Since protocol 73.
+pub const USAGE_DAYS_SINCE: u32 = 73;
+
 /// The protocol version whose `maxd` first reads a secret line, frame kind
 /// [`crate::frame::FrameKind::TerminalSecret`]: it sends the bytes as
 /// terminal input and records that a secret was sent, never the text. An
@@ -3602,6 +3626,13 @@ pub enum ActionOutcome {
     CursorRules {
         /// The entries.
         rules: CursorRules,
+    },
+
+    /// A device's turns per day, for [`ClientMessage::UsageDays`]. Since
+    /// protocol 73.
+    UsageDays {
+        /// One for each day asked for, oldest first.
+        days: Vec<DayUsage>,
     },
 
     /// What spending a banked reset came to, for

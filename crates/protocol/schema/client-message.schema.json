@@ -5295,6 +5295,37 @@
       ]
     },
     {
+      "description": "Counts the turns a device's lead agents started in each of the days\n`bounds` marks, for the usage calendar. The outcome is\n[`ActionOutcome::UsageDays`]. Only the app and phones may send it.\nSince protocol 73, [`USAGE_DAYS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "bounds": {
+          "description": "Where each day starts, oldest first, and then where the last one\nends: one more than the days, which are at most\n[`crate::usage_days::USAGE_DAYS_MAX`]. The sender's own\nmidnights, so the days are its days.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Timestamp"
+          }
+        },
+        "device": {
+          "description": "The device whose turns they are.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "usage_days"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "device",
+        "bounds"
+      ]
+    },
+    {
       "description": "Spends one of a Codex account's banked rate-limit resets through\n`codex app-server`, which resets the account's limits now and can't\nbe undone. The outcome is [`ActionOutcome::ResetCredit`]. Only the\napp may send it, after you confirm, and only to the device the\naccount is on: phones, peer links and agents' tools are refused.\nSince protocol 58, [`RESET_CREDITS_SINCE`].",
       "type": "object",
       "properties": {
@@ -6827,6 +6858,27 @@
           ]
         },
         {
+          "description": "A device's turns per day, for [`ClientMessage::UsageDays`]. Since\nprotocol 73.",
+          "type": "object",
+          "properties": {
+            "days": {
+              "description": "One for each day asked for, oldest first.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DayUsage"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "usage_days"
+            }
+          },
+          "required": [
+            "status",
+            "days"
+          ]
+        },
+        {
           "description": "What spending a banked reset came to, for\n[`ClientMessage::UseResetCredit`]. Since protocol 58.",
           "type": "object",
           "properties": {
@@ -8085,6 +8137,28 @@
       "required": [
         "path",
         "rules"
+      ]
+    },
+    "DayUsage": {
+      "description": "One day's counts on a device. Since protocol 73.",
+      "type": "object",
+      "properties": {
+        "agents": {
+          "description": "How many agents started at least one.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turns": {
+          "description": "The turns its lead agents started: each time one went from waiting\nto working.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "turns",
+        "agents"
       ]
     },
     "Days": {

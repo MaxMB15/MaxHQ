@@ -1572,5 +1572,18 @@
 	"Finish signing in in your browser": "Schließe die Anmeldung in deinem Browser ab",
 	"Signing in gives {{server}} on this device a new key.": "Die Anmeldung gibt {{server}} auf diesem Gerät einen neuen Schlüssel.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Mit einem neuen Schlüssel angemeldet. Den alten kannst du auf der Schlüsselseite von OpenRouter widerrufen.",
-	"Update this device's maxd to sign in with OpenRouter.": "Aktualisiere maxd auf diesem Gerät, um dich mit OpenRouter anzumelden."
+	"Update this device's maxd to sign in with OpenRouter.": "Aktualisiere maxd auf diesem Gerät, um dich mit OpenRouter anzumelden.",
+	"{{date}}: no turns": "{{date}}: keine Züge",
+	"{{date}}: {{turns}}, {{agents}}": "{{date}}: {{turns}}, {{agents}}",
+	"{{count, number}} turn_one": "{{count, number}} Zug",
+	"{{count, number}} turn_other": "{{count, number}} Züge",
+	"{{count, number}} turns in the last year_one": "{{count, number}} Zug im letzten Jahr",
+	"{{count, number}} turns in the last year_other": "{{count, number}} Züge im letzten Jahr",
+	"Longest streak: {{days}}": "Längste Serie: {{days}}",
+	"Current streak: {{days}}": "Aktuelle Serie: {{days}}",
+	"Not counted while offline: {{names}}.": "Nicht gezählt, solange offline: {{names}}.",
+	"Not counted until maxd is updated: {{names}}.": "Nicht gezählt, bis maxd aktualisiert ist: {{names}}.",
+	"Couldn't count: {{names}}.": "Konnte nicht zählen: {{names}}.",
+	"Less": "Weniger",
+	"Counting turns": "Züge werden gezählt"
 }

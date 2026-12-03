@@ -1572,5 +1572,18 @@
 	"Finish signing in in your browser": "Finish signing in in your browser",
 	"Signing in gives {{server}} on this device a new key.": "Signing in gives {{server}} on this device a new key.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Signed in with a new key. You can revoke the old one on OpenRouter's keys page.",
-	"Update this device's maxd to sign in with OpenRouter.": "Update this device's maxd to sign in with OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Update this device's maxd to sign in with OpenRouter.",
+	"{{date}}: no turns": "{{date}}: no turns",
+	"{{date}}: {{turns}}, {{agents}}": "{{date}}: {{turns}}, {{agents}}",
+	"{{count, number}} turn_one": "{{count, number}} turn",
+	"{{count, number}} turn_other": "{{count, number}} turns",
+	"{{count, number}} turns in the last year_one": "{{count, number}} turn in the last year",
+	"{{count, number}} turns in the last year_other": "{{count, number}} turns in the last year",
+	"Longest streak: {{days}}": "Longest streak: {{days}}",
+	"Current streak: {{days}}": "Current streak: {{days}}",
+	"Not counted while offline: {{names}}.": "Not counted while offline: {{names}}.",
+	"Not counted until maxd is updated: {{names}}.": "Not counted until maxd is updated: {{names}}.",
+	"Couldn't count: {{names}}.": "Couldn't count: {{names}}.",
+	"Less": "Less",
+	"Counting turns": "Counting turns"
 }

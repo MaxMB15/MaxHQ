@@ -53,6 +53,7 @@ pub mod terminal;
 pub mod time;
 pub mod timeline;
 mod tolerant;
+pub mod usage_days;
 pub mod workflow;
 pub mod yaml;
 
@@ -77,7 +78,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 65;
+pub const PROTOCOL_VERSION: u32 = 73;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;
