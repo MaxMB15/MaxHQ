@@ -73,20 +73,48 @@ macro_rules! the_device {
     };
 }
 
+/// This device's kind alone: "Mac", "PC" or "computer".
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[macro_export]
+macro_rules! device_kind {
+    () => {
+        "Mac"
+    };
+}
+
+/// This device's kind alone: "Mac", "PC" or "computer".
+#[cfg(windows)]
+#[macro_export]
+macro_rules! device_kind {
+    () => {
+        "PC"
+    };
+}
+
+/// This device's kind alone: "Mac", "PC" or "computer".
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
+#[macro_export]
+macro_rules! device_kind {
+    () => {
+        "computer"
+    };
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn the_words_follow_the_system() {
-        let (this, this_cap, the) = if cfg!(any(target_os = "macos", target_os = "ios")) {
-            ("this Mac", "This Mac", "the Mac")
+        let (this, this_cap, the, kind) = if cfg!(any(target_os = "macos", target_os = "ios")) {
+            ("this Mac", "This Mac", "the Mac", "Mac")
         } else if cfg!(windows) {
-            ("this PC", "This PC", "the PC")
+            ("this PC", "This PC", "the PC", "PC")
         } else {
-            ("this computer", "This computer", "the computer")
+            ("this computer", "This computer", "the computer", "computer")
         };
         assert_eq!(crate::this_device!(), this);
         assert_eq!(crate::this_device!(This), this_cap);
         assert_eq!(crate::the_device!(), the);
+        assert_eq!(crate::device_kind!(), kind);
         assert_eq!(
             concat!("Leave it out for ", crate::this_device!(), "."),
             format!("Leave it out for {this}.")

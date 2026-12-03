@@ -58,8 +58,18 @@ mod terminals;
 const READ_CHUNK: usize = 64 * 1024;
 
 /// The refusal for an update no release signed, from a phone.
-const PHONE_UNSIGNED: &str = "A phone can't send a maxd no release signed. Send it from the \
-                              Mac's Update everything.";
+const PHONE_UNSIGNED: &str = concat!(
+    "A phone can't send a maxd no release signed. Send it from ",
+    maxhq_core::the_device!(),
+    "'s Update everything."
+);
+
+/// The refusal for letting another key in, from a phone.
+const PHONE_NO_KEYS: &str = concat!(
+    "A phone can't let other keys in. Do that from ",
+    maxhq_core::the_device!(),
+    "."
+);
 
 /// The refusal for a folder request from a connection that isn't the app
 /// or a proven phone.
@@ -764,11 +774,7 @@ impl Connection {
             )
         {
             return self
-                .refuse(
-                    &message,
-                    ErrorCode::NotAllowed,
-                    "A phone can't let other keys in. Do that from the Mac.",
-                )
+                .refuse(&message, ErrorCode::NotAllowed, PHONE_NO_KEYS)
                 .await;
         }
         // A binary no release signed runs only because you chose it on the
@@ -4148,7 +4154,6 @@ pub(crate) mod tests {
                 ),
             };
         assert!(denied.iter().any(|message| message.action_key().is_none()));
-        const NO_KEYS: &str = "A phone can't let other keys in. Do that from the Mac.";
         for message in &denied {
             own.send(message).await;
             let answer = own.recv().await;
@@ -4161,7 +4166,7 @@ pub(crate) mod tests {
             own.send(message).await;
             let answer = own.recv().await;
             assert!(
-                refused_with(message, &answer, NO_KEYS),
+                refused_with(message, &answer, PHONE_NO_KEYS),
                 "{message:?} got {answer:?}"
             );
         }
@@ -4293,7 +4298,7 @@ pub(crate) mod tests {
             own.send(&message).await;
             let answer = own.recv().await;
             assert!(
-                refused_with(&message, &answer, NO_KEYS),
+                refused_with(&message, &answer, PHONE_NO_KEYS),
                 "{message:?} got {answer:?}"
             );
         }

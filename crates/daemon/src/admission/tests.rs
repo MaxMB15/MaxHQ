@@ -183,13 +183,17 @@ fn a_key_to_trust_names_the_key_and_lasts_until_you_remove_it() {
     };
     let words = card(&host(false), &ask, &facts(), 0);
     assert_eq!(words.title, "Let this program control devbox?");
+    let kind = maxhq_core::device_kind!();
     assert_eq!(
         words.risk,
-        "A program connected to maxd on devbox with an app key devbox doesn't trust, and asked \
-         devbox to trust it. It may be MaxHQ on another Mac of yours, or on a Mac that lost its \
-         key. It may also be an agent on devbox trying to answer its own questions, change what \
-         it may run or make keys. If you allow it, devbox trusts that key until you remove it, so \
-         the program can do anything the app can, now and each time it connects."
+        format!(
+            "A program connected to maxd on devbox with an app key devbox doesn't trust, and \
+             asked devbox to trust it. It may be MaxHQ on another {kind} of yours, or on a {kind} \
+             that lost its key. It may also be an agent on devbox trying to answer its own \
+             questions, change what it may run or make keys. If you allow it, devbox trusts that \
+             key until you remove it, so the program can do anything the app can, now and each \
+             time it connects."
+        )
     );
     assert_eq!(words.allow, "Trust its key");
     let got = pairs(&words.facts);

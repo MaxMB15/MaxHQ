@@ -54,12 +54,19 @@ use crate::sshkey::ed25519_line;
 /// The refusal for every phone request on a device that doesn't pair.
 pub const NOT_YET: &str = "Phones aren't set up yet.";
 /// The refusal for what only the Mac does, to a phone whose switch is off.
-pub const PHONE_CANT: &str = "A phone can't do that. To let this phone, turn on Let this phone do \
-                              everything for it in the Mac's Settings, under Phones.";
+pub const PHONE_CANT: &str = concat!(
+    "A phone can't do that. To let this phone, turn on Let this phone do everything for it in ",
+    maxhq_core::the_device!(),
+    "'s Settings, under Phones."
+);
 /// How long a one-time pairing key works.
 pub const PAIR_WITHIN: Duration = Duration::from_secs(10 * 60);
 /// The refusal for a pairing that no longer waits.
-const PAIR_OVER: &str = "That pairing is over. Start again on the Mac.";
+const PAIR_OVER: &str = concat!(
+    "That pairing is over. Start again on ",
+    maxhq_core::the_device!(),
+    "."
+);
 /// The phones folder under `maxd`'s data folder.
 pub const DIR: &str = "phones";
 
