@@ -340,8 +340,8 @@ importers:
         specifier: ~58.1.7
         version: 58.1.7(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
       expo-quietmark:
-        specifier: 0.1.1
-        version: 0.1.1(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        specifier: 0.1.2
+        version: 0.1.2(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       expo-screen-orientation:
         specifier: 58.0.3
         version: 58.0.3(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
@@ -3518,8 +3518,8 @@ packages:
       react: '*'
       react-native: '*'
 
-  expo-quietmark@0.1.1:
-    resolution: {integrity: sha512-62b6bGdilbADWerPnZl451EDJXIkHN8CwcBdVq0bRbNphK1mLvJMtMaVmTlGPi1pZxEFFtsuX1jurtivc43vJA==}
+  expo-quietmark@0.1.2:
+    resolution: {integrity: sha512-t2fAAigt/IrfBB6isbuh3WzuMgVN7bPKPEgbwrrAEDeZ0wdeV2/XwP1AEZ+UwuYSkqx9O6wD1FpOXxWyJl2LjA==}
     peerDependencies:
       expo: '*'
       react: '>=19'
@@ -9638,7 +9638,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-quietmark@0.1.1(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
+  expo-quietmark@0.1.2(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
     dependencies:
       expo: 58.0.14(cc86306aa4f8dfce27c649085e6ef2a4)
       react: 19.3.0
