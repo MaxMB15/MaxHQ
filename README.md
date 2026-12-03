@@ -1,5 +1,16 @@
 # MaxHQ
 
+[![Release](../../raw/site-data/badges/release.svg)](../../releases/latest)
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Installs](../../raw/site-data/badges/installs.svg)](../../releases)
+[![Tests](../../raw/site-data/badges/tests.svg)](../../actions/workflows/quality.yml)
+[![TS coverage](../../raw/site-data/badges/coverage-typescript.svg)](../../actions/workflows/quality.yml)
+[![Rust coverage](../../raw/site-data/badges/coverage-rust.svg)](../../actions/workflows/quality.yml)
+[![Clippy](../../raw/site-data/badges/clippy.svg)](../../actions/workflows/quality.yml)
+[![Advisories](../../raw/site-data/badges/advisories.svg)](../../actions/workflows/quality.yml)
+[![Lines of code](../../raw/site-data/badges/lines-of-code.svg)](../../actions/workflows/quality.yml)
+
 MaxHQ is a Mac app for running coding agents on several machines at once. You start, watch and answer Claude Code, Codex and Cursor agents from one window, whether they run on your Mac, on a Linux server, or in Incus containers on that server. An iPhone app shows the same agents and lets you answer them when you're away from the Mac.
 
 A daemon called `maxd` runs on every device. It starts the agent CLIs, keeps them running after you close the app, and tells the apps what they're doing. The apps reach each `maxd` over SSH.

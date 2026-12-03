@@ -324,6 +324,11 @@ jobs:
           fi
           du -sh "$RUNNER_TEMP/site-data/quality"
 
+      # The README shows these by a relative path into site-data, so each write
+      # redraws them from what it's about to publish.
+      - name: Draw the README badges
+        run: node scripts/site/badges.mjs --data "$RUNNER_TEMP/site-data"
+
       - name: Publish the site data
         env:
           GITHUB_TOKEN: ${{ github.token }}

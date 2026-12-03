@@ -5,6 +5,7 @@
 # Pages site, <owner>.github.io/MaxHQ/. The build asks GitHub's releases API
 # for the latest release, so the page links each file with its size, and
 # reads the download counts and quality records from the site-data branch.
+# The jobs that write site-data also redraw the README's badges there.
 #
 # Pull requests build with the made-up release in site/fixtures/release.json
 # and the data in site/fixtures/data. They never reach the network or the
@@ -125,6 +126,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/site/downloads.mjs --out "$RUNNER_TEMP/site-data" --repo "$GITHUB_REPOSITORY"
+
+      # The README shows these by a relative path into site-data, so each write
+      # redraws them from what it's about to publish.
+      - name: Draw the README badges
+        run: node scripts/site/badges.mjs --data "$RUNNER_TEMP/site-data"
 
       - name: Publish the site data
         env:
