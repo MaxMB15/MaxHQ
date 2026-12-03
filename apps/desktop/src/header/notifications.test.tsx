@@ -54,4 +54,36 @@ describe("the bell", () => {
 		expect(bell).toHaveTextContent(count);
 		expect(bell).toHaveAccessibleName(/^\d+ agents? needs? you$/);
 	});
+
+	it("lets one row go with its Dismiss, and the count follows", async () => {
+		const bell = await renderBell();
+		const count = Number(bell.textContent);
+		fireEvent.click(bell);
+		const now = await screen.findByRole("region", { name: "Now" });
+		const dismiss = within(now).getAllByRole("button", { name: "Dismiss" });
+		expect(dismiss).toHaveLength(count);
+		await act(async () => {
+			fireEvent.click(dismiss[0]!);
+		});
+		expect(within(now).getAllByRole("listitem")).toHaveLength(count - 1);
+		expect(bell).toHaveTextContent(String(count - 1));
+	});
+
+	it("takes every row out with Mark all as read, waiting and failed ones too", async () => {
+		const bell = await renderBell();
+		fireEvent.click(bell);
+		const now = await screen.findByRole("region", { name: "Now" });
+		const reasons = within(now)
+			.getAllByRole("listitem")
+			.map((row) => row.textContent);
+		// The sample has a prompt waiting and an agent that failed.
+		expect(reasons.some((text) => text?.includes("Asking for permission"))).toBe(true);
+		expect(reasons.some((text) => text?.includes("Stopped with an error"))).toBe(true);
+		await act(async () => {
+			fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
+		});
+		expect(within(now).queryAllByRole("listitem")).toEqual([]);
+		expect(within(now).getByText("Nothing needs you right now")).toBeInTheDocument();
+		expect(bell).toHaveAccessibleName("No agent needs you");
+	});
 });

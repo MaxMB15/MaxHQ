@@ -167,6 +167,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant("TAKE_OVER_SINCE", maxhq_protocol::message::TAKE_OVER_SINCE)
         .constant("DISMISS_SINCE", maxhq_protocol::message::DISMISS_SINCE)
         .constant(
+            "INBOX_CLEAR_SINCE",
+            maxhq_protocol::message::INBOX_CLEAR_SINCE,
+        )
+        .constant(
             "SIGNED_UPDATES_SINCE",
             maxhq_protocol::message::SIGNED_UPDATES_SINCE,
         )

@@ -90,6 +90,26 @@ describe("the badge count", () => {
 		expect(badgeCount(view, NOW, DEFAULT_BADGE_PREFS)).toBe(1);
 	});
 
+	it("leaves out what you cleared from the bell, until something new begins", () => {
+		const failedAt = NOW - 10 * MIN;
+		const failed = { ...crashed, last_activity_at: failedAt };
+		const cleared = viewOf([
+			// The prompt was asked 2 minutes ago, and cleared since.
+			{ ...ask, inbox: inbox({ cleared: NOW - MIN }) },
+			{ ...failed, inbox: inbox({ cleared: failedAt }) },
+			{ ...promptError, inbox: inbox({ cleared: NOW - MIN }) },
+			done,
+		]);
+		expect(badgeCount(cleared, NOW, DEFAULT_BADGE_PREFS)).toBe(1);
+		const again = viewOf([
+			// A clear from before the prompt was asked leaves it counting.
+			{ ...ask, inbox: inbox({ cleared: NOW - 3 * MIN }) },
+			// It failed again after the clear.
+			{ ...failed, last_activity_at: failedAt + 1, inbox: inbox({ cleared: failedAt }) },
+		]);
+		expect(badgeCount(again, NOW, DEFAULT_BADGE_PREFS)).toBe(2);
+	});
+
 	it("leaves out agents in hidden projects", () => {
 		const view = viewOf([done, { ...crashed, workspace: "w2" }], ["p2"]);
 		expect(badgeCount(view, NOW, DEFAULT_BADGE_PREFS)).toBe(1);

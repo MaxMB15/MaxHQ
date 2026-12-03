@@ -6,10 +6,13 @@
 // off the bell shows no count, though Now still lists them. Earlier is the log
 // of past notifications from every device, newest first. Opening the
 // popover marks nothing read; opening an agent does, as Mark all as read
-// does for every notification.
+// does for every notification. Mark all as read, Clear and each Now row's
+// Dismiss take the rows out of Now, waiting and failed agents too, while
+// each agent keeps its card.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
+import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
 
@@ -26,7 +29,6 @@ import {
 	bellCount,
 	createNoticeLog,
 	earlierRows,
-	finishedAgents,
 	hasMore,
 	type InboxRow,
 	nowRows,
@@ -59,15 +61,29 @@ const BellIcon = () => (
 const TEXT_BUTTON =
 	"rounded-[5px] px-1.5 py-0.5 text-[11.5px] text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-50";
 
-/** One row: the agent, where it runs, what it wants and when. */
-const Row = ({ row, now, onOpen }: { row: InboxRow; now: Timestamp; onOpen: () => void }) => (
-	<li>
+/**
+ * One row: the agent, where it runs, what it wants and when, with a Dismiss
+ * that shows as you point at or tab to a row that can go.
+ */
+const Row = ({
+	row,
+	now,
+	onOpen,
+	onDismiss,
+}: {
+	row: InboxRow;
+	now: Timestamp;
+	onOpen: () => void;
+	onDismiss?: () => void;
+}) => (
+	<li className="group relative">
 		<button
 			type="button"
 			aria-disabled={row.gone || undefined}
 			onClick={row.gone ? undefined : onOpen}
 			className={cn(
 				"grid w-full grid-cols-[10px_minmax(0,1fr)_auto] items-baseline gap-x-1.5 px-3.5 py-[7px] text-left outline-none focus-visible:bg-accent",
+				onDismiss && row.dismissible && "pr-9",
 				row.gone ? "cursor-default" : "hover:bg-accent"
 			)}
 		>
@@ -88,6 +104,17 @@ const Row = ({ row, now, onOpen }: { row: InboxRow; now: Timestamp; onOpen: () =
 				</span>
 			) : null}
 		</button>
+		{onDismiss && row.dismissible ? (
+			<button
+				type="button"
+				aria-label={t("Dismiss")}
+				title={t("Dismiss")}
+				onClick={onDismiss}
+				className="absolute top-1/2 right-2.5 grid size-[20px] -translate-y-1/2 cursor-pointer place-items-center rounded-[5px] text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-border hover:text-foreground focus-visible:opacity-100"
+			>
+				<X aria-hidden size={11} strokeWidth={2.4} />
+			</button>
+		) : null}
 	</li>
 );
 
@@ -98,12 +125,14 @@ const Section = ({
 	empty,
 	now,
 	onOpen,
+	onDismiss,
 }: {
 	title: string;
 	rows: readonly InboxRow[];
 	empty: string;
 	now: Timestamp;
 	onOpen: (row: InboxRow) => void;
+	onDismiss?: (row: InboxRow) => void;
 }) => (
 	<section aria-label={title} className="py-1">
 		<h3 className="px-3.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -114,7 +143,13 @@ const Section = ({
 		) : (
 			<ul>
 				{rows.map((row) => (
-					<Row key={row.key} row={row} now={now} onOpen={() => onOpen(row)} />
+					<Row
+						key={row.key}
+						row={row}
+						now={now}
+						onOpen={() => onOpen(row)}
+						onDismiss={onDismiss && (() => onDismiss(row))}
+					/>
 				))}
 			</ul>
 		)}
@@ -152,8 +187,9 @@ export const NotificationBell = () => {
 		if (agent?.activity.state === "needs_input")
 			askForRequest(agent.id, agent.activity.attention);
 	};
-	const finished = finishedAgents(view, now, counts);
-	const unread = (page?.unread ?? 0) > 0 || finished.length > 0;
+	// Rows that can go make both buttons work, though no notice is unread.
+	const dismissible = current.some((row) => row.dismissible);
+	const unread = (page?.unread ?? 0) > 0 || dismissible;
 
 	return (
 		<Popover open={open} onOpenChange={onOpenChange}>
@@ -185,15 +221,15 @@ export const NotificationBell = () => {
 					<button
 						type="button"
 						disabled={!unread}
-						onClick={() => void log.readAll(finished)}
+						onClick={() => void log.readAll(current)}
 						className={TEXT_BUTTON}
 					>
 						{t("Mark all as read")}
 					</button>
 					<button
 						type="button"
-						disabled={earlier.length === 0}
-						onClick={() => void log.clear()}
+						disabled={earlier.length === 0 && !dismissible}
+						onClick={() => void log.clear(current)}
 						className={TEXT_BUTTON}
 					>
 						{t("Clear")}
@@ -206,6 +242,7 @@ export const NotificationBell = () => {
 						empty={t("Nothing needs you right now")}
 						now={now}
 						onOpen={openRow}
+						onDismiss={(row) => void log.dismiss(row)}
 					/>
 					<div className="mx-3.5 border-t border-track" />
 					<Section

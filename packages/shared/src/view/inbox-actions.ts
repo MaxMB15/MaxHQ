@@ -269,6 +269,7 @@ export const doneText = (
 				them: them,
 			});
 		case "dismiss_woke":
+		case "clear":
 		case "restore":
 			return null;
 	}
@@ -360,6 +361,9 @@ const TRIED: Record<InboxChange["change"], string> = {
 	},
 	get continue_at_limit() {
 		return t("change continuing after the limit for");
+	},
+	get clear() {
+		return t("clear the notification for");
 	},
 	get restore() {
 		return t("undo the change to");

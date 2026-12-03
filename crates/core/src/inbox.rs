@@ -52,15 +52,31 @@ pub fn apply(inbox: &Inbox, change: &InboxChange, now: Timestamp) -> Inbox {
         InboxChange::Unpin => next.pin = None,
         InboxChange::AutoSettle { on } => next.auto_settle_off = !on,
         InboxChange::ContinueAtLimit { on } => next.continue_at_limit = Some(*on),
+        InboxChange::Clear { through } => clear(&mut next, (*through).min(now)),
         InboxChange::Restore { inbox } => {
+            let cleared = next.cleared;
             next = inbox.clone();
             if !is_snoozed(&next, now) {
                 next.snoozed_until = None;
                 next.snoozed_at = None;
             }
+            // An undo puts back where the agent sat, not what the bell showed.
+            if let Some(cleared) = cleared {
+                clear(&mut next, cleared);
+            }
         }
     }
     next
+}
+
+/// Clears the inbox from the bell and the badges up to `through`. A clear
+/// never moves back, so what was cleared stays cleared.
+fn clear(inbox: &mut Inbox, through: Timestamp) {
+    inbox.cleared = Some(
+        inbox
+            .cleared
+            .map_or(through, |cleared| cleared.max(through)),
+    );
 }
 
 /// Settles an inbox, which unpins it and ends its snooze. An inbox that is
@@ -374,6 +390,40 @@ mod tests {
         let settled = apply(&before, &InboxChange::Settle, NOW);
         let restored = apply(&settled, &InboxChange::Restore { inbox: before }, NOW);
         assert_eq!(restored, pinned("m"));
+    }
+
+    #[test]
+    fn clearing_moves_only_forward_and_never_past_now() {
+        let clear = |inbox: &Inbox, through| apply(inbox, &InboxChange::Clear { through }, NOW);
+        let first = clear(&Inbox::default(), at(2));
+        assert_eq!(first.cleared, Some(at(2)));
+        // A row cleared on a slower screen doesn't bring back what was cleared.
+        assert_eq!(clear(&first, at(3)).cleared, Some(at(2)));
+        assert_eq!(clear(&first, at(1)).cleared, Some(at(1)));
+        // A clock ahead of the device's can't clear what hasn't begun yet.
+        let ahead = clear(&first, NOW.after(std::time::Duration::from_secs(60)));
+        assert_eq!(ahead.cleared, Some(NOW));
+        // Nothing else changes.
+        assert_eq!(
+            Inbox {
+                cleared: None,
+                ..ahead
+            },
+            Inbox::default()
+        );
+    }
+
+    #[test]
+    fn restoring_keeps_the_later_clear() {
+        let before = Inbox {
+            cleared: Some(at(3)),
+            ..pinned("m")
+        };
+        let settled = apply(&before, &InboxChange::Settle, NOW);
+        let cleared = apply(&settled, &InboxChange::Clear { through: at(1) }, NOW);
+        let restored = apply(&cleared, &InboxChange::Restore { inbox: before }, NOW);
+        assert_eq!(restored.cleared, Some(at(1)));
+        assert_eq!(restored.pin, pinned("m").pin);
     }
 
     #[test]

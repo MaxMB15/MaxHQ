@@ -214,6 +214,37 @@ async fn an_agent_that_works_or_needs_you_stays_in_view() {
 }
 
 #[tokio::test]
+async fn an_agent_that_needs_you_or_failed_clears_from_the_bell_and_stays_as_it_is() {
+    let mut h = Harness::new();
+    let asking = needs_input();
+    let agent = h.outside("s1", asking.clone());
+    let clear = |through| InboxChange::Clear { through };
+    assert_eq!(h.file(agent, clear(h.epoch)).await, ActionOutcome::Done);
+    let cleared = model::Inbox {
+        cleared: Some(h.epoch),
+        ..model::Inbox::default()
+    };
+    assert_eq!(h.inbox(agent), cleared);
+    assert_eq!(h.kept_inbox(agent), Some(cleared.clone()));
+    // Its prompt still waits on you in the agent.
+    assert_eq!(h.agent(agent).activity, asking);
+
+    // A clear from a clock ahead of this one stops at now.
+    let ahead = clear(after(h.epoch, HOUR));
+    assert_eq!(h.file(agent, ahead).await, ActionOutcome::Done);
+    assert_eq!(h.inbox(agent), cleared);
+
+    // One that failed clears too, and nothing else about it changes.
+    h.report(agent, |agent| {
+        agent.activity = Activity::Error {
+            reason: "usage limit reached".into(),
+        }
+    });
+    assert_eq!(h.file(agent, clear(h.epoch)).await, ActionOutcome::Done);
+    assert_eq!(h.inbox(agent), cleared);
+}
+
+#[tokio::test]
 async fn a_message_waiting_keeps_the_agent_from_settling_or_snoozing() {
     let mut h = Harness::new();
     let (agent, session) = h.start_claude(None).await;

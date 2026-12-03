@@ -111,9 +111,13 @@ describe("App", () => {
 		expect(bell).toHaveAccessibleName(
 			`${within(now).getAllByRole("listitem").length} agents need you`
 		);
-		expect(within(now).getByRole("button", { name: /Release checklist/ })).toHaveTextContent(
-			"Stays until you answer it"
+		// Every row can go, a prompt waiting on you too.
+		expect(within(now).getAllByRole("button", { name: "Dismiss" })).toHaveLength(
+			within(now).getAllByRole("listitem").length
 		);
+		expect(
+			within(now).getByRole("button", { name: /Release checklist/ })
+		).not.toHaveTextContent("Stays until you answer it");
 		const [gone] = await within(earlier).findAllByRole("button", {
 			name: /Schema migration dry run/,
 		});
@@ -127,6 +131,29 @@ describe("App", () => {
 		fireEvent.click(within(now).getByRole("button", { name: /Release checklist/ }));
 		expect(ui.getState().selectedAgent).toBe("agent-release");
 		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+	});
+
+	it("dismisses a prompt from the bell, while the agent still asks in the sidebar", async () => {
+		renderApp();
+		const bell = await screen.findByRole("button", { name: /agents need you$/ });
+		fireEvent.click(bell);
+		const popup = await screen.findByRole("dialog", { name: "Notifications" });
+		const now = within(popup).getByRole("region", { name: "Now" });
+		const count = within(now).getAllByRole("listitem").length;
+		const release = within(now)
+			.getAllByRole("listitem")
+			.find((item) => within(item).queryByRole("button", { name: /Release checklist/ }));
+		expect(release).toBeDefined();
+
+		fireEvent.click(within(release as HTMLElement).getByRole("button", { name: "Dismiss" }));
+		await waitFor(() =>
+			expect(within(now).queryByRole("button", { name: /Release checklist/ })).toBeNull()
+		);
+		expect(within(now).getAllByRole("listitem")).toHaveLength(count - 1);
+		expect(bell).toHaveAccessibleName(`${count - 1} agents need you`);
+
+		const row = within(agentsNav()).getByRole("option", { name: /Release checklist/ });
+		expect(within(row).getByRole("img", { name: "Needs input" })).toBeInTheDocument();
 	});
 
 	it("shows plan usage with the at-limit account in the popover", async () => {

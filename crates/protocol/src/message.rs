@@ -2402,6 +2402,10 @@ impl ClientMessage {
                 change: InboxChange::ContinueAtLimit { .. },
                 ..
             } => CONTINUE_AT_LIMIT_SINCE,
+            Self::SetInbox {
+                change: InboxChange::Clear { .. },
+                ..
+            } => INBOX_CLEAR_SINCE,
             Self::SetEffort { .. } => EFFORT_SINCE,
             Self::Answer {
                 answer: AttentionAnswer::Dismiss,
@@ -2988,6 +2992,12 @@ pub const CURSOR_LOGIN_SINCE: u32 = 36;
 /// carrying on after a usage limit, [`InboxChange::ContinueAtLimit`], and a
 /// default for Claude Code and one for Codex.
 pub const CONTINUE_AT_LIMIT_SINCE: u32 = 38;
+
+/// The protocol version whose `maxd` first keeps when you cleared an agent
+/// from the bell and the badges, [`InboxChange::Clear`] and
+/// [`crate::model::Inbox::cleared`], so every client counts it the same.
+/// Since protocol 74.
+pub const INBOX_CLEAR_SINCE: u32 = 74;
 
 /// The protocol version whose `maxd` first records the pages agents show
 /// with show_visual, [`crate::timeline::ItemBody::AgentVisual`], and reads a
@@ -4488,6 +4498,26 @@ mod tests {
         assert_eq!(CONTINUE_AT_LIMIT_SINCE, 38);
         let settle = set(InboxChange::AutoSettle { on: false });
         assert_eq!(settle.since(), OLDEST_PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn a_clear_goes_only_to_a_maxd_that_keeps_it() {
+        let clear = ClientMessage::SetInbox {
+            key: key(),
+            agent: agent(),
+            change: InboxChange::Clear {
+                through: Timestamp(1_000),
+            },
+        };
+        assert_eq!(
+            round_trip(&clear)["change"],
+            json!({ "change": "clear", "through": 1_000 })
+        );
+        assert_eq!(clear.since(), INBOX_CLEAR_SINCE);
+        assert!(!clear.reaches(Some(INBOX_CLEAR_SINCE - 1)));
+        assert!(clear.reaches(Some(INBOX_CLEAR_SINCE)));
+        assert_eq!(INBOX_CLEAR_SINCE, 74);
+        const { assert!(INBOX_CLEAR_SINCE <= crate::PROTOCOL_VERSION) };
     }
 
     #[test]
