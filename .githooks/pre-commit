@@ -2,7 +2,11 @@
 # Runs before each commit once pnpm install has pointed core.hooksPath here.
 # Its steps, in order: refuse AI tool files, refuse the old proprietary
 # license, refuse private names in the staged lines, format and lint the
-# staged files, type-check and run clippy, then run the tests.
+# staged files, then type-check, run clippy and run the tests for what the
+# staged files affect. scripts/affected.mjs works that out and prints a line
+# saying what runs and why.
+#
+# MAXHQ_FULL_CHECK=1 git commit ... runs every check instead.
 
 top=$(git rev-parse --show-toplevel)
 
@@ -87,9 +91,11 @@ if ! pnpm exec lint-staged --no-stash; then
 	exit 1
 fi
 
-# The type checker and clippy look at the whole tree, like CI does, so a
-# commit that passes here passes there too.
-pnpm typecheck || exit 1
-cargo clippy --workspace --all-targets --locked -- -D warnings || exit 1
-
-pnpm test
+# CI picks its checks with the same script, so a commit that passes here
+# passes CI's run for that change. CI also runs everything for a workflow
+# edit, and the full run before a release checks the rest.
+if [ "${MAXHQ_FULL_CHECK:-}" = 1 ]; then
+	node "$top/scripts/affected.mjs" --run --full
+else
+	node "$top/scripts/affected.mjs" --run --staged
+fi
