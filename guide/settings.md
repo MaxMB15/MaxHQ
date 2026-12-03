@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Settings
 
-What Settings holds, where to find each setting, and what its labels do. Settings is one page of groups, with a tab for each device, and a few views of their own.
+What Settings holds, where to find each setting, and what its labels do. Settings is one page of groups, with a tab for each device, and a few views of their own. Labels here are a Mac's. Where one says Mac, it reads PC on Windows and computer on Linux, so This Mac's app key reads This PC's app key or This computer's app key.
 
 ## Open the settings
 <!-- id: settings/open -->
@@ -25,7 +25,7 @@ Click the gear at the top of the window, or press `⌘,` (`Ctrl+,` off a Mac). S
 
 Each card has a tag that says where it applies.
 
-- This Mac: the card saves on this Mac only. Appearance, Updates, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this Mac.
+- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this computer.
 - Every device: the card covers all your devices, with a row for each one where it differs. The accounts table, Cursor usage, Other agents, Grants, New permissions, Access keys, App keys and the projects list cover every device.
 - A device's name: the card is on that device's tab under Devices and phones, and a change goes to that device only. See [Devices and links](devices.md).
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
@@ -34,16 +34,16 @@ Each card has a tag that says where it applies.
 <!-- id: settings/appearance -->
 <!-- covers: settings/appearance -->
 
-The Appearance card, under General, sets the app's colors and the language of its interface. Both are kept on this Mac and apply at once.
+The Appearance card, under General, sets the app's colors and the language of its interface. Both are kept on this computer and apply at once.
 
-- Colors, Theme: System, Light or Dark. System follows the Mac's appearance as it changes through the day.
+- Colors, Theme: System, Light or Dark. System follows your computer's appearance as it changes through the day.
 - Language, Interface language: System, English, Nederlands, Deutsch, Français or Español. System follows this device's language.
 
 ## Sidebar: Working shelf and snooze options
 <!-- id: settings/sidebar -->
 <!-- covers: settings/sidebar -->
 
-The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whether busy agents fold away, and the choices in every snooze menu. It's kept on this Mac.
+The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whether busy agents fold away, and the choices in every snooze menu. It's kept on this computer.
 
 - Shelves, Working shelf: turn it on to fold busy agents into a Working shelf. They come back to the top when they need you.
 - Snooze options: the choices in every snooze menu, listed soonest first. Each one is In an amount of minutes, hours or days, or Today, Tomorrow or a weekday at a time. A weekday means the next one after today.
@@ -53,25 +53,25 @@ The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whet
 <!-- id: settings/editor -->
 <!-- covers: settings/composer settings/open-in settings/above-conversation -->
 
-Three cards under Chat and agents set how you type to agents, where files open, and what shows above an agent's conversation. They're kept on this Mac.
+Three cards under Chat and agents set how you type to agents, where files open, and what shows above an agent's conversation. They're kept on this computer.
 
-- Composer, Typing, Check spelling: underlines misspelled words in the composer and in notes, with the Mac's guesses on a right click.
-- Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling.
+- Composer, Typing, Check spelling: underlines misspelled words in the composer and in notes, with guesses on a right click. Windows and Linux check one language at a time. When Linux has no dictionary for yours, the card says "Spell check has no dictionary for" it, with the package to install.
+- Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's greyed out: "Only on macOS, where the system fixes words as you type."
 - While an agent works, Enter: Queue waits until the agent finishes, then sends. Steer sends at once, and the agent reads it between steps. `⌘⏎` does the other one.
-- Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor this Mac doesn't have says "not found".
+- Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor your computer doesn't have says "not found".
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).
 
 ## Dispatcher: its account and whether it acts directly
 <!-- id: settings/dispatcher -->
 <!-- covers: settings/dispatcher -->
 
-The Dispatcher card, under Chat and agents, picks which Claude or Codex account answers the box at the top of the window, and whether the dispatcher makes changes without asking. It's kept on this Mac.
+The Dispatcher card, under Chat and agents, picks which Claude or Codex account answers the box at the top of the window, and whether the dispatcher makes changes without asking. It's kept on this computer.
 
-- Account, Runs as: pick one of this Mac's Claude or Codex accounts. Without a pick, the dispatcher takes the first Claude account, else the first Codex one.
-- With no account on this Mac, the card says to sign in to Claude or Codex first.
+- Account, Runs as: pick one of this computer's Claude or Codex accounts. Without a pick, the dispatcher takes the first Claude account, else the first Codex one.
+- With no account on this computer, the card says to sign in to Claude or Codex first.
 - Changes, Act directly: the dispatcher changes settings, agents and tasks without asking first. Deleting, stopping busy agents and granting permissions still ask. Off, every change waits in a plan you confirm. See [The dispatcher](dispatcher.md).
 - Chats, New chat after a pause: when you write again after this long, the dispatcher starts a fresh chat. Pick 15 minutes, 30 minutes, 1 hour, 2 hours, 4 hours or Never. It starts at 30 minutes. It still goes back to an earlier chat on the same topic.
-- A Mac whose maxd is too old for a setting greys it out and says to update maxd first.
+- When this computer's maxd is too old for a setting, the card greys it out and says to update maxd first.
 - The dispatcher reads your projects and agents, and can't change your files.
 
 ## Accounts: the logins on each device
@@ -84,7 +84,7 @@ The Accounts group has a table with a row for each login agents use, Claude, Cod
 - OpenRouter's cells say Not set up for a device without an OpenRouter server. After Signed in they add the key's credits, such as Signed in · $7.42 left. Its button offers Sign in only for a device whose server has no key, or while no device is signed in, since one device's key often covers your cloud agents.
 - Manage opens the login's own view, with its steps and what each device holds. When a device still needs a sign in, the button says Sign in on that device's name, such as Sign in on devbox, and opens the view with that device picked.
 - The Apple push key is on the Phones tab under Devices and phones.
-- Cursor usage, below the table: a row for each Mac with Enable Cursor usage, off by default. One Mac covers the whole account. macOS asks once to let maxd read the Cursor CLI's saved login from the Keychain. maxd then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.
+- Cursor usage, below the table: a row for each device with Enable Cursor usage, off by default. One device covers the whole account. On a Mac, macOS asks once to let maxd read the Cursor CLI's saved login from the Keychain. On Windows and Linux maxd reads the CLI's auth.json file instead. maxd then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.
 
 ## Permissions: between agents and outside tools
 <!-- id: settings/agent-tools -->
@@ -98,8 +98,8 @@ The Permissions group sets what agents may do to each other, and what tools outs
 - Depth counts the levels of agents below the one that holds the permission. Limits count agents and usage. They don't fence off files: an agent that should stay away from your files runs in a container, with its permission's Containers setting on Ask or Never.
 - claude.ai pages: a row for each device with Claude agents can use claude.ai artifacts, on by default. Off removes Claude Code's Artifacts tools from Claude agents there once their CLI next starts. See [Permissions](permissions.md).
 - Access keys, For tools outside MaxHQ, such as a bot: New access key takes a Key name and the device it's kept on, then what it may use and its limits. Make key makes it. Each key shows where its file is, Copy MCP command for the command a tool runs, and Revoke. The page never shows the key itself.
-- App keys: the apps each device trusts to do everything there, one row per key, with Remove. This Mac's app key shows the key this Mac's app signs with. Make a new app key moves every device to a new key for this Mac, and asks first.
-- Remembered answers: the answers this Mac keeps to the questions that ask for your consent. Auto mode says whether you confirmed it. Forget makes picking Auto mode ask again.
+- App keys: the apps each device trusts to do everything there, one row per key, with Remove. This Mac's app key shows the key this computer's app signs with. Make a new app key moves every device to a new key for this computer, and asks first. On Windows and Linux, Where the key is kept says whether it's in the keyring or a file.
+- Remembered answers: the answers this computer keeps to the questions that ask for your consent. Auto mode says whether you confirmed it. Forget makes picking Auto mode ask again.
 
 See [Permissions](permissions.md).
 
@@ -107,10 +107,10 @@ See [Permissions](permissions.md).
 <!-- id: settings/devices -->
 <!-- covers: settings/device/connection -->
 
-The Devices and phones group has a tab for each linked device and one for Phones. It opens on this Mac's tab.
+The Devices and phones group has a tab for each linked device and one for Phones. It opens on this computer's tab.
 
-- Connection, at the top of a device's tab: how this Mac reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
-- Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one the Mac uses.
+- Connection, at the top of a device's tab: how this computer reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
+- Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
 - Below Connection come the device's cards: New agents, Inbox, Resources, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access and Test machines. See [Devices and links](devices.md).
 - A device's page has Settings, which opens its tab here. A link to one of its cards opens the tab at that card.
 - The Phones tab has Phones and Phone pushes.
@@ -144,6 +144,7 @@ The Test machines card, on a device's tab, picks which kinds of test machine tha
 - Once ticked, it shows what the device's `maxd` found, with Build and Reset. Reset ends a lease on it. A Mac can use its own Simulator instead.
 - Lease length is how long a lease lasts when the agent doesn't say, 30 minutes by default. Longest lease is the most an agent may ask for, 240 minutes by default. Ends when idle ends a lease after this long without a command, 10 minutes by default.
 - On a Mac, macOS VMs at once sets how many VMs run together. Apple lets a Mac run two.
+- Which kinds a device could host depends on its system. An iOS Simulator and a macOS VM need a Mac, and Linux a Linux device. An Android emulator runs on a Mac or a Linux device.
 - Check again asks the device's `maxd` to look again.
 - Only agents on a device lease its test machines. For an agent elsewhere to test on one, start an agent on the device that hosts it.
 - The leases agents hold now show on the device's page, under Leases.
@@ -164,14 +165,14 @@ Skills opens as a view of its own, from the left column. It holds the skill libr
 <!-- id: settings/notifications -->
 <!-- covers: settings/notifications settings/badge -->
 
-The Notifications group sets which alerts this Mac shows, which of them play a sound, and what the badge on the bell and the Dock badge count.
+The Notifications group sets which alerts this computer shows, which of them play a sound, and what the badge on the bell and the Dock badge count. The Dock badge reads Taskbar badge on Windows and Icon badge on Linux.
 
-- The top line says what macOS allows. When MaxHQ's notifications are off there, Open System Settings takes you to them.
-- Show notifications: alerts from your agents, in Notification Center. Send a test notification shows one, whichever kinds are on. The first test makes macOS ask.
+- The top line says what the system allows. When MaxHQ's notifications are off there, Open System Settings takes you to them. On Windows it reads Open Windows Settings. Linux has no such button.
+- Show notifications: alerts from your agents, in Notification Center on a Mac, the notification center on Windows, and as desktop notifications on Linux. Send a test notification shows one, whichever kinds are on. The first test makes macOS ask. Linux needs a notification server running, or the line reads "This build can't show notifications."
 - Alerts, the same kinds as on your phones: Needs input (a permission, a question or a secret), Error (an agent stopped on an error), Finished (a turn ended while you were away) and Limit (an agent waits for a usage limit to reset).
 - Sounds: Prompts plays one for an alert that waits on you, needs input or an error. Other alerts plays one for Finished and Limit.
-- Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock. Each agent counts once. Pick what counts: Waiting on you, Finished, and Failed or stopped with an error.
-- macOS hides the Dock badge while MaxHQ's notifications or badges are off in System Settings. The bell still counts.
+- Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock, the taskbar on Windows, or your dock or panel on Linux. Each agent counts once. Pick what counts: Waiting on you, Finished, and Failed or stopped with an error.
+- macOS hides the Dock badge while MaxHQ's notifications or badges are off in System Settings. Windows and Linux show the count either way. The bell still counts.
 
 ## Updates: version and checking for updates
 <!-- id: settings/updates -->
@@ -181,8 +182,8 @@ The Updates card, under General, shows this app's version and where its update s
 
 - Version: the version this app runs, and a line on its update, such as when it last checked.
 - Check now looks for a newer version. When one is there, What's new opens its notes and Update now installs it.
-- Check for updates automatically: a little after MaxHQ opens, then every few hours. It's kept on this Mac.
-- A copy that doesn't update itself says why. MaxHQ updates itself only from the Applications folder, so move it there. A copy built from source updates by building the new version.
+- Check for updates automatically: a little after MaxHQ opens, then every few hours. It's kept on this computer.
+- A copy that doesn't update itself says why. On a Mac, MaxHQ updates itself only from the Applications folder, so move it there. On Linux, a .deb or .rpm package doesn't update itself, and an AppImage needs a folder you can write to. A copy built from source updates by building the new version. See [Updates](updates.md).
 
 ## Phones: pair a phone
 <!-- id: settings/phones -->
@@ -197,8 +198,8 @@ The Phones card, on the Phones tab under Devices and phones, pairs a new phone w
 - A device without the APNs key says so, since it can't push to the phone. Add the key file goes to Phone pushes.
 - Each paired phone shows the devices that let it in, with Remove.
 - New code: for the devices a phone hasn't signed in to over the network yet. Open MaxHQ on the phone within 10 minutes.
-- Let this phone do everything: off by default, and it asks first. Anyone holding the phone could then start agents that run commands on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs this Mac.
-- Address for the phone: in each device's Connection card, where a phone dials it, such as `devbox.example.net:22`. Left empty, the phone uses the one the Mac uses.
+- Let this phone do everything: off by default, and it asks first. Anyone holding the phone could then start agents that run commands on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs this computer.
+- Address for the phone: in each device's Connection card, where a phone dials it, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
 
 ## Keyboard shortcuts page
 <!-- id: settings/shortcuts -->
@@ -212,14 +213,14 @@ The list has groups: General, Agents, Sidebar, Inbox, Panes, Find, Composer and 
 <!-- id: settings/claude -->
 <!-- covers: settings/claude -->
 
-Claude in workspaces sends a setup-token from a Mac login to the devices that host workspaces, so Claude Code runs in their containers. It's for personal use only. Open it with Manage on the Claude row under Accounts.
+Claude in workspaces sends a setup-token from a login on this computer to the devices that host workspaces, so Claude Code runs in their containers. It's for personal use only. Open it with Manage on the Claude row under Accounts.
 
-1. Under Send a token, pick the Mac login's Account.
-2. Run this in Terminal on the Mac: the view shows the command, such as `claude setup-token`, with a copy button.
+1. Under Send a token, pick the Mac login's Account. Windows calls it PC login, and Linux Computer login.
+2. Run this in Terminal on the Mac: the view shows the command, such as `claude setup-token`, with a copy button. Off a Mac it says to run it in a terminal on this PC or this computer.
 3. Sign in in the browser with the same account.
 4. Paste the token the terminal printed into Setup-token, tick the devices, and click Send.
 
-- MaxHQ sends it once to each ticked device's `maxd`, then clears the field. The Mac keeps no copy.
+- MaxHQ sends it once to each ticked device's `maxd`, then clears the field. Your computer keeps no copy.
 - A device takes a token only once Take setup-tokens is on in its Claude setup-tokens card. See [Devices and links](devices.md).
 - Tokens devices hold: Forget deletes a token on its device.
 - Sign in again: runs a login's own sign-in on the device that holds it. A logged out login's button says Sign in.
@@ -243,11 +244,11 @@ Codex in workspaces signs each device that hosts workspaces in to Codex on its o
 <!-- id: settings/cursor -->
 <!-- covers: settings/cursor -->
 
-On the Mac, Cursor agents run as the Cursor CLI's own login. For containers, send a Cursor API key to the devices that host workspaces. Open it from the Cursor row under Accounts.
+On your computer, Cursor agents run as the Cursor CLI's own login. For containers, send a Cursor API key to the devices that host workspaces. Open it from the Cursor row under Accounts.
 
-- On the Mac: shows the CLI's account. Use Sign in again, or run `agent login` in Terminal on the Mac once.
+- On the Mac, or On this PC on Windows and On this computer on Linux: shows the CLI's account. Use Sign in again, or run `agent login` in a terminal once.
 - Send an API key: create a user API key in the Cursor dashboard under Integrations, paste it into API key, give it a name if you like, tick the devices and click Send. The same key can go to every device.
-- MaxHQ sends it once to each ticked device's `maxd`, then clears the field. The Mac keeps no copy.
+- MaxHQ sends it once to each ticked device's `maxd`, then clears the field. Your computer keeps no copy.
 - Keys devices hold: a device holds one key, so sending another replaces it. Forget deletes it on the device.
 - Shell rules Cursor saved: Always allow in an earlier MaxHQ also saved the rule in Cursor's own settings, and Cursor then runs commands that start with those words without asking MaxHQ, in every project on that device. Each device with Cursor lists them. Remove makes Cursor ask again; agents already running keep the rule until they start again. MaxHQ now keeps Always allow rules itself.
 - Cursor usage, under Accounts, can show the account's usage. Manage usage opens the Cursor dashboard.
@@ -263,7 +264,7 @@ OpenRouter gives a device a pay-as-you-go key for cloud models such as GLM. Each
 - With an OpenRouter server, the page has its row: the URL, its credits, Admin key for the account's balance, Sign in again, Test and Remove. Below it are the number of models and Models in Local models, which opens that device on the Local models page.
 - A device whose maxd is too old to sign in asks you to update it, and takes a pasted key meanwhile.
 - The device keeps the key and never sends it back. To stop it, revoke it on OpenRouter's keys page.
-- OpenRouter isn't on the phone. Sign in from the Mac.
+- OpenRouter isn't on the phone. Sign in from your computer.
 
 ## GitHub App: pushes and # lookups
 <!-- id: settings/github -->
@@ -282,7 +283,7 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 7. Under "Where can this GitHub App be installed?", choose "Only on this account".
 8. Click Create GitHub App. Copy the App ID from the top of the App's page into MaxHQ.
 9. Under Private keys, click Generate a private key. The browser saves a file ending in `.private-key.pem`.
-10. Under Send the App, choose or drop that file as the Private key, and tick the devices: each one that hosts workspaces, and any other whose agents look things up with `#`. Click Send. Then Move to Trash removes the downloaded file. The Mac keeps no copy.
+10. Under Send the App, choose or drop that file as the Private key, and tick the devices: each one that hosts workspaces, and any other whose agents look things up with `#`. Click Send. Then Move to Trash, or Move to Recycle Bin on Windows, removes the downloaded file. Your computer keeps no copy.
 11. On the App's GitHub page, click Install App, choose your account, choose "Only select repositories" and pick the repos your projects use. Add more later on the same page. MaxHQ finds the installation itself.
 12. MaxHQ checks the setup. Each device lists the repos the App reaches.
 
@@ -305,7 +306,7 @@ The card's steps have links and copy buttons.
 3. Copy the Key ID from the key's page into MaxHQ. It's 10 letters and digits.
 4. Click Download. The browser saves `AuthKey_<Key ID>.p8`. Apple lets you download it only once.
 5. Copy your Team ID into MaxHQ. It's at the top right of the developer account, or under Membership details.
-6. Under Send the key, choose or drop the `.p8` file as the Private key, tick the devices that push to phones and click Send. Then Move to Trash removes the downloaded file. The Mac keeps no copy.
+6. Under Send the key, choose or drop the `.p8` file as the Private key, tick the devices that push to phones and click Send. Then Move to Trash, or Move to Recycle Bin on Windows, removes the downloaded file. Your computer keeps no copy.
 
 - Push keys devices hold: a device holds one key, so sending another replaces it. Forget deletes it, and that device stops pushing.
 - What a push says is sealed to the phone's own key, so Apple can't read it.
@@ -319,7 +320,7 @@ Android pushes, on the Phones tab under Devices and phones below Phone pushes, s
 1. Open https://console.firebase.google.com, signed in to the Google account that owns the Firebase project the MaxHQ Android app is built with, and open that project.
 2. Click the gear beside Project Overview, choose Project settings, and open the Service accounts tab.
 3. Click Generate new private key, then Generate key. The browser saves a JSON file named like `<project>-firebase-adminsdk-<id>.json`. Firebase shows the key only this once.
-4. Under Send the Firebase key, choose or drop the JSON file as the Service account key, tick the devices that push to phones and click Send. Then Move to Trash removes the downloaded file. The Mac keeps no copy.
+4. Under Send the Firebase key, choose or drop the JSON file as the Service account key, tick the devices that push to phones and click Send. Then Move to Trash, or Move to Recycle Bin on Windows, removes the downloaded file. Your computer keeps no copy.
 
 - Firebase keys devices hold: each line names the key's project and service account. A device holds one Firebase key, so sending another replaces it. Forget deletes it, and that device stops pushing to Android phones.
 - To revoke the key itself, delete it under the service account's Keys in the Google Cloud console.

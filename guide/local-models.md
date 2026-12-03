@@ -48,7 +48,7 @@ An agent on a linked device that runs on this Mac's models shows the speed the M
 
 Open Settings and pick Local models. Device at the top picks whose models the page shows. A device whose maxd is too old for local models says so, and asks you to update it first.
 
-- Hardware shows the device's memory and GPU. On a Mac it also says how much of that memory the GPU can use. MaxHQ runs models itself on a Mac with Apple silicon. A device with no GPU MaxHQ can use says Too slow for agents, with Add server URL to use a model running elsewhere, such as on a Mac.
+- Hardware shows the device's memory and GPU. On a Mac it also says how much of that memory the GPU can use. MaxHQ runs models itself only on a Mac with Apple silicon. Any other device, Windows and Linux included, says Too slow for agents, with Add server URL to use a model running elsewhere, such as on a Mac.
 - Default model is the model new Local agents on the device start on. Automatic picks the best model that's ready.
 - Models lists the models a Mac can run with llama.cpp: their size, whether they fit, an estimated speed, and a score that names its source. Download, load, unload or delete them here. A download offers Pause, and a paused one Resume.
 - Servers lists what Local agents run on: the one Run by MaxHQ, and each server you added. Add server URL adds one. See Add a server below.
@@ -142,7 +142,7 @@ An admin key can create and delete keys on your OpenRouter account. MaxHQ keeps 
 A device linked to a Mac can run its Local agents on the models MaxHQ runs on that Mac. They go over the maxd link, so nothing listens on the network and you need no VPN.
 
 - The switch is Linked devices can use this Mac's models, on the Mac's Local models page under Servers, below the server Run by MaxHQ. It's on by default.
-- When you start a Local agent on the linked device, the model picker lists the Mac's models under This Mac, or under the Mac's name from another Mac's app.
+- When you start a Local agent on the linked device, the model picker lists the Mac's models under This Mac, or under the Mac's name from the app on another computer.
 - While the switch is off, the picker still lists the Mac's models, each turned off and saying Turned off on, then the Mac's name, such as Turned off on Mac. A row under them opens the Mac's Local models settings, where you can turn the switch on.
 
 ## Fewer tools

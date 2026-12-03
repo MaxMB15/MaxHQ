@@ -5,24 +5,24 @@ Copyright (c) 2026 Max Boksem
 
 # Ports and forwards
 
-How MaxHQ notices ports an agent's processes listen on, how to forward one from another device to this Mac, what the agent still runs, and how to keep a port from being offered or turn the offers off.
+How MaxHQ notices ports an agent's processes listen on, how to forward one from another device to this computer, what the agent still runs, and how to keep a port from being offered or turn the offers off.
 
 ## Forward a port an agent opened
 <!-- id: ports/forward -->
 
-When a process an agent started listens on a port on another device, a card at the top of the agent's view offers to forward it to the same port on this Mac.
+When a process an agent started listens on a port on another device, a card at the top of the agent's view offers to forward it to the same port on this computer.
 
 1. The card reads, for example, "example-app on devbox is listening on port 5173." and asks to forward it to localhost:5173.
 2. Click Forward. The port leaves the card and moves to the place button in the agent's header, which counts the forwarded ports.
 3. Click the place button, then the open button on the port's row to open it in your browser.
 4. Click the stop button on the same row when you're done. The offer doesn't come back, and the port stays in the list.
 
-If the port is busy on this Mac, MaxHQ picks another, and the row says "5173 is busy on this Mac, forwarded to" that one.
+If the port is busy on this computer, MaxHQ picks another, and the row says "5173 is busy on this Mac, forwarded to" that one. Windows says this PC there, and Linux this computer.
 
-## Open a port on this Mac
+## Open a port on this computer
 <!-- id: ports/local -->
 
-A port on this Mac needs no forward. Its card offers Open localhost: and the port instead, such as Open localhost:3000, which opens it in your browser.
+A port on this computer needs no forward. Its card offers Open localhost: and the port instead, such as Open localhost:3000, which opens it in your browser.
 
 Click Dismiss to hide a card you don't need. The port stays listed in the agent's header, where you can open or forward it later.
 
@@ -32,7 +32,7 @@ Click Dismiss to hide a card you don't need. The port stays listed in the agent'
 When an agent's processes open several ports, the card shows the newest one, and the rest stack under it in one line.
 
 - The line counts them, such as "6 more ports", and names the first four by number, with +2 for the rest.
-- Forward all forwards every port in the stack, the card's too. It skips a port that's already on its way. Ports on this Mac get no Forward all, since a port that listens isn't always a web page.
+- Forward all forwards every port in the stack, the card's too. It skips a port that's already on its way. Ports on this computer get no Forward all, since a port that listens isn't always a web page.
 - Dismiss all hides every card in the stack.
 - Show all, or a port's number, opens the list of them, each with its own buttons. Hide closes it.
 
@@ -62,7 +62,7 @@ Port prompts, in the Above the conversation card of Settings › Chat and agents
 1. Open Settings (⌘,) and pick Chat and agents.
 2. In Above the conversation, under Conversation, turn off Port prompts.
 
-With it off, the quiet lines about stopped forwards go too. Each agent's header still lists its ports, with Forward and Open there. The setting is kept on this Mac.
+With it off, the quiet lines about stopped forwards go too. Each agent's header still lists its ports, with Forward and Open there. The setting is kept on this computer.
 
 ## See every port and what the agent runs
 <!-- id: ports/popover -->
@@ -70,7 +70,7 @@ With it off, the quiet lines about stopped forwards go too. Each agent's header 
 The place button in an agent's header names its device and container, and counts its forwarded ports. Click it for the list.
 
 - Forwarded ports: each with Open and Stop forwarding.
-- Listening, not forwarded: ports the agent's processes opened, each with Forward. On this Mac each has Open.
+- Listening, not forwarded: ports the agent's processes opened, each with Forward. On this computer each has Open.
 - Other ports: ports in the same place that no agent opened.
 - Running: the processes the agent started.
 

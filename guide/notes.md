@@ -39,6 +39,7 @@ A note is a Markdown editor that saves as you type. The pane's header says where
 - Task boxes tick on a click.
 - Option and an arrow moves the caret's line, or every selected line, up or down. Option-Shift and an arrow copies them.
 - ⌘-click opens a link.
+- Off a Mac, Option reads Alt and ⌘-click is Ctrl-click.
 - **Edit the source**, the **</>** button, shows a block's Markdown until the caret leaves it.
 
 Spelling follows **Check spelling** in Settings, under **Editor**.
@@ -75,7 +76,7 @@ Notes live with maxd on your devices, outside git, so they never show up in a re
 - Devices that both hold a project share its notes, and a change on one reaches the others.
 - A device keeps a project's notes when it has a workspace of that project, or already holds its notes.
 
-The Mac app reads and saves notes through this Mac's maxd. While that's down, a note from another device shows **Read-only**, with a way to start maxd again.
+The app reads and saves notes through this computer's maxd. While that's down, a note from another device shows **Read-only**, with a way to start maxd again.
 
 ## Share a note with an agent
 <!-- id: notes/agents -->

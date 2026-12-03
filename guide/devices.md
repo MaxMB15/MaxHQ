@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Devices and links
 
-How to add a Mac or Linux machine to MaxHQ, what maxd does on each one, how devices link to each other, and what each card on a device's tab in Settings changes.
+How to add a Linux machine, a Windows PC or a WSL distribution to MaxHQ, what maxd does on each device, how devices link to each other, and what each card on a device's tab in Settings changes.
 
 ## Add a device over SSH
 <!-- id: devices/add -->
@@ -23,7 +23,23 @@ The dialog then lists each step as it runs: Reading devbox's host key, Checking 
 
 On a Linux host where maxd would stop when you log out, the dialog says lingering is off and shows sudo loginctl enable-linger with your user name, with Copy command. Run it on the host to keep maxd running.
 
+A Linux host needs an x86_64 or arm64 machine with a systemd user session. A Windows PC needs the OpenSSH Server that comes with Windows. If ssh can't reach it, the dialog says how to turn it on. There maxd goes under `%LOCALAPPDATA%\MaxHQ` and runs as a task that starts when you sign in. MaxHQ can't set up a Mac over SSH yet. Setup stops with "MaxHQ can't run on Darwin arm64 yet", or x86_64 on an Intel Mac.
+
 When it's done, the dialog reads devbox is set up. Click Show devbox to open its page, or Done. Its agents show under Devices, and its settings on its tab in Settings. If a step fails, the dialog says why, and Try again goes back to Logins for the host so you can start it again. Since the token field empties once setup starts, paste the token again if you gave one.
+
+## Add a WSL distribution
+<!-- id: devices/wsl -->
+
+On Windows, each WSL 2 distribution can be a device of its own, with maxd running inside it. Add device lists the distros on this PC when the app runs on Windows, and those on each Windows device you added. MaxHQ reaches a distro on this PC through wsl.exe, without SSH, and one on another PC over SSH to that PC, then through wsl.exe.
+
+1. Switch the sidebar to Devices and click Add device.
+2. Pick the distro by its name. Beside it reads WSL on this PC, or WSL on and the name of the PC it's on, with "the default distro" for the default one. Docker Desktop's distros aren't listed.
+3. Go on as for any other host.
+
+- The distro needs systemd. Without it, setup says it "has no systemd user session, which maxd's service needs", and tells you to add [boot] with systemd=true to /etc/wsl.conf, then run wsl.exe --shutdown in Windows.
+- WSL 1 can't run maxd. The dialog says to move the distro to WSL 2 with wsl --set-version.
+- When lingering is off, the command to run reads wsl.exe -d, the distro, -u root loginctl enable-linger and your user name.
+- The device takes the distro's name. Its page has Copy WSL command instead of Copy SSH command, and its connection checks skip Net and Ping.
 
 ## What a device's page shows
 <!-- id: devices/page -->
@@ -41,7 +57,7 @@ Click a device under Devices to open its page. It reads from the top:
 - Leases: the test machines agents there hold now.
 - Routes.
 - ACP agents, then Device links.
-- Identity, then Restart. This Mac's page also has Start maxd and Uninstall maxd here.
+- Identity, then Restart. The page of the computer the app runs on also has Start maxd and Uninstall maxd here.
 - Agents here, or Agents last seen here while it's offline, settled ones included.
 
 A section that needs the device says "Connect to" it while it's offline.
@@ -55,9 +71,9 @@ The connection checks on a device's page, under Where the connection stops, show
 1. Open the device's page from Devices in the sidebar.
 2. Read the checks from the top. Each one reads Passed, Failed or Not run.
 3. Fix the first one that failed, then click Try now to run every check again from the top.
-4. To try the same connection in Terminal, click Copy SSH command.
+4. To try the same connection in a terminal, click Copy SSH command.
 
-A device you reach only through Tailscale needs Tailscale on this Mac. The sidebar marks those devices. Add a route under Routes to reach one without it.
+A device you reach only through Tailscale needs Tailscale on your computer. The sidebar marks those devices. Add a route under Routes to reach one without it.
 
 ## Fix a device's setup
 <!-- id: devices/setup -->
@@ -67,10 +83,10 @@ The Setup section of a device's page lists what its last host check found, item 
 
 1. Open the device's page and find Setup. It reads All ok, or how many items need a fix.
 2. Click Apply for the fixes maxd can make without root.
-3. The part that needs root is one command under Root command. Click Copy command, or Open in Terminal and type your sudo password there.
+3. The part that needs root is one command under Root command. Click Copy command, or Open in Terminal (Open in a terminal off a Mac) and type your sudo password there.
 4. Click Check again once it's done.
 
-On NixOS the section gives the change to make to your configuration instead, with Copy change.
+On NixOS the section gives the change to make to your configuration instead, with Copy change. Host setup doesn't run on Windows, and says "Host setup runs on Linux and macOS, not on Windows".
 
 ## Install tools on a device
 <!-- id: devices/tools -->
@@ -79,7 +95,7 @@ On NixOS the section gives the change to make to your configuration instead, wit
 Agent CLIs and Tools on a device's page list what MaxHQ installs and keeps up to date there.
 
 - Agent CLIs lists Claude, Codex and Cursor with their versions. See [Updates](updates.md) to update one.
-- Tools lists the helpers agents use: the GitHub CLI, Node.js, uv, agent-device, Java and, on a Mac, the Android SDK. Agents installed from the ACP registry show here too.
+- Tools lists the helpers agents use: the GitHub CLI, Node.js, uv, agent-device, Java and the Android SDK. A Windows device adds Git Bash, which runs bash skills there, and gets Node.js, uv, the GitHub CLI and Git Bash through winget. Agents installed from the ACP registry show here too.
 - Each row reads its version, or Not installed with Install. Remove takes out one MaxHQ installed and asks first. One you installed yourself reads "You installed it." and has no Remove.
 - An install shows how far it got, such as Downloading with its size. One that failed says why, with Try again. One that waits on a licence reads Waiting for you to accept its licences, with Read licences.
 - Tools in a container workspace sit under In and the workspace's name.
@@ -104,7 +120,7 @@ When maxd can't reach the registry, the section says how old its copy is.
 <!-- id: devices/test-hosts -->
 <!-- covers: view/device -->
 
-Leases, on a device's page, lists the test machines agents there hold now: an iOS Simulator, an Android emulator, Linux or a macOS VM. It shows on a device whose maxd offers test hosts.
+Leases, on a device's page, lists the test machines agents there hold now: an iOS Simulator, an Android emulator, Linux or a macOS VM. It shows on a device whose maxd offers test hosts. An iOS Simulator and a macOS VM need a Mac, Linux needs a Linux device, and an Android emulator runs on either.
 
 - Open shows a lease's machine. End, then End lease, ends it, and its holder loses the machine.
 - Only agents on a device lease its test machines, so for an agent elsewhere to test here, start an agent on this device.
@@ -131,7 +147,7 @@ maxd is MaxHQ's service on each device. It runs the agents, keeps their history,
 
 - Restart on a device's page has Restart maxd, which restarts it through the device's service manager. It shows Restarting until the device is back.
 - For a restart you plan, such as an update, pick a Window and click Wind down for restart first. Busy agents finish their step and start no long command, then pick up after the restart.
-- This Mac's page has Start maxd and Uninstall maxd. Uninstalling stops every agent on this Mac and takes maxd out of your login items. Tick Also delete MaxHQ's data on this Mac to remove that too. Start maxd puts it back.
+- The page of the computer the app runs on has Start maxd and Uninstall maxd. maxd runs there as a login item on a Mac, a task that starts when you sign in on Windows, and a systemd user service on Linux. Uninstalling stops every agent on the computer and takes maxd out of what starts when you log in. Tick Also delete MaxHQ's data on this Mac (this PC on Windows, this computer on Linux) to remove that too. Start maxd puts it back.
 
 ## Link devices so agents reach each other
 <!-- id: devices/links -->
@@ -155,13 +171,13 @@ Tailscale is optional. Every feature works over plain SSH, and Tailscale only ad
 - Add device lists hosts From your SSH config, and On your tailnet only when there is one.
 - Any host ssh can reach works, such as a name from ~/.ssh/config or user@host on your network.
 - A phone reaches devices over SSH, or over the network when a device's Network access is on. See [Phones](phones.md).
-- Devices grouped under a Tailscale network in the sidebar need Tailscale on this Mac to reach them. Add a route without it under Routes to reach them another way.
+- Devices grouped under a Tailscale network in the sidebar need Tailscale on your computer to reach them. Add a route without it under Routes to reach them another way.
 
 ## New agents: mode and effort
 <!-- id: devices/new-agents -->
 <!-- covers: settings/device/new-agents -->
 
-Each device's settings are on its tab in Settings, under Devices and phones. Open it from Settings on the device's page, or pick the device's tab there. The New agents card sets the mode and effort new agents there start with. By default that's Auto on the Mac and Full access on remote devices.
+Each device's settings are on its tab in Settings, under Devices and phones. Open it from Settings on the device's page, or pick the device's tab there. The New agents card sets the mode and effort new agents there start with. By default that's Auto on a Mac and Full access on Windows and Linux. A Windows device's card notes that its agents run without a sandbox. See [Permissions](permissions.md).
 
 - Default mode: new agents here start in this mode unless you pick another. Running agents keep theirs.
 - Claude Code effort and Codex effort: the Effort level new agents start at, on a slider over the levels the device's logins list. Until you pick one, each agent starts at its model's own level.
@@ -249,30 +265,30 @@ The Claude setup-tokens card lets a device keep a Claude setup-token for its age
 
 Send the token from Claude in workspaces, which Manage on the Claude row under Accounts opens, or paste one as the Claude token when you add the device. MaxHQ keeps no copy. See [Settings](settings.md).
 
-## Sleep: keep this Mac awake
+## Sleep: keep a computer awake
 <!-- id: devices/sleep -->
 <!-- covers: settings/device/resources -->
 
-Sleep, in the Resources card on a Mac's tab, decides when maxd keeps the Mac awake. A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it.
+Sleep, in the Resources card on a device's tab, decides when maxd keeps the computer awake. A sleeping computer stops maxd, so your phone, webhooks and scheduled tasks can't reach it. A Windows or Linux device shows the card once its maxd is new enough.
 
-Keep this Mac awake:
+Keep this Mac awake, which reads Keep this PC awake on Windows and Keep this computer awake on Linux:
 
-- On the charger, the default: awake whenever it's plugged in. On battery, only while an agent works.
+- On the charger, the default: awake whenever it's plugged in. On battery, only while an agent works. A computer with no battery counts as plugged in.
 - Always: awake whenever maxd runs, on battery too.
-- While agents work: awake only while an agent on this Mac works.
+- While agents work: awake only while an agent on the computer works.
 - Off.
 
-The display still turns off, and closing the lid still sleeps the Mac.
+maxd asks the system to stay awake the way each one offers: a power assertion on a Mac, a power request on Windows, which `powercfg /requests` lists, and a systemd-inhibit lock on Linux. The display still turns off, and closing the lid still sleeps the computer.
 
-## Cursor usage on a Mac
+## Cursor usage on a device
 <!-- id: devices/cursor -->
 <!-- covers: settings/cursor-usage -->
 
-The Cursor usage card, under Accounts in Settings, lets one Mac read the Cursor account's usage for MaxHQ's usage bars. It's off by default, and one Mac covers the whole account.
+The Cursor usage card, under Accounts in Settings, lets one device read the Cursor account's usage for MaxHQ's usage bars. It's off by default, and one device covers the whole account.
 
 1. Open Settings, Accounts, and find Cursor usage.
-2. Turn on Enable Cursor usage next to the Mac.
-3. macOS asks once to let maxd read the Cursor CLI's saved login from the Keychain. Allow it.
+2. Turn on Enable Cursor usage next to the device.
+3. On a Mac, macOS asks once to let maxd read the Cursor CLI's saved login from the Keychain. Allow it. On Windows maxd reads it from `%APPDATA%\Cursor\auth.json`, and on Linux from ~/.config/cursor/auth.json, without asking.
 
 maxd then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.
 
@@ -318,8 +334,10 @@ See [Phones](phones.md).
 The App keys card, under Permissions in Settings, lists for each device the apps that may do everything there, one row per key.
 
 - Remove on a key's row makes the device stop trusting it.
-- This Mac's app key shows the key this Mac's app signs with.
-- Make a new app key moves every device to a new key for this Mac. It asks first.
+- This Mac's app key shows the key the app on your computer signs with. It reads This PC's app key on Windows and This computer's app key on Linux.
+- Make a new app key moves every device to a new key for your computer. It asks first.
+
+A Mac keeps the key in the Keychain, Windows in Credential Manager, and Linux in the system keyring. When no keyring answers, MaxHQ asks "Where should MaxHQ keep its app key?": Keep it in a file, or Not now, which keeps it only until MaxHQ quits. On Windows and Linux the card's Where the key is kept row moves it between the keyring and the file.
 
 ## Run ACP agents on a device
 <!-- id: devices/acp-agents -->
