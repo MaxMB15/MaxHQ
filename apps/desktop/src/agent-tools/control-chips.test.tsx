@@ -105,4 +105,18 @@ describe("the control chips", () => {
 			).toBeNull()
 		);
 	});
+
+	it("takes a pill's control back from the holder's Agent access sheet", async () => {
+		const { takeBackControl } = await renderControlled();
+		await openAgent(/Release checklist/);
+		fireEvent.click(screen.getByRole("button", { name: "More" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: /Agent access/ }));
+		const sheet = within(await screen.findByRole("dialog", { name: "Agent access" }));
+		const row = sheet
+			.getAllByRole("listitem")
+			.find((item) => item.textContent?.includes("from your message"))!;
+		expect(row).toHaveTextContent(/^Weekly report page/);
+		fireEvent.click(within(row).getByRole("button", { name: "Take back" }));
+		await waitFor(() => expect(takeBackControl).toHaveBeenCalledWith(HOLDER, MAC, TARGET, MAC));
+	});
 });

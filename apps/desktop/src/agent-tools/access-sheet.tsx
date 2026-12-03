@@ -30,7 +30,7 @@ import type {
 	Reach,
 } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
-import { controlFailure } from "@maxhq/shared/agent-access/control";
+import { controlFailure, takeBackGrant } from "@maxhq/shared/agent-access/control";
 import {
 	dropPick,
 	grantOf,
@@ -491,9 +491,7 @@ const Form = ({
 									}),
 								})}
 							>
-								{holderAgent !== null &&
-								home !== null &&
-								target.type === "agent" ? (
+								{holderAgent !== null && target.type === "agent" ? (
 									<button
 										type="button"
 										className={SECONDARY}
@@ -502,12 +500,11 @@ const Form = ({
 											void act(
 												t("take back control"),
 												() =>
-													source.takeBackControl(
-														holderAgent,
-														home,
-														target.agent,
-														target.device
-													),
+													takeBackGrant(source, view, {
+														holder: holderAgent,
+														target: target.agent,
+														target_device: target.device,
+													}),
 												null
 											)
 										}
