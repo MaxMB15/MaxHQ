@@ -67,6 +67,7 @@ pub fn user_message(base: &str, sent: &str) -> ItemBody {
             mime: None,
             path: file.path.clone(),
             thumbnail: None,
+            fitted: None,
         })
         .collect();
     ItemBody::UserMessage {

@@ -930,6 +930,7 @@ mod tests {
             mime: None,
             path: "/var/lib/maxhq/staging/files".into(),
             thumbnail: None,
+            fitted: None,
         }
     }
 

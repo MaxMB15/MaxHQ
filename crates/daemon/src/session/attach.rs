@@ -8,7 +8,9 @@
 //! taken back and sent again, and it stays where it is. Staged copies
 //! nobody sent are deleted after a day. A picture's preview and a
 //! document's text are made as it's staged, and move with it (see
-//! [`crate::sidecar`]).
+//! [`crate::sidecar`]). A picture is fitted to what agents take first (see
+//! [`crate::picture`]), so the copy an agent reads may be smaller or in
+//! another format, and its card says so.
 //!
 //! Staging can copy a large file, so the manager runs it off its loop.
 //! Finding and moving a staged copy are quick renames, which it runs in
@@ -25,11 +27,12 @@ use base64::Engine;
 use maxhq_core::attached;
 use maxhq_protocol::ids::AttachmentId;
 use maxhq_protocol::message::{AttachmentSource, MAX_INLINE_ATTACHMENT};
-use maxhq_protocol::timeline::{AttachmentKind, AttachmentRef};
+use maxhq_protocol::timeline::{AttachmentKind, AttachmentRef, PictureFit};
 use thiserror::Error;
 
 use crate::doctext::Extractor;
 use crate::drive::Staged;
+use crate::picture::{self, FitError};
 use crate::sidecar;
 
 /// The most a staged folder may hold.
@@ -74,6 +77,10 @@ pub enum StageError {
     /// The copy couldn't be written.
     #[error("can't write the staged copy: {0}")]
     Write(#[source] io::Error),
+    /// The picture is in a format agents don't take, and this device can't
+    /// convert it.
+    #[error(transparent)]
+    Picture(#[from] FitError),
 }
 
 /// The attachments folder.
@@ -125,13 +132,39 @@ impl Attachments {
             // it finds there by its path.
             AttachmentSource::Found { path, .. } => Err(StageError::NotAbsolute(path.clone())),
         };
-        match staged.and_then(|(path, mime)| describe(id, &path, mime).map_err(StageError::Write)) {
+        self.ready(id, &dir, staged)
+    }
+
+    /// Readies an upload that just landed in staging as `id`, as staging
+    /// does a copy. `None` when nothing landed there. A failure leaves
+    /// nothing behind.
+    pub fn landed(&self, id: AttachmentId) -> Option<Result<AttachmentRef, StageError>> {
+        let dir = self.staged().join(id.to_string());
+        let path = sidecar::attachment_in(&dir)?;
+        Some(self.ready(id, &dir, Ok((path, None))))
+    }
+
+    /// Fits a staged picture, describes what's in `dir` and makes its
+    /// sidecars, or removes `dir` when any of that fails.
+    fn ready(
+        &self,
+        id: AttachmentId,
+        dir: &Path,
+        staged: Result<(PathBuf, Option<String>), StageError>,
+    ) -> Result<AttachmentRef, StageError> {
+        let described = staged.and_then(|(path, mime)| {
+            let (path, mime, fitted) = fit(path, mime)?;
+            let mut attachment = describe(id, &path, mime).map_err(StageError::Write)?;
+            attachment.fitted = fitted;
+            Ok(attachment)
+        });
+        match described {
             Ok(mut attachment) => {
                 attachment.thumbnail = self.make_sidecars(&attachment).thumbnail;
                 Ok(attachment)
             }
             Err(err) => {
-                let _ = maxhq_transfer::remove_tree(&dir);
+                let _ = maxhq_transfer::remove_tree(dir);
                 Err(err)
             }
         }
@@ -290,6 +323,53 @@ fn copy_folder(from: &Path, to: &Path, budget: &mut u64) -> Result<(), StageErro
     Ok(())
 }
 
+/// Fits a staged picture to what agents take, saving the copy under its
+/// new format's extension in place of the original. A folder, a file not
+/// named or typed as a picture, and a picture that fits already stay as
+/// they are. A project copy lands as one folder, so its files never change.
+fn fit(
+    path: PathBuf,
+    mime: Option<String>,
+) -> Result<(PathBuf, Option<String>, Option<PictureFit>), StageError> {
+    let extension = path.extension().and_then(OsStr::to_str);
+    let picture = mime
+        .as_deref()
+        .is_some_and(|mime| mime.starts_with("image/"))
+        || extension.is_some_and(picture::is_picture_extension);
+    let readable =
+        fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() <= picture::READ_CAP);
+    if !picture || !readable {
+        return Ok((path, mime, None));
+    }
+    let bytes = fs::read(&path).map_err(|source| StageError::Read {
+        path: path.to_string_lossy().into_owned(),
+        source,
+    })?;
+    let Some(fitted) = picture::fit(&bytes)? else {
+        return Ok((path, mime, None));
+    };
+    let extensions = fitted.format.extensions();
+    let keeps = extension.is_some_and(|ext| {
+        extensions
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(ext))
+    });
+    let to = if keeps {
+        path.clone()
+    } else {
+        path.with_extension(extensions[0])
+    };
+    fs::write(&to, &fitted.bytes).map_err(StageError::Write)?;
+    if to != path {
+        let _ = fs::remove_file(&path);
+    }
+    Ok((
+        to,
+        Some(fitted.format.mime().to_owned()),
+        Some(fitted.note()),
+    ))
+}
+
 /// The attachment `id` in its folder under `root`, with its preview.
 fn found_in(id: AttachmentId, root: &Path) -> Option<AttachmentRef> {
     let path = sidecar::attachment_in(&root.join(id.to_string()))?;
@@ -324,6 +404,7 @@ fn describe(id: AttachmentId, path: &Path, mime: Option<String>) -> io::Result<A
         mime,
         path: path.to_string_lossy().into_owned(),
         thumbnail: None,
+        fitted: None,
     })
 }
 
@@ -560,5 +641,106 @@ mod tests {
         let tomorrow = SystemTime::now() + STALE_AFTER + Duration::from_secs(60);
         assert_eq!(store.clean(tomorrow), 1);
         assert!(store.find(id).is_none());
+    }
+
+    /// A `width` by `height` picture saved as `format`.
+    fn picture(width: u32, height: u32, format: image::ImageFormat) -> Vec<u8> {
+        let mut out = io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(width, height, |x, y| image::Rgb([x as u8, y as u8, 90]))
+            .write_to(&mut out, format)
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn a_large_picture_shrinks_as_its_staged_and_says_so() {
+        let dir = TempDir::new();
+        let store = store(&dir);
+        let source = dir.path().join("wide.png");
+        fs::write(&source, picture(2400, 120, image::ImageFormat::Png)).unwrap();
+        let staged = store
+            .stage(
+                AttachmentId::generate(),
+                &AttachmentSource::Path {
+                    path: source.to_string_lossy().into_owned(),
+                },
+            )
+            .unwrap();
+        assert_eq!(staged.name, "wide.png");
+        assert_eq!(staged.mime.as_deref(), Some("image/png"));
+        assert_eq!(
+            staged.fitted,
+            Some(PictureFit {
+                from: None,
+                long_edge: Some(picture::LONG_EDGE),
+            })
+        );
+        assert_eq!(
+            image::image_dimensions(&staged.path).unwrap(),
+            (picture::LONG_EDGE, 100)
+        );
+        assert_eq!(staged.bytes, fs::metadata(&staged.path).unwrap().len());
+
+        // One that fits goes as it came, with nothing to say.
+        let small = picture(300, 200, image::ImageFormat::Jpeg);
+        let pasted = AttachmentSource::Bytes {
+            name: "small.jpg".into(),
+            mime: "image/jpeg".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(&small),
+        };
+        let staged = store.stage(AttachmentId::generate(), &pasted).unwrap();
+        assert_eq!(staged.fitted, None);
+        assert_eq!(fs::read(&staged.path).unwrap(), small);
+    }
+
+    #[test]
+    fn an_upload_in_a_format_agents_dont_take_is_converted_and_renamed() {
+        let dir = TempDir::new();
+        let store = store(&dir);
+        let id = AttachmentId::generate();
+        let landed = store.staged().join(id.to_string());
+        fs::create_dir_all(&landed).unwrap();
+        fs::write(
+            landed.join("scan.bmp"),
+            picture(60, 40, image::ImageFormat::Bmp),
+        )
+        .unwrap();
+        let staged = store.landed(id).unwrap().unwrap();
+        assert_eq!(staged.name, "scan.jpg");
+        assert_eq!(staged.mime.as_deref(), Some("image/jpeg"));
+        assert_eq!(staged.kind, AttachmentKind::Image);
+        assert_eq!(
+            staged.fitted,
+            Some(PictureFit {
+                from: Some("BMP".into()),
+                long_edge: None,
+            })
+        );
+        assert!(staged.thumbnail.is_some());
+        assert!(!landed.join("scan.bmp").exists(), "the original is gone");
+        assert_eq!(image::image_dimensions(&staged.path).unwrap(), (60, 40));
+        assert_eq!(store.find(id).unwrap().name, "scan.jpg");
+        assert!(store.landed(AttachmentId::generate()).is_none());
+    }
+
+    #[test]
+    fn a_picture_that_cant_be_converted_is_refused_and_leaves_nothing() {
+        let dir = TempDir::new();
+        let store = store(&dir);
+        // A HEIC file's first box, with no picture after it. A Mac fails to
+        // decode it, and other systems don't try.
+        let mut heic = 24u32.to_be_bytes().to_vec();
+        heic.extend_from_slice(b"ftypheic\0\0\0\0mif1heic");
+        let id = AttachmentId::generate();
+        let pasted = AttachmentSource::Bytes {
+            name: "IMG_0001.HEIC".into(),
+            mime: "image/heic".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(&heic),
+        };
+        let refused = store.stage(id, &pasted).unwrap_err();
+        assert!(matches!(refused, StageError::Picture(_)), "{refused:?}");
+        assert!(refused.to_string().contains("HEIC"), "{refused}");
+        assert!(store.find(id).is_none());
+        assert!(!store.staged().join(id.to_string()).exists());
     }
 }

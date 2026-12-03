@@ -503,6 +503,7 @@ fn uploaded_into(agent: Option<AgentId>, name: &str) -> AttachmentRef {
         mime: None,
         path: format!("{ATTACHMENTS_DIR}/{folder}/{id}/{name}"),
         thumbnail: None,
+        fitted: None,
     }
 }
 
@@ -2100,6 +2101,7 @@ fn forged(agent: AgentId, path: &str, kind: AttachmentKind) -> TimelineItem {
             mime: None,
             path: path.to_owned(),
             thumbnail: None,
+            fitted: None,
         }],
         refs: Vec::new(),
         delivery: Delivery::Queued,

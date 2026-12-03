@@ -1300,6 +1300,7 @@ fn guest_attachment(
         mime: mime.map(str::to_owned),
         path: path.clone(),
         thumbnail,
+        fitted: None,
     };
     Ok((attachment, text))
 }

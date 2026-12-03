@@ -11,6 +11,7 @@
 
 import { t } from "@maxhq/shared/i18n";
 
+import { pictureName } from "@maxhq/shared/composer/images";
 import type { PickedFile } from "@maxhq/shared/composer/staging";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
@@ -59,15 +60,18 @@ const pickedOf = (asset: {
 const pictures = (result: ImagePicker.ImagePickerResult): PickedFile[] =>
 	result.canceled
 		? []
-		: result.assets.map((asset) =>
-				pickedOf({
+		: result.assets.map((asset) => {
+				const mime = asset.mimeType ?? "image/jpeg";
+				return pickedOf({
 					uri: asset.uri,
-					name: asset.fileName || lastPart(asset.uri) || "photo.jpg",
-					mime: asset.mimeType ?? "image/jpeg",
+					// A HEIC photo comes as JPEG but keeps its name, so the name
+					// takes the extension its bytes call for.
+					name: pictureName(asset.fileName || lastPart(asset.uri) || "photo.jpg", mime),
+					mime,
 					size: asset.fileSize ?? null,
 					picture: true,
-				})
-			);
+				});
+			});
 
 const messageOf = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
@@ -82,6 +86,11 @@ export const pickFiles = async (from: PickFrom): Promise<Picked> => {
 						await ImagePicker.launchImageLibraryAsync({
 							mediaTypes: ["images"],
 							allowsMultipleSelection: true,
+							// iOS turns HEIC photos into JPEG, which every agent
+							// takes and maxd on any system can fit.
+							preferredAssetRepresentationMode:
+								ImagePicker.UIImagePickerPreferredAssetRepresentationMode
+									.Compatible,
 						})
 					),
 				};

@@ -209,6 +209,7 @@ fn image(dir: &Path) -> Staged {
             mime: Some("image/png".into()),
             path: path.to_string_lossy().into_owned(),
             thumbnail: None,
+            fitted: None,
         },
         path,
         text: None,

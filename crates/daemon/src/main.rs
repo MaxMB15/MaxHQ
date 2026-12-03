@@ -80,6 +80,7 @@ mod notices;
 mod observe;
 mod peers;
 mod phones;
+mod picture;
 mod ports;
 mod power;
 mod proxy;

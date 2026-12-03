@@ -98,6 +98,7 @@ mod tests {
                 mime: None,
                 path: path.to_string_lossy().into_owned(),
                 thumbnail: None,
+                fitted: None,
             },
             path,
             text: None,

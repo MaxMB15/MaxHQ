@@ -1572,5 +1572,9 @@
 	"Finish signing in in your browser": "Rond het aanmelden af in je browser",
 	"Signing in gives {{server}} on this device a new key.": "Aanmelden geeft {{server}} op dit apparaat een nieuwe sleutel.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Aangemeld met een nieuwe sleutel. Je kunt de oude intrekken op de sleutelpagina van OpenRouter.",
-	"Update this device's maxd to sign in with OpenRouter.": "Werk maxd op dit apparaat bij om je aan te melden met OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Werk maxd op dit apparaat bij om je aan te melden met OpenRouter.",
+	"Converted from {{format}} and resized to {{size}} px": "Geconverteerd van {{format}} en verkleind tot {{size}} px",
+	"Converted from {{format}}": "Geconverteerd van {{format}}",
+	"Resized to {{size}} px": "Verkleind tot {{size}} px",
+	"Compressed to fit": "Gecomprimeerd zodat het past"
 }

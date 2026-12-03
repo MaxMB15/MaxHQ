@@ -699,6 +699,7 @@ mod tests {
                 mime: Some("text/html".into()),
                 path: "/tmp/example/visual-weekly-usage.html".into(),
                 thumbnail: None,
+                fitted: None,
             },
             replaces: None,
         })

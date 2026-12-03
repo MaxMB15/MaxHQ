@@ -27,6 +27,7 @@ use super::{
     guest_attachment, End, Event, FromGuest, GuestLink, GuestStored, Next, Remote, Shared, Task,
     STALE_AFTER,
 };
+use crate::session::attach::StageError;
 
 /// Where an upload on this device lands.
 enum Dest {
@@ -193,9 +194,9 @@ async fn copy(
     finish(task, incoming, &land, dest).await.map(Some)
 }
 
-/// Moves a landed upload into staging, makes its preview or text, and
-/// describes it; or moves it into the skill store once it matches its
-/// tree.
+/// Moves a landed upload into staging, fits a picture, makes its preview
+/// or text, and describes it; or moves it into the skill store once it
+/// matches its tree.
 async fn finish(task: &Task, incoming: &Path, land: &Land, dest: &Dest) -> Result<End, Failure> {
     let tops = land.tops();
     let [top] = tops.as_slice() else {
@@ -240,14 +241,22 @@ async fn finish(task: &Task, incoming: &Path, land: &Land, dest: &Dest) -> Resul
         fs::create_dir_all(&into).map_err(fail)?;
         fs::rename(&from, &to).map_err(fail)?;
         let _ = maxhq_transfer::remove_tree(&incoming);
-        let mut found = shared.store.find(id).ok_or_else(|| {
+        let found = shared.store.landed(id).ok_or_else(|| {
             Failure::new(
                 ErrorCode::Internal,
                 None,
                 "an upload landed but can't be found in staging",
             )
         })?;
-        found.thumbnail = shared.store.make_sidecars(&found).thumbnail;
+        // A picture this device can't convert is refused with the reason,
+        // so its card says what to do.
+        let found = found.map_err(|err| {
+            let code = match err {
+                StageError::Picture(_) => ErrorCode::NotAllowed,
+                _ => ErrorCode::Internal,
+            };
+            Failure::new(code, None, err.to_string())
+        })?;
         Ok(End::Stored(found))
     })
     .await

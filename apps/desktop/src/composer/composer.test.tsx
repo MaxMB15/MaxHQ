@@ -1040,6 +1040,53 @@ describe("attachments", () => {
 		).toBeInTheDocument();
 	});
 
+	it("pastes a photo copied on a phone from its bytes, since maxd may not read its file", async () => {
+		const native = fakeNative();
+		// Universal Clipboard's file sits in a folder only the system may
+		// read, so the native side hands over the photo's bytes as well.
+		native.native.readClipboardFiles.mockResolvedValueOnce([
+			"/Users/max/Library/Group Containers/group.com.apple.coreservices.useractivityd/shared-pasteboard/items/1F2E/IMG_1070.jpeg",
+		]);
+		const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
+		native.native.readClipboardImage.mockResolvedValueOnce(jpeg);
+		const { source } = renderComposer({ native });
+		const textbox = await findTextbox();
+
+		fireEvent.paste(textbox, { clipboardData: clipboard({ types: ["Files"] }) });
+
+		await waitFor(() =>
+			expect(source.stagePasted).toHaveBeenCalledWith(
+				DEVICE,
+				"IMG_1070.jpeg",
+				"image/jpeg",
+				jpeg
+			)
+		);
+		expect(source.stageAttachments).not.toHaveBeenCalled();
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(pillsIn(textbox)).toEqual([expect.stringContaining("IMG_1070.jpeg")]);
+	});
+
+	it("names a pasted image by its format", async () => {
+		const native = fakeNative();
+		native.native.readClipboardImage.mockResolvedValueOnce(
+			new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
+		);
+		const { source } = renderComposer({ native });
+		const textbox = await findTextbox();
+
+		fireEvent.paste(textbox, { clipboardData: clipboard({ types: ["Files"] }) });
+
+		await waitFor(() =>
+			expect(source.stagePasted).toHaveBeenCalledWith(
+				DEVICE,
+				"pasted-image.jpg",
+				"image/jpeg",
+				expect.any(Uint8Array)
+			)
+		);
+	});
+
 	it("falls back to the pasted files the webview has", async () => {
 		const { source } = renderComposer();
 		const textbox = await findTextbox();

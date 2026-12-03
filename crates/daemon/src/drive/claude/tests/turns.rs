@@ -892,6 +892,7 @@ fn a_large_picture_goes_to_the_cli_shrunk_and_a_small_one_as_it_is() {
             mime: Some("image/png".to_owned()),
             path: "/client/wide.png".to_owned(),
             thumbnail: None,
+            fitted: None,
         },
         path,
         text: None,

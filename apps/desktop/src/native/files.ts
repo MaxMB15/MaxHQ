@@ -40,14 +40,16 @@ export const readClipboardFiles = (): Promise<string[]> =>
 	inApp() ? unwrap(commands.readClipboardFiles()) : Promise.resolve([]);
 
 /**
- * The image on the clipboard as PNG bytes, such as a screenshot or an
- * image copied from another app. Null when there's none, or when the
- * clipboard holds files, since Finder puts their icons there too.
+ * The image on the clipboard, such as a screenshot or an image copied from
+ * another app, as PNG, JPEG or HEIC bytes. Null when there's none, or when
+ * the clipboard holds files, since Finder puts their icons there too. The
+ * one exception is a photo copied on a phone, which arrives as a file only
+ * the system may read, so its bytes come instead.
  */
 export const readClipboardImage = async (): Promise<Uint8Array | null> => {
 	if (!inApp()) return null;
-	const png = await invokeBytes("read_clipboard_image");
-	return png.length > 0 ? png : null;
+	const bytes = await invokeBytes("read_clipboard_image");
+	return bytes.length > 0 ? bytes : null;
 };
 
 /**

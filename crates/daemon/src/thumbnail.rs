@@ -177,7 +177,7 @@ fn preview(bytes: &[u8]) -> ImageResult<(&'static str, Vec<u8>)> {
 /// Whether any of the picture's pixels can be seen through. A picture can
 /// carry an alpha channel and still be opaque throughout, as many
 /// screenshots are, and a JPEG of one is far smaller.
-fn see_through(picture: &DynamicImage) -> bool {
+pub(crate) fn see_through(picture: &DynamicImage) -> bool {
     picture.color().has_alpha()
         && picture
             .to_rgba8()

@@ -7,7 +7,7 @@ import type { ModelChoice } from "../bindings";
 import { modelWithoutImages } from "../agent-view/controls";
 import { account } from "../test/build";
 
-import { imageNote } from "./images";
+import { fittedNote, imageNote, pictureExtension, pictureMime, pictureName } from "./images";
 
 const CURSOR: ModelChoice[] = [
 	{ id: "default", label: "Auto", default: true },
@@ -61,5 +61,72 @@ describe("imageNote", () => {
 			acp: { images: true },
 		});
 		expect(imageNote(sees, null, [])).toBeNull();
+	});
+});
+
+describe("fittedNote", () => {
+	it("says what maxd did to a picture, and nothing for one it left alone", () => {
+		expect(fittedNote(undefined)).toBeNull();
+		expect(fittedNote(null)).toBeNull();
+		expect(fittedNote({ from: "HEIC" })).toBe("Converted from HEIC");
+		expect(fittedNote({ long_edge: 2000 })).toBe("Resized to 2000 px");
+		expect(fittedNote({ from: "TIFF", long_edge: 2000 })).toBe(
+			"Converted from TIFF and resized to 2000 px"
+		);
+		expect(fittedNote({})).toBe("Compressed to fit");
+	});
+});
+
+describe("pictureMime", () => {
+	const bytes = (...parts: (string | number[])[]) =>
+		new Uint8Array(
+			parts.flatMap((part) =>
+				typeof part === "string" ? [...part].map((c) => c.charCodeAt(0)) : part
+			)
+		);
+
+	it("knows each picture format by its first bytes", () => {
+		expect(pictureMime(bytes([0x89], "PNG\r\n"))).toBe("image/png");
+		expect(pictureMime(bytes([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+		expect(pictureMime(bytes("GIF89a"))).toBe("image/gif");
+		expect(pictureMime(bytes("RIFF", [1, 2, 3, 4], "WEBPVP8 "))).toBe("image/webp");
+		expect(pictureMime(bytes("II", [0x2a, 0]))).toBe("image/tiff");
+		expect(pictureMime(bytes("MM", [0, 0x2a]))).toBe("image/tiff");
+		expect(pictureMime(bytes("BM", [0, 0, 0, 0]))).toBe("image/bmp");
+		expect(pictureMime(bytes([0, 0, 0, 24], "ftypheic", [0, 0, 0, 0], "mif1heic"))).toBe(
+			"image/heic"
+		);
+		// An iPhone photo can name mif1 first and HEIC among the others.
+		expect(pictureMime(bytes([0, 0, 0, 24], "ftypmif1", [0, 0, 0, 0], "mif1heic"))).toBe(
+			"image/heic"
+		);
+		expect(pictureMime(bytes([0, 0, 0, 20], "ftypmif1", [0, 0, 0, 0], "mif1"))).toBe(
+			"image/heif"
+		);
+	});
+
+	it("knows nothing of AVIF, text or too few bytes", () => {
+		expect(pictureMime(bytes([0, 0, 0, 24], "ftypavif", [0, 0, 0, 0], "mif1avif"))).toBeNull();
+		expect(pictureMime(bytes("hello, world"))).toBeNull();
+		expect(pictureMime(new Uint8Array())).toBeNull();
+		expect(pictureMime(bytes([0, 0, 0, 8], "ftyp"))).toBeNull();
+	});
+
+	it("names the usual extension for a type", () => {
+		expect(pictureExtension("image/jpeg")).toBe("jpg");
+		expect(pictureExtension("image/heic")).toBe("heic");
+		expect(pictureExtension("image/png")).toBe("png");
+		expect(pictureExtension("application/octet-stream")).toBe("png");
+	});
+});
+
+describe("pictureName", () => {
+	it("keeps a name whose extension fits and fixes one that doesn't", () => {
+		expect(pictureName("IMG_1070.jpeg", "image/jpeg")).toBe("IMG_1070.jpeg");
+		expect(pictureName("IMG_1070.JPG", "image/jpeg")).toBe("IMG_1070.JPG");
+		expect(pictureName("scan.tif", "image/tiff")).toBe("scan.tif");
+		expect(pictureName("IMG_1071.HEIC", "image/jpeg")).toBe("IMG_1071.jpg");
+		expect(pictureName("photo", "image/png")).toBe("photo.png");
+		expect(pictureName(".hidden", "image/gif")).toBe(".hidden.gif");
 	});
 });

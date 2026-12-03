@@ -3123,6 +3123,13 @@ pub const FRESH_SESSIONS_SINCE: u32 = 64;
 /// OpenRouter. An older one reads every server as local. Since protocol 65.
 pub const CLOUD_SERVERS_SINCE: u32 = 65;
 
+/// The protocol version whose `maxd` first fits the pictures it stages to
+/// what agents take, converting HEIC, TIFF and BMP and shrinking large
+/// ones, and says what it did in
+/// [`crate::timeline::AttachmentRef::fitted`]. An older one stages every
+/// picture as it came. Since protocol 76.
+pub const PICTURE_FITS_SINCE: u32 = 76;
+
 /// The protocol version whose `maxd` first reads a secret line, frame kind
 /// [`crate::frame::FrameKind::TerminalSecret`]: it sends the bytes as
 /// terminal input and records that a secret was sent, never the text. An
@@ -4927,6 +4934,7 @@ mod tests {
                     mime: None,
                     path: "/tmp/maxhq/notes".into(),
                     thumbnail: None,
+                    fitted: None,
                 },
             },
             ActionOutcome::Refused {
@@ -5387,6 +5395,7 @@ mod tests {
                         mime: None,
                         path: "/var/lib/maxhq/attachments/notes".into(),
                         thumbnail: None,
+                        fitted: None,
                     },
                 },
             ),

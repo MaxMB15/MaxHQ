@@ -40,7 +40,7 @@ export const NOTE_PILLS_SINCE = 28 as const;
 
 export const OLDEST_PROTOCOL_VERSION = 20 as const;
 
-export const PROTOCOL_VERSION = 65 as const;
+export const PROTOCOL_VERSION = 76 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -1440,6 +1440,13 @@ export type AttachmentRef = {
 	 *  while it staged the file.
 	 */
 	thumbnail: string | null,
+	/**
+	 *  What `maxd` did to a picture as it staged it, so it fits what agents
+	 *  take. None when it goes as it came, and on an attachment read back
+	 *  later. An older `maxd` leaves it out and fits nothing. Since
+	 *  [`crate::message::PICTURE_FITS_SINCE`].
+	 */
+	fitted?: PictureFit | null,
 };
 
 /**  Where an attachment comes from. */
@@ -8741,6 +8748,18 @@ export type PhoneSession = {
 
 /**  A token one device holds for one phone, kept across refreshes. */
 export type PhoneSessionId = string;
+
+/**
+ *  How a picture changed to fit what agents take: converted from a format
+ *  they can't read, shrunk to a long edge they take, or saved again smaller
+ *  when neither is set.
+ */
+export type PictureFit = {
+	/**  The format it came in, such as `HEIC`, when it's now another. */
+	from?: string | null,
+	/**  The long edge it was shrunk to, in pixels, when it was. */
+	long_edge?: number | null,
+};
 
 /**  A pinned agent's place among the pins. */
 export type Pin = {

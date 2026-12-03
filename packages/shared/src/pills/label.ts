@@ -29,8 +29,8 @@ export const middleTruncate = (name: string, maxCharacters = PILL_LABEL_MAX): st
 	return `${characters.slice(0, prefixLength).join("")}…${suffix}`;
 };
 
-/** Whether a name is one MaxHQ gave a pasted picture. */
-export const isPastedImage = (name: string): boolean => /^pasted-image(-\d+)?\.png$/.test(name);
+/** Whether a name is one MaxHQ gave a pasted picture, in any format. */
+export const isPastedImage = (name: string): boolean => /^pasted-image(-\d+)?\.[a-z]+$/.test(name);
 
 /** What a file's pill says: "Image 1" for a pasted picture, else its name, a folder's with a slash. */
 export const fileLabel = (

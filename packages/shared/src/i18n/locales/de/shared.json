@@ -1572,5 +1572,9 @@
 	"Finish signing in in your browser": "Schließe die Anmeldung in deinem Browser ab",
 	"Signing in gives {{server}} on this device a new key.": "Die Anmeldung gibt {{server}} auf diesem Gerät einen neuen Schlüssel.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Mit einem neuen Schlüssel angemeldet. Den alten kannst du auf der Schlüsselseite von OpenRouter widerrufen.",
-	"Update this device's maxd to sign in with OpenRouter.": "Aktualisiere maxd auf diesem Gerät, um dich mit OpenRouter anzumelden."
+	"Update this device's maxd to sign in with OpenRouter.": "Aktualisiere maxd auf diesem Gerät, um dich mit OpenRouter anzumelden.",
+	"Converted from {{format}} and resized to {{size}} px": "Aus {{format}} umgewandelt und auf {{size}} px verkleinert",
+	"Converted from {{format}}": "Aus {{format}} umgewandelt",
+	"Resized to {{size}} px": "Auf {{size}} px verkleinert",
+	"Compressed to fit": "Komprimiert, damit es passt"
 }

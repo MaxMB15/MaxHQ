@@ -1572,5 +1572,9 @@
 	"Finish signing in in your browser": "Finish signing in in your browser",
 	"Signing in gives {{server}} on this device a new key.": "Signing in gives {{server}} on this device a new key.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Signed in with a new key. You can revoke the old one on OpenRouter's keys page.",
-	"Update this device's maxd to sign in with OpenRouter.": "Update this device's maxd to sign in with OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Update this device's maxd to sign in with OpenRouter.",
+	"Converted from {{format}} and resized to {{size}} px": "Converted from {{format}} and resized to {{size}} px",
+	"Converted from {{format}}": "Converted from {{format}}",
+	"Resized to {{size}} px": "Resized to {{size}} px",
+	"Compressed to fit": "Compressed to fit"
 }

@@ -1616,5 +1616,9 @@
 	"Finish signing in in your browser": "Termina de iniciar sesión en tu navegador",
 	"Signing in gives {{server}} on this device a new key.": "Iniciar sesión da una clave nueva a {{server}} en este dispositivo.",
 	"Signed in with a new key. You can revoke the old one on OpenRouter's keys page.": "Sesión iniciada con una clave nueva. Puedes revocar la anterior en la página de claves de OpenRouter.",
-	"Update this device's maxd to sign in with OpenRouter.": "Actualiza maxd en este dispositivo para iniciar sesión con OpenRouter."
+	"Update this device's maxd to sign in with OpenRouter.": "Actualiza maxd en este dispositivo para iniciar sesión con OpenRouter.",
+	"Converted from {{format}} and resized to {{size}} px": "Convertido desde {{format}} y redimensionado a {{size}} px",
+	"Converted from {{format}}": "Convertido desde {{format}}",
+	"Resized to {{size}} px": "Redimensionado a {{size}} px",
+	"Compressed to fit": "Comprimido para que quepa"
 }

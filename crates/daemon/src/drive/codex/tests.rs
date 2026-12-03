@@ -119,6 +119,7 @@ fn image() -> Staged {
             mime: Some("image/png".into()),
             path: "/work/ws/red.png".into(),
             thumbnail: None,
+            fitted: None,
         },
         path: PathBuf::from("/work/ws/red.png"),
         text: None,

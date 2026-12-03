@@ -1401,6 +1401,7 @@ pub fn parse_visual(text: &str) -> Option<Visual> {
             mime: Some("text/html".to_owned()),
             path: text_of(file, "path")?,
             thumbnail: None,
+            fitted: None,
         },
         replaces: text_of(&value, "replaces").map(ItemId),
         from_file: value
@@ -1506,6 +1507,7 @@ pub fn parse_sent(text: &str) -> Option<Vec<AttachmentRef>> {
                 mime: text("mime").map(str::to_owned),
                 path: text("path")?.to_owned(),
                 thumbnail: None,
+                fitted: None,
             })
         })
         .collect()
@@ -2065,6 +2067,7 @@ mod tests {
                 mime: Some("text/html".into()),
                 path: "/tmp/example/attachments/x/visual-weekly-usage.html".into(),
                 thumbnail: None,
+                fitted: None,
             },
             replaces: Some(ItemId("claude:toolu_1:visual".into())),
             from_file: true,
@@ -2393,6 +2396,7 @@ mod tests {
             mime: Some("image/png".into()),
             path: "/data/attachments/a/1/plot.png".into(),
             thumbnail: Some("data:image/png;base64,AA".into()),
+            fitted: None,
         };
         let text = sent_text(std::slice::from_ref(&attachment));
         assert!(!text.contains("thumbnail"));

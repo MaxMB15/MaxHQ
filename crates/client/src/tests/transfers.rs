@@ -349,6 +349,7 @@ fn attachment(name: &str, kind: AttachmentKind, bytes: u64) -> AttachmentRef {
         mime: None,
         path: format!("/attachments/{name}"),
         thumbnail: None,
+        fitted: None,
     }
 }
 

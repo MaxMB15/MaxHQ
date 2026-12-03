@@ -70,6 +70,7 @@ fn chart() -> AttachmentRef {
         mime: Some("image/png".to_owned()),
         path: "/tmp/maxhq-test/attachments/chart/chart.png".to_owned(),
         thumbnail: Some("data:image/png;base64,AAAA".to_owned()),
+        fitted: None,
     }
 }
 
@@ -338,6 +339,7 @@ fn shown_page(replaces: &str) -> tools::Visual {
             mime: Some("text/html".to_owned()),
             path: "/tmp/example/attachments/visual-weekly-usage.html".to_owned(),
             thumbnail: None,
+            fitted: None,
         },
         replaces: Some(ItemId(replaces.to_owned())),
         from_file: true,

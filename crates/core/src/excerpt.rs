@@ -1443,6 +1443,7 @@ mod tests {
             mime: None,
             path: format!("/path/to/attachments/{name}"),
             thumbnail: None,
+            fitted: None,
         }
     }
 
