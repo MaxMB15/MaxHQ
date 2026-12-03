@@ -324,6 +324,7 @@ impl Watcher {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         })
     }
 
@@ -436,6 +437,7 @@ mod tests {
                 build: None,
                 target: None,
                 wsl: None,
+                limits: None,
             },
             HashMap::new(),
         )
@@ -575,6 +577,7 @@ mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(other.clone()),

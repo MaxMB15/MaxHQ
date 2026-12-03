@@ -32,6 +32,7 @@ fn this_device(winding_down_until: Option<Timestamp>) -> ServerMessage {
             build: None,
             target: None,
             wsl: None,
+            limits: None,
         })],
     })
 }

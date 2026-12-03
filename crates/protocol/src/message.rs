@@ -852,6 +852,44 @@ pub enum ClientMessage {
         /// The signal.
         signal: ProcessSignal,
     },
+    /// Stops a process `maxd` puts down to an agent: one in its holder's
+    /// tree, or one its commands left running elsewhere. `maxd` checks the
+    /// process is still the one with this `pid` and `start`, and not the
+    /// agent's CLI, sends SIGTERM, and SIGKILL 5 seconds later if it's
+    /// still there. The outcome is done, or refused with why. Since
+    /// [`AGENT_LIMITS_SINCE`].
+    StopProcess {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent it's put down to.
+        agent: AgentId,
+        /// The process, from [`crate::limits::UsageProcess::pid`].
+        pid: u32,
+        /// When it started, from [`crate::limits::UsageProcess::start`].
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
+    },
+    /// Lets a runaway process run: `maxd` raises no runaway for it again
+    /// for the rest of its life. Since [`AGENT_LIMITS_SINCE`].
+    LetProcessRun {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent it's put down to.
+        agent: AgentId,
+        /// The process.
+        pid: u32,
+        /// When it started.
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
+    },
+    /// Starts an agent's turn that waits in line for memory now, ahead of
+    /// the line. Since [`AGENT_LIMITS_SINCE`].
+    StartNow {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent whose turn waits.
+        agent: AgentId,
+    },
     /// Reads one version of a project note from the device's copy, its
     /// head when `version` is none. The outcome is
     /// [`ActionOutcome::NoteRead`]. A resend reads again.
@@ -2353,6 +2391,9 @@ impl ClientMessage {
             Self::RemoveCommandRule { .. } => 23,
             Self::RemoveAllowedEdit { .. } => ALLOWED_EDITS_SINCE,
             Self::ListProcesses { .. } | Self::SignalProcess { .. } => 24,
+            Self::StopProcess { .. } | Self::LetProcessRun { .. } | Self::StartNow { .. } => {
+                AGENT_LIMITS_SINCE
+            }
             Self::UpdateDeviceSettings { changes, .. } => changes
                 .iter()
                 .map(DeviceSettingChange::since)
@@ -2380,6 +2421,13 @@ impl ClientMessage {
                 change: InboxChange::ContinueAtLimit { .. },
                 ..
             } => CONTINUE_AT_LIMIT_SINCE,
+            Self::SetInbox {
+                change:
+                    InboxChange::MemoryLimit { .. }
+                    | InboxChange::KeepLoaded { .. }
+                    | InboxChange::FullSpeed { .. },
+                ..
+            } => AGENT_LIMITS_SINCE,
             Self::SetEffort { .. } => EFFORT_SINCE,
             Self::Answer {
                 answer: AttentionAnswer::Dismiss,
@@ -2484,6 +2532,9 @@ impl ClientMessage {
             | Self::FindGitItems { key, .. }
             | Self::ListProcesses { key, .. }
             | Self::SignalProcess { key, .. }
+            | Self::StopProcess { key, .. }
+            | Self::LetProcessRun { key, .. }
+            | Self::StartNow { key, .. }
             | Self::ReadNote { key, .. }
             | Self::SaveNote { key, .. }
             | Self::NoteHistory { key, .. }
@@ -3175,6 +3226,14 @@ pub const WSL_SINCE: u32 = 68;
 /// containers in one. An older one refuses those commands, so the app says
 /// to update it. Since protocol 69.
 pub const WSL_EDITORS_SINCE: u32 = 69;
+
+/// The protocol version whose `maxd` first reports what each agent uses,
+/// [`crate::model::Agent::usage`] and [`crate::model::Device::limits`],
+/// keeps [`crate::limits::AgentLimits`] and each agent's memory switches,
+/// and takes [`ClientMessage::StopProcess`], [`ClientMessage::LetProcessRun`]
+/// and [`ClientMessage::StartNow`]. An older one sends no usage and
+/// refuses the rest, so the app hides them. Since protocol 77.
+pub const AGENT_LIMITS_SINCE: u32 = 77;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -4746,6 +4805,7 @@ mod tests {
                         claude_setup_token: false,
                         shell_integration: true,
                         windows_shell: Default::default(),
+                        agent_limits: Default::default(),
                         read_other_agents: true,
                         dispatcher_acts: true,
                         chat_gap_minutes: 30,
@@ -6008,6 +6068,7 @@ mod tests {
             claude_setup_token: false,
             shell_integration: true,
             windows_shell: Default::default(),
+            agent_limits: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,

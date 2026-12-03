@@ -269,6 +269,9 @@ export const doneText = (
 				them: them,
 			});
 		case "dismiss_woke":
+		case "memory_limit":
+		case "keep_loaded":
+		case "full_speed":
 		case "restore":
 			return null;
 	}
@@ -360,6 +363,15 @@ const TRIED: Record<InboxChange["change"], string> = {
 	},
 	get continue_at_limit() {
 		return t("change continuing after the limit for");
+	},
+	get memory_limit() {
+		return t("change the memory limit for");
+	},
+	get keep_loaded() {
+		return t("change Keep loaded for");
+	},
+	get full_speed() {
+		return t("change Full speed for");
 	},
 	get restore() {
 		return t("undo the change to");

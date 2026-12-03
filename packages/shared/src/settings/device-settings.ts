@@ -7,6 +7,7 @@
 // device's settings page shares between apps: whether two sets are the
 // same, the placement and keep-awake choices, and why a part can't change.
 
+import { agentLimitsOf } from "../agent-limits/settings";
 import { setsEffort } from "../agent-view/effort";
 import { type DeviceId, FCM_SINCE } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
@@ -63,6 +64,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		network: kept?.network ?? {},
 		test_hosts: testHostSettingsOf(view, device),
 		windows_shell: kept?.windows_shell ?? "auto",
+		agent_limits: agentLimitsOf(view, device),
 	};
 };
 
@@ -86,6 +88,9 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.claude_setup_token === b.claude_setup_token &&
 	a.shell_integration === b.shell_integration &&
 	a.windows_shell === b.windows_shell &&
+	a.agent_limits.memory_mode === b.agent_limits.memory_mode &&
+	a.agent_limits.memory_cap_gib === b.agent_limits.memory_cap_gib &&
+	a.agent_limits.cores === b.agent_limits.cores &&
 	a.read_other_agents === b.read_other_agents &&
 	a.claude_artifacts === b.claude_artifacts &&
 	a.dispatcher_acts === b.dispatcher_acts &&

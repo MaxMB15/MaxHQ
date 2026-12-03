@@ -63,6 +63,7 @@ fn launch(cwd: &Path, args: &[&str]) -> Launch {
         run_as: None,
         cwd: cwd.to_owned(),
         framing: Framing::ClaudeStreamJson,
+        low_priority: false,
     }
 }
 

@@ -235,6 +235,7 @@ fn launch(session: SessionId) -> Launch {
         run_as: None,
         cwd: PathBuf::from("/home/agent/work/maxhq"),
         framing: maxhq_hold::Framing::JsonRpc,
+        low_priority: false,
     }
 }
 

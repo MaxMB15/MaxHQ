@@ -634,6 +634,7 @@ mod tests {
             build: None,
             target: None,
             wsl: Some(vec![distro("Ubuntu", true, 2), distro("Legacy", false, 1)]),
+            limits: None,
         };
         merge.link_event(pc.id, LinkEvent::Synced(vec![Entity::Device(device)]));
 

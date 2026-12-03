@@ -9,7 +9,7 @@
 //! request functions here answer through it. The server runs each as a
 //! task of its own, so the connection that asked goes on meanwhile.
 
-mod caps;
+pub(crate) mod caps;
 mod create;
 pub(crate) mod egress;
 mod exec;

@@ -237,6 +237,7 @@ mod tests {
     fn launch() -> Launch {
         Launch {
             session: SessionId::generate(),
+            low_priority: false,
             program: PathBuf::from("/usr/local/bin/claude"),
             args: Vec::new(),
             env: vec![("CLAUDE_CONFIG_DIR".into(), "/home/agent/.claude-1".into())],

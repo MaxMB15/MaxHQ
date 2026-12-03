@@ -70,6 +70,7 @@ mod identity;
 mod incus;
 mod later;
 mod leases;
+mod limits;
 mod local_models;
 mod memory;
 mod moves;
@@ -855,6 +856,10 @@ async fn serve() -> Result<Stopped, RunError> {
     if let Some(agent_clis) = &agent_clis {
         let sessions = sessions.clone();
         agent_clis.on_codex_update(move || sessions.recycle_codex());
+    }
+    if let Some(monitor) = &monitor {
+        let sessions = sessions.clone();
+        monitor.on_reading(move |reading| sessions.usage(reading));
     }
     fleet::install(fleet::Fleet {
         layout: fleet::update::Layout::from_env(),

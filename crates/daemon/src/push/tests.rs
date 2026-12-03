@@ -299,6 +299,7 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }),
     }
 }

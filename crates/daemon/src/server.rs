@@ -1468,6 +1468,9 @@ impl Connection {
             | ClientMessage::FindPaths { .. }
             | ClientMessage::ListProcesses { .. }
             | ClientMessage::SignalProcess { .. }
+            | ClientMessage::StopProcess { .. }
+            | ClientMessage::LetProcessRun { .. }
+            | ClientMessage::StartNow { .. }
             | ClientMessage::FindGitItems { .. }
             | ClientMessage::ExcerptAgent { .. }
             | ClientMessage::FindInTimeline { .. }
@@ -2142,6 +2145,7 @@ pub(crate) mod tests {
                 build: None,
                 target: None,
                 wsl: None,
+                limits: None,
             },
             HashMap::new(),
         )
@@ -2176,6 +2180,7 @@ pub(crate) mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         })
     }
 

@@ -60,6 +60,10 @@ pub struct ProcessSample {
     pub cpu_percent: f32,
     /// Its resident memory, in bytes.
     pub resident_bytes: u64,
+    /// Whether it left its root's tree, as a server a command started
+    /// with `&` does once the command's shell exits. It still counts for
+    /// the root while it runs.
+    pub detached: bool,
 }
 
 impl ProcessSample {
@@ -101,11 +105,19 @@ impl Sample {
     }
 }
 
+/// The most processes the collector remembers for one root, so a tree that
+/// starts many short ones can't grow the set without end.
+const MAX_KNOWN_PER_ROOT: usize = 256;
+
 /// Reads processes through sysinfo, keeping one `System` for CPU
 /// baselines between samples.
 pub struct Collector {
     system: System,
     cpu_baseline_refreshed_at: Option<Instant>,
+    /// Each process seen under a holder, by pid and start time, with the
+    /// holder it descends from. One that leaves the tree still counts for
+    /// that holder while it runs.
+    known: HashMap<(u32, u64), u32>,
 }
 
 impl Default for Collector {
@@ -120,6 +132,7 @@ impl Collector {
         Self {
             system: System::new(),
             cpu_baseline_refreshed_at: None,
+            known: HashMap::new(),
         }
     }
 
@@ -168,7 +181,8 @@ impl Collector {
             })
             .collect::<Vec<_>>();
         let root_pids = live_roots.iter().map(|root| root.pid).collect::<Vec<_>>();
-        let tracked = select_tracked_roots(&rows, &root_pids);
+        let mut tracked = select_tracked_roots(&rows, &root_pids);
+        let detached = self.follow_known(&rows, &mut tracked);
         let tracked_count = tracked.len();
         let process_details = if TWO_STAGE_PROCESS_REFRESH && !tracked.is_empty() {
             let monitor_pid = Pid::from_u32(std::process::id());
@@ -228,6 +242,7 @@ impl Collector {
                     command: truncate_utf8(command, MAX_PROCESS_COMMAND_BYTES),
                     cpu_percent: process.cpu_usage(),
                     resident_bytes: details.memory(),
+                    detached: detached.contains(&pid),
                 })
             })
             .collect::<Vec<_>>();
@@ -239,6 +254,57 @@ impl Collector {
             roots: live_roots,
             processes,
         }
+    }
+}
+
+impl Collector {
+    /// Adds to `tracked` each known process still running outside its
+    /// holder's tree, with what runs under it, then remembers every
+    /// process under a holder. A process that exited is forgotten, so a
+    /// reused pid never counts. Gives the pids it added.
+    fn follow_known(
+        &mut self,
+        rows: &[(u32, u32, u64)],
+        tracked: &mut HashMap<u32, u32>,
+    ) -> HashSet<u32> {
+        let start_of: HashMap<u32, u64> =
+            rows.iter().map(|(pid, _, start)| (*pid, *start)).collect();
+        self.known
+            .retain(|(pid, start), _| start_of.get(pid) == Some(start));
+        let left: HashMap<u32, u32> = self
+            .known
+            .iter()
+            .filter(|((pid, _), _)| !tracked.contains_key(pid))
+            .map(|((pid, _), root)| (*pid, *root))
+            .collect();
+        let seeds: Vec<u32> = left.keys().copied().collect();
+        let mut detached = HashSet::new();
+        for (pid, seed) in select_tracked_roots(rows, &seeds) {
+            if let (false, Some(root)) = (tracked.contains_key(&pid), left.get(&seed)) {
+                tracked.insert(pid, *root);
+                detached.insert(pid);
+            }
+        }
+        // maxd's own helpers aren't any agent's.
+        let maxd = std::process::id();
+        let mut counts: HashMap<u32, usize> = HashMap::new();
+        for root in self.known.values() {
+            *counts.entry(*root).or_default() += 1;
+        }
+        for (pid, root) in tracked.iter() {
+            let Some(start) = start_of.get(pid) else {
+                continue;
+            };
+            if *root == maxd || pid == root || self.known.contains_key(&(*pid, *start)) {
+                continue;
+            }
+            let count = counts.entry(*root).or_default();
+            if *count < MAX_KNOWN_PER_ROOT {
+                *count += 1;
+                self.known.insert((*pid, *start), *root);
+            }
+        }
+        detached
     }
 }
 
@@ -463,6 +529,61 @@ mod tests {
 
         assert!(truncated.len() < MAX_PROCESS_COMMAND_BYTES);
         assert!(truncated.is_char_boundary(truncated.len()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_leaves_the_tree_still_counts_for_its_root() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        // The root starts a shell that leaves `sleep` running in the
+        // background and exits on a line, as a command that starts a
+        // server with `&` does.
+        let mut root = Command::new("/bin/sh")
+            .args(["-c", "sh -c 'sleep 30 & read go'; read stop"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("sh starts");
+        let roots = [Root {
+            pid: root.id(),
+            start_time_ms: None,
+        }];
+        let mut collector = Collector::new();
+        collector.prime_cpu_usage();
+        let sleep = |sample: &Sample| {
+            sample
+                .processes
+                .iter()
+                .find(|process| process.command.starts_with("sleep"))
+                .cloned()
+        };
+        let mut seen = None;
+        for _ in 0..50 {
+            seen = sleep(&collector.sample(&roots));
+            if seen.is_some() {
+                break;
+            }
+        }
+        let seen = seen.expect("the sleep under the root");
+        assert!(!seen.detached);
+
+        let stdin = root.stdin.as_mut().expect("a pipe");
+        stdin.write_all(b"go\n").expect("the shell reads");
+        let mut later = None;
+        for _ in 0..50 {
+            later = sleep(&collector.sample(&roots)).filter(|process| process.detached);
+            if later.is_some() {
+                break;
+            }
+        }
+        let _ = maxhq_os::proc::stop(seen.pid, maxhq_os::proc::Stop::Hard);
+        let _ = root.kill();
+        let _ = root.wait();
+        let later = later.expect("the sleep once its shell exited");
+        assert_eq!(later.pid, seen.pid);
+        assert_eq!(later.root, root.id());
+        assert_ne!(later.ppid, seen.ppid);
     }
 
     #[test]

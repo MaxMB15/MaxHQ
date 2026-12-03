@@ -204,6 +204,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "WINDOWS_SHELL_SINCE",
             maxhq_protocol::message::WINDOWS_SHELL_SINCE,
         )
+        .constant(
+            "AGENT_LIMITS_SINCE",
+            maxhq_protocol::message::AGENT_LIMITS_SINCE,
+        )
 }
 
 /// The exporter settings for the generated file.

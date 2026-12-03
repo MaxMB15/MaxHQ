@@ -200,6 +200,7 @@ mod tests {
     fn launch(env: &[(&str, &str)]) -> Launch {
         Launch {
             session: SessionId::generate(),
+            low_priority: false,
             program: PathBuf::from("/usr/local/bin/codex"),
             args: Vec::new(),
             env: env

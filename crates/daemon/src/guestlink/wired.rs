@@ -74,6 +74,7 @@ impl Rig {
                 build: None,
                 target: None,
                 wsl: None,
+                limits: None,
             },
             HashMap::new(),
         );

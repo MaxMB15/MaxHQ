@@ -409,6 +409,31 @@ async fn calls_keep_a_lease_from_going_idle() {
 }
 
 #[tokio::test]
+async fn low_memory_closes_idle_leases_sooner() {
+    let host = linux();
+    let hub = hub();
+    let db = Db::open_in_memory().expect("a database");
+    pick(&hub, &[TestKind::Linux], |settings| {
+        settings.idle_minutes = 30
+    });
+    let fx = started(hub, db, &[&host]);
+    fx.built(&host).await;
+    let me = caller("me");
+    text(fx.store.run(me, open(TestKind::Linux, 0)).await);
+    let lease = fx.lease_of(&me).id;
+
+    fx.advance(9 * MINUTE).await;
+    fx.store.close_idle(10 * MINUTE);
+    tokio::task::yield_now().await;
+    assert_eq!(fx.lease(lease).expect("the lease").state, LeaseState::Ready);
+
+    fx.advance(MINUTE).await;
+    fx.store.close_idle(10 * MINUTE);
+
+    assert_eq!(fx.ended(lease).await, LeaseEnd::Idle);
+}
+
+#[tokio::test]
 async fn a_lease_ends_when_its_agent_goes() {
     let host = linux();
     let fx = fixture(&[&host], &[TestKind::Linux]);
@@ -459,6 +484,7 @@ fn agent_named(id: AgentId) -> Agent {
         running: None,
         moved: None,
         local: None,
+        usage: None,
     }
 }
 

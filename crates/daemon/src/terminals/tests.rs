@@ -621,6 +621,7 @@ async fn a_terminal_runs_the_shell_the_device_picks() {
     f.hub.apply([Change::Upsert {
         value: Entity::DeviceSettings(maxhq_protocol::model::DeviceSettings {
             windows_shell: WindowsShell::Pwsh,
+            agent_limits: Default::default(),
             ..settings
         }),
     }]);

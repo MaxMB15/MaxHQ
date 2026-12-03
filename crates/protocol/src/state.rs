@@ -771,6 +771,7 @@ mod tests {
             build: None,
             target: None,
             wsl: None,
+            limits: None,
         }
     }
 
@@ -991,6 +992,7 @@ mod tests {
             claude_setup_token: false,
             shell_integration: true,
             windows_shell: Default::default(),
+            agent_limits: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,

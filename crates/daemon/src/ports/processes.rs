@@ -198,7 +198,7 @@ pub fn running(processes: &[AgentProcess]) -> Option<AgentRunning> {
     })
 }
 
-fn is_shell(name: &str) -> bool {
+pub(crate) fn is_shell(name: &str) -> bool {
     SHELLS.contains(&name.trim_start_matches('-'))
 }
 

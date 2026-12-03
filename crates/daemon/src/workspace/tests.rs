@@ -80,6 +80,7 @@ fn device() -> Device {
         build: None,
         target: None,
         wsl: None,
+        limits: None,
     }
 }
 
@@ -170,6 +171,7 @@ fn agent(id: &str, workspace: WorkspaceId, activity: Activity) -> Entity {
         running: None,
         moved: None,
         local: None,
+        usage: None,
     })
 }
 

@@ -924,6 +924,8 @@ fn holder_launch(guest: &Guest, launch: GuestLaunch) -> Result<Launch, SpawnErro
     env_remove.extend(launch.env_remove.into_iter().map(OsString::from));
     Ok(Launch {
         session: launch.session,
+        // The container caps what its agents use.
+        low_priority: false,
         program: PathBuf::from(launch.program),
         args: launch.args.into_iter().map(OsString::from).collect(),
         env: launch

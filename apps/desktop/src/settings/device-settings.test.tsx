@@ -169,6 +169,7 @@ describe("device settings", () => {
 			local_models: LOCAL_MODELS[MAC],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
+			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
 		});
 		expect(await within(await section("Mac")).findByText("Saved")).toBeInTheDocument();
 		expect(await mode("Mac")).toHaveTextContent("Ask first");
@@ -203,6 +204,7 @@ describe("device settings", () => {
 			local_models: LOCAL_MODELS[MAC],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
+			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
 		});
 	});
 
@@ -261,6 +263,7 @@ describe("device settings", () => {
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
+			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
 		});
 	});
 
@@ -333,6 +336,7 @@ describe("device settings", () => {
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
+			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 	});
@@ -372,6 +376,7 @@ describe("device settings", () => {
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
+			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
 		});
 	});
 
@@ -425,6 +430,7 @@ describe("device settings", () => {
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
+			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 		expect(days).toHaveValue("14");
@@ -489,6 +495,7 @@ describe("device settings", () => {
 			local_models: LOCAL_MODELS[MAC],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
+			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 		expect(within(section).getByRole("switch", { name: "Snooze at the limit" })).toBeChecked();

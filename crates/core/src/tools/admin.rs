@@ -314,6 +314,7 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::Placement { .. }
         | S::KeepAwake { .. }
         | S::IdleReleaseMinutes { .. }
+        | S::AgentLimits { .. }
         | S::MemoryItems { .. }
         | S::HistoryMib { .. }
         | S::ChatGapMinutes { .. } => Risk::Direct,

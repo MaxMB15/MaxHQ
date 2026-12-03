@@ -242,6 +242,11 @@ fn undone(change: &InboxChange, title: &str) -> String {
         InboxChange::ContinueAtLimit { on: false } => {
             format!("stop {title} continuing after the usage limit")
         }
+        InboxChange::MemoryLimit { .. } => format!("change the memory limit of {title}"),
+        InboxChange::KeepLoaded { on: true } => format!("keep {title} loaded"),
+        InboxChange::KeepLoaded { on: false } => format!("let {title} unload"),
+        InboxChange::FullSpeed { on: true } => format!("run {title} at full speed"),
+        InboxChange::FullSpeed { on: false } => format!("run {title} at low priority"),
         InboxChange::Restore { .. } => format!("undo the change to {title}"),
     }
 }
@@ -283,6 +288,7 @@ pub(crate) mod tests {
                     build: None,
                     target: None,
                     wsl: None,
+                    limits: None,
                 }),
             },
             Change::Upsert {
@@ -349,6 +355,7 @@ pub(crate) mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 

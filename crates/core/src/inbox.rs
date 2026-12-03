@@ -52,6 +52,9 @@ pub fn apply(inbox: &Inbox, change: &InboxChange, now: Timestamp) -> Inbox {
         InboxChange::Unpin => next.pin = None,
         InboxChange::AutoSettle { on } => next.auto_settle_off = !on,
         InboxChange::ContinueAtLimit { on } => next.continue_at_limit = Some(*on),
+        InboxChange::MemoryLimit { limit } => next.memory_limit = *limit,
+        InboxChange::KeepLoaded { on } => next.keep_loaded = *on,
+        InboxChange::FullSpeed { on } => next.full_speed = *on,
         InboxChange::Restore { inbox } => {
             next = inbox.clone();
             if !is_snoozed(&next, now) {
@@ -245,6 +248,7 @@ mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 

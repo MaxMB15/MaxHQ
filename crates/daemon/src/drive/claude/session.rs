@@ -812,6 +812,7 @@ impl ClaudeSession {
             }),
             moved: None,
             local: None,
+            usage: None,
         }
     }
 

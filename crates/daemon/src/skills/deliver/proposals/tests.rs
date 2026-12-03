@@ -35,6 +35,7 @@ fn hub() -> Hub {
             build: None,
             target: None,
             wsl: None,
+            limits: None,
         },
         HashMap::new(),
     )

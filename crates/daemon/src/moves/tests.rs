@@ -41,6 +41,7 @@ fn device() -> Device {
         build: None,
         target: None,
         wsl: None,
+        limits: None,
     }
 }
 

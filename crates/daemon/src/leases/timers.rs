@@ -5,7 +5,7 @@
 //! its agent going away.
 
 use std::pin::pin;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use maxhq_protocol::agents::Actor;
 use maxhq_protocol::ids::{AgentId, LeaseId};
@@ -103,6 +103,26 @@ impl TestHosts {
         }
         self.end_all(over);
         next
+    }
+
+    /// Ends each ready lease that has had no call for `idle_for`, sooner
+    /// than its own idle limit, as low memory asks.
+    pub fn close_idle(&self, idle_for: Duration) {
+        let now = self.0.clock.now();
+        let limit = Duration::from_secs(u64::from(self.settings().idle_minutes) * 60);
+        let over: Vec<(LeaseId, LeaseEnd)> = self
+            .lock()
+            .leases
+            .values()
+            .filter(|held| held.lease.state == LeaseState::Ready && held.calls == 0)
+            .filter(|held| {
+                // The idle deadline is the last call plus the idle limit.
+                held.deadlines
+                    .is_some_and(|(_, idle)| now + limit >= idle + idle_for.min(limit))
+            })
+            .map(|held| (held.lease.id, LeaseEnd::Idle))
+            .collect();
+        self.end_all(over);
     }
 
     /// Ends the leases held by agents that `gone` names.

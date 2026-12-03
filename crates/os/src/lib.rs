@@ -18,6 +18,7 @@ pub mod ipc;
 pub mod launcher;
 pub mod link;
 pub mod lock;
+pub mod memory;
 pub mod net;
 pub mod path;
 pub mod power;

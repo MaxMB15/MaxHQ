@@ -322,6 +322,7 @@ fn agent_on(account: AccountId, activity: Activity) -> Entity {
         running: None,
         moved: None,
         local: None,
+        usage: None,
     })
 }
 

@@ -1393,6 +1393,7 @@ impl AcpSession {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 

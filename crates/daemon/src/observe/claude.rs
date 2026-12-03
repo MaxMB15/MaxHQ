@@ -304,6 +304,7 @@ impl Observer {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }));
         if let Some(event) = attention {
             out.push(Entity::Attention(event));
@@ -384,6 +385,7 @@ impl Observer {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 }
@@ -834,6 +836,7 @@ pub(crate) mod tests {
                 build: None,
                 target: None,
                 wsl: None,
+                limits: None,
             },
             HashMap::new(),
         );
@@ -867,6 +870,7 @@ pub(crate) mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(elsewhere),
@@ -996,6 +1000,7 @@ pub(crate) mod tests {
                 build: None,
                 target: None,
                 wsl: None,
+                limits: None,
             },
             HashMap::new(),
         );

@@ -181,6 +181,7 @@ pub fn report(
         running: None,
         moved: None,
         local: None,
+        usage: None,
     };
     Some(Report {
         project,

@@ -18,6 +18,25 @@ pub(crate) fn prepare(command: &mut Command) {
     command.process_group(0);
 }
 
+/// How far below normal a lowered program runs. Everything it starts
+/// inherits it, and without root it can't come back up, so a program that
+/// should run at full speed again starts anew.
+pub(crate) const LOWERED_NICE: i32 = 10;
+
+/// Starts the program at [`LOWERED_NICE`]. Only the program and what it
+/// starts are lowered, not the holder.
+#[allow(unsafe_code)]
+pub(crate) fn lower(command: &mut Command) {
+    // SAFETY: `setpriority` is a plain system call, which is safe in a
+    // forked process. A failure leaves the program at normal priority.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setpriority(libc::PRIO_PROCESS, 0, LOWERED_NICE);
+            Ok(())
+        });
+    }
+}
+
 /// The program, by the ID of the group it leads.
 pub(crate) struct Tree {
     pid: Pid,
@@ -117,5 +136,38 @@ impl Reaper {
             }
             None => std::future::pending().await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lowered_program_and_what_it_starts_run_below_normal() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "ps -o nice= -p $$; sh -c 'ps -o nice= -p $$'"]);
+        lower(&mut command);
+        let out = command.output().expect("sh runs");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let nice: Vec<i32> = text
+            .split_whitespace()
+            .map(|n| n.parse().expect("a number"))
+            .collect();
+        // A test run that is already nicer than that stays where it is.
+        let lowered = niceness_now().max(LOWERED_NICE);
+        assert_eq!(nice, vec![lowered, lowered], "{text}");
+    }
+
+    /// The niceness a program this test starts gets without lowering.
+    fn niceness_now() -> i32 {
+        let out = Command::new("/bin/sh")
+            .args(["-c", "ps -o nice= -p $$"])
+            .output()
+            .expect("sh runs");
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse()
+            .expect("a number")
     }
 }

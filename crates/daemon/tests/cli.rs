@@ -736,6 +736,7 @@ fn hold_keeps_an_agent_running_for_maxd() {
         .with_detach(Detach::Setsid);
     let launch = Launch {
         session: SessionId::generate(),
+        low_priority: false,
         // NixOS has no /bin/cat, so take the one on PATH.
         program: std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .map(|dir| dir.join("cat"))

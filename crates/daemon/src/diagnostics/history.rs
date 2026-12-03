@@ -191,6 +191,7 @@ mod tests {
             command: "x".repeat(128),
             cpu_percent: 0.0,
             resident_bytes: 0,
+            detached: false,
         };
         let snapshot_bytes = std::mem::size_of::<Sample>() + process.estimated_history_bytes();
         for sequence in 0..3u64 {

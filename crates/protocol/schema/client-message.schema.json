@@ -1520,6 +1520,103 @@
       ]
     },
     {
+      "description": "Stops a process `maxd` puts down to an agent: one in its holder's\ntree, or one its commands left running elsewhere. `maxd` checks the\nprocess is still the one with this `pid` and `start`, and not the\nagent's CLI, sends SIGTERM, and SIGKILL 5 seconds later if it's\nstill there. The outcome is done, or refused with why. Since\n[`AGENT_LIMITS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent it's put down to.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "pid": {
+          "description": "The process, from [`crate::limits::UsageProcess::pid`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "description": "When it started, from [`crate::limits::UsageProcess::start`].",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "stop_process"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "pid",
+        "start"
+      ]
+    },
+    {
+      "description": "Lets a runaway process run: `maxd` raises no runaway for it again\nfor the rest of its life. Since [`AGENT_LIMITS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent it's put down to.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "pid": {
+          "description": "The process.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "description": "When it started.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "let_process_run"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "pid",
+        "start"
+      ]
+    },
+    {
+      "description": "Starts an agent's turn that waits in line for memory now, ahead of\nthe line. Since [`AGENT_LIMITS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent whose turn waits.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "start_now"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent"
+      ]
+    },
+    {
       "description": "Reads one version of a project note from the device's copy, its\nhead when `version` is none. The outcome is\n[`ActionOutcome::NoteRead`]. A resend reads again.",
       "type": "object",
       "properties": {
@@ -7065,6 +7162,37 @@
       "type": "string",
       "format": "uuid"
     },
+    "AgentLimits": {
+      "description": "The device's choices for agent memory and CPU, kept in\n[`crate::model::DeviceSettings::agent_limits`].",
+      "type": "object",
+      "properties": {
+        "cores": {
+          "description": "How many CPU cores all agents together may use, or none for no cap.\nOnly Linux applies it, through the agents' cgroup `cpu.max`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "memory_cap_gib": {
+          "description": "The most memory all agents together may use, in GiB, or none for\nno cap. Past it `maxd` acts as at a critical warning, whatever the\nmode. On Linux it's also the agents' cgroup `memory.high`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "memory_mode": {
+          "description": "How `maxd` answers low memory.",
+          "$ref": "#/$defs/MemoryMode",
+          "default": "gentle"
+        }
+      }
+    },
     "AgentMoveStep": {
       "description": "One step of moving an agent to another device. Only the device that\nruns the MaxHQ app asks for these, of the device the agent leaves and\nthe one it goes to.",
       "oneOf": [
@@ -8783,6 +8911,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::agent_limits`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "agent_limits"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/AgentLimits"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -8790,6 +8936,10 @@
       "description": "Settings `maxd` keeps for its device.",
       "type": "object",
       "properties": {
+        "agent_limits": {
+          "description": "What `maxd` does when memory runs short, and the caps on what all\nagents use together. A `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as\nthe defaults: [`crate::limits::MemoryMode::Gentle`] and no caps.",
+          "$ref": "#/$defs/AgentLimits"
+        },
         "auto_settle_days": {
           "description": "U-8. Days an agent sits idle before auto-settle settles it, from 1 to\n90, or 0 for never. A `maxd` from before inboxes leaves this out.",
           "type": "integer",
@@ -9961,9 +10111,21 @@
             "null"
           ]
         },
+        "full_speed": {
+          "description": "Runs the agent's CLI at normal priority rather than below your\napps, from its next start.",
+          "type": "boolean"
+        },
+        "keep_loaded": {
+          "description": "Keeps the agent's CLI loaded when memory runs short: it isn't\nreleased early or restarted for its size.",
+          "type": "boolean"
+        },
         "kept_active": {
           "description": "You brought it back by hand, so auto-settle leaves it alone until you\nnext send it a message.",
           "type": "boolean"
+        },
+        "memory_limit": {
+          "description": "The most memory the agent may use before its CLI restarts between\nturns and its new turns wait. A `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as\n[`crate::limits::MemoryLimit::Auto`].",
+          "$ref": "#/$defs/MemoryLimit"
         },
         "pin": {
           "description": "Set while the agent is pinned.",
@@ -10158,6 +10320,60 @@
             },
             "on": {
               "description": "Whether it carries on.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "change",
+            "on"
+          ]
+        },
+        {
+          "description": "Sets [`Inbox::memory_limit`]. A `maxd` before\n[`crate::message::AGENT_LIMITS_SINCE`] refuses it, as it does the\ntwo below.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "memory_limit"
+            },
+            "limit": {
+              "description": "The limit.",
+              "$ref": "#/$defs/MemoryLimit"
+            }
+          },
+          "required": [
+            "change",
+            "limit"
+          ]
+        },
+        {
+          "description": "Sets [`Inbox::keep_loaded`].",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "keep_loaded"
+            },
+            "on": {
+              "description": "Whether its CLI stays loaded.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "change",
+            "on"
+          ]
+        },
+        {
+          "description": "Sets [`Inbox::full_speed`]. A running CLI restarts at the new\npriority once its turn ends.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "full_speed"
+            },
+            "on": {
+              "description": "Whether its CLI runs at normal priority.",
               "type": "boolean"
             }
           },
@@ -10950,6 +11166,78 @@
       "required": [
         "command",
         "args"
+      ]
+    },
+    "MemoryLimit": {
+      "description": "The most memory one agent may use before `maxd` restarts its CLI\nbetween turns and makes its new turns wait.",
+      "oneOf": [
+        {
+          "description": "`maxd` picks: a CLI past [`AUTO_RESTART_BYTES`] restarts between\nturns while memory is short.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "auto"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A limit of its own, in GiB, which counts whether or not memory is\nshort.",
+          "type": "object",
+          "properties": {
+            "gib": {
+              "description": "How many GiB.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "gib"
+            }
+          },
+          "required": [
+            "kind",
+            "gib"
+          ]
+        },
+        {
+          "description": "No limit. Its CLI never restarts for its size.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "no_limit"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "MemoryMode": {
+      "description": "How `maxd` answers when its device runs short of memory.",
+      "oneOf": [
+        {
+          "description": "Leaves memory to the system. Idle agents still stop after the idle\ntime the settings give.",
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "description": "When the system warns, releases idle agents sooner and restarts big\nCLIs between turns. At a critical level new turns also wait in line.",
+          "type": "string",
+          "const": "gentle"
+        },
+        {
+          "description": "Starts at the first warning and also makes new turns wait in a fair\nline until memory frees up.",
+          "type": "string",
+          "const": "firm"
+        }
       ]
     },
     "MergeMethod": {
