@@ -39,7 +39,7 @@ beforeAll(installBrowserFakes);
 
 const NOTE: MarkdownLookOptions = {
 	maxLength: 1_000_000,
-	byLine: true,
+	foldLines: true,
 	tasks: true,
 	links: true,
 	images: true,
@@ -218,11 +218,11 @@ describe("markdownLook", () => {
 		}
 	});
 
-	it("shows a quote's marks with the caret on their line, and always shows list markers", () => {
+	it("shows a quote's marks with the caret at them, and always shows list markers", () => {
 		expect(linesOf("> a\n> b")).toEqual({ 0: "md-quote", 1: "md-quote" });
 		expect(markdownLook("> a\n> b").markers).toEqual([
-			{ from: 1, to: 3, within: { from: 1, to: 4 } },
-			{ from: 6, to: 8, within: { from: 6, to: 9 } },
+			{ from: 1, to: 3, within: { from: 1, to: 3 } },
+			{ from: 6, to: 8, within: { from: 6, to: 8 } },
 		]);
 		expect(markdownLook("- a").markers).toEqual([{ from: 1, to: 3, within: null }]);
 		expect(markdownLook("1. a").markers).toEqual([{ from: 1, to: 4, within: null }]);
@@ -304,11 +304,11 @@ describe("markdownLook", () => {
 });
 
 describe("markdownLook in a note", () => {
-	it("shows a span's markers while the caret is on its line", () => {
-		const line = { from: 1, to: 12 };
+	it("shows a span's markers while the caret is in the span, not just on its line", () => {
+		const span = { from: 5, to: 10 };
 		expect(markdownLook("say **a** b", NOTE).markers).toEqual([
-			{ from: 5, to: 7, within: line },
-			{ from: 8, to: 10, within: line },
+			{ from: 5, to: 7, within: span },
+			{ from: 8, to: 10, within: span },
 		]);
 	});
 
@@ -324,15 +324,42 @@ describe("markdownLook in a note", () => {
 
 	it("finds a task's box, hides its dash with it, and strikes a done one's words", () => {
 		const look = markdownLook("- [ ] one\n- [x] **two**", NOTE);
+		// The box shows as text while the caret is in `- [ ]` or just past it.
 		expect(look.tasks).toEqual([
-			{ from: 3, to: 6, checked: false, within: { from: 1, to: 10 } },
-			{ from: 14, to: 17, checked: true, within: { from: 12, to: 25 } },
+			{ from: 3, to: 6, checked: false, within: { from: 1, to: 6 } },
+			{ from: 14, to: 17, checked: true, within: { from: 12, to: 17 } },
 		]);
-		expect(look.markers).toContainEqual({ from: 1, to: 3, within: { from: 1, to: 10 } });
-		expect(look.markers).toContainEqual({ from: 12, to: 14, within: { from: 12, to: 25 } });
+		expect(look.markers).toContainEqual({ from: 1, to: 3, within: { from: 1, to: 6 } });
+		expect(look.markers).toContainEqual({ from: 12, to: 14, within: { from: 12, to: 17 } });
 		expect(look.lines.get(1)).toBe("md-task-done");
 		expect(look.runs).toContainEqual({ from: 18, to: 25, className: "md-task-done-text" });
 		expect(markdownLook("- [ ] one").tasks).toEqual([]);
+	});
+
+	it("draws a box for a task with no words yet, once its box has a space after it", () => {
+		expect(markdownLook("- [ ] ", NOTE).tasks).toEqual([
+			{ from: 3, to: 6, checked: false, within: { from: 1, to: 6 } },
+		]);
+		expect(markdownLook("  * [x]  ", NOTE).tasks).toMatchObject([{ from: 5, checked: true }]);
+		expect(markdownLook("- [ ]", NOTE).tasks).toEqual([]);
+		expect(markdownLook("- [ ] ").tasks).toEqual([]);
+	});
+
+	it("draws a typed `- [ ] ` as a box on the caret's line, and shows it as text at the caret", () => {
+		const editor = noteEditor("");
+		const box = () => editor.view.dom.querySelector(".md-task");
+		editor.commands.setTextSelection(1);
+		editor.view.dispatch(editor.state.tr.insertText("- [ ] "));
+		expect(editor.getText()).toBe("- [ ] ");
+		expect(box()).not.toBeNull();
+		editor.view.dispatch(editor.state.tr.insertText("milk"));
+		expect(box()).not.toBeNull();
+		// Just past the `]`, so Backspace takes the box apart as text.
+		editor.commands.setTextSelection(6);
+		expect(box()).toBeNull();
+		editor.commands.setTextSelection(1);
+		expect(box()).toBeNull();
+		editor.destroy();
 	});
 
 	it("finds links and pictures on their own lines, but not ones on a device", () => {
@@ -366,13 +393,14 @@ describe("markdownLook in a note", () => {
 			["md-tag-kbd", "K"],
 			["md-strong", "c"],
 		]);
-		const line = { from: 1, to: 36 };
+		const mark = { from: 3, to: 23 };
+		const kbd = { from: 24, to: 36 };
 		expect(markdownLook(text, NOTE).markers).toEqual(
 			expect.arrayContaining([
-				{ from: 3, to: 9, within: line },
-				{ from: 16, to: 23, within: line },
-				{ from: 24, to: 29, within: line },
-				{ from: 30, to: 36, within: line },
+				{ from: 3, to: 9, within: mark },
+				{ from: 16, to: 23, within: mark },
+				{ from: 24, to: 29, within: kbd },
+				{ from: 30, to: 36, within: kbd },
 			])
 		);
 		expect(runsOf("<sub>2</sub> and <SUP>3</SUP>", NOTE)).toEqual([
@@ -391,7 +419,7 @@ describe("markdownLook in a note", () => {
 
 	it("breaks the line at a hidden <br>, and dims a comment without hiding it", () => {
 		expect(markdownLook("a<br>b", NOTE).markers).toEqual([
-			{ from: 2, to: 6, within: { from: 1, to: 7 }, lineBreak: true },
+			{ from: 2, to: 6, within: { from: 2, to: 6 }, lineBreak: true },
 		]);
 		expect(runsOf("a <!-- b --> c", NOTE)).toEqual([["md-comment", "<!-- b -->"]]);
 		expect(markdownLook("a <!-- b --> c", NOTE).markers).toEqual([]);
@@ -471,12 +499,12 @@ describe("callouts, nested quotes, footnotes, references and escapes", () => {
 		editor.destroy();
 	});
 
-	it("draws a bar for each level of a quote, and hides each mark off its line", () => {
+	it("draws a bar for each level of a quote, and shows a line's marks with the caret at them", () => {
 		const text = "> a\n>\n> > b";
 		expect(linesOf(text)).toEqual({ 0: "md-quote", 1: "md-quote", 2: "md-quote md-quote-2" });
-		const third = { from: 9, to: 14 };
+		const third = { from: 9, to: 13 };
 		expect(markdownLook(text).markers).toEqual([
-			{ from: 1, to: 3, within: { from: 1, to: 4 } },
+			{ from: 1, to: 3, within: { from: 1, to: 3 } },
 			{ from: 6, to: 7, within: { from: 6, to: 7 } },
 			{ from: 9, to: 11, within: third },
 			{ from: 11, to: 13, within: third },
@@ -484,7 +512,10 @@ describe("callouts, nested quotes, footnotes, references and escapes", () => {
 		const editor = noteEditor(`${text}\n\nafter`);
 		editor.commands.setTextSelection(posAt(text, text.length + 3));
 		expect(hiddenIn(editor)).toEqual(["> ", ">", "> ", "> "]);
+		// Past its marks the line's own text is all that shows.
 		editor.commands.setTextSelection(posAt(text, text.length));
+		expect(hiddenIn(editor)).toEqual(["> ", ">", "> ", "> "]);
+		editor.commands.setTextSelection(posAt(text, text.length - 1));
 		expect(hiddenIn(editor)).toEqual(["> ", ">"]);
 		editor.destroy();
 	});
@@ -504,15 +535,19 @@ describe("callouts, nested quotes, footnotes, references and escapes", () => {
 		);
 		expect(shown).toEqual(expect.arrayContaining(["[^named]:", "[^1]:", "[^late]:"]));
 		// A call in a footnote's own text comes after the rest.
-		editor.commands.setTextSelection(1);
+		editor.commands.setTextSelection({ from: 1, to: posAt(text, text.indexOf("\n")) });
 		expect(numbers()).toEqual(["3"]);
 		editor.destroy();
 	});
 
-	it("shows a footnote's call with the caret on its line, and only numbers ones it can find", () => {
+	it("shows a footnote's call with the caret in it, and only numbers ones it can find", () => {
 		const text = "A.[^1] B.[^none]\n\n[^1]: One.";
 		const editor = noteEditor(text);
 		editor.commands.setTextSelection(posAt(text, 1));
+		expect(
+			[...editor.view.dom.querySelectorAll(".md-footnote")].map((each) => each.textContent)
+		).toEqual(["1"]);
+		editor.commands.setTextSelection(posAt(text, 4));
 		expect(editor.view.dom.querySelector(".md-footnote")).toBeNull();
 		editor.commands.setTextSelection(posAt(text, text.length));
 		expect(
@@ -561,9 +596,14 @@ describe("callouts, nested quotes, footnotes, references and escapes", () => {
 		const editor = noteEditor(`${text}\n\nafter`);
 		editor.commands.setTextSelection(posAt(text, text.length + 3));
 		expect(hiddenIn(editor)).toEqual(["\\", "\\", "\\"]);
-		// A hard break's backslash ends its line, so it shows with the caret there.
-		editor.commands.setTextSelection(1);
-		expect(hiddenIn(editor)).toEqual([]);
+		// Each shows with the caret at it. A hard break's backslash ends its
+		// line, so it shows with the caret there.
+		editor.commands.setTextSelection(posAt(text, 3));
+		expect(hiddenIn(editor)).toHaveLength(2);
+		editor.commands.setTextSelection(posAt(text, text.indexOf("\n")));
+		expect(hiddenIn(editor)).toHaveLength(2);
+		editor.commands.setTextSelection(posAt(text, 1));
+		expect(hiddenIn(editor)).toHaveLength(3);
 		editor.destroy();
 	});
 

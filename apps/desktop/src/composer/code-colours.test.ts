@@ -15,7 +15,7 @@ import { COMPOSER_LOOK, MarkdownLook, markdownLook, type MarkdownLookOptions } f
 
 const NOTE: MarkdownLookOptions = {
 	maxLength: 1_000_000,
-	byLine: true,
+	foldLines: true,
 	tasks: true,
 	links: true,
 	images: true,
