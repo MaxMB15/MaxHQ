@@ -211,17 +211,24 @@ export const reportOf = (latest: QualityRecord, name: string, language: string):
 	return null;
 };
 
-const packages = (latest: QualityRecord, fmt: Format): PackageRow[] =>
+const packages = (
+	latest: QualityRecord,
+	fmt: Format,
+	hasReport: (path: string) => boolean
+): PackageRow[] =>
 	[...latest.coverage.packages]
 		.sort((a, b) => a.lines - b.lines)
-		.map((p) => ({
-			name: p.name,
-			language: p.language,
-			lines: fmt.number(p.totalLines),
-			pct: fmt.percent(p.lines),
-			share: p.lines,
-			report: reportOf(latest, p.name, p.language),
-		}));
+		.map((p) => {
+			const report = reportOf(latest, p.name, p.language);
+			return {
+				name: p.name,
+				language: p.language,
+				lines: fmt.number(p.totalLines),
+				pct: fmt.percent(p.lines),
+				share: p.lines,
+				report: report && hasReport(report) ? report : null,
+			};
+		});
 
 const loc = (
 	latest: QualityRecord,
@@ -325,7 +332,9 @@ export const qualityModel = (
 	history: QualityHistory | null,
 	site: Site,
 	t: Translate,
-	fmt: Format
+	fmt: Format,
+	/** Whether the site data holds this report; a row without one shows no link. */
+	hasReport: (path: string) => boolean = () => true
 ): QualityModel => {
 	const records = history?.records ?? (latest ? [latest] : []);
 	const points = perVersion(records);
@@ -340,7 +349,7 @@ export const qualityModel = (
 		tiles: latest && tiles(latest, previousVersion(records, latest), t, fmt),
 		coverage: coverageChart(points, t, fmt),
 		tests: testsChart(points, t, fmt),
-		packages: latest ? packages(latest, fmt) : [],
+		packages: latest ? packages(latest, fmt, hasReport) : [],
 		loc: latest && loc(latest, records[0] ?? null, t, fmt),
 		checks: latest && checks(latest, t, fmt),
 	};

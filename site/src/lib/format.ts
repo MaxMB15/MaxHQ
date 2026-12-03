@@ -33,6 +33,12 @@ export const formatFor = (locale: Locale) => {
 		notation: "compact",
 		maximumFractionDigits: 0,
 	});
+	// German's short form has no word for thousands, so Intl writes 10.404
+	// where English writes 10K. "Tsd." is the usual abbreviation.
+	const thousands = (n: number) =>
+		locale === "de" && Math.abs(n) >= 1000 && Math.abs(n) < 1_000_000
+			? `${whole.format(Math.round(n / 1000))}\u00a0Tsd.`
+			: null;
 	const longDate = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" });
 	const shortDate = new Intl.DateTimeFormat(locale, {
 		month: "short",
@@ -54,7 +60,7 @@ export const formatFor = (locale: Locale) => {
 		percent: (n: number) => percent.format(n / 100),
 		/** An axis label for a share given as 0–100, such as 40 %. */
 		wholePercent: (n: number) => wholePercent.format(n / 100),
-		compact: (n: number) => compact.format(n),
+		compact: (n: number) => thousands(n) ?? compact.format(n),
 		/** A count rounded down to the hundred, for a figure that keeps growing. */
 		atLeast: (n: number) => whole.format(Math.floor(n / 100) * 100),
 		date: (iso: string) => longDate.format(new Date(iso)),

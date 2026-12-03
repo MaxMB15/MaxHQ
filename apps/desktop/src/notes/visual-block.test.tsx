@@ -85,7 +85,7 @@ describe("a visual block in a note", () => {
 		const { textbox } = await renderNote(NOTE);
 		expect(card()).toBeInTheDocument();
 		expect(frames.mounted).toEqual(["<p>hi</p>"]);
-		const hidden = [...textbox.querySelectorAll("p.md-preview-source")].map(
+		const hidden = [...textbox.querySelectorAll("p.qm-preview-source")].map(
 			(line) => line.textContent
 		);
 		expect(hidden).toEqual(FENCE.split("\n"));
@@ -94,7 +94,7 @@ describe("a visual block in a note", () => {
 	it("shows an open fence as text", async () => {
 		const { textbox } = await renderNote('intro\n\n```html visual title="Chart"\n<p>hi</p>');
 		expect(card()).toBeNull();
-		expect(textbox.querySelector("p.md-preview-source")).toBeNull();
+		expect(textbox.querySelector("p.qm-preview-source")).toBeNull();
 		expect(textbox).toHaveTextContent("<p>hi</p>");
 	});
 
@@ -127,7 +127,7 @@ describe("a visual block in a note", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Edit the source" }));
 		await settle();
 		expect(card()).toBeNull();
-		expect(textbox.querySelector("p.md-preview-source")).toBeNull();
+		expect(textbox.querySelector("p.qm-preview-source")).toBeNull();
 		expect(editor.state.selection.$head.index(0)).toBe(3);
 
 		// Moving about inside the block keeps it open.
@@ -159,7 +159,7 @@ describe("a visual block in a note", () => {
 		expect(card()).toBeInTheDocument();
 	});
 
-	it("steps over the block with the arrows, as one unit", async () => {
+	it("steps into the block with the arrows, which shows its source", async () => {
 		const { textbox, editor } = await renderNote(NOTE);
 		editor.view.endOfTextblock = () => true;
 		act(() => editor.view.focus());
@@ -167,46 +167,17 @@ describe("a visual block in a note", () => {
 
 		act(() => void editor.commands.setTextSelection(lineStart(NOTE, 1)));
 		fireEvent.keyDown(textbox, { key: "ArrowDown" });
-		expect(selection()).toEqual([BLOCK.from, BLOCK.to]);
-		await settle();
-		expect(card()).toBeInTheDocument();
-		expect(textbox.querySelector(".md-visual")).toHaveAttribute("data-selected");
-
-		fireEvent.keyDown(textbox, { key: "ArrowDown" });
-		expect(selection()).toEqual([lineStart(NOTE, 5), lineStart(NOTE, 5)]);
-		expect(textbox.querySelector(".md-visual")).not.toHaveAttribute("data-selected");
-
-		fireEvent.keyDown(textbox, { key: "ArrowLeft" });
-		expect(selection()).toEqual([BLOCK.from, BLOCK.to]);
-		fireEvent.keyDown(textbox, { key: "ArrowUp" });
-		expect(selection()).toEqual([lineStart(NOTE, 1), lineStart(NOTE, 1)]);
-		await settle();
-		expect(card()).toBeInTheDocument();
-	});
-
-	it("opens the selected block's source on Enter", async () => {
-		const { textbox, editor } = await renderNote(NOTE);
-		editor.view.endOfTextblock = () => true;
-		act(() => editor.view.focus());
-		act(() => void editor.commands.setTextSelection(lineStart(NOTE, 1)));
-		fireEvent.keyDown(textbox, { key: "ArrowDown" });
-		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(selection()).toEqual([BLOCK.from, BLOCK.from]);
 		await settle();
 		expect(card()).toBeNull();
-		expect(editor.state.selection.$head.index(0)).toBe(3);
-	});
 
-	it("selects the block on Backspace after it, and deletes it on the next", async () => {
-		const { textbox, editor, handle } = await renderNote(NOTE);
-		act(() => editor.view.focus());
 		act(() => void editor.commands.setTextSelection(lineStart(NOTE, 5)));
-		fireEvent.keyDown(textbox, { key: "Backspace" });
-		expect([editor.state.selection.from, editor.state.selection.to]).toEqual([
-			BLOCK.from,
-			BLOCK.to,
-		]);
-		act(() => void editor.commands.deleteSelection());
-		expect(handle.text()).toBe("intro\n\n\n\nafter");
+		await settle();
+		expect(card()).toBeInTheDocument();
+		fireEvent.keyDown(textbox, { key: "ArrowUp" });
+		expect(selection()).toEqual([BLOCK.to, BLOCK.to]);
+		await settle();
+		expect(card()).toBeNull();
 	});
 
 	it("selects the whole block from its title row, for Delete, Copy and Cut", async () => {
@@ -216,7 +187,6 @@ describe("a visual block in a note", () => {
 			BLOCK.from,
 			BLOCK.to,
 		]);
-		expect(textbox.querySelector(".md-visual")).toHaveAttribute("data-selected");
 
 		const copied: Record<string, string> = {};
 		const clipboardData = {

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // A fenced code block that names a language the chat can highlight takes the
-// chat's colours, from the same worker and its cache. markdown.ts finds the
+// chat's colours, from the same worker and its cache. The look finds the
 // fences, and this colours their code with decorations of its own, so it
 // never changes their boxes, their folded lines or what the text is.
 //
@@ -25,7 +25,7 @@ import {
 	MAX_HIGHLIGHT,
 } from "@/agent-view/highlight";
 
-import { codeFences, MAX_BLOCK_LENGTH } from "./markdown";
+import { fenceCodes } from "./look";
 
 /** Where colours come from, which tests replace. */
 export type CodeColoursOptions = {
@@ -59,14 +59,11 @@ const COLOURS = new PluginKey<Colours>("codeColours");
 /** The code of every fence that can take colours, in the order of the text. */
 const fencesOf = (state: EditorState): Code[] => {
 	const found: Code[] = [];
-	for (const fence of codeFences(state)) {
+	for (const fence of fenceCodes(state)) {
 		const lang = languageOf(fence.lang);
-		const { text } = fence;
-		if (!lang || text.length > MAX_HIGHLIGHT || text.length > MAX_BLOCK_LENGTH) continue;
-		// Each line break is two positions, between paragraphs.
-		let lines = 0;
-		for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) lines++;
-		found.push({ from: fence.from, to: fence.from + text.length + lines, lang, text });
+		const { from, to, text } = fence;
+		if (!lang || text.length > MAX_HIGHLIGHT) continue;
+		found.push({ from, to, lang, text });
 	}
 	return found;
 };

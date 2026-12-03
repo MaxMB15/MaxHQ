@@ -210,10 +210,6 @@ const NEEDS_NO_PAIR = new Set([
 	"rt",
 ]);
 
-/** Whether a reply draws a tag that takes a closing tag, such as `<mark>` or `<details>`. */
-export const drawsPairedTag = (name: string): boolean =>
-	SHOWN.has(name) && !NEEDS_NO_PAIR.has(name);
-
 // A comment, what starts a declaration, a `</` with no name, or a tag with
 // its name, then what follows up to its end. A `>` in quotes doesn't end it.
 const HTML_MARKUP =

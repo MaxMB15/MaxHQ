@@ -11,16 +11,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Language, type Lines, MAX_HIGHLIGHT } from "@/agent-view/highlight";
 
 import { CodeColours } from "./code-colours";
-import { COMPOSER_LOOK, MarkdownLook, markdownLook, type MarkdownLookOptions } from "./markdown";
+import { composerLook, fenceCodes, noteLook } from "./look";
 
-const NOTE: MarkdownLookOptions = {
-	maxLength: 1_000_000,
-	foldLines: true,
-	tasks: true,
-	links: true,
-	images: true,
-	html: true,
-};
+type Look = "note" | "composer";
+
+const lookOf = (look: Look) =>
+	look === "note" ? noteLook({ draw: () => {}, remove: () => {} }) : composerLook();
 
 /** Every non-empty line as one token, in a colour that names its language. */
 const linesFor = (code: string, lang: Language): Lines =>
@@ -56,15 +52,19 @@ afterEach(() => {
 	editor = null;
 });
 
-const editorFor = (text: string, fake: ReturnType<typeof fakeHighlighter>, look = NOTE) => {
+const editorFor = (
+	text: string,
+	fake: ReturnType<typeof fakeHighlighter> | null,
+	look: Look = "note"
+) => {
 	editor = new Editor({
 		element: document.createElement("div"),
 		extensions: [
 			Document,
 			Paragraph,
 			Text,
-			MarkdownLook.configure(look),
-			CodeColours.configure(fake.options),
+			lookOf(look),
+			...(fake ? [CodeColours.configure(fake.options)] : []),
 		],
 		content: {
 			type: "doc",
@@ -90,38 +90,53 @@ const coloured = (target: Editor) =>
 const textOf = (target: Editor) =>
 	target.state.doc.textBetween(0, target.state.doc.content.size, "\n");
 
-describe("markdownLook's fence code", () => {
+/** Each fence's language and code, checking the code is the text at its range. */
+const codesOf = (text: string, look: Look = "note") => {
+	const { state } = editorFor(text, null, look);
+	return fenceCodes(state).map(({ lang, from, to, text: code }) => {
+		expect(state.doc.textBetween(from, to, "\n")).toBe(code);
+		return { lang, text: code };
+	});
+};
+
+describe("fenceCodes", () => {
 	it("gives the code of a top-level fence that names a language", () => {
-		const look = markdownLook("intro\n\n```ts\nconst a = 1;\nlet b;\n```", NOTE);
-		expect(look.code).toEqual([{ lang: "ts", from: 17, text: "const a = 1;\nlet b;" }]);
+		expect(codesOf("intro\n\n```ts\nconst a = 1;\nlet b;\n```")).toEqual([
+			{ lang: "ts", text: "const a = 1;\nlet b;" },
+		]);
 	});
 
 	it("leaves out indented code, fences without a language, and fences in a list", () => {
-		expect(markdownLook("    indented\n    code", NOTE).code).toEqual([]);
-		expect(markdownLook("```\nplain\n```", NOTE).code).toEqual([]);
-		expect(markdownLook("- item\n\n  ```ts\n  let a;\n  ```", NOTE).code).toEqual([]);
-		expect(markdownLook("```ts\n```", COMPOSER_LOOK).code).toEqual([]);
+		expect(codesOf("    indented\n    code")).toEqual([]);
+		expect(codesOf("```\nplain\n```")).toEqual([]);
+		expect(codesOf("- item\n\n  ```ts\n  let a;\n  ```")).toEqual([]);
+		expect(codesOf("```ts\n```", "composer")).toEqual([]);
 	});
 
 	it("gives code with dollar signs as written", () => {
-		expect(markdownLook("```ts\nconst s = `hi ${name}`;\n```", COMPOSER_LOOK).code).toEqual([
-			{ lang: "ts", from: 8, text: "const s = `hi ${name}`;" },
+		expect(codesOf("```ts\nconst s = `hi ${name}`;\n```", "composer")).toEqual([
+			{ lang: "ts", text: "const s = `hi ${name}`;" },
 		]);
 	});
 
 	it("keeps escapes and quote marks in a fence as code, with no markers", () => {
-		for (const options of [NOTE, COMPOSER_LOOK]) {
-			const look = markdownLook("```bash\n> a \\* b\n> > \\[c]\n```", options);
-			expect(look.code).toEqual([{ lang: "bash", from: 10, text: "> a \\* b\n> > \\[c]" }]);
-			const inside = look.markers.filter((m) => m.from >= 10 && m.to <= 29);
-			expect(inside).toEqual([]);
-			expect([...look.lines.values()].some((name) => name.includes("md-quote"))).toBe(false);
+		for (const look of ["note", "composer"] as const) {
+			expect(codesOf("```bash\n> a \\* b\n> > \\[c]\n```", look)).toEqual([
+				{ lang: "bash", text: "> a \\* b\n> > \\[c]" },
+			]);
+			const lines = [...editor!.view.dom.querySelectorAll("p")].slice(1, 3);
+			for (const line of lines) {
+				expect(line.classList.contains("qm-quote")).toBe(false);
+				expect(line.querySelector(".qm-marker")).toBeNull();
+			}
+			editor!.destroy();
+			editor = null;
 		}
 	});
 
 	it("gives an unclosed fence's code through the end", () => {
-		expect(markdownLook("```rust\nfn main() {}", COMPOSER_LOOK).code).toEqual([
-			{ lang: "rust", from: 10, text: "fn main() {}" },
+		expect(codesOf("```rust\nfn main() {}", "composer")).toEqual([
+			{ lang: "rust", text: "fn main() {}" },
 		]);
 	});
 });
@@ -144,7 +159,7 @@ describe("CodeColours", () => {
 		expect(textOf(target)).toBe("Some text\n\n```ts\nconst a = 1;\n\nlet b;\n```");
 		// The fence's own lines keep the look they had.
 		const fence = target.view.dom.querySelectorAll("p")[2]!;
-		expect(fence.classList.contains("md-fence")).toBe(true);
+		expect(fence.classList.contains("qm-fence")).toBe(true);
 		expect(fence.querySelector("span[style]")).toBeNull();
 	});
 
@@ -234,7 +249,7 @@ describe("CodeColours", () => {
 
 	it("colours a fence typed into the composer", async () => {
 		const fake = fakeHighlighter();
-		const target = editorFor("Look:\n```py\nprint(1)\n```", fake, COMPOSER_LOOK);
+		const target = editorFor("Look:\n```py\nprint(1)\n```", fake, "composer");
 		expect(fake.asked.map(({ lang }) => lang)).toEqual(["python"]);
 		await fake.answer();
 		await waitFor(() => expect(coloured(target)).toEqual([["print(1)", "var(--python)"]]));

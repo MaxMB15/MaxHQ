@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 import { useI18n } from "../lib/i18n";
-import { pathOf, type Route } from "../lib/routes";
+import { assetPath, pathOf, type Route } from "../lib/routes";
 import { releasesUrl, repoUrl, useSite } from "../lib/site";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
@@ -24,7 +24,10 @@ export const Footer = ({ route }: { route: Route }) => {
 				<span style={{ fontWeight: 760, fontStretch: "118%", color: "#f3f6fa" }}>
 					MaxHQ
 				</span>
-				<span className="small">{t("MIT licensed · open source")}</span>
+				<span className="small">
+					{t("MIT licensed · open source")} ·{" "}
+					<a href={assetPath("licenses/fonts.txt")}>{t("Font licenses")}</a>
+				</span>
 				<div style={{ flex: 1 }} />
 				<nav aria-label={t("Footer")} className="footer-nav">
 					<a href={repo}>GitHub</a>

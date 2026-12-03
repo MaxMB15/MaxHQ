@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
+import { initInline as loadQuietmark } from "quietmark/inline";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { setInterfaceOs } from "@maxhq/shared/i18n";
@@ -18,6 +19,11 @@ import "./styles/globals.css";
 // window chrome and wording.
 document.documentElement.dataset.os = appOs();
 setInterfaceOs(appOs());
+
+// The text boxes draw Markdown with Quietmark, whose core is WebAssembly.
+// Its bytes come in with the scripts, as the app's policy lets no page
+// fetch them, and it loads before anything draws.
+loadQuietmark();
 
 watchTheme();
 watchLanguage();

@@ -14,6 +14,7 @@ import {
 	parseQualityHistory,
 	parseQualityRecord,
 	type SiteData,
+	type TypeScriptCoverage,
 } from "./lib/data";
 import { MISSING } from "./lib/i18n";
 import { parseRelease } from "./lib/release";
@@ -35,6 +36,13 @@ const EMPTY: SiteData = {
 	downloadsHistory: null,
 	qualityLatest: null,
 	qualityHistory: null,
+};
+
+const TYPESCRIPT_COVERAGE: TypeScriptCoverage = {
+	lines: 85.4,
+	statements: 84.9,
+	functions: 80.2,
+	branches: 75.1,
 };
 
 const INPUTS: Inputs = { release: parseRelease(release, SITE.repo), data: DATA, site: SITE };
@@ -116,6 +124,29 @@ describe("prerender", () => {
 		for (const route of PAGES) {
 			expect(render(route, "de", inputs).html).not.toContain(MISSING);
 		}
+	});
+
+	it("leaves out a coverage report link the site data doesn't hold", () => {
+		const latest = DATA.qualityLatest!;
+		const measured: Inputs = {
+			...INPUTS,
+			data: {
+				...DATA,
+				qualityLatest: {
+					...latest,
+					coverage: { ...latest.coverage, typescript: TYPESCRIPT_COVERAGE },
+				},
+			},
+		};
+		const report = "quality/reports/typescript/shared/index.html";
+		expect(render("quality", "en", measured).page.html).toContain(`${report}"`);
+		const { page } = render("quality", "en", { ...measured, hasReport: () => false });
+		expect(page.html).not.toContain(report);
+		expect(page.html).toContain("packages/shared");
+	});
+
+	it("links the font licenses from the footer", () => {
+		expect(render("home", "fr").page.html).toContain('href="/MaxHQ/licenses/fonts.txt"');
 	});
 
 	it("lists every page in every language in the sitemap", () => {
