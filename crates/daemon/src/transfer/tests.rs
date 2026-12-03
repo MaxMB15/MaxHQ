@@ -462,11 +462,15 @@ impl Out for ToHost {
                     paths,
                     thumbnail,
                     text,
+                    fitted,
+                    bytes,
                 } => GuestToHost::UploadStored {
                     transfer,
                     paths: paths.iter().map(|path| container.inside(path)).collect(),
                     thumbnail,
                     text: text.map(|text| container.inside(&text)),
+                    fitted,
+                    bytes,
                 },
                 GuestToHost::FetchManifest {
                     transfer,
@@ -510,6 +514,13 @@ impl Guests for Linked {
     }
 }
 
+/// What a picture for either agent is fitted to, small enough that the
+/// test pictures shrink.
+const AGENT_FIT: crate::picture::Target = crate::picture::Target {
+    long_edge: 32,
+    bytes: 3_750_000,
+};
+
 /// One agent on this device and one in the container.
 struct Map {
     local: Place,
@@ -536,6 +547,14 @@ impl Places for Map {
             Some((self.boxed.host, self.boxed.cwd.clone()))
         } else {
             None
+        }
+    }
+
+    fn pictures(&self, agent: Option<AgentId>) -> Option<crate::picture::Target> {
+        use maxhq_protocol::pictures::{PictureSettings, PictureVendor};
+        match agent {
+            Some(_) => Some(AGENT_FIT),
+            None => PictureSettings::default().target(PictureVendor::Other),
         }
     }
 }
@@ -1498,7 +1517,7 @@ async fn what_the_path_search_found_in_a_container_stages_on_the_device() {
     let id = AttachmentId::generate();
     let file = rig
         .transfers
-        .stage_found(&rig.boxed, id, "src/main.rs")
+        .stage_found(&rig.boxed, id, "src/main.rs", None)
         .await
         .unwrap();
     assert_eq!((file.id, file.name.as_str()), (id, "main.rs"));
@@ -1507,7 +1526,7 @@ async fn what_the_path_search_found_in_a_container_stages_on_the_device() {
 
     let folder = rig
         .transfers
-        .stage_found(&rig.boxed, AttachmentId::generate(), "src")
+        .stage_found(&rig.boxed, AttachmentId::generate(), "src", None)
         .await
         .unwrap();
     assert_eq!(folder.kind, AttachmentKind::Folder);
@@ -1516,7 +1535,7 @@ async fn what_the_path_search_found_in_a_container_stages_on_the_device() {
 
     for bad in ["link", "../../../etc/hosts", "/etc/hosts"] {
         let id = AttachmentId::generate();
-        let err = rig.transfers.stage_found(&rig.boxed, id, bad).await;
+        let err = rig.transfers.stage_found(&rig.boxed, id, bad, None).await;
         assert!(err.unwrap_err().starts_with(bad), "{bad}");
     }
 }
@@ -1739,6 +1758,8 @@ fn a_guest_cant_name_text_or_a_preview_that_isnt_beside_the_upload() {
             paths: vec![path.clone()],
             thumbnail: Some("javascript:alert(1)".into()),
             text: Some(text.clone()),
+            fitted: None,
+            bytes: None,
         };
         let (attachment, kept) = guest_attachment(transfer, &entries, &stored).unwrap();
         assert_eq!((attachment.thumbnail, kept), (None, None), "{text}");
@@ -1747,6 +1768,8 @@ fn a_guest_cant_name_text_or_a_preview_that_isnt_beside_the_upload() {
         paths: vec![path.clone()],
         thumbnail: None,
         text: Some(format!("{path}.txt")),
+        fitted: None,
+        bytes: None,
     };
     let (_, kept) = guest_attachment(transfer, &entries, &stored).unwrap();
     assert_eq!(kept, Some(format!("{path}.txt")));
@@ -1777,6 +1800,7 @@ async fn a_guest_answers_a_begin_sent_again_after_its_job_ends() {
         transfer,
         agent: None,
         entries: walk.entries.clone(),
+        fit: None,
     };
     rig.container.files.message(begin.clone(), out.clone());
     assert!(matches!(
@@ -1806,6 +1830,7 @@ async fn a_guest_answers_a_begin_sent_again_after_its_job_ends() {
             transfer,
             agent: Some(agent),
             entries: walk.entries.clone(),
+            fit: None,
         },
         out.clone(),
     );
@@ -1842,6 +1867,7 @@ async fn a_guest_refuses_paths_that_escape_and_cleans_up_a_cancel() {
                 transfer: TransferId::generate(),
                 agent: None,
                 entries: vec![entry(bad)],
+                fit: None,
             },
             out.clone(),
         );
@@ -1876,6 +1902,7 @@ async fn a_guest_refuses_paths_that_escape_and_cleans_up_a_cancel() {
             transfer,
             agent: None,
             entries: vec![entry("x.bin")],
+            fit: None,
         },
         out.clone(),
     );
@@ -2278,4 +2305,91 @@ async fn an_upload_of_a_picture_too_large_to_decode_stages_without_a_preview() {
     let rig = Rig::new();
     let staged = stage_on_device(&rig, "huge.png", &crate::testing::HUGE_PNG).await;
     assert_eq!(staged.thumbnail, None);
+}
+
+/// What fitting the test picture to [`AGENT_FIT`] says it did.
+const SHRUNK: PictureFit = PictureFit {
+    from: None,
+    long_edge: Some(32),
+};
+
+#[tokio::test]
+async fn a_picture_uploaded_for_an_agent_fits_its_vendor_where_it_lands() {
+    let rig = Rig::new();
+    let src = source();
+    let shot = src.path().join("shot.png");
+    fs::write(&shot, picture()).unwrap();
+
+    // On this device.
+    let to = UploadTarget::Agent {
+        agent: rig.local_agent,
+    };
+    let mut upload = Upload::new(to, &shot);
+    let here = staged(&upload.run(&rig.transfers).await, upload.key);
+    assert_eq!(here.fitted, Some(SHRUNK));
+    assert_eq!(image::image_dimensions(&here.path).unwrap(), (32, 24));
+    assert_eq!(here.bytes, fs::metadata(&here.path).unwrap().len());
+
+    // In a container, where its guest fits it.
+    let to = UploadTarget::Agent {
+        agent: rig.boxed_agent,
+    };
+    let mut upload = Upload::new(to, &shot);
+    let boxed = staged(&upload.run(&rig.transfers).await, upload.key);
+    assert_eq!(boxed.fitted, Some(SHRUNK));
+    let inside = rig.container.local(&boxed.path);
+    assert_eq!(image::image_dimensions(&inside).unwrap(), (32, 24));
+    assert_eq!(boxed.bytes, fs::metadata(&inside).unwrap().len());
+
+    // One for no agent in particular meets the shared limits, which it
+    // fits already.
+    let mut upload = Upload::new(UploadTarget::Device, &shot);
+    let shared = staged(&upload.run(&rig.transfers).await, upload.key);
+    assert_eq!(shared.fitted, None);
+    assert_eq!(fs::read(&shared.path).unwrap(), picture());
+}
+
+#[tokio::test]
+async fn a_picture_the_path_search_found_in_a_container_fits_the_agent() {
+    let rig = Rig::new();
+    let repo = rig.container.root.path().join("work/repo");
+    fs::create_dir_all(&repo).unwrap();
+    fs::write(repo.join("shot.png"), picture()).unwrap();
+    let id = AttachmentId::generate();
+    let found = rig
+        .transfers
+        .stage_found(&rig.boxed, id, "shot.png", Some(AGENT_FIT))
+        .await
+        .unwrap();
+    assert_eq!(found.fitted, Some(SHRUNK));
+    assert_eq!(image::image_dimensions(&found.path).unwrap(), (32, 24));
+
+    // With fitting off it comes as it is.
+    let id = AttachmentId::generate();
+    let found = rig
+        .transfers
+        .stage_found(&rig.boxed, id, "shot.png", None)
+        .await
+        .unwrap();
+    assert_eq!(found.fitted, None);
+    assert_eq!(fs::read(&found.path).unwrap(), picture());
+}
+
+#[tokio::test]
+async fn a_picture_staged_on_the_device_is_fitted_as_it_goes_into_a_container() {
+    let rig = Rig::new();
+    let attachment = stage_on_device(&rig, "shot.png", &picture()).await;
+    assert_eq!(attachment.fitted, None);
+    let delivered = rig
+        .transfers
+        .deliver(&rig.boxed, vec![attachment.id])
+        .await
+        .unwrap();
+    let [moved] = delivered.as_slice() else {
+        panic!("expected one delivery");
+    };
+    assert_eq!(moved.attachment.id, attachment.id);
+    assert_eq!(moved.attachment.fitted, Some(SHRUNK));
+    let inside = rig.container.local(moved.path.to_str().unwrap());
+    assert_eq!(image::image_dimensions(inside).unwrap(), (32, 24));
 }

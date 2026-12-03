@@ -3670,7 +3670,7 @@ pub(crate) mod tests {
             },
             ClientMessage::SetDeviceSettings {
                 key: key("settings"),
-                settings: crate::hub::default_settings(served.hub.device()),
+                settings: Box::new(crate::hub::default_settings(served.hub.device())),
             },
             ClientMessage::UpdateDeviceSettings {
                 key: key("setting"),
@@ -3985,6 +3985,7 @@ pub(crate) mod tests {
             },
             ClientMessage::StageAttachment {
                 key: key("stage"),
+                agent: None,
                 source: AttachmentSource::Path { path: path.clone() },
             },
             ClientMessage::FetchBegin {
@@ -4347,6 +4348,7 @@ pub(crate) mod tests {
         );
         let stage = || ClientMessage::StageAttachment {
             key: IdempotencyKey::generate(),
+            agent: None,
             source: AttachmentSource::Path { path: path.clone() },
         };
         own.send(&stage()).await;
@@ -4414,6 +4416,7 @@ pub(crate) mod tests {
         // the Mac.
         own.send(&ClientMessage::StageAttachment {
             key: key("pasted"),
+            agent: None,
             source: AttachmentSource::Bytes {
                 name: "a.txt".into(),
                 mime: "text/plain".into(),

@@ -873,8 +873,10 @@ fn each_send_mode_takes_its_place_in_the_cli_queue() {
     assert_eq!(fx.results, [(key("nobody"), ActionOutcome::UnknownAgent)]);
 }
 
+/// Staging fits a picture to the agent's vendor (or leaves it, with fitting
+/// off), so the driver sends each as staged and never fits it again.
 #[test]
-fn a_large_picture_goes_to_the_cli_shrunk_and_a_small_one_as_it_is() {
+fn pictures_go_to_the_cli_as_staging_left_them() {
     use base64::Engine;
     let mut run = Run::new();
     run.play(0..=9);
@@ -913,9 +915,13 @@ fn a_large_picture_goes_to_the_cli_shrunk_and_a_small_one_as_it_is() {
             .decode(data)
             .expect("valid base64")
     };
-    let shrunk =
+    let sent =
         image::load_from_memory_with_format(&data(1), image::ImageFormat::Png).expect("a PNG");
-    assert_eq!((shrunk.width(), shrunk.height()), (2000, 400));
+    assert_eq!((sent.width(), sent.height()), (3000, 600));
+    assert_eq!(
+        data(1),
+        fs::read(dir.path().join("wide.png")).expect("the picture")
+    );
     assert_eq!(data(2), fs::read(IMAGE).expect("the fixture image"));
     let item = run.message(written["uuid"].as_str().expect("a UUID"));
     let ItemBody::UserMessage { attachments, .. } = &item.body else {

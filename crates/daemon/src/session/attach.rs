@@ -8,9 +8,10 @@
 //! taken back and sent again, and it stays where it is. Staged copies
 //! nobody sent are deleted after a day. A picture's preview and a
 //! document's text are made as it's staged, and move with it (see
-//! [`crate::sidecar`]). A picture is fitted to what agents take first (see
-//! [`crate::picture`]), so the copy an agent reads may be smaller or in
-//! another format, and its card says so.
+//! [`crate::sidecar`]). A picture is fitted to what the agent it's for
+//! takes first (see [`crate::picture`]), so the copy an agent reads may be
+//! smaller or in another format, and its card says so. With fitting off in
+//! the settings it stays as it came.
 //!
 //! Staging can copy a large file, so the manager runs it off its loop.
 //! Finding and moving a staged copy are quick renames, which it runs in
@@ -35,7 +36,7 @@ use thiserror::Error;
 
 use crate::doctext::Extractor;
 use crate::drive::Staged;
-use crate::picture::{self, FitError};
+use crate::picture::{self, FitError, Target};
 use crate::sidecar;
 
 /// The most a staged folder may hold.
@@ -124,6 +125,7 @@ impl Attachments {
         &self,
         id: AttachmentId,
         source: &AttachmentSource,
+        target: Option<Target>,
     ) -> Result<AttachmentRef, StageError> {
         let dir = self.staged().join(id.to_string());
         let staged = match source {
@@ -135,16 +137,20 @@ impl Attachments {
             // it finds there by its path.
             AttachmentSource::Found { path, .. } => Err(StageError::NotAbsolute(path.clone())),
         };
-        self.ready(id, &dir, staged)
+        self.ready(id, &dir, staged, target)
     }
 
     /// Readies an upload that just landed in staging as `id`, as staging
     /// does a copy. `None` when nothing landed there. A failure leaves
     /// nothing behind.
-    pub fn landed(&self, id: AttachmentId) -> Option<Result<AttachmentRef, StageError>> {
+    pub fn landed(
+        &self,
+        id: AttachmentId,
+        target: Option<Target>,
+    ) -> Option<Result<AttachmentRef, StageError>> {
         let dir = self.staged().join(id.to_string());
         let path = sidecar::attachment_in(&dir)?;
-        Some(self.ready(id, &dir, Ok((path, None))))
+        Some(self.ready(id, &dir, Ok((path, None)), target))
     }
 
     /// Fits a staged picture, describes what's in `dir` and makes its
@@ -154,9 +160,10 @@ impl Attachments {
         id: AttachmentId,
         dir: &Path,
         staged: Result<(PathBuf, Option<String>), StageError>,
+        target: Option<Target>,
     ) -> Result<AttachmentRef, StageError> {
         let described = staged.and_then(|(path, mime)| {
-            let (path, mime, fitted) = fit(path, mime)?;
+            let (path, mime, fitted) = fit(path, mime, target)?;
             let mut attachment = describe(id, &path, mime).map_err(StageError::Write)?;
             attachment.fitted = fitted;
             Ok(attachment)
@@ -349,14 +356,19 @@ fn copy_folder(from: &Path, to: &Path, budget: &mut u64) -> Result<(), StageErro
     Ok(())
 }
 
-/// Fits a staged picture to what agents take, saving the copy under its
-/// new format's extension in place of the original. A folder, a file not
-/// named or typed as a picture, and a picture that fits already stay as
-/// they are. A project copy lands as one folder, so its files never change.
-fn fit(
+/// Fits a staged picture to `target`, saving the copy under its new
+/// format's extension in place of the original. A folder, a file not named
+/// or typed as a picture, a picture that fits already, and every file when
+/// fitting is off (no target) stay as they are. A project copy lands as one
+/// folder, so its files never change.
+pub(crate) fn fit(
     path: PathBuf,
     mime: Option<String>,
+    target: Option<Target>,
 ) -> Result<(PathBuf, Option<String>, Option<PictureFit>), StageError> {
+    let Some(target) = target else {
+        return Ok((path, mime, None));
+    };
     let extension = path.extension().and_then(OsStr::to_str);
     let picture = mime
         .as_deref()
@@ -371,7 +383,7 @@ fn fit(
         path: path.to_string_lossy().into_owned(),
         source,
     })?;
-    let Some(fitted) = picture::fit(&bytes)? else {
+    let Some(fitted) = picture::fit(&bytes, target)? else {
         return Ok((path, mime, None));
     };
     let extensions = fitted.format.extensions();
@@ -468,6 +480,12 @@ mod tests {
     use crate::testing::{fake_program, TempDir};
     use std::path::MAIN_SEPARATOR as SEP;
 
+    /// The target a vendor whose documentation says nothing gets.
+    const SHARED: Option<Target> = Some(Target {
+        long_edge: 2000,
+        bytes: 3_750_000,
+    });
+
     fn store(dir: &TempDir) -> Attachments {
         Attachments::new(dir.path().join("attachments"))
     }
@@ -484,6 +502,7 @@ mod tests {
                 &AttachmentSource::Path {
                     path: source.to_string_lossy().into_owned(),
                 },
+                SHARED,
             )
             .unwrap();
         assert_eq!(staged.kind, AttachmentKind::Image);
@@ -510,6 +529,7 @@ mod tests {
                 &AttachmentSource::Path {
                     path: source.to_string_lossy().into_owned(),
                 },
+                SHARED,
             )
             .unwrap();
         assert_eq!(staged.kind, AttachmentKind::Folder);
@@ -526,7 +546,7 @@ mod tests {
             path: "notes.txt".into(),
         };
         assert!(matches!(
-            store.stage(AttachmentId::generate(), &relative),
+            store.stage(AttachmentId::generate(), &relative, SHARED),
             Err(StageError::NotAbsolute(_))
         ));
         let id = AttachmentId::generate();
@@ -535,7 +555,10 @@ mod tests {
             mime: "image/png".into(),
             data: "not base64!".into(),
         };
-        assert!(matches!(store.stage(id, &bad), Err(StageError::BadBase64)));
+        assert!(matches!(
+            store.stage(id, &bad, SHARED),
+            Err(StageError::BadBase64)
+        ));
         assert!(store.find(id).is_none());
         let huge = AttachmentSource::Bytes {
             name: "x.bin".into(),
@@ -543,7 +566,7 @@ mod tests {
             data: "A".repeat(MAX_INLINE_ATTACHMENT / 3 * 4 + 400),
         };
         assert!(matches!(
-            store.stage(AttachmentId::generate(), &huge),
+            store.stage(AttachmentId::generate(), &huge, SHARED),
             Err(StageError::TooLarge)
         ));
     }
@@ -558,7 +581,7 @@ mod tests {
             mime: "application/pdf".into(),
             data: base64::engine::general_purpose::STANDARD.encode(b"%PDF"),
         };
-        let staged = store.stage(id, &pasted).unwrap();
+        let staged = store.stage(id, &pasted, SHARED).unwrap();
         assert_eq!(staged.name, "evil.pdf");
         assert_eq!(staged.kind, AttachmentKind::Pdf);
         assert!(staged.path.contains(&format!("{SEP}staged{SEP}")));
@@ -580,7 +603,9 @@ mod tests {
             mime: "text/plain".into(),
             data: base64::engine::general_purpose::STANDARD.encode(b"hi"),
         };
-        let staged = store.stage(AttachmentId::generate(), &pasted).unwrap();
+        let staged = store
+            .stage(AttachmentId::generate(), &pasted, SHARED)
+            .unwrap();
         assert_eq!(staged.name, "two lines .txt");
         let name = format!("{SEP}two lines .txt");
         assert!(staged.path.ends_with(&name), "{}", staged.path);
@@ -596,7 +621,9 @@ mod tests {
         let path = AttachmentSource::Path {
             path: source.to_string_lossy().into_owned(),
         };
-        let staged = store.stage(AttachmentId::generate(), &path).unwrap();
+        let staged = store
+            .stage(AttachmentId::generate(), &path, SHARED)
+            .unwrap();
         assert_eq!(staged.name, "a b .png");
         assert_eq!(fs::read(&staged.path).unwrap(), b"png bytes");
     }
@@ -638,6 +665,7 @@ mod tests {
                 &AttachmentSource::Path {
                     path: source.to_string_lossy().into_owned(),
                 },
+                SHARED,
             )
             .unwrap();
         assert_eq!(staged.kind, AttachmentKind::File);
@@ -669,7 +697,7 @@ mod tests {
             mime: "image/png".into(),
             data: base64::engine::general_purpose::STANDARD.encode(png.into_inner()),
         };
-        let staged = store.stage(id, &pasted).unwrap();
+        let staged = store.stage(id, &pasted, SHARED).unwrap();
         assert!(staged.thumbnail.is_some());
         assert_eq!(store.find(id).unwrap(), staged);
 
@@ -689,7 +717,7 @@ mod tests {
             data: base64::engine::general_purpose::STANDARD.encode(b"a"),
         };
         let id = AttachmentId::generate();
-        store.stage(id, &pasted).unwrap();
+        store.stage(id, &pasted, SHARED).unwrap();
         assert_eq!(store.clean(SystemTime::now()), 0);
         assert!(store.find(id).is_some());
         let tomorrow = SystemTime::now() + STALE_AFTER + Duration::from_secs(60);
@@ -718,6 +746,7 @@ mod tests {
                 &AttachmentSource::Path {
                     path: source.to_string_lossy().into_owned(),
                 },
+                SHARED,
             )
             .unwrap();
         assert_eq!(staged.name, "wide.png");
@@ -726,13 +755,10 @@ mod tests {
             staged.fitted,
             Some(PictureFit {
                 from: None,
-                long_edge: Some(picture::LONG_EDGE),
+                long_edge: Some(2000),
             })
         );
-        assert_eq!(
-            image::image_dimensions(&staged.path).unwrap(),
-            (picture::LONG_EDGE, 100)
-        );
+        assert_eq!(image::image_dimensions(&staged.path).unwrap(), (2000, 100));
         assert_eq!(staged.bytes, fs::metadata(&staged.path).unwrap().len());
 
         // One that fits goes as it came, with nothing to say.
@@ -742,9 +768,49 @@ mod tests {
             mime: "image/jpeg".into(),
             data: base64::engine::general_purpose::STANDARD.encode(&small),
         };
-        let staged = store.stage(AttachmentId::generate(), &pasted).unwrap();
+        let staged = store
+            .stage(AttachmentId::generate(), &pasted, SHARED)
+            .unwrap();
         assert_eq!(staged.fitted, None);
         assert_eq!(fs::read(&staged.path).unwrap(), small);
+    }
+
+    #[test]
+    fn each_target_has_its_own_long_edge_and_none_sends_the_original() {
+        let dir = TempDir::new();
+        let store = store(&dir);
+        let wide = picture(2400, 120, image::ImageFormat::Png);
+        let pasted = AttachmentSource::Bytes {
+            name: "wide.png".into(),
+            mime: "image/png".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(&wide),
+        };
+        let codex = Target {
+            long_edge: 2048,
+            bytes: 3_750_000,
+        };
+        let staged = store
+            .stage(AttachmentId::generate(), &pasted, Some(codex))
+            .unwrap();
+        assert_eq!(image::image_dimensions(&staged.path).unwrap(), (2048, 102));
+
+        // Fitting off: even a format agents don't take goes as it came.
+        let staged = store
+            .stage(AttachmentId::generate(), &pasted, None)
+            .unwrap();
+        assert_eq!(staged.fitted, None);
+        assert_eq!(fs::read(&staged.path).unwrap(), wide);
+        let bmp = picture(60, 40, image::ImageFormat::Bmp);
+        let pasted = AttachmentSource::Bytes {
+            name: "scan.bmp".into(),
+            mime: "image/bmp".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(&bmp),
+        };
+        let staged = store
+            .stage(AttachmentId::generate(), &pasted, None)
+            .unwrap();
+        assert_eq!(staged.name, "scan.bmp");
+        assert_eq!(fs::read(&staged.path).unwrap(), bmp);
     }
 
     #[test]
@@ -759,7 +825,7 @@ mod tests {
             picture(60, 40, image::ImageFormat::Bmp),
         )
         .unwrap();
-        let staged = store.landed(id).unwrap().unwrap();
+        let staged = store.landed(id, SHARED).unwrap().unwrap();
         assert_eq!(staged.name, "scan.jpg");
         assert_eq!(staged.mime.as_deref(), Some("image/jpeg"));
         assert_eq!(staged.kind, AttachmentKind::Image);
@@ -774,7 +840,7 @@ mod tests {
         assert!(!landed.join("scan.bmp").exists(), "the original is gone");
         assert_eq!(image::image_dimensions(&staged.path).unwrap(), (60, 40));
         assert_eq!(store.find(id).unwrap().name, "scan.jpg");
-        assert!(store.landed(AttachmentId::generate()).is_none());
+        assert!(store.landed(AttachmentId::generate(), SHARED).is_none());
     }
 
     #[test]
@@ -791,7 +857,7 @@ mod tests {
             mime: "image/heic".into(),
             data: base64::engine::general_purpose::STANDARD.encode(&heic),
         };
-        let refused = store.stage(id, &pasted).unwrap_err();
+        let refused = store.stage(id, &pasted, SHARED).unwrap_err();
         assert!(matches!(refused, StageError::Picture(_)), "{refused:?}");
         assert!(refused.to_string().contains("HEIC"), "{refused}");
         assert!(store.find(id).is_none());

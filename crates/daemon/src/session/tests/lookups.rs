@@ -55,8 +55,12 @@ impl Harness {
             agent,
             path: path.to_owned(),
         };
-        self.act(|key| ClientMessage::StageAttachment { key, source })
-            .await
+        self.act(|key| ClientMessage::StageAttachment {
+            key,
+            source,
+            agent: None,
+        })
+        .await
     }
 }
 
@@ -112,6 +116,7 @@ async fn a_file_the_agent_was_sent_stages_again_from_its_attachments() {
     let outcome = h
         .act(|key| ClientMessage::StageAttachment {
             key,
+            agent: None,
             source: AttachmentSource::Path { path },
         })
         .await;

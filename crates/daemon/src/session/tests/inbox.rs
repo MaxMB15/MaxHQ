@@ -734,6 +734,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         shell_integration: true,
         windows_shell: Default::default(),
         agent_limits: Default::default(),
+        pictures: Default::default(),
         read_other_agents: true,
         dispatcher_acts: true,
         chat_gap_minutes: 30,
@@ -742,7 +743,10 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         claude_artifacts: true,
     };
     let outcome = h
-        .act(|key| ClientMessage::SetDeviceSettings { key, settings })
+        .act(|key| ClientMessage::SetDeviceSettings {
+            key,
+            settings: Box::new(settings),
+        })
         .await;
     assert_eq!(outcome, ActionOutcome::Done);
     h.now_doing(agent, session, waiting.clone()).await;

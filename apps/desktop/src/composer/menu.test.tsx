@@ -297,7 +297,8 @@ describe("notes in the @ menu", () => {
 			DEVICE,
 			"Release steps.md",
 			"text/markdown",
-			new TextEncoder().encode("- Tag it\n")
+			new TextEncoder().encode("- Tag it\n"),
+			AGENT
 		);
 	});
 

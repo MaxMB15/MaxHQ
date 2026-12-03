@@ -6848,6 +6848,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::pictures`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "pictures"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/PictureSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -6975,6 +6993,10 @@
             "on": false,
             "port": 7466
           }
+        },
+        "pictures": {
+          "description": "Whether pictures are fitted to what agents take, and each vendor's\nlong edge and size cap. A `maxd` from before\n[`crate::message::PICTURE_SETTINGS_SINCE`] leaves it out, which\nreads as the defaults: fitting on, at each vendor's own limits.",
+          "$ref": "#/$defs/PictureSettings"
         },
         "placement": {
           "description": "How readily new agents go to this device when you don't pick one.",
@@ -14760,6 +14782,65 @@
           ],
           "format": "uint32",
           "minimum": 0
+        }
+      }
+    },
+    "PictureLimit": {
+      "description": "One vendor's limits as the settings change them. Each left unset takes\nthe vendor's default.",
+      "type": "object",
+      "properties": {
+        "long_edge": {
+          "description": "The longest edge a picture goes at, in pixels.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "size_kb": {
+          "description": "The most a picture goes as, in kilobytes of 1000 bytes.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
+    },
+    "PictureSettings": {
+      "description": "The device's choices for fitting pictures, kept in\n[`crate::model::DeviceSettings::pictures`].",
+      "type": "object",
+      "properties": {
+        "claude": {
+          "description": "Claude Code's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "codex": {
+          "description": "Codex's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "cursor": {
+          "description": "Cursor's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "fit": {
+          "description": "Whether pictures are fitted at all. Off sends each one as it came,\nand an agent may refuse a large one.",
+          "type": "boolean",
+          "default": true
+        },
+        "local": {
+          "description": "The limits of a model server you run.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "open_router": {
+          "description": "A hosted model server's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "other": {
+          "description": "The limits for any other agent.",
+          "$ref": "#/$defs/PictureLimit"
         }
       }
     },

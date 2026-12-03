@@ -878,6 +878,7 @@ async fn an_upload_lands_with_its_modes() {
         transfer,
         agent: Some(agent),
         entries: walked.entries,
+        fit: None,
     })
     .await;
     let window_end = until(&mut host, |message| match message {

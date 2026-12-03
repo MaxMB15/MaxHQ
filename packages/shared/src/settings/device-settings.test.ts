@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { AGENT_LIMITS_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
+import { type Entity, FCM_SINCE, PICTURE_SETTINGS_SINCE, type Tool } from "../bindings";
 import { device, entities, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -41,7 +41,7 @@ const view = applySnapshot({
 			links: [
 				link({
 					id: "new",
-					protocol: AGENT_LIMITS_SINCE,
+					protocol: PICTURE_SETTINGS_SINCE,
 					capabilities: {
 						transfers: true,
 						tunnels: true,
@@ -76,6 +76,17 @@ describe("sameDeviceFields", () => {
 		expect(sameDeviceFields(fields, { ...fields, codex_effort: "high" })).toBe(false);
 		expect(sameDeviceFields(fields, { ...fields, claude_artifacts: false })).toBe(false);
 		expect(sameDeviceFields(fields, { ...fields, windows_shell: "pwsh" })).toBe(false);
+		const pictures = { ...fields.pictures, fit: false };
+		expect(sameDeviceFields(fields, { ...fields, pictures })).toBe(false);
+		const limit = { ...fields.pictures, codex: { long_edge: 1024 } };
+		expect(sameDeviceFields(fields, { ...fields, pictures: limit })).toBe(false);
+	});
+
+	it("fits pictures by default on a device that kept no choice", () => {
+		expect(fields.pictures).toMatchObject({ fit: true, claude: {}, other: {} });
+		// A limit left out and one set to nothing say the same.
+		const empty = { ...fields.pictures, cursor: {} };
+		expect(sameDeviceFields(fields, { ...fields, pictures: empty })).toBe(true);
 	});
 });
 
@@ -171,6 +182,7 @@ describe("settingsWhy", () => {
 			artifacts: offline,
 			local: offline,
 			agentLimits: offline,
+			pictures: offline,
 		});
 	});
 
@@ -189,6 +201,7 @@ describe("settingsWhy", () => {
 			artifacts: null,
 			local: null,
 			agentLimits: null,
+			pictures: null,
 		});
 	});
 
@@ -206,6 +219,7 @@ describe("settingsWhy", () => {
 		expect(why.artifacts).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.local).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.agentLimits).toBe("oldbox's maxd is too old for these. Update it first.");
+		expect(why.pictures).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.tokens).toBe(
 			"oldbox's maxd is too old for this, and takes setup-tokens. Update it first."
 		);

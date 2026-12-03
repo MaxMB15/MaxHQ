@@ -199,7 +199,8 @@ describe("the answer field", () => {
 				DEVICE,
 				"notes.txt",
 				"text/plain",
-				expect.any(Uint8Array)
+				expect.any(Uint8Array),
+				AGENT
 			)
 		);
 		await waitFor(() => expect(pillsIn(message)).toHaveLength(2));

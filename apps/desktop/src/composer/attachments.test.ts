@@ -30,7 +30,7 @@ const setup = () => {
 	const { source } = fakeSource({ agent: heldAgent() });
 	const { native } = fakeNative();
 	const store = createAttachments();
-	return { store, source, native, context: { source, device: DEVICE, native } };
+	return { store, source, native, context: { source, device: DEVICE, native, agent: AGENT } };
 };
 
 const states = (store: ReturnType<typeof createAttachments>) =>
@@ -56,7 +56,8 @@ describe("attachments", () => {
 		store.getState().addPaths(context, ["/Users/max/main.rs"]);
 		expect(states(store)).toEqual([["main.rs", "staging"]]);
 		expect(chipDetail(store.getState().chips[0]!)).toBe("Getting it ready");
-		expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, ["/Users/max/main.rs"]);
+		// The agent goes along, so a picture fits its vendor.
+		expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, ["/Users/max/main.rs"], AGENT);
 
 		await Promise.resolve();
 		expect(store.getState().chips[0]!.bytes).toBe(4100);
@@ -131,7 +132,8 @@ describe("attachments", () => {
 			DEVICE,
 			"pasted-image.png",
 			"image/png",
-			new Uint8Array(3)
+			new Uint8Array(3),
+			AGENT
 		);
 		expect(states(store)).toEqual([["pasted-image.png", "staged"]]);
 	});

@@ -3450,6 +3450,7 @@ dependencies = [
  "directories",
  "futures",
  "getrandom 0.4.3",
+ "image",
  "jni 0.22.4",
  "keyring",
  "maxhq-client",
@@ -3642,6 +3643,7 @@ dependencies = [
 name = "maxhq-os"
 version = "0.1.9"
 dependencies = [
+ "core-foundation 0.10.1",
  "dbus",
  "libc",
  "rustix",

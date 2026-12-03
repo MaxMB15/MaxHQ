@@ -101,6 +101,25 @@ Give an agent files, folders or pictures along with your message.
 
 The attachments show above the text, and go with the next message you send. A queued message keeps its attachments.
 
+## Fit pictures for agents
+<!-- id: agents-composer/pictures -->
+<!-- covers: settings/device/pictures settings/composer -->
+
+Each vendor limits how big a picture its agents read. Before an agent gets a picture, its device converts one the agent can't read and shrinks one past those limits. This covers pictures you attach, paste or pick with @, wherever the agent runs, a container included. Files in a project folder are never changed.
+
+To change it, open a device in Settings and find **Pictures**. Each device keeps its own choices.
+
+- **Fit pictures for agents** is on by default. Off sends each picture as it came, and an agent may refuse a big one.
+- **Each vendor's limits** has a long edge and a size cap for Claude Code, Codex, Cursor, Cloud services (Claude Code on a service such as OpenRouter), Local models (Claude Code on a model server you run) and Other agents. **Default** uses the number the vendor documents, or 2,000 px and 3.75 MB where it names none.
+
+| Vendor | Long edge | Size cap |
+| --- | --- | --- |
+| Claude Code | 2,576 px | 3.75 MB |
+| Codex | 2,048 px | 3.75 MB |
+| Everything else | 2,000 px | 3.75 MB |
+
+iPhone photos are often HEIC, which only a Mac reads. On a Mac, **Convert HEIC photos to JPEG** under **Composer** in Settings turns one you attach for an agent on Linux or Windows into a JPEG before it uploads. It's on by default.
+
 ## Zoom into a picture
 <!-- id: agents-composer/zoom -->
 

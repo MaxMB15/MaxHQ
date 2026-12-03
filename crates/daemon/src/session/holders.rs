@@ -458,15 +458,16 @@ pub trait AgentFiles: Send + Sync + 'static {
     }
 
     /// Copies the file or folder at `path`, relative to the agent's folder
-    /// in its container, into staging as `id`, for the `@` menu. An error
-    /// is what the composer shows.
+    /// in its container, into staging as `id`, for the `@` menu, fitting a
+    /// picture to `target`. An error is what the composer shows.
     fn stage_found(
         &self,
         place: &Place,
         id: AttachmentId,
         path: &str,
+        target: Option<crate::picture::Target>,
     ) -> BoxFuture<Result<AttachmentRef, String>> {
-        let _ = (place, id, path);
+        let _ = (place, id, path, target);
         Box::pin(async { Err("This maxd can't copy files out of containers.".to_owned()) })
     }
 

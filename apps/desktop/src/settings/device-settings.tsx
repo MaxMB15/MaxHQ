@@ -6,14 +6,14 @@
 // expires and placement, when its idle agents settle, the resources its
 // agents get (how long an idle agent keeps its CLI running, how much of
 // each agent's timeline its `maxd` keeps, and on a Mac when it keeps the
-// Mac awake), whether its terminals mark commands, whether it takes Claude
-// setup-tokens, and, on a device with Incus, the network and storage pool
-// new workspaces get, whether it holds the skill library, whether phones
-// reach it over the network, and its test machines. Its `maxd` keeps them
-// and reports them, and a save sends them all, so changing one keeps the
-// others as the device has them. Holding the skill library is a move of
-// its own, since only one device holds it. The phones signed in over the
-// network each have a Revoke.
+// Mac awake), how it fits pictures for agents, whether its terminals mark
+// commands, whether it takes Claude setup-tokens, and, on a device with
+// Incus, the network and storage pool new workspaces get, whether it holds
+// the skill library, whether phones reach it over the network, and its test
+// machines. Its `maxd` keeps them and reports them, and a save sends them
+// all, so changing one keeps the others as the device has them. Holding
+// the skill library is a move of its own, since only one device holds it.
+// The phones signed in over the network each have a Revoke.
 //
 // Three settings every device has show on the page instead, a row for each
 // device: whether its agents read other agents and whether its Claude
@@ -68,6 +68,7 @@ import {
 	idleUnderPressure,
 	keepsAgentLimits,
 } from "@maxhq/shared/agent-limits/settings";
+import { filledPictures } from "@maxhq/shared/settings/pictures";
 import { knowsReadRights } from "@maxhq/shared/settings/read-rights";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/setup-tokens";
@@ -94,6 +95,7 @@ import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-
 import { EffortDefaultRows } from "./effort-defaults";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
+import { PictureRows, pictureTerms } from "./picture-fit";
 import { failureOf, type Note } from "./result";
 import { deviceCardId } from "./store";
 import { Value } from "./value";
@@ -120,6 +122,7 @@ type Part =
 	| "reads"
 	| "artifacts"
 	| "tokens"
+	| "pictures"
 	| AgentLimitsPart;
 
 /**
@@ -264,6 +267,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 					: []),
 			],
 		},
+		{ id: "pictures", terms: pictureTerms() },
 		{
 			id: "terminals",
 			terms: [
@@ -791,6 +795,21 @@ const Cards = ({
 							</Row>
 						</CardPart>
 					) : null}
+				</Section>
+			) : null}
+			{shows("pictures") ? (
+				<Section
+					title={translate("Pictures")}
+					id={deviceCardId("pictures")}
+					label={translate("Pictures on {{name}}", { name: name })}
+					hint={translate("On by default, at each vendor's limits")}
+				>
+					<PictureRows
+						pictures={filledPictures(shown.pictures)}
+						why={why.pictures}
+						note={noteFor("pictures")}
+						onChange={(pictures) => void save("pictures", { pictures })}
+					/>
 				</Section>
 			) : null}
 			{shows("terminals") ? (

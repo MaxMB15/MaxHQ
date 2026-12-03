@@ -495,13 +495,19 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// Where the attachment comes from.
         source: AttachmentSource,
+        /// The agent it's for, whose vendor's limits a picture is fitted
+        /// to. Left out, it meets the limits for any other agent, as it
+        /// does on a `maxd` from before [`PICTURE_SETTINGS_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<AgentId>,
     },
     /// Changes the device's settings.
     SetDeviceSettings {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
         /// The settings to keep.
-        settings: DeviceSettings,
+        // Boxed: by far the largest message, and a rare one.
+        settings: Box<DeviceSettings>,
     },
     /// Changes some of the device's settings and leaves the rest as it has
     /// them. An older `maxd` doesn't read it, so a client sends a
@@ -3370,6 +3376,14 @@ pub const RESTART_CLI_SINCE: u32 = 79;
 /// until it ends. Since protocol 79.
 pub const CLEAR_RUNAWAY_SINCE: u32 = 79;
 
+/// The protocol version whose `maxd` first keeps how pictures are fitted,
+/// [`DeviceSettingChange::Pictures`], fits each to the limits of the
+/// agent's vendor, named on [`ClientMessage::StageAttachment`], and fits
+/// a container's pictures too. An older one fits every picture to one
+/// target and refuses the change, so the app hides the settings. Since
+/// protocol 81.
+pub const PICTURE_SETTINGS_SINCE: u32 = 81;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4909,6 +4923,7 @@ mod tests {
                     source: AttachmentSource::Path {
                         path: "/Users/max/shot.png".into(),
                     },
+                    agent: Some(agent()),
                 },
             ),
             (
@@ -4920,6 +4935,7 @@ mod tests {
                         mime: "image/png".into(),
                         data: "iVBORw0KGgo=".into(),
                     },
+                    agent: None,
                 },
             ),
             (
@@ -4930,6 +4946,7 @@ mod tests {
                         agent: agent(),
                         path: "src/main.rs".into(),
                     },
+                    agent: None,
                 },
             ),
             (
@@ -4955,7 +4972,7 @@ mod tests {
                 "set_device_settings",
                 ClientMessage::SetDeviceSettings {
                     key: key(),
-                    settings: DeviceSettings {
+                    settings: Box::new(DeviceSettings {
                         device: "0199a7c2-0000-7000-8000-000000000007".parse().unwrap(),
                         default_permission: PermissionMode::Auto,
                         workspace_network: Some("bridge0".into()),
@@ -4980,13 +4997,14 @@ mod tests {
                         shell_integration: true,
                         windows_shell: Default::default(),
                         agent_limits: Default::default(),
+                        pictures: Default::default(),
                         read_other_agents: true,
                         dispatcher_acts: true,
                         chat_gap_minutes: 30,
                         reset_notice_hours: 24,
                         local_models: Default::default(),
                         claude_artifacts: true,
-                    },
+                    }),
                 },
             ),
             (
@@ -6252,6 +6270,7 @@ mod tests {
             shell_integration: true,
             windows_shell: Default::default(),
             agent_limits: Default::default(),
+            pictures: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,

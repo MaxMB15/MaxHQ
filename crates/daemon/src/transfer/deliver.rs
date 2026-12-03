@@ -68,11 +68,12 @@ impl AgentFiles for Transfers {
         place: &Place,
         id: AttachmentId,
         path: &str,
+        target: Option<crate::picture::Target>,
     ) -> BoxFuture<Result<AttachmentRef, String>> {
         let transfers = self.clone();
         let place = place.clone();
         let path = path.to_owned();
-        Box::pin(async move { transfers.stage_found(&place, id, &path).await })
+        Box::pin(async move { transfers.stage_found(&place, id, &path, target).await })
     }
 
     fn look(&self, place: &Place, path: String) -> BoxFuture<Result<Looked, String>> {
@@ -197,21 +198,26 @@ impl Transfers {
     ) -> Result<Staged, DeliverError> {
         let link = self.link_for(workspace)?;
         let mut task = self.open_for(remote.transfer, workspace).await?;
+        // The guest finds it landed, so it isn't fitted again.
         let begin = HostToGuest::UploadBegin {
             transfer: remote.transfer,
             agent: Some(agent),
             entries: remote.entries.clone(),
+            fit: None,
         };
         let gone = || copy_failed("the workspace's container went away");
         link.message(&begin).await.map_err(|_| gone())?;
         loop {
             match task.next_within(STALL).await {
                 Some(Event::Guest(FromGuest::Stored(landed))) => {
-                    let (mut attachment, text) =
-                        guest_attachment(remote.transfer, &remote.entries, &landed)
-                            .map_err(|failure| copy_failed(failure.message))?;
-                    attachment.id = remote.attachment.id;
-                    attachment.thumbnail = attachment.thumbnail.or(remote.attachment.thumbnail);
+                    let (moved, text) = guest_attachment(remote.transfer, &remote.entries, &landed)
+                        .map_err(|failure| copy_failed(failure.message))?;
+                    // The same file in its new place.
+                    let attachment = AttachmentRef {
+                        path: moved.path,
+                        thumbnail: moved.thumbnail.or(remote.attachment.thumbnail.clone()),
+                        ..remote.attachment.clone()
+                    };
                     self.shared.note_remote(Remote {
                         agent: Some(agent),
                         attachment: attachment.clone(),
@@ -260,7 +266,8 @@ impl Transfers {
             .map_err(|failure| copy_failed(failure.message))?;
         let transfer = TransferId::generate();
         let mut task = self.open_for(transfer, workspace).await?;
-        let landed = match push::push(&mut task, &link, Some(agent), &walk).await {
+        let fit = self.shared.places.pictures(Some(agent));
+        let landed = match push::push(&mut task, &link, Some(agent), fit, &walk).await {
             Ok(landed) => landed,
             Err(Stop::Failed(failure)) => return Err(copy_failed(failure.message)),
             Err(Stop::Cancelled) => return Err(copy_failed("the copy was cancelled")),
@@ -269,9 +276,13 @@ impl Transfers {
         let (mut attachment, text) = guest_attachment(transfer, &walk.entries, &landed)
             .map_err(|failure: Failure| copy_failed(failure.message))?;
         attachment.id = id;
-        attachment.name = found.name;
-        attachment.mime = found.mime;
-        attachment.kind = found.kind;
+        // As it was staged, unless fitting it for this agent saved it again.
+        if attachment.fitted.is_none() {
+            attachment.name = found.name;
+            attachment.mime = found.mime;
+            attachment.kind = found.kind;
+            attachment.fitted = found.fitted;
+        }
         attachment.thumbnail = found.thumbnail.or(attachment.thumbnail);
         let staged = self.shared.root.join("staged").join(id.to_string());
         disk::remove(&staged).await;

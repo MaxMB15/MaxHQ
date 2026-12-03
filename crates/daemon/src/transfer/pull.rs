@@ -7,7 +7,9 @@
 //! would. A file in a container comes over the guest link as a download
 //! does, and goes back into the container's attachments folder. What the
 //! `@` menu finds in a container's folder comes out the same way, and waits
-//! in staging for the message it goes with.
+//! in staging for the message it goes with, a picture fitted for the agent
+//! as one staged from a client is. What the send and show tools send is
+//! for you, so it comes as it is.
 
 use std::fs;
 use std::io;
@@ -27,10 +29,11 @@ use super::disk::{self, remove, ticker, Land};
 use super::push;
 use super::registry::{Chunk, Peer};
 use super::{
-    guest_path, in_guest_folders, Event, FromGuest, GuestLink, Next, Task, Transfers, STALL,
+    guest_path, in_guest_folders, ready, Event, FromGuest, GuestLink, Next, Task, Transfers, STALL,
     WRITE_BATCH,
 };
 use crate::drive::{Place, PlaceHost};
+use crate::picture::Target;
 use maxhq_core::tools::{too_big, Page, MAX_VISUAL_BYTES};
 
 impl Transfers {
@@ -76,14 +79,15 @@ impl Transfers {
     }
 
     /// Copies the file or folder the `@` menu found at `path` out of the
-    /// agent's folder into staging as `id`.
+    /// agent's folder into staging as `id`, fitting a picture to `target`.
     pub(super) async fn stage_found(
         &self,
         place: &Place,
         id: AttachmentId,
         path: &str,
+        target: Option<Target>,
     ) -> Result<AttachmentRef, String> {
-        self.pull(place, id, path, Takes::FileOrFolder)
+        self.pull_as(place, id, path, Takes::FileOrFolder, None, target)
             .await
             .map_err(|failure| format!("{path}: {}", failure.message))
     }
@@ -102,13 +106,13 @@ impl Transfers {
         let id = AttachmentId::derive(&format!("visual:{}:{call}", place.attachments.display()));
         let staged = match page {
             Page::Path(path) => self
-                .pull_as(place, id, &path, Takes::Page, Some(name))
+                .pull_as(place, id, &path, Takes::Page, Some(name), None)
                 .await
                 .map_err(|failure| format!("{path}: {}", failure.message)),
             Page::Html(html) if html.len() > MAX_VISUAL_BYTES => Err(too_big(html.len() as u64)),
             Page::Html(html) => {
                 let name = name.to_owned();
-                self.settle(id, move |into| fs::write(into.join(name), html))
+                self.settle(id, None, move |into| fs::write(into.join(name), html))
                     .await
                     .map_err(|failure| failure.message)
             }
@@ -153,10 +157,11 @@ impl Transfers {
         path: &str,
         takes: Takes,
     ) -> Result<AttachmentRef, Failure> {
-        self.pull_as(place, id, path, takes, None).await
+        self.pull_as(place, id, path, takes, None, None).await
     }
 
-    /// [`Self::pull`], renaming the file `name` when one's given.
+    /// [`Self::pull`], renaming the file `name` when one's given and
+    /// fitting a picture to `target` when there is one.
     async fn pull_as(
         &self,
         place: &Place,
@@ -164,6 +169,7 @@ impl Transfers {
         path: &str,
         takes: Takes,
         name: Option<&str>,
+        target: Option<Target>,
     ) -> Result<AttachmentRef, Failure> {
         let transfer = TransferId::generate();
         let incoming = self.shared.incoming(transfer);
@@ -175,7 +181,7 @@ impl Transfers {
             }
         };
         let staged = match landed {
-            Ok(land) => self.stage(&incoming, &land, id, name).await,
+            Ok(land) => self.stage(&incoming, &land, id, name, target).await,
             Err(failure) => Err(failure),
         };
         remove(&incoming).await;
@@ -344,6 +350,7 @@ impl Transfers {
         land: &Land,
         id: AttachmentId,
         name: Option<&str>,
+        target: Option<Target>,
     ) -> Result<AttachmentRef, Failure> {
         let tops = land.tops();
         let [top] = tops.as_slice() else {
@@ -355,15 +362,16 @@ impl Transfers {
         };
         let from = incoming.join(top);
         let to = name.map_or_else(|| top.clone(), Into::into);
-        self.settle(id, move |into| fs::rename(&from, into.join(to)))
+        self.settle(id, target, move |into| fs::rename(&from, into.join(to)))
             .await
     }
 
-    /// Empties `id`'s staging folder, lets `put` place the file in it, and
-    /// describes the file with its preview.
+    /// Empties `id`'s staging folder, lets `put` place the file in it,
+    /// fits a picture to `target`, and describes the file with its preview.
     async fn settle(
         &self,
         id: AttachmentId,
+        target: Option<Target>,
         put: impl FnOnce(&Path) -> io::Result<()> + Send + 'static,
     ) -> Result<AttachmentRef, Failure> {
         let into = self.staged_dir(id);
@@ -377,15 +385,7 @@ impl Transfers {
             }
             fs::create_dir_all(&into).map_err(fail)?;
             put(&into).map_err(fail)?;
-            let mut found = shared.store.find(id).ok_or_else(|| {
-                Failure::new(
-                    ErrorCode::Internal,
-                    None,
-                    "the copy landed but can't be found in staging",
-                )
-            })?;
-            found.thumbnail = shared.store.make_sidecars(&found).thumbnail;
-            Ok(found)
+            ready(&shared.store, id, target)
         })
         .await
     }

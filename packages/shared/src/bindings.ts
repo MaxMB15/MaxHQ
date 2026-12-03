@@ -48,7 +48,11 @@ export const NOTE_PILLS_SINCE = 28 as const;
 
 export const OLDEST_PROTOCOL_VERSION = 20 as const;
 
-export const PROTOCOL_VERSION = 80 as const;
+export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"claude"},{"long_edge":2048,"size_kb":3750,"vendor":"codex"},{"long_edge":2000,"size_kb":3750,"vendor":"cursor"},{"long_edge":2000,"size_kb":3750,"vendor":"open_router"},{"long_edge":2000,"size_kb":3750,"vendor":"local"},{"long_edge":2000,"size_kb":3750,"vendor":"other"}] as const;
+
+export const PICTURE_SETTINGS_SINCE = 81 as const;
+
+export const PROTOCOL_VERSION = 81 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -2261,7 +2265,13 @@ mode: TakeOverMode }) & { account?: never; action?: never; address?: never; admi
 /**  Makes a resend after a dropped connection safe. */
 key: IdempotencyKey; 
 /**  Where the attachment comes from. */
-source: AttachmentSource }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; licence?: never; limit?: never; local_port?: never; lock?: never; mac?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never } | 
+source: AttachmentSource; 
+/**
+ *  The agent it's for, whose vendor's limits a picture is fitted
+ *  to. Left out, it meets the limits for any other agent, as it
+ *  does on a `maxd` from before [`PICTURE_SETTINGS_SINCE`].
+ */
+agent?: AgentId | null }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; licence?: never; limit?: never; local_port?: never; lock?: never; mac?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never } | 
 /**  Changes the device's settings. */
 ({ type: "set_device_settings"; 
 /**  Makes a resend after a dropped connection safe. */
@@ -5009,7 +5019,11 @@ value: WindowsShell } |
 /**  See [`DeviceSettings::agent_limits`]. */
 { field: "agent_limits"; 
 /**  What it becomes. */
-value: AgentLimits };
+value: AgentLimits } | 
+/**  See [`DeviceSettings::pictures`]. */
+{ field: "pictures"; 
+/**  What it becomes. */
+value: PictureSettings };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -5178,6 +5192,13 @@ export type DeviceSettings = {
 	 *  the defaults: [`crate::limits::MemoryMode::Gentle`] and no caps.
 	 */
 	agent_limits?: AgentLimits,
+	/**
+	 *  Whether pictures are fitted to what agents take, and each vendor's
+	 *  long edge and size cap. A `maxd` from before
+	 *  [`crate::message::PICTURE_SETTINGS_SINCE`] leaves it out, which
+	 *  reads as the defaults: fitting on, at each vendor's own limits.
+	 */
+	pictures?: PictureSettings,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -9266,6 +9287,56 @@ export type PictureFit = {
 	long_edge?: number | null,
 };
 
+/**
+ *  One vendor's limits as the settings change them. Each left unset takes
+ *  the vendor's default.
+ */
+export type PictureLimit = {
+	/**  The longest edge a picture goes at, in pixels. */
+	long_edge?: number | null,
+	/**  The most a picture goes as, in kilobytes of 1000 bytes. */
+	size_kb?: number | null,
+};
+
+/**
+ *  The device's choices for fitting pictures, kept in
+ *  [`crate::model::DeviceSettings::pictures`].
+ */
+export type PictureSettings = {
+	/**
+	 *  Whether pictures are fitted at all. Off sends each one as it came,
+	 *  and an agent may refuse a large one.
+	 */
+	fit?: boolean,
+	/**  Claude Code's limits. */
+	claude?: PictureLimit,
+	/**  Codex's limits. */
+	codex?: PictureLimit,
+	/**  Cursor's limits. */
+	cursor?: PictureLimit,
+	/**  A hosted model server's limits. */
+	open_router?: PictureLimit,
+	/**  The limits of a model server you run. */
+	local?: PictureLimit,
+	/**  The limits for any other agent. */
+	other?: PictureLimit,
+};
+
+/**  Whose limits a picture is fitted to. */
+export type PictureVendor = 
+/**  Claude Code signed in to Anthropic. */
+"claude" | 
+/**  The Codex CLI. */
+"codex" | 
+/**  Cursor's CLI. */
+"cursor" | 
+/**  Claude Code on a hosted model server, such as OpenRouter. */
+"open_router" | 
+/**  Claude Code on a model server you run, such as llama.cpp or Ollama. */
+"local" | 
+/**  Any other agent, or a picture staged with no agent named. */
+"other";
+
 /**  A pinned agent's place among the pins. */
 export type Pin = {
 	/**  When you pinned it. */
@@ -10241,7 +10312,12 @@ export type Request =
  *  them where they are. Any other path fails without reaching the
  *  device.
  */
-{ kind: "stage_offered"; device: DeviceId; paths: string[] } | 
+{ kind: "stage_offered"; device: DeviceId; paths: string[]; 
+/**
+ *  The agent they're for, whose vendor's limits a picture is
+ *  fitted to.
+ */
+agent?: AgentId | null } | 
 /**
  *  Readies files or folders the `@` menu found in an agent's folder, by
  *  the paths the search gave, with one result for each, in order. They
@@ -10253,7 +10329,9 @@ export type Request =
  *  Readies pasted bytes on a device to send to an agent there. `data`
  *  is the bytes in base64, at most 8 MiB once decoded.
  */
-{ kind: "stage_pasted"; device: DeviceId; name: string; mime: string; data: string } | 
+{ kind: "stage_pasted"; device: DeviceId; name: string; mime: string; data: string; 
+/**  The agent they're for, as for [`Request::StageOffered`]. */
+agent?: AgentId | null } | 
 /**  Stops an upload or download. Its channel hears that it failed. */
 { kind: "cancel_transfer"; transfer: TransferId } | 
 /**

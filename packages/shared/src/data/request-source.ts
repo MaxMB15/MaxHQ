@@ -299,13 +299,20 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "find_in_timeline", agent, query, at })),
 	answer: (event, answer, refs = []) =>
 		ask({ kind: "answer", event, answer, ...(refs.length > 0 ? { refs: [...refs] } : {}) }),
-	stageAttachments: async (device, paths) =>
-		orThrow(await ask({ kind: "stage_offered", device, paths })),
+	stageAttachments: async (device, paths, agent) =>
+		orThrow(await ask({ kind: "stage_offered", device, paths, ...(agent ? { agent } : {}) })),
 	stageFound: async (agent, paths) => orThrow(await ask({ kind: "stage_found", agent, paths })),
-	stagePasted: async (device, name, mime, bytes) =>
+	stagePasted: async (device, name, mime, bytes, agent) =>
 		bytes.length > MAX_PASTE
 			? TOO_LARGE
-			: ask({ kind: "stage_pasted", device, name, mime, data: toBase64(bytes) }),
+			: ask({
+					kind: "stage_pasted",
+					device,
+					name,
+					mime,
+					data: toBase64(bytes),
+					...(agent ? { agent } : {}),
+				}),
 	setDeviceSettings: (settings) => ask({ kind: "set_device_settings", settings }),
 	createWorkspace: (spec) => ask({ kind: "create_workspace", spec }),
 	startWorkspace: (workspace) => ask({ kind: "start_workspace", workspace }),
