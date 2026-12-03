@@ -1390,7 +1390,8 @@ impl Connection {
             // The notification log answers the app and proven phones too.
             ClientMessage::Notices { key, device, call } if self.terminal_caller().is_some() => {
                 let me = self.hub.device().id;
-                let call = crate::notices::answer(self.db.clone(), me, device, call);
+                let protocol = self.route.protocol().unwrap_or_default();
+                let call = crate::notices::answer(self.db.clone(), me, device, call, protocol);
                 self.answer_when(key, tokio::spawn(call));
                 Ok(())
             }

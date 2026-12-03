@@ -95,6 +95,7 @@ fn account_on(device: &str) -> Entity {
         login: LoginKind::ConfigDir,
         origin: None,
         model_server: None,
+        reset_notice: None,
     })
 }
 

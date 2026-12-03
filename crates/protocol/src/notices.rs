@@ -35,6 +35,9 @@ pub enum NoticeKind {
     Limit,
     /// The usage limit reset and the agent went on.
     Resumed,
+    /// A banked Codex reset expires soon. It's about an account, so the
+    /// notice has no agent. Since [`crate::message::RESET_NOTICE_SINCE`].
+    ResetExpiring,
 }
 
 /// One alert a device raised.
@@ -44,11 +47,13 @@ pub struct Notice {
     pub id: u32,
     /// The device that raised it.
     pub device: DeviceId,
-    /// The agent it was about, which may be gone since.
-    pub agent: AgentId,
+    /// The agent it was about, which may be gone since, or none for a
+    /// notice about an account, which only a client from
+    /// [`crate::message::RESET_NOTICE_SINCE`] gets.
+    pub agent: Option<AgentId>,
     /// What it was about.
     pub kind: NoticeKind,
-    /// The agent's title then.
+    /// The agent's title then, or the account's name.
     pub title: String,
     /// The agent's project then, if it had one.
     pub project: Option<String>,
@@ -148,7 +153,7 @@ mod tests {
                 notices: vec![Notice {
                     id: 7,
                     device: DEVICE.parse().unwrap(),
-                    agent: AGENT.parse().unwrap(),
+                    agent: Some(AGENT.parse().unwrap()),
                     kind: NoticeKind::Question,
                     title: "Fix the login".into(),
                     project: Some("example-app".into()),
@@ -183,5 +188,24 @@ mod tests {
             serde_json::from_value::<ActionOutcome>(wire).unwrap(),
             outcome
         );
+    }
+
+    #[test]
+    fn a_notice_about_an_account_has_no_agent() {
+        let notice = Notice {
+            id: 8,
+            device: DEVICE.parse().unwrap(),
+            agent: None,
+            kind: NoticeKind::ResetExpiring,
+            title: "Personal".into(),
+            project: None,
+            summary: None,
+            at: Timestamp(2_000),
+            read_at: None,
+        };
+        let wire = serde_json::to_value(&notice).unwrap();
+        assert_eq!(wire["agent"], json!(null));
+        assert_eq!(wire["kind"], json!("reset_expiring"));
+        assert_eq!(serde_json::from_value::<Notice>(wire).unwrap(), notice);
     }
 }

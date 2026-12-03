@@ -996,6 +996,7 @@ mod tests {
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
+            reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
         });
@@ -1033,6 +1034,7 @@ mod tests {
                 "read_other_agents": true,
                 "dispatcher_acts": true,
                 "chat_gap_minutes": 30,
+                "reset_notice_hours": 24,
                 "claude_artifacts": true,
                 "local_models": {
                     "idle_unload_minutes": 15,
@@ -1050,6 +1052,7 @@ mod tests {
         old.as_object_mut().unwrap().remove("read_other_agents");
         old.as_object_mut().unwrap().remove("dispatcher_acts");
         old.as_object_mut().unwrap().remove("chat_gap_minutes");
+        old.as_object_mut().unwrap().remove("reset_notice_hours");
         old.as_object_mut().unwrap().remove("local_models");
         assert_eq!(serde_json::from_value::<Entity>(old).unwrap(), settings);
     }
@@ -1458,6 +1461,7 @@ mod tests {
                     usage_failure: None,
                     acp: None,
                     model_server: None,
+                    reset_notice: None,
                 }),
             ),
         ];
@@ -1567,6 +1571,7 @@ mod tests {
                 ..AcpFeatures::default()
             }),
             model_server: None,
+            reset_notice: None,
         });
         let value = round_trip(&account);
         assert_eq!(value["vendor"], "acp");

@@ -27,6 +27,7 @@ import { continuesAtLimit } from "./limits";
 import { DEFAULT_HISTORY_MIB, DEFAULT_MEMORY_ITEMS, keepsMemoryLimits } from "./memory";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
+import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
 
@@ -59,6 +60,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		claude_artifacts: kept?.claude_artifacts ?? true,
 		dispatcher_acts: kept?.dispatcher_acts ?? true,
 		chat_gap_minutes: kept?.chat_gap_minutes ?? DEFAULT_CHAT_GAP_MINUTES,
+		reset_notice_hours: kept?.reset_notice_hours ?? DEFAULT_RESET_NOTICE_HOURS,
 		local_models: localSettingsOf(kept?.local_models),
 		skill_library: kept?.skill_library ?? null,
 		network: kept?.network ?? {},
@@ -95,6 +97,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.claude_artifacts === b.claude_artifacts &&
 	a.dispatcher_acts === b.dispatcher_acts &&
 	a.chat_gap_minutes === b.chat_gap_minutes &&
+	a.reset_notice_hours === b.reset_notice_hours &&
 	sameLocalSettings(a.local_models, b.local_models) &&
 	a.skill_library === b.skill_library &&
 	a.network.on === b.network.on &&
@@ -232,6 +235,8 @@ export type SettingsWhy = {
 	readonly offline: string | null;
 	readonly inbox: string | null;
 	readonly limits: string | null;
+	/** The notice before a banked reset expires. */
+	readonly resetNotice: string | null;
 	readonly idle: string | null;
 	readonly memory: string | null;
 	readonly tokens: string | null;
@@ -265,6 +270,7 @@ export const settingsWhy = (
 		offline,
 		inbox: tooOld(keepsInboxes(view, device), true),
 		limits: tooOld(continuesAtLimit(view, device), false),
+		resetNotice: tooOld(sendsResetNotices(view, device), false),
 		idle: tooOld(releasesIdle(view, device), false),
 		memory: tooOld(keepsMemoryLimits(view, device), true),
 		tokens:

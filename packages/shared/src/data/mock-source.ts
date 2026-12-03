@@ -247,6 +247,7 @@ const SETTINGS: Entity[] = [
 		claude_artifacts: true,
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
+		reset_notice_hours: 24,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",
@@ -278,6 +279,7 @@ const SETTINGS: Entity[] = [
 		claude_artifacts: true,
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
+		reset_notice_hours: 24,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",

@@ -221,6 +221,14 @@ Usage limits, in the New agents card, decides whether agents stopped by a usage 
 
 Both switches let agents continue after the limit. To change it for one agent, use its menu in the sidebar. Cursor agents always wait for you, since Cursor doesn't say when a limit resets.
 
+## Banked resets: a notice before one expires
+<!-- id: devices/reset-notice -->
+<!-- covers: settings/device/new-agents -->
+
+Banked resets, in the New agents card, sets when the device tells you that a banked Codex reset of one of its accounts is about to expire. Notice before one expires picks Off, 1 hour, 1 day or 3 days before. It's 1 day by default.
+
+The device's maxd sends the notice, so it comes while the app is closed: a row in the bell, a notification on the computer and a push to the phones that take usage limit pushes. Each reset gets one notice, even after a restart. The bell row opens Accounts in Settings, and the push opens Usage on the phone. To spend a reset, see [Getting started](getting-started.md).
+
 ## Placement: where unplaced agents run
 <!-- id: devices/placement -->
 <!-- covers: settings/device/new-agents -->

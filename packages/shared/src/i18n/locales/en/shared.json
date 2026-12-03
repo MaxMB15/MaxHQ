@@ -1752,5 +1752,8 @@
 	"Memory limit": "Memory limit",
 	"CLI": "CLI",
 	"Start now": "Start now",
-	"Let it run": "Let it run"
+	"Let it run": "Let it run",
+	"Activity": "Activity",
+	"A banked Codex reset expires soon": "A banked Codex reset expires soon",
+	"{{time}} before": "{{time}} before"
 }

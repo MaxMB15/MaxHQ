@@ -3897,6 +3897,7 @@ pub(crate) mod tests {
             login: LoginKind::ConfigDir,
             origin: None,
             model_server: None,
+            reset_notice: None,
         })
     }
 
@@ -4451,6 +4452,7 @@ pub(crate) mod tests {
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
+            reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
         }
@@ -4587,6 +4589,7 @@ pub(crate) mod tests {
                 read_other_agents: true,
                 dispatcher_acts: true,
                 chat_gap_minutes: 30,
+                reset_notice_hours: 24,
                 local_models: Default::default(),
                 claude_artifacts: true,
             },

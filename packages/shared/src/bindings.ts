@@ -46,7 +46,7 @@ export const NOTE_PILLS_SINCE = 28 as const;
 
 export const OLDEST_PROTOCOL_VERSION = 20 as const;
 
-export const PROTOCOL_VERSION = 77 as const;
+export const PROTOCOL_VERSION = 82 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -143,6 +143,13 @@ export type Account = {
 	 *  [`crate::message::LOCAL_MODELS_SINCE`].
 	 */
 	model_server?: ModelServerId | null,
+	/**
+	 *  The last notice the account's device sent before one of its banked
+	 *  resets expires, so the app can show it too. Unset until one goes in
+	 *  this run of `maxd`, and from a `maxd` from before
+	 *  [`crate::message::RESET_NOTICE_SINCE`].
+	 */
+	reset_notice?: ResetNotice | null,
 };
 
 /**  A vendor login on a device. */
@@ -4938,6 +4945,10 @@ value: boolean } |
 { field: "chat_gap_minutes"; 
 /**  What it becomes. */
 value: number } | 
+/**  See [`DeviceSettings::reset_notice_hours`]. */
+{ field: "reset_notice_hours"; 
+/**  What it becomes. */
+value: number } | 
 /**  See [`DeviceSettings::local_models`]. */
 { field: "local_models"; 
 /**  What it becomes. */
@@ -5083,6 +5094,12 @@ export type DeviceSettings = {
 	 *  [`crate::message::DISPATCHER_CHATS_SINCE`] leaves it out.
 	 */
 	chat_gap_minutes?: number,
+	/**
+	 *  How many hours before a banked Codex reset expires this device's
+	 *  `maxd` sends a notice, or 0 for none. A `maxd` from before
+	 *  [`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.
+	 */
+	reset_notice_hours?: number,
 	/**
 	 *  Whether Claude Code agents on this device may use the claude.ai
 	 *  artifact tools, which publish, read and change pages on your
@@ -8487,11 +8504,15 @@ export type Notice = {
 	id: number,
 	/**  The device that raised it. */
 	device: DeviceId,
-	/**  The agent it was about, which may be gone since. */
-	agent: AgentId,
+	/**
+	 *  The agent it was about, which may be gone since, or none for a
+	 *  notice about an account, which only a client from
+	 *  [`crate::message::RESET_NOTICE_SINCE`] gets.
+	 */
+	agent: AgentId | null,
 	/**  What it was about. */
 	kind: NoticeKind,
-	/**  The agent's title then. */
+	/**  The agent's title then, or the account's name. */
 	title: string,
 	/**  The agent's project then, if it had one. */
 	project: string | null,
@@ -8537,7 +8558,12 @@ export type NoticeKind =
 /**  The agent hit a usage limit. */
 "limit" | 
 /**  The usage limit reset and the agent went on. */
-"resumed";
+"resumed" | 
+/**
+ *  A banked Codex reset expires soon. It's about an account, so the
+ *  notice has no agent. Since [`crate::message::RESET_NOTICE_SINCE`].
+ */
+"reset_expiring";
 
 /**  How much a notice matters. */
 export type NoticeLevel = 
@@ -10724,6 +10750,20 @@ export type ResetCreditOutcome =
  *  was sent again. The limits are reset.
  */
 "already_redeemed";
+
+/**
+ *  A notice that one of an account's banked resets expires soon. Since
+ *  protocol 82.
+ */
+export type ResetNotice = {
+	/**  When the reset expires. */
+	expires_at: Timestamp,
+	/**
+	 *  How many hours ahead the notice went, as
+	 *  [`DeviceSettings::reset_notice_hours`] said then.
+	 */
+	hours: number,
+};
 
 /**
  *  The answer to a [`Request`], of the same kind. A request that only

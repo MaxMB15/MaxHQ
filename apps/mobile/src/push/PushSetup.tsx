@@ -23,6 +23,7 @@ import { AppState, Platform } from "react-native";
 
 import type { AgentId } from "@maxhq/shared/bindings";
 import {
+	aboutAccount,
 	DENY_ACTION,
 	handledNotifications,
 	heardLive,
@@ -50,11 +51,15 @@ export const pushNavigation = createNavigationContainerRef<Screens>();
 const READY_TRIES = 50;
 const READY_EVERY_MS = 100;
 
-/** Opens the agent once the navigation is up, as after a cold start. */
+/**
+ * Opens the agent once the navigation is up, as after a cold start, or
+ * Usage for a push about an account.
+ */
 const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 	if (pushNavigation.isReady()) {
 		const { agent, attention } = target;
-		pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });
+		if (aboutAccount(target)) pushNavigation.navigate("Usage");
+		else pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });
 	} else if (tries > 0) {
 		setTimeout(() => openAgent(target, tries - 1), READY_EVERY_MS);
 	}
@@ -114,9 +119,10 @@ const presentedNow = async (): Promise<Presented[]> =>
 
 /**
  * Clears the notifications that are done with while the app is on screen:
- * the ones for the agent you're looking at, and prompts answered since. It
- * looks as you move between screens and come back to the app, and a while
- * after the view changes, once the devices have had time to sync.
+ * the ones for the agent you're looking at, prompts answered since, and
+ * what the bell cleared on any screen. It looks as you move between
+ * screens and come back to the app, and a while after the view changes,
+ * once the devices have had time to sync.
  */
 const clearHandled = (services: Services): (() => void) => {
 	let timer: ReturnType<typeof setTimeout> | undefined;

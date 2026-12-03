@@ -12,6 +12,9 @@
 //!   again, once, in place of the first, so it sounds again.
 //! - **Switches:** each phone's token says which kinds it wants.
 //!
+//! A notice about no agent, such as one before a banked reset expires,
+//! goes through [`announce`] at once, by the same switches.
+//!
 //! A push says only "An agent needs you" in the clear. The rest is sealed
 //! to the phone's push key, as [`seal`] lays out. Each token names the
 //! service that delivers it: APNs for an iPhone, FCM for an Android phone.
@@ -270,12 +273,136 @@ impl Push {
         self.inner.hub.device().id
     }
 
+    /// Pushes a notice about no agent to every phone that takes `kind`.
+    fn announce(&self, notification: &Notification, about: String, kind: PushKind) {
+        for out in self.announced(notification, about, kind) {
+            let push = self.clone();
+            tokio::spawn(async move {
+                push.send(out).await;
+            });
+        }
+    }
+
+    /// The pushes for a notice about no agent. `about` stands where an
+    /// agent's ID would, so a phone can tell what to open.
+    fn announced(
+        &self,
+        notification: &Notification,
+        about: String,
+        kind: PushKind,
+    ) -> Vec<Outgoing> {
+        let device = self.device();
+        let message = Message {
+            title: clip(&notification.title, LINE_MAX),
+            subtitle: notification
+                .subtitle
+                .as_deref()
+                .map(|line| clip(line, LINE_MAX)),
+            body: notification.body.clone(),
+            agent: about.clone(),
+            device,
+            attention: None,
+            options: Vec::new(),
+        };
+        let pushed = Pushed {
+            kind,
+            plaintext: message.fit(),
+            thread: about,
+            prompt: None,
+            permission: false,
+            collapse: notification.id.clone(),
+        };
+        let hub = &self.inner.hub;
+        let key = |phone| phone_key(hub.get(&EntityKey::Phone { phone, device }).as_ref());
+        self.outgoing(&pushed, |_| false, key)
+    }
+
+    /// One push for each phone that takes `pushed`, but those `skip` picks,
+    /// sealed to the key `key` gives each.
+    fn outgoing(
+        &self,
+        pushed: &Pushed,
+        skip: impl Fn(PhoneId) -> bool,
+        key: impl Fn(PhoneId) -> Option<[u8; seal::KEY_LEN]>,
+    ) -> Vec<Outgoing> {
+        let services = &self.inner.services;
+        let apns = (services.apns_key)();
+        let firebase = (services.fcm_key)();
+        if apns.is_none() && firebase.is_none() {
+            debug!("no push key, so no push");
+            return Vec::new();
+        }
+        let tokens: Vec<(PhoneId, PushToken)> = self
+            .lock()
+            .tokens
+            .iter()
+            .filter(|(_, push)| push.kinds.contains(&pushed.kind))
+            .map(|(phone, push)| (*phone, push.clone()))
+            .collect();
+        let mut out = Vec::new();
+        for (phone, token) in tokens {
+            if skip(phone) {
+                continue;
+            }
+            let has_key = match token.service {
+                PushService::Apns => apns.is_some(),
+                PushService::Fcm => firebase.is_some(),
+            };
+            if !has_key {
+                debug!(%phone, service = name(token.service), "no key for the phone's service, so no push");
+                continue;
+            }
+            let Some(public) = key(phone) else {
+                debug!(%phone, "no push key for the phone, so no push");
+                continue;
+            };
+            let Ok(sealed) = seal::seal(&public, &pushed.plaintext) else {
+                warn!(%phone, "couldn't seal a push");
+                continue;
+            };
+            let sealed = STANDARD.encode(sealed);
+            let collapse = pushed.collapse.clone();
+            let via = match (token.service, &apns, &firebase) {
+                (PushService::Apns, Some(key), _) => Via::Apns {
+                    key: key.clone(),
+                    payload: payload(&pushed.thread, pushed.prompt, pushed.permission, &sealed),
+                    collapse,
+                },
+                (PushService::Fcm, _, Some(key)) => Via::Fcm {
+                    key: key.clone(),
+                    data: fcm::Data {
+                        c: sealed,
+                        e: pushed.prompt.map(|prompt| prompt.to_string()),
+                        t: pushed.thread.clone(),
+                        k: pushed.kind,
+                        a: pushed.permission.then_some("permission"),
+                        n: collapse,
+                    },
+                },
+                _ => continue,
+            };
+            out.push(Outgoing { phone, token, via });
+        }
+        out
+    }
+
     /// Whether `phone` shows `agent` now.
     fn shows(&self, phone: PhoneId, agent: AgentId, now: Instant) -> bool {
         self.lock().presence.get(&phone).is_some_and(|(shown, at)| {
             *shown == Some(agent) && now.saturating_duration_since(*at) < PRESENCE
         })
     }
+}
+
+/// What one alert or notice pushes, before it's sealed to each phone.
+struct Pushed {
+    kind: PushKind,
+    plaintext: Vec<u8>,
+    /// The agent's ID, or what stands for it, to group by.
+    thread: String,
+    prompt: Option<AttentionId>,
+    permission: bool,
+    collapse: String,
 }
 
 /// One push to one phone, ready to send.
@@ -473,13 +600,6 @@ impl Watch {
         if !self.on(agent, device) {
             return Vec::new();
         }
-        let services = &self.push.inner.services;
-        let apns = (services.apns_key)();
-        let firebase = (services.fcm_key)();
-        if apns.is_none() && firebase.is_none() {
-            debug!("no push key, so no push");
-            return Vec::new();
-        }
         let attention = match held.alert {
             Alert::NeedsInput(id) => match self.store.get(&EntityKey::Attention(id)) {
                 Some(Entity::Attention(event)) => Some(event),
@@ -491,7 +611,6 @@ impl Watch {
         if held.reminder.is_some() && !self.waits(agent, attention) {
             return Vec::new();
         }
-        let kind = held.alert.kind(attention.map(|event| event.kind));
         let prompt = match held.alert {
             Alert::NeedsInput(id) => Some(id),
             _ => None,
@@ -503,76 +622,32 @@ impl Watch {
                 .as_deref()
                 .map(|line| clip(line, LINE_MAX)),
             body: notification.body.clone(),
-            agent,
+            agent: agent.to_string(),
             device,
             attention: prompt,
             options: attention.map(options).unwrap_or_default(),
         };
-        let plaintext = message.fit();
-        // A request only its card may answer comes with no options, and
-        // its push with no Deny button.
-        let permission = attention.is_some_and(|event| {
-            event.kind == AttentionKind::Permission && !event.options.is_empty()
-        });
-
-        let tokens: Vec<(PhoneId, PushToken)> = self
-            .push
-            .lock()
-            .tokens
-            .iter()
-            .filter(|(_, push)| push.kinds.contains(&kind))
-            .map(|(phone, push)| (*phone, push.clone()))
-            .collect();
-        let mut out = Vec::new();
-        for (phone, token) in tokens {
-            if self.push.shows(phone, agent, now)
+        let pushed = Pushed {
+            kind: held.alert.kind(attention.map(|event| event.kind)),
+            plaintext: message.fit(),
+            thread: agent.to_string(),
+            prompt,
+            // A request only its card may answer comes with no options,
+            // and its push with no Deny button.
+            permission: attention.is_some_and(|event| {
+                event.kind == AttentionKind::Permission && !event.options.is_empty()
+            }),
+            collapse: notification.id.clone(),
+        };
+        let skip = |phone| {
+            self.push.shows(phone, agent, now)
                 || held
                     .reminder
                     .as_ref()
                     .is_some_and(|phones| !phones.contains(&phone))
-            {
-                continue;
-            }
-            let has_key = match token.service {
-                PushService::Apns => apns.is_some(),
-                PushService::Fcm => firebase.is_some(),
-            };
-            if !has_key {
-                debug!(%phone, service = name(token.service), "no key for the phone's service, so no push");
-                continue;
-            }
-            let Some(public) = self.phone_key(phone, device) else {
-                debug!(%phone, "no push key for the phone, so no push");
-                continue;
-            };
-            let Ok(sealed) = seal::seal(&public, &plaintext) else {
-                warn!(%phone, "couldn't seal a push");
-                continue;
-            };
-            let sealed = STANDARD.encode(sealed);
-            let collapse = notification.id.clone();
-            let via = match (token.service, &apns, &firebase) {
-                (PushService::Apns, Some(key), _) => Via::Apns {
-                    key: key.clone(),
-                    payload: payload(agent, prompt, permission, &sealed),
-                    collapse,
-                },
-                (PushService::Fcm, _, Some(key)) => Via::Fcm {
-                    key: key.clone(),
-                    data: fcm::Data {
-                        c: sealed,
-                        e: prompt.map(|prompt| prompt.to_string()),
-                        t: agent.to_string(),
-                        k: kind,
-                        a: permission.then_some("permission"),
-                        n: collapse,
-                    },
-                },
-                _ => continue,
-            };
-            out.push(Outgoing { phone, token, via });
-        }
-        out
+        };
+        let key = |phone| phone_key(self.store.get(&EntityKey::Phone { phone, device }));
+        self.push.outgoing(&pushed, skip, key)
     }
 
     /// Whether `agent` still waits on the prompt `attention`.
@@ -598,14 +673,14 @@ impl Watch {
             Some(Entity::Workspace(workspace)) if workspace.device == device
         )
     }
+}
 
-    /// The push key `phone` paired with, from its entity here.
-    fn phone_key(&self, phone: PhoneId, device: DeviceId) -> Option<[u8; seal::KEY_LEN]> {
-        let Some(Entity::Phone(phone)) = self.store.get(&EntityKey::Phone { phone, device }) else {
-            return None;
-        };
-        STANDARD.decode(&phone.push_public).ok()?.try_into().ok()
-    }
+/// The push key a phone paired with, from its entity.
+fn phone_key(phone: Option<&Entity>) -> Option<[u8; seal::KEY_LEN]> {
+    let Some(Entity::Phone(phone)) = phone else {
+        return None;
+    };
+    STANDARD.decode(&phone.push_public).ok()?.try_into().ok()
 }
 
 /// What the sealed part holds.
@@ -615,7 +690,8 @@ struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     subtitle: Option<String>,
     body: String,
-    agent: AgentId,
+    /// The agent's ID, or what stands for it in a notice about no agent.
+    agent: String,
     device: DeviceId,
     #[serde(skip_serializing_if = "Option::is_none")]
     attention: Option<AttentionId>,
@@ -660,11 +736,11 @@ fn options(event: &AttentionEvent) -> Vec<AttentionOption> {
 /// The push APNs carries. Only the placeholder text is in the clear. A
 /// prompt sounds and breaks through Focus, as time-sensitive, and goes to
 /// the top of the summary.
-fn payload(agent: AgentId, prompt: Option<AttentionId>, permission: bool, sealed: &str) -> String {
+fn payload(thread: &str, prompt: Option<AttentionId>, permission: bool, sealed: &str) -> String {
     let mut aps = json!({
         "alert": { "title": TITLE, "body": BODY },
         "mutable-content": 1,
-        "thread-id": agent.to_string(),
+        "thread-id": thread,
     });
     if prompt.is_some() {
         aps["sound"] = json!("default");
@@ -769,5 +845,13 @@ pub fn presence(phone: PhoneId, agent: Option<AgentId>) {
 pub fn forget(phone: PhoneId) {
     if let Some(service) = PUSH.get() {
         service.forget(phone);
+    }
+}
+
+/// Pushes a notice about no agent to every phone that takes `kind`, with
+/// `about` where an agent's ID would be.
+pub fn announce(notification: &Notification, about: String, kind: PushKind) {
+    if let Some(service) = PUSH.get() {
+        service.announce(notification, about, kind);
     }
 }

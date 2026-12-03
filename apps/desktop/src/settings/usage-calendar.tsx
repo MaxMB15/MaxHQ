@@ -149,7 +149,7 @@ export const UsageCalendar = () => {
 	const calendar = useMemo(() => buildCalendar(days, count?.days ?? []), [days, count]);
 	const left = count ? leftOutText(count.left) : "";
 	return (
-		<Section title={translate("Usage")}>
+		<Section title={translate("Activity")}>
 			<div className="flex flex-col gap-2 px-4 pt-1 pb-3">
 				<Grid calendar={calendar} language={language} />
 				<div className="flex justify-end">

@@ -109,6 +109,7 @@ impl Login {
             login: LoginKind::ConfigDir,
             origin: None,
             model_server: None,
+            reset_notice: None,
         };
         Self { config, account }
     }

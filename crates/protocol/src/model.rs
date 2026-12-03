@@ -1213,6 +1213,11 @@ pub struct DeviceSettings {
     /// [`crate::message::DISPATCHER_CHATS_SINCE`] leaves it out.
     #[serde(default = "default_chat_gap_minutes")]
     pub chat_gap_minutes: u16,
+    /// How many hours before a banked Codex reset expires this device's
+    /// `maxd` sends a notice, or 0 for none. A `maxd` from before
+    /// [`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.
+    #[serde(default = "default_reset_notice_hours")]
+    pub reset_notice_hours: u16,
     /// Whether Claude Code agents on this device may use the claude.ai
     /// artifact tools, which publish, read and change pages on your
     /// claude.ai account. It applies to agents whose CLI starts after it
@@ -1276,6 +1281,7 @@ impl DeviceSettings {
             read_other_agents,
             dispatcher_acts,
             chat_gap_minutes,
+            reset_notice_hours,
             claude_artifacts,
             local_models,
             windows_shell,
@@ -1402,6 +1408,11 @@ impl DeviceSettings {
                 value: *chat_gap_minutes,
             });
         }
+        if differs(&|old| old.reset_notice_hours == *reset_notice_hours) {
+            changes.push(Change::ResetNoticeHours {
+                value: *reset_notice_hours,
+            });
+        }
         if differs(&|old| old.local_models == *local_models) {
             changes.push(Change::LocalModels {
                 value: local_models.clone(),
@@ -1452,6 +1463,7 @@ impl DeviceSettings {
             DeviceSettingChange::DispatcherActs { value } => self.dispatcher_acts = value,
             DeviceSettingChange::ClaudeArtifacts { value } => self.claude_artifacts = value,
             DeviceSettingChange::ChatGapMinutes { value } => self.chat_gap_minutes = value,
+            DeviceSettingChange::ResetNoticeHours { value } => self.reset_notice_hours = value,
             DeviceSettingChange::LocalModels { value } => self.local_models = value,
             DeviceSettingChange::WindowsShell { value } => self.windows_shell = value,
             DeviceSettingChange::AgentLimits { value } => self.agent_limits = value,
@@ -1528,6 +1540,7 @@ impl DeviceSettingChange {
             Self::DispatcherActs { .. } => crate::message::DISPATCHER_ADMIN_SINCE,
             Self::ClaudeArtifacts { .. } => crate::message::ARTIFACTS_SINCE,
             Self::ChatGapMinutes { .. } => crate::message::DISPATCHER_CHATS_SINCE,
+            Self::ResetNoticeHours { .. } => crate::message::RESET_NOTICE_SINCE,
             Self::LocalModels { .. } => crate::message::LOCAL_MODELS_SINCE,
             Self::WindowsShell { .. } => crate::message::WINDOWS_SHELL_SINCE,
             Self::AgentLimits { .. } => crate::message::AGENT_LIMITS_SINCE,
@@ -1679,6 +1692,11 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: u16,
     },
+    /// See [`DeviceSettings::reset_notice_hours`].
+    ResetNoticeHours {
+        /// What it becomes.
+        value: u16,
+    },
     /// See [`DeviceSettings::local_models`].
     LocalModels {
         /// What it becomes.
@@ -1775,6 +1793,10 @@ pub const DEFAULT_IDLE_RELEASE_MINUTES: u16 = 60;
 /// message unless you pick otherwise.
 pub const DEFAULT_CHAT_GAP_MINUTES: u16 = 30;
 
+/// A notice goes a day before a banked reset expires unless you pick
+/// otherwise.
+pub const DEFAULT_RESET_NOTICE_HOURS: u16 = 24;
+
 /// An agent keeps its newest 256 items in memory unless you pick otherwise.
 pub const DEFAULT_MEMORY_ITEMS: u16 = 256;
 
@@ -1803,6 +1825,10 @@ fn default_idle_release_minutes() -> u16 {
 
 fn default_chat_gap_minutes() -> u16 {
     DEFAULT_CHAT_GAP_MINUTES
+}
+
+fn default_reset_notice_hours() -> u16 {
+    DEFAULT_RESET_NOTICE_HOURS
 }
 
 fn default_memory_items() -> u16 {
@@ -1858,6 +1884,23 @@ pub struct Account {
     /// [`crate::message::LOCAL_MODELS_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_server: Option<ModelServerId>,
+    /// The last notice the account's device sent before one of its banked
+    /// resets expires, so the app can show it too. Unset until one goes in
+    /// this run of `maxd`, and from a `maxd` from before
+    /// [`crate::message::RESET_NOTICE_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_notice: Option<ResetNotice>,
+}
+
+/// A notice that one of an account's banked resets expires soon. Since
+/// protocol 82.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ResetNotice {
+    /// When the reset expires.
+    pub expires_at: Timestamp,
+    /// How many hours ahead the notice went, as
+    /// [`DeviceSettings::reset_notice_hours`] said then.
+    pub hours: u16,
 }
 
 /// How an account logs in.

@@ -95,6 +95,7 @@ mod push;
 // through it yet.
 #[allow(dead_code)]
 mod recipe;
+mod reset_notice;
 // XH's and XI's secret store. Nothing reads ChatGPT sign-ins from it
 // before XI's Codex broker.
 #[allow(dead_code)]
@@ -569,6 +570,10 @@ async fn serve() -> Result<Stopped, RunError> {
     spawn_task(
         "the notification log",
         notices::watch(hub.clone(), db.clone()),
+    );
+    spawn_task(
+        "the reset notices",
+        reset_notice::watch(hub.clone(), db.clone()),
     );
     start_phones(&hub, &db, &data);
     start_network_access(&hub, &db, &data, &socket);

@@ -1383,5 +1383,10 @@
 	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "Alle agents op {{name}} delen hooguit zoveel kernen. Alleen Linux houdt ze daaraan.",
 	"Memory by agent": "Geheugen per agent",
 	"Legend": "Legenda",
-	"Agents that use the most": "Agents die het meest gebruiken"
+	"Agents that use the most": "Agents die het meest gebruiken",
+	"Banked resets": "Opgespaarde resets",
+	"Banked resets on {{name}}": "Opgespaarde resets op {{name}}",
+	"Notice before one expires": "Melding voordat er een verloopt",
+	"1 day before by default": "Standaard 1 dag van tevoren",
+	"{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.": "{{name}} laat het je weten voordat een opgespaarde Codex-reset van een van zijn accounts verloopt, op de bel en op je telefoons, ook als de app dicht is."
 }

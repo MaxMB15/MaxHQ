@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
 	badgeRect,
 	laneXs,
+	type LoopEnd,
 	type LoopPath,
 	type LoopPlan,
 	type Point,
@@ -49,6 +50,27 @@ const crosses = (h: [Point, Point], v: [Point, Point]): boolean => {
 	const [top, bottom] = [Math.min(v[0].y, v[1].y), Math.max(v[0].y, v[1].y)];
 	return left < v[0].x && v[0].x < right && top < h[0].y && h[0].y < bottom;
 };
+
+// A box in a row with others right of it, 100 wide with its right edge at
+// `right`: its loops come up from below, 6 under it.
+const beside = (row: number, key: string, right: number): LoopEnd => ({
+	key,
+	top: row * ROW,
+	bottom: (row + 1) * ROW,
+	right,
+	under: { x: right - 25, y: (row + 1) * ROW + 6 },
+});
+
+const pairsOf = (path: LoopPath): [Point, Point][] =>
+	path.points.slice(1).map((p, k) => [path.points[k]!, p]);
+
+// Whether any line of one loop crosses any line of another.
+const anyLineCrossing = (paths: readonly LoopPath[]): boolean =>
+	paths.some((a, i) =>
+		paths.some(
+			(b, j) => i !== j && pairsOf(a).some((h) => pairsOf(b).some((v) => crosses(h, v)))
+		)
+	);
 
 // Whether any loop's line out or back crosses another loop's lane.
 const anyCrossing = (paths: readonly LoopPath[]): boolean =>
@@ -109,6 +131,52 @@ describe("routeLoops", () => {
 		const self = paths[0]!.points;
 		expect(self[0]!.y).toBeGreaterThan(self[3]!.y);
 		expect(anyCrossing(paths)).toBe(false);
+	});
+
+	it("comes up into a box from below when others sit right of it", () => {
+		const [path] = routeLoops([{ ...plan(3, 1), to: beside(1, "left", -100) }], SPACING);
+		expect(path!.points).toEqual([
+			{ x: 0, y: 3.5 * ROW },
+			{ x: 20, y: 3.5 * ROW },
+			{ x: 20, y: 2 * ROW + 6 },
+			{ x: -125, y: 2 * ROW + 6 },
+			{ x: -125, y: 2 * ROW },
+		]);
+		expect(path!.label).toEqual({ x: 20, y: (3.5 * ROW + 2 * ROW + 6) / 2 });
+	});
+
+	it("runs the leftmost end deepest under a row, so no channel crosses another's way up", () => {
+		const left = beside(1, "left", -325);
+		const middle = beside(1, "middle", -100);
+		const paths = routeLoops(
+			[
+				{ ...plan(3, 1), to: left },
+				{ ...plan(4, 1), to: middle },
+				{ ...plan(5, 1), to: middle },
+			],
+			SPACING
+		);
+		const channels = paths.map((path) => path.points.at(-2)!);
+		const ups = paths.map((path) => path.points.at(-1)!);
+		expect(new Set(ups.map((up) => up.x)).size).toBe(3);
+		for (const up of ups) expect(up.y).toBe(2 * ROW);
+		expect(channels[0]!.y).toBeGreaterThan(channels[1]!.y);
+		expect(channels[1]!.y).toBeGreaterThan(channels[2]!.y);
+		for (const channel of channels) expect(channel.y).toBeGreaterThan(2 * ROW);
+		expect(anyLineCrossing(paths)).toBe(false);
+	});
+
+	it("takes a loop that runs down left of one that runs up, on a box with others beside it", () => {
+		const box = beside(2, "box", -100);
+		const paths = routeLoops(
+			[
+				{ ...plan(4, 2), to: box },
+				{ ...plan(2, 0), from: box },
+			],
+			SPACING
+		);
+		expect(paths[0]!.points.at(-1)!.x).toBeLessThan(paths[1]!.points[0]!.x);
+		expect(anyLineCrossing(paths)).toBe(false);
 	});
 
 	it("puts no counter on another counter or on another loop's line where it has room", () => {

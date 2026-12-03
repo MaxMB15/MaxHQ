@@ -1752,5 +1752,8 @@
 	"Memory limit": "Speicherlimit",
 	"CLI": "CLI",
 	"Start now": "Jetzt starten",
-	"Let it run": "Laufen lassen"
+	"Let it run": "Laufen lassen",
+	"Activity": "Aktivität",
+	"A banked Codex reset expires soon": "Ein angesparter Codex-Reset läuft bald ab",
+	"{{time}} before": "{{time}} vorher"
 }

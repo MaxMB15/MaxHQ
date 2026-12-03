@@ -3206,6 +3206,14 @@ pub const RESET_CREDITS_SINCE: u32 = 58;
 /// one sends no dates, so the app shows only the count. Since protocol 72.
 pub const RESET_EXPIRY_SINCE: u32 = 72;
 
+/// The protocol version whose `maxd` first sends a notice before a banked
+/// Codex reset expires, as [`crate::model::DeviceSettingChange::ResetNoticeHours`]
+/// sets, shows it in [`crate::model::Account::reset_notice`], and logs it
+/// as a [`crate::notices::NoticeKind::ResetExpiring`] notice with no agent.
+/// An older one sends none. A client from before it gets no such notices
+/// from the log. Since protocol 82.
+pub const RESET_NOTICE_SINCE: u32 = 82;
+
 /// The protocol version whose `maxd` first answers the queries a program
 /// sends its terminal, such as where the cursor is, and says how the
 /// program reads input: [`crate::terminal::Terminal`]'s `reads_keys`,
@@ -4890,6 +4898,7 @@ mod tests {
                         read_other_agents: true,
                         dispatcher_acts: true,
                         chat_gap_minutes: 30,
+                        reset_notice_hours: 24,
                         local_models: Default::default(),
                         claude_artifacts: true,
                     },
@@ -6155,6 +6164,7 @@ mod tests {
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
+            reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
         };

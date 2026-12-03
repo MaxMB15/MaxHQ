@@ -165,6 +165,7 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -200,6 +201,7 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -259,6 +261,7 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -285,10 +288,11 @@ describe("device settings", () => {
 	it("can't change a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
-		// The default mode, both usage limits and the placement each say it.
+		// The default mode, both usage limits, the reset notice and the
+		// placement each say it.
 		expect(
 			within(await section("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(4);
+		).toHaveLength(5);
 	});
 
 	it("shows the network and pool new workspaces get", async () => {
@@ -332,6 +336,7 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -372,6 +377,7 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -426,6 +432,7 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -491,6 +498,7 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -1262,6 +1270,62 @@ describe("placement", () => {
 		expect(await within(region).findByText("Saved")).toBeInTheDocument();
 		expect(
 			within(region).getByRole("combobox", { name: "Placement, Prefer" })
+		).toBeInTheDocument();
+	});
+});
+
+describe("banked resets", () => {
+	const resets = (name: string) =>
+		screen.findByRole("region", { name: `Banked resets on ${name}` });
+
+	it("is 1 day before by default and saves Off, keeping the rest", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const region = await resets("Mac");
+		const picker = within(region).getByRole("combobox", {
+			name: "Notice before one expires, 1 day before",
+		});
+		fireEvent.click(picker);
+		const options = await screen.findAllByRole("option");
+		expect(options.map((o) => o.textContent)).toEqual([
+			"Off",
+			"1 hour before",
+			"1 day before",
+			"3 days before",
+		]);
+		fireEvent.pointerDown(options[0]!, { pointerType: "mouse" });
+		fireEvent.click(options[0]!);
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-mac",
+				reset_notice_hours: 0,
+				default_permission: "auto",
+				chat_gap_minutes: 30,
+			})
+		);
+		expect(await within(region).findByText("Saved")).toBeInTheDocument();
+	});
+
+	it("can't change on a maxd from before the setting", async () => {
+		const before = (source: DataSource): DataSource => ({
+			...source,
+			snapshot: async () => {
+				const snapshot = await source.snapshot();
+				const entities = snapshot.entities.map((e): Entity => {
+					if (e.entity !== "device_settings" || e.device !== "dev-devbox") return e;
+					const rest = { ...e };
+					delete rest.reset_notice_hours;
+					return rest;
+				});
+				return { ...snapshot, entities };
+			},
+		});
+		await renderDevice("link-devbox", "connected", before);
+		const region = await resets("devbox");
+		expect(within(region).getByRole("combobox")).toBeDisabled();
+		expect(
+			within(region).getByText("devbox's maxd is too old for this. Update it first.")
 		).toBeInTheDocument();
 	});
 });

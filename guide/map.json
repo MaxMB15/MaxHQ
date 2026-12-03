@@ -516,6 +516,8 @@
         "Claude Code agents continue",
         "Codex agents continue",
         "Continue after the limit",
+        "Banked resets",
+        "Notice before one expires",
         "Placement",
         "New agents you don't place"
       ],
