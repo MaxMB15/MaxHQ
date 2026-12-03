@@ -6,18 +6,28 @@ import { describe, expect, it } from "vitest";
 import type { LoopState, RunShape, RunSnapshot } from "../bindings";
 import { mockRunSnapshot, nodeState } from "../data/mock-workflow";
 import { NOW } from "../test/build";
+import { GATES, REVIEW_LOOPS, REVIEW_SHAPE } from "../test/workflow";
 import {
 	barLabel,
 	CARD,
+	canvasBadge,
 	columnLayout,
+	dashOffsets,
 	ELK_OPTIONS,
 	type ElkGraph,
 	elkGraph,
 	forwardEdges,
 	fromElk,
+	type LoopRoute,
 	loopRoutes,
+	type Point,
 	timeline,
 } from "./canvas";
+import { badgeRect, type Rect } from "./lanes";
+
+// Whether two rectangles don't overlap.
+const apart = (a: Rect, b: Rect): boolean =>
+	a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
 
 const SETTINGS = mockRunSnapshot(NOW, "t-20261101-example-settings");
 const SYNC = mockRunSnapshot(NOW, "t-20261101-example-sync");
@@ -73,19 +83,72 @@ describe("elkGraph", () => {
 			"elk.hierarchyHandling": "INCLUDE_CHILDREN",
 			"elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
 			"elk.edgeRouting": "ORTHOGONAL",
-			"elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+			"elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
 		});
+		expect(ELK_OPTIONS).not.toHaveProperty("elk.layered.mergeEdges");
 		expect(graph.children?.map((child) => child.id)).toEqual(["n:a", "g:g", "n:d"]);
 		expect(graph.children?.[1]?.children).toEqual([
 			{ id: "n:b", ...CARD },
 			{ id: "n:c", ...CARD },
 		]);
+	});
+
+	it("bundles a fan out from one port and a fan in to one port", () => {
+		const graph = elkGraph(SMALL);
 		expect(graph.edges?.map((edge) => [edge.sources[0], edge.targets[0]])).toEqual([
-			["n:a", "n:b"],
-			["n:a", "n:c"],
-			["n:b", "n:d"],
-			["n:c", "n:d"],
+			["n:a:out", "n:b"],
+			["n:a:out", "n:c"],
+			["n:b", "n:d:in"],
+			["n:c", "n:d:in"],
 		]);
+		expect(graph.children?.[0]).toMatchObject({
+			layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
+			ports: [{ id: "n:a:out", layoutOptions: { "elk.port.side": "SOUTH" } }],
+		});
+		expect(graph.children?.[2]?.ports).toEqual([
+			{ id: "n:d:in", layoutOptions: { "elk.port.side": "NORTH" } },
+		]);
+	});
+
+	it("keeps an edge out of a fan in when it leaves a fan out, so the two never share a line", () => {
+		const node = (id: string) => ({ id, label: id, group: null, lane: null, host: null });
+		const cross: RunShape = {
+			nodes: ["a1", "a2", "b1", "b2"].map(node),
+			edges: [
+				{ from: "a1", to: "b1" },
+				{ from: "a1", to: "b2" },
+				{ from: "a2", to: "b2" },
+			],
+			groups: [],
+			hash: "cross",
+		};
+		expect(elkGraph(cross).edges?.map((edge) => [edge.sources[0], edge.targets[0]])).toEqual([
+			["n:a1:out", "n:b1"],
+			["n:a1:out", "n:b2"],
+			["n:a2", "n:b2"],
+		]);
+	});
+
+	it("fans the review run out to its gates and back in", () => {
+		const edges = elkGraph(REVIEW_SHAPE).edges ?? [];
+		const byEnds = new Map(
+			forwardEdges(REVIEW_SHAPE).map(({ from, to }, i) => [`${from}->${to}`, edges[i]])
+		);
+		const ends = (from: string, to: string) => byEnds.get(`${from}->${to}`);
+		for (const gate of GATES) {
+			expect(ends("quality", gate)).toMatchObject({
+				sources: ["n:quality:out"],
+				targets: [`n:${gate}`],
+			});
+			expect(ends(gate, "integrate")).toMatchObject({
+				sources: [`n:${gate}`],
+				targets: ["n:integrate:in"],
+			});
+		}
+		expect(ends("plan", "implement")).toMatchObject({
+			sources: ["n:plan"],
+			targets: ["n:implement"],
+		});
 	});
 });
 
@@ -172,17 +235,64 @@ describe("columnLayout", () => {
 describe("loopRoutes", () => {
 	const layout = columnLayout(SMALL);
 	const right = Math.max(...layout.groups.map((g) => g.x + g.width));
+	const laneOf = (route: LoopRoute) => route.points[1]!.x;
 
-	it("draws loops that ran right of the widest node, the shortest nearest", () => {
+	it("draws loops that ran on lanes of their own, the one inside nearest", () => {
 		const routes = loopRoutes(
 			layout,
 			[loop("d", "a", 2), loop("c", "b", 1), loop("d", "b", 0)],
 			false
 		);
-		expect(routes.map((r) => `${r.loop.from}-${r.loop.to}`)).toEqual(["c-b", "d-a"]);
-		expect(routes[0]!.points[1]!.x).toBeGreaterThan(right);
-		expect(routes[1]!.points[1]!.x).toBeGreaterThan(routes[0]!.points[1]!.x);
-		expect(routes[1]!.tone).toBe("warn");
+		expect(routes.map((r) => `${r.loop.from}-${r.loop.to}`)).toEqual(["d-a", "c-b"]);
+		expect(laneOf(routes[1]!)).toBeGreaterThan(right);
+		expect(laneOf(routes[0]!)).toBeGreaterThan(laneOf(routes[1]!));
+		expect(routes[0]).toMatchObject({ tone: "warn", text: "2/3", badge: canvasBadge("2/3") });
+	});
+
+	it("sizes a counter to its text", () => {
+		expect(canvasBadge("4").width).toBeLessThan(canvasBadge("1/3").width);
+		expect(canvasBadge("12/20").width).toBeGreaterThan(canvasBadge("1/3").width);
+	});
+
+	it("keeps the review run's loops apart, each counter on its own lane", () => {
+		const review = columnLayout(REVIEW_SHAPE);
+		const routes = loopRoutes(review, REVIEW_LOOPS, false);
+		expect(routes.map((r) => r.text)).toEqual(["4", "1/3", "1/3"]);
+		const lanes = routes.map(laneOf);
+		expect(new Set(lanes).size).toBe(3);
+		// validate to integrate sits inside ci to integrate.
+		expect(lanes[2]).toBeGreaterThan(lanes[1]!);
+		const boxes = [...review.nodes.values(), ...review.groups];
+		const widest = Math.max(...boxes.map((box) => box.x + box.width));
+		for (const route of routes) {
+			expect(route.label.x).toBe(laneOf(route));
+			const rect = badgeRect(route.label, route.badge);
+			expect(rect.left).toBeGreaterThan(widest);
+			for (const other of routes) {
+				if (other !== route)
+					expect(apart(rect, badgeRect(other.label, other.badge))).toBe(true);
+			}
+		}
+	});
+
+	it("dashes a fan in's edges in step where they meet, and others from their start", () => {
+		const end = { x: 100, y: 100 };
+		const edge = (id: string, points: Point[]) => ({ id, from: id, to: "z", points });
+		const offsets = dashOffsets(
+			[
+				edge("a", [{ x: 0, y: 0 }, { x: 0, y: 50 }, { x: 100, y: 50 }, end]),
+				edge("b", [{ x: 100, y: 0 }, end]),
+				edge("c", [
+					{ x: 300, y: 0 },
+					{ x: 300, y: 31 },
+				]),
+			],
+			6
+		);
+		// 200 and 100 long: each one's dashes land in step at the shared end.
+		expect((200 + offsets.get("a")!) % 6).toBe(0);
+		expect((100 + offsets.get("b")!) % 6).toBe(0);
+		expect(offsets.get("c")).toBe(0);
 	});
 
 	it("draws loops that haven't run, quiet, when asked", () => {
