@@ -1681,5 +1681,9 @@
 	"Not counted until maxd is updated: {{names}}.": "Niet geteld tot maxd is bijgewerkt: {{names}}.",
 	"Couldn't count: {{names}}.": "Kon niet tellen: {{names}}.",
 	"Less": "Minder",
-	"Counting turns": "Beurten tellen"
+	"Counting turns": "Beurten tellen",
+	"Converted from {{format}} and resized to {{size}} px": "Geconverteerd van {{format}} en verkleind tot {{size}} px",
+	"Converted from {{format}}": "Geconverteerd van {{format}}",
+	"Resized to {{size}} px": "Verkleind tot {{size}} px",
+	"Compressed to fit": "Gecomprimeerd zodat het past"
 }

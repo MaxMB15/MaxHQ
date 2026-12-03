@@ -171,6 +171,7 @@ fn red_png() -> Staged {
             mime: Some("image/png".to_owned()),
             path: "/client/red.png".to_owned(),
             thumbnail: None,
+            fitted: None,
         },
         path: PathBuf::from(IMAGE),
         text: None,

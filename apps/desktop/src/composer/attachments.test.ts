@@ -136,6 +136,27 @@ describe("attachments", () => {
 		expect(states(store)).toEqual([["pasted-image.png", "staged"]]);
 	});
 
+	it("says when maxd converted or resized a picture so agents can take it", async () => {
+		const { store, source, context } = setup();
+		source.stagePasted.mockResolvedValueOnce(
+			staged(
+				attachment("IMG_1070.jpg", {
+					kind: "image",
+					mime: "image/jpeg",
+					bytes: 900_000,
+					fitted: { from: "HEIC", long_edge: 2000 },
+				})
+			)
+		);
+
+		store.getState().addBytes(context, "IMG_1070.heic", "image/heic", new Uint8Array(3));
+		await store.getState().settled();
+
+		const [chip] = store.getState().chips;
+		expect(chip!.name).toBe("IMG_1070.jpg");
+		expect(chipDetail(chip!)).toBe("Converted from HEIC and resized to 2000 px, 879 KB");
+	});
+
 	it("waits for every chip in flight to settle", async () => {
 		const { store, source, context } = setup();
 		const first = deferred<ActionResult[]>();

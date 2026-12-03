@@ -537,16 +537,17 @@ pub async fn pick_path(
         .transpose()
 }
 
-/// The image on the clipboard as PNG bytes, or an empty body when there's
-/// none. A clipboard holding files counts as having no image, since Finder
-/// puts the files' icons there too.
+/// The image on the clipboard as PNG, JPEG or HEIC bytes, or an empty body
+/// when there's none. A clipboard holding files counts as having no image,
+/// since Finder puts the files' icons there too, unless it's one picture
+/// file out of reach, such as a photo copied on a phone.
 ///
 /// It answers with raw bytes, which the generated bindings can't describe,
 /// so `src/native/files.ts` wraps it by hand.
 #[tauri::command]
 async fn read_clipboard_image() -> Result<Response, NativeError> {
-    let png = blocking(platform::clipboard_image).await?;
-    Ok(Response::new(png.unwrap_or_default()))
+    let image = blocking(platform::clipboard_image).await?;
+    Ok(Response::new(image.unwrap_or_default()))
 }
 
 /// A thumbnail of a dropped, pasted or picked path as PNG bytes, at most

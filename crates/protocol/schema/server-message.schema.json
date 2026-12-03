@@ -4116,6 +4116,17 @@
           "format": "uint64",
           "minimum": 0
         },
+        "fitted": {
+          "description": "What `maxd` did to a picture as it staged it, so it fits what agents\ntake. None when it goes as it came, and on an attachment read back\nlater. An older `maxd` leaves it out and fits nothing. Since\n[`crate::message::PICTURE_FITS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PictureFit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "description": "Names the attachment in [`crate::message::UserInput::attachments`].",
           "$ref": "#/$defs/AttachmentId"
@@ -14298,6 +14309,28 @@
       "description": "A token one device holds for one phone, kept across refreshes.",
       "type": "string",
       "format": "uuid"
+    },
+    "PictureFit": {
+      "description": "How a picture changed to fit what agents take: converted from a format\nthey can't read, shrunk to a long edge they take, or saved again smaller\nwhen neither is set.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The format it came in, such as `HEIC`, when it's now another.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "long_edge": {
+          "description": "The long edge it was shrunk to, in pixels, when it was.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
     },
     "Pin": {
       "description": "A pinned agent's place among the pins.",

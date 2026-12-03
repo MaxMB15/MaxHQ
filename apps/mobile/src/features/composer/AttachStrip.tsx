@@ -10,6 +10,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { previewOf } from "@maxhq/shared/agent-view/pictures";
+import { fittedNote } from "@maxhq/shared/composer/images";
 import { type StagedFile, uploadText } from "@maxhq/shared/composer/staging";
 import { fileLabel, middleTruncate } from "@maxhq/shared/pills/label";
 import { memo } from "react";
@@ -44,7 +45,7 @@ const Staged = memo(
 		);
 		const face = (file.ref && previewOf(file.ref)) ?? file.preview;
 		const failed = file.state === "failed";
-		const going = uploadText(file);
+		const going = uploadText(file) ?? fittedNote(file.ref?.fitted);
 		return (
 			<View style={[styles.file, failed && styles.failedFile]}>
 				{face ? (

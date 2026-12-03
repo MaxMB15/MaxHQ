@@ -233,6 +233,7 @@ mod tests {
             mime: Some("image/png".to_owned()),
             path: path.display().to_string(),
             thumbnail: None,
+            fitted: None,
         }];
         read_back.push(AttachmentRef {
             kind: AttachmentKind::File,

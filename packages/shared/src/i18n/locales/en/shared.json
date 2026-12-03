@@ -1681,5 +1681,9 @@
 	"Not counted until maxd is updated: {{names}}.": "Not counted until maxd is updated: {{names}}.",
 	"Couldn't count: {{names}}.": "Couldn't count: {{names}}.",
 	"Less": "Less",
-	"Counting turns": "Counting turns"
+	"Counting turns": "Counting turns",
+	"Converted from {{format}} and resized to {{size}} px": "Converted from {{format}} and resized to {{size}} px",
+	"Converted from {{format}}": "Converted from {{format}}",
+	"Resized to {{size}} px": "Resized to {{size}} px",
+	"Compressed to fit": "Compressed to fit"
 }

@@ -56,6 +56,7 @@ fn chart() -> AttachmentRef {
         mime: Some("image/png".to_owned()),
         path: "/tmp/maxhq-test/attachments/chart/chart.png".to_owned(),
         thumbnail: Some("data:image/png;base64,AAAA".to_owned()),
+        fitted: None,
     }
 }
 
@@ -604,6 +605,7 @@ fn a_show_answers_with_its_id_and_shows_the_visual() {
             mime: Some("text/html".to_owned()),
             path: "/tmp/maxhq-test/attachments/visual/visual-weekly-usage.html".to_owned(),
             thumbnail: None,
+            fitted: None,
         },
         replaces: None,
         from_file: false,

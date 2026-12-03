@@ -24,6 +24,7 @@ import type {
 import { refusalFor } from "./limits";
 import { type ComposerNative, type FileKind, guessPath, type PathInfo } from "./native";
 import { nameOf } from "@maxhq/shared/folders/path";
+import { fittedNote } from "@maxhq/shared/composer/images";
 import { failureOf } from "@maxhq/shared/composer/send";
 import { formatNumber, t as translate } from "@maxhq/shared/i18n";
 
@@ -677,11 +678,16 @@ const uploadDetail = ({ sent, total, state }: ChipUpload): string => {
 	return formatProgress(sent, total);
 };
 
-/** The chip's second line: what it is and its size, or where staging is. */
+/**
+ * The chip's second line: what it is and its size, where staging is, or
+ * what maxd did to a picture so agents can take it.
+ */
 export const chipDetail = (chip: Chip): string => {
 	if (chip.state === "failed") return chip.error ?? translate("Couldn't get it ready");
 	if (chip.state === "staging") return translate("Getting it ready");
 	if (chip.state === "uploading") return uploadDetail(chip.upload ?? starting(chip.bytes));
+	const fitted = fittedNote(chip.ref?.fitted);
+	if (fitted) return chip.bytes === null ? fitted : `${fitted}, ${formatBytes(chip.bytes)}`;
 	if (chip.upload)
 		return chip.bytes === null
 			? translate("Copied")

@@ -137,6 +137,8 @@ import {
 	intakeFailure,
 } from "./failure";
 import { EXCERPT_BUDGET } from "@maxhq/shared/composer/copies";
+import { pictureExtension, pictureMime, pictureName } from "@maxhq/shared/composer/images";
+import { nameOf } from "@maxhq/shared/folders/path";
 import { isOver, timelineFileOf } from "./file-drop";
 import { GitPillPreview, useGitHover } from "./git-pills";
 import { ImageNote } from "./image-note";
@@ -196,12 +198,16 @@ export type ComposerProps = {
 	readonly onSending?: (sending: boolean) => void;
 };
 
-/** The first free name among `pasted-image.png`, `pasted-image-2.png` and on. */
-const nextPastedImageName = (existing: readonly string[]): string => {
+/**
+ * The first free name among `pasted-image.png`, `pasted-image-2.png` and
+ * on, with `extension` in place of png.
+ */
+const nextPastedImageName = (existing: readonly string[], extension: string): string => {
 	const names = new Set(existing.map((name) => name.toLowerCase()));
-	if (!names.has("pasted-image.png")) return "pasted-image.png";
+	const first = `pasted-image.${extension}`;
+	if (!names.has(first)) return first;
 	for (let sequence = 2; ; sequence += 1) {
-		const candidate = `pasted-image-${sequence}.png`;
+		const candidate = `pasted-image-${sequence}.${extension}`;
 		if (!names.has(candidate)) return candidate;
 	}
 };
@@ -1095,16 +1101,20 @@ const ComposerBody = ({
 	const pasteFiles = async (files: readonly File[], text: string, put = toCaret) => {
 		try {
 			const paths = await native.readClipboardFiles();
-			if (paths.length > 0) {
-				put(filePills(attachments.getState().addPaths(context, paths)));
+			// A photo copied on a phone arrives as one file only the system may
+			// read, so the clipboard hands over its bytes too, and those go
+			// under the file's name.
+			const picture = paths.length <= 1 ? await native.readClipboardImage() : null;
+			if (picture) {
+				const mime = pictureMime(picture) ?? "image/png";
+				const name = paths[0]
+					? pictureName(nameOf(paths[0]), mime)
+					: nextPastedImageName(names(), pictureExtension(mime));
+				put(filePills([attachments.getState().addBytes(context, name, mime, picture)]));
 				return;
 			}
-			const png = await native.readClipboardImage();
-			if (png) {
-				const key = attachments
-					.getState()
-					.addBytes(context, nextPastedImageName(names()), "image/png", png);
-				put(filePills([key]));
+			if (paths.length > 0) {
+				put(filePills(attachments.getState().addPaths(context, paths)));
 				return;
 			}
 		} catch (failure) {

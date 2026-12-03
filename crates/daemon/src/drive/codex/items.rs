@@ -587,6 +587,7 @@ fn attachment_ref(kind: AttachmentKind, name: String, path: &str) -> AttachmentR
         mime: mime.map(str::to_owned),
         path: path.to_owned(),
         thumbnail,
+        fitted: None,
     }
 }
 
@@ -973,6 +974,7 @@ fn shown(path: &str) -> Vec<AttachmentRef> {
         mime: Some(mime.to_owned()),
         path: path.to_owned(),
         thumbnail: None,
+        fitted: None,
     }]
 }
 
@@ -1479,6 +1481,7 @@ mod tests {
                 mime: None,
                 path: path.to_owned(),
                 thumbnail: None,
+                fitted: None,
             },
             path: path.into(),
             text: None,

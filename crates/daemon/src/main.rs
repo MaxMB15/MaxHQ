@@ -79,6 +79,7 @@ mod notices;
 mod observe;
 mod peers;
 mod phones;
+mod picture;
 mod ports;
 mod posix_path;
 mod power;

@@ -869,6 +869,28 @@ pub struct AttachmentRef {
     /// A small preview of a picture as a `data:` URL, when `maxd` made one
     /// while it staged the file.
     pub thumbnail: Option<String>,
+    /// What `maxd` did to a picture as it staged it, so it fits what agents
+    /// take. None when it goes as it came, and on an attachment read back
+    /// later. An older `maxd` leaves it out and fits nothing. Since
+    /// [`crate::message::PICTURE_FITS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub fitted: Option<PictureFit>,
+}
+
+/// How a picture changed to fit what agents take: converted from a format
+/// they can't read, shrunk to a long edge they take, or saved again smaller
+/// when neither is set.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PictureFit {
+    /// The format it came in, such as `HEIC`, when it's now another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub from: Option<String>,
+    /// The long edge it was shrunk to, in pixels, when it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub long_edge: Option<u32>,
 }
 
 /// How a CLI takes an attachment.
@@ -950,6 +972,7 @@ mod tests {
             mime: Some("image/png".into()),
             path: "/tmp/maxhq/shot.png".into(),
             thumbnail: Some("data:image/png;base64,iVBORw0KGgo=".into()),
+            fitted: None,
         };
         let bodies = [
             ItemBody::UserMessage {
@@ -1183,6 +1206,7 @@ mod tests {
             mime: Some("text/html".into()),
             path: "/tmp/example/visual-weekly-usage.html".into(),
             thumbnail: None,
+            fitted: None,
         };
         let mut value = serde_json::to_value(item(ItemBody::AgentVisual {
             title: "Weekly usage".into(),

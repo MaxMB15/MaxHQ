@@ -1733,5 +1733,9 @@
 	"Not counted until maxd is updated: {{names}}.": "No se cuentan hasta que se actualice maxd: {{names}}.",
 	"Couldn't count: {{names}}.": "No se pudo contar: {{names}}.",
 	"Less": "Menos",
-	"Counting turns": "Contando turnos"
+	"Counting turns": "Contando turnos",
+	"Converted from {{format}} and resized to {{size}} px": "Convertido desde {{format}} y redimensionado a {{size}} px",
+	"Converted from {{format}}": "Convertido desde {{format}}",
+	"Resized to {{size}} px": "Redimensionado a {{size}} px",
+	"Compressed to fit": "Comprimido para que quepa"
 }

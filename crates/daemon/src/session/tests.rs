@@ -2269,6 +2269,7 @@ async fn a_show_copies_its_page_and_checks_what_it_replaces() {
                 mime: None,
                 path: page.display().to_string(),
                 thumbnail: None,
+                fitted: None,
             },
             replaces: None,
         },
@@ -3892,6 +3893,7 @@ fn showing(agent: AgentId, id: &AttachmentId, status: ItemStatus) -> TimelineIte
         mime: Some("image/png".into()),
         path: "/path/to/image.png".into(),
         thumbnail: None,
+        fitted: None,
     };
     let body = ItemBody::ToolCall {
         server: None,

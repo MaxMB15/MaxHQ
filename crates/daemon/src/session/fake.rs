@@ -1843,6 +1843,7 @@ impl AgentFiles for FakeFiles {
                     bytes: 0,
                     mime: None,
                     thumbnail: None,
+                    fitted: None,
                 }
             })
             .collect();
@@ -1915,6 +1916,7 @@ impl AgentFiles for FakeFiles {
                 bytes: text.len() as u64,
                 mime: Some("text/html".to_owned()),
                 thumbnail: None,
+                fitted: None,
             };
             Ok((attachment, text))
         });

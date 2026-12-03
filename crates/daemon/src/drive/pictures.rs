@@ -181,6 +181,7 @@ pub fn keep(
                 mime: Some(mime.to_owned()),
                 path: path.to_string_lossy().into_owned(),
                 thumbnail,
+                fitted: None,
             }
         })
         .collect()

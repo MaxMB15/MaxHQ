@@ -1681,5 +1681,9 @@
 	"Not counted until maxd is updated: {{names}}.": "Nicht gezählt, bis maxd aktualisiert ist: {{names}}.",
 	"Couldn't count: {{names}}.": "Konnte nicht zählen: {{names}}.",
 	"Less": "Weniger",
-	"Counting turns": "Züge werden gezählt"
+	"Counting turns": "Züge werden gezählt",
+	"Converted from {{format}} and resized to {{size}} px": "Aus {{format}} umgewandelt und auf {{size}} px verkleinert",
+	"Converted from {{format}}": "Aus {{format}} umgewandelt",
+	"Resized to {{size}} px": "Auf {{size}} px verkleinert",
+	"Compressed to fit": "Komprimiert, damit es passt"
 }

@@ -15,7 +15,6 @@
 //! `Attached files:` listing, which still reads back.
 
 use std::fs;
-use std::io::Cursor;
 use std::path::Path;
 
 use image::codecs::gif::GifEncoder;
@@ -23,9 +22,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::imageops::FilterType;
-use image::{
-    DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageFormat, ImageReader, ImageResult,
-};
+use image::{ImageError, ImageFormat, ImageResult};
 use maxhq_core::attached::{self, Attached};
 use maxhq_core::context::{self, Sent};
 use maxhq_protocol::context::InlineRef;
@@ -35,24 +32,12 @@ use serde_json::{json, Value};
 
 use super::wire;
 use crate::drive::Staged;
+use crate::picture::{self, LONG_EDGE};
 use crate::sidecar;
-use crate::thumbnail;
 
 /// How many bytes of files one message sends inline, before encoding. The
 /// API takes 32 MB a request once encoded, and base64 adds a third.
 pub const INLINE_BUDGET: u64 = 20 * 1024 * 1024;
-
-/// The longest edge a picture goes inline at, in pixels. A larger one goes
-/// shrunk to it, keeping its shape.
-pub const LONG_EDGE: u32 = 2000;
-
-/// How large a picture's file can be and still be read to shrink it.
-const PICTURE_READ_CAP: u64 = 64 * 1024 * 1024;
-
-/// How much memory a picture's pixels can take and still be shrunk. A
-/// 200-megapixel photo's take 600 MB. Past it the model opens the file by
-/// its path.
-const SHRINK_CAP: u64 = 640 * 1024 * 1024;
 
 /// The quality a shrunk JPEG is saved at, out of 100.
 const JPEG_QUALITY: u8 = 90;
@@ -186,6 +171,7 @@ pub fn parse(text: &str) -> (String, Vec<AttachmentRef>, Vec<InlineRef>) {
             bytes: 0,
             mime: None,
             path: line.path,
+            fitted: None,
         })
         .collect();
     (parsed.text, attachments, parsed.refs)
@@ -227,6 +213,7 @@ fn parse_listing(text: &str) -> (String, Vec<AttachmentRef>) {
             mime: None,
             path: path.to_owned(),
             thumbnail: None,
+            fitted: None,
         });
     }
     (typed.to_owned(), attachments)
@@ -281,7 +268,7 @@ fn inline_block(path: &Path, media: &str, budget: &mut u64) -> Inline {
     let most = if pdf {
         *budget
     } else {
-        (*budget).max(PICTURE_READ_CAP)
+        (*budget).max(picture::READ_CAP)
     };
     if meta.len() > most {
         return Inline::TooLarge;
@@ -327,49 +314,32 @@ fn fit(bytes: Vec<u8>, media: &str) -> Option<Vec<u8>> {
 }
 
 /// The picture shrunk to fit `LONG_EDGE` and encoded as `format`, or none
-/// when it already fits. Only the header is read to tell.
+/// when it already fits. Only the header is read to tell. Staging fits
+/// most pictures already (see [`crate::picture`]), so this is for one that
+/// came another way.
 fn shrink(bytes: &[u8], format: ImageFormat) -> ImageResult<Option<Vec<u8>>> {
-    let reader = || ImageReader::new(Cursor::new(bytes)).with_guessed_format();
-    let (width, height) = reader()?.into_dimensions()?;
-    if width.max(height) <= LONG_EDGE {
+    if picture::long_edge(bytes)? <= LONG_EDGE {
         return Ok(None);
     }
-    let mut decoder = thumbnail::open(bytes, SHRINK_CAP)?;
-    // A camera's photo stores its rotation apart from its pixels, and the
-    // copy made here keeps no such note, so the rotation goes in the pixels.
-    let orientation = decoder.orientation()?;
-    let profile = decoder.icc_profile().ok().flatten();
-    let mut picture = DynamicImage::from_decoder(decoder)?;
-    picture.apply_orientation(orientation);
-    let picture = picture.resize(LONG_EDGE, LONG_EDGE, FilterType::CatmullRom);
+    let (decoded, profile) = picture::decode(bytes)?;
+    let shrunk = decoded.resize(LONG_EDGE, LONG_EDGE, FilterType::CatmullRom);
     let mut out = Vec::new();
     match format {
-        ImageFormat::Png => encode(&picture, PngEncoder::new(&mut out), profile)?,
-        ImageFormat::Jpeg => encode(
-            &picture,
+        ImageFormat::Png => picture::encode(&shrunk, PngEncoder::new(&mut out), profile)?,
+        ImageFormat::Jpeg => picture::encode(
+            &shrunk,
             JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY),
             profile,
         )?,
         // A GIF keeps its first frame only.
-        ImageFormat::Gif => encode(&picture, GifEncoder::new(&mut out), profile)?,
+        ImageFormat::Gif => picture::encode(&shrunk, GifEncoder::new(&mut out), profile)?,
         // The only WebP encoder here is lossless.
-        ImageFormat::WebP => encode(&picture, WebPEncoder::new_lossless(&mut out), profile)?,
+        ImageFormat::WebP => {
+            picture::encode(&shrunk, WebPEncoder::new_lossless(&mut out), profile)?
+        }
         _ => return Ok(None),
     }
     Ok(Some(out))
-}
-
-/// Encodes a picture, with its color profile where the format holds one.
-fn encode(
-    picture: &DynamicImage,
-    mut encoder: impl ImageEncoder,
-    profile: Option<Vec<u8>>,
-) -> ImageResult<()> {
-    if let Some(profile) = profile {
-        // A format without color profiles still takes the picture.
-        encoder.set_icc_profile(profile).ok();
-    }
-    picture.write_with_encoder(encoder)
 }
 
 /// Standard base64 with padding.
@@ -413,6 +383,7 @@ mod tests {
                 mime: mime.map(str::to_owned),
                 path: format!("/client/{name}"),
                 thumbnail: None,
+                fitted: None,
             },
             path: dir.join(name),
             text: None,
@@ -629,7 +600,7 @@ mod tests {
         bytes.extend([0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0]);
         bytes.extend([0; 16]);
         bytes.extend([0xff, 0xd9]);
-        assert!(thumbnail::open(&bytes, SHRINK_CAP).is_ok());
+        assert!(crate::thumbnail::open(&bytes, picture::DECODE_CAP).is_ok());
     }
 
     /// A picture with a gradient, so a resize has something to blend.

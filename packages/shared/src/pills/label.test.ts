@@ -24,6 +24,7 @@ describe("pill labels", () => {
 
 	it("calls a pasted picture by its number and a folder with a slash", () => {
 		expect(fileLabel({ name: "pasted-image-2.png", kind: "image" }, 3)).toBe("Image 3");
+		expect(fileLabel({ name: "pasted-image.jpg", kind: "image" }, 1)).toBe("Image 1");
 		expect(fileLabel({ name: "shot.png", kind: "image" }, 1)).toBe("shot.png");
 		expect(fileLabel({ name: "src", kind: "folder" }, undefined)).toBe("src/");
 	});
