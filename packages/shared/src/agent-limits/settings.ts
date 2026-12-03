@@ -28,15 +28,18 @@ export const keepsAgentLimits = (view: ViewState, device: DeviceId): boolean => 
 	return protocol !== null && protocol >= AGENT_LIMITS_SINCE;
 };
 
+/** `limits` with the defaults for what it leaves out. */
+export const filledAgentLimits = (
+	limits: AgentLimits | null | undefined
+): Required<AgentLimits> => ({
+	memory_mode: limits?.memory_mode ?? "gentle",
+	memory_cap_gib: limits?.memory_cap_gib ?? null,
+	cores: limits?.cores ?? null,
+});
+
 /** A device's choices, with the defaults for what it leaves out. */
-export const agentLimitsOf = (view: ViewState, device: DeviceId): Required<AgentLimits> => {
-	const limits = view.tables.device_settings.get(device)?.agent_limits;
-	return {
-		memory_mode: limits?.memory_mode ?? "gentle",
-		memory_cap_gib: limits?.memory_cap_gib ?? null,
-		cores: limits?.cores ?? null,
-	};
-};
+export const agentLimitsOf = (view: ViewState, device: DeviceId): Required<AgentLimits> =>
+	filledAgentLimits(view.tables.device_settings.get(device)?.agent_limits);
 
 /** The modes, mildest first. */
 export const MEMORY_MODES: readonly MemoryMode[] = ["off", "gentle", "firm"];

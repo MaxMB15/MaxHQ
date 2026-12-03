@@ -1375,5 +1375,13 @@
 	"One switch covers MaxHQ, this Mac's maxd and the agents they start.": "One switch covers MaxHQ, this Mac's maxd and the agents they start.",
 	"This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.": "This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.",
 	"Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.": "Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.",
-	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder."
+	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.",
+	"When {{name}} runs short of memory": "When {{name}} runs short of memory",
+	"Memory mode": "Memory mode",
+	"Also cap agents at": "Also cap agents at",
+	"Also cap agents' CPU at": "Also cap agents' CPU at",
+	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "All agents on {{name}} share at most this many cores. Only Linux holds them to it.",
+	"Memory by agent": "Memory by agent",
+	"Legend": "Legend",
+	"Agents that use the most": "Agents that use the most"
 }

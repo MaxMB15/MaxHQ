@@ -743,15 +743,15 @@ export type DataSource = HelperCalls & {
 		signal: ProcessSignal
 	) => Promise<ActionResult>;
 	/**
-	 * Stops one process in an agent's tree that its usage named, by its pid
-	 * and start: asks it to end, then ends it after a few seconds. Its device
-	 * refuses one that isn't the agent's, has already ended, or is the
-	 * agent's CLI.
+	 * Stops one process in an agent's tree, named by its pid and start: its
+	 * device asks it to end and ends it after a few seconds. The device
+	 * refuses a process that isn't the agent's, one already gone, and the
+	 * agent's own CLI.
 	 */
 	readonly stopProcess: (agent: AgentId, pid: number, start: number) => Promise<ActionResult>;
-	/** Lets a runaway process run, so its card stays away for the rest of its life. */
+	/** Stops warning about one process of an agent that runs away, for its life. */
 	readonly letProcessRun: (agent: AgentId, pid: number, start: number) => Promise<ActionResult>;
-	/** Starts an agent's turn that waits in line for memory now. */
+	/** Sends an agent's messages that wait for memory now, ahead of the memory line. */
 	readonly startNow: (agent: AgentId) => Promise<ActionResult>;
 	/** One version of a note from a device's copy, its head when `version` is null. */
 	readonly readNote: (

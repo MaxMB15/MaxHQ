@@ -170,6 +170,17 @@ export const ACTIONS: Case[] = [
 		{ kind: "set_model", agent: "agent-1", model: "gpt-5.5", account: "account-2" },
 	],
 	["stopAgent", (s) => s.stopAgent("agent-1"), { kind: "stop_agent", agent: "agent-1" }],
+	[
+		"stopProcess",
+		(s) => s.stopProcess("agent-1", 4242, 1_700_000),
+		{ kind: "stop_process", agent: "agent-1", pid: 4242, start: 1_700_000 },
+	],
+	[
+		"letProcessRun",
+		(s) => s.letProcessRun("agent-1", 4242, 1_700_000),
+		{ kind: "let_process_run", agent: "agent-1", pid: 4242, start: 1_700_000 },
+	],
+	["startNow", (s) => s.startNow("agent-1"), { kind: "start_now", agent: "agent-1" }],
 	["deleteAgent", (s) => s.deleteAgent("agent-1"), { kind: "delete_agent", agent: "agent-1" }],
 	[
 		"moveAgent",

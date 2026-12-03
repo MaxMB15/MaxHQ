@@ -1375,5 +1375,13 @@
 	"One switch covers MaxHQ, this Mac's maxd and the agents they start.": "Ein Schalter gilt für MaxHQ, den maxd dieses Macs und die Agenten, die sie starten.",
 	"This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.": "Der maxd dieses Macs läuft aus {{path}}, außerhalb von MaxHQ, daher fragt macOS getrennt danach. Füge diese Datei mit der Taste + ebenfalls unter Festplattenvollzugriff hinzu.",
 	"Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.": "Ohne ihn fragt macOS nach, bevor MaxHQ oder ein Agent deinen Schreibtisch-, Dokumente- oder Downloads-Ordner, ein Laufwerk oder die Daten einer anderen App liest, einmal für jeden. Die Systemeinstellungen bitten eventuell darum, MaxHQ zu beenden und neu zu öffnen, nachdem du ihn einschaltest.",
-	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "Mit ihm können Agenten alles lesen, was dein Account lesen kann, auch Mail, Nachrichten und Browserdaten. Ohne ihn fragt macOS einmal für jeden Ordner."
+	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "Mit ihm können Agenten alles lesen, was dein Account lesen kann, auch Mail, Nachrichten und Browserdaten. Ohne ihn fragt macOS einmal für jeden Ordner.",
+	"When {{name}} runs short of memory": "Wenn {{name}} der Arbeitsspeicher knapp wird",
+	"Memory mode": "Speichermodus",
+	"Also cap agents at": "Agenten außerdem begrenzen auf",
+	"Also cap agents' CPU at": "CPU der Agenten außerdem begrenzen auf",
+	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "Alle Agenten auf {{name}} teilen sich höchstens so viele Kerne. Nur Linux hält sie daran.",
+	"Memory by agent": "Arbeitsspeicher pro Agent",
+	"Legend": "Legende",
+	"Agents that use the most": "Agenten mit dem höchsten Verbrauch"
 }

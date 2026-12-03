@@ -185,7 +185,7 @@ export const attempt = (action: () => Promise<ActionResult>): Promise<ActionResu
 
 /** What the composer asked maxd to do, which its failure text names. */
 export type ComposerAction =
-	"send" | "steer" | "unqueue" | "stop" | "model" | "effort" | "permission";
+	"send" | "steer" | "unqueue" | "start" | "stop" | "model" | "effort" | "permission";
 
 const TRIED: Record<ComposerAction, string> = {
 	get send() {
@@ -196,6 +196,9 @@ const TRIED: Record<ComposerAction, string> = {
 	},
 	get unqueue() {
 		return t("take the message back");
+	},
+	get start() {
+		return t("start it now");
 	},
 	get stop() {
 		return t("stop the turn");

@@ -374,6 +374,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					onLink={shownPulls(agent).length === 0 ? () => setLinking(true) : undefined}
 					onMove={movable ? () => setMoving(true) : undefined}
 					moveOff={movable ? moveBlocked(view, agent) : null}
+					onFail={fail}
 					onDelete={
 						deletable
 							? () => {

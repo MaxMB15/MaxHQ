@@ -172,10 +172,7 @@ const NOT_RUNNING = "That agent isn't running, so it has no processes to stop.";
 export const mockProcesses = (
 	now: () => Timestamp,
 	agentOf: (agent: AgentId) => Agent | undefined
-): Pick<
-	DataSource,
-	"listProcesses" | "signalProcess" | "stopProcess" | "letProcessRun" | "startNow"
-> => {
+): Pick<DataSource, "listProcesses" | "signalProcess"> => {
 	const made = now();
 	const gone = new Set<string>();
 
@@ -222,18 +219,6 @@ export const mockProcesses = (
 		].filter((p) => !gone.has(`${agent.id}:${p.pid}`));
 	};
 
-	// Why a process named by pid and start can't be stopped, or null when it can.
-	const whyNot = (holder: Agent, pid: number, start: number): string | null => {
-		const found = treeOf(holder).find((p) => p.pid === pid);
-		return !found
-			? "that process isn't running in the agent's tree any more"
-			: found.start !== start
-				? "that process has exited, and its pid now names another one"
-				: found.cli
-					? "that's the agent itself, so stop the agent instead"
-					: null;
-	};
-
 	return {
 		listProcesses: async (id) => {
 			const agent = agentOf(id);
@@ -247,32 +232,17 @@ export const mockProcesses = (
 				return { status: "error", error: { kind: "not_found", what: `agent ${id}` } };
 			const holder = holderOf(agent);
 			if (holder.pid === null) return refused(NOT_RUNNING);
-			const why = whyNot(holder, pid, start);
+			const found = treeOf(holder).find((p) => p.pid === pid);
+			const why = !found
+				? "that process isn't running in the agent's tree any more"
+				: found.start !== start
+					? "that process has exited, and its pid now names another one"
+					: found.cli
+						? "that's the agent itself, so stop the agent instead"
+						: null;
 			if (why) return refused(`Couldn't stop that process: ${why}`);
 			if (signal === "kill" || !HOLDS_ON.has(pid)) gone.add(`${holder.id}:${pid}`);
 			return DONE;
-		},
-		// Stop sends Kill after its grace time, so a worker that holds on ends too.
-		stopProcess: async (id, pid, start) => {
-			const agent = agentOf(id);
-			if (!agent)
-				return { status: "error", error: { kind: "not_found", what: `agent ${id}` } };
-			const holder = holderOf(agent);
-			if (holder.pid === null) return refused(NOT_RUNNING);
-			const why = whyNot(holder, pid, start);
-			if (why) return refused(`Couldn't stop that process: ${why}`);
-			gone.add(`${holder.id}:${pid}`);
-			return DONE;
-		},
-		letProcessRun: async (id) =>
-			agentOf(id)
-				? DONE
-				: { status: "error", error: { kind: "not_found", what: `agent ${id}` } },
-		startNow: async (id) => {
-			const agent = agentOf(id);
-			if (!agent)
-				return { status: "error", error: { kind: "not_found", what: `agent ${id}` } };
-			return agent.usage?.waiting ? DONE : refused("Nothing of this agent waits for memory.");
 		},
 	};
 };

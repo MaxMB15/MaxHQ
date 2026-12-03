@@ -8,6 +8,7 @@ import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import type { DataSource } from "@maxhq/shared/data/source";
 import {
+	AGENT_LIMITS_SINCE,
 	type Entity,
 	FCM_SINCE,
 	type NetworkAccess,
@@ -716,7 +717,7 @@ describe("idle agents", () => {
 		expect(await after("devbox")).toHaveTextContent("1 hour");
 		expect(
 			within(await idle("devbox")).getByText(
-				"maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message."
+				"maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message. Under memory pressure MaxHQ uses 10 minutes."
 			)
 		).toBeInTheDocument();
 	});
@@ -898,7 +899,140 @@ describe("memory", () => {
 		expect(await items("devbox")).toBeDisabled();
 		expect(await history("devbox")).toBeDisabled();
 		const region = await memory("devbox");
-		expect(within(region).getAllByText("Connect to devbox to change it.")).toHaveLength(2);
+		// The two above, and the memory mode, the agent cap and the CPU cap.
+		expect(within(region).getAllByText("Connect to devbox to change it.")).toHaveLength(5);
+	});
+});
+
+describe("agent limits", () => {
+	const memory = (name: string) => screen.findByRole("region", { name: `Memory on ${name}` });
+	const modes = async (name: string) =>
+		within(await memory(name)).getByRole("group", { name: "Memory mode" });
+	const cap = async (name: string) =>
+		within(await memory(name)).getByRole("combobox", { name: /^Also cap agents at,/ });
+	const cores = async (name: string) =>
+		within(await memory(name)).queryByRole("combobox", { name: /^Also cap agents' CPU at,/ });
+	const pressed = async (name: string) =>
+		within(await modes(name))
+			.getAllByRole("button")
+			.filter((button) => button.getAttribute("aria-pressed") === "true")
+			.map((button) => button.textContent);
+
+	it("reads Gentle and no cap by default, with what each does", async () => {
+		await renderDevice("link-mac");
+		expect(await pressed("Mac")).toEqual(["Gentle"]);
+		expect(await cap("Mac")).toHaveTextContent("No cap");
+		const region = await memory("Mac");
+		expect(within(region).getByText("When Mac runs short of memory")).toBeInTheDocument();
+		expect(
+			within(region).getByText(
+				"When the system warns, MaxHQ releases idle agents sooner and restarts big CLIs between turns. Running turns are never stopped."
+			)
+		).toBeInTheDocument();
+		// A Mac can't hold a cap on cores.
+		expect(await cores("Mac")).toBeNull();
+	});
+
+	it("shows what the agents use, how short memory is and who uses the most", async () => {
+		await renderDevice("link-mac");
+		const region = await memory("Mac");
+		expect(within(region).getByText(/^Agents use /)).toBeInTheDocument();
+		expect(within(region).getByText("Mac memory: Warning")).toBeInTheDocument();
+		expect(within(region).getByRole("img", { name: "Memory by agent" })).toBeInTheDocument();
+		const legend = within(region).getByRole("list", { name: "Legend" });
+		expect(within(legend).getByText("Release checklist")).toBeInTheDocument();
+		const top = within(region).getByRole("list", { name: "Agents that use the most" });
+		const first = within(top).getAllByRole("listitem")[0];
+		expect(first).toHaveTextContent("Release checklist");
+		expect(first).toHaveTextContent("Growing");
+		expect(screen.queryByTestId("agent-cap")).toBeNull();
+	});
+
+	it("says the idle time shortens under memory pressure, but not when Off", async () => {
+		const { source } = await renderDevice("link-mac");
+		const idle = await screen.findByRole("region", { name: "Idle agents on Mac" });
+		expect(
+			within(idle).getByText(/Under memory pressure MaxHQ uses 10 minutes\.$/)
+		).toBeInTheDocument();
+
+		vi.spyOn(source, "setDeviceSettings");
+		fireEvent.click(within(await modes("Mac")).getByRole("button", { name: "Off" }));
+		await waitFor(() => expect(within(idle).queryByText(/Under memory pressure/)).toBeNull());
+	});
+
+	it("saves Firm, keeping the cap and the other settings", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		fireEvent.click(within(await modes("Mac")).getByRole("button", { name: "Firm" }));
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-mac",
+				agent_limits: { memory_mode: "firm", memory_cap_gib: null, cores: null },
+				memory_items: 256,
+				idle_release_minutes: 60,
+			})
+		);
+		expect(await within(await memory("Mac")).findByText("Saved")).toBeInTheDocument();
+		expect(await pressed("Mac")).toEqual(["Firm"]);
+	});
+
+	it("saves a cap and marks it on the bar", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		await choose(await cap("Mac"), "16 GB");
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-mac",
+				agent_limits: { memory_mode: "gentle", memory_cap_gib: 16, cores: null },
+			})
+		);
+		expect(await cap("Mac")).toHaveTextContent("16 GB");
+		expect(await screen.findByTestId("agent-cap")).toHaveTextContent("16 GB");
+	});
+
+	it("offers a core cap on Linux, saying when its maxd can't hold one", async () => {
+		const { source } = await renderDevice("link-devbox");
+		const region = await memory("devbox");
+		expect(await cores("devbox")).toHaveTextContent("No cap");
+		expect(
+			within(region).getByText("maxd's service needs cgroup delegation.")
+		).toBeInTheDocument();
+		expect(within(region).getByText("devbox memory: Normal")).toBeInTheDocument();
+
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const picker = await cores("devbox");
+		if (!picker) throw new Error("No core cap");
+		await choose(picker, "4 cores");
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-devbox",
+				agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: 4 },
+			})
+		);
+	});
+
+	it("can't change on a maxd from before the limits", async () => {
+		await renderDevice("link-devbox", "connected", devboxAs("linux", AGENT_LIMITS_SINCE - 1));
+		for (const button of within(await modes("devbox")).getAllByRole("button"))
+			expect(button).toBeDisabled();
+		expect(await cap("devbox")).toBeDisabled();
+		expect(await cores("devbox")).toBeDisabled();
+		expect(
+			within(await memory("devbox")).getAllByText(
+				"devbox's maxd is too old for these. Update it first."
+			)
+		).toHaveLength(3);
+		const idle = await screen.findByRole("region", { name: "Idle agents on devbox" });
+		expect(within(idle).queryByText(/Under memory pressure/)).toBeNull();
+	});
+
+	it("can't change on a device that isn't connected", async () => {
+		await renderDevice("link-devbox", "tailscale_off");
+		expect(await cap("devbox")).toBeDisabled();
+		for (const button of within(await modes("devbox")).getAllByRole("button"))
+			expect(button).toBeDisabled();
 	});
 });
 

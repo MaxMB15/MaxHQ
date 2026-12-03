@@ -242,7 +242,7 @@ export type SettingsWhy = {
 	readonly artifacts: string | null;
 	/** The local model settings, which need a `maxd` that runs local models. */
 	readonly local: string | null;
-	/** What agents may use of the device's memory and CPU. */
+	/** The memory and CPU limits for agents. */
 	readonly agentLimits: string | null;
 };
 

@@ -77,9 +77,9 @@ describe("processRows", () => {
 			diagnostics([use({ pid: 1, cpu_now: 5 }), use({ pid: 2, agent: "a", cpu_now: 80 })]),
 			view
 		);
-		expect(rows.map((r) => [r.name, r.cpu])).toEqual([
-			["Fix the build", "80%"],
-			["node", "5%"],
+		expect(rows.map((r) => [r.name, r.cpu, r.agent])).toEqual([
+			["Fix the build", "80%", "a"],
+			["node", "5%", null],
 		]);
 	});
 });

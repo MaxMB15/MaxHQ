@@ -10,7 +10,7 @@
 
 import { t } from "../i18n";
 
-import type { HostLoad, Timestamp, UseBucket } from "../bindings";
+import type { AgentId, HostLoad, Timestamp, UseBucket } from "../bindings";
 import type { ViewState } from "../view/replica";
 import { formatMemory } from "./memory";
 import type { Diagnostics } from "./wire";
@@ -81,6 +81,8 @@ export const cpuBars = (buckets: readonly UseBucket[]): CpuBar[] => {
 /** One row of the busiest processes. */
 export type ProcessRow = {
 	readonly pid: number;
+	/** The agent that started it, which can stop it, or null. */
+	readonly agent: AgentId | null;
 	/** The agent's title, or the command's first word. */
 	readonly name: string;
 	readonly command: string;
@@ -95,6 +97,7 @@ export const processRows = (diagnostics: Diagnostics, view: ViewState): ProcessR
 		.sort((a, b) => b.cpu_now - a.cpu_now)
 		.map((p) => ({
 			pid: p.pid,
+			agent: p.agent,
 			name:
 				(p.agent ? view.tables.agent.get(p.agent)?.title : undefined) ??
 				p.command.split(" ")[0] ??

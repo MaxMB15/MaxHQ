@@ -48,6 +48,12 @@ import { runName } from "../workflow/select";
 
 import { mockCliLogins } from "./mock-cli-login";
 import { dispatcherEntities, mockDispatcher } from "./mock-dispatcher";
+import {
+	MOCK_MEMORY_MESSAGE,
+	MOCK_WAITING_AGENT,
+	mockLimitCalls,
+	withMockLimits,
+} from "./mock-limits";
 import { mockProcesses } from "./mock-processes";
 import { mockPulls } from "./mock-pulls";
 import { MOCK_TEST_HOST_SETTINGS, mockTestHosts } from "./mock-test-hosts";
@@ -384,7 +390,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const now = options.now ?? Date.now;
 	const stepMs = options.stepMs ?? STEP_MS;
 	let base: Entity[] = [
-		...mockEntities(now()),
+		...withMockLimits(mockEntities(now()), now()),
 		...mockLocalEntities(now()),
 		...mockStarted(now()),
 		...SETTINGS,
@@ -469,6 +475,45 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const listeners = new Set<(delta: Delta) => void>();
 	let ticker: ReturnType<typeof setInterval> | null = null;
 	const timelines = createMockTimelines({ now, stream: options.tick !== false });
+	// Stop, Let it run and Start now change what the agent and its device
+	// report, and Start now sends the message that waited for memory.
+	const limits = mockLimitCalls(
+		(id) => {
+			const found = current.get(`agent:${id}`);
+			return found?.entity === "agent" ? found : undefined;
+		},
+		(id, usage, device) => {
+			const record = current.get(`agent:${id}`);
+			const workspace =
+				record?.entity === "agent"
+					? current.get(`workspace:${record.workspace}`)
+					: undefined;
+			const on = workspace?.entity === "workspace" ? workspace.device : null;
+			update((e) => {
+				if (e.entity === "agent" && e.id === id) return { ...e, usage };
+				if (e.entity === "device" && e.id === on && e.limits)
+					return { ...e, limits: device(e.limits) };
+				return e;
+			});
+		}
+	);
+	const limitCalls: Pick<DataSource, "stopProcess" | "letProcessRun" | "startNow"> = {
+		...limits,
+		startNow: async (agent) => {
+			const result = await limits.startNow(agent);
+			if (
+				agent === MOCK_WAITING_AGENT &&
+				result.status === "ok" &&
+				result.data.status === "done"
+			)
+				timelines.amend(agent, MOCK_MEMORY_MESSAGE, (item) =>
+					item.kind === "user_message"
+						? { ...item, delivery: "sent", status: "completed", completed_at: now() }
+						: item
+				);
+			return result;
+		},
+	};
 	const runs = mockRunSnapshots(now());
 
 	const build = (): Map<string, Entity> => {
@@ -1472,6 +1517,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		setModel: done,
 		setEffort: done,
 		stopAgent: done,
+		...limitCalls,
 		deleteAgent,
 		moveAgent,
 		renameAgent,

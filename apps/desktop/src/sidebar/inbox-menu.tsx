@@ -6,8 +6,9 @@
 // the same things, for one agent or several: settle, snooze, pin, whether
 // auto-settle may settle them, and delete for the ones MaxHQ holds. A
 // right-click on a selected row acts on the whole selection, and on one
-// agent the row's menu also renames it, opens its folder in an editor and
-// copies its folder path, branch or session ID.
+// agent the row's menu also renames it, opens its folder in an editor,
+// copies its folder path, branch or session ID, and shows its memory and
+// CPU with their settings.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -31,6 +32,7 @@ import {
 } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
+import { AgentLimitsItems } from "@/agent-limits/menu-items";
 import { CopyItem } from "@/agent-view/header-menu";
 import { type EditorChoice, OpenInItem, OpenInSetup } from "@/agent-view/open-in";
 import { confirmAndDelete } from "@/app/delete-agents";
@@ -398,12 +400,22 @@ const RowMenuItems = ({
 }) => {
 	useI18n();
 
+	const services = useServices();
 	const picked = useUi((s) => s.picked);
 	const ids = picked.has(agent) ? [...picked] : [agent];
 	const one = ids.length === 1;
 	return (
 		<InboxMenuItems ids={ids} now={now} onRename={one ? onRename : undefined}>
-			{one ? <AgentItems agent={agent} onAsk={onAsk} /> : null}
+			{one ? (
+				<>
+					<AgentItems agent={agent} onAsk={onAsk} />
+					<AgentLimitsItems
+						agent={agent}
+						restart
+						onFail={(text) => showFailure(noticesOf(services), text)}
+					/>
+				</>
+			) : null}
 		</InboxMenuItems>
 	);
 };

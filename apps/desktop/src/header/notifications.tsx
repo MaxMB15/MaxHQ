@@ -8,7 +8,9 @@
 // popover marks nothing read; opening an agent does, as Mark all as read
 // does for every notification. Mark all as read, Clear and each Now row's
 // Dismiss take the rows out of Now, waiting and failed agents too, while
-// each agent keeps its card.
+// each agent keeps its card. Now also lists each process an agent let run
+// away, newest first, and the bell counts those rows, though the Dock
+// doesn't: they go the same way, on this Mac only.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
@@ -23,6 +25,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/component
 import { cn } from "@/lib/utils";
 import { useBadgePrefs } from "@/native/dock-badge";
 import { openSettings } from "@/settings/store";
+import { isRunawayRow, useRunawayRows } from "./runaway-rows";
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -169,7 +172,9 @@ export const NotificationBell = () => {
 	const { page, failed } = useStore(log.store);
 	const [open, setOpen] = useState(false);
 
-	const current = useMemo(() => nowRows(view, now, counts), [view, now, counts]);
+	const runaways = useRunawayRows(view, now);
+	const notices = useMemo(() => nowRows(view, now, counts), [view, now, counts]);
+	const current = useMemo(() => [...runaways.rows, ...notices], [runaways.rows, notices]);
 	const earlier = useMemo(
 		() => earlierRows(view, page?.notices ?? [], now, counts),
 		[view, page, now, counts]
@@ -221,7 +226,10 @@ export const NotificationBell = () => {
 					<button
 						type="button"
 						disabled={!unread}
-						onClick={() => void log.readAll(current)}
+						onClick={() => {
+							runaways.clear(runaways.rows);
+							void log.readAll(notices);
+						}}
 						className={TEXT_BUTTON}
 					>
 						{t("Mark all as read")}
@@ -229,7 +237,10 @@ export const NotificationBell = () => {
 					<button
 						type="button"
 						disabled={earlier.length === 0 && !dismissible}
-						onClick={() => void log.clear(current)}
+						onClick={() => {
+							runaways.clear(runaways.rows);
+							void log.clear(notices);
+						}}
 						className={TEXT_BUTTON}
 					>
 						{t("Clear")}
@@ -242,7 +253,9 @@ export const NotificationBell = () => {
 						empty={t("Nothing needs you right now")}
 						now={now}
 						onOpen={openRow}
-						onDismiss={(row) => void log.dismiss(row)}
+						onDismiss={(row) =>
+							isRunawayRow(row) ? runaways.clear([row]) : void log.dismiss(row)
+						}
 					/>
 					<div className="mx-3.5 border-t border-track" />
 					<Section
