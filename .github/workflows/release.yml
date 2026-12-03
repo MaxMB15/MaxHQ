@@ -5,36 +5,47 @@
 # Installed apps see a release only once it's published. .github/RELEASING.md
 # explains the whole process.
 #
-#   prepare-release ─> linux-maxd (x86_64, aarch64) ─┬─> sign-macos (aarch64, x64)
-#                   ─> build-macos (aarch64, x64) ───┘
-#                   ─> build-ios (iPhone archive)
-#                            ─> release-testflight ─> publish-latest-json ─> sync-dev
+#   prepare-release ─> linux-maxd (x86_64, aarch64) ─┬─> sign-macos (aarch64, x64) ─┬─> publish-latest-json ─> sync-dev
+#                   ─> build-macos (aarch64, x64) ───┤                              │
+#                   ─> build-ios (iPhone archive) ───┴─> release-testflight ────────┘
 #
-#   prepare-release ─> linux-maxd (x86_64, aarch64) ─┬─> sign-fleet
-#                   ─> windows-maxd (x64, arm64) ────┘
-#
-#        sign-fleet ─> build-windows (x64, arm64) ─────┬─> sign-desktop ─┐
-#        sign-fleet ─> build-linux (x64, arm64) ───────┘                 ├─> publish-latest-json
-#   prepare-release ─> build-android (APK, App Bundle) ─> sign-android ──┘
+#   prepare-release ─> linux-maxd (x86_64, aarch64) ─┬─> sign-fleet ─┬─> build-windows (x64, arm64) ─┬─> sign-desktop ─┬─> publish-latest-json
+#                   ─> windows-maxd (x64, arm64) ────┘               └─> build-linux (x64, arm64) ───┤                 │
+#                   ─> build-android (APK, App Bundle) ──────────────────────────────────────────────┴─> sign-android ─┘
 #
 # Building and signing run in separate jobs. The build jobs run every
 # dependency's build code, so they get no secret and no token they could
-# write with. The jobs that hold a key (sign-macos, sign-fleet, sign-desktop,
-# sign-android, release-testflight) run in the macos-signing environment,
-# which waits for a reviewer to approve each job. They install no dependency
-# and build nothing: they run the platform's signing tools and the release
-# scripts from their own checkout of the tag, which need nothing but Node,
-# and they run nothing from the build they sign.
+# write with. The jobs that hold a key (sign-macos, release-testflight,
+# sign-fleet, sign-desktop, sign-android) run in the macos-signing
+# environment, which waits for a reviewer's approval. They install no
+# dependency and build nothing: they run the platform's signing tools and
+# the release scripts from their own checkout of the tag, which need
+# nothing but Node, and they run nothing from the build they sign.
 #
-# Nothing ships unless the Mac, iPhone and Linux maxd builds pass.
-# release-testflight uploads the iPhone build only once those have all
-# succeeded, and publish-latest-json publishes the draft only after that
-# upload. The Windows maxd, sign-fleet, Windows and Linux app and Android
-# jobs hold none of that up: publish-latest-json waits for them to finish and
-# takes what they made, and a platform whose job failed keeps the version it
-# has. sign-fleet signs the maxd-release.json the Windows and Linux apps
-# carry before they're built, so they can set up other devices as the Mac
-# does; it needs both Linux maxd and leaves out a Windows maxd that failed.
+# One approval starts every job waiting on the environment at that moment,
+# and GitHub asks again for any job that gets there later. A release asks
+# up to three times:
+# - sign-fleet, once the maxd builds are done. The Windows and Linux apps
+#   carry the maxd-release.json it signs, so they build only after it.
+# - sign-macos, one job for each Mac, and release-testflight, which wait for
+#   the same Linux maxd, Mac and iPhone builds.
+# - sign-desktop and sign-android, which wait for the same Windows, Linux
+#   and Android builds.
+# The last two often come up together and take one approval.
+#
+# Nothing ships unless the first block passes. sign-macos and
+# release-testflight start only once the Linux maxd, Mac and iPhone builds
+# have all succeeded, and publish-latest-json publishes the draft only after
+# both Macs are signed and the iPhone build is in TestFlight. A failed Mac
+# signing doesn't hold back the TestFlight upload, but it holds back the
+# release.
+#
+# The second block holds none of that up: publish-latest-json waits for its
+# jobs to finish, not to pass, and takes what they made, and a platform
+# whose job failed keeps the version it has. sign-fleet needs both Linux
+# maxd and leaves out a Windows maxd that failed. The first block never
+# waits for the second: "Re-run failed jobs" runs every job after a failed
+# one again too, and a second TestFlight upload of the same build fails.
 # "Re-run failed jobs" finishes a release after a failed build or upload,
 # and puts in what a failed Windows, Linux or Android job left out.
 #
@@ -274,10 +285,12 @@ jobs:
   # Signs each Mac build: maxd and maxd-vm, maxd-release.json with the update
   # key, the app, notarizing, the DMG, and the updater archive and its .sig.
   # The Apple secrets and the update key live in the macos-signing
-  # environment, so a reviewer approves each job before it starts.
+  # environment, so a reviewer approves before it starts. It waits for the
+  # iPhone build too, though it doesn't use it, so it reaches the approval
+  # together with release-testflight.
   sign-macos:
     name: sign-macos (${{ matrix.arch }})
-    needs: [prepare-release, linux-maxd, build-macos]
+    needs: [prepare-release, linux-maxd, build-macos, build-ios]
     strategy:
       fail-fast: false
       matrix:
@@ -445,7 +458,8 @@ jobs:
   # hoc, which keeps its entitlements for the export. It needs only the
   # version, so it runs beside the Linux and Mac builds, with no secret and
   # no token it could write with. The archive travels to release-testflight
-  # as an artifact kept for a day.
+  # as an artifact kept for three days, so a re-run still finds it after a
+  # late approval or a long wait for a macOS runner.
   build-ios:
     needs: [prepare-release]
     # App Store Connect takes only builds made with the iOS 26 SDK, which
@@ -530,7 +544,7 @@ jobs:
         with:
           name: release-ios-archive
           path: ios-archive.tar
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   # Exports the iPhone archive as an .ipa signed for App Store Connect and
@@ -541,11 +555,12 @@ jobs:
   # makes the distribution certificate in Apple's cloud through this key,
   # which Apple allows only for the Admin role (App Manager fails with "Cloud
   # signing permission error"). The secrets keep their APPLE_APP_MANAGER_
-  # names. The key stays in macos-signing, so this job waits for its own
-  # approval once the builds are done. While the key is on disk, only the
-  # export, which needs nothing but Node and Xcode, and Apple's uploader run.
+  # names. The key stays in macos-signing. This job waits for the same builds
+  # as sign-macos, not for sign-macos itself, so one approval starts all
+  # three jobs. While the key is on disk, only the export, which needs
+  # nothing but Node and Xcode, and Apple's uploader run.
   release-testflight:
-    needs: [linux-maxd, sign-macos, build-ios]
+    needs: [linux-maxd, build-macos, build-ios]
     runs-on: macos-26
     environment: macos-signing
     permissions:
@@ -776,10 +791,11 @@ jobs:
   # Signs each Windows and Linux installer for the app's updater, as
   # sign-macos signs the Mac's archive, and uploads it with its .sig. It runs
   # on whatever the builds made, so a failed build leaves out only its own
-  # installers. The update key lives in macos-signing, so a reviewer
-  # approves the job before it starts.
+  # installers. The update key lives in macos-signing. It waits for the
+  # Android build too, though it doesn't use it, so it reaches the approval
+  # together with sign-android.
   sign-desktop:
-    needs: [prepare-release, build-windows, build-linux]
+    needs: [prepare-release, build-windows, build-linux, build-android]
     if: ${{ !cancelled() && needs.prepare-release.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: macos-signing
@@ -851,11 +867,16 @@ jobs:
 
   # Signs the APK and the App Bundle with the Android upload key and uploads
   # both. With no key in macos-signing it says so and uploads nothing, so
-  # the release carries no Android build. The key lives in macos-signing,
-  # so a reviewer approves the job before it starts. It needs Node, the
-  # runner's Android SDK and a JDK, and installs no package.
+  # the release carries no Android build. The key lives in macos-signing.
+  # It waits for the Windows and Linux builds too, though it doesn't use
+  # them, so it reaches the approval together with sign-desktop, and runs
+  # once the Android build has passed. It needs Node, the runner's Android
+  # SDK and a JDK, and installs no package.
   sign-android:
-    needs: [prepare-release, build-android]
+    needs: [prepare-release, build-windows, build-linux, build-android]
+    if: >-
+      ${{ !cancelled() && needs.prepare-release.result == 'success' &&
+      needs.build-android.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: macos-signing
     permissions:
