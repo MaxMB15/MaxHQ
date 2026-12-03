@@ -183,7 +183,7 @@ fn a_key_to_trust_names_the_key_and_lasts_until_you_remove_it() {
     };
     let words = card(&host(false), &ask, &facts(), 0);
     assert_eq!(words.title, "Let this program control devbox?");
-    let kind = maxhq_core::device_kind!();
+    let kind = maxhq_core::computer_kind!();
     assert_eq!(
         words.risk,
         format!(

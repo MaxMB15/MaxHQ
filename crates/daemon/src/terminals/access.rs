@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 pub const PHONE_CANT_RUN: &str = concat!(
     "A phone can't run commands, type into a terminal or watch a shell. To let this phone, turn \
      on Let this phone do everything for it in ",
-    maxhq_core::the_device!(),
+    maxhq_core::the_computer!(),
     "'s Settings, under Phones."
 );
 
@@ -30,7 +30,7 @@ pub const PHONE_CANT_RUN: &str = concat!(
 pub const PHONE_NOT_ITS_OWN: &str = concat!(
     "A phone can only close, rename or move the runs it started. To let this phone use every \
      terminal, turn on Let this phone do everything for it in ",
-    maxhq_core::the_device!(),
+    maxhq_core::the_computer!(),
     "'s Settings, under Phones."
 );
 

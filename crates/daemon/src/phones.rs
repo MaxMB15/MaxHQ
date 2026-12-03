@@ -56,7 +56,7 @@ pub const NOT_YET: &str = "Phones aren't set up yet.";
 /// The refusal for what only the Mac does, to a phone whose switch is off.
 pub const PHONE_CANT: &str = concat!(
     "A phone can't do that. To let this phone, turn on Let this phone do everything for it in ",
-    maxhq_core::the_device!(),
+    maxhq_core::the_computer!(),
     "'s Settings, under Phones."
 );
 /// How long a one-time pairing key works.

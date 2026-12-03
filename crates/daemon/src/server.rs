@@ -60,14 +60,14 @@ const READ_CHUNK: usize = 64 * 1024;
 /// The refusal for an update no release signed, from a phone.
 const PHONE_UNSIGNED: &str = concat!(
     "A phone can't send a maxd no release signed. Send it from ",
-    maxhq_core::the_device!(),
+    maxhq_core::the_computer!(),
     "'s Update everything."
 );
 
 /// The refusal for letting another key in, from a phone.
 const PHONE_NO_KEYS: &str = concat!(
     "A phone can't let other keys in. Do that from ",
-    maxhq_core::the_device!(),
+    maxhq_core::the_computer!(),
     "."
 );
 

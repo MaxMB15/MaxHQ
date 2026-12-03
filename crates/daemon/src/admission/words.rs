@@ -135,9 +135,9 @@ pub fn card(host: &Host<'_>, ask: &Ask, facts: &Facts, waiting: usize) -> Words 
                 concat!(
                     "A program connected to maxd on {device} with an app key {device} doesn't \
                      trust, and asked {device} to trust it. It may be MaxHQ on another ",
-                    maxhq_core::device_kind!(),
+                    maxhq_core::computer_kind!(),
                     " of yours, or on a ",
-                    maxhq_core::device_kind!(),
+                    maxhq_core::computer_kind!(),
                     " that lost its key. It may also be an agent on {device} trying to answer \
                      its own questions, change what it may run or make keys. If you allow it, \
                      {device} trusts that key until you remove it, so the program can do \
