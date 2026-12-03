@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // One project note. It reads as Markdown, and Edit turns it into a title
-// field and a text box with the Markdown source. Edits save as you type,
+// field and a live-preview editor, where the Markdown source hides its
+// syntax while the caret is away from it. Edits save as you type,
 // by the same rules as the desktop's pane in `@maxhq/shared/notes/autosave`:
 // a second after you stop, at most ten seconds apart, and right away when
 // a field loses focus, the screen goes or the app leaves the screen. Text
@@ -35,6 +36,7 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { QuietmarkEditor } from "expo-quietmark";
 
 import type {
 	DeviceId,
@@ -61,12 +63,13 @@ import {
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { useBackPress } from "../../platform/back";
-import { color, font, size } from "../../theme";
+import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose, confirm } from "../../ui/choose";
 import { Header, IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
 import { MarkdownText } from "../../ui/MarkdownText";
+import { noteEditorTheme } from "./editor-theme";
 import {
 	type Loaded,
 	pickVersion,
@@ -379,52 +382,46 @@ const NoteBody = ({
 			behavior="padding"
 		>
 			{header}
-			<ScrollView
-				contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
-				keyboardShouldPersistTaps="handled"
-				keyboardDismissMode="interactive"
-			>
-				{editing ? (
-					<>
-						<TextInput
-							ref={titleField}
-							value={state.title}
-							onChangeText={(title) => saving.edit({ title })}
-							onBlur={() => void saving.flush()}
-							placeholder={t("Title")}
-							placeholderTextColor={color.subtleForeground}
-							accessibilityLabel={t("Title")}
-							returnKeyType="next"
-							selectTextOnFocus={made}
-							style={styles.title}
-						/>
-						<TextInput
-							value={body}
-							onChangeText={changeBody}
-							onBlur={() => void saving.flush()}
-							placeholder={t("Write in Markdown")}
-							placeholderTextColor={color.subtleForeground}
-							accessibilityLabel={t("Note")}
-							multiline
-							scrollEnabled={false}
-							autoCapitalize="sentences"
-							textAlignVertical="top"
-							style={styles.source}
-						/>
-					</>
-				) : (
-					<>
-						<Text style={styles.title} accessibilityRole="header">
-							{shownTitle(state.title)}
-						</Text>
-						{body.trim() === "" ? (
-							<Text style={styles.empty}>{t("Empty. Tap Edit to write.")}</Text>
-						) : (
-							<MarkdownText text={body} onTask={tick} />
-						)}
-					</>
-				)}
-			</ScrollView>
+			{editing ? (
+				// The editor scrolls itself, so the caret stays in sight above the keyboard.
+				<View style={styles.editing}>
+					<TextInput
+						ref={titleField}
+						value={state.title}
+						onChangeText={(title) => saving.edit({ title })}
+						onBlur={() => void saving.flush()}
+						placeholder={t("Title")}
+						placeholderTextColor={color.subtleForeground}
+						accessibilityLabel={t("Title")}
+						returnKeyType="next"
+						selectTextOnFocus={made}
+						style={[styles.title, styles.titleField]}
+					/>
+					<QuietmarkEditor
+						value={body}
+						onChangeText={changeBody}
+						onBlur={() => void saving.flush()}
+						placeholder={t("Write in Markdown")}
+						accessibilityLabel={t("Note")}
+						theme={noteEditorTheme}
+						contentInset={{ top: 0, left: 16, bottom: insets.bottom + 24, right: 16 }}
+						style={styles.editor}
+					/>
+				</View>
+			) : (
+				<ScrollView
+					contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+				>
+					<Text style={styles.title} accessibilityRole="header">
+						{shownTitle(state.title)}
+					</Text>
+					{body.trim() === "" ? (
+						<Text style={styles.empty}>{t("Empty. Tap Edit to write.")}</Text>
+					) : (
+						<MarkdownText text={body} onTask={tick} />
+					)}
+				</ScrollView>
+			)}
 		</KeyboardAvoidingView>
 	);
 };
@@ -591,14 +588,9 @@ const styles = StyleSheet.create({
 		fontWeight: "700",
 		padding: 0,
 	},
-	source: {
-		minHeight: 240,
-		color: color.foreground,
-		fontSize: size.body,
-		lineHeight: 20,
-		fontFamily: font.mono,
-		padding: 0,
-	},
+	editing: { flex: 1, paddingTop: 16, gap: 12 },
+	titleField: { marginHorizontal: 16 },
+	editor: { flex: 1 },
 	empty: { color: color.mutedForeground, fontSize: size.small },
 	message: { color: color.mutedForeground, fontSize: size.small, padding: 16 },
 	gone: { alignItems: "center", gap: 12, paddingTop: 48 },
