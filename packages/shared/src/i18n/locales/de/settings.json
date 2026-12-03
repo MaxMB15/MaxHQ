@@ -21,8 +21,6 @@
 	"Not signed in. Run `agent login` in Terminal on the Mac._linux": "Nicht angemeldet. Führe `agent login` in einem Terminal auf diesem Computer aus.",
 	"Keep this Mac awake_windows": "Diesen PC wach halten",
 	"Keep this Mac awake_linux": "Diesen Computer wach halten",
-	"Auto on the Mac and Full access on remote devices by default_windows": "Standardmäßig Auto auf diesem PC und Vollzugriff auf entfernten Geräten",
-	"Auto on the Mac and Full access on remote devices by default_linux": "Standardmäßig Auto auf diesem Computer und Vollzugriff auf entfernten Geräten",
 	"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac._windows": "Im Ruhezustand stoppt der PC maxd. Telefon, Webhooks und geplante Aufgaben können es dann nicht erreichen. Das Display geht weiterhin aus. Zuklappen versetzt den PC weiterhin in den Ruhezustand.",
 	"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac._linux": "Im Ruhezustand stoppt der Computer maxd. Telefon, Webhooks und geplante Aufgaben können es dann nicht erreichen. Das Display geht weiterhin aus. Zuklappen versetzt den Computer weiterhin in den Ruhezustand.",
 	"Sign in to Claude or Codex on this Mac first_windows": "Melde dich zuerst bei Claude oder Codex auf diesem PC an",
@@ -448,7 +446,6 @@
 	"{{name}}'s maxd is too old for these. Update it first.": "maxd auf {{name}} ist dafür zu alt. Aktualisiere es zuerst.",
 	"{{name}}'s maxd is too old for this. Update it first.": "maxd auf {{name}} ist dafür zu alt. Aktualisiere es zuerst.",
 	"Settings for {{name}}": "Einstellungen für {{name}}",
-	"Auto on the Mac and Full access on remote devices by default": "Standardmäßig Auto auf dem Mac und Vollzugriff auf entfernten Geräten",
 	"New agents here start in this mode unless you pick another. Running agents keep theirs.": "Neue Agents starten hier in diesem Modus, sofern du keinen anderen wählst. Laufende Agents behalten ihren Modus.",
 	"Mode": "Modus",
 	"Inbox settings for {{name}}": "Posteingangseinstellungen für {{name}}",
@@ -1383,5 +1380,7 @@
 	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "Alle Agenten auf {{name}} teilen sich höchstens so viele Kerne. Nur Linux hält sie daran.",
 	"Memory by agent": "Arbeitsspeicher pro Agent",
 	"Legend": "Legende",
-	"Agents that use the most": "Agenten mit dem höchsten Verbrauch"
+	"Agents that use the most": "Agenten mit dem höchsten Verbrauch",
+	"Auto by default": "Standardmäßig Automatisch",
+	"Full access by default": "Standardmäßig Voller Zugriff"
 }

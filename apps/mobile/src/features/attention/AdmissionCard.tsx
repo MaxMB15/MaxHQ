@@ -4,7 +4,8 @@
 // A device's card about a program that connected without a key it trusts
 // and asked for more, in the inbox. It lays out what the device knows, as
 // the Mac's does, but the phone can't answer it: only a desktop app that
-// proved its key lets things in, so it says to answer on the Mac.
+// proved its key lets things in, so it says to answer on the paired
+// computer.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -15,6 +16,7 @@ import { ANSWER_ON_THE_MAC, admissionCard } from "@maxhq/shared/ui/admission";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { color, radius, size, tint } from "../../theme";
+import { tc } from "../macs/wording";
 import { ConsentBlock } from "./ConsentBlock";
 
 export const AdmissionCard = ({ admission, view }: { admission: Admission; view: ViewState }) => {
@@ -46,7 +48,7 @@ export const AdmissionCard = ({ admission, view }: { admission: Admission; view:
 				question={admission.question}
 				consent={{ ...consent, remember: null }}
 				busy={false}
-				note={ANSWER_ON_THE_MAC}
+				note={tc(ANSWER_ON_THE_MAC)}
 			/>
 		</View>
 	);

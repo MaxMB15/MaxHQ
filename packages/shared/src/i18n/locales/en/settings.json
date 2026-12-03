@@ -21,8 +21,6 @@
 	"Not signed in. Run `agent login` in Terminal on the Mac._linux": "Not signed in. Run `agent login` in a terminal on this computer.",
 	"Keep this Mac awake_windows": "Keep this PC awake",
 	"Keep this Mac awake_linux": "Keep this computer awake",
-	"Auto on the Mac and Full access on remote devices by default_windows": "Auto on this PC and Full access on remote devices by default",
-	"Auto on the Mac and Full access on remote devices by default_linux": "Auto on this computer and Full access on remote devices by default",
 	"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac._windows": "A sleeping PC stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the PC.",
 	"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac._linux": "A sleeping computer stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the computer.",
 	"Sign in to Claude or Codex on this Mac first_windows": "Sign in to Claude or Codex on this PC first",
@@ -448,7 +446,6 @@
 	"{{name}}'s maxd is too old for these. Update it first.": "{{name}}'s maxd is too old for these. Update it first.",
 	"{{name}}'s maxd is too old for this. Update it first.": "{{name}}'s maxd is too old for this. Update it first.",
 	"Settings for {{name}}": "Settings for {{name}}",
-	"Auto on the Mac and Full access on remote devices by default": "Auto on the Mac and Full access on remote devices by default",
 	"New agents here start in this mode unless you pick another. Running agents keep theirs.": "New agents here start in this mode unless you pick another. Running agents keep theirs.",
 	"Mode": "Mode",
 	"Inbox settings for {{name}}": "Inbox settings for {{name}}",
@@ -1383,5 +1380,7 @@
 	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "All agents on {{name}} share at most this many cores. Only Linux holds them to it.",
 	"Memory by agent": "Memory by agent",
 	"Legend": "Legend",
-	"Agents that use the most": "Agents that use the most"
+	"Agents that use the most": "Agents that use the most",
+	"Auto by default": "Auto by default",
+	"Full access by default": "Full access by default"
 }

@@ -29,24 +29,31 @@ export type DropOutcome =
 	/** The drop is on this Mac and the field is for another device. */
 	| { readonly kind: "elsewhere"; readonly folder: string; readonly why: string };
 
+// Why a drop from this Mac doesn't go in a field for another device. A WSL
+// distro on this PC (`wsl`) is on it too, but the drop has a Windows path.
+const notThere = (folder: boolean, wsl: boolean): string => {
+	if (wsl)
+		return folder
+			? t("That folder has a Windows path, not a WSL one.")
+			: t("That file has a Windows path, not a WSL one.");
+	return folder ? t("That folder is on this Mac.") : t("That file is on this Mac.");
+};
+
 /**
  * What dropping `dropped` on a field that `wants` a folder or a file on
  * another device or this Mac (`here`) does. `home` is this Mac's home
- * folder, when known, for the sentence.
+ * folder, when known, for the sentence. `wsl` is a field for a WSL distro
+ * on this PC.
  */
 export const dropOutcome = (
 	dropped: Dropped,
 	wants: PathWants,
 	here: boolean,
-	home: string | null
+	home: string | null,
+	wsl = false
 ): DropOutcome => {
 	const folder = dropped.folder ? dropped.path : (parentOf(dropped.path) ?? dropped.path);
-	if (!here)
-		return {
-			kind: "elsewhere",
-			folder,
-			why: dropped.folder ? t("That folder is on this Mac.") : t("That file is on this Mac."),
-		};
+	if (!here) return { kind: "elsewhere", folder, why: notThere(dropped.folder, wsl) };
 	if (wants === "file") {
 		return dropped.folder
 			? { kind: "refuse", why: t("Drop a file here, not a folder.") }
@@ -61,8 +68,8 @@ export const dropOutcome = (
 };
 
 /** What the field says while a drag is over it. */
-export const dropHint = (wants: PathWants, here: boolean): string => {
-	if (!here) return t("That folder is on this Mac.");
+export const dropHint = (wants: PathWants, here: boolean, wsl = false): string => {
+	if (!here) return notThere(true, wsl);
 	return wants === "folder" ? t("Drop to use this folder") : t("Drop to use this file");
 };
 

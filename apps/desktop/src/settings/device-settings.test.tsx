@@ -129,10 +129,13 @@ describe("device settings", () => {
 	it("shows the default each device reports", async () => {
 		await renderDevice("link-mac");
 		expect(await mode("Mac")).toHaveTextContent("Auto");
+		expect(within(await section("Mac")).getByText("Auto by default")).toBeInTheDocument();
+	});
+
+	it("names the default of the device's own system", async () => {
+		await renderDevice("link-devbox");
 		expect(
-			within(await section("Mac")).getByText(
-				"Auto on the Mac and Full access on remote devices by default"
-			)
+			within(await section("devbox")).getByText("Full access by default")
 		).toBeInTheDocument();
 	});
 

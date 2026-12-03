@@ -22,6 +22,7 @@ import {
 	answerDone,
 	budgetsOf,
 	cantApprove,
+	cursorOwnNote,
 	devicesWithSkills,
 	EMPTY_LOCK,
 	globalsPlanEmpty,
@@ -270,6 +271,19 @@ describe("the library page's devices", () => {
 		expect(hideHint("codex")).toContain("config.toml");
 		expect(hideHint("claude")).toContain("skillOverrides");
 		expect(hideHint("cursor")).toBeNull();
+	});
+
+	it("says Cursor's own folder isn't read, in the scanned device's words", () => {
+		expect(cursorOwnNote("macos")).toBe(
+			"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here."
+		);
+		expect(cursorOwnNote("linux")).toBe(
+			"Cursor's own skills in ~/.cursor aren't read, so they don't show here."
+		);
+		expect(cursorOwnNote("windows")).toBe(
+			"Cursor's own skills in %USERPROFILE%\\.cursor aren't read, so they don't show here."
+		);
+		expect(cursorOwnNote(undefined)).toBeNull();
 	});
 
 	it("says when tidying a device would do nothing", () => {

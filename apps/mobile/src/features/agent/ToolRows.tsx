@@ -83,6 +83,7 @@ import {
 	Wrench,
 } from "../../ui/glyphs";
 import { PictureThumbs } from "../../ui/Picture";
+import { computerWordingNow } from "../macs/wording";
 import { fileRoute } from "../viewer/file";
 import { useFeedOrigin } from "../visuals/feed-origin";
 import { visualOfItem } from "../visuals/visual";
@@ -411,7 +412,7 @@ export const UserRunRow = ({ item }: { item: ItemOf<"user_run"> }) => {
 			target={<Target>{item.command.split("\n")[0] ?? ""}</Target>}
 			meta={
 				handoff !== null ? (
-					handoffPhoneText(handoff)
+					handoffPhoneText(handoff, computerWordingNow())
 				) : waits ? (
 					t("Waiting for you")
 				) : ended ? (

@@ -54,6 +54,7 @@ import {
 } from "@maxhq/shared/skills/pack";
 import {
 	budgetsOf,
+	cursorOwnNote,
 	EMPTY_LOCK,
 	hasUpdates,
 	hideHint,
@@ -619,15 +620,17 @@ const ThisProject = ({
 const CliGroup = ({
 	group,
 	budget,
-	mac,
+	os,
 }: {
 	group: CliSkills;
 	budget: Budget | undefined;
-	mac: boolean;
+	/** The scanned device's system. */
+	os: string | undefined;
 }) => {
-	const { t } = useI18n();
+	useI18n();
 	const hint = hideHint(group.cli);
 	const fixed = group.skills.some((s) => s.place === "plugin" || s.place === "system");
+	const own = group.cli === "cursor" ? cursorOwnNote(os) : null;
 	return (
 		<CardBody>
 			<View style={styles.cliHead}>
@@ -647,13 +650,7 @@ const CliGroup = ({
 				</View>
 			))}
 			{fixed && hint ? <Muted>{hint}</Muted> : null}
-			{group.cli === "cursor" && mac ? (
-				<Muted>
-					{t(
-						"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here."
-					)}
-				</Muted>
-			) : null}
+			{own ? <Muted>{own}</Muted> : null}
 		</CardBody>
 	);
 };
@@ -671,7 +668,7 @@ const Effective = ({
 	const { source } = useServices();
 	const view = useView((s) => s.view);
 	const scan = useSkillScan(source, place ? device : null, place);
-	const mac = view.tables.device.get(device)?.os === "macos";
+	const os = view.tables.device.get(device)?.os;
 	const skills = scan?.skills ?? null;
 	const budgets = skills ? budgetsOf(view, project, skills) : [];
 	return (
@@ -711,7 +708,7 @@ const Effective = ({
 							key={group.cli}
 							group={group}
 							budget={budgets.find((b) => b.cli === group.cli)}
-							mac={mac}
+							os={os}
 						/>
 					))
 				: null}

@@ -965,7 +965,7 @@
 	"Asks you a question": "Stelt je een vraag",
 	"Stopped on an error": "Gestopt door een fout",
 	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen.": "Een machtiging, vraag of geheim. Open de agent om te antwoorden. Weigeren kan ook vanaf het vergrendelscherm.",
-	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen._android": "Een machtiging, vraag of geheim. Open de agent om te antwoorden. Weigeren kan ook vanuit de melding en opent MaxHQ zodra de telefoon ontgrendeld is.",
+	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen._android": "Een machtiging, vraag of geheim. Open de agent om te antwoorden. Weigeren kan ook vanuit de melding zonder MaxHQ te openen, zodra de telefoon ontgrendeld is.",
 	"An agent stopped on an error": "Een agent is gestopt door een fout",
 	"A turn ended while you were away": "Een beurt is beëindigd terwijl je weg was",
 	"An agent waits for a usage limit to reset": "Een agent wacht tot een gebruikslimiet wordt hersteld",
@@ -1752,5 +1752,16 @@
 	"Memory limit": "Geheugenlimiet",
 	"CLI": "CLI",
 	"Start now": "Nu starten",
-	"Let it run": "Laten draaien"
+	"Let it run": "Laten draaien",
+	"That folder has a Windows path, not a WSL one.": "Die map heeft een Windows-pad, geen WSL-pad.",
+	"That file has a Windows path, not a WSL one.": "Dat bestand heeft een Windows-pad, geen WSL-pad.",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Antwoord op deze pc, onder {{WHERE_TO_CHANGE}}",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Antwoord op deze computer, onder {{WHERE_TO_CHANGE}}",
+	"Answer this on the Mac_windows": "Beantwoord dit op de pc",
+	"Answer this on the Mac_linux": "Beantwoord dit op de computer",
+	"In the terminal · Open on the Mac_windows": "In de terminal · Openen op de pc",
+	"In the terminal · Open on the Mac_linux": "In de terminal · Openen op de computer",
+	"Waiting for keys · Open on the Mac_windows": "Wacht op toetsen · Openen op de pc",
+	"Waiting for keys · Open on the Mac_linux": "Wacht op toetsen · Openen op de computer",
+	"A permission, a question or a secret. Open it to answer. Deny also works from the notification and opens MaxHQ once the phone is unlocked.": "Een machtiging, vraag of geheim. Open de agent om te antwoorden. Weigeren kan ook vanuit de melding en opent MaxHQ zodra de telefoon ontgrendeld is."
 }

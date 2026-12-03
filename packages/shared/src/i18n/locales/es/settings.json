@@ -21,8 +21,6 @@
 	"Not signed in. Run `agent login` in Terminal on the Mac._linux": "Sin sesión iniciada. Ejecuta `agent login` en un terminal en este equipo.",
 	"Keep this Mac awake_windows": "Mantener este PC activo",
 	"Keep this Mac awake_linux": "Mantener este equipo activo",
-	"Auto on the Mac and Full access on remote devices by default_windows": "Auto en este PC y Acceso completo en dispositivos remotos de forma predeterminada",
-	"Auto on the Mac and Full access on remote devices by default_linux": "Auto en este equipo y Acceso completo en dispositivos remotos de forma predeterminada",
 	"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac._windows": "Un PC en reposo detiene maxd, por lo que los teléfonos, webhooks y tareas programadas no pueden acceder a él. La pantalla sigue apagándose y cerrar la tapa sigue suspendiendo el PC.",
 	"A sleeping Mac stops maxd, so your phone, webhooks and scheduled tasks can't reach it. The display still turns off. Closing the lid still sleeps the Mac._linux": "Un equipo en reposo detiene maxd, por lo que los teléfonos, webhooks y tareas programadas no pueden acceder a él. La pantalla sigue apagándose y cerrar la tapa sigue suspendiendo el equipo.",
 	"Sign in to Claude or Codex on this Mac first_windows": "Inicia sesión en Claude o Codex en este PC primero",
@@ -449,7 +447,6 @@
 	"{{name}}'s maxd is too old for these. Update it first.": "La versión de maxd en {{name}} es demasiado antigua. Actualízala primero.",
 	"{{name}}'s maxd is too old for this. Update it first.": "La versión de maxd en {{name}} es demasiado antigua. Actualízala primero.",
 	"Settings for {{name}}": "Ajustes de {{name}}",
-	"Auto on the Mac and Full access on remote devices by default": "Auto en el Mac y Acceso completo en dispositivos remotos de forma predeterminada",
 	"New agents here start in this mode unless you pick another. Running agents keep theirs.": "Los nuevos agentes se inician en este modo, salvo que elijas otro. Los agentes activos conservan el suyo.",
 	"Mode": "Modo",
 	"Inbox settings for {{name}}": "Ajustes de bandeja de entrada de {{name}}",
@@ -1388,5 +1385,7 @@
 	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "Todos los agentes de {{name}} comparten como mucho estos núcleos. Solo Linux los obliga a cumplirlo.",
 	"Memory by agent": "Memoria por agente",
 	"Legend": "Leyenda",
-	"Agents that use the most": "Agentes que más usan"
+	"Agents that use the most": "Agentes que más usan",
+	"Auto by default": "Automático de forma predeterminada",
+	"Full access by default": "Acceso completo de forma predeterminada"
 }
