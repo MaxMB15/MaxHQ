@@ -209,6 +209,11 @@ pub struct Runaway {
     pub since: Timestamp,
     /// Its average CPU since then, in percent of one core.
     pub cpu: f32,
+    /// Whether someone cleared it from the bell, on any device, through
+    /// [`crate::ClientMessage::ClearRunaway`]. The agent's card still shows
+    /// it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleared: bool,
 }
 
 impl Eq for Runaway {}
@@ -270,6 +275,10 @@ pub struct DeviceLimits {
     /// delegation. Unset when they apply or none is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caps_unavailable: Option<String>,
+    /// How many CPU cores the device has, so the cores cap stops there. 0
+    /// from a `maxd` before [`crate::message::CLEAR_RUNAWAY_SINCE`].
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cores: u32,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference

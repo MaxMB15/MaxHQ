@@ -6119,6 +6119,12 @@
             "null"
           ]
         },
+        "cores": {
+          "description": "How many CPU cores the device has, so the cores cap stops there. 0\nfrom a `maxd` before [`crate::message::CLEAR_RUNAWAY_SINCE`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
         "maxd": {
           "description": "What `maxd` and its holders use themselves, not the agents under\nthem, in bytes.",
           "type": "integer",
@@ -15233,6 +15239,10 @@
           "type": "number",
           "format": "float"
         },
+        "holder": {
+          "description": "Whether it's the holder `maxd` keeps an agent's CLI in, which ends\nwith its agent rather than on its own. Since [`CLEAR_RUNAWAY_SINCE`].",
+          "type": "boolean"
+        },
         "pid": {
           "description": "Its process ID.",
           "type": "integer",
@@ -15248,6 +15258,15 @@
         "rss_now": {
           "description": "Its memory in the latest sample, in bytes.",
           "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "start": {
+          "description": "When it started, as [`crate::limits::UsageProcess::start`] gives it,\nso a row can stop it. None when it couldn't be read, or from a\n`maxd` before [`CLEAR_RUNAWAY_SINCE`].",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint64",
           "minimum": 0
         },
@@ -16199,7 +16218,7 @@
           "const": "finished"
         },
         {
-          "description": "An agent hit a usage limit.",
+          "description": "An agent hit a usage limit, or one of its processes ran away with\nmemory or CPU.",
           "type": "string",
           "const": "limit"
         }
@@ -16998,6 +17017,10 @@
       "description": "A process that runs away with memory or CPU, which you may stop or let\nrun.",
       "type": "object",
       "properties": {
+        "cleared": {
+          "description": "Whether someone cleared it from the bell, on any device, through\n[`crate::ClientMessage::ClearRunaway`]. The agent's card still shows\nit.",
+          "type": "boolean"
+        },
         "cpu": {
           "description": "Its average CPU since then, in percent of one core.",
           "type": "number",

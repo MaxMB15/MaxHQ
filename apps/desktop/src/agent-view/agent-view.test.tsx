@@ -392,8 +392,10 @@ describe("memory and CPU", () => {
 		expect(
 			within(menu).getByRole("menuitemcheckbox", { name: /^Keep loaded/ })
 		).toHaveTextContent("MaxHQ doesn't stop or restart this agent's CLI to free memory.");
-		// Stop agent is here already, so no Restart CLI now.
-		expect(within(menu).queryByRole("menuitem", { name: /^Restart CLI now/ })).toBeNull();
+		// Restart CLI now is here too, as in the sidebar's menu.
+		expect(
+			within(menu).getByRole("menuitem", { name: /^Restart CLI now/ })
+		).toBeInTheDocument();
 
 		fireEvent.click(full);
 		expect(setInbox).toHaveBeenCalledWith(["agent-release"], {
@@ -409,7 +411,10 @@ describe("memory and CPU", () => {
 		const found = await card("Release checklist is using 4.3 GB");
 		expect(found).toHaveTextContent("Most of it is vitest (3.1 GB).");
 
-		fireEvent.click(within(found).getByRole("button", { name: "Stop vitest" }));
+		const button = within(found).getByRole("button", { name: "Stop vitest" });
+		// The card says Stop, as the phone's does; the question names the process.
+		expect(button).toHaveTextContent(/^Stop$/);
+		fireEvent.click(button);
 		const dialog = await screen.findByRole("alertdialog", { name: "Stop vitest?" });
 		expect(dialog).toHaveTextContent("vitest (process 50912) gets 5 seconds to quit");
 		fireEvent.click(within(dialog).getByRole("button", { name: "Stop vitest" }));

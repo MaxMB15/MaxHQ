@@ -7,9 +7,11 @@
 // cores, "Tidy old claude.ai pages" left a dev server busy after its turn,
 // and "Seek bar thumbnails" waits for memory before its CLI starts. devbox
 // can't apply caps, as its service has no cgroup delegation. Stop, Let it
-// run and Start now answer the way `maxd` does and change the readings.
+// run, Start now, Restart CLI now and clearing a runaway answer the way
+// `maxd` does and change the readings.
 
 import type { Agent, AgentId, AgentUsage, DeviceLimits, Timestamp } from "../bindings";
+import { isWorking } from "../status/activity";
 import type { Entity } from "../fleet/wire";
 import type { ActionResult, DataSource } from "./source";
 import { DEVBOX, MAC } from "./mock-view";
@@ -28,6 +30,14 @@ export const MOCK_WAITING_AGENT = "agent-cursor-seek";
 export const NOT_ITS = "That process isn't one of this agent's.";
 export const ITS_CLI = "That's the agent's CLI. Stop the agent instead.";
 export const NOT_WAITING = "That agent isn't waiting for memory.";
+export const MID_TURN = "Not while a turn runs. Try again once it ends.";
+export const NOT_RUNNING = "Its CLI isn't running.";
+
+/** The calls on an agent's memory and CPU. */
+export type LimitCalls = Pick<
+	DataSource,
+	"stopProcess" | "letProcessRun" | "startNow" | "restartCli" | "clearRunaway"
+>;
 
 const USAGE = (now: Timestamp): Partial<Record<AgentId, AgentUsage>> => {
 	const vitest = {
@@ -112,13 +122,21 @@ const USAGE = (now: Timestamp): Partial<Record<AgentId, AgentUsage>> => {
 };
 
 const LIMITS: Partial<Record<string, DeviceLimits>> = {
-	[MAC]: { pressure: "warning", total: 36 * GB, maxd: 0.3 * GB, agents: 6.7 * GB, waiting: 2 },
+	[MAC]: {
+		pressure: "warning",
+		total: 36 * GB,
+		maxd: 0.3 * GB,
+		agents: 6.7 * GB,
+		waiting: 2,
+		cores: 14,
+	},
 	[DEVBOX]: {
 		pressure: "normal",
 		total: 64 * GB,
 		maxd: 0.2 * GB,
 		agents: 1.1 * GB,
 		caps_unavailable: "maxd's service needs cgroup delegation.",
+		cores: 12,
 	},
 };
 
@@ -150,14 +168,14 @@ const UNKNOWN: ActionResult = { status: "ok", data: { status: "unknown_agent" } 
 type AgentEntity = Agent & { entity: "agent" };
 
 /**
- * Stop, Let it run and Start now on the sample readings. `agent` finds an
- * agent as the view has it, and `change` rewrites its usage and the
- * device's.
+ * Stop, Let it run, Start now, Restart CLI now and clearing a runaway on
+ * the sample readings. `agent` finds an agent as the view has it, and
+ * `change` rewrites its usage and the device's.
  */
 export const mockLimitCalls = (
 	agent: (id: AgentId) => AgentEntity | undefined,
 	change: (id: AgentId, usage: AgentUsage, device: (limits: DeviceLimits) => DeviceLimits) => void
-): Pick<DataSource, "stopProcess" | "letProcessRun" | "startNow"> => {
+): LimitCalls => {
 	const held = (id: AgentId) => {
 		const found = agent(id);
 		return found?.control === "held" ? found : undefined;
@@ -215,6 +233,43 @@ export const mockLimitCalls = (
 				...limits,
 				waiting: Math.max(0, (limits.waiting ?? 1) - 1),
 			}));
+			return DONE;
+		},
+		restartCli: async (id) => {
+			const found = held(id);
+			if (!found) return UNKNOWN;
+			if (isWorking(found.activity) || found.activity.state === "needs_input")
+				return refused(MID_TURN);
+			if (found.session === null || found.asleep === true) return refused(NOT_RUNNING);
+			const usage = found.usage;
+			if (usage) {
+				// A fresh CLI holds what it needs to start, and nothing it grew to.
+				const freed = Math.max(0, usage.cli - usage.cli / 4);
+				change(
+					id,
+					{ ...usage, memory: Math.max(0, usage.memory - freed), cli: usage.cli / 4 },
+					(limits) => ({ ...limits, agents: Math.max(0, limits.agents - freed) })
+				);
+			}
+			return DONE;
+		},
+		clearRunaway: async (id, kind, pid, start) => {
+			const found = held(id);
+			if (!found) return UNKNOWN;
+			const usage = found.usage;
+			if (!usage) return DONE;
+			change(
+				id,
+				{
+					...usage,
+					runaways: usage.runaways?.map((r) =>
+						r.kind === kind && r.process.pid === pid && r.process.start === start
+							? { ...r, cleared: true }
+							: r
+					),
+				},
+				(limits) => limits
+			);
 			return DONE;
 		},
 	};

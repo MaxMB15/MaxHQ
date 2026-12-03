@@ -790,8 +790,9 @@ impl Connection {
         // Nor can it read a file by its path on the device, list or make
         // folders, start or move agents, set one to Auto or Full access,
         // start tasks, make, clone or remove workspaces, place files in
-        // them, open a shell, reach a guest's shell or ports, signal a
-        // process, copy files out, download models, build or reset a test
+        // them, open a shell, reach a guest's shell or ports, signal, stop
+        // or let run a process, start a turn ahead of the memory line,
+        // copy files out, download models, build or reset a test
         // host, or change hosts, snapshots, moves, skills, the skill
         // library or its sources, or Cursor's saved rules. Nor, as
         // `terminals::access` says, run a `!` command, type into a
@@ -827,6 +828,9 @@ impl Connection {
                     | ClientMessage::OpenForward { .. }
                     | ClientMessage::TunnelOpen { .. }
                     | ClientMessage::SignalProcess { .. }
+                    | ClientMessage::StopProcess { .. }
+                    | ClientMessage::LetProcessRun { .. }
+                    | ClientMessage::StartNow { .. }
                     | ClientMessage::FetchFiles { .. }
                     | ClientMessage::ApplyHost { .. }
                     | ClientMessage::RestoreSnapshot { .. }
@@ -1496,6 +1500,8 @@ impl Connection {
             | ClientMessage::StopProcess { .. }
             | ClientMessage::LetProcessRun { .. }
             | ClientMessage::StartNow { .. }
+            | ClientMessage::RestartCli { .. }
+            | ClientMessage::ClearRunaway { .. }
             | ClientMessage::FindGitItems { .. }
             | ClientMessage::ExcerptAgent { .. }
             | ClientMessage::FindInTimeline { .. }
@@ -3753,6 +3759,22 @@ pub(crate) mod tests {
                 pid: 1,
                 start: 0,
                 signal: ProcessSignal::Kill,
+            },
+            ClientMessage::StopProcess {
+                key: key("stop-process"),
+                agent: AgentId::derive("a"),
+                pid: 1,
+                start: 0,
+            },
+            ClientMessage::LetProcessRun {
+                key: key("let-run"),
+                agent: AgentId::derive("a"),
+                pid: 1,
+                start: 0,
+            },
+            ClientMessage::StartNow {
+                key: key("start-now"),
+                agent: AgentId::derive("a"),
             },
             ClientMessage::FetchFiles {
                 key: key("fetch-files"),

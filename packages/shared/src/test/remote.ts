@@ -83,6 +83,8 @@ type RemoteCalls = Pick<
 	| "stopProcess"
 	| "letProcessRun"
 	| "startNow"
+	| "restartCli"
+	| "clearRunaway"
 	| "readNote"
 	| "saveNote"
 	| "noteHistory"
@@ -211,6 +213,8 @@ export const remoteCalls = (): RemoteCalls => ({
 	stopProcess: done,
 	letProcessRun: done,
 	startNow: done,
+	restartCli: done,
+	clearRunaway: done,
 	readNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	saveNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	noteHistory: async () => ({ status: "ok", data: [] }),

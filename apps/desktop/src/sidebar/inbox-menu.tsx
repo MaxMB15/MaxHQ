@@ -411,7 +411,6 @@ const RowMenuItems = ({
 					<AgentItems agent={agent} onAsk={onAsk} />
 					<AgentLimitsItems
 						agent={agent}
-						restart
 						onFail={(text) => showFailure(noticesOf(services), text)}
 					/>
 				</>

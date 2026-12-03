@@ -1004,6 +1004,16 @@ describe("agent limits", () => {
 		const save = vi.spyOn(source, "setDeviceSettings");
 		const picker = await cores("devbox");
 		if (!picker) throw new Error("No core cap");
+		fireEvent.click(picker);
+		// devbox has 12 cores, so the caps stop below them.
+		expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+			"No cap",
+			"1 core",
+			"2 cores",
+			"4 cores",
+			"8 cores",
+		]);
+		fireEvent.keyDown(picker, { key: "Escape" });
 		await choose(picker, "4 cores");
 		expect(save).toHaveBeenCalledWith(
 			expect.objectContaining({

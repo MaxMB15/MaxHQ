@@ -386,6 +386,9 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	stopProcess: (agent, pid, start) => ask({ kind: "stop_process", agent, pid, start }),
 	letProcessRun: (agent, pid, start) => ask({ kind: "let_process_run", agent, pid, start }),
 	startNow: (agent) => ask({ kind: "start_now", agent }),
+	restartCli: (agent) => ask({ kind: "restart_cli", agent }),
+	clearRunaway: (agent, runaway, pid, start) =>
+		ask({ kind: "clear_runaway", agent, runaway, pid, start }),
 	readNote: (device, project, note, version) =>
 		ask({ kind: "read_note", device, project, note, version }),
 	saveNote: (device, project, note, save) =>

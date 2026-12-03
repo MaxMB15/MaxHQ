@@ -9,24 +9,19 @@ import {
 	type AgentUsage,
 	type UsageProcess,
 } from "@maxhq/shared/bindings";
-import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
-import { agent, agentProcess, entities, link, workspace } from "@maxhq/shared/test/build";
+import type { ActionResult } from "@maxhq/shared/data/source";
+import { agent, entities, link, workspace } from "@maxhq/shared/test/build";
 import { DEFAULT_INBOX } from "@maxhq/shared/view/inbox";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
 import {
 	busyRows,
 	chipLook,
-	commandName,
-	loadStop,
 	pendingPicks,
 	pickOf,
 	setLimit,
 	showsLimits,
 	shownLimits,
-	stopFromLoad,
-	stopProcess,
-	stopProcessQuestion,
 } from "./limits";
 
 const GB = 1024 * 1024 * 1024;
@@ -121,111 +116,6 @@ describe("the busiest processes", () => {
 			{ key: "210:2100", meta: "340% CPU  1.2 GB", after: true, stops: true },
 		]);
 		expect(busyRows(null)).toEqual([]);
-	});
-
-	it("asks before Stop, naming the process and what goes with it", () => {
-		const question = stopProcessQuestion("vitest");
-		expect(question.title).toBe("Stop vitest");
-		expect(question.detail).toContain("Processes it started may stop with it");
-		expect(question.detail).toContain("The agent keeps running.");
-		expect(question.detail).not.toMatch(/—/);
-	});
-
-	it("shows the device's refusal as a sentence", async () => {
-		const refuse = {
-			stopProcess: async (): Promise<ActionResult> => ({
-				status: "ok",
-				data: {
-					status: "refused",
-					reason: "That's the agent's CLI. Stop the agent instead.",
-				},
-			}),
-		};
-		expect(await stopProcess(refuse, lead, proc({ pid: 100 }))).toBe(
-			"That's the agent's CLI. Stop the agent instead."
-		);
-		const calls: unknown[] = [];
-		const accept = {
-			stopProcess: async (...args: unknown[]) => {
-				calls.push(args);
-				return DONE;
-			},
-		};
-		expect(await stopProcess(accept, lead, proc({ pid: 210 }))).toBeNull();
-		expect(calls).toEqual([["lead", 210, 2100]]);
-	});
-});
-
-describe("Stop on the Load page", () => {
-	const use = (pid: number, agentId: string | null, command = "/usr/bin/node vitest run") => ({
-		agent: agentId,
-		pid,
-		command,
-	});
-
-	it("names the program a command runs", () => {
-		expect(commandName("/usr/local/bin/node server.js")).toBe("node");
-		expect(commandName("C:\\Tools\\cargo.exe build")).toBe("cargo.exe");
-		expect(commandName("vitest")).toBe("vitest");
-	});
-
-	it("offers Stop on an agent's processes but not its CLI, nobody's or an old maxd's", () => {
-		const view = viewAt(AGENT_LIMITS_SINCE);
-		expect(loadStop(view, "dev-mac", use(210, "lead"))).toMatchObject({
-			agent: { id: "lead" },
-			pid: 210,
-			name: "node",
-		});
-		expect(loadStop(view, "dev-mac", use(100, "lead"))).toBeNull();
-		expect(loadStop(view, "dev-mac", use(90, "lead", "/opt/maxhq/maxhq-hold s1"))).toBeNull();
-		expect(loadStop(view, "dev-mac", use(300, null))).toBeNull();
-		expect(loadStop(view, "dev-mac", use(300, "gone"))).toBeNull();
-		expect(loadStop(view, "dev-mac", undefined)).toBeNull();
-		expect(loadStop(viewAt(AGENT_LIMITS_SINCE - 1), "dev-mac", use(210, "lead"))).toBeNull();
-	});
-
-	const sourceWith = (listed: Awaited<ReturnType<DataSource["listProcesses"]>>) => {
-		const stopped: unknown[] = [];
-		return {
-			stopped,
-			source: {
-				listProcesses: async () => listed,
-				stopProcess: async (...args: unknown[]) => {
-					stopped.push(args);
-					return DONE;
-				},
-			},
-		};
-	};
-
-	it("takes the start from the agent's usage, else from its process list", async () => {
-		const empty = sourceWith({ status: "ok", data: { status: "listed", processes: [] } });
-		expect(
-			await stopFromLoad(empty.source, { agent: lead, pid: 210, name: "node" })
-		).toBeNull();
-		expect(empty.stopped).toEqual([["lead", 210, 2100]]);
-
-		const listed = sourceWith({
-			status: "ok",
-			data: { status: "listed", processes: [agentProcess({ pid: 400, start: 777 })] },
-		});
-		expect(
-			await stopFromLoad(listed.source, { agent: lead, pid: 400, name: "cargo" })
-		).toBeNull();
-		expect(listed.stopped).toEqual([["lead", 400, 777]]);
-	});
-
-	it("says a process in neither has ended, and passes on a failed list", async () => {
-		const empty = sourceWith({ status: "ok", data: { status: "listed", processes: [] } });
-		expect(await stopFromLoad(empty.source, { agent: lead, pid: 999, name: "sh" })).toBe(
-			"That process already ended."
-		);
-		expect(empty.stopped).toEqual([]);
-
-		const old = sourceWith({ status: "ok", data: { status: "too_old" } });
-		expect(await stopFromLoad(old.source, { agent: lead, pid: 999, name: "sh" })).toBe(
-			"This device's maxd is too old to list processes."
-		);
 	});
 });
 

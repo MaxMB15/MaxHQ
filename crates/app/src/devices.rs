@@ -2636,6 +2636,8 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::StopProcess { agent, .. }
         | ClientMessage::LetProcessRun { agent, .. }
         | ClientMessage::StartNow { agent, .. }
+        | ClientMessage::RestartCli { agent, .. }
+        | ClientMessage::ClearRunaway { agent, .. }
         | ClientMessage::FindGitItems { agent, .. }
         | ClientMessage::ExcerptAgent { agent, .. }
         | ClientMessage::FindInTimeline { agent, .. }

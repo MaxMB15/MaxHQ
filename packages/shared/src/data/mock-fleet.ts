@@ -288,12 +288,12 @@ export const mockFleet = (
 		const top: ProcessUse[] = agents.slice(0, 5).map((agent, i) => {
 			const busy = agent.activity.state.startsWith("busy");
 			const cpuNow = busy ? 62 - i * 9 : 1.5 + i;
+			const cli = agent.usage?.top?.find((process) => process.cli === true);
 			return {
 				agent: agent.id,
 				workspace: agent.workspace,
-				pid:
-					agent.usage?.top?.find((process) => process.cli === true)?.pid ??
-					41200 + i * 37,
+				pid: cli?.pid ?? 41200 + i * 37,
+				start: cli?.start ?? null,
 				command:
 					agent.vendor === "claude"
 						? "claude -p --output-format stream-json --verbose"
@@ -313,6 +313,7 @@ export const mockFleet = (
 						agent: agent.id,
 						workspace: agent.workspace,
 						pid: process.pid,
+						start: process.start,
 						command: process.name,
 						cpu_now: process.cpu ?? 0,
 						cpu_avg: process.cpu ?? 0,

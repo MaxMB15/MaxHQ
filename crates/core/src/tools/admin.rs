@@ -10,9 +10,12 @@ use std::time::Duration;
 
 use maxhq_protocol::dispatch::{AdminAction, PlanStep, PlanTarget, ProjectSettingChange};
 use maxhq_protocol::ids::{AgentId, DeviceId};
+use maxhq_protocol::limits::{AgentLimits, MemoryLimit, MemoryMode, MEMORY_LIMITS_GIB};
 use maxhq_protocol::local_models::LocalModelSettings;
 use maxhq_protocol::message::{SendMode, ToolTarget};
-use maxhq_protocol::model::{DeviceSettingChange, DeviceSettings, InboxChange, PermissionMode};
+use maxhq_protocol::model::{
+    DeviceSettingChange, DeviceSettings, Inbox, InboxChange, PermissionMode,
+};
 use maxhq_protocol::model::{ProjectSettings, Tool as Cli};
 use maxhq_protocol::state::ToolPlace;
 use maxhq_protocol::tasks::TaskTarget;
@@ -509,6 +512,67 @@ pub fn settings_now(
         .collect()
 }
 
+/// What an agent's own limits let it use: its memory limit, and whether
+/// Keep loaded and Full speed are on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgentRoom {
+    /// Its memory limit.
+    pub memory_limit: MemoryLimit,
+    /// Whether Keep loaded is on.
+    pub keep_loaded: bool,
+    /// Whether Full speed is on.
+    pub full_speed: bool,
+}
+
+impl AgentRoom {
+    /// The limits `inbox` holds.
+    #[must_use]
+    pub fn of(inbox: &Inbox) -> Self {
+        Self {
+            memory_limit: inbox.memory_limit,
+            keep_loaded: inbox.keep_loaded,
+            full_speed: inbox.full_speed,
+        }
+    }
+
+    /// Whether it lets the agent use more than `than` does in any way: a
+    /// bigger memory limit or none, or Keep loaded or Full speed on where
+    /// `than` has it off.
+    #[must_use]
+    pub fn looser_than(&self, than: &Self) -> bool {
+        memory_room(self.memory_limit) > memory_room(than.memory_limit)
+            || (self.keep_loaded && !than.keep_loaded)
+            || (self.full_speed && !than.full_speed)
+    }
+}
+
+/// How much memory a limit leaves an agent, in order: a limit of its own
+/// by its size, then Auto, which holds it only while memory is short, then
+/// none.
+fn memory_room(limit: MemoryLimit) -> (u8, u16) {
+    match limit {
+        MemoryLimit::Gib { gib } if gib > 0 => (0, gib),
+        MemoryLimit::Auto => (1, 0),
+        MemoryLimit::Gib { .. } | MemoryLimit::NoLimit => (2, 0),
+    }
+}
+
+/// Whether `next` lets all agents together use more of the device than
+/// `than`: a laxer memory mode, a bigger memory cap or none, or more cores
+/// or none.
+#[must_use]
+pub fn looser_limits(next: &AgentLimits, than: &AgentLimits) -> bool {
+    let mode = |mode: MemoryMode| match mode {
+        MemoryMode::Firm => 0,
+        MemoryMode::Gentle => 1,
+        MemoryMode::Off => 2,
+    };
+    let cap = |cap: Option<u16>| cap.filter(|cap| *cap > 0).map_or(u32::MAX, u32::from);
+    mode(next.memory_mode) > mode(than.memory_mode)
+        || cap(next.memory_cap_gib) > cap(than.memory_cap_gib)
+        || cap(next.cores) > cap(than.cores)
+}
+
 /// A short title for each admin tool.
 pub(super) fn title(tool: Tool) -> &'static str {
     match tool {
@@ -528,7 +592,8 @@ pub(super) fn description(tool: Tool) -> &'static str {
         Tool::ManageAgent => {
             "Changes an agent, by the id list_agents gives: rename it, snooze it for some \
              minutes, wake, settle or unsettle it, mark it read, set its permission mode, \
-             model or effort, or stop or delete it."
+             model or effort, set its memory limit or turn Keep loaded or Full speed on or \
+             off, or stop or delete it. A limit looser than the user set asks first."
         }
         Tool::ManageProject => {
             "Hides a project from the sidebar or shows it, or changes its settings on a \
@@ -567,6 +632,9 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                 "set_mode",
                 "set_model",
                 "set_effort",
+                "set_memory_limit",
+                "keep_loaded",
+                "full_speed",
                 "stop",
                 "delete"
             ]),
@@ -577,6 +645,8 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                 "mode": {"type": "string", "enum": ["ask", "accept_edits", "auto", "plan", "full_access"], "description": "set_mode: the permission mode."},
                 "model": {"type": "string", "minLength": 1, "description": "set_model: the model, as list_targets names it."},
                 "effort": {"type": ["string", "null"], "description": "set_effort: the level, as list_targets names it, or null for the model's default."},
+                "gib": {"type": ["integer", "null"], "enum": memory_limit_choices(), "description": "set_memory_limit: the most memory in GiB before its CLI restarts between turns, 0 for no limit, or null to let MaxHQ pick."},
+                "on": {"type": "boolean", "description": "keep_loaded, full_speed: on or off."},
             }),
         ),
         Tool::ManageProject => (
@@ -610,8 +680,8 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "field": {"type": "string", "enum": ["default_permission", "workspace_network", "workspace_pool", "auto_settle_days", "snooze_at_limit", "continue_claude_at_limit", "continue_codex_at_limit", "claude_effort", "codex_effort", "placement", "tool_updates", "keep_awake", "idle_release_minutes", "memory_items", "history_mib", "chat_gap_minutes", "shell_integration", "windows_shell", "read_other_agents", "local_models", "skill_library"]},
-                            "value": {"description": "The new value: true or false for a switch, a whole number for days, minutes (0 for never), items or MiB, a mode for default_permission, a level or null for an effort, prefer or normal for placement, charger, always, working or off for keep_awake, auto, git_bash, pwsh or power_shell for windows_shell, a list of claude, codex or cursor for tool_updates, and for local_models an object with idle_unload_minutes (0 keeps a model loaded), kv_type (f16 or q8_0), context in tokens, fewer_tools, default_model ({server, model} or null) and linked_devices. Give only the fields to change; the rest keep their current values. On another device, give them all."},
+                            "field": {"type": "string", "enum": ["default_permission", "workspace_network", "workspace_pool", "auto_settle_days", "snooze_at_limit", "continue_claude_at_limit", "continue_codex_at_limit", "claude_effort", "codex_effort", "placement", "tool_updates", "keep_awake", "idle_release_minutes", "memory_items", "history_mib", "chat_gap_minutes", "shell_integration", "windows_shell", "read_other_agents", "local_models", "skill_library", "agent_limits"]},
+                            "value": {"description": "The new value: true or false for a switch, a whole number for days, minutes (0 for never), items or MiB, a mode for default_permission, a level or null for an effort, prefer or normal for placement, charger, always, working or off for keep_awake, auto, git_bash, pwsh or power_shell for windows_shell, a list of claude, codex or cursor for tool_updates, and for local_models an object with idle_unload_minutes (0 keeps a model loaded), kv_type (f16 or q8_0), context in tokens, fewer_tools, default_model ({server, model} or null) and linked_devices. Give only the fields to change; the rest keep their current values. On another device, give them all. For agent_limits, an object with memory_mode (off, gentle or firm), memory_cap_gib (GiB or null for no cap) and cores (a number or null for no cap); give all three. Limits looser than the user set ask first."},
                         },
                         "required": ["field", "value"],
                     },
@@ -697,6 +767,15 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
                     agent,
                     effort: text(&args, "effort")?,
                 },
+                "set_memory_limit" => inbox(InboxChange::MemoryLimit {
+                    limit: memory_limit(&args)?,
+                }),
+                "keep_loaded" => inbox(InboxChange::KeepLoaded {
+                    on: flag(&args, "on")?.ok_or_else(|| required("on"))?,
+                }),
+                "full_speed" => inbox(InboxChange::FullSpeed {
+                    on: flag(&args, "on")?.ok_or_else(|| required("on"))?,
+                }),
                 "stop" => AdminAction::StopAgent { agent },
                 "delete" => AdminAction::DeleteAgent { agent },
                 _ => return wrong(),
@@ -786,6 +865,38 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
         action,
         named: given,
     }))
+}
+
+/// The values `gib` takes: null, 0 and each limit Settings offers.
+fn memory_limit_choices() -> Value {
+    let mut choices = vec![Value::Null, json!(0)];
+    choices.extend(MEMORY_LIMITS_GIB.iter().map(|gib| json!(gib)));
+    Value::Array(choices)
+}
+
+/// The memory limit `gib` names: null lets MaxHQ pick, 0 is none, and
+/// otherwise one of the limits Settings offers.
+fn memory_limit(args: &Map<String, Value>) -> Result<MemoryLimit, String> {
+    let gib = match args.get("gib") {
+        None => return Err("Give `gib`.".into()),
+        Some(Value::Null) => return Ok(MemoryLimit::Auto),
+        Some(value) => super::whole(value),
+    };
+    match gib {
+        Some(0) => Ok(MemoryLimit::NoLimit),
+        Some(gib) => MEMORY_LIMITS_GIB
+            .iter()
+            .find(|offered| u64::from(**offered) == gib)
+            .map(|gib| MemoryLimit::Gib { gib: *gib })
+            .ok_or_else(memory_limit_wrong),
+        None => Err(memory_limit_wrong()),
+    }
+}
+
+/// What the dispatcher hears for a `gib` it can't use.
+fn memory_limit_wrong() -> String {
+    let offered: Vec<String> = MEMORY_LIMITS_GIB.iter().map(ToString::to_string).collect();
+    format!("`gib` must be null, 0 or one of {}.", offered.join(", "))
 }
 
 /// A list argument of objects, each checked by `item`.
@@ -993,6 +1104,125 @@ mod tests {
                 depth: 3
             }
         );
+    }
+
+    #[test]
+    fn manage_agent_sets_an_agents_own_limits() {
+        let agent = AgentId::derive("a");
+        let set = |arguments: Value| match parsed(Tool::ManageAgent, arguments) {
+            AdminAction::SetInbox { change, .. } => change,
+            other => panic!("{other:?}"),
+        };
+        let limit = |gib: Value| {
+            set(json!({"action": "set_memory_limit", "agent": agent.to_string(), "gib": gib}))
+        };
+        assert_eq!(
+            limit(json!(4)),
+            InboxChange::MemoryLimit {
+                limit: MemoryLimit::Gib { gib: 4 }
+            }
+        );
+        assert_eq!(
+            limit(json!(0)),
+            InboxChange::MemoryLimit {
+                limit: MemoryLimit::NoLimit
+            }
+        );
+        assert_eq!(
+            limit(Value::Null),
+            InboxChange::MemoryLimit {
+                limit: MemoryLimit::Auto
+            }
+        );
+        assert_eq!(
+            set(json!({"action": "full_speed", "agent": agent.to_string(), "on": true})),
+            InboxChange::FullSpeed { on: true }
+        );
+        assert_eq!(
+            set(json!({"action": "keep_loaded", "agent": agent.to_string(), "on": false})),
+            InboxChange::KeepLoaded { on: false }
+        );
+        for (arguments, says) in [
+            (
+                json!({"action": "set_memory_limit", "agent": agent.to_string(), "gib": 3}),
+                "2, 4, 8",
+            ),
+            (
+                json!({"action": "set_memory_limit", "agent": agent.to_string()}),
+                "`gib`",
+            ),
+            (
+                json!({"action": "keep_loaded", "agent": agent.to_string()}),
+                "`on`",
+            ),
+        ] {
+            let refused = Tool::ManageAgent.parse(&arguments).expect_err("refused");
+            assert!(refused.contains(says), "{refused}");
+        }
+        assert_eq!(
+            parsed(
+                Tool::ManageDevice,
+                json!({"action": "settings", "changes": [{"field": "agent_limits", "value": {"memory_mode": "firm", "memory_cap_gib": 16, "cores": null}}]})
+            ),
+            AdminAction::ChangeSettings {
+                changes: vec![DeviceSettingChange::AgentLimits {
+                    value: AgentLimits {
+                        memory_mode: MemoryMode::Firm,
+                        memory_cap_gib: Some(16),
+                        cores: None,
+                    }
+                }]
+            }
+        );
+    }
+
+    #[test]
+    fn a_limit_is_looser_when_it_lets_agents_use_more() {
+        let room = |memory_limit, keep_loaded, full_speed| AgentRoom {
+            memory_limit,
+            keep_loaded,
+            full_speed,
+        };
+        let four = room(MemoryLimit::Gib { gib: 4 }, false, false);
+        assert!(!room(MemoryLimit::Gib { gib: 2 }, false, false).looser_than(&four));
+        assert!(!four.looser_than(&four));
+        for looser in [
+            room(MemoryLimit::Gib { gib: 8 }, false, false),
+            room(MemoryLimit::Auto, false, false),
+            room(MemoryLimit::NoLimit, false, false),
+            room(MemoryLimit::Gib { gib: 2 }, true, false),
+            room(MemoryLimit::Gib { gib: 2 }, false, true),
+        ] {
+            assert!(looser.looser_than(&four), "{looser:?}");
+        }
+        assert!(
+            !room(MemoryLimit::Gib { gib: 8 }, false, false).looser_than(&room(
+                MemoryLimit::Auto,
+                true,
+                true
+            ))
+        );
+
+        let limits = |memory_mode, memory_cap_gib, cores| AgentLimits {
+            memory_mode,
+            memory_cap_gib,
+            cores,
+        };
+        let set = limits(MemoryMode::Gentle, Some(16), Some(4));
+        assert!(!looser_limits(
+            &limits(MemoryMode::Firm, Some(8), Some(2)),
+            &set
+        ));
+        assert!(!looser_limits(&set, &set));
+        for looser in [
+            limits(MemoryMode::Off, Some(16), Some(4)),
+            limits(MemoryMode::Gentle, Some(32), Some(4)),
+            limits(MemoryMode::Gentle, None, Some(4)),
+            limits(MemoryMode::Gentle, Some(16), Some(8)),
+            limits(MemoryMode::Gentle, Some(16), None),
+        ] {
+            assert!(looser_limits(&looser, &set), "{looser:?}");
+        }
     }
 
     #[test]

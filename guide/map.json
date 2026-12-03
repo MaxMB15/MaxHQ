@@ -1269,7 +1269,7 @@
     },
     {
       "agents": false,
-      "description": "Changes an agent, by the id list_agents gives: rename it, snooze it for some minutes, wake, settle or unsettle it, mark it read, set its permission mode, model or effort, or stop or delete it.",
+      "description": "Changes an agent, by the id list_agents gives: rename it, snooze it for some minutes, wake, settle or unsettle it, mark it read, set its permission mode, model or effort, set its memory limit or turn Keep loaded or Full speed on or off, or stop or delete it.",
       "dispatcher": true,
       "id": "tool/manage_agent",
       "link": "maxhq://settings/dispatcher",

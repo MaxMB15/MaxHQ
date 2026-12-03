@@ -72,6 +72,7 @@ import type {
 	PortId,
 	ProcessList,
 	ProcessSignal,
+	RunawayKind,
 	ProjectId,
 	ProjectSettings,
 	ProposalAction,
@@ -753,6 +754,23 @@ export type DataSource = HelperCalls & {
 	readonly letProcessRun: (agent: AgentId, pid: number, start: number) => Promise<ActionResult>;
 	/** Sends an agent's messages that wait for memory now, ahead of the memory line. */
 	readonly startNow: (agent: AgentId) => Promise<ActionResult>;
+	/**
+	 * Restarts an idle agent's CLI in place, on the same conversation, to
+	 * free what it holds. Its device refuses while a turn runs and when no
+	 * CLI runs. Since RESTART_CLI_SINCE.
+	 */
+	readonly restartCli: (agent: AgentId) => Promise<ActionResult>;
+	/**
+	 * Clears a runaway from the bell on every device for as long as it
+	 * lasts, named by its kind and its process's pid and start. Since
+	 * CLEAR_RUNAWAY_SINCE.
+	 */
+	readonly clearRunaway: (
+		agent: AgentId,
+		kind: RunawayKind,
+		pid: number,
+		start: number
+	) => Promise<ActionResult>;
 	/** One version of a note from a device's copy, its head when `version` is null. */
 	readonly readNote: (
 		device: DeviceId,

@@ -669,13 +669,15 @@ describe("memory and CPU in the sidebar", () => {
 			activity: { state: "idle" },
 		});
 		const stopAgent = vi.spyOn(source, "stopAgent");
+		const restartCli = vi.spyOn(source, "restartCli");
 		renderApp(undefined, source);
 		const menu = await menuFor(/Weekly report page/);
 		const restart = within(menu).getByRole("menuitem", { name: /^Restart CLI now/ });
 		expect(restart).not.toHaveAttribute("aria-disabled");
 		fireEvent.click(restart);
 
-		expect(stopAgent).toHaveBeenCalledWith("agent-weekly-report");
+		expect(restartCli).toHaveBeenCalledWith("agent-weekly-report");
+		expect(stopAgent).not.toHaveBeenCalled();
 	});
 });
 

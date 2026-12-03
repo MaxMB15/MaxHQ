@@ -670,6 +670,7 @@ const Cards = ({
 							capsUnavailable={
 								view.tables.device.get(device)?.limits?.caps_unavailable ?? null
 							}
+							cores={view.tables.device.get(device)?.limits?.cores || null}
 							noteFor={noteFor}
 							onChange={(part, limits) => void save(part, { agent_limits: limits })}
 						/>

@@ -284,7 +284,10 @@ export const MemoryCard = ({ view, device, name, lets, why, saver }: CardProps) 
 					label={t("Also cap agents' CPU at")}
 					sub={why.agentLimits ?? t("Agents together use at most this many cores.")}
 					value={String(limits.cores ?? 0)}
-					options={coreCapOptions(limits.cores)}
+					options={coreCapOptions(
+						limits.cores,
+						view.tables.device.get(device)?.limits?.cores || null
+					)}
 					off={limitsOff}
 					note={noteFor("cores")}
 					onPick={(count) => saveLimits("cores", { cores: Number(count) || null })}

@@ -6,7 +6,9 @@
 
 use std::collections::HashMap;
 
-use maxhq_protocol::limits::{AgentLimits, DeviceLimits, MemoryMode, Pressure};
+use maxhq_protocol::limits::{
+    AgentLimits, AgentUsage, DeviceLimits, MemoryMode, Pressure, Runaway, RunawayKind, UsageProcess,
+};
 use maxhq_protocol::model::DeviceSettingChange;
 
 use super::*;
@@ -47,6 +49,58 @@ async fn reading(h: &Harness, pressure: Pressure, owned: HashMap<AgentId, Vec<Ow
         shown(h).is_some_and(|limits| limits.pressure == pressure)
     })
     .await;
+}
+
+/// Hands the manager a reading in which `agent` has `runaways`.
+fn running_away(h: &Harness, at_ms: u64, agent: AgentId, runaways: Vec<Runaway>) {
+    let usage = AgentUsage {
+        memory: GIB,
+        runaways,
+        ..AgentUsage::default()
+    };
+    h.sessions.usage(Reading {
+        at_ms,
+        device: DeviceLimits {
+            total: 16 * GIB,
+            ..DeviceLimits::default()
+        },
+        agents: HashMap::from([(agent, usage)]),
+        owned: HashMap::new(),
+    });
+}
+
+/// A process left running after the turn.
+fn leftover(pid: u32) -> Runaway {
+    Runaway {
+        kind: RunawayKind::Leftover,
+        process: UsageProcess {
+            name: "vitest".into(),
+            pid,
+            start: 7,
+            cpu: 150.0,
+            memory: GIB,
+            after_turn: true,
+            cli: false,
+        },
+        since: Timestamp(5),
+        cpu: 150.0,
+        cleared: false,
+    }
+}
+
+/// `agent`'s runaways as clients see them: each one's pid, and whether
+/// it's cleared.
+fn runaways(h: &Harness, agent: AgentId) -> Vec<(u32, bool)> {
+    h.agent(agent)
+        .usage
+        .map(|usage| {
+            usage
+                .runaways
+                .iter()
+                .map(|runaway| (runaway.process.pid, runaway.cleared))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The device's memory as its record shows it.
@@ -114,6 +168,66 @@ async fn in_firm_mode_a_new_turn_waits_while_memory_is_short_then_goes() {
     eventually("the message", || h.sent(session) == ["hi", "go on"]).await;
     eventually("the line emptying", || place(&h, agent).is_none()).await;
     assert_eq!(shown(&h).map(|limits| limits.waiting), Some(0));
+}
+
+#[tokio::test]
+async fn the_device_says_how_many_cores_it_has() {
+    let h = Harness::new();
+    reading(&h, Pressure::Normal, HashMap::new()).await;
+    let cores = shown(&h).map_or(0, |limits| limits.cores);
+    assert!(cores > 0, "{cores}");
+}
+
+#[tokio::test]
+async fn a_cleared_runaway_stays_cleared_for_every_device_until_a_new_one_comes() {
+    let mut h = Harness::new();
+    let (agent, _session) = idle_claude(&mut h).await;
+    let first = leftover(4_000_000);
+    running_away(&h, 1, agent, vec![first.clone()]);
+    eventually("the runaway", || {
+        runaways(&h, agent) == [(first.process.pid, false)]
+    })
+    .await;
+
+    let (pid, start) = (first.process.pid, first.process.start);
+    let outcome = h
+        .act(|key| ClientMessage::ClearRunaway {
+            key,
+            agent,
+            kind: RunawayKind::Leftover,
+            pid,
+            start,
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    eventually("the clear", || runaways(&h, agent) == [(pid, true)]).await;
+
+    // The next reading keeps it cleared.
+    running_away(&h, 2, agent, vec![first.clone()]);
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(runaways(&h, agent), [(pid, true)]);
+
+    // Once it ends, another shows again, even the same process.
+    running_away(&h, 3, agent, Vec::new());
+    eventually("the end", || runaways(&h, agent).is_empty()).await;
+    let second = leftover(4_000_001);
+    running_away(&h, 4, agent, vec![first, second]);
+    eventually("the new runaways", || {
+        runaways(&h, agent) == [(pid, false), (4_000_001, false)]
+    })
+    .await;
+
+    let gone = AgentId::derive("gone");
+    let outcome = h
+        .act(|key| ClientMessage::ClearRunaway {
+            key,
+            agent: gone,
+            kind: RunawayKind::Leftover,
+            pid,
+            start,
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::UnknownAgent);
 }
 
 #[tokio::test]

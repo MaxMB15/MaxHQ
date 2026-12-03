@@ -82,4 +82,20 @@ describe("processRows", () => {
 			["node", "5%", null],
 		]);
 	});
+
+	it("keeps each process's start and the holder's mark", () => {
+		const rows = processRows(
+			diagnostics([
+				use({ pid: 1, cpu_now: 9, start: 1234, holder: true }),
+				use({ pid: 2, cpu_now: 5, start: 5678 }),
+				use({ pid: 3, cpu_now: 1 }),
+			]),
+			applySnapshot({ seq: 1, entities: entities({}) })
+		);
+		expect(rows.map((r) => [r.pid, r.start, r.holder])).toEqual([
+			[1, 1234, true],
+			[2, 5678, false],
+			[3, null, false],
+		]);
+	});
 });
