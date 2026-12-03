@@ -23,6 +23,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+use maxhq_protocol::agents::AccessLevel;
 use maxhq_protocol::context::{
     GitItemKind, GitItemState, InlineRef, QuoteSource, SessionRefBlock, REF_MARK,
 };
@@ -381,6 +382,7 @@ impl Book {
                 vendor,
                 device,
                 excerpt,
+                level,
             } => {
                 if let Some(marker) = self.agents.get(agent) {
                     return marker.clone();
@@ -388,7 +390,7 @@ impl Book {
                 let marker = format!("[Agent: {}]", label(title, UNTITLED));
                 let vendor = vendor.name();
                 let snapshot = excerpt.and_then(|id| files.iter().position(|file| file.id == id));
-                let entry = match snapshot {
+                let mut entry = match snapshot {
                     Some(index) => {
                         self.used.insert(index);
                         format!(
@@ -398,6 +400,12 @@ impl Book {
                     }
                     None => format!("{marker} {vendor} agent {agent}{READ_NOTE}"),
                 };
+                if *level == AccessLevel::Control {
+                    entry.push_str(&format!(
+                        " The user lets you control it on device {device}: message, interrupt, \
+                         stop or move it with MaxHQ's agent tools."
+                    ));
+                }
                 self.lines.push(entry);
                 self.agents.insert(*agent, marker.clone());
                 marker
@@ -681,6 +689,7 @@ pub fn parse(full: &str, id: impl Fn(&str) -> AttachmentId) -> Parsed {
                 vendor: *vendor,
                 device: *device,
                 excerpt: excerpt.as_deref().map(&id),
+                level: AccessLevel::Read,
             }),
             Entry::Note {
                 project,
@@ -3267,6 +3276,7 @@ mod tests {
             vendor: Vendor::Codex,
             device,
             excerpt: None,
+            level: Default::default(),
         };
         let snapshot = InlineRef::Agent {
             agent: agent(3),
@@ -3274,6 +3284,7 @@ mod tests {
             vendor: Vendor::Claude,
             device,
             excerpt: Some(excerpt.id),
+            level: Default::default(),
         };
         let refs = vec![live.clone(), snapshot.clone(), live.clone()];
         let text = "ask \u{FFFC} and \u{FFFC}, then \u{FFFC}";
@@ -3299,6 +3310,7 @@ mod tests {
             vendor: Vendor::Codex,
             device: HERE,
             excerpt: None,
+            level: Default::default(),
         };
         assert_eq!(parsed.refs, [here.clone(), snapshot.clone(), here]);
         let mut body = ItemBody::UserMessage {
@@ -3317,6 +3329,7 @@ mod tests {
             vendor: Vendor::Codex,
             device,
             excerpt: None,
+            level: Default::default(),
         };
         assert_eq!(placed, [fixed.clone(), snapshot, fixed]);
     }
@@ -3331,6 +3344,7 @@ mod tests {
             vendor: Vendor::Cursor,
             device,
             excerpt: Some(excerpt.id),
+            level: Default::default(),
         };
         let sent = encode(
             "see \u{FFFC}",
@@ -3847,6 +3861,7 @@ mod tests {
             vendor: Vendor::Claude,
             device: HERE,
             excerpt: Some(shot.id),
+            level: Default::default(),
         };
         assert_eq!(
             check("\u{FFFC}", &[snapshot], &[]),
@@ -3868,6 +3883,7 @@ mod tests {
                 vendor: Vendor::Claude,
                 device: HERE,
                 excerpt: None,
+                level: Default::default(),
             },
         ];
         let names = |id: &AttachmentId| (*id == shot.id).then(|| "shot.png".to_owned());

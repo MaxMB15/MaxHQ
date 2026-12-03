@@ -1510,6 +1510,7 @@ mod tests {
             vendor: maxhq_protocol::model::Vendor::Claude,
             device: context::HERE,
             excerpt: None,
+            level: Default::default(),
         };
         let to = names::agent(maxhq_protocol::model::Vendor::Codex, "t");
         let quote = InlineRef::Quote {

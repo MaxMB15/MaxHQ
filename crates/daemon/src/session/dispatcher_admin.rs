@@ -18,7 +18,7 @@ use maxhq_core::tools::admin::{self, Risk, Wants};
 use maxhq_core::tools::dispatch::MAX_ITEMS;
 use maxhq_core::tools::Call;
 use maxhq_protocol::agents::{
-    self, Actor, LeaveContainer, Limits, PeerCall, Permission, ToolAnswer,
+    self, Actor, LeaveContainer, Limits, PeerCall, Permission, Reach, ToolAnswer,
 };
 use maxhq_protocol::dispatch::{AdminAction, Plan, PlanItem, PlanOutcome, PlanStep};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId};
@@ -511,6 +511,11 @@ impl Manager {
                     limits: Limits::default(),
                     test_kinds: Vec::new(),
                     leave_container: LeaveContainer::default(),
+                    // A new grant reaches only the agents it starts, until
+                    // you pick more.
+                    reach: Some(Reach::Own),
+                    picks: Vec::new(),
+                    starts: true,
                 }),
             },
             A::RevokePermission { agent } => match self.permission_of(agent) {
@@ -575,6 +580,7 @@ impl Manager {
             },
             permission: PermissionId::derive("dispatcher"),
             level: 0,
+            pills: Vec::new(),
             call: agents::ToolCall {
                 tool: ACT_THERE.into(),
                 arguments: json!({"action": action, "expect": expect}),

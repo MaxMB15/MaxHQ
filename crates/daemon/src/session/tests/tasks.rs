@@ -179,6 +179,9 @@ impl Harness {
             limits: Limits::default(),
             test_kinds: Vec::new(),
             leave_container: LeaveContainer::Ask,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         })
         .await
     }

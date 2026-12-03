@@ -930,6 +930,7 @@ async fn the_pills_in_a_request_reach_the_first_message_the_plan_writes() {
         vendor: Vendor::Claude,
         device: h.host.id,
         excerpt: None,
+        level: Default::default(),
     };
     let refs = vec![pill.clone()];
     let dispatcher = started(
@@ -979,6 +980,7 @@ async fn the_pills_in_a_request_reach_the_first_message_the_plan_writes() {
         vendor: Vendor::Claude,
         device: h.host.id,
         excerpt: None,
+        level: Default::default(),
     };
     let asked = h.prompt(dispatcher, "Which agent?");
     h.ask(session, &asked).await;
@@ -1077,6 +1079,9 @@ async fn only_the_app_confirms_a_plan_and_dismiss_drops_it() {
         limits: Limits::default(),
         test_kinds: Vec::new(),
         leave_container: LeaveContainer::Ask,
+        reach: None,
+        picks: Vec::new(),
+        starts: true,
     };
     let minted = h
         .act(|key| ClientMessage::MintKey {

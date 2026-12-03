@@ -27,6 +27,7 @@ import type {
 	CloneState,
 	CommandRule,
 	CommandError,
+	ControlUntil,
 	CopiedProject,
 	CopyTarget,
 	CredentialId,
@@ -41,6 +42,7 @@ import type {
 	FunnelState,
 	GitIdentity,
 	HookAddress,
+	IdempotencyKey,
 	IgnoredFile,
 	IgnoredFiles,
 	InboxChange,
@@ -866,6 +868,28 @@ export type DataSource = HelperCalls & {
 	 * started keep running.
 	 */
 	readonly revokePermission: (permission: PermissionId) => Promise<ActionResult>;
+	/**
+	 * Lets `holder` control `target`, from a Control pill the user just
+	 * confirmed. Call it before the message that carries the pill, with that
+	 * message's key. The holder's device keeps the grant; when the target runs
+	 * on another device, that device gets a copy too, and a refusal there
+	 * takes the grant back.
+	 */
+	readonly grantControl: (
+		holder: AgentId,
+		holderDevice: DeviceId,
+		target: AgentId,
+		targetDevice: DeviceId,
+		until: ControlUntil,
+		message: IdempotencyKey | null
+	) => Promise<ActionResult>;
+	/** Ends a control pill's grant, from the header chip's Take back control. */
+	readonly takeBackControl: (
+		holder: AgentId,
+		holderDevice: DeviceId,
+		target: AgentId,
+		targetDevice: DeviceId
+	) => Promise<ActionResult>;
 	/**
 	 * Makes an access key on a device, with `permission` and the new key as
 	 * its holder, and writes the permission to the other devices it names.

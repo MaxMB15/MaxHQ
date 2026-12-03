@@ -18,7 +18,7 @@ use maxhq_core::schedule;
 use maxhq_core::tools::agents::{Message, Start, WAIT};
 use maxhq_core::tools::tasks::{Aim, Named, NewAgent, Schedule};
 use maxhq_core::tools::Call;
-use maxhq_protocol::agents::{Actor, AgentOrigin, Permission, ToolCall};
+use maxhq_protocol::agents::{AccessLevel, Actor, AgentOrigin, Permission, ToolCall};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, TaskId};
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, ClientMessage, SendMode};
 use maxhq_protocol::model::Activity;
@@ -1281,7 +1281,13 @@ impl Manager {
         let new = match aim {
             Aim::Agent { device, agent } => {
                 let device = device.unwrap_or(self.device);
-                check(&Ask::Act { device })?;
+                // A run messages the agent, so the maker needs control of it.
+                let target = [self.reach_target(caller, agent, device, false)];
+                check(&Ask::Act {
+                    device,
+                    level: AccessLevel::Control,
+                    targets: &target,
+                })?;
                 reach(device, self.container_of(device, agent))?;
                 if device == self.device && self.agent_now(agent).is_none() {
                     return Err(format!("There's no agent here with id {agent}."));

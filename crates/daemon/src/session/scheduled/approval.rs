@@ -250,6 +250,7 @@ impl Manager {
             rows: Vec::new(),
             remember: None,
             edit: None,
+            reach: None,
         };
         let summary: String = format!("Approve the task {name}?")
             .chars()

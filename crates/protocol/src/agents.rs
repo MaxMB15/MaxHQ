@@ -13,8 +13,8 @@ use serde_json::Value;
 use specta::Type;
 
 use crate::ids::{
-    AccountId, AgentId, DeviceId, KeyId, ModelServerId, PermissionId, ProjectId, StreamId, TaskId,
-    WorkspaceId,
+    AccountId, AgentId, DeviceId, IdempotencyKey, KeyId, ModelServerId, PermissionId, ProjectId,
+    StreamId, TaskId, WorkspaceId,
 };
 use crate::leases::TestKind;
 use crate::local_models::LinkedModels;
@@ -84,6 +84,175 @@ pub struct Permission {
     /// [`LeaveContainer::Ask`].
     #[serde(default)]
     pub leave_container: LeaveContainer,
+    /// Which agents it may read and control past the ones it starts. One
+    /// saved before reach, or sent by an older app, has none and reaches
+    /// every agent on its devices, as [`Reach::All`] does. Since
+    /// [`crate::message::AGENT_ACCESS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub reach: Option<Reach>,
+    /// The agents and projects you picked, each at a level. Those you
+    /// picked in Settings count when [`Self::reach`] is [`Reach::Picked`];
+    /// control you gave with a pill counts whatever the reach. Since
+    /// [`crate::message::AGENT_ACCESS_SINCE`]; an older one has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<Pick>,
+    /// Whether it may start agents. One saved before this may, as it
+    /// always could. Since [`crate::message::AGENT_ACCESS_SINCE`].
+    #[serde(default = "starts_by_default")]
+    pub starts: bool,
+}
+
+fn starts_by_default() -> bool {
+    true
+}
+
+impl Permission {
+    /// How far it reaches, reading none as [`Reach::All`].
+    #[must_use]
+    pub fn reach(&self) -> Reach {
+        self.reach.unwrap_or(Reach::All)
+    }
+
+    /// Whether it holds anything past what an older app could set: a
+    /// reach, picks or starting off. An older `maxd` would drop those and
+    /// reach every agent, so the app sends such a grant only to a newer
+    /// one.
+    #[must_use]
+    pub fn uses_reach(&self) -> bool {
+        self.reach.is_some() || !self.picks.is_empty() || !self.starts
+    }
+}
+
+/// How far a permission reaches past the agents it starts. Every reach
+/// covers those, and the agents they start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    /// Only the agents it starts. New grants start here.
+    Own,
+    /// Also the agents and projects in its picks, each at its level.
+    Picked,
+    /// Every agent on its devices, at control.
+    All,
+}
+
+/// How much a permission may do with an agent it reaches.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    Type,
+    JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessLevel {
+    /// Read its replies, list it and wait on it.
+    #[default]
+    Read,
+    /// Also message, interrupt, stop and move it.
+    Control,
+}
+
+/// One agent or project a permission reaches, at a level.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Pick {
+    /// The agent or project.
+    pub target: PickTarget,
+    /// What the holder may do with it.
+    #[serde(default)]
+    pub level: AccessLevel,
+    /// Set when you gave control with a pill in a message rather than in
+    /// Settings. It counts whatever the permission's reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub pill: Option<PillGrant>,
+}
+
+impl Pick {
+    /// Whether it names the agent.
+    #[must_use]
+    pub fn names_agent(&self, agent: AgentId) -> bool {
+        matches!(self.target, PickTarget::Agent { agent: named, .. } if named == agent)
+    }
+}
+
+/// What a [`Pick`] reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PickTarget {
+    /// One agent. A deleted agent drops off every list.
+    Agent {
+        /// The agent.
+        agent: AgentId,
+        /// The device it runs on.
+        device: DeviceId,
+    },
+    /// Every lead agent in a project, those added later too. It stays
+    /// until you remove it.
+    Project {
+        /// The project.
+        project: ProjectId,
+    },
+}
+
+/// Control you gave with a pill in a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PillGrant {
+    /// When it ends on its own.
+    #[serde(default)]
+    pub until: ControlUntil,
+    /// The send the pill was in, by its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub message: Option<IdempotencyKey>,
+    /// When you gave it.
+    pub at: Timestamp,
+}
+
+/// When control given with a pill ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlUntil {
+    /// When you take it back, or either agent is archived or deleted.
+    #[default]
+    Revoked,
+    /// When the holder's current reply ends, stopped or not.
+    ReplyEnds,
+}
+
+/// Control one agent holds over another through a pill, while it lasts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ControlGrant {
+    /// The permission that holds it.
+    pub permission: PermissionId,
+    /// The agent that may control.
+    pub holder: AgentId,
+    /// The agent it controls.
+    pub target: AgentId,
+    /// The device the target runs on.
+    pub target_device: DeviceId,
+    /// When it ends, and the send it came from.
+    pub pill: PillGrant,
+}
+
+/// The control grants a device holds for the agents it runs, one entity
+/// per device. The holder's device publishes a grant, and so does the
+/// target's when it runs on another one. Since
+/// [`crate::message::AGENT_ACCESS_SINCE`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AgentControls {
+    /// The device.
+    pub device: DeviceId,
+    /// Its grants, oldest first.
+    pub grants: Vec<ControlGrant>,
 }
 
 /// Whether an agent in a container may reach agents outside it. Those run
@@ -213,6 +382,13 @@ pub struct PeerCall {
     pub level: u8,
     /// The call.
     pub call: ToolCall,
+    /// The agents on the asked device that the caller's pills still give
+    /// it control of, as its home keeps them. The asked device drops the
+    /// caller's other pills from its copies first, so control that ended
+    /// at home ends there too. A `maxd` from before
+    /// [`crate::message::AGENT_ACCESS_SINCE`] sends none and holds none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pills: Vec<AgentId>,
 }
 
 /// Which kind of client a connection is. A connection whose hello leaves
@@ -598,20 +774,71 @@ mod tests {
             },
             test_kinds: vec![TestKind::IosSimulator],
             leave_container: LeaveContainer::Never,
+            reach: Some(Reach::Picked),
+            picks: vec![
+                Pick {
+                    target: PickTarget::Agent {
+                        agent: AgentId::derive("b"),
+                        device: DeviceId::derive("d"),
+                    },
+                    level: AccessLevel::Control,
+                    pill: Some(PillGrant {
+                        until: ControlUntil::ReplyEnds,
+                        message: Some(IdempotencyKey::derive("send")),
+                        at: Timestamp(1),
+                    }),
+                },
+                Pick {
+                    target: PickTarget::Project {
+                        project: ProjectId::derive("p"),
+                    },
+                    level: AccessLevel::Read,
+                    pill: None,
+                },
+            ],
+            starts: false,
         };
         let mut json = serde_json::to_value(&permission).expect("it serializes");
         assert_eq!(json["holder"]["kind"], "agent");
         assert_eq!(json["test_kinds"], serde_json::json!(["ios_simulator"]));
+        assert_eq!(json["reach"], "picked");
+        assert_eq!(json["picks"][0]["target"]["type"], "agent");
+        assert_eq!(json["picks"][0]["pill"]["until"], "reply_ends");
         let back: Permission = serde_json::from_value(json.clone()).expect("it reads back");
         assert_eq!(back, permission);
         assert_eq!(json["leave_container"], "never");
-        // One from before test hosts leases nothing, and one from before
-        // containers asked asks.
-        json.as_object_mut().unwrap().remove("test_kinds");
-        json.as_object_mut().unwrap().remove("leave_container");
+        // One from before test hosts leases nothing, one from before
+        // containers asked asks, and one from before reach reaches every
+        // agent and starts them.
+        for field in ["test_kinds", "leave_container", "reach", "picks", "starts"] {
+            json.as_object_mut().unwrap().remove(field);
+        }
         let old: Permission = serde_json::from_value(json).expect("an old one reads");
         assert!(old.test_kinds.is_empty());
         assert_eq!(old.leave_container, LeaveContainer::Ask);
+        assert_eq!(old.reach, None);
+        assert_eq!(old.reach(), Reach::All);
+        assert!(old.picks.is_empty());
+        assert!(old.starts);
+        assert!(!old.uses_reach());
+        // And it writes no reach, so an older app reads it as before.
+        let json = serde_json::to_value(&old).unwrap();
+        assert!(json.get("reach").is_none());
+        assert!(json.get("picks").is_none());
+    }
+
+    #[test]
+    fn a_pick_without_a_level_reads_as_read() {
+        let pick: Pick = serde_json::from_value(serde_json::json!({
+            "target": {"type": "project", "project": ProjectId::derive("p")},
+        }))
+        .expect("it reads");
+        assert_eq!(pick.level, AccessLevel::Read);
+        assert_eq!(pick.pill, None);
+        let pill: PillGrant =
+            serde_json::from_value(serde_json::json!({ "at": 5 })).expect("a bare pill reads");
+        assert_eq!(pill.until, ControlUntil::Revoked);
+        assert!(AccessLevel::Control > AccessLevel::Read);
     }
 
     #[test]

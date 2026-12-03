@@ -11,8 +11,8 @@ use specta::Type;
 
 use crate::acp::{AcpAgent, AcpEnvValue};
 use crate::agents::{
-    AccessKey, AgentOrigin, ClientRole, Departure, McpCommand, MoveCheck, MoveTo, PeerBook,
-    PeerRequest, Permission, ToolAnswer, ToolCall, ToolImage,
+    AccessKey, AgentOrigin, ClientRole, ControlUntil, Departure, McpCommand, MoveCheck, MoveTo,
+    PeerBook, PeerRequest, Permission, ToolAnswer, ToolCall, ToolImage,
 };
 use crate::attention::{AnswerOutcome, AttentionAnswer};
 use crate::context::InlineRef;
@@ -1213,6 +1213,48 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// The permission.
         permission: Box<Permission>,
+    },
+    /// Lets one agent control another, as a pill at control in a message
+    /// you send gives it: message, interrupt, stop and move it. Send it to
+    /// the holder's device first, which keeps it on the holder's own
+    /// permission, or makes one that reaches only its own agents and
+    /// starts none. Then, when the target runs on another device, send it
+    /// there with `permission` from the first answer. Only the app may
+    /// send it, never an agent, a task or a key, and a phone only with its
+    /// switch on. The outcome is [`ActionOutcome::Permissions`] with the
+    /// permission that holds it. Since [`AGENT_ACCESS_SINCE`].
+    GrantControl {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent that may control.
+        holder: AgentId,
+        /// The device the holder runs on.
+        holder_device: DeviceId,
+        /// The agent it may control.
+        target: AgentId,
+        /// The device the target runs on.
+        target_device: DeviceId,
+        /// When it ends on its own.
+        #[serde(default)]
+        until: ControlUntil,
+        /// The send the pill is in, by its key.
+        #[serde(default)]
+        message: Option<IdempotencyKey>,
+        /// The holder's permission, as the holder's device answered, when
+        /// this goes to the target's device.
+        #[serde(default)]
+        permission: Option<PermissionId>,
+    },
+    /// Takes back control one agent holds over another through a pill. Send
+    /// it to both agents' devices. The outcome is
+    /// [`ActionOutcome::Done`]. Since [`AGENT_ACCESS_SINCE`].
+    TakeBackControl {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent that may control.
+        holder: AgentId,
+        /// The agent it may control.
+        target: AgentId,
     },
     /// Removes a permission. The agents it started keep running, but
     /// nothing can drive them through it.
@@ -2551,6 +2593,13 @@ impl ClientMessage {
             Self::ModelAction { .. } => LOCAL_MODELS_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
+            Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
+            // An older `maxd` would drop the reach and reach every agent.
+            Self::GrantPermission { permission, .. } | Self::MintKey { permission, .. }
+                if permission.uses_reach() =>
+            {
+                AGENT_ACCESS_SINCE
+            }
             _ => OLDEST_PROTOCOL_VERSION,
         }
     }
@@ -2636,6 +2685,8 @@ impl ClientMessage {
             | Self::AuthKey { key, .. }
             | Self::CallTool { key, .. }
             | Self::GrantPermission { key, .. }
+            | Self::GrantControl { key, .. }
+            | Self::TakeBackControl { key, .. }
             | Self::RevokePermission { key, .. }
             | Self::ListPermissions { key }
             | Self::MintKey { key, .. }
@@ -3383,6 +3434,16 @@ pub const CLEAR_RUNAWAY_SINCE: u32 = 79;
 /// target and refuses the change, so the app hides the settings. Since
 /// protocol 81.
 pub const PICTURE_SETTINGS_SINCE: u32 = 81;
+
+/// The protocol version whose `maxd` first keeps a reach on each
+/// permission, [`crate::agents::Permission::reach`], with its picks and its
+/// start switch, asks you when an agent calls past its reach, reads a
+/// pill's [`crate::agents::AccessLevel`], publishes
+/// [`crate::agents::AgentControls`] and takes
+/// [`ClientMessage::GrantControl`] and [`ClientMessage::TakeBackControl`].
+/// An older one reaches every agent on a permission's devices, so the app
+/// sends it no grant that uses reach. Since protocol 82.
+pub const AGENT_ACCESS_SINCE: u32 = 82;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -7134,6 +7195,7 @@ mod tests {
             vendor: Vendor::Claude,
             device: DeviceId::derive("mac"),
             excerpt: None,
+            level: Default::default(),
         };
         let answer = |refs: Vec<InlineRef>| ClientMessage::Answer {
             idempotency_key: key(),
@@ -7186,6 +7248,57 @@ mod tests {
                 since: Some(Seq(12))
             }
         );
+    }
+
+    #[test]
+    fn control_from_a_pill_reaches_only_a_maxd_that_keeps_it() {
+        let grant = ClientMessage::GrantControl {
+            key: key(),
+            holder: agent(),
+            holder_device: DeviceId::derive("mac"),
+            target: "0199a7c2-0000-7000-8000-000000000002".parse().unwrap(),
+            target_device: DeviceId::derive("server"),
+            until: ControlUntil::ReplyEnds,
+            message: Some(key()),
+            permission: None,
+        };
+        let json = round_trip(&grant);
+        assert_eq!(json["type"], "grant_control");
+        assert_eq!(json["until"], "reply_ends");
+        let take = ClientMessage::TakeBackControl {
+            key: key(),
+            holder: agent(),
+            target: agent(),
+        };
+        assert_eq!(round_trip(&take)["type"], "take_back_control");
+        for message in [&grant, &take] {
+            assert_eq!(message.since(), AGENT_ACCESS_SINCE);
+            assert!(!message.reaches(Some(AGENT_ACCESS_SINCE - 1)));
+            assert!(message.reaches(Some(AGENT_ACCESS_SINCE)));
+            assert_eq!(message.action_key(), Some(key()));
+        }
+        assert_eq!(AGENT_ACCESS_SINCE, 82);
+        // A bare one, as an app might send, ends when you take it back.
+        let bare: ClientMessage = serde_json::from_value(json!({
+            "type": "grant_control",
+            "key": key(),
+            "holder": agent(),
+            "holder_device": DeviceId::derive("mac"),
+            "target": agent(),
+            "target_device": DeviceId::derive("mac"),
+        }))
+        .expect("a bare grant reads");
+        let ClientMessage::GrantControl {
+            until,
+            message,
+            permission,
+            ..
+        } = bare
+        else {
+            panic!("{bare:?}");
+        };
+        assert_eq!(until, ControlUntil::Revoked);
+        assert_eq!((message, permission), (None, None));
     }
 
     #[test]

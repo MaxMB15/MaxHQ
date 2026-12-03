@@ -16,8 +16,12 @@
 use std::fmt;
 use std::path::{Component, Path};
 
-use maxhq_protocol::agents::{Actor, LeaveContainer, Limits, Permission};
-use maxhq_protocol::ids::{AccountId, DeviceId, PermissionId, TaskId, WorkspaceId};
+use maxhq_protocol::agents::{
+    AccessLevel, Actor, LeaveContainer, Limits, Permission, Pick, PickTarget, Reach,
+};
+use maxhq_protocol::ids::{
+    AccountId, AgentId, DeviceId, PermissionId, ProjectId, TaskId, WorkspaceId,
+};
 use maxhq_protocol::leases::TestKind;
 use maxhq_protocol::message::AgentPlace;
 use maxhq_protocol::model::{Activity, PermissionMode, Vendor};
@@ -155,13 +159,106 @@ const ALL_MODES: [PermissionMode; 5] = [
 /// What a call asks to do, as far as the check needs to know.
 #[derive(Clone, Debug)]
 pub enum Ask<'a> {
-    /// Read, list, message, wait on or stop agents on a device.
+    /// Read, list, message, wait on, stop or move agents on a device.
     Act {
         /// The device.
         device: DeviceId,
+        /// What the call needs: read for a read, a list or a wait, control
+        /// for a message, an interrupt, a stop or a move.
+        level: AccessLevel,
+        /// The agents it acts on, each checked against the caller's reach.
+        /// None for a call that names no agent, such as a list.
+        targets: &'a [Target],
     },
     /// Start an agent.
     Start(Start<'a>),
+}
+
+impl Ask<'_> {
+    /// A call on `device` that names no agent.
+    pub fn on(device: DeviceId) -> Self {
+        Ask::Act {
+            device,
+            level: AccessLevel::Read,
+            targets: &[],
+        }
+    }
+}
+
+/// An agent a call acts on, as the check sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// The agent.
+    pub agent: AgentId,
+    /// The project it works in, if it's in one.
+    pub project: Option<ProjectId>,
+    /// Whether it's in the caller's own tree: an agent the caller started,
+    /// or one those started.
+    pub own: bool,
+}
+
+impl Target {
+    /// An agent outside the caller's tree, in no project the check knows.
+    pub fn agent(agent: AgentId) -> Self {
+        Target {
+            agent,
+            project: None,
+            own: false,
+        }
+    }
+}
+
+/// How far a caller under `permission` reaches `target`: control, read, or
+/// not at all. In this order, the caller's own tree, its permission's
+/// reach and picks, and control you gave with a pill. Only the holder uses
+/// the picks and the pills; an agent it started reaches its own tree, and
+/// every agent only while the reach is [`Reach::All`], as before reach.
+/// A pick on an agent doesn't cover the agents that one starts.
+pub fn reach_of(permission: &Permission, caller: Caller, target: &Target) -> Option<AccessLevel> {
+    if target.own {
+        return Some(AccessLevel::Control);
+    }
+    let reach = permission.reach();
+    if reach == Reach::All {
+        return Some(AccessLevel::Control);
+    }
+    active_picks(permission, caller)
+        .filter(|pick| match pick.target {
+            PickTarget::Agent { agent, .. } => agent == target.agent,
+            PickTarget::Project { project } => target.project == Some(project),
+        })
+        .map(|pick| pick.level)
+        .max()
+}
+
+/// The picks that count for `caller`: none below the holder, and for the
+/// holder the pills, with the rest while the reach is [`Reach::Picked`].
+fn active_picks(permission: &Permission, caller: Caller) -> impl Iterator<Item = &Pick> {
+    let picked = permission.reach() == Reach::Picked;
+    permission
+        .picks
+        .iter()
+        .filter(move |pick| caller.level == 0 && (pick.pill.is_some() || picked))
+}
+
+/// Whether a call on `device`, which the permission doesn't name, acts
+/// only on agents picked there one by one, which it then reaches there.
+fn picked_there(
+    permission: &Permission,
+    caller: Caller,
+    device: DeviceId,
+    targets: &[Target],
+) -> bool {
+    !targets.is_empty()
+        && targets.iter().all(|target| {
+            active_picks(permission, caller).any(|pick| {
+                pick.target
+                    == PickTarget::Agent {
+                        agent: target.agent,
+                        device,
+                    }
+            })
+        })
 }
 
 /// A start, as the check sees it.
@@ -255,6 +352,29 @@ pub enum Refusal {
     /// It runs in a container and the call reaches outside it, which its
     /// permission leaves to the user to allow call by call.
     NeedsConsent,
+    /// Its permission reaches agents but doesn't let it start them.
+    NoStarts,
+    /// The agent is past its reach, or it may read the agent but the call
+    /// needs control. The holder of the permission may ask you; an agent
+    /// it started reaches only its own tree.
+    OutOfReach {
+        /// The agent.
+        agent: AgentId,
+        /// What the call needs.
+        needs: AccessLevel,
+        /// What it may do with the agent now.
+        has: Option<AccessLevel>,
+        /// Whether the caller is an agent the holder started, which can't
+        /// use the holder's picks.
+        started: bool,
+    },
+}
+
+impl Refusal {
+    /// Whether the user could allow it past its reach on an ask card.
+    pub fn asks(&self) -> bool {
+        matches!(self, Refusal::OutOfReach { started: false, .. })
+    }
 }
 
 impl fmt::Display for Refusal {
@@ -316,6 +436,26 @@ impl fmt::Display for Refusal {
             Refusal::NeedsConsent => f.write_str(
                 "You run in a container, and this call reaches outside it, so it waits for the \
                  user to allow it.",
+            ),
+            Refusal::NoStarts => f.write_str(
+                "You aren't allowed to start agents. Ask the user to allow starting on this \
+                 agent.",
+            ),
+            Refusal::OutOfReach { started: true, .. } => f.write_str(
+                "You can reach only the agents you start, and the ones those start. Ask the \
+                 agent that started you, or the user.",
+            ),
+            Refusal::OutOfReach {
+                needs: AccessLevel::Control,
+                has: Some(_),
+                ..
+            } => f.write_str(
+                "You may read that agent but not control it, so you can't message, interrupt, \
+                 stop or move it. Ask the user to let you control it.",
+            ),
+            Refusal::OutOfReach { .. } => f.write_str(
+                "That agent is past your reach. You reach the agents you start and the ones \
+                 the user picked for you. Ask the user to let you reach it.",
             ),
         }
     }
@@ -381,15 +521,36 @@ pub fn check(
         return Err(Refusal::Expired);
     }
     let device = match ask {
-        Ask::Act { device } => *device,
+        Ask::Act { device, .. } => *device,
         Ask::Start(start) => start.device,
     };
-    if !permission.devices.contains(&device) {
+    let picked = match ask {
+        Ask::Act { targets, .. } => picked_there(permission, caller, device, targets),
+        Ask::Start(_) => false,
+    };
+    if !permission.devices.contains(&device) && !picked {
         return Err(Refusal::Device);
     }
-    let Ask::Start(start) = ask else {
-        return Ok(None);
+    let start = match ask {
+        Ask::Act { level, targets, .. } => {
+            for target in *targets {
+                let has = reach_of(permission, caller, target);
+                if has < Some(*level) {
+                    return Err(Refusal::OutOfReach {
+                        agent: target.agent,
+                        needs: *level,
+                        has,
+                        started: caller.level > 0,
+                    });
+                }
+            }
+            return Ok(None);
+        }
+        Ask::Start(start) => start,
     };
+    if !permission.starts {
+        return Err(Refusal::NoStarts);
+    }
     if !permission.vendors.contains(&start.vendor) {
         return Err(Refusal::Vendor(start.vendor));
     }
@@ -441,15 +602,22 @@ pub fn check(
 /// `start` says, and gives the broadest mode it may start in there: the
 /// caller's own, or none for a caller with no mode. The user approves each
 /// move, so a caller in a container may ask for one unless its permission
-/// never lets it reach outside, and the card says it crosses.
+/// never lets it reach outside, and the card says it crosses. A move needs
+/// control of `target`, not the start switch: the agent goes on as itself.
 pub fn check_move(
     permission: &Permission,
     caller: Caller,
     from: DeviceId,
+    target: Target,
     start: Start,
     now: Timestamp,
 ) -> Result<Option<PermissionMode>, Refusal> {
-    check(Some(permission), caller, &Ask::Act { device: from }, now)?;
+    let ask = Ask::Act {
+        device: from,
+        level: AccessLevel::Control,
+        targets: &[target],
+    };
+    check(Some(permission), caller, &ask, now)?;
     if caller.container.is_some() && permission.leave_container == LeaveContainer::Never {
         return Err(Refusal::LeavesContainer);
     }
@@ -462,7 +630,11 @@ pub fn check_move(
         counts: None,
         ..start
     };
-    check(Some(permission), caller, &Ask::Start(start), now)
+    let starting = Permission {
+        starts: true,
+        ..permission.clone()
+    };
+    check(Some(&starting), caller, &Ask::Start(start), now)
 }
 
 /// Checks one lease tool call under a permission, on the device that runs
@@ -608,6 +780,9 @@ pub fn task_permission(task: &Task, home: DeviceId) -> Permission {
         limits: Limits::default(),
         test_kinds: Vec::new(),
         leave_container: LeaveContainer::Ask,
+        reach: None,
+        picks: Vec::new(),
+        starts: true,
     }
 }
 
@@ -644,14 +819,58 @@ pub fn read_right(
         limits: Limits::default(),
         test_kinds: Vec::new(),
         leave_container: leave,
+        reach: None,
+        picks: Vec::new(),
+        starts: false,
     }
+}
+
+/// The ID of the permission that carries the control you gave `holder`
+/// with pills while it has no grant of its own. Every device derives the
+/// same one, so the target's device keeps its copy under it too.
+pub fn pill_right_id(holder: AgentId) -> PermissionId {
+    PermissionId::derive(&format!("pills:{holder}"))
+}
+
+/// The permission that carries the control you gave `holder` with pills
+/// while it has no grant of its own: it reaches the agents its pills name,
+/// on `home` and the devices those run on, and starts and leases nothing.
+pub fn pill_right(holder: AgentId, home: DeviceId) -> Permission {
+    Permission {
+        id: pill_right_id(holder),
+        holder: Actor::Agent { agent: holder },
+        home,
+        devices: vec![home],
+        vendors: Vec::new(),
+        accounts: Some(Vec::new()),
+        places: Some(Vec::new()),
+        depth: 0,
+        limits: Limits::default(),
+        test_kinds: Vec::new(),
+        leave_container: LeaveContainer::default(),
+        reach: Some(Reach::Own),
+        picks: Vec::new(),
+        starts: false,
+    }
+}
+
+/// Whether a permission gives nothing past its pills: it reaches only its
+/// own agents, starts and leases nothing, and every pick is a pill. Its
+/// holder isn't treated as one with a grant, so a call past it is refused
+/// rather than asked about, and an agent started under another's grant
+/// keeps calling under that one.
+pub fn holds_only_pills(permission: &Permission) -> bool {
+    permission.reach() == Reach::Own
+        && !permission.starts
+        && permission.test_kinds.is_empty()
+        && permission.picks.iter().all(|pick| pick.pill.is_some())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maxhq_protocol::agents::DEPTH;
-    use maxhq_protocol::ids::{AgentId, PermissionId};
+    use maxhq_protocol::agents::{ControlUntil, PillGrant, DEPTH};
+    use maxhq_protocol::ids::PermissionId;
 
     const NOW: Timestamp = Timestamp(1_000_000);
 
@@ -678,6 +897,9 @@ mod tests {
             limits: Limits::default(),
             test_kinds: Vec::new(),
             leave_container: LeaveContainer::Ask,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         }
     }
 
@@ -731,7 +953,7 @@ mod tests {
         );
         for device in [here(), there] {
             assert_eq!(
-                check(Some(&right), holder(), &Ask::Act { device }, NOW),
+                check(Some(&right), holder(), &Ask::on(device), NOW),
                 Ok(None)
             );
         }
@@ -739,9 +961,7 @@ mod tests {
             check(
                 Some(&right),
                 holder(),
-                &Ask::Act {
-                    device: DeviceId::derive("elsewhere")
-                },
+                &Ask::on(DeviceId::derive("elsewhere")),
                 NOW
             ),
             Err(Refusal::Device)
@@ -749,7 +969,7 @@ mod tests {
         let place = folder("/tmp/example");
         assert_eq!(
             checked(&right, holder(), start(&place)),
-            Err(Refusal::Vendor(Vendor::Codex))
+            Err(Refusal::NoStarts)
         );
         assert_eq!(
             check_lease(Some(&right), here(), None, NOW),
@@ -778,7 +998,7 @@ mod tests {
         let mut both = permission();
         both.devices.push(devbox);
         let moved = |permission: &Permission, caller: Caller, from: DeviceId| {
-            check_move(permission, caller, from, there.clone(), NOW)
+            check_move(permission, caller, from, moved_agent(), there.clone(), NOW)
         };
         let full = Ok(Some(PermissionMode::FullAccess));
         assert_eq!(moved(&both, holder(), here()), full);
@@ -818,7 +1038,7 @@ mod tests {
             ..holder()
         };
         assert_eq!(
-            check_move(&both, asking, here(), there.clone(), NOW),
+            check_move(&both, asking, here(), moved_agent(), there.clone(), NOW),
             Ok(Some(PermissionMode::Ask))
         );
         // A key has no mode of its own, so it caps nothing.
@@ -826,7 +1046,433 @@ mod tests {
             mode: None,
             ..holder()
         };
-        assert_eq!(check_move(&both, key, here(), there, NOW), Ok(None));
+        assert_eq!(
+            check_move(&both, key, here(), moved_agent(), there.clone(), NOW),
+            Ok(None)
+        );
+        // A move needs control of the agent, and not the start switch.
+        let mut own = both.clone();
+        own.reach = Some(Reach::Own);
+        own.starts = false;
+        assert_eq!(
+            check_move(&own, holder(), here(), moved_agent(), there.clone(), NOW),
+            Err(Refusal::OutOfReach {
+                agent: moved_agent().agent,
+                needs: AccessLevel::Control,
+                has: None,
+                started: false,
+            })
+        );
+        let mine = Target {
+            own: true,
+            ..moved_agent()
+        };
+        assert_eq!(
+            check_move(&own, holder(), here(), mine, there.clone(), NOW),
+            Ok(Some(PermissionMode::FullAccess))
+        );
+        own.picks.push(read_pick(moved_agent().agent));
+        assert!(check_move(&own, holder(), here(), moved_agent(), there, NOW).is_err());
+    }
+
+    fn moved_agent() -> Target {
+        Target::agent(AgentId::derive("moved"))
+    }
+
+    fn read_pick(agent: AgentId) -> Pick {
+        Pick {
+            target: PickTarget::Agent {
+                agent,
+                device: here(),
+            },
+            level: AccessLevel::Read,
+            pill: None,
+        }
+    }
+
+    fn pill_pick(agent: AgentId) -> Pick {
+        Pick {
+            target: PickTarget::Agent {
+                agent,
+                device: here(),
+            },
+            level: AccessLevel::Control,
+            pill: Some(PillGrant {
+                until: ControlUntil::Revoked,
+                message: None,
+                at: NOW,
+            }),
+        }
+    }
+
+    fn acts(
+        permission: &Permission,
+        caller: Caller,
+        level: AccessLevel,
+        target: Target,
+    ) -> Result<(), Refusal> {
+        let ask = Ask::Act {
+            device: here(),
+            level,
+            targets: &[target],
+        };
+        check(Some(permission), caller, &ask, NOW).map(|_| ())
+    }
+
+    fn out(target: Target, needs: AccessLevel, has: Option<AccessLevel>) -> Result<(), Refusal> {
+        Err(Refusal::OutOfReach {
+            agent: target.agent,
+            needs,
+            has,
+            started: false,
+        })
+    }
+
+    #[test]
+    fn a_grant_without_a_reach_reaches_every_agent_on_its_devices_as_before() {
+        let old = permission();
+        assert_eq!(old.reach, None);
+        let other = Target::agent(AgentId::derive("other"));
+        for caller in [
+            holder(),
+            Caller {
+                level: 1,
+                ..holder()
+            },
+        ] {
+            for level in [AccessLevel::Read, AccessLevel::Control] {
+                assert_eq!(acts(&old, caller, level, other), Ok(()));
+            }
+        }
+        let mut all = old.clone();
+        all.reach = Some(Reach::All);
+        assert_eq!(acts(&all, holder(), AccessLevel::Control, other), Ok(()));
+        // The device still has to be one it names.
+        let ask = Ask::Act {
+            device: DeviceId::derive("elsewhere"),
+            level: AccessLevel::Read,
+            targets: &[other],
+        };
+        assert_eq!(check(Some(&old), holder(), &ask, NOW), Err(Refusal::Device));
+    }
+
+    #[test]
+    fn the_own_tree_passes_first_then_the_reach_then_a_pill() {
+        let mut own = permission();
+        own.reach = Some(Reach::Own);
+        let other = Target::agent(AgentId::derive("other"));
+        let mine = Target { own: true, ..other };
+        // 1. Its own tree passes whatever the reach.
+        assert_eq!(acts(&own, holder(), AccessLevel::Control, mine), Ok(()));
+        assert_eq!(
+            acts(&own, holder(), AccessLevel::Read, other),
+            out(other, AccessLevel::Read, None)
+        );
+        // 2. A pick counts only while the reach is Picked.
+        own.picks.push(read_pick(other.agent));
+        assert_eq!(
+            acts(&own, holder(), AccessLevel::Read, other),
+            out(other, AccessLevel::Read, None)
+        );
+        let mut picked = own.clone();
+        picked.reach = Some(Reach::Picked);
+        assert_eq!(acts(&picked, holder(), AccessLevel::Read, other), Ok(()));
+        assert_eq!(
+            acts(&picked, holder(), AccessLevel::Control, other),
+            out(other, AccessLevel::Control, Some(AccessLevel::Read))
+        );
+        // 3. Control given with a pill counts whatever the reach.
+        own.picks.push(pill_pick(other.agent));
+        assert_eq!(acts(&own, holder(), AccessLevel::Control, other), Ok(()));
+        picked.picks.push(pill_pick(other.agent));
+        assert_eq!(acts(&picked, holder(), AccessLevel::Control, other), Ok(()));
+        assert_eq!(
+            reach_of(&picked, holder(), &other),
+            Some(AccessLevel::Control)
+        );
+        // Each target of a wait must pass.
+        let ask = Ask::Act {
+            device: here(),
+            level: AccessLevel::Read,
+            targets: &[mine, other, Target::agent(AgentId::derive("third"))],
+        };
+        assert!(matches!(
+            check(Some(&picked), holder(), &ask, NOW),
+            Err(Refusal::OutOfReach { .. })
+        ));
+    }
+
+    #[test]
+    fn a_pill_right_reaches_only_what_its_pills_name() {
+        let holder_agent = AgentId::derive("lead");
+        let elsewhere = DeviceId::derive("elsewhere");
+        let mut pills = pill_right(holder_agent, here());
+        assert!(holds_only_pills(&pills));
+        assert_eq!(pills.id, pill_right_id(holder_agent));
+        let target = Target::agent(AgentId::derive("other"));
+        // Nothing yet, and never a start.
+        assert_eq!(
+            acts(&pills, holder(), AccessLevel::Read, target),
+            out(target, AccessLevel::Read, None)
+        );
+        let place = folder("/w");
+        assert_eq!(
+            checked(&pills, holder(), start(&place)),
+            Err(Refusal::NoStarts)
+        );
+        // A pill on an agent on another device reaches it there.
+        pills.picks.push(Pick {
+            target: PickTarget::Agent {
+                agent: target.agent,
+                device: elsewhere,
+            },
+            level: AccessLevel::Control,
+            pill: Some(PillGrant {
+                until: ControlUntil::Revoked,
+                message: None,
+                at: NOW,
+            }),
+        });
+        assert!(holds_only_pills(&pills));
+        let there = Ask::Act {
+            device: elsewhere,
+            level: AccessLevel::Control,
+            targets: &[target],
+        };
+        assert_eq!(check(Some(&pills), holder(), &there, NOW), Ok(None));
+        // An agent it started can't use it, not even to reach the device.
+        assert_eq!(
+            check(
+                Some(&pills),
+                Caller {
+                    level: 1,
+                    ..holder()
+                },
+                &there,
+                NOW
+            ),
+            Err(Refusal::Device)
+        );
+        // A pick from Settings or starting makes it a grant.
+        let mut grant = pills.clone();
+        grant.starts = true;
+        assert!(!holds_only_pills(&grant));
+        let mut grant = pills.clone();
+        grant.picks.push(read_pick(AgentId::derive("third")));
+        assert!(!holds_only_pills(&grant));
+        assert!(!holds_only_pills(&permission()));
+    }
+
+    #[test]
+    fn picked_agents_and_projects_reach_at_their_level() {
+        let project = ProjectId::derive("project");
+        let mut picked = permission();
+        picked.reach = Some(Reach::Picked);
+        picked.picks = vec![Pick {
+            target: PickTarget::Project { project },
+            level: AccessLevel::Read,
+            pill: None,
+        }];
+        let inside = Target {
+            project: Some(project),
+            ..Target::agent(AgentId::derive("inside"))
+        };
+        let outside = Target {
+            project: Some(ProjectId::derive("other")),
+            ..Target::agent(AgentId::derive("outside"))
+        };
+        assert_eq!(acts(&picked, holder(), AccessLevel::Read, inside), Ok(()));
+        assert_eq!(
+            acts(&picked, holder(), AccessLevel::Control, inside),
+            out(inside, AccessLevel::Control, Some(AccessLevel::Read))
+        );
+        assert_eq!(
+            acts(&picked, holder(), AccessLevel::Read, outside),
+            out(outside, AccessLevel::Read, None)
+        );
+        // A project at control, and an agent at control, reach both ways.
+        picked.picks[0].level = AccessLevel::Control;
+        assert_eq!(
+            acts(&picked, holder(), AccessLevel::Control, inside),
+            Ok(())
+        );
+        picked.picks.push(Pick {
+            level: AccessLevel::Control,
+            ..read_pick(outside.agent)
+        });
+        assert_eq!(
+            acts(&picked, holder(), AccessLevel::Control, outside),
+            Ok(())
+        );
+        // The higher of two picks wins.
+        picked.picks.push(read_pick(outside.agent));
+        assert_eq!(
+            reach_of(&picked, holder(), &outside),
+            Some(AccessLevel::Control)
+        );
+        assert_eq!(
+            reach_of(&picked, holder(), &Target::agent(AgentId::derive("none"))),
+            None
+        );
+    }
+
+    #[test]
+    fn an_agent_the_holder_started_reaches_only_its_own_tree() {
+        let other = Target::agent(AgentId::derive("other"));
+        let started = Caller {
+            level: 1,
+            ..holder()
+        };
+        let mut picked = permission();
+        picked.reach = Some(Reach::Picked);
+        picked.picks = vec![
+            Pick {
+                level: AccessLevel::Control,
+                ..read_pick(other.agent)
+            },
+            pill_pick(other.agent),
+        ];
+        assert_eq!(acts(&picked, holder(), AccessLevel::Control, other), Ok(()));
+        // Neither the picks nor the pill reach past its own tree.
+        assert_eq!(
+            acts(&picked, started, AccessLevel::Read, other),
+            Err(Refusal::OutOfReach {
+                agent: other.agent,
+                needs: AccessLevel::Read,
+                has: None,
+                started: true,
+            })
+        );
+        assert!(!acts(&picked, started, AccessLevel::Read, other)
+            .unwrap_err()
+            .asks());
+        assert!(acts(
+            &picked,
+            holder(),
+            AccessLevel::Read,
+            Target::agent(AgentId::derive("x"))
+        )
+        .unwrap_err()
+        .asks());
+        let theirs = Target { own: true, ..other };
+        assert_eq!(acts(&picked, started, AccessLevel::Control, theirs), Ok(()));
+    }
+
+    #[test]
+    fn a_device_the_grant_does_not_name_passes_only_for_agents_picked_there() {
+        let elsewhere = DeviceId::derive("elsewhere");
+        let target = AgentId::derive("target");
+        let mut own = permission();
+        own.reach = Some(Reach::Own);
+        own.picks.push(Pick {
+            target: PickTarget::Agent {
+                agent: target,
+                device: elsewhere,
+            },
+            ..pill_pick(target)
+        });
+        let on = |targets: &[Target]| {
+            check(
+                Some(&own),
+                holder(),
+                &Ask::Act {
+                    device: elsewhere,
+                    level: AccessLevel::Control,
+                    targets,
+                },
+                NOW,
+            )
+            .map(|_| ())
+        };
+        assert_eq!(on(&[Target::agent(target)]), Ok(()));
+        // Nothing else there: a list, another agent, or a start.
+        assert_eq!(on(&[]), Err(Refusal::Device));
+        assert_eq!(
+            on(&[Target::agent(target), Target::agent(AgentId::derive("x"))]),
+            Err(Refusal::Device)
+        );
+        let place = folder("/work/app");
+        let start = Start {
+            device: elsewhere,
+            ..start(&place)
+        };
+        assert_eq!(
+            check(Some(&own), holder(), &Ask::Start(start), NOW),
+            Err(Refusal::Device)
+        );
+        // An agent it started doesn't use the pick.
+        let started = Caller {
+            level: 1,
+            ..holder()
+        };
+        let ask = Ask::Act {
+            device: elsewhere,
+            level: AccessLevel::Read,
+            targets: &[Target::agent(target)],
+        };
+        assert_eq!(check(Some(&own), started, &ask, NOW), Err(Refusal::Device));
+    }
+
+    #[test]
+    fn a_pick_on_an_agent_does_not_cover_the_agents_it_starts() {
+        let target = AgentId::derive("target");
+        let mut own = permission();
+        own.reach = Some(Reach::Own);
+        own.picks.push(pill_pick(target));
+        assert_eq!(
+            acts(&own, holder(), AccessLevel::Control, Target::agent(target)),
+            Ok(())
+        );
+        // The target's own agent is another agent, not in the holder's tree.
+        let its_child = Target::agent(AgentId::derive("target's child"));
+        assert_eq!(
+            acts(&own, holder(), AccessLevel::Read, its_child),
+            out(its_child, AccessLevel::Read, None)
+        );
+    }
+
+    #[test]
+    fn starting_is_a_switch_of_its_own() {
+        let place = folder("/work/app");
+        let mut reaching = permission();
+        reaching.starts = false;
+        assert_eq!(
+            checked(&reaching, holder(), start(&place)),
+            Err(Refusal::NoStarts)
+        );
+        // It still reaches what its reach says.
+        let other = Target::agent(AgentId::derive("other"));
+        assert_eq!(
+            acts(&reaching, holder(), AccessLevel::Control, other),
+            Ok(())
+        );
+        reaching.starts = true;
+        assert_eq!(checked(&reaching, holder(), start(&place)), Ok(()));
+        for refusal in [
+            Refusal::NoStarts,
+            Refusal::OutOfReach {
+                agent: other.agent,
+                needs: AccessLevel::Control,
+                has: Some(AccessLevel::Read),
+                started: false,
+            },
+            Refusal::OutOfReach {
+                agent: other.agent,
+                needs: AccessLevel::Read,
+                has: None,
+                started: false,
+            },
+            Refusal::OutOfReach {
+                agent: other.agent,
+                needs: AccessLevel::Read,
+                has: None,
+                started: true,
+            },
+        ] {
+            let text = refusal.to_string();
+            assert!(text.ends_with('.'), "{text}");
+            assert!(!text.contains('\u{2014}'), "{text}");
+        }
     }
 
     #[test]
@@ -894,7 +1540,7 @@ mod tests {
         let open = permission();
         assert_eq!(checked(&open, holder(), start(&place)), Ok(()));
         assert_eq!(
-            check(None, holder(), &Ask::Act { device: here() }, NOW),
+            check(None, holder(), &Ask::on(here()), NOW),
             Err(Refusal::NotAllowed)
         );
 

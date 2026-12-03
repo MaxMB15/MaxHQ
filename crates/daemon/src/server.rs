@@ -788,22 +788,23 @@ impl Connection {
         // removes a credential, signs in, changes how this device is set
         // up or installs anything. So a stolen phone's key can't either.
         // Nor can it read a file by its path on the device, list or make
-        // folders, start or move agents, set one to Auto or Full access,
-        // start tasks, make, clone or remove workspaces, place files in
-        // them, open a shell, reach a guest's shell or ports, signal, stop
-        // or let run a process, start a turn ahead of the memory line,
-        // copy files out, download models, build or reset a test
-        // host, or change hosts, snapshots, moves, skills, the skill
-        // library or its sources, or Cursor's saved rules. Nor, as
-        // `terminals::access` says, run a `!` command, type into a
-        // terminal or watch a shell. The phone asks the dispatcher,
-        // answers and steers agents that already run. Unless the Mac
-        // turned the phone's switch on, which lets it do all of these.
+        // folders, start or move agents, let one control another, set one
+        // to Auto or Full access, start tasks, make, clone or remove
+        // workspaces, place files in them, open a shell, reach a guest's
+        // shell or ports, signal, stop or let run a process, start a turn
+        // ahead of the memory line, copy files out, download models, build
+        // or reset a test host, or change hosts, snapshots, moves, skills,
+        // the skill library or its sources, or Cursor's saved rules. Nor, as
+        // `terminals::access` says, run a `!` command, type into a terminal
+        // or watch a shell. The phone asks the dispatcher, answers and
+        // steers agents that already run. Unless the Mac turned the phone's
+        // switch on, which lets it do all of these.
         if self.phone.is_some()
             && matches!(
                 message,
                 ClientMessage::StartAgent { .. }
                     | ClientMessage::MoveAgent { .. }
+                    | ClientMessage::GrantControl { .. }
                     | ClientMessage::SetPermission {
                         mode: PermissionMode::Auto | PermissionMode::FullAccess,
                         ..
@@ -1524,6 +1525,8 @@ impl Connection {
             | ClientMessage::RevokePermission { .. }
             | ClientMessage::ListPermissions { .. }
             | ClientMessage::MintKey { .. }
+            | ClientMessage::GrantControl { .. }
+            | ClientMessage::TakeBackControl { .. }
             | ClientMessage::ListKeys { .. }) => {
                 if let Some(client) = &self.client {
                     client.send(message);
@@ -3625,6 +3628,9 @@ pub(crate) mod tests {
                 limits: Limits::default(),
                 test_kinds: Vec::new(),
                 leave_container: LeaveContainer::Ask,
+                reach: None,
+                picks: Vec::new(),
+                starts: true,
             })
         };
         let tool = || ToolKind::Agent { tool: Tool::Claude };
@@ -3647,6 +3653,16 @@ pub(crate) mod tests {
             ClientMessage::StartAgent {
                 key: key("start"),
                 spec: spec(),
+            },
+            ClientMessage::GrantControl {
+                key: key("control"),
+                holder: AgentId::derive("holder"),
+                holder_device: me,
+                target: AgentId::derive("target"),
+                target_device: me,
+                until: Default::default(),
+                message: None,
+                permission: None,
             },
             ClientMessage::SaveTask {
                 key: key("task"),

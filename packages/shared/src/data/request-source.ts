@@ -431,6 +431,24 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	listPermissions: (device) => ask({ kind: "list_permissions", device }),
 	grantPermission: (permission) => ask({ kind: "grant_permission", permission }),
 	revokePermission: (permission) => ask({ kind: "revoke_permission", permission }),
+	grantControl: (holder, holderDevice, target, targetDevice, until, message) =>
+		ask({
+			kind: "grant_control",
+			holder,
+			holder_device: holderDevice,
+			target,
+			target_device: targetDevice,
+			until,
+			message,
+		}),
+	takeBackControl: (holder, holderDevice, target, targetDevice) =>
+		ask({
+			kind: "take_back_control",
+			holder,
+			holder_device: holderDevice,
+			target,
+			target_device: targetDevice,
+		}),
 	mintKey: (device, name, permission) => ask({ kind: "mint_key", device, name, permission }),
 	listKeys: (device) => ask({ kind: "list_keys", device }),
 	listDeviceLinks: (device) => ask({ kind: "list_device_links", device }),

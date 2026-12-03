@@ -2416,6 +2416,101 @@
       ]
     },
     {
+      "description": "Lets one agent control another, as a pill at control in a message\nyou send gives it: message, interrupt, stop and move it. Send it to\nthe holder's device first, which keeps it on the holder's own\npermission, or makes one that reaches only its own agents and\nstarts none. Then, when the target runs on another device, send it\nthere with `permission` from the first answer. Only the app may\nsend it, never an agent, a task or a key, and a phone only with its\nswitch on. The outcome is [`ActionOutcome::Permissions`] with the\npermission that holds it. Since [`AGENT_ACCESS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "holder": {
+          "description": "The agent that may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "holder_device": {
+          "description": "The device the holder runs on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "message": {
+          "description": "The send the pill is in, by its key.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "permission": {
+          "description": "The holder's permission, as the holder's device answered, when\nthis goes to the target's device.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target": {
+          "description": "The agent it may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "target_device": {
+          "description": "The device the target runs on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "type": {
+          "type": "string",
+          "const": "grant_control"
+        },
+        "until": {
+          "description": "When it ends on its own.",
+          "$ref": "#/$defs/ControlUntil",
+          "default": "revoked"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "holder",
+        "holder_device",
+        "target",
+        "target_device"
+      ]
+    },
+    {
+      "description": "Takes back control one agent holds over another through a pill. Send\nit to both agents' devices. The outcome is\n[`ActionOutcome::Done`]. Since [`AGENT_ACCESS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "holder": {
+          "description": "The agent that may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "target": {
+          "description": "The agent it may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "type": {
+          "type": "string",
+          "const": "take_back_control"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "holder",
+        "target"
+      ]
+    },
+    {
       "description": "Removes a permission. The agents it started keep running, but\nnothing can drive them through it.",
       "type": "object",
       "properties": {
@@ -5651,6 +5746,21 @@
         "command"
       ]
     },
+    "AccessLevel": {
+      "description": "How much a permission may do with an agent it reaches.",
+      "oneOf": [
+        {
+          "description": "Read its replies, list it and wait on it.",
+          "type": "string",
+          "const": "read"
+        },
+        {
+          "description": "Also message, interrupt, stop and move it.",
+          "type": "string",
+          "const": "control"
+        }
+      ]
+    },
     "AccountId": {
       "description": "A vendor login on a device.",
       "type": "string",
@@ -8359,6 +8469,21 @@
         "memory"
       ]
     },
+    "ControlUntil": {
+      "description": "When control given with a pill ends.",
+      "oneOf": [
+        {
+          "description": "When you take it back, or either agent is archived or deleted.",
+          "type": "string",
+          "const": "revoked"
+        },
+        {
+          "description": "When the holder's current reply ends, stopped or not.",
+          "type": "string",
+          "const": "reply_ends"
+        }
+      ]
+    },
     "CredentialId": {
       "description": "A login or key a device holds.",
       "type": "string",
@@ -10773,6 +10898,10 @@
                 }
               ]
             },
+            "level": {
+              "description": "What the pill gives the agent it's sent to: read, or control\ngranted when you sent it. A pill from before control, from an\nolder app or from anything but your own send reads as\n[`AccessLevel::Read`]. Since\n[`crate::message::AGENT_ACCESS_SINCE`].",
+              "$ref": "#/$defs/AccessLevel"
+            },
             "title": {
               "description": "Its title when picked.",
               "type": "string"
@@ -12617,6 +12746,13 @@
         "permission": {
           "description": "The permission it calls under.",
           "$ref": "#/$defs/PermissionId"
+        },
+        "pills": {
+          "description": "The agents on the asked device that the caller's pills still give\nit control of, as its home keeps them. The asked device drops the\ncaller's other pills from its copies first, so control that ended\nat home ends there too. A `maxd` from before\n[`crate::message::AGENT_ACCESS_SINCE`] sends none and holds none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
         }
       },
       "required": [
@@ -13023,6 +13159,13 @@
             "usage_cap_percent": null
           }
         },
+        "picks": {
+          "description": "The agents and projects you picked, each at a level. Those you\npicked in Settings count when [`Self::reach`] is [`Reach::Picked`];\ncontrol you gave with a pill counts whatever the reach. Since\n[`crate::message::AGENT_ACCESS_SINCE`]; an older one has none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pick"
+          }
+        },
         "places": {
           "description": "The workspaces and folders it may start agents in, or none for any.\nA folder allows every folder inside it.",
           "type": [
@@ -13032,6 +13175,22 @@
           "items": {
             "$ref": "#/$defs/AgentPlace"
           }
+        },
+        "reach": {
+          "description": "Which agents it may read and control past the ones it starts. One\nsaved before reach, or sent by an older app, has none and reaches\nevery agent on its devices, as [`Reach::All`] does. Since\n[`crate::message::AGENT_ACCESS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reach"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "starts": {
+          "description": "Whether it may start agents. One saved before this may, as it\nalways could. Since [`crate::message::AGENT_ACCESS_SINCE`].",
+          "type": "boolean",
+          "default": true
         },
         "test_kinds": {
           "description": "The kinds of test host it may lease on its devices. None unless you\npick them, apart from starting agents.",
@@ -13229,6 +13388,81 @@
       "type": "string",
       "format": "uuid"
     },
+    "Pick": {
+      "description": "One agent or project a permission reaches, at a level.",
+      "type": "object",
+      "properties": {
+        "level": {
+          "description": "What the holder may do with it.",
+          "$ref": "#/$defs/AccessLevel",
+          "default": "read"
+        },
+        "pill": {
+          "description": "Set when you gave control with a pill in a message rather than in\nSettings. It counts whatever the permission's reach.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PillGrant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "description": "The agent or project.",
+          "$ref": "#/$defs/PickTarget"
+        }
+      },
+      "required": [
+        "target"
+      ]
+    },
+    "PickTarget": {
+      "description": "What a [`Pick`] reaches.",
+      "oneOf": [
+        {
+          "description": "One agent. A deleted agent drops off every list.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "device": {
+              "description": "The device it runs on.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "type": {
+              "type": "string",
+              "const": "agent"
+            }
+          },
+          "required": [
+            "type",
+            "agent",
+            "device"
+          ]
+        },
+        {
+          "description": "Every lead agent in a project, those added later too. It stays\nuntil you remove it.",
+          "type": "object",
+          "properties": {
+            "project": {
+              "description": "The project.",
+              "$ref": "#/$defs/ProjectId"
+            },
+            "type": {
+              "type": "string",
+              "const": "project"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ]
+        }
+      ]
+    },
     "PictureFit": {
       "description": "How a picture changed to fit what agents take: converted from a format\nthey can't read, shrunk to a long edge they take, or saved again smaller\nwhen neither is set.",
       "type": "object",
@@ -13309,6 +13543,35 @@
           "$ref": "#/$defs/PictureLimit"
         }
       }
+    },
+    "PillGrant": {
+      "description": "Control you gave with a pill in a message.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When you gave it.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "message": {
+          "description": "The send the pill was in, by its key.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "until": {
+          "description": "When it ends on its own.",
+          "$ref": "#/$defs/ControlUntil",
+          "default": "revoked"
+        }
+      },
+      "required": [
+        "at"
+      ]
     },
     "Pin": {
       "description": "A pinned agent's place among the pins.",
@@ -14420,6 +14683,26 @@
           "description": "Anything else.",
           "type": "string",
           "const": "other"
+        }
+      ]
+    },
+    "Reach": {
+      "description": "How far a permission reaches past the agents it starts. Every reach\ncovers those, and the agents they start.",
+      "oneOf": [
+        {
+          "description": "Only the agents it starts. New grants start here.",
+          "type": "string",
+          "const": "own"
+        },
+        {
+          "description": "Also the agents and projects in its picks, each at its level.",
+          "type": "string",
+          "const": "picked"
+        },
+        {
+          "description": "Every agent on its devices, at control.",
+          "type": "string",
+          "const": "all"
         }
       ]
     },

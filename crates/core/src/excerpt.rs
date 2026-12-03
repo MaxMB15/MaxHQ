@@ -1495,6 +1495,7 @@ mod tests {
                 vendor: Vendor::Claude,
                 device: "0199a7c2-0000-7000-8000-000000000007".parse().unwrap(),
                 excerpt: None,
+                level: Default::default(),
             },
         ];
         let items = vec![

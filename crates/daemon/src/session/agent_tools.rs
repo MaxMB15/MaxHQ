@@ -20,15 +20,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use maxhq_core::agents::{self as rules, Ask, Caller, Counts, Turn, NOT_ALLOWED, NO_LEASES};
+use maxhq_core::agents::{
+    self as rules, holds_only_pills, Ask, Caller, Counts, Turn, NOT_ALLOWED, NO_LEASES,
+};
 use maxhq_core::excerpt;
 use maxhq_core::hooks::template::inert;
 use maxhq_core::leases::{LeaseCall, MAX_INSTALL_BYTES};
 use maxhq_core::tools::agents::{List, Message, Start, Stop, Wait};
 use maxhq_core::tools::{Call, Read, Tool};
 use maxhq_protocol::agents::{
-    AccessKey, Actor, AgentOrigin, LeaveContainer, McpCommand, PeerCall, PeerWake, Permission,
-    ToolAnswer, ToolCall, WakeTurn,
+    AccessKey, AccessLevel, Actor, AgentOrigin, LeaveContainer, McpCommand, PeerCall, PeerWake,
+    Permission, ToolAnswer, ToolCall, WakeTurn,
 };
 use maxhq_protocol::ids::{
     AgentId, AttachmentId, DeviceId, IdempotencyKey, KeyId, PermissionId, SessionId, WorkspaceId,
@@ -48,6 +50,7 @@ use super::held::Held;
 use super::holders::AgentFiles;
 use super::idem::{Outcome, Seen};
 use super::lookups::Take;
+use super::reach::reach_word;
 use super::vendors::speaks_acp;
 use super::{refused, Input, Manager};
 use crate::agents::{self, AgentKey, KeyRecord, PeerCalls};
@@ -113,6 +116,15 @@ pub(super) struct AgentTools {
     /// the rest of their run. Kept in memory, so restarting `maxd` asks
     /// again.
     pub(super) notes: HashSet<AgentId>,
+    /// The calls you let past an agent's reach once, as the caller's lead
+    /// and the agent it reaches, until the call runs again.
+    pub(super) passes: HashSet<(AgentId, AgentId)>,
+    /// The agent whose output each lead agent read last, which a card about
+    /// its reach names. Kept in memory.
+    pub(super) last_read: HashMap<AgentId, AgentId>,
+    /// Calls waiting for you to let them reach an agent past their
+    /// caller's reach. Kept in memory, as the other cards are.
+    pub(super) reach_asks: Vec<super::reach::ReachAsking>,
 }
 
 impl AgentTools {
@@ -145,13 +157,20 @@ impl AgentTools {
             waits: Vec::new(),
             asking: Vec::new(),
             notes: HashSet::new(),
+            passes: HashSet::new(),
+            last_read: HashMap::new(),
+            reach_asks: Vec::new(),
         }
     }
 
     /// When the next wait, or card holding a call, times out.
     pub(super) fn deadline(&self) -> Option<Instant> {
         let asking = self.asking.iter().map(|asking| asking.until);
-        self.waits.iter().map(|wait| wait.until).chain(asking).min()
+        let reach = self.reach_asks.iter().map(|asking| asking.until);
+        (self.waits.iter().map(|wait| wait.until))
+            .chain(asking)
+            .chain(reach)
+            .min()
     }
 
     /// Forgets a connection's sign-in.
@@ -331,6 +350,8 @@ impl Manager {
             ClientMessage::AuthKey { key, .. }
             | ClientMessage::CallTool { key, .. }
             | ClientMessage::GrantPermission { key, .. }
+            | ClientMessage::GrantControl { key, .. }
+            | ClientMessage::TakeBackControl { key, .. }
             | ClientMessage::RevokePermission { key, .. }
             | ClientMessage::ListPermissions { key }
             | ClientMessage::MintKey { key, .. }
@@ -351,7 +372,26 @@ impl Manager {
                 self.key_call(conn, key, call);
                 return;
             }
-            ClientMessage::GrantPermission { permission, .. } => self.grant(*permission),
+            ClientMessage::GrantPermission { permission, .. } => self.granted(*permission),
+            ClientMessage::GrantControl {
+                holder,
+                holder_device,
+                target,
+                target_device,
+                until,
+                message,
+                permission,
+                ..
+            } => self.grant_control(
+                conn,
+                (holder, holder_device),
+                (target, target_device),
+                (until, message),
+                permission,
+            ),
+            ClientMessage::TakeBackControl { holder, target, .. } => {
+                self.take_back_control(conn, holder, target)
+            }
             ClientMessage::RevokePermission { permission, .. } => self.revoke(permission),
             ClientMessage::ListPermissions { .. } => {
                 let mut permissions: Vec<Permission> =
@@ -432,6 +472,10 @@ impl Manager {
         if woken {
             self.wake_caller(agent, to);
         }
+        // Control you gave until the reply ends goes once a turn ends.
+        if from == Some(Turn::Working) && to.is_settled() {
+            self.reply_ended(agent);
+        }
         self.settle_waits();
     }
 
@@ -440,6 +484,7 @@ impl Manager {
     pub(super) fn settle_waits(&mut self) {
         self.expire_consents();
         self.expire_move_cards();
+        self.expire_reach_cards();
         let now = self.clock.now();
         let mut ended = Vec::new();
         let mut index = 0;
@@ -494,17 +539,20 @@ impl Manager {
     }
 
     /// Who an agent calls as: its own permission, or else the one it was
-    /// started under, a level deeper. A sub-agent calls as its lead.
+    /// started under, a level deeper. A sub-agent calls as its lead. A
+    /// grant that holds only the pills you gave it comes after the one it
+    /// was started under, and a call tries it when that one misses.
     pub(super) fn agent_caller(&self, agent: AgentId) -> Calling {
         let lead = self.lead_of(agent);
         let actor = Actor::Agent { agent: lead };
         let held = self.held.get(&lead);
-        let own = self
-            .agent_tools
-            .permissions
-            .values()
-            .find(|permission| permission.holder == actor);
+        let own = (self.agent_tools.permissions.values())
+            .filter(|permission| permission.holder == actor)
+            .min_by_key(|permission| holds_only_pills(permission));
         let (permission, level) = match (own, held.and_then(|held| held.origin)) {
+            (Some(own), Some(origin)) if holds_only_pills(own) => {
+                (Some(origin.permission), origin.level)
+            }
             (Some(own), _) => (Some(own.id), 0),
             (None, Some(origin)) => (Some(origin.permission), origin.level),
             (None, None) => (None, 0),
@@ -677,6 +725,10 @@ impl Manager {
         if call.call.tool == super::dispatcher_admin::ACT_THERE {
             return self.peer_act(from, call.call.arguments, reply);
         }
+        // The caller's home says which of its pills still hold.
+        if call.level == 0 {
+            self.keep_vouched_pills(from, call.by, &call.pills);
+        }
         let home = self
             .agent_tools
             .permissions
@@ -736,15 +788,24 @@ impl Manager {
         } else {
             call.device().unwrap_or(self.device)
         };
+        // A call at the dispatcher is refused before anything asks you
+        // about it.
+        if device == self.device && self.aims_at_dispatcher(caller, &call) {
+            return self.reply_now(reply, Err(ONLY_THE_USER.into()));
+        }
         let now = self.clock.wall();
-        let acts = |permission: &Permission| {
-            rules::check(Some(permission), caller.rules(), &Ask::Act { device }, now)
+        let need = self.reach_need(caller, &call, device);
+        let check = |permission: &Permission, caller: Calling| {
+            rules::check(Some(permission), caller.rules(), &need.ask(), now)
         };
         // A tool that only looks runs under the agent's own permission when
-        // that reaches the device, and else under the device's read right.
+        // that reaches what it names, and else under the device's read
+        // right. A grant that holds only pills reads under the read right.
         let reads = call.tool().only_reads() && caller.reads && self.reads_others();
         let permission = match held {
-            Some(held) if !reads || acts(&held).is_ok() => held,
+            Some(held) if !reads || (!holds_only_pills(&held) && check(&held, caller).is_ok()) => {
+                held
+            }
             held if reads => rules::read_right(
                 caller.actor,
                 self.device,
@@ -760,10 +821,36 @@ impl Manager {
                 return self.reply_now(reply, Err(reason.into()));
             }
         };
-        let act = acts(&permission);
-        if let Err(refusal) = act {
-            return self.reply_now(reply, Err(refusal.to_string()));
-        }
+        // Past the caller's reach, the control you gave it with pills may
+        // cover every agent the call names; else you're asked, or it's
+        // refused.
+        let (permission, caller) = match check(&permission, caller) {
+            Ok(_) => (permission, caller),
+            Err(refusal) => {
+                let pilled = self.pill_permission(caller).filter(|(pills, lifted)| {
+                    !need.targets.is_empty()
+                        && need.targets.iter().all(|target| {
+                            pills
+                                .picks
+                                .iter()
+                                .any(|pick| pick.pill.is_some() && pick.names_agent(target.agent))
+                        })
+                        && check(pills, *lifted).is_ok()
+                });
+                match pilled {
+                    Some(pilled) => pilled,
+                    None => {
+                        let pending = Pending {
+                            reply,
+                            caller,
+                            call,
+                            raw,
+                        };
+                        return self.refuse_reach(refusal, pending, &permission, &need);
+                    }
+                }
+            }
+        };
         // The device that gets a forward can't tell the caller is in a
         // container, so this one holds it there. A start is checked with
         // the rest of its rules, here or before it's forwarded.
@@ -783,6 +870,11 @@ impl Manager {
         if let Some(target) = target
             && let Err(refusal) = rules::check_reach(&permission, caller.rules(), device, target)
         {
+            // A call you let past the caller's reach once comes back here
+            // after a container card, so only that keeps its pass.
+            if refusal != rules::Refusal::NeedsConsent {
+                self.drop_passes(caller.agent);
+            }
             let pending = Pending {
                 reply,
                 caller,
@@ -791,23 +883,29 @@ impl Manager {
             };
             return self.refuse_or_ask(refusal, pending, &permission, device);
         }
+        self.drop_passes(caller.agent);
+        match &call {
+            Call::ReadAgent(read) => {
+                let read = self.read_target(caller.agent, read);
+                self.note_read(caller.agent, read);
+            }
+            Call::WaitAgent(wait) => self.note_read(caller.agent, wait.agents.last().copied()),
+            _ => {}
+        }
         if device != self.device {
             return self.forward(reply, caller, &permission, device, call, raw);
-        }
-        if self.aims_at_dispatcher(caller, &call) {
-            return self.reply_now(reply, Err(ONLY_THE_USER.into()));
         }
         match call {
             Call::ListTargets(_) => {
                 let text = self.targets(caller, &permission);
                 self.reply_now(reply, Ok(text));
             }
-            Call::MoveAgent(asked) => self.move_tool(reply, caller, &permission, asked),
+            Call::MoveAgent(asked) => {
+                let target = need.targets.first().copied();
+                self.move_tool(reply, caller, &permission, asked, target);
+            }
             Call::ListAgents(list) => {
-                // The read right checked the caller may reach every agent
-                // here; a grant shows only those it reaches.
-                let grant = permission.id != rules::read_right_id();
-                let text = self.list(caller, grant.then_some(&permission), &list);
+                let text = self.list(caller, Some(&permission), &list);
                 self.reply_now(reply, Ok(text));
             }
             Call::ReadAgent(read) => self.read_agent(reply, caller.agent, read, true),
@@ -987,6 +1085,7 @@ impl Manager {
             permission: permission_id,
             level: caller.level,
             call: raw,
+            pills: self.pills_on(caller, device),
         };
         let peers = self.agent_tools.peers.clone();
         let tx = self.tx.clone();
@@ -1070,23 +1169,30 @@ impl Manager {
     }
 
     /// A page of the agents on this device, newest activity first, but
-    /// the dispatcher. Under a `grant`, a caller in a container sees only
-    /// the agents it may reach, and the last replies of those it reaches
-    /// without asking.
+    /// the dispatcher. Each shows how far the caller reaches it, as
+    /// `control`, `read` or `none`, and its last reply only when the caller
+    /// reads it. Under a grant, a caller in a container sees only the
+    /// agents it may reach, and the last replies of those it reaches
+    /// without asking; the read right checked that before the list ran.
+    /// With no grant, as the dispatcher lists, it reaches every agent.
     pub(super) fn list(&self, caller: Calling, grant: Option<&Permission>, list: &List) -> String {
-        let reach = |agent: &Agent| match grant {
-            None => Ok(()),
-            Some(permission) => rules::check_reach(
+        let container = |agent: &Agent| match grant {
+            Some(permission) if permission.id != rules::read_right_id() => rules::check_reach(
                 permission,
                 caller.rules(),
                 self.device,
                 self.container_of(self.device, agent.id),
             ),
+            _ => Ok(()),
+        };
+        let level = |agent: &Agent| match grant {
+            None => Some(AccessLevel::Control),
+            Some(permission) => self.list_reach(caller, permission, agent),
         };
         let agents = self.newest_leads(|agent| {
             (!list.mine || agent.origin.is_some_and(|o| o.by == caller.actor))
                 && !self.is_dispatcher(agent.id)
-                && matches!(reach(agent), Ok(()) | Err(rules::Refusal::NeedsConsent))
+                && matches!(container(agent), Ok(()) | Err(rules::Refusal::NeedsConsent))
         });
         let total = agents.len();
         let page: Vec<Value> = agents
@@ -1095,9 +1201,11 @@ impl Manager {
             .take(list.limit)
             .map(|agent| {
                 let mut card = self.card(agent);
-                if reach(agent).is_err() {
+                let level = level(agent);
+                if level.is_none() || container(agent).is_err() {
                     card["last_reply"] = Value::Null;
                 }
+                card["reach"] = json!(reach_word(level));
                 card
             })
             .collect();
@@ -1725,6 +1833,7 @@ impl Manager {
         self.agent_tools
             .permissions
             .insert(permission.id, permission);
+        self.publish_controls();
         ActionOutcome::Done
     }
 
@@ -1764,6 +1873,7 @@ impl Manager {
                 warn!(%err, path = %path.display(), "couldn't delete a revoked key's file");
             }
         }
+        self.publish_controls();
         ActionOutcome::Done
     }
 
@@ -1789,6 +1899,8 @@ impl Manager {
         }
         let id = minted.record.id;
         permission.holder = Actor::Key { key: id };
+        // Control comes only from a pill you send an agent.
+        permission.picks.retain(|pick| pick.pill.is_none());
         let permission_id = permission.id;
         if let Err(err) = self.db.put_access_key(&minted.record) {
             return refused(format!("couldn't store the key: {err}"));

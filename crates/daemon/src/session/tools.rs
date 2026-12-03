@@ -75,6 +75,8 @@ impl Manager {
                 self.show_visual(session, call.key, call.call_id, call.agent, show);
             }
             Call::ReadAgent(read) if !self.reads_widely(call.agent, &read) => {
+                let read_target = self.read_target(Some(call.agent), &read);
+                self.note_read(Some(call.agent), read_target);
                 let reply = Reply::Driver {
                     session,
                     key: call.key,
@@ -301,6 +303,19 @@ impl Manager {
             return None;
         }
         unmarked(&read.agent).parse().ok()
+    }
+
+    /// The agent a read reaches: one the user attached or quoted, or one
+    /// it names by id, but not the caller's own conversation.
+    pub(super) fn read_target(&self, caller: Option<AgentId>, read: &Read) -> Option<AgentId> {
+        let item = read.item.clone().map(ItemId);
+        let target = caller
+            .filter(|agent| self.held.contains_key(&self.lead_of(*agent)))
+            .and_then(|agent| self.attached(agent, &read.agent, item.as_ref()).ok())
+            .map(|(target, ..)| target)
+            .or_else(|| unmarked(&read.agent).parse().ok())?;
+        let own = caller.is_some_and(|agent| self.lead_of(agent) == self.lead_of(target));
+        (!own).then_some(target)
     }
 
     /// The agent `name` means among those the user attached to a message

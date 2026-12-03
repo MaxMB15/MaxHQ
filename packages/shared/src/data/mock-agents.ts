@@ -108,6 +108,8 @@ export const mockAgents = (
 	| "listPermissions"
 	| "grantPermission"
 	| "revokePermission"
+	| "grantControl"
+	| "takeBackControl"
 	| "mintKey"
 	| "listKeys"
 	| "agentDefaults"
@@ -139,6 +141,9 @@ export const mockAgents = (
 			keys = keys.filter((key) => key.permission !== permission);
 			return DONE;
 		},
+		// The sample agents hold no pills, so both calls only say they went.
+		grantControl: async () => DONE,
+		takeBackControl: async () => DONE,
 		mintKey: async (device, name, permission) => {
 			minted += 1;
 			const key = accessKey(`key-${minted}`, device, name, permission.id);

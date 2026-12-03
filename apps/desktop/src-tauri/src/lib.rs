@@ -231,6 +231,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::message::PICTURE_SETTINGS_SINCE,
         )
         .constant("PICTURE_DEFAULTS", maxhq_protocol::pictures::defaults())
+        .constant(
+            "AGENT_ACCESS_SINCE",
+            maxhq_protocol::message::AGENT_ACCESS_SINCE,
+        )
 }
 
 /// The exporter settings for the generated file.
