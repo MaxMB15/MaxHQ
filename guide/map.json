@@ -537,6 +537,8 @@
         "Idle agents",
         "Stop idle CLIs after",
         "Memory",
+        "Memory mode",
+        "Also cap agents at",
         "Recent items kept in memory per agent",
         "History kept per agent",
         "Sleep",

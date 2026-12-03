@@ -678,6 +678,64 @@ describe("queued messages", () => {
 	});
 });
 
+describe("messages waiting for memory", () => {
+	const GB = 1024 ** 3;
+	const queued = [
+		queuedMessage("maxhq-memory-1", "Run the whole suite", 4),
+		queuedMessage("maxhq-memory-2", "Then the docs", 6),
+	];
+	const second = heldAgent({
+		usage: { memory: 0, cli: 0, cpu: null, waiting: { place: 2, frees: 1.2 * GB } },
+	});
+
+	const bubbles = () =>
+		within(screen.getByRole("list", { name: "Queued messages" })).getAllByRole("listitem");
+
+	it("says where they are in line, with Start now on the first", async () => {
+		renderComposer({ agent: second, queued });
+		await findTextbox();
+		const [first, next] = bubbles();
+		expect(first).toHaveTextContent(
+			"Waiting for memory. 2nd in line, starts when about 1.2 GB frees up."
+		);
+		expect(within(first!).getByRole("button", { name: "Start now" })).toBeInTheDocument();
+		expect(next).toHaveTextContent("Waiting for memory.");
+		expect(within(next!).queryByRole("button", { name: "Start now" })).toBeNull();
+		expect(first).not.toHaveTextContent("Queued, sends when this turn ends");
+	});
+
+	it("says next in line before the device reports the line", async () => {
+		renderComposer({ queued });
+		await findTextbox();
+		expect(bubbles()[0]).toHaveTextContent("Waiting for memory. Next in line.");
+	});
+
+	it("starts them now, ahead of the line", async () => {
+		const { source } = renderComposer({ agent: second, queued });
+		const startNow = vi.spyOn(source, "startNow");
+		await findTextbox();
+		fireEvent.click(within(bubbles()[0]!).getByRole("button", { name: "Start now" }));
+
+		await waitFor(() => expect(startNow).toHaveBeenCalledWith(AGENT));
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("says why maxd won't start them", async () => {
+		const { source } = renderComposer({ agent: second, queued });
+		vi.spyOn(source, "startNow").mockResolvedValue({
+			status: "ok",
+			data: { status: "refused", reason: "That agent isn't waiting for memory." },
+		});
+		await findTextbox();
+		fireEvent.click(within(bubbles()[0]!).getByRole("button", { name: "Start now" }));
+
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			/^Couldn't start it now\. That agent isn't waiting for memory\.$/
+		);
+		expect(bubbles()).toHaveLength(2);
+	});
+});
+
 describe("attachments", () => {
 	it("says under an image that a local ACP agent gets it as a file path", async () => {
 		const note = "Gemini doesn't take images, so they go as file paths in the message.";

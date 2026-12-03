@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
@@ -13,6 +13,7 @@ import { createUiStore } from "@maxhq/shared/ui/store";
 import { DEFAULT_BADGE_PREFS } from "@maxhq/shared/view/badge";
 
 import { NotificationBell } from "./notifications";
+import { RUNAWAYS_CLEARED_KEY } from "./runaway-rows";
 
 beforeEach(() => {
 	localStorage.clear();
@@ -85,5 +86,74 @@ describe("the bell", () => {
 		expect(within(now).queryAllByRole("listitem")).toEqual([]);
 		expect(within(now).getByText("Nothing needs you right now")).toBeInTheDocument();
 		expect(bell).toHaveAccessibleName("No agent needs you");
+	});
+});
+
+describe("runaway rows", () => {
+	const RELEASE = "Release checklist is using 4.3 GB";
+	const TIDY = "Tidy old claude.ai pages left vite running";
+
+	/** The Now rows' text, top to bottom. */
+	const nowTexts = async () => {
+		const now = await screen.findByRole("region", { name: "Now" });
+		return within(now)
+			.getAllByRole("listitem")
+			.map((row) => row.textContent ?? "");
+	};
+
+	/** The Now row whose text has `text`. */
+	const rowWith = async (text: string) => {
+		const now = await screen.findByRole("region", { name: "Now" });
+		const row = within(now)
+			.getAllByRole("listitem")
+			.find((item) => item.textContent?.includes(text));
+		if (!row) throw new Error(`No Now row with ${text}`);
+		return row;
+	};
+
+	/** The runaway rows cleared on this Mac, as saved. */
+	const saved = (): unknown => JSON.parse(localStorage.getItem(RUNAWAYS_CLEARED_KEY) ?? "null");
+
+	it("lists each runaway at the top of Now, newest first, and counts it", async () => {
+		const bell = await renderBell();
+		fireEvent.click(bell);
+		const texts = await nowTexts();
+		expect(texts[0]).toContain(RELEASE);
+		expect(texts[1]).toContain(TIDY);
+		expect(Number(bell.textContent)).toBe(texts.length);
+	});
+
+	it("lets a runaway row go with its Dismiss, and keeps it gone on this Mac", async () => {
+		const bell = await renderBell();
+		const count = Number(bell.textContent);
+		fireEvent.click(bell);
+		const row = await rowWith(TIDY);
+		await act(async () => {
+			fireEvent.click(within(row).getByRole("button", { name: "Dismiss" }));
+		});
+		const texts = await nowTexts();
+		expect(texts.some((text) => text.includes(TIDY))).toBe(false);
+		expect(texts.some((text) => text.includes(RELEASE))).toBe(true);
+		expect(bell).toHaveTextContent(String(count - 1));
+		expect(saved()).toEqual([expect.stringMatching(/^runaway:agent-tidy-pages:leftover:/)]);
+
+		cleanup();
+		const again = await renderBell();
+		expect(again).toHaveTextContent(String(count - 1));
+		fireEvent.click(again);
+		expect((await nowTexts()).some((text) => text.includes(TIDY))).toBe(false);
+	});
+
+	it("takes the runaway rows out with Mark all as read", async () => {
+		const bell = await renderBell();
+		fireEvent.click(bell);
+		await rowWith(RELEASE);
+		await act(async () => {
+			fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
+		});
+		const now = screen.getByRole("region", { name: "Now" });
+		expect(within(now).queryByText(RELEASE)).toBeNull();
+		expect(within(now).queryByText(TIDY)).toBeNull();
+		expect(saved()).toHaveLength(2);
 	});
 });

@@ -6,8 +6,9 @@
 // conversation, copies the ID the CLI resumes the session by, saves the
 // conversation as Markdown in a file you pick or copies it, opens the
 // sheet that lets it run agents, links a PR when it has none, since the
-// PR chips' menu links the rest, moves it to another device, and deletes
-// an agent MaxHQ holds.
+// PR chips' menu links the rest, moves it to another device, shows what it
+// uses of memory and CPU with their settings, and deletes an agent MaxHQ
+// holds.
 
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -26,6 +27,7 @@ import {
 
 import { useEffect, useState } from "react";
 
+import { AgentLimitsItems } from "@/agent-limits/menu-items";
 import { useServices } from "@/app/services";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
 import { MENU_ITEM, MENU_POPUP } from "@/composer";
@@ -230,6 +232,7 @@ export const AgentMenu = ({
 	onMove,
 	moveOff,
 	onDelete,
+	onFail,
 }: {
 	agent: Agent;
 	/** Opens the agent's shell in the terminal panel, while its device has terminals. */
@@ -247,6 +250,8 @@ export const AgentMenu = ({
 	moveOff?: string | null;
 	/** Asks, then deletes the agent, when MaxHQ can. */
 	onDelete?: () => void;
+	/** Shows why a memory or CPU change didn't happen. */
+	onFail: (text: string) => void;
 }) => {
 	useI18n();
 	const id = agent.vendor_session_id;
@@ -362,6 +367,12 @@ export const AgentMenu = ({
 								</span>
 							</Menu.Item>
 						) : null}
+						<AgentLimitsItems
+							agent={agent.id}
+							separators="around"
+							details
+							onFail={onFail}
+						/>
 						{end ? (
 							<Menu.Item onClick={onEnd} className={MENU_ITEM}>
 								<Power

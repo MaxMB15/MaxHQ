@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// One agent's row in the projects view: the activity dot, the title, its
-// PR chips when it has a PR linked, its latest workflow run's chip, a few
-// words on the right, or a muted Asleep once its idle CLI stopped, a cloud
-// while an inbox change waits for the device, and the connection dot. A click
+// One agent's row in the projects view: the activity dot, the title, a chip
+// for its CPU or memory once either runs high, its PR chips when it has a PR
+// linked, its latest workflow run's chip, a few words on the right, or a
+// muted Asleep once its idle CLI stopped, a cloud while an inbox change
+// waits for the device, and the connection dot. A click
 // opens it, and Option opens it beside the focused pane. Command adds it to
 // the selection or takes it out, and Shift selects every row from the last
 // one picked. With focus on it, Enter opens it and Up and Down move to the
@@ -29,6 +30,7 @@ import { useServices, useUi } from "@/app/services";
 import { useQuoteDrop } from "@/composer/quote-drop";
 import { RenameInput } from "@/components/rename-input";
 import { AgentActivityDot, AgentConnectionDot } from "@/components/status/agent-dots";
+import { RowUsageChip } from "@/agent-limits/usage-chip";
 import { holdsCommand } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { SmallPullChips } from "@/pulls/chip";
@@ -257,6 +259,8 @@ const Row = ({
 				style={indent}
 				className={cn(
 					ROW,
+					// The title's floor below is measured against the row.
+					"@container",
 					// The ring sits inside, as the list's edges would clip it.
 					"text-left focus-visible:-outline-offset-2 data-drop-over:shadow-[inset_0_0_0_1px_var(--pill-quote-border)] data-drop-over:bg-accent",
 					// The selected row leaves room at its end for the menu's ⋯.
@@ -278,23 +282,29 @@ const Row = ({
 					/>
 				) : null}
 				<AgentActivityDot agent={agent} view={view} now={now} />
-				<span
-					title={title}
-					// Modified clicks are left to the selection.
-					onDoubleClick={(e) => {
-						if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-						setRenaming(true);
-					}}
-					// The chips give way before the title drops below about 40% of the row.
-					className={cn(
-						"min-w-[40%] flex-1 truncate text-[12.5px]",
-						selected || woke || STRONG.has(look)
-							? "text-foreground-strong"
-							: "text-terminal",
-						look === "done_unread" && "font-[650]"
-					)}
-				>
-					{title}
+				{/* The usage chip shows whole or not at all: once the title would
+				    drop below 40% of the row the chip wraps onto a second line this
+				    box hides, and the title takes its room. */}
+				<span className="flex h-6 min-w-[40%] flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
+					<span
+						title={title}
+						// Modified clicks are left to the selection.
+						onDoubleClick={(e) => {
+							if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+							setRenaming(true);
+						}}
+						// The chips give way before the title drops below about 40% of the row.
+						className={cn(
+							"h-6 min-w-[40cqw] flex-1 truncate text-[12.5px] leading-6",
+							selected || woke || STRONG.has(look)
+								? "text-foreground-strong"
+								: "text-terminal",
+							look === "done_unread" && "font-[650]"
+						)}
+					>
+						{title}
+					</span>
+					<RowUsageChip usage={agent.usage} />
 				</span>
 				<SmallPullChips agent={agent} />
 				<RowRunChipFor agent={agent.id} />

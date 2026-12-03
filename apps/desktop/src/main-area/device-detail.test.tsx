@@ -281,6 +281,102 @@ describe("device load", () => {
 		renderDevice("link-devbox", { scenario: "tailscale_off" });
 		expect(within(await load()).getByText("Connect to devbox to see its load.")).toBeVisible();
 	});
+
+	describe("Stop", () => {
+		const table = async () =>
+			within(await screen.findByRole("region", { name: "Load on Mac" })).findByRole("table", {
+				name: "Busiest processes",
+			});
+		const stopButtons = async () =>
+			within(await table())
+				.queryAllByRole("button")
+				.map((button) => button.getAttribute("aria-label"));
+
+		it("is on the processes agents started, not on their CLIs or maxd", async () => {
+			renderDevice("link-mac");
+			expect((await stopButtons()).sort()).toEqual([
+				"Stop cargo",
+				"Stop esbuild",
+				"Stop vite",
+				"Stop vitest",
+			]);
+			const row = within(await table())
+				.getByRole("button", { name: "Stop vitest" })
+				.closest("tr");
+			expect(row).toHaveTextContent("Release checklist");
+		});
+
+		it("stops one once you confirm, naming what stops with it", async () => {
+			const { source } = renderDevice("link-mac");
+			const stop = vi.spyOn(source, "stopProcess");
+			fireEvent.click(within(await table()).getByRole("button", { name: "Stop vite" }));
+
+			const dialog = await screen.findByRole("alertdialog", { name: "Stop vite?" });
+			expect(dialog).toHaveTextContent(
+				"vite (process 50988) kept running after Tidy old claude.ai pages's turn ended."
+			);
+			fireEvent.click(within(dialog).getByRole("button", { name: "Stop vite" }));
+			await waitFor(() =>
+				expect(stop).toHaveBeenCalledWith("agent-tidy-pages", 50_988, NOW - 31 * MIN)
+			);
+		});
+
+		it("shows why maxd won't stop it", async () => {
+			const { source } = renderDevice("link-mac");
+			vi.spyOn(source, "stopProcess").mockResolvedValue({
+				status: "ok",
+				data: { status: "refused", reason: "That process isn't one of this agent's." },
+			});
+			fireEvent.click(within(await table()).getByRole("button", { name: "Stop cargo" }));
+			fireEvent.click(
+				within(await screen.findByRole("alertdialog")).getByRole("button", {
+					name: "Stop cargo",
+				})
+			);
+			expect(
+				await within(await screen.findByRole("region", { name: "Load on Mac" })).findByText(
+					"That process isn't one of this agent's."
+				)
+			).toBeInTheDocument();
+		});
+
+		it("says when the process already ended, asking nothing", async () => {
+			const { source } = renderDevice("link-mac");
+			// The history lists a process the agent's reading doesn't, and its
+			// tree no longer has it either.
+			const read = source.readDiagnostics;
+			vi.spyOn(source, "readDiagnostics").mockImplementation(async (...args) => {
+				const result = await read(...args);
+				if (result.status !== "ok") return result;
+				const node = {
+					agent: "agent-release",
+					workspace: "ws-mac-maxhq",
+					pid: 51_200,
+					command: "node",
+					cpu_now: 90,
+					cpu_avg: 80,
+					cpu_max: 99,
+					rss_now: 2 * 1024 ** 3,
+					rss_max: 2 * 1024 ** 3,
+				};
+				return { ...result, data: { ...result.data, top: [node, ...result.data.top] } };
+			});
+			vi.spyOn(source, "listProcesses").mockResolvedValue({
+				status: "ok",
+				data: { status: "listed", processes: [] },
+			});
+			const stop = vi.spyOn(source, "stopProcess");
+			fireEvent.click(within(await table()).getByRole("button", { name: "Stop node" }));
+
+			expect(
+				await within(await screen.findByRole("region", { name: "Load on Mac" })).findByText(
+					"That process already ended."
+				)
+			).toBeInTheDocument();
+			expect(screen.queryByRole("alertdialog")).toBeNull();
+			expect(stop).not.toHaveBeenCalled();
+		});
+	});
 });
 
 describe("device CLIs", () => {

@@ -1019,6 +1019,13 @@ const ComposerBody = ({
 		mark(message.id, false);
 	};
 
+	/** Starts the messages that wait for memory now, ahead of the line. */
+	const startNow = async (message: QueuedMessage) => {
+		mark(message.id, true);
+		await run("start", () => source.startNow(agent.id));
+		mark(message.id, false);
+	};
+
 	const recall = (): boolean => {
 		const last = waiting.at(-1);
 		if (!last) return false;
@@ -1313,7 +1320,9 @@ const ComposerBody = ({
 					messages={waiting}
 					now={nowMode(turn)}
 					pending={pending}
+					wait={agent.usage?.waiting ?? null}
 					onSteer={(message) => void steerNow(message)}
+					onStart={(message) => void startNow(message)}
 					onEdit={(message) => void edit(message)}
 					onRemove={(message) => void remove(message)}
 				/>

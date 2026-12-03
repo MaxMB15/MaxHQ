@@ -62,6 +62,11 @@ import {
 	settingsWhy,
 } from "@maxhq/shared/settings/device-settings";
 import { knowsClaudeArtifacts } from "@maxhq/shared/settings/claude-artifacts";
+import {
+	filledAgentLimits,
+	idleUnderPressure,
+	keepsAgentLimits,
+} from "@maxhq/shared/agent-limits/settings";
 import { knowsReadRights } from "@maxhq/shared/settings/read-rights";
 import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/setup-tokens";
 import { knowsShellIntegration } from "@maxhq/shared/settings/shell-integration";
@@ -83,6 +88,7 @@ import {
 	Section,
 	StatusNote,
 } from "./controls";
+import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
 import { EffortDefaultRows } from "./effort-defaults";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
@@ -110,7 +116,8 @@ type Part =
 	| "windows-shell"
 	| "reads"
 	| "artifacts"
-	| "tokens";
+	| "tokens"
+	| AgentLimitsPart;
 
 /**
  * A number field. What you type stays here until you leave the field or
@@ -239,6 +246,9 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Idle agents"),
 				translate("Stop idle CLIs after"),
 				translate("Memory"),
+				translate("Memory mode"),
+				translate("Also cap agents at"),
+				...(record?.os === "linux" ? [translate("Also cap agents' CPU at")] : []),
 				translate("Recent items kept in memory per agent"),
 				translate("History kept per agent"),
 				...(keepsAwake(view, device)
@@ -432,6 +442,8 @@ const Cards = ({
 	);
 	const host = view.tables.device.get(device)?.workspace_host ?? null;
 	const os = view.tables.device.get(device)?.os;
+	// Whether the device's maxd answers memory pressure, which shortens the idle time.
+	const limitsShown = keepsAgentLimits(view, device);
 	// The Sleep card's and the Terminals card's words name this device's
 	// system, not the app's.
 	const wording = { context: wordingFor(os) };
@@ -623,9 +635,14 @@ const Cards = ({
 							title={translate("Stop idle CLIs after")}
 							sub={
 								why.idle ??
-								translate(
-									"maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message."
-								)
+								[
+									translate(
+										"maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message."
+									),
+									...(limitsShown && shown.agent_limits.memory_mode !== "off"
+										? [idleUnderPressure()]
+										: []),
+								].join(" ")
 							}
 						>
 							<StatusNote note={noteFor("idle")} />
@@ -645,6 +662,22 @@ const Cards = ({
 						label={translate("Memory on {{name}}", { name: name })}
 						hint={translate("256 items and 256 MB per agent by default")}
 					>
+						<AgentLimitRows
+							name={name}
+							os={os}
+							limits={filledAgentLimits(shown.agent_limits)}
+							why={why.agentLimits}
+							capsUnavailable={
+								view.tables.device.get(device)?.limits?.caps_unavailable ?? null
+							}
+							noteFor={noteFor}
+							onChange={(part, limits) => void save(part, { agent_limits: limits })}
+						/>
+						<AgentMemoryUsage
+							device={device}
+							name={name}
+							capGib={shown.agent_limits.memory_cap_gib ?? null}
+						/>
 						<Row
 							title={translate("Recent items kept in memory per agent")}
 							sub={

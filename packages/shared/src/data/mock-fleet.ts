@@ -291,7 +291,9 @@ export const mockFleet = (
 			return {
 				agent: agent.id,
 				workspace: agent.workspace,
-				pid: 41200 + i * 37,
+				pid:
+					agent.usage?.top?.find((process) => process.cli === true)?.pid ??
+					41200 + i * 37,
 				command:
 					agent.vendor === "claude"
 						? "claude -p --output-format stream-json --verbose"
@@ -303,6 +305,21 @@ export const mockFleet = (
 				rss_max: (520 + i * 110) * 1024 * 1024,
 			};
 		});
+		// The tools the agents started, as their usage names them.
+		for (const agent of agents)
+			for (const process of agent.usage?.top ?? [])
+				if (process.cli !== true)
+					top.push({
+						agent: agent.id,
+						workspace: agent.workspace,
+						pid: process.pid,
+						command: process.name,
+						cpu_now: process.cpu ?? 0,
+						cpu_avg: process.cpu ?? 0,
+						cpu_max: process.cpu ?? 0,
+						rss_now: process.memory,
+						rss_max: process.memory,
+					});
 		top.push({
 			agent: null,
 			workspace: null,

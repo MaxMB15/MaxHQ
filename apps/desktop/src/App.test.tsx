@@ -24,6 +24,9 @@ const renderApp = (source: DataSource = mockSource({ now: () => NOW, tick: false
 
 const agentsNav = () => screen.getByRole("navigation", { name: "Agents" });
 
+/** The bell's row for Release checklist's prompt, not the one for its runaway process. */
+const RELEASE_PROMPT = /^Release checklist(?! is using)/;
+
 describe("App", () => {
 	it("groups agents by project, each row with both dots", async () => {
 		renderApp();
@@ -115,9 +118,9 @@ describe("App", () => {
 		expect(within(now).getAllByRole("button", { name: "Dismiss" })).toHaveLength(
 			within(now).getAllByRole("listitem").length
 		);
-		expect(
-			within(now).getByRole("button", { name: /Release checklist/ })
-		).not.toHaveTextContent("Stays until you answer it");
+		expect(within(now).getByRole("button", { name: RELEASE_PROMPT })).not.toHaveTextContent(
+			"Stays until you answer it"
+		);
 		const [gone] = await within(earlier).findAllByRole("button", {
 			name: /Schema migration dry run/,
 		});
@@ -128,7 +131,7 @@ describe("App", () => {
 		fireEvent.click(within(popup).getByRole("button", { name: "Show more" }));
 		await waitFor(() => expect(within(earlier).getAllByRole("listitem")).toHaveLength(25));
 
-		fireEvent.click(within(now).getByRole("button", { name: /Release checklist/ }));
+		fireEvent.click(within(now).getByRole("button", { name: RELEASE_PROMPT }));
 		expect(ui.getState().selectedAgent).toBe("agent-release");
 		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 	});
@@ -142,12 +145,12 @@ describe("App", () => {
 		const count = within(now).getAllByRole("listitem").length;
 		const release = within(now)
 			.getAllByRole("listitem")
-			.find((item) => within(item).queryByRole("button", { name: /Release checklist/ }));
+			.find((item) => within(item).queryByRole("button", { name: RELEASE_PROMPT }));
 		expect(release).toBeDefined();
 
 		fireEvent.click(within(release as HTMLElement).getByRole("button", { name: "Dismiss" }));
 		await waitFor(() =>
-			expect(within(now).queryByRole("button", { name: /Release checklist/ })).toBeNull()
+			expect(within(now).queryByRole("button", { name: RELEASE_PROMPT })).toBeNull()
 		);
 		expect(within(now).getAllByRole("listitem")).toHaveLength(count - 1);
 		expect(bell).toHaveAccessibleName(`${count - 1} agents need you`);

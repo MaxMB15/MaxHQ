@@ -45,6 +45,7 @@ import { OutsideBanner } from "./outside-banner";
 import { TimelineQuotes } from "./quotes";
 import { MovedBanner, movedAway } from "./moved-banner";
 import { canResume, ResumeBanner } from "./resume-banner";
+import { RunawayCards } from "./runaway-card";
 import { needsSignIn } from "@maxhq/shared/settings/acp-agents";
 import { agentKind, agentKindName } from "@maxhq/shared/status/agent-kind";
 import { slideLead, spotOf } from "@maxhq/shared/ui/store";
@@ -182,6 +183,7 @@ export const AgentView = ({
 						<LocalMaxdNotice device={device} className="mx-auto max-w-[744px]" />
 					</div>
 				) : null}
+				<RunawayCards agent={agent} />
 				<LoadingModel agent={agent} />
 				{device ? (
 					<ErrorBoundary key={`${agent.id}:composer`} part="composer" look="strip">

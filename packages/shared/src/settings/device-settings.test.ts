@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { EFFORT_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
+import { AGENT_LIMITS_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
 import { device, entities, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -40,7 +40,7 @@ const view = applySnapshot({
 			links: [
 				link({
 					id: "new",
-					protocol: EFFORT_SINCE,
+					protocol: AGENT_LIMITS_SINCE,
 					capabilities: {
 						transfers: true,
 						tunnels: true,
@@ -168,6 +168,7 @@ describe("settingsWhy", () => {
 			reads: offline,
 			artifacts: offline,
 			local: offline,
+			agentLimits: offline,
 		});
 	});
 
@@ -184,6 +185,7 @@ describe("settingsWhy", () => {
 			reads: null,
 			artifacts: null,
 			local: null,
+			agentLimits: null,
 		});
 	});
 
@@ -199,6 +201,7 @@ describe("settingsWhy", () => {
 		expect(why.reads).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.artifacts).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.local).toBe("oldbox's maxd is too old for these. Update it first.");
+		expect(why.agentLimits).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.tokens).toBe(
 			"oldbox's maxd is too old for this, and takes setup-tokens. Update it first."
 		);

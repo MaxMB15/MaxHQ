@@ -10,6 +10,7 @@ import { ConfirmHost } from "@/components/confirm";
 import { ComposerNativeProvider } from "@/composer";
 import { fakeNative } from "@/composer/testing";
 import { mockSource } from "@/data/mock-source";
+import { NOT_ITS, withMockLimits } from "@maxhq/shared/data/mock-limits";
 import { CODEX, GEMINI_ACCOUNT, mockEntities } from "@maxhq/shared/data/mock-view";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -354,6 +355,99 @@ describe("agent header", () => {
 			delete app.isTauri;
 			localStorage.clear();
 		}
+	});
+});
+
+describe("memory and CPU", () => {
+	// A sample agent with what it uses, as the Mac's maxd reports it.
+	const using = (id: string, over: Partial<Agent> = {}): Agent => {
+		const found = withMockLimits(mockEntities(NOW), NOW).find(
+			(e) => e.entity === "agent" && e.id === id
+		);
+		if (found?.entity !== "agent") throw new Error(`No sample agent ${id}`);
+		return { ...found, ...over };
+	};
+	const withConfirm = (agent: Agent) => (
+		<>
+			<AgentView agent={agent} />
+			<ConfirmHost />
+		</>
+	);
+	const card = (name: string) => screen.findByRole("region", { name });
+
+	it("lists what the agent uses in More, saying what each switch does", async () => {
+		const agent = using("agent-release", { session: "s-release" });
+		const { source } = show(agent);
+		const setInbox = vi.spyOn(source, "setInbox");
+		const [more] = await screen.findAllByRole("button", { name: "More" });
+		fireEvent.click(more!);
+		const menu = await screen.findByRole("menu");
+
+		expect(within(menu).getByText("104% CPU, 4.3 GB")).toBeInTheDocument();
+		expect(within(menu).getByRole("menuitem", { name: /^vitest/ })).toBeInTheDocument();
+		const full = within(menu).getByRole("menuitemcheckbox", { name: /^Full speed/ });
+		expect(full).toHaveTextContent(
+			"Runs this agent at normal priority instead of below your apps."
+		);
+		expect(
+			within(menu).getByRole("menuitemcheckbox", { name: /^Keep loaded/ })
+		).toHaveTextContent("MaxHQ doesn't stop or restart this agent's CLI to free memory.");
+		// Stop agent is here already, so no Restart CLI now.
+		expect(within(menu).queryByRole("menuitem", { name: /^Restart CLI now/ })).toBeNull();
+
+		fireEvent.click(full);
+		expect(setInbox).toHaveBeenCalledWith(["agent-release"], {
+			change: "full_speed",
+			on: true,
+		});
+	});
+
+	it("names a process that runs away, and stops it once you confirm", async () => {
+		const agent = using("agent-release");
+		const { source } = show(agent, withConfirm(agent));
+		const stop = vi.spyOn(source, "stopProcess");
+		const found = await card("Release checklist is using 4.3 GB");
+		expect(found).toHaveTextContent("Most of it is vitest (3.1 GB).");
+
+		fireEvent.click(within(found).getByRole("button", { name: "Stop vitest" }));
+		const dialog = await screen.findByRole("alertdialog", { name: "Stop vitest?" });
+		expect(dialog).toHaveTextContent("vitest (process 50912) gets 5 seconds to quit");
+		fireEvent.click(within(dialog).getByRole("button", { name: "Stop vitest" }));
+
+		await waitFor(() =>
+			expect(stop).toHaveBeenCalledWith("agent-release", 50_912, NOW - 14 * MIN)
+		);
+	});
+
+	it("says what stops with a process left over from the turn", async () => {
+		const agent = using("agent-tidy-pages");
+		show(agent, withConfirm(agent));
+		const found = await card("Tidy old claude.ai pages left vite running");
+		fireEvent.click(within(found).getByRole("button", { name: "Stop vite" }));
+		expect(await screen.findByRole("alertdialog", { name: "Stop vite?" })).toHaveTextContent(
+			"vite (process 50988) kept running after Tidy old claude.ai pages's turn ended."
+		);
+	});
+
+	it("lets it run, and shows why maxd won't", async () => {
+		const agent = using("agent-release");
+		const { source } = show(agent, withConfirm(agent));
+		const letRun = vi.spyOn(source, "letProcessRun").mockResolvedValue({
+			status: "ok",
+			data: { status: "refused", reason: NOT_ITS },
+		});
+		const found = await card("Release checklist is using 4.3 GB");
+		fireEvent.click(within(found).getByRole("button", { name: "Let it run" }));
+
+		expect(letRun).toHaveBeenCalledWith("agent-release", 50_912, NOW - 14 * MIN);
+		expect(await within(found).findByRole("alert")).toHaveTextContent(NOT_ITS);
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+	});
+
+	it("shows no card for an agent whose processes behave", async () => {
+		show(using("agent-weekly-report"));
+		await screen.findByRole("region", { name: "Weekly report page" });
+		expect(screen.queryByRole("button", { name: "Let it run" })).toBeNull();
 	});
 });
 

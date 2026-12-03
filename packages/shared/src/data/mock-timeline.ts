@@ -35,6 +35,7 @@ import { withText } from "../timeline/apply";
 
 import { BINARY_SAMPLE, OUTSIDE_SAMPLE } from "./mock-files";
 import { callerCalls } from "./mock-started";
+import { MOCK_MEMORY_MESSAGE, MOCK_WAITING_AGENT } from "./mock-limits";
 import { CHECKLIST, NOTES_PROJECT } from "./mock-notes";
 import { SAMPLE_SESSION, SAMPLE_TOOK, sampleSessionCard } from "./mock-sessions";
 import { CLAUDE, CODEX, DEVBOX, MAC } from "./mock-view";
@@ -1793,6 +1794,34 @@ const showPlan = (now: Timestamp): TimelineItem[] => {
 	return s.end(now - 3 * SEC);
 };
 
+// "Seek bar thumbnails", whose CLI stopped while idle, with a message
+// waiting for memory before it starts again.
+const seekThumbnails = (now: Timestamp): TimelineItem[] => {
+	const s = story(MOCK_WAITING_AGENT);
+	s.add(you("Show a strip of thumbnails above the seek bar while I drag it."));
+	s.add(think("The server already makes a sprite sheet for previews. Draw from that."), {
+		took: 4 * SEC,
+	});
+	s.add(read("src/player/seek-bar.tsx"));
+	s.add(
+		say(
+			"The strip draws from the sprite sheet the server already makes. It shows while you drag and hides when you let go."
+		),
+		{ took: 3 * SEC }
+	);
+	s.add(summary(MIN + 5 * SEC, 31_000));
+	s.turn(20 * MIN);
+	// Its CLI has to start again, which waits until memory frees up.
+	s.add(
+		{
+			...you("Now cache the sprite sheet so the strip shows on the first drag."),
+			delivery: "queued",
+		} as ItemBody,
+		{ status: "pending", id: MOCK_MEMORY_MESSAGE }
+	);
+	return s.end(now - MIN);
+};
+
 const build = (agent: AgentId, now: Timestamp): TimelineItem[] => {
 	switch (agent) {
 		case OPENS_LIVE:
@@ -1809,6 +1838,8 @@ const build = (agent: AgentId, now: Timestamp): TimelineItem[] => {
 			return weeklyReport(now);
 		case "agent-tidy-pages":
 			return tidyPages(now);
+		case MOCK_WAITING_AGENT:
+			return seekThumbnails(now);
 		case LONG_HISTORY:
 			return longHistory(now, 10_000);
 		case STREAMING:

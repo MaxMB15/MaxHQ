@@ -517,6 +517,168 @@ describe("the row menu", () => {
 	});
 });
 
+describe("memory and CPU in the sidebar", () => {
+	// The confirmation the window shows before a Stop.
+	const confirmation = () => screen.findByRole("alertdialog");
+
+	it("shows what the agent uses and its busiest processes, with Stop on all but its CLI", async () => {
+		renderApp(undefined, changed("agent-release", { session: "sess-release" }));
+		const menu = await menuFor(/Release checklist/);
+		expect(within(menu).getByText("104% CPU, 4.3 GB")).toBeInTheDocument();
+		expect(within(menu).getByText("CLI 0.9 GB, tools it started 3.4 GB")).toBeInTheDocument();
+		expect(within(menu).getByText("Growing")).toBeInTheDocument();
+
+		const vitest = within(menu).getByRole("menuitem", { name: /^vitest/ });
+		expect(vitest).toHaveTextContent("96% CPU, 3.1 GB");
+		expect(vitest).toHaveTextContent("Stop");
+		expect(within(menu).getByRole("menuitem", { name: /^esbuild/ })).toBeInTheDocument();
+		// Its own CLI is listed, with no Stop.
+		expect(within(menu).getByText("claude")).toBeInTheDocument();
+		expect(within(menu).queryByRole("menuitem", { name: /^claude/ })).toBeNull();
+
+		expect(within(menu).getByRole("menuitemcheckbox", { name: "Full speed" })).toHaveAttribute(
+			"aria-checked",
+			"false"
+		);
+		expect(within(menu).getByRole("menuitemcheckbox", { name: "Keep loaded" })).toHaveAttribute(
+			"aria-checked",
+			"false"
+		);
+		expect(within(menu).getByRole("menuitem", { name: /^Memory limit/ })).toHaveTextContent(
+			"Auto"
+		);
+		const restart = within(menu).getByRole("menuitem", { name: /^Restart CLI now/ });
+		expect(restart).toHaveAttribute("aria-disabled", "true");
+		expect(restart).toHaveTextContent("Not while a turn runs.");
+	});
+
+	it("can't restart a CLI that isn't running", async () => {
+		renderApp(undefined, changed("agent-cursor-seek", { session: "sess-seek" }));
+		const menu = await menuFor(/Seek bar thumbnails/);
+		const restart = within(menu).getByRole("menuitem", { name: /^Restart CLI now/ });
+		expect(restart).toHaveAttribute("aria-disabled", "true");
+		expect(restart).toHaveTextContent("Its CLI isn't running.");
+	});
+
+	it("marks the rows of agents that use a lot, and only those", async () => {
+		renderApp();
+		const release = (await row(/Release checklist/)).querySelector("[data-usage-chip]");
+		expect(release).toHaveAttribute("data-usage-chip", "memory");
+		expect(release).toHaveTextContent("4.3 GB↗, Growing");
+		expect(release).toHaveAttribute("title", "104% CPU, 4.3 GB");
+
+		const weekly = (await row(/Weekly report page/)).querySelector("[data-usage-chip]");
+		expect(weekly).toHaveAttribute("data-usage-chip", "cpu");
+		expect(weekly).toHaveTextContent("362% CPU");
+
+		for (const name of [/Tidy old claude\.ai pages/, /Bindings check/])
+			expect((await row(name)).querySelector("[data-usage-chip]")).toBeNull();
+	});
+
+	it("leaves them out for an agent MaxHQ doesn't hold", async () => {
+		renderApp();
+		const menu = await menuFor(/Bindings check/);
+		expect(within(menu).queryByRole("menuitemcheckbox", { name: "Full speed" })).toBeNull();
+		expect(within(menu).queryByRole("menuitem", { name: /^Restart CLI now/ })).toBeNull();
+	});
+
+	it("stops a process once you confirm, naming it and what stops with it", async () => {
+		const { source } = renderApp();
+		const stop = vi.spyOn(source, "stopProcess");
+		const menu = await menuFor(/Release checklist/);
+		fireEvent.click(within(menu).getByRole("menuitem", { name: /^vitest/ }));
+
+		const dialog = await confirmation();
+		expect(dialog).toHaveTextContent("Stop vitest?");
+		expect(dialog).toHaveTextContent(
+			"vitest (process 50912) gets 5 seconds to quit, then it's ended. Whatever it does for Release checklist stops with it, such as a build or a test run, and the command that started it fails. Release checklist and its conversation keep going."
+		);
+		expect(stop).not.toHaveBeenCalled();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Stop vitest" }));
+
+		await waitFor(() =>
+			expect(stop).toHaveBeenCalledWith("agent-release", 50_912, NOW - 14 * MIN)
+		);
+		expect(within(nav()).queryByRole("alert")).toBeNull();
+	});
+
+	it("stops nothing when you cancel", async () => {
+		const { source } = renderApp();
+		const stop = vi.spyOn(source, "stopProcess");
+		const menu = await menuFor(/Release checklist/);
+		fireEvent.click(within(menu).getByRole("menuitem", { name: /^esbuild/ }));
+		fireEvent.click(within(await confirmation()).getByRole("button", { name: "Cancel" }));
+
+		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+		expect(stop).not.toHaveBeenCalled();
+	});
+
+	it("shows why maxd won't stop it", async () => {
+		const { source } = renderApp();
+		vi.spyOn(source, "stopProcess").mockResolvedValue({
+			status: "ok",
+			data: { status: "refused", reason: "That process isn't one of this agent's." },
+		});
+		const menu = await menuFor(/Release checklist/);
+		fireEvent.click(within(menu).getByRole("menuitem", { name: /^vitest/ }));
+		fireEvent.click(within(await confirmation()).getByRole("button", { name: "Stop vitest" }));
+
+		expect(await alert()).toHaveTextContent("That process isn't one of this agent's.");
+	});
+
+	it("turns Full speed and Keep loaded on for the agent", async () => {
+		const { setInbox } = renderApp();
+		fireEvent.click(
+			within(await menuFor(/Release checklist/)).getByRole("menuitemcheckbox", {
+				name: "Full speed",
+			})
+		);
+		expect(setInbox).toHaveBeenCalledWith(["agent-release"], {
+			change: "full_speed",
+			on: true,
+		});
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+		fireEvent.click(
+			within(await menuFor(/Release checklist/)).getByRole("menuitemcheckbox", {
+				name: "Keep loaded",
+			})
+		);
+		expect(setInbox).toHaveBeenCalledWith(["agent-release"], {
+			change: "keep_loaded",
+			on: true,
+		});
+	});
+
+	it("sets the agent's memory limit", async () => {
+		const { setInbox } = renderApp();
+		const menu = await menuFor(/Release checklist/);
+		fireEvent.click(within(menu).getByRole("menuitem", { name: /^Memory limit/ }));
+		const limits = (await screen.findAllByRole("menu")).at(-1)!;
+		fireEvent.click(within(limits).getByRole("menuitemradio", { name: /^4 GB/ }));
+
+		expect(setInbox).toHaveBeenCalledWith(["agent-release"], {
+			change: "memory_limit",
+			limit: { kind: "gib", gib: 4 },
+		});
+	});
+
+	it("restarts the CLI of an agent between turns", async () => {
+		const source = changed("agent-weekly-report", {
+			session: "sess-weekly",
+			activity: { state: "idle" },
+		});
+		const stopAgent = vi.spyOn(source, "stopAgent");
+		renderApp(undefined, source);
+		const menu = await menuFor(/Weekly report page/);
+		const restart = within(menu).getByRole("menuitem", { name: /^Restart CLI now/ });
+		expect(restart).not.toHaveAttribute("aria-disabled");
+		fireEvent.click(restart);
+
+		expect(stopAgent).toHaveBeenCalledWith("agent-weekly-report");
+	});
+});
+
 describe("undo", () => {
 	it("puts the agents back as they were", async () => {
 		const { setInbox } = renderApp();
