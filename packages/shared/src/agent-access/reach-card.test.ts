@@ -8,7 +8,15 @@ import { formatClock } from "../status/format";
 
 import type { Question, ReachAsk } from "../bindings";
 
-import { ALLOW_ONCE, DENY, reachCard, reachOf, reachSummary, REACH_QUESTION } from "./reach-card";
+import {
+	ALLOW_ONCE,
+	DENY,
+	modeRisk,
+	reachCard,
+	reachOf,
+	reachSummary,
+	REACH_QUESTION,
+} from "./reach-card";
 
 const AT = new Date(2026, 11, 3, 10, 42).getTime();
 
@@ -130,5 +138,16 @@ describe("reachOf", () => {
 		});
 		expect(reachOf(question(REACH_QUESTION))?.target).toBe("Release notes");
 		expect(reachOf(question("container-reach"))).toBeNull();
+	});
+});
+
+describe("modeRisk", () => {
+	it("says what a message can make the target do in its mode, or in any mode", () => {
+		expect(modeRisk("release notes", "Mac", "plan")).toBe(
+			"Release notes runs in Plan only on Mac, so a message can make it read your files and plan changes."
+		);
+		expect(modeRisk("release notes", "Mac", null)).toBe(
+			"Release notes runs on Mac, so a message can make it change files and run commands."
+		);
 	});
 });

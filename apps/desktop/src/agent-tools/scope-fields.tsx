@@ -206,9 +206,12 @@ export const LimitFields = ({
 export const ScopeFields = ({
 	draft,
 	onChange,
+	expiry = true,
 }: {
 	draft: ScopeDraft;
 	onChange: (draft: ScopeDraft) => void;
+	/** Whether it offers an expiry, which the Agent access sheet sets on its own. */
+	expiry?: boolean;
 }) => {
 	const { t } = useI18n();
 
@@ -299,7 +302,7 @@ export const ScopeFields = ({
 					)}
 				</p>
 			</div>
-			<LimitFields depth={draft.depth} limits={draft.limits} onChange={set} />
+			<LimitFields depth={draft.depth} limits={draft.limits} onChange={set} expiry={expiry} />
 		</div>
 	);
 };

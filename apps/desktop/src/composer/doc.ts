@@ -43,8 +43,16 @@ export const isPill = (node: ProseNode | null | undefined): node is ProseNode =>
 export const onlyPillsBefore = (doc: ProseNode, pos: number): boolean => {
 	const at = doc.resolve(pos);
 	if (at.depth !== 1 || at.index(0) !== 0) return false;
-	// Pills are leaves, which read as nothing here.
-	return at.parent.textBetween(0, at.parentOffset, "", () => "").trim() === "";
+	return lineBefore(doc, pos).trim() === "";
+};
+
+/**
+ * The text on `pos`'s line before it, the pills there read as nothing,
+ * which is what an agent pill's level reads.
+ */
+export const lineBefore = (doc: ProseNode, pos: number): string => {
+	const at = doc.resolve(pos);
+	return at.parent.textBetween(0, at.parentOffset, "", () => "");
 };
 
 /** The pill a node holds, or null for any other node. */

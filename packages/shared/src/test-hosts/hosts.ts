@@ -19,7 +19,7 @@ import type {
 	Timestamp,
 } from "../bindings";
 import { all, type ViewState } from "../view/replica";
-import { linkForDevice } from "../view/select";
+import { linkForDevice, sameActor } from "../view/select";
 
 /** Every kind, in the order the views list them, as `TestKind::ALL` orders them. */
 export const TEST_KINDS: readonly TestKind[] = [
@@ -110,11 +110,6 @@ export const leasesOn = (view: ViewState, device: DeviceId): TestLease[] =>
 	all(view, "test_lease")
 		.filter((lease) => lease.device === device && lease.state !== "ended")
 		.sort((a, b) => a.started_at - b.started_at);
-
-const sameActor = (a: Actor, b: Actor): boolean =>
-	(a.kind === "agent" && b.kind === "agent" && a.agent === b.agent) ||
-	(a.kind === "key" && b.kind === "key" && a.key === b.key) ||
-	(a.kind === "task" && b.kind === "task" && a.task === b.task);
 
 /** The leases `holder` holds on every device that haven't ended, the oldest first. */
 export const leasesOf = (view: ViewState, holder: Actor): TestLease[] =>

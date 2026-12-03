@@ -10,10 +10,12 @@ import type { ControlGrant, Entity } from "../bindings";
 
 import {
 	controlFacts,
+	controlFailure,
 	controlGrants,
 	controlRisk,
 	controlsHeldBy,
 	controlsOver,
+	grantHome,
 	shownControlRefusal,
 } from "./control";
 
@@ -100,6 +102,17 @@ describe("control grants", () => {
 		expect(controlsOver(v, "planner").map((g) => g.holder)).toEqual(["review"]);
 		expect(controlsOver(v, "review")).toEqual([]);
 	});
+
+	it("sends Take back to the holder's device, or to the list that keeps it", () => {
+		const gone = grant("archived", "notes");
+		const v = view([
+			{ entity: "agent_controls", device: "mac", grants: [gone] },
+			{ entity: "agent_controls", device: "devbox", grants: [gone] },
+		]);
+		expect(grantHome(v, grant("review", "notes"))).toBe("mac");
+		expect(grantHome(v, gone)).toBe("mac");
+		expect(grantHome(view(), gone)).toBeNull();
+	});
 });
 
 describe("control wording", () => {
@@ -114,5 +127,18 @@ describe("control wording", () => {
 			"An agent already controls itself."
 		);
 		expect(shownControlRefusal("Something else.")).toBe("Something else.");
+	});
+
+	it("words a control result: a refusal, an error, or nothing when it went through", () => {
+		expect(
+			controlFailure({
+				status: "ok",
+				data: { status: "refused", reason: "An agent already controls itself." },
+			})
+		).toBe("An agent already controls itself.");
+		expect(
+			controlFailure({ status: "error", error: { kind: "not_connected", device: "mac" } })
+		).toBe("The device isn't connected, so nothing changed");
+		expect(controlFailure({ status: "ok", data: { status: "done" } })).toBeNull();
 	});
 });

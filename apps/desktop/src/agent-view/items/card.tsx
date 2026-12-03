@@ -105,6 +105,7 @@ export const PrimaryButton = ({
 	busy,
 	hint = true,
 	submit = false,
+	title,
 }: {
 	children: ReactNode;
 	onClick?: () => void;
@@ -113,6 +114,8 @@ export const PrimaryButton = ({
 	hint?: boolean;
 	/** Set to send the form it's in. */
 	submit?: boolean;
+	/** What it does, on hover. */
+	title?: string;
 }) => {
 	useI18n();
 	return (
@@ -120,6 +123,7 @@ export const PrimaryButton = ({
 			type={submit ? "submit" : "button"}
 			onClick={onClick}
 			disabled={disabled}
+			title={title}
 			className="inline-flex h-7 cursor-pointer items-center gap-2 rounded-md bg-primary px-2.5 text-[12px] font-semibold text-primary-foreground shadow-lit hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"
 		>
 			{busy ? (
@@ -145,6 +149,7 @@ export const SecondaryButton = ({
 	disabled,
 	keys,
 	className,
+	title,
 }: {
 	children: ReactNode;
 	onClick: () => void;
@@ -152,6 +157,8 @@ export const SecondaryButton = ({
 	/** The key that does the same, in the form `aria-keyshortcuts` takes. */
 	keys?: string;
 	className?: string;
+	/** What it does, on hover. */
+	title?: string;
 }) => {
 	useI18n();
 	return (
@@ -159,6 +166,7 @@ export const SecondaryButton = ({
 			type="button"
 			onClick={onClick}
 			disabled={disabled}
+			title={title}
 			aria-keyshortcuts={keys}
 			className={cn(
 				"inline-flex h-7 cursor-pointer items-center rounded-md border border-input bg-secondary px-2.5 text-[12px] text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60",

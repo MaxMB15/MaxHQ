@@ -2,14 +2,20 @@
 // Copyright (c) 2026 Max Boksem
 
 // The agent tools cards in the Permissions group: the depth and limits a
-// new permission starts with, the agents allowed to run agents, and the
-// access keys that let tools outside MaxHQ run agents. A key's file stays
-// on its device, so the card shows where it is and the command that uses
-// it, never the key.
+// new permission starts with, the grants that let agents, scheduled tasks
+// and keys start or reach agents, and the access keys that let tools
+// outside MaxHQ run agents. A key's file stays on its device, so the card
+// shows where it is and the command that uses it, never the key.
 
 import { useState } from "react";
 
 import { useServices, useView } from "@/app/services";
+import {
+	type AccessHolder,
+	AccessSheet,
+	grantHolder,
+	NarrowBanner,
+} from "@/agent-tools/access-sheet";
 import {
 	useAgentDefaults,
 	useKeys,
@@ -19,14 +25,17 @@ import {
 import { LimitFields, ScopeFields } from "@/agent-tools/scope-fields";
 import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
+import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import { type AgentDefaults, DEPTH, type PermissionId } from "@maxhq/shared/bindings";
 import {
-	type AgentGrantRow,
-	agentRows,
-	type KeyGrantRow,
-	keyRows,
-} from "@maxhq/shared/agent-tools/grants";
+	type GrantRow,
+	grantRows,
+	type KeyName,
+	takesAgentAccess,
+	wideBanner,
+} from "@maxhq/shared/agent-access/grant";
+import { type KeyGrantRow, keyRows } from "@maxhq/shared/agent-tools/grants";
 import {
 	depthFrom,
 	keyNameError,
@@ -126,22 +135,6 @@ const useRevoke = (permission: PermissionId) => {
 		}
 	};
 	return { note, revoke };
-};
-
-const AgentRow = ({ row }: { row: AgentGrantRow }) => {
-	useI18n();
-	const { note, revoke } = useRevoke(row.permission);
-	return (
-		<Row title={<span className="selectable">{row.title}</span>} sub={row.line}>
-			<StatusNote note={note} />
-			<ConfirmButton
-				label={translate("Revoke")}
-				question={translate("It can't start agents after this.")}
-				confirm={translate("Revoke")}
-				onConfirm={() => void revoke()}
-			/>
-		</Row>
-	);
 };
 
 const KeyRow = ({ row }: { row: KeyGrantRow }) => {
@@ -306,7 +299,13 @@ export const NEW_PERMISSIONS_TERMS: readonly string[] = [
 ];
 
 /** The Grants card's labels, for the settings search. */
-export const GRANTS_TERMS: readonly string[] = ["Agents allowed to run agents", "Revoke"];
+export const GRANTS_TERMS: readonly string[] = [
+	"Agents allowed to run or reach agents",
+	"Who",
+	"Starts agents",
+	"Reaches",
+	"Expires",
+];
 
 /** The Access keys card's labels, for the settings search. */
 export const ACCESS_KEYS_TERMS: readonly string[] = [
@@ -341,21 +340,94 @@ export const NewPermissionsCard = () => {
 	);
 };
 
-/** The Grants card: the agents allowed to run agents, each with a Revoke. */
+const HEAD = "px-4 py-1.5 font-[550]";
+const CELL = "px-4 py-2 text-muted-foreground";
+
+/** The grants as a table, each holder opening its access sheet. */
+const GrantsTable = ({ rows, keys }: { rows: readonly GrantRow[]; keys: readonly KeyName[] }) => {
+	useI18n();
+	const view = useView((s) => s.view);
+	const [open, setOpen] = useState<AccessHolder | null>(null);
+	return (
+		<div className="overflow-x-auto">
+			<table className="w-full border-collapse text-left text-[12.5px]">
+				<thead>
+					<tr className="border-b border-sidebar-border text-[11.5px] text-muted-foreground">
+						<th scope="col" className={HEAD}>
+							{translate("Who")}
+						</th>
+						<th scope="col" className={HEAD}>
+							{translate("Starts agents")}
+						</th>
+						<th scope="col" className={HEAD}>
+							{translate("Reaches")}
+						</th>
+						<th scope="col" className={HEAD}>
+							{translate("Expires")}
+						</th>
+					</tr>
+				</thead>
+				<tbody>
+					{rows.map((row) => (
+						<tr
+							key={row.permission.id}
+							className="border-t border-sidebar-border first:border-t-0"
+						>
+							<th scope="row" className="px-4 py-2 font-[600] text-foreground">
+								<button
+									type="button"
+									title={translate("Open {{name}}'s access", { name: row.name })}
+									onClick={() => setOpen(grantHolder(view, row.permission, keys))}
+									className="text-left hover:underline"
+								>
+									{row.name}
+								</button>
+							</th>
+							<td className={CELL}>{row.starts}</td>
+							<td className={CELL}>{row.reaches}</td>
+							<td className={cn(CELL, "whitespace-nowrap")}>{row.expires}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+			{open ? (
+				<AccessSheet
+					holder={open}
+					open
+					onOpenChange={(still) => {
+						if (!still) setOpen(null);
+					}}
+				/>
+			) : null}
+		</div>
+	);
+};
+
+/**
+ * The Grants card: every agent, scheduled task and key that may start or
+ * reach agents, as a table whose rows open the access sheet, under a banner
+ * while grants still reach every agent on their devices.
+ */
 export const GrantsCard = () => {
 	useI18n();
 	const view = useView((s) => s.view);
 	const now = useNow(60_000);
 	const permissions = usePermissions();
+	const keys = useKeys();
 	const held = permissions.data?.status === "ok" ? permissions.data.data : null;
-	const agents = held ? agentRows(view, held, now) : null;
+	const named = keys.data?.status === "ok" ? keys.data.data : [];
+	const rows = held ? grantRows(view, held, named, now) : null;
+	// Only a device that keeps reach can narrow its grants.
+	const banner = held
+		? wideBanner(held.filter((permission) => takesAgentAccess(view, permission.home)))
+		: null;
 	return (
 		<Section
 			title={translate("Grants")}
-			label={translate("Agents allowed to run agents")}
-			hint={translate("Allow one from the agent's menu")}
+			label={translate("Agents allowed to run or reach agents")}
+			hint={translate("Give access from the agent's menu")}
 		>
-			{agents === null ? (
+			{rows === null ? (
 				<Row
 					title={
 						permissions.data?.status === "error" || permissions.error
@@ -363,10 +435,17 @@ export const GrantsCard = () => {
 							: translate("Reading permissions")
 					}
 				/>
-			) : agents.length === 0 ? (
+			) : rows.length === 0 ? (
 				<Row title={translate("None yet.")} />
 			) : (
-				agents.map((row) => <AgentRow key={row.permission} row={row} />)
+				<>
+					{banner ? (
+						<div className="px-4 pt-1 pb-2">
+							<NarrowBanner text={banner} />
+						</div>
+					) : null}
+					<GrantsTable rows={rows} keys={named} />
+				</>
 			)}
 		</Section>
 	);

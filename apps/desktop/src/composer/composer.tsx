@@ -155,6 +155,15 @@ import { LocalSpeed } from "./local-speed";
 import { ModelPicker, PermissionPicker } from "./pickers";
 import { usePillMenu } from "./pill-menu";
 import { PILL_CLOCK_MS, PillsContext, type PillsContextValue } from "./pill-nodes";
+import { type ControlAnswer, ControlConfirm } from "./control-confirm";
+import { usePermissionList } from "@/agent-tools/queries";
+import { takesAgentAccess } from "@maxhq/shared/agent-access/grant";
+import {
+	controlPlan,
+	giveControl,
+	pillAccess,
+	sentLevels,
+} from "@maxhq/shared/agent-access/pill-level";
 import { QueuedList } from "./queued";
 import { quoteOfDrag, visualOfDrag } from "./quote-drop";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
@@ -462,6 +471,13 @@ const ComposerBody = ({
 	useSessionPills(agent.id, timeline, draft.segments, editor, where);
 	const [waitingForFiles, setWaitingForFiles] = useState(false);
 	const [sending, setSending] = useState(false);
+	/** Every device's grants, for what the agent pills can give this agent. */
+	const permissions = usePermissionList();
+	/** The confirm a send's Control pills opened, while it waits on you. */
+	const [confirming, setConfirming] = useState<{
+		readonly asks: readonly AgentRef[];
+		readonly answer: (answer: ControlAnswer) => void;
+	} | null>(null);
 	useEffect(() => {
 		if (!sending || !onSending) return;
 		onSending(true);
@@ -817,6 +833,38 @@ const ComposerBody = ({
 		return { ready, unready };
 	};
 
+	/**
+	 * Asks before the draft's Control pills give this agent control it
+	 * doesn't hold yet. Says which agents the message may give Control and
+	 * which of them to grant first, or null when you keep editing.
+	 */
+	const confirmControl = async (segments: readonly Segment[]) => {
+		const plan = controlPlan(
+			services.view.getState().view,
+			permissions,
+			agent.id,
+			device,
+			segments,
+			language
+		);
+		if (plan.asks.length === 0)
+			return { allowed: plan.held, grants: [], until: "revoked" as const };
+		const answer = await new Promise<ControlAnswer>((resolve) =>
+			setConfirming({ asks: plan.asks, answer: resolve })
+		);
+		setConfirming(null);
+		editor.current?.focus();
+		if (answer.type === "keep") return null;
+		if (answer.type === "read")
+			return { allowed: plan.held, grants: [], until: "revoked" as const };
+		const grants = plan.asks.filter((ref) => answer.agents.has(ref.agent));
+		return {
+			allowed: new Set([...plan.held, ...grants.map((ref) => ref.agent)]),
+			grants,
+			until: answer.until,
+		};
+	};
+
 	const send = async (mode: SendMode) => {
 		if (sending || turn === "offline" || !editor.current) return;
 		if (isBlank({ segments: editor.current.segments(), gitItems: [] })) return;
@@ -840,6 +888,10 @@ const ComposerBody = ({
 				setError(agreed.failure);
 				return;
 			}
+			// A Control pill this agent doesn't hold yet asks now, while your
+			// words are in front of you. The grant goes just before the message.
+			const control = await confirmControl(editor.current.segments());
+			if (control === null || !editor.current) return;
 			// Files placed while others got ready wait their turn too, and so
 			// does an agent on another device, whose excerpt is taken now, and
 			// a note from another project, which is copied now.
@@ -903,10 +955,29 @@ const ComposerBody = ({
 					gitItems.filter((item, index) => item !== shown[index])
 				)
 			);
+			// The control you confirmed goes first, so the message can use it.
+			// A refusal keeps the draft and says why.
+			const refused = await giveControl(
+				source,
+				services.view.getState().view,
+				agent.id,
+				device,
+				control.grants,
+				control.until
+			);
+			if (refused !== null) {
+				setError(refused);
+				return;
+			}
+			// Each agent pill names its level, and Control only where it holds.
+			// A maxd from before levels gets its pills as they were.
+			const levelled = takesAgentAccess(services.view.getState().view, device)
+				? sentLevels(segments, language, control.allowed)
+				: segments;
 			// The space after a last pill doesn't go out.
 			const input = withExcerpts(
 				toUserInput(
-					{ segments: fillSessions(fillOutputs(trimEnd(segments))), gitItems },
+					{ segments: fillSessions(fillOutputs(trimEnd(levelled))), gitItems },
 					(key): AttachmentId | null => ids.get(key) ?? null,
 					// An older maxd gets a visual as its page's file.
 					{ visuals: sendsVisuals(services.view.getState().view, device) }
@@ -1268,8 +1339,21 @@ const ComposerBody = ({
 			agent: agent.id,
 			timeline,
 			openShell: () => terminalActions.openAgentShell(agent.id),
+			access: (ref) => pillAccess(view, permissions, agent.id, device, ref),
 		}),
-		[agent.id, attachments, chips, draft.segments, native, now, terminalActions, timeline, view]
+		[
+			agent.id,
+			attachments,
+			chips,
+			device,
+			draft.segments,
+			native,
+			now,
+			permissions,
+			terminalActions,
+			timeline,
+			view,
+		]
 	);
 
 	const hasContent = !isBlank({ segments: draft.segments, gitItems: [] });
@@ -1411,6 +1495,14 @@ const ComposerBody = ({
 						onHold={hover.hold}
 						onClose={hover.close}
 					/>
+					{confirming !== null && (
+						<ControlConfirm
+							holder={agent}
+							asks={confirming.asks}
+							permissions={permissions}
+							onAnswer={confirming.answer}
+						/>
+					)}
 					{error !== null && (
 						<p role="alert" className="px-3 pb-1 text-[11.5px] text-status-error-text">
 							{error}

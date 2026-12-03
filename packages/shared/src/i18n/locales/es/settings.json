@@ -1415,5 +1415,12 @@
 	"ACP agents, and pictures sent with no agent named.": "Agentes ACP e imágenes enviadas sin indicar un agente.",
 	"Convert HEIC photos to JPEG": "Convertir fotos HEIC a JPEG",
 	"iPhone photos are often HEIC, which only a Mac reads. On, one you attach for an agent on Linux or Windows goes as a JPEG. Off sends it as it is, and that agent can't read it.": "Las fotos del iPhone suelen ser HEIC, que solo un Mac puede leer. Activado, una foto que adjuntas para un agente en Linux o Windows se envía como JPEG. Desactivado, se envía tal cual, y ese agente no puede leerla.",
-	"Couldn't change the HEIC setting: {{message}}": "No se pudo cambiar el ajuste de HEIC: {{message}}"
+	"Couldn't change the HEIC setting: {{message}}": "No se pudo cambiar el ajuste de HEIC: {{message}}",
+	"Who": "Quién",
+	"Starts agents": "Inicia agentes",
+	"Reaches": "Llega a",
+	"Expires": "Caduca",
+	"Open {{name}}'s access": "Abrir el acceso de {{name}}",
+	"Agents allowed to run or reach agents": "Agentes con permiso para ejecutar o llegar a agentes",
+	"Give access from the agent's menu": "Da acceso desde el menú del agente"
 }

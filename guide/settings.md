@@ -95,7 +95,7 @@ The Accounts group has a table with a row for each login agents use, Claude, Cod
 The Permissions group sets what agents may do to each other, and what tools outside MaxHQ may do on your devices. Between agents comes first, then Outside tools, then Folders and disks on a Mac.
 
 - Other agents: a row for each device with Agents can read other agents, on by default. Off, agents there read only the agents you attach or quote. Starting, messaging or stopping agents always needs your permission.
-- Grants: Agents allowed to run agents lists each agent you allowed, with Revoke. Allow one from its agent's menu, with Allow to run agents.
+- Grants: Agents allowed to run or reach agents, a table of each agent, key and scheduled task you allowed. Its columns are Who, Starts agents, Reaches and Expires. Click a row to change it or Revoke it. A banner says when grants still reach every agent on their devices. Give access from an agent's menu, with Agent access.
 - New permissions: Depth, Agents started, Agents at once, Usage cap and Expires after, plus the Devices, Vendors, Accounts, Places and Test hosts a new permission starts with. They start 3 levels deep with no limits. An empty limit is off. Save defaults saves them.
 - Depth counts the levels of agents below the one that holds the permission. Limits count agents and usage. They don't fence off files: an agent that should stay away from your files runs in a container, with its permission's Containers setting on Ask or Never.
 - claude.ai pages: a row for each device with Claude agents can use claude.ai artifacts, on by default. Off removes Claude Code's Artifacts tools from Claude agents there once their CLI next starts. See [Permissions](permissions.md).

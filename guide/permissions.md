@@ -120,17 +120,52 @@ An agent in a container asks once before it uses the project's notes. The notes 
 <!-- id: permissions/allow-agent -->
 <!-- covers: settings/grants settings/new-permissions -->
 
-An agent can start, message and stop other agents once you allow it. Open its header's ⋯ menu and pick Allow to run agents.
+An agent can start, message and stop other agents once you allow it. Open its header's ⋯ menu and pick Agent access. A device whose maxd is older says Allow to run agents there, or Change what it can run once the agent has a permission, and its sheet has no reach.
 
 Reading other agents needs no permission while the Other agents card in Settings › Permissions allows it for the device, as it does by default. See [Devices and links](devices.md).
 
-1. In the sheet, tick the Devices, Vendors, Accounts and Places it may use. Any account and Anywhere leave them open.
-2. Under Test hosts, tick the kinds it may lease: iOS Simulator, Android emulator, Linux or macOS VM.
-3. Set Containers to Ask, Always allow or Never.
-4. Set Depth and the limits: Agents started, Agents at once, Usage cap and Expires after.
-5. Click Allow.
+1. Turn on Start agents to let it start agents. Off, it reaches agents but doesn't start any.
+2. Click Change start rules to tick the Devices, Vendors, Accounts and Places it may use. Any account and Anywhere leave them open.
+3. Under Test hosts, tick the kinds it may lease: iOS Simulator, Android emulator, Linux or macOS VM.
+4. Set Containers to Ask, Always allow or Never.
+5. Set Depth and the limits: Agents started, Agents at once and Usage cap.
+6. Pick what it reaches under Agents it can reach, and how long it lasts under Expires after.
+7. Click Save.
 
-The agent then shows under Agents allowed to run agents, in the Grants card in Settings › Permissions, where Revoke takes the permission back.
+The agent then shows in the Grants card in Settings › Permissions, under Agents allowed to run or reach agents. Its row says Who holds it, whether it Starts agents, what it Reaches and when it Expires. Click the row to open its sheet again, where Revoke takes the permission back.
+
+## Choose which agents an agent can reach
+<!-- id: permissions/reach -->
+<!-- covers: settings/grants -->
+
+Agents it can reach, in the Agent access sheet, sets which agents a permission may message, stop or move:
+
+- Its own: only the agents it starts, and the agents those start. A new permission starts here.
+- Picked: its own, plus the agents and projects you add with Add agents or a project. Give each Can read or Can control. A project covers every agent in it, now and later.
+- All on its devices: every agent on the devices it may use. A banner says how many agents that is, and how many of them run in Full access.
+
+A permission made before you could pick reaches every agent on its devices. The Grants card shows a banner while any does: open one and pick what it reaches.
+
+A message you send with a Control pill adds that agent too, until you take it back. It shows in the list with from your message and its time, and Take back ends it. See [Agents and the composer](agents-composer.md).
+
+## See who can reach an agent
+<!-- id: permissions/reachers -->
+
+Open an agent's header ⋯ menu and pick Who can reach this agent. The count beside it says how many agents, keys and tasks reach it, besides you.
+
+- Each row says what reaches it: the agent that started it, a Control pill from your message, or a grant that picks it, its project or its whole device.
+- Take back ends a Control pill's control. Remove drops the agent from a grant's picks. Narrow, on a grant that reaches its project or its whole device, opens that grant's Agent access sheet.
+- Under Let another agent reach it, pick an agent and Can read or Can control, then click Allow. It adds this agent to that agent's picks.
+
+## Answer an access request
+<!-- id: permissions/reach-card -->
+
+An access request card shows when an agent wants to read, message, stop or move an agent its permission doesn't reach. It names both agents, the target's device and mode, and what the call could do, such as A message can make it change files.
+
+- When you named that agent to it, the card says so: You pinned Release notes in your message, with Control. It offers Allow once, Always and Deny. Always adds the agent to the permission's picks, at Can read or Can control, for good.
+- When you never named that agent, the idea may come from text the agent read, such as a web page or a file. The card warns so, puts Deny first and offers no Always. Allow once lets only that call go.
+
+Deny refuses the call, and the agent hears that you said no.
 
 ## Set the default limits for agents that run agents
 <!-- id: permissions/defaults -->

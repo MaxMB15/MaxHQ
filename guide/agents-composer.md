@@ -89,6 +89,25 @@ To quote part of a conversation, select the text and choose **Add to chat**.
 
 A message that starts with `!` runs as a shell command instead, and `!!` keeps it from the agent. See [Terminals](terminals.md).
 
+## Give an agent control with a pill
+<!-- id: agents-composer/control-pills -->
+
+An agent pill in the composer ends in its level, Read or Control. The words just before it suggest one: after "summarize" the pill stays Read, and after "tell" or "take over" it turns to Control. Click the level to change it.
+
+- Read lets the agent you write to read that agent.
+- Control also lets it message, stop and move that agent. The level is dashed until it holds that control, and filled once it does.
+- A pill of an agent whose device runs an older maxd reads only, and its level says so.
+
+When you send a message with a Control pill the agent doesn't hold yet, a box above the composer asks first: Give Planner control of Release notes? It says what control lends and what a message can make the other agent do in its mode, and warns when the two would control each other.
+
+1. Under Lasts, pick Until you take it back, or Until Planner finishes this reply.
+2. Click Allow and send to give control and send the message. With several agents, untick any that should go as Read.
+3. Or click Send with Read only to send it without giving control, or Keep editing to go back to your words.
+
+Return doesn't answer the box, so a quick send can't give control by mistake. If a device refuses the control, the message stays in the composer and the reason shows below it.
+
+While control holds, the holder's header shows a chip such as Controls Release notes, and the other agent's shows Controlled by Planner. Click a chip for since when and until when, Take back control, and Open the other agent. The chip on the controlled agent also opens Who can reach this agent. See [Permissions](permissions.md).
+
 ## Attach files and pictures
 <!-- id: agents-composer/attach -->
 <!-- covers: shortcut/attach-files -->
@@ -303,7 +322,7 @@ Claude Code sees these tools in an MCP server named maxhq. Codex sees them with 
 <!-- id: agents-composer/tools-run-agents -->
 <!-- covers: tool/list_targets tool/list_agents tool/start_agent tool/send_agent tool/wait_agent tool/interrupt_agent tool/move_agent -->
 
-An agent can start and manage other agents once you allow it. Open its **More** menu and pick **Allow to run agents**; later, **Change what it can run** narrows or widens that.
+An agent can start and manage other agents once you allow it. Open its **More** menu and pick **Agent access**, which also sets which agents it can reach. A device whose maxd is older says **Allow to run agents**, and later **Change what it can run**. See [Permissions](permissions.md).
 
 With the permission, the agent gets these tools:
 

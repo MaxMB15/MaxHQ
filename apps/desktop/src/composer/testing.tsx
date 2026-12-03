@@ -21,6 +21,7 @@ import type {
 	DeviceLink,
 	Entity,
 	InlineRef,
+	Permission,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
 import { agent as buildAgent, device, entities, link } from "@maxhq/shared/test/build";
@@ -111,6 +112,8 @@ export const fakeSource = (initial: {
 	links?: DeviceLink[];
 	/** More the view knows from the start, such as other agents and their workspaces. */
 	more?: Entity[];
+	/** The permissions agents hold, which say what a pill's Control asks. */
+	permissions?: Permission[];
 }) => {
 	let emit: (delta: Delta) => void = () => {};
 	let seq = 1;
@@ -171,6 +174,11 @@ export const fakeSource = (initial: {
 		),
 		setDeviceSettings: vi.fn<DataSource["setDeviceSettings"]>(async () => DONE),
 		...remoteCalls(),
+		listPermissions: vi.fn<DataSource["listPermissions"]>(async () => ({
+			status: "ok",
+			data: initial.permissions ?? [],
+		})),
+		grantControl: vi.fn<DataSource["grantControl"]>(async () => DONE),
 		upload: vi.fn<DataSource["upload"]>(async (_device, _target, paths) =>
 			paths.map((path) => staged(attachment(nameOf(path))))
 		),
@@ -326,6 +334,7 @@ export const renderComposer = ({
 	dropTarget,
 	links,
 	more,
+	permissions,
 	on = DEVICE,
 }: {
 	agent?: Agent;
@@ -339,10 +348,12 @@ export const renderComposer = ({
 	dropTarget?: Element | null;
 	/** The device links the view knows, such as `remoteLink()` for an agent on devbox. */
 	links?: DeviceLink[];
+	/** The permissions agents hold. */
+	permissions?: Permission[];
 	/** The device the agent runs on. */
 	on?: string;
 } = {}) => {
-	const fake = fakeSource({ agent, account, links, more });
+	const fake = fakeSource({ agent, account, links, more, permissions });
 	const timeline = createTimelineStore();
 	timeline.setState(
 		applyUpdate(EMPTY_TIMELINE, { type: "reset", seq: 1, items: sent, has_older: false }),

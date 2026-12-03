@@ -1772,7 +1772,16 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		}),
 		...mockHostCalls(fleet),
 		...mockLocalModels(fleet),
-		...mockAgents(now),
+		...mockAgents(now, {
+			grants: () => base.flatMap((e) => (e.entity === "agent_controls" ? e.grants : [])),
+			set: (controls) => {
+				base = [
+					...base.filter((e) => e.entity !== "agent_controls"),
+					...controls.map((list) => ({ entity: "agent_controls" as const, ...list })),
+				];
+				commit();
+			},
+		}),
 		...mockLinks(),
 		...mockAppKeys(now, {
 			keys: () => base.filter((e) => e.entity === "app_key"),
