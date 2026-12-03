@@ -301,8 +301,9 @@ pub async fn run_local(
     run_with(ports, watched, scanner, jobs, interval).await;
 }
 
-/// The scanner for this machine's holders: Linux reads `/proc`, and macOS
-/// asks libproc about the holders' trees only.
+/// The scanner for this machine's holders: Linux reads `/proc`, macOS
+/// asks libproc about the holders' trees only, and Windows reads a
+/// process snapshot and the socket table for those trees.
 pub fn local_scanner() -> SharedScanner {
     Arc::new(Mutex::new(scanner_here()))
 }
@@ -317,7 +318,12 @@ fn scanner_here() -> Box<dyn Scanner> {
     Box::new(super::Libproc::new())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+fn scanner_here() -> Box<dyn Scanner> {
+    Box::new(super::Toolhelp::new())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn scanner_here() -> Box<dyn Scanner> {
     struct Nothing;
     impl Scanner for Nothing {
@@ -438,7 +444,6 @@ mod tests {
         Activity, Agent, AgentLink, Control, PortProcess, ProjectSettings, Vendor, Workspace,
         WorkspaceLocation,
     };
-    use maxhq_protocol::processes::AgentRunning;
 
     use super::*;
     use crate::tunnel::registry_tests::{forward, sink, world, World};
@@ -771,6 +776,8 @@ mod tests {
     async fn a_holders_jobs_follow_its_processes_and_change_only_when_they_do() {
         use std::os::unix::process::CommandExt;
         use std::process::{Child, Command, Stdio};
+
+        use maxhq_protocol::processes::AgentRunning;
 
         /// Ends the group this test made. The holder isn't reaped yet, so
         /// its pid, the group's id, can't name another group.

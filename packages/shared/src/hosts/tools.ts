@@ -41,7 +41,17 @@ export const HELPER_NAME: Readonly<Record<HelperTool, string>> = {
 	get android_sdk() {
 		return t("Android SDK");
 	},
+	get git_bash() {
+		return t("Git Bash");
+	},
 };
+
+/**
+ * What a helper's row says while the device doesn't have it, with why it
+ * matters when its name doesn't say.
+ */
+export const missingText = (helper: HelperTool): string =>
+	helper === "git_bash" ? t("Not installed. Bash skills run in Git Bash.") : t("Not installed");
 
 /** What an install phase is called on its row. */
 export const PHASE_LABEL: Readonly<Record<ToolPhase, string>> = {
@@ -170,16 +180,23 @@ export const pendingLicences = (view: ViewState): LicenceAsk[] =>
 		)
 	);
 
+/** The systems a helper installs on, for one that doesn't install everywhere. */
+const HELPER_SYSTEMS: Partial<Record<HelperTool, readonly string[]>> = {
+	android_sdk: ["macos", "linux", "windows"],
+	git_bash: ["windows"],
+};
+
 /**
  * The helpers a device doesn't list on itself yet, to offer Install for.
- * The Android SDK installs on a Mac only.
+ * The Android SDK installs on a Mac, a Linux device or a Windows device,
+ * and Git Bash, which runs bash skills on Windows, on a Windows device only.
  */
 export const missingHelpers = (view: ViewState, device: DeviceId): HelperTool[] => {
 	const listed = view.tables.device_tools.get(device)?.tools ?? [];
-	const mac = view.tables.device.get(device)?.os === "macos";
+	const os = view.tables.device.get(device)?.os;
 	return (Object.keys(HELPER_NAME) as HelperTool[]).filter(
 		(helper) =>
-			(mac || helper !== "android_sdk") &&
+			(HELPER_SYSTEMS[helper]?.includes(os ?? "") ?? true) &&
 			!listed.some(
 				(t) => t.place.type === "host" && t.kind.type === "helper" && t.kind.tool === helper
 			)

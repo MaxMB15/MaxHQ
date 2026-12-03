@@ -22,13 +22,26 @@ use std::path::{Path, PathBuf};
 
 use objc2_app_kit::{NSView, NSWindow, NSWorkspace};
 use objc2_foundation::{NSArray, NSFileManager, NSURL};
-use tauri::{Runtime, Webview};
+use tauri::{AppHandle, Runtime, Webview};
 use tokio::sync::oneshot;
 
-use super::{blocking, AttachmentPickerLabels, NativeError, SpellingChoice, SpellingMenuLabels};
+use super::{
+    spelling, AttachmentPickerLabels, MissingDictionary, Misspelling, NativeError, SpellingChoice,
+    SpellingMenuLabels,
+};
 
 pub use pasteboard::{clipboard_files, clipboard_image};
-pub use spell::check as check_spelling;
+
+/// Checks spelling with the languages and learned words in System
+/// Settings.
+pub fn check_spelling<R: Runtime>(_app: &AppHandle<R>, text: &str) -> Vec<Misspelling> {
+    spell::check(text)
+}
+
+/// The Mac comes with its dictionaries, so none is ever missing.
+pub fn missing_dictionaries<R: Runtime>(_app: &AppHandle<R>) -> Vec<MissingDictionary> {
+    Vec::new()
+}
 
 /// Runs `work` on the main thread with the webview's view and window, and
 /// waits for its answer.
@@ -64,32 +77,18 @@ pub async fn spelling_menu<R: Runtime>(
     y: f64,
     labels: SpellingMenuLabels,
 ) -> Result<SpellingChoice, NativeError> {
-    let guesses = match word.clone() {
-        Some(word) => Some(blocking(move || spell::guesses(&word, language.as_deref())).await?),
-        None => None,
-    };
-    let shown = guesses.clone();
-    let picked = on_main_thread(webview, move |view, _window| {
-        menu::pop_up(view, shown.as_deref(), x, y, &labels)
-    })
-    .await?;
-    let choice = match (picked, word) {
-        (menu::Picked::Guess(index), _) => guesses
-            .and_then(|guesses| guesses.into_iter().nth(index))
-            .map_or(SpellingChoice::None, |word| SpellingChoice::Replace {
-                word,
-            }),
-        (menu::Picked::Ignore, Some(word)) => {
-            blocking(move || spell::ignore(&word)).await?;
-            SpellingChoice::Ignored
-        }
-        (menu::Picked::Learn, Some(word)) => {
-            blocking(move || spell::learn(&word)).await?;
-            SpellingChoice::Learned
-        }
-        _ => SpellingChoice::None,
-    };
-    Ok(choice)
+    spelling::run(
+        word,
+        move |word| spell::guesses(word, language.as_deref()),
+        |guesses| {
+            on_main_thread(webview, move |view, _window| {
+                menu::pop_up(view, guesses.as_deref(), x, y, &labels)
+            })
+        },
+        spell::ignore,
+        spell::learn,
+    )
+    .await
 }
 
 /// Opens the picker as a sheet on the webview's window.

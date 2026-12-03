@@ -3,27 +3,27 @@
 
 // Push on the phone: gives the token to the core, tells the core which
 // agent is on screen, and opens or answers what a push is about.
-// Allow and Deny answer in place, once Face ID unlocks the phone, through
-// the same first-answer-wins path as the card. iOS wakes the app in the
-// background for them, or starts it there when it wasn't running, so the
-// links come back up for the answer and go again after. One whose answer
-// can't reach the device leaves a note to open MaxHQ instead.
-// Notifications for the agent you open, and for prompts answered since,
-// leave Notification Center.
+// Deny answers in place, once the phone is unlocked (deny.ts). iOS wakes
+// the app in the background for it, or starts it there when it wasn't
+// running. Android 12 and later run the push module's task for it, which
+// starts the app's code without its screen when it isn't running; before
+// 12, where Android can't ask for the unlock without opening the app, it
+// opens the app, which answers here. Notifications for the agent you
+// open, and for prompts answered since, leave the notification list. An
+// Android phone's pushes come through FCM and the push module, which hands
+// the app the same payload an iPhone's extension does.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
-import NetInfo from "@react-native-community/netinfo";
 import { createNavigationContainerRef } from "@react-navigation/native";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import type { AgentId } from "@maxhq/shared/bindings";
 import {
 	DENY_ACTION,
-	denyFromButton,
 	handledNotifications,
 	heardLive,
 	PERMISSION_CATEGORY,
@@ -32,16 +32,15 @@ import {
 	type PushTarget,
 	pushTarget,
 	pushToken,
-	targetPayload,
-	UNREACHED_TITLE,
 } from "@maxhq/shared/push/push";
-import { phoneNetworkOf } from "@maxhq/shared/status/phone-network";
 import { SYNC_GRACE_MS } from "@maxhq/shared/status/reach";
 
 import type { Screens } from "../navigation";
-import type { PhoneCalls } from "../data/native-source";
 import { type Services, useServices } from "../services";
+import { platform } from "../platform";
 import { withBackgroundTime } from "./background";
+import { makeChannels } from "./channels";
+import { denyInPlace, holdServices } from "./deny";
 import { pushStore } from "./kinds";
 import { checkPermission, pushTopic } from "./permission";
 
@@ -61,7 +60,10 @@ const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 	}
 };
 
-/** What a notification carries: a push's user info, or a local note's data. */
+/**
+ * What a notification carries: an iPhone push's user info, or the data of
+ * a local note or of what the push module shows on Android.
+ */
 const payloadOf = (notification: Notifications.Notification): unknown => {
 	const { trigger, content } = notification.request;
 	const push =
@@ -69,29 +71,13 @@ const payloadOf = (notification: Notifications.Notification): unknown => {
 	return push ?? content.data;
 };
 
-/** Dials the links again while the app is in the background, as a new network does. */
-const wakeLinks = async (phone: PhoneCalls) => {
-	const kind = phoneNetworkOf(await NetInfo.fetch());
-	if (kind) phone.networkChanged(kind);
-};
-
-const denyInPlace = async (services: Services, target: PushTarget) => {
-	const { view, source, phone } = services;
-	if (phone && AppState.currentState !== "active") await wakeLinks(phone);
-	const inView = () =>
-		target.attention
-			? view.getState().view.tables.attention.get(target.attention)?.options
-			: undefined;
-	const outcome = await denyFromButton(target, inView, (id, answer) => source.answer(id, answer));
-	if (outcome === "unreached") {
-		await Notifications.scheduleNotificationAsync({
-			content: { title: t(UNREACHED_TITLE), data: targetPayload(target) },
-			trigger: null,
-		});
-	}
-	// Lets the links go again, as when the app leaves the screen.
-	if (phone && AppState.currentState !== "active") phone.appState("background");
-};
+/**
+ * Whether Deny opens the app: where it can't answer from the background,
+ * and on Android before 12, which can't ask for the unlock without opening
+ * the app. An Android press that does open the app answers in `respond`.
+ */
+const denyOpensApp =
+	!platform.answersInBackground || (Platform.OS === "android" && Platform.Version < 31);
 
 // A response can come both from the listener and as the last response
 // after a reload, so each is handled once.
@@ -180,13 +166,16 @@ const setUp = async (services: Services): Promise<() => void> => {
 			};
 		},
 	});
-	// Deny answers without opening the app, once the phone is unlocked.
+	await makeChannels();
+	// Deny answers once the phone is unlocked, without opening the app
+	// where it can. Android 12 and later ask for the unlock through the push
+	// module, which marks each button so; `isAuthenticationRequired` is iOS's.
 	await Notifications.setNotificationCategoryAsync(PERMISSION_CATEGORY, [
 		{
 			identifier: DENY_ACTION,
 			buttonTitle: t("Deny"),
 			options: {
-				opensAppToForeground: false,
+				opensAppToForeground: denyOpensApp,
 				isAuthenticationRequired: true,
 				isDestructive: true,
 			},
@@ -207,7 +196,8 @@ const setUp = async (services: Services): Promise<() => void> => {
 	const environment = pushEnvironment(Constants.expoConfig?.extra?.appVariant);
 	const send = () => {
 		const { token, kinds } = pushStore.getState();
-		if (token) phone.pushToken(pushToken(token, topic, environment, kinds));
+		if (token)
+			phone.pushToken(pushToken(token, topic, environment, kinds, platform.pushService));
 	};
 	stops.push(pushStore.subscribe(send));
 	const renewed = Notifications.addPushTokenListener(({ data }) => {
@@ -251,10 +241,12 @@ export const PushSetup = () => {
 			(error: unknown) => console.warn("Couldn't set up pushes", error)
 		);
 		const unwatch = watchScreen(services);
+		const release = holdServices(services);
 		return () => {
 			gone = true;
 			stop();
 			unwatch();
+			release();
 		};
 	}, [services, language]);
 	return null;

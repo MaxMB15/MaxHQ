@@ -57,16 +57,27 @@ const ALIAS = "mhq-site.1a2b3c4d.maxhq";
 const LINE = 'Include "/Users/someone/Library/Application Support/MaxHQ/ssh/config"';
 const BLOCK = `Host ${ALIAS}\n  User agent\n  ProxyCommand ssh devbox maxd proxy --guest-ssh ${ALIAS}\n`;
 
+// A folder in a WSL distro on devbox, which an editor reaches through the
+// alias whose ProxyCommand asks devbox's maxd for the distro.
+const DISTRO = workspace({
+	id: "ws-distro",
+	device: "dev-ubuntu",
+	location: { type: "folder", path: "/home/dev/site" },
+});
+const DISTRO_ALIAS = "wsl-ubuntu.5e6f7a8b.maxhq";
+
 const AGENT = agent({ id: "a1", workspace: HERE.id });
 const IN_BOX = agent({ id: "a3", workspace: BOX.id });
+const IN_DISTRO = agent({ id: "a4", workspace: DISTRO.id });
 
 const world = (): Entity[] =>
 	entities({
-		agents: [AGENT, agent({ id: "a2", workspace: GONE.id }), IN_BOX],
+		agents: [AGENT, agent({ id: "a2", workspace: GONE.id }), IN_BOX, IN_DISTRO],
 		devices: [
 			device({ id: "dev-mac", name: "Mac", os: "macos" }),
 			device({ id: "dev-gone", name: "devbox" }),
 			device({ id: "dev-devbox", name: "site box" }),
+			device({ id: "dev-ubuntu", name: "Ubuntu" }),
 		],
 		links: [
 			link({ id: "mac", name: "Mac", device: "dev-mac", route: { type: "local" } }),
@@ -76,8 +87,14 @@ const world = (): Entity[] =>
 				device: "dev-devbox",
 				route: { type: "ssh", host: "dev@devbox" },
 			}),
+			link({
+				id: "ubuntu",
+				name: "Ubuntu",
+				device: "dev-ubuntu",
+				route: { type: "wsl", distro: "Ubuntu", via: "dev@devbox" },
+			}),
 		],
-		workspaces: [HERE, GONE, BOX],
+		workspaces: [HERE, GONE, BOX, DISTRO],
 	});
 
 /** Where `~/.ssh/config` stands for the container, as the backend would say. */
@@ -397,6 +414,53 @@ describe("Open in for a container", () => {
 		const item = await chooseEditor();
 		expect(item).toHaveTextContent("The container isn't running");
 		expect(item).toHaveAttribute("aria-disabled", "true");
+		expect(source.openInEditor).not.toHaveBeenCalled();
+	});
+});
+
+describe("Open in for a WSL distro on another PC", () => {
+	const showDistro = (include: SshIncludeState) => {
+		const source = fakeSource();
+		source.sshInclude.mockResolvedValue(include);
+		showHeader(source, IN_DISTRO);
+		return source;
+	};
+
+	it("opens over SSH to the distro's alias once your config includes MaxHQ's", async () => {
+		const source = showDistro({ type: "included", alias: DISTRO_ALIAS });
+		const item = await chooseEditor();
+		expect(item).toHaveTextContent(`Over SSH to ${DISTRO_ALIAS}`);
+		expect(item).not.toHaveAttribute("aria-disabled", "true");
+
+		fireEvent.click(await screen.findByRole("button", { name: "Open in Cursor" }));
+		await waitFor(() =>
+			expect(source.openInEditor).toHaveBeenCalledWith(
+				"cursor",
+				DISTRO.id,
+				undefined,
+				undefined
+			)
+		);
+		expect(source.sshInclude).toHaveBeenCalledWith(DISTRO.id);
+	});
+
+	it("asks about the line in words for a distro", async () => {
+		const source = showDistro({ type: "ask", alias: DISTRO_ALIAS, line: LINE });
+		fireEvent.click(await screen.findByRole("button", { name: "Open in Cursor" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(dialog).toHaveTextContent("Let editors reach this WSL distro");
+		expect(dialog).toHaveTextContent(
+			`MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach WSL distros on other PCs, such as ${DISTRO_ALIAS}.`
+		);
+		expect(source.openInEditor).not.toHaveBeenCalled();
+	});
+
+	it("is greyed out with the reason when the PC's maxd is too old", async () => {
+		const reason = "Update maxd on the PC this WSL distro is on to open it in an editor.";
+		const source = showDistro({ type: "unavailable", reason });
+		const main = await screen.findByRole("button", { name: "Open in Cursor" });
+		await waitFor(() => expect(main).toHaveAttribute("title", reason));
+		expect(main).toBeDisabled();
 		expect(source.openInEditor).not.toHaveBeenCalled();
 	});
 });

@@ -24,6 +24,7 @@ import { useView } from "../../services";
 import { color } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Muted, type SectionProps } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { AcpAgents } from "./AcpAgents";
@@ -32,11 +33,12 @@ import {
 	InboxCard,
 	LibraryCard,
 	LimitsCard,
-	MacCards,
+	CursorCard,
 	MemoryCard,
 	NewAgentsCard,
 	PlacementCard,
 	SetupTokensCard,
+	SleepCard,
 	WorkspacesCard,
 } from "./device-cards";
 import { NetworkCard, OnTheMacCard } from "./device-network";
@@ -60,7 +62,8 @@ const Cards = (section: SectionProps) => {
 			<IdleCard {...props} />
 			<MemoryCard {...props} />
 			<SetupTokensCard {...props} />
-			{some.mac ? <MacCards {...props} /> : null}
+			{some.sleep ? <SleepCard {...props} /> : null}
+			{some.cursor ? <CursorCard {...props} /> : null}
 			{some.workspaces ? <WorkspacesCard {...props} /> : null}
 			{some.library ? <LibraryCard {...props} /> : null}
 			{some.network ? <NetworkCard {...props} /> : null}
@@ -88,7 +91,7 @@ export const DeviceSettingsScreen = ({ navigation, route }: ScreenProps<"DeviceS
 		);
 	}
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header title={link.name} back={back} />
 			<ConnectionBanner />
 			<ScrollView
@@ -104,7 +107,7 @@ export const DeviceSettingsScreen = ({ navigation, route }: ScreenProps<"DeviceS
 					view={view}
 				/>
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

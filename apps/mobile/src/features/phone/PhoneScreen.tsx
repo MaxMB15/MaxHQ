@@ -17,7 +17,6 @@ import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
 
 import { describe } from "@maxhq/shared/data/request-source";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { LOGIN_HINT, LOGIN_STEPS, PHONE_LOGIN_PAGES } from "@maxhq/shared/settings/login-steps";
 import { deviceReach } from "@maxhq/shared/status/reach";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 
@@ -30,11 +29,14 @@ import { choose } from "../../ui/choose";
 import { Card, CardRow } from "../../ui/Card";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { reachSummary } from "../devices/summary";
 import { nameNote, phoneName } from "../macs/macs";
 import { PairedMacsCard } from "../macs/PairedMacsCard";
 import { type SettingsPage, settingsPageTitle } from "../settings/SettingsPageScreen";
+import { hintOf, SIGN_IN_PAGES, stepsOf } from "../settings/sign-in-pages";
 import { AboutSection } from "../updates/AboutSection";
+import { tc } from "../macs/wording";
 
 type Navigation = ScreenProps<"Settings">["navigation"];
 
@@ -77,12 +79,12 @@ const LoginsCard = ({ navigation }: { navigation: Navigation }) => {
 	const { t } = useI18n();
 	return (
 		<Card title={t("Logins")}>
-			{PHONE_LOGIN_PAGES.map((login, i) => (
+			{SIGN_IN_PAGES.map((login, i) => (
 				<CardRow
 					key={login}
 					first={i === 0}
-					label={LOGIN_STEPS[login].title}
-					note={LOGIN_HINT[login]}
+					label={stepsOf(login).title}
+					note={hintOf(login)}
 					onPress={() => navigation.navigate("SignIn", { login })}
 				/>
 			))}
@@ -163,7 +165,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 	};
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			{header}
 			<ScrollView
 				ref={scroll}
@@ -209,7 +211,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 					/>
 					<CardRow
 						label={t("Add a device by hand")}
-						note={t("For a device without a Mac nearby")}
+						note={tc("For a device without a Mac nearby")}
 						onPress={() => setByHand((open) => !open)}
 					/>
 					{byHand ? (
@@ -217,7 +219,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 					) : null}
 				</Card>
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

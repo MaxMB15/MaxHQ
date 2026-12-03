@@ -28,6 +28,8 @@ use objc2_quick_look_thumbnailing::{
 };
 use tokio::sync::oneshot;
 
+use crate::native::fit;
+
 /// Asks Quick Look for a thumbnail at most `size` points on a side, at
 /// `scale` pixels per point. The answer is PNG bytes, or none when Quick
 /// Look has nothing. Returns none at once for a file that's gone, which
@@ -51,7 +53,7 @@ pub fn request(path: &Path, size: f64, scale: f64) -> Option<oneshot::Receiver<O
     };
     // Icons come in fixed sizes, and Quick Look can pick one a step
     // larger than asked, so the encoder shrinks those to fit.
-    let largest = (size * scale).ceil() as usize;
+    let largest = fit::largest(size, scale);
     let (send, answer) = oneshot::channel();
     // Quick Look calls back on a queue of its own.
     let send = Mutex::new(Some(send));
@@ -95,13 +97,11 @@ fn encode(thumbnail: &QLThumbnailRepresentation, largest: usize) -> Option<Vec<u
 /// The image scaled down to at most `largest` pixels on its longer side,
 /// keeping its shape, or none when it already fits.
 fn shrink(image: &CGImage, largest: usize) -> Option<CFRetained<CGImage>> {
-    let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
-    let longer = width.max(height);
-    if longer <= largest || largest == 0 {
-        return None;
-    }
-    let fit = |side: usize| (side * largest).div_ceil(longer).max(1);
-    let (width, height) = (fit(width), fit(height));
+    let (width, height) = fit::fit(
+        CGImage::width(Some(image)),
+        CGImage::height(Some(image)),
+        largest,
+    )?;
     let space = CGColorSpace::new_device_rgb()?;
     // SAFETY: A null data pointer and a zero row length let Core Graphics
     // allocate the pixels, eight bits a channel with alpha last.

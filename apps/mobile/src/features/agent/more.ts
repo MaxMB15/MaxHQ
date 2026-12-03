@@ -50,6 +50,7 @@ import { type Move, modelsOf, movesOf } from "@maxhq/shared/view/select";
 import type { Choice } from "../../ui/choose";
 import { showsPorts } from "./running";
 import { hasSubAgents } from "./sub-agents";
+import { tc } from "../macs/wording";
 
 /** What the More sheet can offer. */
 export type MoreChoice =
@@ -194,7 +195,7 @@ export const permissionSheet = (
 	const held = choices.some((m) => m.reason === NEEDS_SWITCH);
 	return {
 		title: t("Permission mode"),
-		message: [runs, ...(auto ? [t(AUTO_NOTE)] : []), ...(held ? [t(SWITCH_LINE)] : [])].join(
+		message: [runs, ...(auto ? [t(AUTO_NOTE)] : []), ...(held ? [tc(SWITCH_LINE)] : [])].join(
 			" "
 		),
 		choices: choices.map(({ mode, label, reason }) => ({

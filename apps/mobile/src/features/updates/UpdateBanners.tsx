@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Max Boksem
 
 // The strips over the agent list about updates: a newer MaxHQ in
-// TestFlight, which you open or dismiss for that version, and each device
-// whose maxd shares no protocol with this app. When the app is the older
-// side, its strip opens TestFlight; when the device is, it says to update
-// MaxHQ there. The phone looks for the newest build from here, when the app
-// opens and comes back.
+// TestFlight, or to download on Android, which you open or dismiss for that
+// version, and each device whose maxd shares no protocol with this app. The
+// APK from GitHub installs the update in place, and its strip says how far
+// the download is. When the app is the older side, its strip opens the
+// update; when the device is, it says to update MaxHQ there. The phone
+// looks for the newest build from here, when the app opens and comes back.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -16,11 +17,12 @@ import { useStore } from "zustand";
 
 import { PROTOCOL_VERSION } from "@maxhq/shared/bindings";
 
+import { platform } from "../../platform";
 import { useAppActive, useView } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
-import { checkIfDue, dismiss, openTestflight, thisBuild, updates } from "./store";
-import { mismatches, offeredVersion } from "./updates";
+import { checkIfDue, dismiss, downloading, openUpdate, thisBuild, updates } from "./store";
+import { apkToInstall, downloadNote, mismatches, offeredVersion, storeNote } from "./updates";
 
 const Banner = ({
 	hue,
@@ -54,7 +56,16 @@ const Banner = ({
 export const UpdateBanners = () => {
 	const { t } = useI18n();
 
-	const offered = useStore(updates, (state) => offeredVersion(state, thisBuild.version));
+	const offered = useStore(updates, (state) =>
+		offeredVersion(state, thisBuild, platform.updatesThrough)
+	);
+	const installs = useStore(
+		updates,
+		(state) =>
+			apkToInstall(platform.updatesThrough, thisBuild.requestsInstalls, state.newest) !== null
+	);
+	const download = useStore(downloading);
+	const update = installs ? t("Install update") : t("Update in TestFlight");
 	const view = useView((s) => s.view);
 	const mismatched = useMemo(() => mismatches(view), [view]);
 	const active = useAppActive();
@@ -69,9 +80,17 @@ export const UpdateBanners = () => {
 					hue={color.primary}
 					text={color.foregroundStrong}
 					title={t("MaxHQ {{version}} is ready", { version: offered })}
-					body={t("Update in TestFlight")}
+					body={download ? downloadNote(download.written, download.total) : update}
+					note={
+						storeNote(platform.updatesThrough, thisBuild.requestsInstalls) ?? undefined
+					}
 				>
-					<Button label={t("Open")} small onPress={() => void openTestflight()} />
+					<Button
+						label={installs ? t("Install") : t("Open")}
+						small
+						disabled={download !== null}
+						onPress={() => void openUpdate()}
+					/>
 					<Button
 						label={t("Dismiss")}
 						tone="link"
@@ -94,9 +113,10 @@ export const UpdateBanners = () => {
 						body={body}
 					>
 						<Button
-							label={t("Open TestFlight")}
+							label={installs ? t("Install update") : t("Open TestFlight")}
 							small
-							onPress={() => void openTestflight()}
+							disabled={download !== null}
+							onPress={() => void openUpdate()}
 						/>
 					</Banner>
 				) : (

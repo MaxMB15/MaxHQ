@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Max Boksem -->
+<!-- Only the APK from GitHub Releases is built with this, so it can hand
+     the next version's APK to the system's installer. Google Play's build
+     goes without: Play updates the app itself, and its policy keeps this
+     permission for apps that install others. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

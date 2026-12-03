@@ -7,8 +7,9 @@
 // else ~/Library/Android/sdk or ~/Android/Sdk, else the folder above an
 // `adb` on PATH, and needs platform-tools/adb, emulator/emulator and
 // cmdline-tools/latest/bin/avdmanager; and the sentences for each one
-// missing. MaxHQ adds the iOS runtime, the system image, /dev/kvm, the Node
-// version, Incus and the macOS VM.
+// missing. MaxHQ adds the iOS runtime, the system image, /dev/kvm, the
+// Windows Hypervisor Platform, Windows' own SDK folder and program files,
+// the Node version, Incus and the macOS VM.
 
 //! What this device can host for each kind of test machine. Each backend
 //! comes to either what a build would make it from, or one sentence that
@@ -25,6 +26,8 @@ use maxhq_protocol::ids::{DeviceId, TestHostId};
 use maxhq_protocol::leases::{self, TestHostBackend, TestKind};
 use serde::Deserialize;
 use tracing::info;
+
+use crate::tools::android::program_file_on;
 
 /// The oldest Node agent-device runs on.
 pub const NODE_MAJOR: u32 = 22;
@@ -45,7 +48,7 @@ const IMAGE_TAGS: [&str; 3] = ["google_apis", "default", "google_apis_playstore"
 /// What detection reads of the device. Tests give it fake trees and
 /// answers, so no test runs a real `xcrun`, `node` or Incus.
 pub trait System: Send + Sync {
-    /// The OS, as Rust names it: `macos` or `linux`.
+    /// The OS, as Rust names it: `macos`, `linux` or `windows`.
     fn os(&self) -> &str;
     /// The CPU, as Rust names it: `aarch64` or `x86_64`.
     fn arch(&self) -> &str;
@@ -65,6 +68,13 @@ pub trait System: Send + Sync {
     fn program(&self, name: &str) -> Option<PathBuf>;
     /// What `program` prints with `args`, when it succeeds.
     fn output<'a>(
+        &'a self,
+        program: &'a Path,
+        args: &'a [&'a str],
+    ) -> BoxFuture<'a, Option<String>>;
+    /// What `program` prints with `args`, whether it succeeds or not, when
+    /// it runs and finishes.
+    fn printed<'a>(
         &'a self,
         program: &'a Path,
         args: &'a [&'a str],
@@ -126,23 +136,15 @@ impl System for HostSystem {
         program: &'a Path,
         args: &'a [&'a str],
     ) -> BoxFuture<'a, Option<String>> {
-        async move {
-            let run = tokio::process::Command::new(program)
-                .args(args)
-                .stdin(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .kill_on_drop(true)
-                .output();
-            let output = tokio::time::timeout(COMMAND_TIMEOUT, run)
-                .await
-                .ok()?
-                .ok()?;
-            output
-                .status
-                .success()
-                .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        }
-        .boxed()
+        run_for_output(program, args, true).boxed()
+    }
+
+    fn printed<'a>(
+        &'a self,
+        program: &'a Path,
+        args: &'a [&'a str],
+    ) -> BoxFuture<'a, Option<String>> {
+        run_for_output(program, args, false).boxed()
     }
 
     fn incus<'a>(&'a self, socket: &'a Path) -> BoxFuture<'a, Result<(), String>> {
@@ -154,6 +156,23 @@ impl System for HostSystem {
         }
         .boxed()
     }
+}
+
+/// What `program` prints with `args`, trimmed, when it finishes in time
+/// and, if `success` asks, succeeds.
+async fn run_for_output(program: &Path, args: &[&str], success: bool) -> Option<String> {
+    let run = crate::drive::programs::command(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(COMMAND_TIMEOUT, run)
+        .await
+        .ok()?
+        .ok()?;
+    (output.status.success() || !success)
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Where detection looks for what maxd keeps itself.
@@ -263,17 +282,17 @@ pub struct AndroidSdk {
 impl AndroidSdk {
     /// `adb`.
     pub fn adb(&self) -> PathBuf {
-        self.root.join("platform-tools").join("adb")
+        adb_in(&self.root, std::env::consts::OS)
     }
 
     /// `emulator`.
     pub fn emulator(&self) -> PathBuf {
-        self.root.join("emulator").join("emulator")
+        emulator_in(&self.root, std::env::consts::OS)
     }
 
     /// `avdmanager`.
     pub fn avdmanager(&self) -> PathBuf {
-        avdmanager_in(&self.root, LATEST_TOOLS)
+        avdmanager_in(&self.root, LATEST_TOOLS, std::env::consts::OS)
     }
 }
 
@@ -460,7 +479,7 @@ impl<S: System> Look<'_, S> {
     }
 
     /// The Android emulator on this device: the SDK, a system image for
-    /// its CPU, /dev/kvm on Linux, and Node.
+    /// its CPU, what makes it fast on this OS, and Node.
     async fn emulator(&mut self) -> Result<Ready, String> {
         let root = self.android_sdk()?;
         let abi = match self.system.arch() {
@@ -476,27 +495,47 @@ impl<S: System> Look<'_, S> {
                 root.display()
             ));
         };
-        if self.system.os() == "linux" {
-            let kvm = Path::new("/dev/kvm");
-            if !self.system.exists(kvm) {
-                return Err(
-                    "The Android emulator needs /dev/kvm, which this device lacks. \
-                            Turn on virtualization in its firmware and load the kvm module."
-                        .into(),
-                );
-            }
-            if !self.system.opens(kvm) {
-                return Err("maxd can't open /dev/kvm. Add its user to the kvm group, \
-                            then restart maxd."
-                    .into());
-            }
-        }
+        self.acceleration(&root).await?;
         let node = self.node().await?;
         Ok(Ready::HostEmulator {
             sdk: AndroidSdk { root },
             image,
             node,
         })
+    }
+
+    /// What runs the emulator fast on this OS: /dev/kvm that maxd can
+    /// open on Linux, and the Windows Hypervisor Platform on Windows, which
+    /// the emulator's own check reports. A Mac's Hypervisor framework is
+    /// always there.
+    async fn acceleration(&self, root: &Path) -> Result<(), String> {
+        match self.system.os() {
+            "linux" => {
+                let kvm = Path::new("/dev/kvm");
+                if !self.system.exists(kvm) {
+                    return Err(
+                        "The Android emulator needs /dev/kvm, which this device lacks. Turn \
+                         on virtualization in its firmware and load the kvm module."
+                            .into(),
+                    );
+                }
+                if !self.system.opens(kvm) {
+                    return Err(
+                        "maxd can't open /dev/kvm. Add its user to the kvm group, then \
+                         restart maxd."
+                            .into(),
+                    );
+                }
+                Ok(())
+            }
+            "windows" => {
+                let emulator = emulator_in(root, "windows");
+                // It exits with its status, so a failed run still says why.
+                let printed = self.system.printed(&emulator, &["-accel-check"]).await;
+                accel_check(printed.as_deref())
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The Linux container: Linux, and Incus answering as workspaces use
@@ -599,8 +638,59 @@ impl<S: System> Look<'_, S> {
 const LATEST_TOOLS: &str = "cmdline-tools/latest";
 const LEGACY_TOOLS: &str = "tools";
 
-fn avdmanager_in(root: &Path, tools: &str) -> PathBuf {
-    root.join(tools).join("bin").join("avdmanager")
+fn avdmanager_in(root: &Path, tools: &str, os: &str) -> PathBuf {
+    root.join(tools)
+        .join("bin")
+        .join(program_file_on(os, "avdmanager"))
+}
+
+fn adb_in(root: &Path, os: &str) -> PathBuf {
+    root.join("platform-tools").join(program_file_on(os, "adb"))
+}
+
+fn emulator_in(root: &Path, os: &str) -> PathBuf {
+    root.join("emulator").join(program_file_on(os, "emulator"))
+}
+
+/// What `emulator -accel-check` printed comes to, or how to turn on the
+/// Windows Hypervisor Platform. It prints `accel:`, a status that's `0`
+/// when the emulator can run fast, the status in words, then `accel`.
+/// Without that frame, words that say the accelerator is installed and
+/// usable count. An emulator that didn't run, or printed nothing it can
+/// read, counts as off.
+fn accel_check(printed: Option<&str>) -> Result<(), String> {
+    let lines: Vec<&str> = printed
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let at = lines.iter().position(|line| *line == "accel:");
+    let status = at
+        .and_then(|at| lines.get(at + 1))
+        .and_then(|status| status.parse::<i32>().ok());
+    let words = match at {
+        Some(at) => lines.get(at + 2),
+        None => lines.first(),
+    }
+    .filter(|words| **words != "accel");
+    let usable = match status {
+        Some(status) => status == 0,
+        None => words.is_some_and(|words| words.contains("is installed and usable")),
+    };
+    if usable {
+        return Ok(());
+    }
+    let why = words
+        .map(|words| format!(" The emulator says: {words}"))
+        .unwrap_or_default();
+    Err(format!(
+        "The Android emulator needs the Windows Hypervisor Platform, which isn't on.{why} \
+         Turn on Windows Hypervisor Platform in Turn Windows features on or off, or run \
+         Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform in \
+         PowerShell as an administrator. Then restart Windows, and make sure \
+         virtualization is on in the firmware."
+    ))
 }
 
 /// What an SDK folder holds.
@@ -617,19 +707,21 @@ struct SdkFolder {
 /// above an `adb` on PATH. PATH comes last, since its folders can be slow
 /// to look at.
 fn find_android_sdk(system: &impl System) -> Option<SdkFolder> {
+    let os = system.os();
     let explicit = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
         .into_iter()
         .filter_map(|name| system.env(name))
         .map(|value| value.trim().to_owned())
         .find(|value| !value.is_empty());
     let inspect = |root: PathBuf| {
-        let adb = system.exists(&root.join("platform-tools").join("adb"));
-        let emulator = system.exists(&root.join("emulator").join("emulator"));
+        let adb = system.exists(&adb_in(&root, os));
+        let emulator = system.exists(&emulator_in(&root, os));
         if explicit.is_none() && !adb && !emulator {
             return None;
         }
-        let avdmanager = system.exists(&avdmanager_in(&root, LATEST_TOOLS));
-        let legacy_avdmanager = !avdmanager && system.exists(&avdmanager_in(&root, LEGACY_TOOLS));
+        let avdmanager = system.exists(&avdmanager_in(&root, LATEST_TOOLS, os));
+        let legacy_avdmanager =
+            !avdmanager && system.exists(&avdmanager_in(&root, LEGACY_TOOLS, os));
         Some(SdkFolder {
             root,
             adb,
@@ -642,24 +734,41 @@ fn find_android_sdk(system: &impl System) -> Option<SdkFolder> {
         return inspect(PathBuf::from(explicit));
     }
     let home = system.home().unwrap_or_default();
-    let usual = [
-        home.join("Library").join("Android").join("sdk"),
-        home.join("Android").join("Sdk"),
-        // The one MaxHQ installs on a Mac.
-        crate::tools::android::sdk_root_in(&home),
-    ];
-    if let Some(sdk) = usual.into_iter().find_map(inspect) {
+    let local = system.env("LOCALAPPDATA").map(PathBuf::from);
+    if let Some(sdk) = usual_sdk_folders(os, &home, local)
+        .into_iter()
+        .find_map(inspect)
+    {
         return Some(sdk);
     }
     let path = system.env("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("adb"))
+        .map(|dir| dir.join(program_file_on(os, "adb")))
         .filter(|adb| system.exists(adb))
         .find_map(|adb| {
             let real = system.real_path(&adb);
             inspect(real.parent()?.parent()?.to_owned())
         })
+}
+
+/// Where Android Studio puts the SDK on `os`, then where MaxHQ does, for
+/// the user whose home is `home`. `local` is Windows' `%LOCALAPPDATA%`,
+/// under the home when it isn't set.
+fn usual_sdk_folders(os: &str, home: &Path, local: Option<PathBuf>) -> Vec<PathBuf> {
+    let studio = if os == "windows" {
+        let local = local.unwrap_or_else(|| home.join("AppData").join("Local"));
+        vec![local.join("Android").join("Sdk")]
+    } else {
+        vec![
+            home.join("Library").join("Android").join("sdk"),
+            home.join("Android").join("Sdk"),
+        ]
+    };
+    studio
+        .into_iter()
+        .chain([crate::tools::android::sdk_root_in(home)])
+        .collect()
 }
 
 /// The newest system image for `abi` in the SDK at `root`, preferring

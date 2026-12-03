@@ -28,6 +28,7 @@ import {
 } from "@maxhq/shared/status/device-page";
 import { formatDuration, formatWhen } from "@maxhq/shared/status/format";
 import { versionNote } from "@maxhq/shared/status/reach";
+import { wslCommand } from "@maxhq/shared/status/wsl";
 import { accountName, VENDOR_NAME } from "@maxhq/shared/status/usage";
 import { leasesOf } from "@maxhq/shared/test-hosts/hosts";
 import { openAdmissions } from "@maxhq/shared/ui/admission";
@@ -56,6 +57,7 @@ import { DeviceRegistry } from "./DeviceRegistry";
 import { DeviceSetup } from "./DeviceSetup";
 import { DeviceTools } from "./DeviceTools";
 import { Buttons, CardBody, CopyTextButton, Muted, NoteLine, useAction } from "./section";
+import { onTheComputer } from "../macs/wording";
 
 const ICON = 14;
 
@@ -268,7 +270,7 @@ const Restart = ({
 				</>
 			) : null}
 			<CardRow label={t("Restart maxd")}>
-				<Text style={styles.value}>{t("On the Mac")}</Text>
+				<Text style={styles.value}>{onTheComputer()}</Text>
 			</CardRow>
 		</Card>
 	);
@@ -497,6 +499,11 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 							<CopyTextButton
 								label={t("Copy SSH command")}
 								text={`ssh ${link.route.host}`}
+							/>
+						) : link.route.type === "wsl" ? (
+							<CopyTextButton
+								label={t("Copy WSL command")}
+								text={wslCommand(link.route)}
 							/>
 						) : null}
 					</Buttons>

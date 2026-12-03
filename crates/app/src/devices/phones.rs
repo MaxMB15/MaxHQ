@@ -481,7 +481,11 @@ impl<L: LinkControl> Core<L> {
         let Renewals { due, mut missed } = self
             .view
             .read(|merge| renewals(merge, &removals, &approved, phone))
-            .ok_or_else(|| failed("This Mac didn't pair that phone".to_owned()))?;
+            .ok_or_else(|| {
+                failed(
+                    concat!(maxhq_core::this_device!(This), " didn't pair that phone").to_owned(),
+                )
+            })?;
         for (device, phone) in due {
             let id = phone.id;
             let action = ClientMessage::AddPhone {

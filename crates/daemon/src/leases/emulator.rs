@@ -209,7 +209,10 @@ impl Android for HostAndroid {
         let home = std::env::home_dir().unwrap_or_default();
         crate::tools::android::bundled_javas(&home)
             .into_iter()
-            .find(|java| java.join("bin").join("java").exists())
+            .find(|java| {
+                let program = crate::tools::android::program_file("java");
+                java.join("bin").join(program).exists()
+            })
     }
 
     fn run<'a>(
@@ -223,7 +226,7 @@ impl Android for HostAndroid {
 
         async move {
             let name = program_name(&command.program);
-            let mut child = tokio::process::Command::new(&command.program)
+            let mut child = crate::drive::programs::command(&command.program)
                 .args(&command.args)
                 .envs(command.env.iter().map(|(k, v)| (k, v)))
                 .stdin(if input.is_some() {
@@ -254,26 +257,37 @@ impl Android for HostAndroid {
     }
 
     fn boot(&self, command: &SdkCommand, log: &Path) -> Result<Arc<dyn Process>, String> {
-        use std::os::unix::process::CommandExt;
         use std::process::Stdio;
+
+        use maxhq_os::proc::GroupExt;
 
         let out = std::fs::File::create(log)
             .map_err(|err| format!("couldn't make the emulator's log: {err}"))?;
         let err = out
             .try_clone()
             .map_err(|err| format!("couldn't make the emulator's log: {err}"))?;
-        let mut run = std::process::Command::new(&command.program);
+        let mut run = crate::drive::programs::std_command(&command.program);
         run.args(&command.args)
             .envs(command.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err)
             // Its own group, so stopping it stops the qemu it starts.
-            .process_group(0);
-        let child = tokio::process::Command::from(run)
+            .own_group();
+        let mut child = tokio::process::Command::from(run)
             .spawn()
             .map_err(|err| format!("The emulator couldn't start: {err}"))?;
-        Ok(Arc::new(HostProcess(Mutex::new(child))))
+        let group = match child.id().map(maxhq_os::proc::adopt).transpose() {
+            Ok(group) => group,
+            Err(err) => {
+                let _ = child.start_kill();
+                return Err(format!("The emulator couldn't start: {err}"));
+            }
+        };
+        Ok(Arc::new(HostProcess {
+            child: Mutex::new(child),
+            _group: group,
+        }))
     }
 
     fn port_free(&self, port: u16) -> bool {
@@ -285,21 +299,22 @@ impl Android for HostAndroid {
     }
 }
 
-/// An emulator process on this device.
-struct HostProcess(Mutex<tokio::process::Child>);
+/// An emulator process on this device, and the group that stops the qemu
+/// it starts with it.
+struct HostProcess {
+    child: Mutex<tokio::process::Child>,
+    _group: Option<maxhq_os::proc::Group>,
+}
 
 impl Process for HostProcess {
     fn exited(&self) -> bool {
-        !matches!(lock(&self.0).try_wait(), Ok(None))
+        !matches!(lock(&self.child).try_wait(), Ok(None))
     }
 
     fn kill(&self) {
-        let mut child = lock(&self.0);
-        if let Some(pid) = child
-            .id()
-            .and_then(|pid| rustix::process::Pid::from_raw(pid as i32))
-        {
-            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        let mut child = lock(&self.child);
+        if let Some(pid) = child.id() {
+            let _ = maxhq_os::proc::stop_group(pid, maxhq_os::proc::Stop::Hard);
         }
         let _ = child.start_kill();
     }
@@ -731,12 +746,17 @@ impl<A: Android> TestBackend for Emulator<A> {
     }
 }
 
-/// A program's file name, for what a person reads.
+/// A program's file name, for what a person reads, without the `.exe` or
+/// `.bat` a Windows device's SDK programs end in.
 fn program_name(program: &Path) -> &str {
-    program
+    let name = program
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("The command")
+        .unwrap_or("The command");
+    [".exe", ".bat"]
+        .iter()
+        .find_map(|end| name.strip_suffix(end))
+        .unwrap_or(name)
 }
 
 fn last_line(text: &str) -> Option<&str> {

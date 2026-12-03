@@ -9,7 +9,7 @@
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useMemo } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 
 import { useNow } from "@maxhq/shared/lib/clock";
 import { projectDevices } from "@maxhq/shared/settings/project";
@@ -19,6 +19,7 @@ import { useView } from "../../services";
 import { color } from "../../theme";
 import { Card, CardRow } from "../../ui/Card";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Muted } from "../devices/section";
 import { ProjectDevice } from "./project-device";
 
@@ -32,7 +33,7 @@ export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"Projec
 	const back = { label: t("Back"), onPress: () => navigation.goBack() };
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={project?.name ?? t("Settings")}
 				subtitle={project ? (project.repo ?? t("No remote")) : undefined}
@@ -71,7 +72,7 @@ export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"Projec
 					))
 				)}
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

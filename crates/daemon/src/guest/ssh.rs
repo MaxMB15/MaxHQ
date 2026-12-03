@@ -11,6 +11,10 @@
 //! for one. They reach ports on loopback only, and take no agent, X11 or
 //! remote forwarding and no subsystem.
 //!
+//! `maxd proxy --ssh` serves one session of the same server on stdin and
+//! stdout, as its own user, for an editor that reaches a WSL distro through
+//! the PC it's on. See [`serve_stdio`].
+//!
 //! [`TunnelTarget::Ssh`]: maxhq_protocol::guest::TunnelTarget::Ssh
 
 use std::collections::HashMap;
@@ -71,14 +75,27 @@ const PTY_DRAIN: Duration = Duration::from_millis(200);
 /// How often the server checks that a quiet client is still there.
 const KEEPALIVE: Duration = Duration::from_secs(60);
 
+/// The folder in `maxd`'s data folder that holds the host key `maxd proxy
+/// --ssh` serves with.
+const EDITOR_DIR: &str = "editor-ssh";
+
+/// The host key's file in [`EDITOR_DIR`].
+const EDITOR_KEY: &str = "host_ed25519";
+
 /// How a channel's process starts.
 pub(crate) struct Login {
-    /// Finds user `agent`. None runs as the guest's own user, for tests.
+    /// Finds user `agent`. None runs as the server's own user, for tests
+    /// and for `maxd proxy --ssh`.
     pub(crate) users: Users,
     /// The folder processes start in.
     pub(crate) work: PathBuf,
     /// The shell for a user whose record names none.
     pub(crate) shell: PathBuf,
+    /// Whether processes may run as the server's own user when that's
+    /// root. A container's guest runs as root, so its sessions never may;
+    /// a WSL distro's default user can be root, and the editor gets no
+    /// more than a shell there already has.
+    pub(crate) root: bool,
 }
 
 impl Login {
@@ -88,6 +105,19 @@ impl Login {
             users: |user| RunAs::lookup(user).map(Some),
             work: PathBuf::from(super::files::WORK_DIR),
             shell: PathBuf::from("/bin/bash"),
+            root: false,
+        }
+    }
+
+    /// Processes as this process's own user, in its home folder, with the
+    /// shell its environment names.
+    fn own() -> Self {
+        let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+        Self {
+            users: |_| Ok(None),
+            work: set("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from),
+            shell: set("SHELL").map_or_else(|| PathBuf::from("/bin/sh"), PathBuf::from),
+            root: true,
         }
     }
 }
@@ -101,6 +131,9 @@ pub(crate) struct Ssh {
     config: Arc<server::Config>,
     host_key: String,
     keys: Keys,
+    /// Whether any user gets in with any key it holds, for a stream that
+    /// was checked before it got here.
+    anyone: bool,
     login: Arc<Login>,
 }
 
@@ -125,8 +158,17 @@ impl Ssh {
             config: Arc::new(config),
             host_key: public,
             keys: Arc::default(),
+            anyone: false,
             login: Arc::new(login),
         })
+    }
+
+    /// The same server, letting in any user with any key it proves it
+    /// holds. Processes still run as [`Login`] says, whatever the user
+    /// name.
+    fn for_anyone(mut self) -> Self {
+        self.anyone = true;
+        self
     }
 
     /// The host key's public half, as an OpenSSH line.
@@ -156,23 +198,53 @@ impl Ssh {
 
     /// Serves one session on `socket` until it ends.
     pub(crate) fn session(&self, socket: DuplexStream) {
+        tokio::spawn(self.serve(socket));
+    }
+
+    /// One session on `stream`, which ends with it.
+    fn serve<S>(&self, stream: S) -> impl Future<Output = ()> + Send + 'static
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
         let config = self.config.clone();
         let handler = Session {
             keys: self.keys.clone(),
+            anyone: self.anyone,
             login: self.login.clone(),
             channels: HashMap::new(),
             slots: Arc::new(Semaphore::new(MAX_CHANNELS)),
         };
-        tokio::spawn(async move {
-            let ended = match server::run_stream(config, socket, handler).await {
+        async move {
+            let ended = match server::run_stream(config, stream, handler).await {
                 Ok(running) => running.await,
                 Err(err) => Err(err),
             };
             if let Err(err) = ended {
                 debug!("an SSH session ended: {err}");
             }
-        });
+        }
     }
+}
+
+/// `maxd proxy --ssh`: serves one SSH session on stdin and stdout until it
+/// ends, whose channels run as this process's own user in its home folder.
+/// The `maxd` on a WSL distro's PC starts it for an editor once the PC's
+/// sshd and the app key's forced command have let the editor in, so the
+/// session takes any user and key: whoever reaches it could start a shell
+/// in the distro through `wsl.exe` anyway. The host key stays in `data`,
+/// made there the first time.
+pub(crate) fn serve_stdio(data: &Path) -> Result<(), String> {
+    let dir = data.join(EDITOR_DIR);
+    maxhq_os::fsmode::private_dir_all(&dir)
+        .map_err(|err| format!("couldn't make {}: {err}", dir.display()))?;
+    let host_key = host_key(&dir.join(EDITOR_KEY))
+        .map_err(|err| format!("couldn't read or make the SSH host key: {err}"))?;
+    let ssh = Ssh::new(host_key, Login::own())?.for_anyone();
+    maxhq_os::rt::block_on(async move {
+        let stdio = tokio::io::join(tokio::io::stdin(), tokio::io::stdout());
+        ssh.serve(stdio).await;
+    })
+    .map_err(|err| format!("couldn't start: {err}"))
 }
 
 /// The host key at `path`, made there first if there's none or the one
@@ -210,6 +282,7 @@ pub(crate) fn new_key() -> io::Result<PrivateKey> {
 /// channel's task acts on them.
 struct Session {
     keys: Keys,
+    anyone: bool,
     login: Arc<Login>,
     /// What each session channel has asked for.
     channels: HashMap<ChannelId, Asked>,
@@ -218,12 +291,13 @@ struct Session {
 }
 
 impl Session {
-    /// Lets `user` in with `key` only when it's `agent` with a pushed key.
+    /// Lets `user` in with `key` only when it's `agent` with a pushed key,
+    /// or anyone into a server for anyone.
     fn check(&self, user: &str, key: &PublicKey) -> Auth {
         let known = lock(&self.keys)
             .iter()
             .any(|ours| ours.key_data() == key.key_data());
-        if user == AGENT && known {
+        if self.anyone || (user == AGENT && known) {
             Auth::Accept
         } else {
             Auth::reject()
@@ -581,7 +655,7 @@ fn prepare(
     if run_as.as_ref().is_some_and(|user| user.uid == 0) {
         return Err(format!("user {AGENT} is root"));
     }
-    if run_as.is_none() && rustix::process::geteuid().is_root() {
+    if run_as.is_none() && !login.root && rustix::process::geteuid().is_root() {
         return Err("commands don't run as root".to_owned());
     }
     let user = match &run_as {
@@ -610,8 +684,10 @@ fn prepare(
             process.envs(user.env().iter().map(|(key, value)| (key, value)));
         }
         None => {
-            if let Some(home) = std::env::var_os("HOME") {
-                process.env("HOME", home);
+            for name in ["HOME", "USER", "LOGNAME"] {
+                if let Some(value) = std::env::var_os(name) {
+                    process.env(name, value);
+                }
             }
         }
     }
@@ -883,6 +959,7 @@ mod tests {
             users: |_| Ok(None),
             work: work.to_owned(),
             shell: PathBuf::from("/bin/sh"),
+            root: false,
         };
         let ssh = Ssh::new(new_key().unwrap(), login).unwrap();
         ssh.authorize(&[key.public_key().to_openssh().unwrap()]);
@@ -981,6 +1058,48 @@ mod tests {
         ssh.forget();
         let mut session = connect(&ssh).await;
         assert!(!log_in(&mut session, AGENT, &key).await);
+    }
+
+    #[tokio::test]
+    async fn a_server_for_anyone_takes_any_user_and_key() {
+        let work = TempDir::new();
+        let ssh = server(work.path(), &new_key().unwrap()).for_anyone();
+
+        let mut session = connect(&ssh).await;
+        let refused = session.authenticate_password("me", "me").await.unwrap();
+        assert!(!refused.success());
+        assert!(log_in(&mut session, "me", &new_key().unwrap()).await);
+        if as_root() {
+            return;
+        }
+        let mut channel = session.channel_open_session().await.unwrap();
+        channel.exec(true, "pwd").await.unwrap();
+        assert!(answer(&mut channel).await);
+        let ran = ran(&mut channel).await;
+        let pwd = ran.out.trim_end();
+        assert_eq!(
+            Path::new(pwd).canonicalize().unwrap(),
+            work.path().canonicalize().unwrap()
+        );
+        assert_eq!(ran.status, Some(0));
+    }
+
+    #[test]
+    fn root_runs_only_where_the_login_lets_it() {
+        let work = TempDir::new();
+        let mut login = Login {
+            users: |_| Ok(None),
+            work: work.path().to_owned(),
+            shell: PathBuf::from("/bin/sh"),
+            root: false,
+        };
+        let refused = prepare(&login, None, Vec::new(), None).err();
+        assert_eq!(
+            refused.as_deref(),
+            as_root().then_some("commands don't run as root")
+        );
+        login.root = true;
+        assert!(prepare(&login, None, Vec::new(), None).is_ok());
     }
 
     #[test]

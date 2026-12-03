@@ -64,6 +64,11 @@ impl Fake {
         Self::new("linux", "x86_64")
     }
 
+    /// An x86_64 Windows device with nothing on it.
+    fn windows() -> Self {
+        Self::new("windows", "x86_64")
+    }
+
     fn file(mut self, path: &str) -> Self {
         self.files.insert(path.into());
         self
@@ -92,6 +97,13 @@ impl Fake {
     fn answer(mut self, command: &str, output: &str) -> Self {
         self.answers
             .insert(format!("/usr/bin/{command}"), output.into());
+        self
+    }
+
+    /// What `program`, anywhere, prints with `args`.
+    fn answer_at(mut self, program: &Path, args: &str, output: &str) -> Self {
+        self.answers
+            .insert(format!("{} {args}", program.display()), output.into());
         self
     }
 
@@ -166,6 +178,14 @@ impl System for Fake {
         self.ran.lock().unwrap().push(command.clone());
         let answer = self.answers.get(&command).cloned();
         async move { answer }.boxed()
+    }
+
+    fn printed<'a>(
+        &'a self,
+        program: &'a Path,
+        args: &'a [&'a str],
+    ) -> BoxFuture<'a, Option<String>> {
+        self.output(program, args)
     }
 
     fn incus<'a>(&'a self, _socket: &'a Path) -> BoxFuture<'a, Result<(), String>> {
@@ -432,6 +452,9 @@ async fn android_finds_the_sdk_maxhq_installed() {
     assert_eq!(sdk.root, PathBuf::from(studio));
 }
 
+// Unix only: a Linux host's PATH, which Windows splits at `;` and whose
+// `/opt/shims` isn't a full path there.
+#[cfg(unix)]
 #[tokio::test]
 async fn android_follows_an_adb_on_path_to_its_sdk() {
     let fake = with_sdk(Fake::linux(), "/opt/real-sdk")
@@ -537,6 +560,146 @@ async fn android_on_linux_needs_a_kvm_it_can_open() {
     // A Mac has no /dev/kvm, and the emulator needs none there.
     let mac = with_sdk(Fake::mac().env("ANDROID_HOME", root), root).node("22.0.0");
     assert!(android(mac).await.is_ok());
+}
+
+/// A whole Windows SDK at `root`, with an x86_64 image: its programs are
+/// `.exe` files and its command-line tools batch files.
+fn with_windows_sdk(fake: Fake, root: &Path) -> Fake {
+    let at = |path: &str| root.join(path).display().to_string();
+    fake.files(&[
+        &at("platform-tools/adb.exe"),
+        &at("emulator/emulator.exe"),
+        &at("cmdline-tools/latest/bin/avdmanager.bat"),
+        &at("system-images/android-36/google_apis/x86_64/source.properties"),
+    ])
+}
+
+/// `root`'s emulator answering its acceleration check with `printed`.
+fn accel_answer(fake: Fake, root: &Path, printed: &str) -> Fake {
+    let emulator = root.join("emulator").join("emulator.exe");
+    fake.answer_at(&emulator, "-accel-check", printed)
+}
+
+/// What the emulator prints when the Windows Hypervisor Platform is on,
+/// and when it's off.
+const WHPX_ON: &str = "accel:\r\n0\r\nWHPX(10.0.26100) is installed and usable.\r\naccel\r\n";
+const WHPX_OFF: &str = "accel:\n1\nWHPX is not installed or is not enabled.\naccel\n";
+
+#[tokio::test]
+async fn android_on_windows_finds_the_sdk_in_local_app_data() {
+    // One join per folder, as detection makes them: on Windows a joined
+    // "a/b" keeps its slash, and the emulator's answer is found by the
+    // path's text.
+    let sdk = [HOME, "AppData", "Local", "Android", "Sdk"]
+        .iter()
+        .collect::<PathBuf>();
+    let fake = with_windows_sdk(Fake::windows(), &sdk).node("22.0.0");
+    let fake = accel_answer(fake, &sdk, WHPX_ON);
+    let Ok(Ready::HostEmulator {
+        sdk: found, image, ..
+    }) = android(fake).await
+    else {
+        panic!("expected an SDK");
+    };
+    assert_eq!(found.root, sdk);
+    assert_eq!(image.package, "system-images;android-36;google_apis;x86_64");
+
+    // %LOCALAPPDATA% when it's set, in place of the folder under the home.
+    let local = Path::new("/elsewhere/Local");
+    let moved = local.join("Android").join("Sdk");
+    let fake = with_windows_sdk(with_windows_sdk(Fake::windows(), &sdk), &moved)
+        .env("LOCALAPPDATA", &local.display().to_string())
+        .node("22.0.0");
+    let fake = accel_answer(fake, &moved, WHPX_ON);
+    let Ok(Ready::HostEmulator { sdk: found, .. }) = android(fake).await else {
+        panic!("expected an SDK");
+    };
+    assert_eq!(found.root, moved);
+
+    // Windows doesn't look in a Mac's or Linux's folder, nor for `adb`
+    // without its `.exe`.
+    let mac = [HOME, "Library", "Android", "sdk"]
+        .iter()
+        .collect::<PathBuf>();
+    let fake = with_windows_sdk(Fake::windows(), &mac).node("22.0.0");
+    let missing = android(accel_answer(fake, &mac, WHPX_ON)).await;
+    assert!(missing
+        .unwrap_err()
+        .starts_with("Android SDK was not found."));
+    let unix = with_sdk(Fake::windows(), &sdk.display().to_string()).node("22.0.0");
+    let missing = android(accel_answer(unix, &sdk, WHPX_ON)).await;
+    assert!(missing
+        .unwrap_err()
+        .starts_with("Android SDK was not found."));
+}
+
+#[tokio::test]
+async fn android_on_windows_needs_the_hypervisor_platform() {
+    let root = Path::new("/sdk");
+    let fake = || {
+        with_windows_sdk(Fake::windows(), root)
+            .env("ANDROID_HOME", "/sdk")
+            .node("22.0.0")
+    };
+    let Ok(Ready::HostEmulator { sdk, .. }) = android(accel_answer(fake(), root, WHPX_ON)).await
+    else {
+        panic!("expected an SDK");
+    };
+    assert_eq!(sdk.root, root);
+
+    let off = android(accel_answer(fake(), root, WHPX_OFF))
+        .await
+        .unwrap_err();
+    assert!(
+        off.starts_with(
+            "The Android emulator needs the Windows Hypervisor Platform, which isn't on. The \
+             emulator says: WHPX is not installed or is not enabled. Turn on"
+        ),
+        "{off}"
+    );
+    assert!(
+        off.contains("Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform"),
+        "{off}"
+    );
+
+    // An emulator that doesn't run counts as off.
+    let silent = android(fake()).await.unwrap_err();
+    assert_eq!(silent, accel_check(None).unwrap_err());
+
+    // No /dev/kvm on Windows, so none was looked for.
+    assert!(!silent.contains("/dev/kvm"));
+}
+
+#[test]
+fn the_accel_check_reads_the_status_then_its_words() {
+    assert_eq!(accel_check(Some(WHPX_ON)), Ok(()));
+    let aehd = "accel:\n0\nAEHD (version 2.2) is installed and usable.\naccel";
+    assert_eq!(accel_check(Some(aehd)), Ok(()));
+    // Words alone, without the frame, when they say it's usable.
+    let unframed = "WHPX(10.0.26100) is installed and usable.";
+    assert_eq!(accel_check(Some(unframed)), Ok(()));
+    // A status other than 0 wins over the words.
+    let failed = "accel:\n7\nis installed and usable\naccel";
+    assert!(accel_check(Some(failed)).is_err());
+
+    let off = accel_check(Some(WHPX_OFF)).unwrap_err();
+    assert!(
+        off.contains(" The emulator says: WHPX is not installed or is not enabled. "),
+        "{off}"
+    );
+    assert_eq!(
+        accel_check(None),
+        Err(
+            "The Android emulator needs the Windows Hypervisor Platform, which isn't on. Turn on \
+             Windows Hypervisor Platform in Turn Windows features on or off, or run \
+             Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform in PowerShell \
+             as an administrator. Then restart Windows, and make sure virtualization is on in \
+             the firmware."
+                .into()
+        )
+    );
+    assert_eq!(accel_check(Some("")), accel_check(None));
+    assert_eq!(accel_check(Some("accel:\naccel")), accel_check(None));
 }
 
 #[tokio::test]

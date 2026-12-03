@@ -24,7 +24,6 @@ import { useEffect, useState } from "react";
 import {
 	FlatList,
 	KeyboardAvoidingView,
-	Platform,
 	Pressable,
 	StyleSheet,
 	Text,
@@ -63,6 +62,8 @@ import { deviceName, type NeedsYouItem } from "@maxhq/shared/view/select";
 import { chipOf, projectRuns } from "@maxhq/shared/workflow/select";
 
 import type { ScreenProps } from "../../navigation";
+import { platform } from "../../platform";
+import { useBackPress } from "../../platform/back";
 import { useServices, useView } from "../../services";
 import { color, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -71,7 +72,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ActivityDot, ConnectionDot } from "../../ui/Dot";
 import { Header, IconButton } from "../../ui/Header";
 import { CircleCheck } from "../../ui/glyphs";
-import { Chevron, Gear, More, Plus, Search } from "../../ui/Icon";
+import { Chevron, Close, Gear, More, Plus, Search } from "../../ui/Icon";
 import { Pill } from "../../ui/Pill";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { type SwipeAction, SwipeRow } from "../../ui/SwipeRow";
@@ -103,6 +104,7 @@ import { useInboxPrefs } from "./prefs";
 import { openHiddenProjects, openProjectMenu } from "./ProjectMenu";
 import { loudRow, phoneRowMeta, rowSubtitle, spokenRowActions } from "./rows";
 import { pickSnooze } from "./SnoozeSheet";
+import { tc } from "../macs/wording";
 
 /** One entry of the list, top to bottom. */
 type Item =
@@ -272,6 +274,8 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 	const workingShelf = useInboxPrefs((prefs) => prefs.workingShelf);
 	const [query, setQuery] = useState("");
 	const [picked, setPicked] = useState<Picked | null>(null);
+	// Android's Back ends selecting rather than leaving the app.
+	useBackPress(picked !== null, () => setPicked(null));
 	const notices = noticesOf(services);
 	const insets = useSafeAreaInsets();
 	const [dialog] = useState(() => createRenameDialog(renamesOf(services)));
@@ -525,7 +529,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				<Text style={styles.note}>
 					{status.state === "loading"
 						? t("Loading")
-						: t("No agents yet. Start one on the Mac, and it shows here.")}
+						: tc("No agents yet. Start one on the Mac, and it shows here.")}
 				</Text>
 			}
 		/>
@@ -553,7 +557,8 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 	return (
 		<KeyboardAvoidingView
 			style={styles.screen}
-			behavior={Platform.OS === "ios" ? "padding" : undefined}
+			// Padding on Android too: it draws edge to edge, so the keyboard no longer shrinks the window.
+			behavior="padding"
 			keyboardVerticalOffset={-insets.bottom}
 		>
 			<Header
@@ -825,6 +830,18 @@ const FilterField = ({ value, onChange }: { value: string; onChange: (text: stri
 				returnKeyType="search"
 				style={styles.filterInput}
 			/>
+			{/* iOS draws its own clear button (clearButtonMode); Android has none. */}
+			{!platform.fieldsClear && value.length > 0 ? (
+				<Pressable
+					onPress={() => onChange("")}
+					accessibilityRole="button"
+					accessibilityLabel={t("Clear")}
+					hitSlop={8}
+					style={styles.filterClear}
+				>
+					<Close size={14} tint={color.mutedForeground} />
+				</Pressable>
+			) : null}
 		</View>
 	);
 };
@@ -984,6 +1001,7 @@ const styles = StyleSheet.create({
 		backgroundColor: color.secondary,
 	},
 	filterInput: { flex: 1, minWidth: 0, color: color.foreground, fontSize: size.body, padding: 0 },
+	filterClear: { padding: 2 },
 	pick: { borderRadius: radius.sm },
 	ring: {
 		width: 18,

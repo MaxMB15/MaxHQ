@@ -22,6 +22,8 @@ import {
 	setNotificationPrefs,
 } from "@/native/notifications";
 
+import { onLinux } from "@/native/platform";
+
 import { Part, Row, SECONDARY, Section, StatusNote } from "./controls";
 import { useNotificationAccess } from "./notification-access";
 import type { Note } from "./result";
@@ -116,7 +118,9 @@ export const NotificationsSettingsPage = () => {
 					)
 				}
 			>
-				{permission === "denied" ? (
+				{/* Only macOS and Windows have a page to open. Linux desktops
+				    differ, and never refuse MaxHQ's notifications anyway. */}
+				{permission === "denied" && !onLinux() ? (
 					<button type="button" className={SECONDARY} onClick={openSettings}>
 						{translate("Open System Settings")}
 					</button>

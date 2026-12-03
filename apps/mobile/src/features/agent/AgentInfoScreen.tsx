@@ -44,6 +44,7 @@ import { loadPermissions, permissions, useHeldPermission } from "./permissions";
 import { useShownTitle } from "./renames";
 import { openPortCount, showsPorts } from "./running";
 import { hasSubAgents, subAgentCount } from "./sub-agents";
+import { tc } from "../macs/wording";
 
 /** Copies `text`, and says so. */
 const copy = (text: string) =>
@@ -125,7 +126,7 @@ const AllowedCard = ({ agent }: { agent: Agent }) => {
 					held
 						? limitsLine(held.limits, now)
 						: read
-							? t("Not allowed. Allow it on the Mac.")
+							? tc("Not allowed. Allow it on the Mac.")
 							: t("Reading permissions")
 				}
 			>

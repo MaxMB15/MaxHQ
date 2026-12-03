@@ -10,6 +10,7 @@ import {
 	editorReach,
 	LAST_USED,
 	preferredEditor,
+	reachesByEntry,
 	readDefaultEditor,
 	writeDefaultEditor,
 } from "./open";
@@ -27,6 +28,38 @@ describe("editorReach", () => {
 		expect(
 			editorReach(folder, link({ id: "devbox", route: { type: "ssh", host: "dev@devbox" } }))
 		).toEqual({ kind: "remote", host: "dev@devbox" });
+	});
+
+	it("opens a WSL distro on this PC through the editor's WSL support", () => {
+		const here = link({ id: "ubuntu", route: { type: "wsl", distro: "Ubuntu", via: null } });
+		expect(reachesByEntry(folder, here)).toBe(false);
+		expect(editorReach(folder, here)).toEqual({ kind: "wsl", distro: "Ubuntu" });
+	});
+
+	it("opens a WSL distro on another PC over SSH to MaxHQ's alias for it", () => {
+		const there = link({
+			id: "ubuntu",
+			route: { type: "wsl", distro: "Ubuntu", via: "dev@pc" },
+		});
+		const alias = "wsl-ubuntu.1a2b3c4d.maxhq";
+		expect(reachesByEntry(folder, there)).toBe(true);
+		expect(editorReach(folder, there)).toEqual({ kind: "unavailable", reason: CHECKING_SSH });
+		expect(editorReach(folder, there, { type: "included", alias })).toEqual({
+			kind: "remote",
+			host: alias,
+		});
+		const line = 'Include "/Users/someone/.maxhq/ssh/config"';
+		expect(editorReach(folder, there, { type: "ask", alias, line })).toEqual({
+			kind: "ask",
+			host: alias,
+			line,
+			target: "distro",
+		});
+		const reason = "Update maxd in this WSL distro to open it in an editor.";
+		expect(editorReach(folder, there, { type: "unavailable", reason })).toEqual({
+			kind: "unavailable",
+			reason,
+		});
 	});
 
 	it("says why a device with no link can't open", () => {
@@ -64,12 +97,14 @@ describe("editorReach", () => {
 				kind: "ask",
 				host: alias,
 				line,
+				target: "container",
 			});
 			const block = `Host ${alias}\n  User agent\n`;
 			expect(editorReach(container, devbox, { type: "declined", alias, block })).toEqual({
 				kind: "declined",
 				host: alias,
 				block,
+				target: "container",
 			});
 		});
 

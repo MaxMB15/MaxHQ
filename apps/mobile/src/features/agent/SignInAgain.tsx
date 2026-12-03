@@ -47,6 +47,7 @@ import { Spinner } from "../../ui/Dot";
 import { Input } from "../../ui/Field";
 import { opensInBrowser } from "../../ui/markdown";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { tc } from "../macs/wording";
 
 /** What the error says for a login the phone can't sign in again. */
 export const FROM_THE_MAC = "Sign in from Settings on your Mac.";
@@ -268,7 +269,7 @@ export const SignInAgain = ({ account }: { account: AccountId }) => {
 	const lets = useLetsPhone(action?.kind === "login" ? action.account.device : null);
 	if (!action) return null;
 	if (action.kind === "settings") {
-		return <Text style={styles.muted}>{action.why ?? t(FROM_THE_MAC)}</Text>;
+		return <Text style={styles.muted}>{action.why ?? tc(FROM_THE_MAC)}</Text>;
 	}
 	return (
 		<View>

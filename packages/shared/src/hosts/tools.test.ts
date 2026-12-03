@@ -12,6 +12,7 @@ import {
 	installProgress,
 	installRows,
 	missingHelpers,
+	missingText,
 	pendingLicences,
 	sameKind,
 	samePlace,
@@ -72,9 +73,34 @@ describe("tool installs", () => {
 		expect(installProgress(bare)).toEqual({ text: "Fetching", fraction: null });
 	});
 
-	it("offers the helpers a device doesn't list, and the Android SDK only on a Mac", async () => {
+	it("offers the helpers a device doesn't list, and Git Bash only on Windows", async () => {
 		const view = await load();
 		expect(missingHelpers(view, MAC)).toEqual(["uv", "gh", "agent_device"]);
-		expect(missingHelpers(view, DEVBOX)).toEqual(["node", "agent_device", "jdk"]);
+		expect(missingHelpers(view, DEVBOX)).toEqual([
+			"node",
+			"agent_device",
+			"jdk",
+			"android_sdk",
+		]);
+		const devbox = view.tables.device.get(DEVBOX);
+		if (!devbox) throw new Error("devbox is in the sample view");
+		const on = (os: string) => ({
+			...view,
+			tables: { ...view.tables, device: new Map([[DEVBOX, { ...devbox, os }]]) },
+		});
+		expect(missingHelpers(on("windows"), DEVBOX)).toEqual([
+			"node",
+			"agent_device",
+			"jdk",
+			"android_sdk",
+			"git_bash",
+		]);
+		expect(missingHelpers(on("freebsd"), DEVBOX)).toEqual(["node", "agent_device", "jdk"]);
+	});
+
+	it("says why Git Bash matters while it's missing", () => {
+		expect(missingText("git_bash")).toBe("Not installed. Bash skills run in Git Bash.");
+		expect(missingText("node")).toBe("Not installed");
+		expect(toolName({ type: "helper", tool: "git_bash" })).toBe("Git Bash");
 	});
 });

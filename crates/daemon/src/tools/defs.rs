@@ -7,14 +7,18 @@
 //! steps and the tools updater both read these.
 //!
 //! [`plan`] says how the installer puts each tool in place: the agent CLIs,
-//! the helpers Node, uv and gh, and on a Mac the JDK and the Android SDK's
-//! command-line tools.
+//! the helpers Node, uv and gh, and on a device the JDK and the Android
+//! SDK's command-line tools. On Windows each comes from its vendor's own
+//! installer: Claude Code's and Cursor's PowerShell scripts, npm for
+//! Codex, and winget for Node, uv, gh and Git for Windows, whose Git Bash
+//! runs bash skills.
 
 use maxhq_protocol::model::Tool;
 use maxhq_protocol::state::{HelperTool, ToolKind};
 
 use super::install::releases::Feed;
 use super::install::{ArchiveFile, InstallDef, Source};
+use crate::drive::programs::Cli;
 use crate::recipe::steps::{
     Version, CODEX_BUILDS, CODEX_RELEASE, CURSOR_DOWNLOADS, CURSOR_VERSION,
 };
@@ -27,6 +31,8 @@ pub struct Def {
     pub tool: Tool,
     /// The command's name on PATH.
     pub binary: &'static str,
+    /// Which Windows install folders it may be in.
+    pub cli: Cli,
     /// Its npm package, which also gives its latest version. None for a
     /// CLI MaxHQ never updates.
     pub package: Option<&'static str>,
@@ -47,6 +53,7 @@ pub struct Def {
 pub const CLAUDE: Def = Def {
     tool: Tool::Claude,
     binary: "claude",
+    cli: Cli::Claude,
     package: Some("@anthropic-ai/claude-code"),
     container_path: recipe::CLAUDE,
     container_method: "native",
@@ -59,6 +66,7 @@ pub const CLAUDE: Def = Def {
 pub const CODEX: Def = Def {
     tool: Tool::Codex,
     binary: "codex",
+    cli: Cli::Codex,
     package: Some("@openai/codex"),
     container_path: recipe::CODEX,
     container_method: "pinned",
@@ -74,6 +82,7 @@ pub const CODEX: Def = Def {
 pub const CURSOR: Def = Def {
     tool: Tool::Cursor,
     binary: "agent",
+    cli: Cli::Cursor,
     package: None,
     container_path: recipe::CURSOR,
     container_method: "pinned",
@@ -110,13 +119,14 @@ pub const ALL: [&Def; 3] = [&CLAUDE, &CODEX, &CURSOR];
 /// The Codex release containers keep, which the recipe checks for.
 pub const CODEX_PINNED: &str = "0.164.0";
 
-/// The JDK MaxHQ installs for the Android SDK when the Mac has none:
+/// The JDK MaxHQ installs for the Android SDK when the device has none:
 /// Eclipse Temurin, which publishes a SHA-256 for each build.
 pub const JDK_VERSION: &str = "21.0.13+9";
 const JDK_RELEASE: &str =
     "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9";
-/// Temurin's Mac builds of [`JDK_VERSION`]: target, file, SHA-256, size.
-const JDK_BUILDS: [(&str, &str, &str, u64); 2] = [
+/// Temurin's builds of [`JDK_VERSION`]: target, file, SHA-256, size. The
+/// Linux one is built for glibc.
+const JDK_BUILDS: [(&str, &str, &str, u64); 4] = [
     (
         "aarch64-apple-darwin",
         "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13_9.tar.gz",
@@ -129,16 +139,28 @@ const JDK_BUILDS: [(&str, &str, &str, u64); 2] = [
         "9aa1d1c17ae5467a022679e7e0af5c00797d94ac462ed1a46f4db07a8a34a6dd",
         193_957_782,
     ),
+    (
+        "x86_64-unknown-linux-musl",
+        "OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz",
+        "d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c",
+        207_858_352,
+    ),
+    (
+        "x86_64-pc-windows-msvc",
+        "OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip",
+        "a4dbaa05fca4bd89d84584e58c459bd732efebb1722af80ab13c6516832004f9",
+        205_421_281,
+    ),
 ];
 
 /// The Android SDK command-line tools MaxHQ installs, as Google numbers
 /// the package.
 pub const ANDROID_TOOLS_VERSION: &str = "23.0";
 const ANDROID_TOOLS_RELEASE: &str = "https://dl.google.com/android/repository";
-/// Google's Mac builds of [`ANDROID_TOOLS_VERSION`]: target, file, SHA-256,
+/// Google's builds of [`ANDROID_TOOLS_VERSION`]: target, file, SHA-256,
 /// size. Google lists a SHA-1 in its repository and the SHA-256 on its
 /// download page.
-const ANDROID_TOOLS_BUILDS: [(&str, &str, &str, u64); 2] = [
+const ANDROID_TOOLS_BUILDS: [(&str, &str, &str, u64); 4] = [
     (
         "aarch64-apple-darwin",
         "commandlinetools-mac_arm64-16111833_latest.zip",
@@ -150,6 +172,18 @@ const ANDROID_TOOLS_BUILDS: [(&str, &str, &str, u64); 2] = [
         "commandlinetools-mac_x86_64-16111833_latest.zip",
         "7e601c04e7173754b3d051a87bb4c3a8243c65a9d7bfa9356ed6499fb8953fa3",
         155_582_504,
+    ),
+    (
+        "x86_64-unknown-linux-musl",
+        "commandlinetools-linux-16111833_latest.zip",
+        "0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8",
+        181_052_239,
+    ),
+    (
+        "x86_64-pc-windows-msvc",
+        "commandlinetools-win-16111833_latest.zip",
+        "e5885e2e59038c0778a85fc19f01de7ce7c567c105553f7617b936b1e0e87b2b",
+        154_957_218,
     ),
 ];
 
@@ -205,6 +239,71 @@ pub fn feed(kind: &ToolKind) -> Option<Feed> {
 /// How the installer puts `kind` in place, on the device or in a container
 /// workspace, or `None` for a tool it can't install yet.
 pub fn plan(kind: &ToolKind, workspace: bool) -> Option<InstallDef> {
+    plan_on(std::env::consts::OS, kind, workspace)
+}
+
+/// [`plan`] for a device running `os`, as [`std::env::consts::OS`] names
+/// it. A container workspace runs Linux whatever the device runs.
+pub fn plan_on(os: &str, kind: &ToolKind, workspace: bool) -> Option<InstallDef> {
+    let (binary, source) = if os == "windows" && !workspace {
+        windows(kind)?
+    } else {
+        unix(kind, workspace)?
+    };
+    Some(InstallDef {
+        kind: kind.clone(),
+        binary: binary.map(str::to_owned),
+        source,
+    })
+}
+
+/// The command and the source of `kind` on Windows, from each vendor's
+/// own installer.
+fn windows(kind: &ToolKind) -> Option<(Option<&'static str>, Source)> {
+    let script = |url: &str| Source::Script {
+        url: url.to_owned(),
+    };
+    let winget = |id: &str| Source::Winget { id: id.to_owned() };
+    Some(match kind {
+        ToolKind::Agent { tool: Tool::Claude } => {
+            (Some("claude"), script("https://claude.ai/install.ps1"))
+        }
+        ToolKind::Agent { tool: Tool::Cursor } => (
+            Some("agent"),
+            script("https://cursor.com/install?win32=true"),
+        ),
+        ToolKind::Agent { tool: Tool::Codex } => (
+            Some("codex"),
+            Source::NpmGlobal {
+                package: CODEX.package?.to_owned(),
+            },
+        ),
+        ToolKind::Helper {
+            tool: HelperTool::Node,
+        } => (Some("node"), winget("OpenJS.NodeJS.LTS")),
+        ToolKind::Helper {
+            tool: HelperTool::Uv,
+        } => (Some("uv"), winget("astral-sh.uv")),
+        ToolKind::Helper {
+            tool: HelperTool::Gh,
+        } => (Some("gh"), winget("GitHub.cli")),
+        // Found by its Git Bash, where Git for Windows records it.
+        ToolKind::Helper {
+            tool: HelperTool::GitBash,
+        } => (None, winget("Git.Git")),
+        ToolKind::Helper {
+            tool: HelperTool::Jdk,
+        } => (None, pinned(JDK_RELEASE, &JDK_BUILDS)),
+        ToolKind::Helper {
+            tool: HelperTool::AndroidSdk,
+        } => (None, pinned(ANDROID_TOOLS_RELEASE, &ANDROID_TOOLS_BUILDS)),
+        _ => return None,
+    })
+}
+
+/// The command and the source of `kind` on a Mac, a Linux device or in a
+/// container workspace.
+fn unix(kind: &ToolKind, workspace: bool) -> Option<(Option<&'static str>, Source)> {
     let latest = || Source::Archive {
         files: Vec::new(),
         confirmed_unchecked: false,
@@ -285,11 +384,7 @@ pub fn plan(kind: &ToolKind, workspace: bool) -> Option<InstallDef> {
         } if !workspace => (None, pinned(ANDROID_TOOLS_RELEASE, &ANDROID_TOOLS_BUILDS)),
         _ => return None,
     };
-    Some(InstallDef {
-        kind: kind.clone(),
-        binary: binary.map(str::to_owned),
-        source,
-    })
+    Some((binary, source))
 }
 
 /// The version a tool is pinned to, where [`plan`] pins one.
@@ -374,7 +469,15 @@ mod tests {
                 panic!("{kind:?} is an archive");
             };
             let targets: Vec<&str> = files.iter().map(|file| file.target.as_str()).collect();
-            assert_eq!(targets, ["aarch64-apple-darwin", "x86_64-apple-darwin"]);
+            assert_eq!(
+                targets,
+                [
+                    "aarch64-apple-darwin",
+                    "x86_64-apple-darwin",
+                    "x86_64-unknown-linux-musl",
+                    "x86_64-pc-windows-msvc"
+                ]
+            );
             assert!(files
                 .iter()
                 .all(|file| file.sha256.as_ref().is_some_and(|sum| sum.len() == 64)));
@@ -402,5 +505,105 @@ mod tests {
         assert!(def(Tool::Claude).updates_in_container());
         assert!(!def(Tool::Codex).updates_in_container());
         assert!(!def(Tool::Cursor).updates_in_container());
+    }
+
+    fn source(os: &str, kind: &ToolKind, workspace: bool) -> Option<(Option<String>, Source)> {
+        plan_on(os, kind, workspace).map(|plan| (plan.binary, plan.source))
+    }
+
+    #[test]
+    fn windows_takes_each_vendor_s_own_installer() {
+        let agent = |tool| ToolKind::Agent { tool };
+        let helper = |tool| ToolKind::Helper { tool };
+        let script = |url: &str| Source::Script {
+            url: url.to_owned(),
+        };
+        let winget = |id: &str| Source::Winget { id: id.to_owned() };
+        let cases = [
+            (
+                agent(Tool::Claude),
+                "claude",
+                script("https://claude.ai/install.ps1"),
+            ),
+            (
+                agent(Tool::Cursor),
+                "agent",
+                script("https://cursor.com/install?win32=true"),
+            ),
+            (
+                agent(Tool::Codex),
+                "codex",
+                Source::NpmGlobal {
+                    package: "@openai/codex".to_owned(),
+                },
+            ),
+            (
+                helper(HelperTool::Node),
+                "node",
+                winget("OpenJS.NodeJS.LTS"),
+            ),
+            (helper(HelperTool::Uv), "uv", winget("astral-sh.uv")),
+            (helper(HelperTool::Gh), "gh", winget("GitHub.cli")),
+        ];
+        for (kind, binary, want) in cases {
+            let (got_binary, got) = source("windows", &kind, false).unwrap();
+            assert_eq!(got_binary.as_deref(), Some(binary), "{kind:?}");
+            assert_eq!(got, want, "{kind:?}");
+        }
+        assert_eq!(
+            source("windows", &helper(HelperTool::GitBash), false),
+            Some((None, winget("Git.Git")))
+        );
+        // A workspace runs Linux on any device.
+        for os in ["windows", "macos", "linux"] {
+            assert_eq!(
+                source(os, &agent(Tool::Claude), true).map(|(_, source)| source),
+                Some(script("https://claude.ai/install.sh"))
+            );
+            assert!(source(os, &helper(HelperTool::GitBash), true).is_none());
+        }
+    }
+
+    #[test]
+    fn unix_devices_keep_their_installers() {
+        let helper = |tool| ToolKind::Helper { tool };
+        for os in ["macos", "linux"] {
+            let claude = source(os, &ToolKind::Agent { tool: Tool::Claude }, false);
+            assert_eq!(
+                claude,
+                Some((
+                    Some("claude".to_owned()),
+                    Source::Script {
+                        url: "https://claude.ai/install.sh".to_owned()
+                    }
+                ))
+            );
+            let Some((_, Source::Archive { files, .. })) =
+                source(os, &ToolKind::Agent { tool: Tool::Codex }, false)
+            else {
+                panic!("Codex on {os} is its latest release");
+            };
+            assert!(files.is_empty());
+            assert!(source(os, &helper(HelperTool::GitBash), false).is_none());
+        }
+    }
+
+    #[test]
+    fn the_android_tables_are_the_same_on_every_os() {
+        for tool in [HelperTool::AndroidSdk, HelperTool::Jdk] {
+            let kind = ToolKind::Helper { tool };
+            let mac = source("macos", &kind, false).unwrap();
+            for os in ["linux", "windows"] {
+                assert_eq!(source(os, &kind, false).unwrap(), mac, "{kind:?} on {os}");
+            }
+            let Source::Archive { files, .. } = mac.1 else {
+                panic!("{kind:?} is an archive");
+            };
+            for target in ["x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"] {
+                let file = files.iter().find(|file| file.target == target).unwrap();
+                assert!(file.url.starts_with("https://"));
+                assert!(file.size.is_some_and(|size| size > 100_000_000));
+            }
+        }
     }
 }

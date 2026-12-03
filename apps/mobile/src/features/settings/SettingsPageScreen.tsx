@@ -8,13 +8,14 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 
 import type { Screens, ScreenProps } from "../../navigation";
 import { PushSection } from "../../push/PushSection";
 import { color } from "../../theme";
 import { Card, CardRow } from "../../ui/Card";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Toggle } from "../../ui/Toggle";
 import { PortPromptsSection } from "../agent/PortPromptsSection";
 import { SendSection } from "../agent/SendSection";
@@ -91,7 +92,7 @@ export const SettingsPageScreen = ({ navigation, route }: ScreenProps<"SettingsP
 	const { t } = useI18n();
 	const { page } = route.params;
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={settingsPageTitle(t, page)}
 				back={{ label: t("Back"), onPress: () => navigation.goBack() }}
@@ -104,7 +105,7 @@ export const SettingsPageScreen = ({ navigation, route }: ScreenProps<"SettingsP
 			>
 				<Body page={page} />
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

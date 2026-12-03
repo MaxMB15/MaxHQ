@@ -4,12 +4,13 @@
 //! The device's own Cursor login: the account the CLI signed in with
 //! `agent login`, read from `agent status` and `agent about`. A CLI that's
 //! signed out keeps its account, logged out, so you can sign it in again
-//! from MaxHQ. Once you turn Cursor usage on for a Mac, the plan's meters
-//! for the month come from Cursor's dashboard as well, asked with the
-//! CLI's login from the Keychain. Nothing here reads the CLI's files, and
-//! nothing logs the login or what Cursor sends.
+//! from MaxHQ. Once you turn Cursor usage on for a device, the plan's
+//! meters for the month come from Cursor's dashboard as well, asked with
+//! the CLI's saved login: from the Keychain on a Mac, or from the CLI's
+//! `auth.json` on Linux and Windows. Nothing else here reads the CLI's
+//! files, and nothing logs the login or what Cursor sends.
 
-mod keychain;
+mod login;
 mod period;
 
 use std::future::Future;
@@ -29,7 +30,7 @@ use tokio::time::MissedTickBehavior;
 use tracing::debug;
 use zeroize::Zeroizing;
 
-use self::keychain::Keychain;
+use self::login::SavedLogin;
 use self::period::Failure;
 use crate::drive::cursor;
 use crate::hub::{Command, Hub};
@@ -59,25 +60,25 @@ struct Login {
     plan: Option<String>,
 }
 
-/// Where the meters come from, so tests stand in for the Keychain and
+/// Where the meters come from, so tests stand in for the saved login and
 /// Cursor.
 trait Source: Send + 'static {
     /// The CLI's login, or none when it saved none.
-    fn token(&mut self) -> impl Future<Output = keychain::Read> + Send;
+    fn token(&mut self) -> impl Future<Output = login::Read> + Send;
     /// What Cursor says about the current period.
     fn period(&mut self, token: &str) -> impl Future<Output = Result<Value, Failure>> + Send;
 }
 
-/// The Keychain and Cursor themselves.
+/// The saved login and Cursor themselves.
 #[derive(Default)]
 struct Live {
-    keychain: Keychain,
+    login: SavedLogin,
     client: Option<reqwest::Client>,
 }
 
 impl Source for Live {
-    async fn token(&mut self) -> keychain::Read {
-        self.keychain.token().await
+    async fn token(&mut self) -> login::Read {
+        self.login.token().await
     }
 
     async fn period(&mut self, token: &str) -> Result<Value, Failure> {
@@ -163,11 +164,7 @@ impl<S: Source> Meters<S> {
     async fn check(&mut self, at: Timestamp) -> Result<Usage, String> {
         let token = match self.token.take() {
             Some(token) => token,
-            None => self
-                .source
-                .token()
-                .await?
-                .ok_or("the Cursor CLI has no login in the Keychain")?,
+            None => self.source.token().await?.ok_or(login::NO_LOGIN)?,
         };
         match self.source.period(&token).await {
             Ok(body) => {
@@ -175,7 +172,7 @@ impl<S: Source> Meters<S> {
                 period::usage(&body, at).ok_or_else(|| "Cursor sent no meters for this plan".into())
             }
             // The CLI saves a fresh login when it next runs, so the next
-            // check reads the Keychain again.
+            // check reads the saved login again.
             Err(Failure::Rejected) => Err("Cursor turned down the saved login".into()),
             Err(Failure::Other(reason)) => {
                 self.token = Some(token);
@@ -359,7 +356,8 @@ async fn call(program: &Path, what: &str) -> Result<Value, String> {
     serde_json::from_slice(&output.stdout).map_err(|err| format!("`{what}` printed no JSON: {err}"))
 }
 
-#[cfg(test)]
+// The fake CLI is an sh script.
+#[cfg(all(test, unix))]
 mod tests {
     use std::collections::VecDeque;
     use std::fs;
@@ -395,11 +393,11 @@ mod tests {
     const ABOUT: &str =
         r#"{"cliVersion":"2026.10.22","subscriptionTier":"Pro","userEmail":"someone@example.com"}"#;
 
-    /// A stand-in Keychain and Cursor that give what the test queues, and
+    /// A stand-in login and Cursor that give what the test queues, and
     /// count what was asked.
     #[derive(Default)]
     struct Stub {
-        tokens: VecDeque<keychain::Read>,
+        tokens: VecDeque<login::Read>,
         answers: VecDeque<Result<Value, Failure>>,
         reads: usize,
         sent: Vec<String>,
@@ -419,11 +417,9 @@ mod tests {
     }
 
     impl Source for Stub {
-        async fn token(&mut self) -> keychain::Read {
+        async fn token(&mut self) -> login::Read {
             self.reads += 1;
-            self.tokens
-                .pop_front()
-                .expect("an unexpected Keychain read")
+            self.tokens.pop_front().expect("an unexpected login read")
         }
 
         async fn period(&mut self, token: &str) -> Result<Value, Failure> {
@@ -504,7 +500,7 @@ mod tests {
         assert_eq!(account.plan.as_deref(), Some("Pro"));
         assert_eq!(account.usage, None);
         assert_eq!(account.usage_failure, None);
-        assert_eq!(meters.source.reads, 0, "usage is off, so no Keychain");
+        assert_eq!(meters.source.reads, 0, "usage is off, so no login is read");
         assert!(!config_dir.exists(), "the folder isn't touched");
     }
 
@@ -534,7 +530,7 @@ mod tests {
     async fn signing_out_keeps_the_account_logged_out() {
         let setup = Setup::new();
         set_usage(&setup.hub, true);
-        let stub = Stub::default().token("keychain-token").answer(Ok(month()));
+        let stub = Stub::default().token("saved-token").answer(Ok(month()));
         let mut meters = Meters::new(stub);
         let before = setup.check(&mut meters, false).await;
         assert!(before.usage.is_some());
@@ -568,7 +564,7 @@ mod tests {
         let failure = account.usage_failure.expect("it shows logged out");
         assert_eq!(failure.reason, "logged out");
         assert!(failure.at >= at);
-        assert_eq!(meters.source.reads, 0, "no Keychain");
+        assert_eq!(meters.source.reads, 0, "no login is read");
         assert!(!config_dir.exists(), "the folder isn't touched");
     }
 
@@ -599,11 +595,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn with_usage_on_the_month_shows_from_the_keychain_login() {
+    async fn with_usage_on_the_month_shows_from_the_saved_login() {
         let setup = Setup::new();
         set_usage(&setup.hub, true);
         let stub = Stub::default()
-            .token("keychain-token")
+            .token("saved-token")
             .answer(Ok(month()))
             .answer(Ok(month()));
         let mut meters = Meters::new(stub);
@@ -619,10 +615,10 @@ mod tests {
         assert_eq!(account.plan.as_deref(), Some("Pro"));
         assert_eq!(account.usage_failure, None);
 
-        // The login is kept, so the Keychain is read once.
+        // The login is kept, so it is read once.
         setup.check(&mut meters, false).await;
         assert_eq!(meters.source.reads, 1);
-        assert_eq!(meters.source.sent, ["keychain-token", "keychain-token"]);
+        assert_eq!(meters.source.sent, ["saved-token", "saved-token"]);
     }
 
     #[tokio::test]
@@ -630,7 +626,7 @@ mod tests {
         let setup = Setup::new();
         set_usage(&setup.hub, true);
         let stub = Stub::default()
-            .token("keychain-token")
+            .token("saved-token")
             .answer(Ok(month()))
             .answer(Err(Failure::Other("Cursor answered 500".into())));
         let mut meters = Meters::new(stub);
@@ -653,10 +649,7 @@ mod tests {
         let mut meters = Meters::new(stub);
 
         let failure = setup.check(&mut meters, false).await.usage_failure.unwrap();
-        assert_eq!(
-            failure.reason,
-            "the Cursor CLI has no login in the Keychain"
-        );
+        assert_eq!(failure.reason, login::NO_LOGIN);
         let failure = setup.check(&mut meters, true).await.usage_failure.unwrap();
         assert_eq!(failure.reason, "macOS didn't allow reading the Keychain");
         assert!(meters.source.sent.is_empty(), "Cursor isn't asked");
@@ -685,7 +678,7 @@ mod tests {
         set_usage(&setup.hub, true);
         let down = || Err(Failure::Other("couldn't reach Cursor".into()));
         let stub = Stub::default()
-            .token("keychain-token")
+            .token("saved-token")
             .answer(down())
             .answer(down())
             .answer(down())

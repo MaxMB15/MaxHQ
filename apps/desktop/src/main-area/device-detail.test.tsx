@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import type { DataSource } from "@maxhq/shared/data/source";
-import { type Entity, PROTOCOL_VERSION } from "@maxhq/shared/bindings";
+import { type Entity, PROTOCOL_VERSION, type Route } from "@maxhq/shared/bindings";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { MIN, NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
@@ -372,6 +372,68 @@ describe("device routes", () => {
 		renderDevice("link-mac");
 		await screen.findByRole("button", { name: "Settings for Mac" });
 		expect(screen.queryByRole("region", { name: /^Routes to/ })).toBeNull();
+	});
+
+	describe("for a WSL distro", () => {
+		// The mock source with devbox reached as WSL distro Ubuntu, through
+		// each of its SSH hosts or, with `here`, on this PC.
+		const asDistro = (source: DataSource, here = false): DataSource => ({
+			...source,
+			snapshot: async () => {
+				const snapshot = await source.snapshot();
+				const wsl = (route: Route): Route =>
+					route.type === "ssh"
+						? { type: "wsl", distro: "Ubuntu", via: here ? null : route.host }
+						: route;
+				const entities = snapshot.entities.map((e): Entity =>
+					e.entity === "device_link" && e.id === "link-devbox"
+						? {
+								...e,
+								route: wsl(e.route),
+								routes: e.routes?.map((r) => ({ ...r, route: wsl(r.route) })),
+							}
+						: e
+				);
+				return { ...snapshot, entities };
+			},
+		});
+
+		const renderDistro = (here?: boolean) => {
+			const source = asDistro(mockSource({ now: () => NOW, tick: false }), here);
+			const ui = createUiStore();
+			ui.getState().setMode("devices");
+			ui.getState().selectLink("link-devbox");
+			render(
+				<FixedNow value={NOW}>
+					<App source={source} ui={ui} />
+				</FixedNow>
+			);
+			return { source };
+		};
+
+		it("lists the PC's SSH hosts when the distro is on another PC", async () => {
+			const { source } = renderDistro();
+			const setRoutes = vi.spyOn(source, "setRoutes");
+			expect(await hosts()).toEqual(["dev@devbox", "dev@devbox.lan"]);
+			expect(
+				within(await routes()).getByText(
+					"The PC's SSH hosts, which MaxHQ tries from the top"
+				)
+			).toBeVisible();
+			fireEvent.click(
+				within(await routes()).getByRole("button", { name: "Move dev@devbox.lan up" })
+			);
+			expect(setRoutes).toHaveBeenLastCalledWith("link-devbox", [
+				"dev@devbox.lan",
+				"dev@devbox",
+			]);
+		});
+
+		it("has no routes when the distro is on this PC", async () => {
+			renderDistro(true);
+			await screen.findByRole("button", { name: "Settings for devbox" });
+			expect(screen.queryByRole("region", { name: /^Routes to/ })).toBeNull();
+		});
 	});
 });
 

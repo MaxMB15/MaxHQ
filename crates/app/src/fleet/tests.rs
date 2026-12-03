@@ -630,6 +630,64 @@ fn binaries_come_from_the_first_folder_and_match_their_sums() {
     let _ = std::fs::remove_dir_all(second);
 }
 
+/// The Windows and Linux apps carry the fleet in their resource folder, as
+/// the Mac app does: on Windows that's the install folder, beside the
+/// program and its own `maxd.exe`, which isn't a build to send.
+#[cfg(feature = "desktop")]
+#[test]
+fn a_windows_or_linux_install_offers_the_fleet_beside_its_program() {
+    let dir = tempdir();
+    let uninstaller = crate::app_update::WindowsApp::UNINSTALLER;
+    for name in ["maxhq-desktop.exe", "maxd.exe", uninstaller] {
+        std::fs::write(dir.join(name), name).unwrap();
+    }
+    let targets = [
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-musl",
+    ];
+    let mut sums = String::new();
+    for target in targets {
+        let path = dir.join(format!("maxd-{target}"));
+        std::fs::write(&path, target).unwrap();
+        sums += &format!("{}  maxd-{target}\n", sha256_file(&path).unwrap());
+    }
+    std::fs::write(dir.join("SHA256SUMS"), sums).unwrap();
+    std::fs::write(dir.join(RELEASE_MANIFEST), "manifest").unwrap();
+    std::fs::write(dir.join(RELEASE_SIGNATURE), "signature").unwrap();
+    let dirs = BinaryDirs::new(vec![dir.clone()]);
+
+    // Each build once, signed; not the program's own maxd.exe, nor the
+    // manifest, whose name starts the same way.
+    let bundled = dirs.bundled();
+    assert_eq!(
+        bundled
+            .iter()
+            .map(|b| b.target.as_str())
+            .collect::<Vec<_>>(),
+        targets
+    );
+    assert!(bundled.iter().all(|b| b.signed));
+    // A Windows device gets its msvc build, which is no guest; a Linux or
+    // WSL device its musl one, which is.
+    let windows = dirs
+        .find(UpdateKind::Maxd, "x86_64-pc-windows-msvc")
+        .unwrap();
+    assert_eq!(windows.path, dir.join("maxd-x86_64-pc-windows-msvc"));
+    assert!(windows.release.is_some());
+    assert!(dirs
+        .find(UpdateKind::Guest, "x86_64-pc-windows-msvc")
+        .is_none());
+    assert_eq!(
+        dirs.find(UpdateKind::Guest, "aarch64-unknown-linux-musl")
+            .unwrap()
+            .path,
+        dir.join("maxd-aarch64-unknown-linux-musl")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_maxd_build_is_the_first_16_hex_characters() {
     assert_eq!(binary("maxd").build(), NEW);
@@ -691,6 +749,7 @@ fn a_device_can_t_report_another_device_s_build() {
             workspace_host: None,
             build: Some(build.to_owned()),
             target: None,
+            wsl: None,
         })
     }
 

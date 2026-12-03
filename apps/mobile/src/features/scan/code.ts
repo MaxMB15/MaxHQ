@@ -6,7 +6,7 @@
 // passed over with a hint. The same code opened as a link, as the Camera
 // app opens it, goes to the scan screen.
 
-import { t } from "@maxhq/shared/i18n";
+import { tc } from "../macs/wording";
 
 const PREFIX = "maxhq:";
 
@@ -28,7 +28,7 @@ export const afterScan = (
 	text: string
 ): { readonly confirm: string } | { readonly hint: string } => {
 	const code = pairCodeOf(text);
-	return code ? { confirm: code } : { hint: t(NOT_A_CODE) };
+	return code ? { confirm: code } : { hint: tc(NOT_A_CODE) };
 };
 
 /**

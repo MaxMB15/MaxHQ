@@ -7,12 +7,15 @@
 // boxes you type prompts and notes in check spelling. Each change saves as
 // you make it.
 
+import { useEffect, useState } from "react";
+
 import { useServices } from "@/app/services";
 import { setDefaultEditor, useDefaultEditor } from "@/agent-view/editor-prefs";
 import { useEditors } from "@/agent-view/open-in";
 import { type DefaultEditor, editorOptions, LAST_USED } from "@maxhq/shared/editor/open";
 import { Switch } from "@/components/ui/switch";
 import { commandEnter } from "@/composer/footer";
+import { type MissingDictionary, useComposerNative } from "@/composer/native";
 import { setTypingPrefs, useTypingPrefs } from "@/composer/typing-prefs";
 import { BUSY_SEND_WORDS, type BusySend } from "@maxhq/shared/composer/send";
 
@@ -90,13 +93,50 @@ const otherKey = (pick: BusySend): string =>
 		: translate("{{keyHint}} queues instead.", { keyHint: commandEnter() });
 
 /**
+ * The languages you use that spell check has no dictionary for, asked each
+ * time the card shows, so one you just installed drops off.
+ */
+const useMissingDictionaries = (): readonly MissingDictionary[] => {
+	const native = useComposerNative();
+	const [missing, setMissing] = useState<readonly MissingDictionary[]>([]);
+	useEffect(() => {
+		let live = true;
+		native.missingDictionaries().then(
+			(found) => {
+				if (live) setMissing(found);
+			},
+			() => {}
+		);
+		return () => {
+			live = false;
+		};
+	}, [native]);
+	return missing;
+};
+
+// A language's name in the interface's language, or its tag when the
+// browser can't name it.
+const languageName = (tag: string, language: string): string => {
+	try {
+		return new Intl.DisplayNames([language], { type: "language" }).of(tag) ?? tag;
+	} catch {
+		return tag;
+	}
+};
+
+/**
  * The Composer card: what Enter does while an agent works, Check spelling,
  * and Correct spelling automatically, which needs it.
  */
 export const ComposerSettings = () => {
-	useI18n();
+	const { language } = useI18n();
 	const services = useServices();
 	const { checkSpelling, correctSpelling, busySend } = useTypingPrefs();
+	const native = useComposerNative();
+	// Only macOS fixes words as you type. Elsewhere the switch stays, off,
+	// with the reason.
+	const corrects = native.correctsSpelling();
+	const missing = useMissingDictionaries();
 	return (
 		<Section title={translate("Composer")}>
 			<Row
@@ -116,9 +156,24 @@ export const ComposerSettings = () => {
 			</Row>
 			<Row
 				title={translate("Check spelling")}
-				sub={translate(
-					"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click."
-				)}
+				sub={
+					<>
+						{translate(
+							"Underline misspelled words in the composer and in notes, with the Mac's guesses on a right-click."
+						)}
+						{missing.map((dictionary) => (
+							<span key={dictionary.language} className="block">
+								{translate(
+									"Spell check has no dictionary for {{language}}. Install the {{package}} package to add one.",
+									{
+										language: languageName(dictionary.language, language),
+										package: dictionary.package,
+									}
+								)}
+							</span>
+						))}
+					</>
+				}
 			>
 				<Switch
 					aria-label={translate("Check spelling")}
@@ -128,14 +183,18 @@ export const ComposerSettings = () => {
 			</Row>
 			<Row
 				title={translate("Correct spelling automatically")}
-				sub={translate(
-					"Let macOS fix words, curl quotes and expand text replacements as you type, by its own keyboard settings. Needs Check spelling."
-				)}
+				sub={
+					corrects
+						? translate(
+								"Let macOS fix words, curl quotes and expand text replacements as you type, by its own keyboard settings. Needs Check spelling."
+							)
+						: translate("Only on macOS, where the system fixes words as you type.")
+				}
 			>
 				<Switch
 					aria-label={translate("Correct spelling automatically")}
-					checked={checkSpelling && correctSpelling}
-					disabled={!checkSpelling}
+					checked={corrects && checkSpelling && correctSpelling}
+					disabled={!corrects || !checkSpelling}
 					onCheckedChange={(on) => setTypingPrefs(services, { correctSpelling: on })}
 				/>
 			</Row>

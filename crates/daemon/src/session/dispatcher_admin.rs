@@ -65,9 +65,13 @@ pub(super) const UNDO_STEP: &str = "The user can undo it from the card under you
 /// Why a start above the device's default mode waits for the user.
 pub(super) const RAISED: &str = "It runs an agent in a mode above this device's default.";
 
-/// Why Auto or Full access a phone asked for waits for the Mac.
-pub(super) const PHONE_ASKED: &str =
-    "A phone asked for Auto or Full access, so it waits for the Mac's confirm.";
+/// Why Auto or Full access a phone asked for waits for the computer the
+/// dispatcher runs on.
+pub(super) const PHONE_ASKED: &str = concat!(
+    "A phone asked for Auto or Full access, so it waits for ",
+    maxhq_core::the_device!(),
+    "'s confirm."
+);
 
 /// What the dispatcher keeps of the changes it makes at once.
 #[derive(Default)]

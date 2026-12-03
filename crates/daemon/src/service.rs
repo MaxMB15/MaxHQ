@@ -2,28 +2,35 @@
 // Copyright (c) 2026 Max Boksem
 
 //! `maxd service`, which runs `maxd` in your login session: a LaunchAgent on
-//! macOS and a systemd user unit on Linux. On NixOS the module writes the
-//! unit, and install leaves it to the module.
+//! macOS, a systemd user unit on Linux and a logon task of your own on
+//! Windows ([`task`]). On NixOS the module writes the unit, and install
+//! leaves it to the module.
 //!
-//! Every call to `launchctl`, `systemctl` and `loginctl` goes through a
-//! [`Runner`], so tests check what would run without loading anything.
-//! [`uninstall`] takes the rest of `maxd` off the device too, and
-//! [`app_watch`] has a `maxd` whose app was deleted uninstall itself.
+//! Every call to `launchctl`, `systemctl`, `loginctl` and `schtasks` goes
+//! through a [`Runner`], so tests check what would run without loading
+//! anything. [`uninstall`] takes the rest of `maxd` off the device too,
+//! and [`app_watch`] has a `maxd` whose app was deleted uninstall itself.
 
 pub mod app_watch;
+pub mod task;
 pub mod uninstall;
 
 use std::ffi::OsStr;
 use std::fmt;
-use std::fs::{self, DirBuilder, File};
+use std::fs;
+use std::fs::File;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
 use maxhq_core::fs::{write_atomic, Atomic};
+use maxhq_core::paths::MaxdLayout;
+use maxhq_core::service::{
+    launcher_log, launcher_program, restart_command, task_file, task_xml, APP_ENV, APP_KEY,
+};
+use maxhq_os::fsmode;
 use thiserror::Error;
 
 pub use maxhq_core::service::{launch_agent_file, Manager, LABEL, UNIT};
@@ -61,11 +68,26 @@ const EXTRA_PATH: &[&str] = &[
     "/sbin",
 ];
 
+/// The variable the desktop app's `maxd` runs with on Linux, set by the
+/// unit `maxd service install --desktop` writes. It says a person sits at
+/// this device rather than a server's rack, so `maxd` makes the
+/// dispatcher here. Windows and macOS need no mark: there `maxd` is always
+/// a desktop's.
+pub const DESKTOP_ENV: &str = "MAXD_DESKTOP";
+
+/// Whether this `maxd` runs with [`DESKTOP_ENV`]'s mark.
+pub fn desktop_mark() -> bool {
+    std::env::var_os(DESKTOP_ENV).is_some_and(|value| value == "1")
+}
+
 /// What `maxd service` was asked to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Write the service file and start it.
-    Install,
+    Install {
+        /// Mark the service as the desktop app's, which `--desktop` asks.
+        desktop: bool,
+    },
     /// Stop the service, end what it started and remove its file.
     Uninstall {
         /// Delete `maxd`'s data and logs too.
@@ -73,15 +95,24 @@ pub enum Action {
     },
     /// Say whether it's installed and running.
     Status,
+    /// Start the installed service.
+    Start,
+    /// Stop the service until you next log in.
+    Stop,
+    /// Stop the service and start it again.
+    Restart,
 }
 
 impl Action {
     /// The action a command-line word names.
     pub fn parse(word: &str) -> Option<Self> {
         match word {
-            "install" => Some(Self::Install),
+            "install" => Some(Self::Install { desktop: false }),
             "uninstall" => Some(Self::Uninstall { delete_data: false }),
             "status" => Some(Self::Status),
+            "start" => Some(Self::Start),
+            "stop" => Some(Self::Stop),
+            "restart" => Some(Self::Restart),
             _ => None,
         }
     }
@@ -90,8 +121,8 @@ impl Action {
 /// Why a service action failed.
 #[derive(Debug, Error)]
 pub enum ServiceError {
-    /// This system has neither launchd nor systemd.
-    #[error("maxd service supports macOS and Linux, not {0}")]
+    /// This system has no service manager `maxd` knows.
+    #[error("maxd service supports macOS, Linux and Windows, not {0}")]
     Unsupported(&'static str),
     /// `HOME` isn't set.
     #[error("HOME isn't set, so there's nowhere to put the service file")]
@@ -130,6 +161,9 @@ pub enum ServiceError {
     /// Uninstall did what it could, but these were left.
     #[error("uninstall didn't finish: {}", .0.join("; "))]
     Unfinished(Vec<String>),
+    /// Start or restart found no service to run.
+    #[error("maxd's service isn't installed, as {} is missing. Run `maxd service install` first", .0.display())]
+    NotInstalled(PathBuf),
 }
 
 /// How a command ended.
@@ -172,16 +206,14 @@ impl Runner for System {
     }
 
     fn spawn(&mut self, program: &str, args: &[&str]) -> io::Result<()> {
-        use std::os::unix::process::CommandExt;
         // A group of its own, so it isn't stopped with this process.
-        Command::new(program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .map(drop)
+        maxhq_os::proc::spawn_detached(
+            Command::new(program)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        )
     }
 }
 
@@ -214,6 +246,19 @@ pub struct Setup {
     /// The folder for `maxd`'s socket and the other files that last until
     /// logout. On macOS it's the data folder.
     pub runtime: Option<PathBuf>,
+    /// On Windows, MaxHQ's folder, with the logon task's file, its
+    /// launcher and `maxd`'s builds, and the data folder inside. `None`
+    /// elsewhere.
+    pub app: Option<PathBuf>,
+    /// On Linux, the file that goes when you remove the app this `maxd`
+    /// came in, which the app names in [`APP_ENV`] and the unit keeps, so
+    /// `maxd` can uninstall itself once it's gone. `None` elsewhere, and
+    /// for a `maxd` you installed yourself.
+    pub app_file: Option<PathBuf>,
+    /// Whether the desktop app runs this `maxd`, which the systemd unit
+    /// marks with [`DESKTOP_ENV`]. It starts as this process's own mark,
+    /// so installing again from a marked `maxd` keeps it.
+    pub desktop: bool,
 }
 
 impl Setup {
@@ -242,14 +287,15 @@ impl Setup {
     /// Reads this system, with `exe` giving this program's path.
     fn read(exe: impl FnOnce() -> io::Result<PathBuf>) -> Result<Self, ServiceError> {
         let manager = Manager::here().ok_or(ServiceError::Unsupported(std::env::consts::OS))?;
+        if manager == Manager::TaskScheduler {
+            return Self::read_windows(exe);
+        }
         let home = std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .ok_or(ServiceError::NoHome)?;
-        let config_home = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-            .unwrap_or_else(|| home.join(".config"));
+        let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let config_home = maxhq_core::service::config_home(&home, xdg.as_deref());
         let uid = user_id()?;
         if uid == 0 {
             return Err(ServiceError::Root);
@@ -260,6 +306,9 @@ impl Setup {
         })?;
         let exe = stable_exe(&home, exe);
         let (path, left_out) = service_path(std::env::var_os("PATH").as_deref(), &home);
+        let app_file = std::env::var_os(APP_ENV)
+            .map(PathBuf::from)
+            .filter(|file| manager == Manager::Systemd && file.is_absolute());
         Ok(Self {
             manager,
             home,
@@ -272,15 +321,74 @@ impl Setup {
             root: PathBuf::from("/"),
             data: maxhq_core::paths::data_dir(),
             runtime: maxhq_core::paths::runtime_dir(),
+            app: None,
+            app_file,
+            desktop: desktop_mark(),
         })
     }
 
-    /// The service file.
+    /// Reads Windows: your profile folder, MaxHQ's folder, `maxd`'s data
+    /// folder and this program's path. The task runs as you without
+    /// elevation, so an admin may install it for themselves, and it needs
+    /// no `PATH` of its own: Windows gives a logon task yours.
+    fn read_windows(exe: impl FnOnce() -> io::Result<PathBuf>) -> Result<Self, ServiceError> {
+        let home = maxhq_os::home::home_dir().ok_or(ServiceError::NoHome)?;
+        let missing = || ServiceError::Lookup {
+            what: "MaxHQ's folder",
+            source: io::Error::other("Windows gave no local app data folder"),
+        };
+        let app = maxhq_core::paths::windows_app_dir().ok_or_else(missing)?;
+        let data = maxhq_core::paths::data_dir().ok_or_else(missing)?;
+        let exe = exe().map_err(|source| ServiceError::Lookup {
+            what: "the maxd program",
+            source,
+        })?;
+        let exe =
+            maxhq_core::fs_ext::plain(stable_program(&MaxdLayout::windows(&app).program(), exe));
+        Ok(Self {
+            manager: Manager::TaskScheduler,
+            config_home: home.join(".config"),
+            uid: 0,
+            exe,
+            path: String::new(),
+            left_out: Vec::new(),
+            socket: maxhq_core::paths::socket(),
+            root: PathBuf::from("/"),
+            data: Some(data),
+            runtime: maxhq_core::paths::runtime_dir(),
+            app: Some(app),
+            app_file: None,
+            desktop: desktop_mark(),
+            home,
+        })
+    }
+
+    /// The service file. On Windows it's the copy of the logon task that
+    /// install registered.
     pub fn file(&self) -> PathBuf {
         match self.manager {
             Manager::Launchd => launch_agent_file(&self.home),
             Manager::Systemd => self.config_home.join("systemd/user").join(UNIT),
+            Manager::TaskScheduler => task_file(&self.app_folder()),
         }
+    }
+
+    /// MaxHQ's folder on Windows, which holds the logon task's file, the
+    /// launcher and `maxd`'s builds: the one Windows has when the setup
+    /// names none. Only the logon task reads it, so off Windows a setup
+    /// without one has an empty path here.
+    pub fn app_folder(&self) -> PathBuf {
+        self.app
+            .clone()
+            .or_else(maxhq_core::paths::windows_app_dir)
+            .unwrap_or_default()
+    }
+
+    /// `maxd`'s data folder, which on Windows holds the launcher's log.
+    pub fn data_folder(&self) -> PathBuf {
+        self.data
+            .clone()
+            .unwrap_or_else(|| self.app_folder().join("data"))
     }
 
     /// True when the NixOS module's unit is there, so the module owns
@@ -299,18 +407,43 @@ impl Setup {
         )
     }
 
-    /// Where launchd writes what `maxd` logs. systemd keeps it in the
-    /// journal instead.
+    /// Where launchd, or on Windows the launcher, writes what `maxd` logs.
+    /// systemd keeps it in the journal instead.
     pub fn log_file(&self) -> PathBuf {
-        log_file(&self.home)
+        match self.manager {
+            Manager::TaskScheduler => launcher_log(&self.data_folder()),
+            Manager::Launchd | Manager::Systemd => log_file(&self.home),
+        }
     }
 
-    /// What goes in the service file.
+    /// What goes in the service file. On Windows it names your user, which
+    /// is read now.
     pub fn contents(&self) -> String {
         match self.manager {
             Manager::Launchd => plist(&self.exe, &self.path, &self.log_file()),
-            Manager::Systemd => systemd_unit(&self.exe, &self.path),
+            Manager::Systemd => systemd_unit(
+                &self.exe,
+                &self.path,
+                self.app_file.as_deref(),
+                self.desktop,
+            ),
+            Manager::TaskScheduler => {
+                self.task_contents(&maxhq_os::home::user_sid().unwrap_or_default())
+            }
         }
+    }
+
+    /// The logon task for the user with the security ID `sid`: the
+    /// launcher in MaxHQ's folder, running this setup's `maxd`.
+    pub fn task_contents(&self, sid: &str) -> String {
+        task_xml(sid, &launcher_program(&self.app_folder()), &self.exe)
+    }
+
+    /// Whether launchd knows the service, loaded in your session.
+    fn loaded(&self, runner: &mut dyn Runner) -> bool {
+        runner
+            .run("launchctl", &["print", &self.target()])
+            .is_ok_and(|ran| ran.success)
     }
 
     /// launchd's name for your login session.
@@ -328,9 +461,14 @@ impl Setup {
 /// running the newest version after an update flips that link. Any other
 /// `exe` is kept as it is.
 pub fn stable_exe(home: &Path, exe: PathBuf) -> PathBuf {
-    let link = home.join(".local/bin/maxd");
-    match fs::canonicalize(&link) {
-        Ok(target) if target == exe => link,
+    stable_program(&home.join(".local/bin/maxd"), exe)
+}
+
+/// `link` when it leads to `exe`, which is canonical, and `exe` otherwise.
+/// On Windows `link` is `maxd.exe` through the `bin\current` junction.
+fn stable_program(link: &Path, exe: PathBuf) -> PathBuf {
+    match fs::canonicalize(link) {
+        Ok(target) if target == exe => link.to_owned(),
         _ => exe,
     }
 }
@@ -415,8 +553,11 @@ fn project_folder(dir: &Path, home: &Path, locked: &dyn Fn(&Path) -> bool) -> bo
 fn only_root_changes(dir: &Path) -> bool {
     dir.is_absolute()
         && dir.ancestors().all(|up| {
-            up.symlink_metadata()
-                .is_ok_and(|meta| root_only(meta.uid(), meta.mode(), meta.file_type().is_symlink()))
+            up.symlink_metadata().is_ok_and(|meta| {
+                fsmode::owner_of(&meta).is_some_and(|owner| {
+                    root_only(owner, fsmode::mode_of(&meta), meta.file_type().is_symlink())
+                })
+            })
         })
 }
 
@@ -461,27 +602,18 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
 }
 
 /// The executable called `name`, from an absolute folder on `path` or a
-/// usual install folder. A relative folder would depend on where `maxd`
+/// usual install folder: [`INSTALL_DIRS`] on Unix, and the installers'
+/// folders on Windows. A relative folder would depend on where `maxd`
 /// started.
 fn find_on(path: &OsStr, home: Option<&Path>, name: &str) -> Option<PathBuf> {
-    let usual = INSTALL_DIRS
+    let usual: Vec<PathBuf> = INSTALL_DIRS
         .iter()
         .filter_map(|dir| match dir.strip_prefix("~/") {
             Some(rest) => home.map(|home| home.join(rest)),
             None => Some(PathBuf::from(dir)),
-        });
-    std::env::split_paths(path)
-        .chain(usual)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
-        .find(|file| is_executable(file))
-}
-
-/// Whether `file` is a file you may run.
-fn is_executable(file: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    file.metadata()
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+        .collect();
+    crate::drive::programs::find(name, Some(path), &usual, crate::drive::programs::Cli::Other)
 }
 
 /// Where launchd writes what `maxd` logs for the user at `home`.
@@ -495,23 +627,20 @@ pub const LOG_LIMIT: u64 = 16 << 20;
 /// Moves the log at `path` to `<path>.1` once it's past `limit`, over the
 /// last one there, and gives a fresh file in its place. launchd opens the
 /// log once and never trims it, so only the file `writing` points at moves.
+/// Windows can't tell two files apart this way, so nothing moves there.
 pub fn rotate_log(path: &Path, writing: &File, limit: u64) -> io::Result<Option<File>> {
     let log = match fs::metadata(path) {
         Ok(log) => log,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
     };
-    let ours = writing.metadata()?;
-    if (log.dev(), log.ino()) != (ours.dev(), ours.ino()) || log.len() <= limit {
+    if log.len() <= limit || !fsmode::same_file(writing, path)? {
         return Ok(None);
     }
     let mut last = path.as_os_str().to_owned();
     last.push(".1");
     fs::rename(path, last)?;
-    File::options()
-        .create(true)
-        .append(true)
-        .mode(0o600)
+    fsmode::set_open_mode(File::options().create(true).append(true), 0o600)
         .open(path)
         .map(Some)
 }
@@ -557,19 +686,35 @@ pub fn plist(exe: &Path, path: &str, log: &Path) -> String {
 }
 
 /// The systemd user unit. systemd starts `maxd run` with your user manager
-/// and again whenever it exits.
-pub fn systemd_unit(exe: &Path, path: &str) -> String {
+/// and again whenever it exits. With `app`, the unit names the file that
+/// goes when you remove the app, which `maxd` watches. The desktop app's
+/// `maxd` gets [`DESKTOP_ENV`] as well. It's a variable rather than an
+/// argument so that an older `maxd` an update rolls back to still starts.
+pub fn systemd_unit(exe: &Path, path: &str, app: Option<&Path>, desktop: bool) -> String {
     let exe = systemd_quote(&exe.to_string_lossy(), true);
     let path = systemd_quote(&format!("PATH={path}"), false);
+    let app = app
+        .map(|app| {
+            format!(
+                "{APP_KEY}={}\n",
+                systemd_quote(&app.to_string_lossy(), true)
+            )
+        })
+        .unwrap_or_default();
+    let desktop = if desktop {
+        format!("Environment={DESKTOP_ENV}=1\n")
+    } else {
+        String::new()
+    };
     format!(
         "# Written by `maxd service install`. `maxd service uninstall` removes it.
 [Unit]
 Description=MaxHQ daemon, which watches the AI coding agents on this device
-
+{app}
 [Service]
 ExecStart={exe} run
 Environment={path}
-Restart=always
+{desktop}Restart=always
 RestartSec=2
 
 [Install]
@@ -659,9 +804,89 @@ pub fn install(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, Se
                 );
             }
         }
+        Manager::TaskScheduler => report = task::install(setup, runner)?,
     }
     report.extend(setup.left_out_note());
     Ok(report)
+}
+
+/// Starts the installed service, which then runs until you log out, and
+/// again when you next log in. Where it runs already, that's left alone.
+/// Returns what to tell you.
+pub fn start(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, ServiceError> {
+    match setup.manager {
+        Manager::Launchd => {
+            let target = setup.target();
+            if setup.loaded(runner) {
+                // Without -k, a running maxd is left as it is.
+                must(runner, "launchctl", &["kickstart", &target])?;
+            } else {
+                let file = setup.file();
+                if !file.exists() {
+                    return Err(ServiceError::NotInstalled(file));
+                }
+                let _ = runner.run("launchctl", &["enable", &target]);
+                let file_arg = file.to_string_lossy();
+                retry(
+                    runner,
+                    "launchctl",
+                    &["bootstrap", &setup.domain(), &file_arg],
+                )?;
+            }
+        }
+        Manager::Systemd => {
+            must(runner, "systemctl", &["--user", "start", UNIT])?;
+        }
+        Manager::TaskScheduler => {
+            if !task::start(setup, runner)? {
+                return Ok(vec!["maxd is running already.".into()]);
+            }
+        }
+    }
+    Ok(vec!["Started maxd.".into()])
+}
+
+/// Stops the service, and with it `maxd`, until you next log in or start
+/// it. The agents its holders keep go on running. Returns what to tell
+/// you.
+pub fn stop(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, ServiceError> {
+    let stopped = match setup.manager {
+        Manager::Launchd => {
+            let target = setup.target();
+            let loaded = setup.loaded(runner);
+            if loaded {
+                let _ = runner.run("launchctl", &["bootout", &target]);
+                wait_unloaded(runner, &target, GONE_TRIES, GONE_PAUSE)?;
+            }
+            loaded
+        }
+        Manager::Systemd => {
+            must(runner, "systemctl", &["--user", "stop", UNIT])?;
+            true
+        }
+        Manager::TaskScheduler => task::stop(setup, runner)?,
+    };
+    Ok(vec![if stopped {
+        "Stopped maxd. It starts again when you next log in, or with `maxd service start`.".into()
+    } else {
+        "maxd wasn't running.".into()
+    }])
+}
+
+/// Stops the service and starts it again, or starts one that's stopped.
+/// Returns what to tell you.
+pub fn restart(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, ServiceError> {
+    match setup.manager {
+        Manager::Launchd if !setup.loaded(runner) => return start(setup, runner),
+        // The new launcher hands over to the one that runs maxd.
+        Manager::TaskScheduler => task::run(setup, runner)?,
+        manager => {
+            let (program, args) = restart_command(manager, setup.uid);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            must(runner, program, &args)?;
+        }
+    }
+    Ok(vec!["Restarted maxd.".into()])
 }
 
 /// What install says where the NixOS module owns maxd's unit, and how to
@@ -752,9 +977,10 @@ pub fn status(setup: &Setup, runner: &mut dyn Runner) -> Result<Status, ServiceE
             }
             parse_systemctl_show(&ran.stdout)
         }
+        Manager::TaskScheduler => task::state(setup, runner),
     };
     let socket = setup.socket.as_ref().map(|path| {
-        let answers = std::os::unix::net::UnixStream::connect(path).is_ok();
+        let answers = maxhq_os::ipc::answers(path);
         (path.clone(), answers)
     });
     Ok(Status {
@@ -874,14 +1100,10 @@ fn command_error(program: &str, args: &[&str], detail: &str) -> ServiceError {
 
 /// Makes `dir` and any folders above it that are missing.
 fn make_dir(dir: &Path, mode: u32) -> Result<(), ServiceError> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(mode)
-        .create(dir)
-        .map_err(|source| ServiceError::Io {
-            path: dir.into(),
-            source,
-        })
+    fsmode::dir_all_with_mode(dir, mode).map_err(|source| ServiceError::Io {
+        path: dir.into(),
+        source,
+    })
 }
 
 /// Writes the file whole, so the service manager never reads half of one.
@@ -1000,6 +1222,9 @@ mod tests {
             root: dir.path().to_owned(),
             data: Some(home.join("Library/Application Support/MaxHQ")),
             runtime: Some(dir.path().join("run/maxhq")),
+            app: None,
+            app_file: None,
+            desktop: false,
             home,
         }
     }
@@ -1046,13 +1271,77 @@ mod tests {
         let text = systemd_unit(
             Path::new("/opt/max hq/100%/$bin/maxd"),
             "/run/wrappers/bin:/usr/bin",
+            None,
+            false,
         );
         assert!(text.contains("ExecStart=\"/opt/max hq/100%%/$$bin/maxd\" run\n"));
         assert!(text.contains("Environment=\"PATH=/run/wrappers/bin:/usr/bin\"\n"));
         assert!(text.contains("Restart=always\n"));
         assert!(text.contains("WantedBy=default.target\n"));
+        assert!(!text.contains("X-MaxHQ-App"), "maxd you installed yourself");
+        assert!(!text.contains(DESKTOP_ENV), "a server's maxd has no mark");
     }
 
+    #[test]
+    fn the_unit_names_the_app_maxd_came_in() {
+        let exe = Path::new("/home/<user>/.local/bin/maxd");
+        let app = Path::new("/home/<user>/Apps/MaxHQ $1 100%.AppImage");
+        let text = systemd_unit(exe, "/usr/bin", Some(app), false);
+        assert!(text.contains(
+            "Description=MaxHQ daemon, which watches the AI coding agents on this device\nX-MaxHQ-App=\"/home/<user>/Apps/MaxHQ $$1 100%%.AppImage\"\n\n[Service]\n"
+        ));
+        assert_eq!(
+            maxhq_core::service::app_in_unit(&text).as_deref(),
+            Some(app)
+        );
+        assert_eq!(
+            maxhq_core::service::program_in_unit(&text).as_deref(),
+            Some(exe)
+        );
+
+        let dir = TempDir::new();
+        let setup = Setup {
+            app_file: Some(app.to_owned()),
+            ..setup(&dir, Manager::Systemd)
+        };
+        assert!(setup.contents().contains("X-MaxHQ-App="));
+    }
+
+    #[test]
+    fn the_desktop_apps_unit_marks_its_maxd() {
+        let text = systemd_unit(
+            Path::new("/home/me/.local/bin/maxd"),
+            "/usr/bin",
+            None,
+            true,
+        );
+        assert!(text.contains(
+            "Environment=\"PATH=/usr/bin\"\nEnvironment=MAXD_DESKTOP=1\nRestart=always\n"
+        ));
+        // The app's own reading of the unit still finds the program.
+        assert_eq!(
+            maxhq_core::service::program_in_unit(&text),
+            Some(PathBuf::from("/home/me/.local/bin/maxd"))
+        );
+    }
+
+    #[test]
+    fn install_marks_the_desktop_apps_unit_and_only_its() {
+        let dir = TempDir::new();
+        let mut setup = setup(&dir, Manager::Systemd);
+        install(&setup, &mut Fake::default()).unwrap();
+        assert!(!fs::read_to_string(setup.file())
+            .unwrap()
+            .contains(DESKTOP_ENV));
+        setup.desktop = true;
+        install(&setup, &mut Fake::default()).unwrap();
+        assert!(fs::read_to_string(setup.file())
+            .unwrap()
+            .contains("Environment=MAXD_DESKTOP=1\n"));
+    }
+
+    // The service's PATH is a Unix unit's.
+    #[cfg(unix)]
     #[test]
     fn the_service_path_keeps_yours_and_adds_the_usual_places() {
         let (path, left_out) = service_path(
@@ -1069,6 +1358,8 @@ mod tests {
             .starts_with("/h/.local/bin:"));
     }
 
+    // The service's PATH is a Unix unit's.
+    #[cfg(unix)]
     #[test]
     fn the_service_path_keeps_a_clone_only_root_can_change() {
         let dir = TempDir::new();
@@ -1110,6 +1401,8 @@ mod tests {
         assert_eq!(left_out, [shared.to_str().unwrap(), link.to_str().unwrap()]);
     }
 
+    // The service's PATH is a Unix unit's.
+    #[cfg(unix)]
     #[test]
     fn only_root_changes_a_folder_root_owns_all_the_way_up() {
         use std::os::unix::fs::PermissionsExt;
@@ -1134,6 +1427,8 @@ mod tests {
         assert!(!only_root_changes(&open));
     }
 
+    // The service's PATH is a Unix unit's.
+    #[cfg(unix)]
     #[test]
     fn the_service_path_leaves_out_what_a_project_decides() {
         let dir = TempDir::new();
@@ -1196,6 +1491,8 @@ mod tests {
         assert!(!tool_clone(Path::new("/opt/flutter"), Path::new("/h")));
     }
 
+    // The service's PATH is a Unix unit's.
+    #[cfg(unix)]
     #[test]
     fn a_relative_folder_on_path_finds_no_program() {
         use std::os::unix::fs::PermissionsExt;
@@ -1247,7 +1544,8 @@ mod tests {
                 "launchctl bootout gui/501/com.maxagenthq.maxd".to_owned(),
                 "launchctl print gui/501/com.maxagenthq.maxd".to_owned(),
                 "launchctl enable gui/501/com.maxagenthq.maxd".to_owned(),
-                format!("launchctl bootstrap gui/501 {}", file.display()),
+                // The same file, as the code spells it on this system.
+                format!("launchctl bootstrap gui/501 {}", setup.file().display()),
             ]
         );
         assert!(report[0].contains("Installed"));
@@ -1442,6 +1740,8 @@ mod tests {
         assert!(!status.running());
     }
 
+    // Unix only: launchd's log is the one rotated.
+    #[cfg(unix)]
     #[test]
     fn a_log_moves_aside_once_too_big_and_only_when_maxd_writes_it() {
         use std::io::Write;

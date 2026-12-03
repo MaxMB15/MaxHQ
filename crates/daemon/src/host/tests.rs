@@ -105,6 +105,9 @@ impl Host {
                 root: self.root().to_owned(),
                 data: None,
                 runtime: None,
+                app: None,
+                app_file: None,
+                desktop: false,
             }),
             find: Box::new(move |name| found.contains(name).then(|| PathBuf::from(name))),
         }

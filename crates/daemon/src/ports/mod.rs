@@ -6,10 +6,11 @@
 //! after two polls in a row and stays a while after it goes. The guest
 //! runs this for its container, and host `maxd` for its folder agents.
 //!
-//! A [`Scanner`] finds what listens now: [`Procfs`] on Linux, and
-//! `Libproc` on macOS, which looks only in the trees of the holders it's
-//! given. The same walk lists an agent's processes for the Running list,
-//! through [`processes`]. [`Debounce`] holds a port back until two polls
+//! A [`Scanner`] finds what listens now: [`Procfs`] on Linux, `Libproc`
+//! on macOS and `Toolhelp` on Windows. The last two look only in the
+//! trees of the holders they're given, through one walk in `tree`. The
+//! same walk lists an agent's processes for the Running list, through
+//! [`processes`]. [`Debounce`] holds a port back until two polls
 //! see it. On the host, [`HostPorts`] turns each workspace's ports into
 //! `ListeningPort` entities, keeps a gone port [`GONE_AFTER`], and closes
 //! its forwards when it goes for good. [`Links`] feeds it each guest's
@@ -21,14 +22,23 @@
 //! own sockets, nor a CLI's own listeners, nor a project's
 //! `ignored_ports`.
 
+// The guest's port watch, and the /proc scanner it and Linux use, run
+// on Unix alone. The tree walk macOS and Windows share, and the Windows
+// reader's own logic, build everywhere for their tests.
+#[cfg(unix)]
 pub mod guest;
 mod host;
 #[cfg(target_os = "macos")]
 mod libproc;
 mod links;
 pub mod processes;
+#[cfg(unix)]
 mod procfs;
+#[cfg(any(windows, test))]
+mod toolhelp;
 mod track;
+#[cfg(any(target_os = "macos", windows, test))]
+mod tree;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -44,7 +54,10 @@ pub use self::host::{local_scanner, run_local, HostPorts, LocalHolder};
 #[cfg(target_os = "macos")]
 pub use self::libproc::Libproc;
 pub use self::links::{HolderWatch, Holding, Holdings, Links};
+#[cfg(unix)]
 pub use self::procfs::Procfs;
+#[cfg(windows)]
+pub use self::toolhelp::Toolhelp;
 pub use self::track::Debounce;
 
 /// How often ports are polled while a client is connected and an agent

@@ -8,21 +8,29 @@
 //! `ProxyCommand` runs `maxd proxy --guest-ssh` on the container's device,
 //! which carries the session to the guest.
 //!
+//! A WSL distro on another PC gets an entry too, so an editor opens its
+//! folders the way it opens any SSH host's. Its `ProxyCommand` runs `maxd
+//! proxy --wsl <distro> --ssh` on the PC, whose `maxd` has the `maxd` in
+//! the distro serve the session. Both editors take an SSH host this way,
+//! where neither opens a `wsl+` folder inside an `ssh-remote+` one.
+//!
 //! Your own `~/.ssh/config` reaches the entries through one `Include` line
 //! at its top, which the app adds only once you say yes. It never changes
 //! any other line there.
 
-use std::fs::{self, DirBuilder, File};
+use std::fs::{self, File};
 use std::io::{self, Read};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use maxhq_client::wsl;
 use maxhq_core::fs::{write_atomic, Atomic};
 use maxhq_core::shell::quoted;
+use maxhq_os::fsmode;
 use maxhq_protocol::ids::{DeviceId, WorkspaceId};
-use maxhq_protocol::link::Route;
+use maxhq_protocol::link::{DeviceLink, Route};
+use maxhq_protocol::message::WSL_EDITORS_SINCE;
 use maxhq_protocol::model::{ManagedWorkspace, Workspace, WorkspaceLocation, WorkspaceState};
 use maxhq_protocol::state::{Entity, EntityKey};
 use serde::Serialize;
@@ -31,7 +39,7 @@ use ssh_key::private::Ed25519Keypair;
 use ssh_key::{Algorithm, LineEnding, PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
-use crate::devices::{capabilities, device_links};
+use crate::devices::{best_link, capabilities, device_links};
 use crate::merge::Merge;
 
 /// The app's private key, which signs it in to every guest.
@@ -40,6 +48,9 @@ const KEY: &str = "id_ed25519";
 const CONFIG: &str = "config";
 /// The guests' host keys.
 const KNOWN_HOSTS: &str = "known_hosts";
+/// The WSL distros' host keys, which ssh adds the first time it reaches
+/// each one. The app never writes it.
+const KNOWN_DISTROS: &str = "known_distros";
 /// Left in the folder once you say no to the `Include`, so the app doesn't
 /// ask again.
 const DECLINED: &str = "include-declined";
@@ -62,6 +73,8 @@ const REMOTE_START: &str =
     r#"sh -c 'PATH="$PATH:$HOME/.local/bin"; export PATH; exec maxd proxy --guest-ssh "#;
 /// What follows the workspace in [`REMOTE_START`]'s command.
 const REMOTE_END: &str = "'";
+/// Why no entry reaches a workspace when no link says more.
+const NO_ROUTE: &str = "No link reaches this device in a way an editor can use.";
 
 /// The host name an editor reaches a running container workspace by, such
 /// as `mhq-devbox.<device>.maxhq`: the container's instance name, then its
@@ -87,15 +100,32 @@ pub enum SshIncludeState {
     Unavailable { reason: String },
 }
 
-/// One container's entry in the files.
+/// The host name an editor reaches WSL distro `distro` on another PC by,
+/// such as `wsl-ubuntu-24-04.<device>.maxhq`: the distro's name, then its
+/// device's whole ID in hex. A container's alias starts with `mhq-`, so
+/// the two never meet.
+pub fn wsl_alias(device: DeviceId, distro: &str) -> String {
+    let name: String = distro
+        .chars()
+        .map(|c| match c.to_ascii_lowercase() {
+            c @ ('a'..='z' | '0'..='9') => c,
+            _ => '-',
+        })
+        .collect();
+    format!("wsl-{name}.{}.maxhq", device_slug(device))
+}
+
+/// One container's or WSL distro's entry in the files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Entry {
     alias: String,
-    workspace: WorkspaceId,
+    /// The name the host key is kept under.
+    key_alias: String,
     /// The `ProxyCommand`, as the config line takes it.
     proxy: String,
-    /// The guest's host key, as `ssh-ed25519 <base64>`.
-    host_key: String,
+    /// The guest's host key, as `ssh-ed25519 <base64>`. None for a WSL
+    /// distro, whose key ssh keeps the first time it reaches it.
+    host_key: Option<String>,
 }
 
 /// MaxHQ's SSH folder, the app's key in it, and the home whose
@@ -122,16 +152,14 @@ impl SshFiles {
     /// made the first time. The folder's path goes into config lines, so
     /// one with a character ssh would read differently is refused.
     pub fn open(dir: PathBuf, home: PathBuf, maxd: Option<PathBuf>) -> io::Result<Self> {
-        let spelled = plain_path(&dir)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "the SSH folder's path has characters ssh would read differently",
-                )
-            })?
-            .to_owned();
-        DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        let spelled = plain_path(&dir).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the SSH folder's path has characters ssh would read differently",
+            )
+        })?;
+        fsmode::private_dir_all(&dir)?;
+        fsmode::set_mode(&dir, 0o700)?;
         let public_key = client_key(&dir.join(KEY))?;
         Ok(Self {
             dir,
@@ -157,17 +185,23 @@ impl SshFiles {
     }
 
     /// An entry for every running container workspace the view shows that
-    /// an editor can reach, in alias order.
+    /// an editor can reach, and for every WSL distro on another PC, in alias
+    /// order.
     pub(crate) fn entries(&self, merge: &Merge) -> Vec<Entry> {
         let mut entries: Vec<_> = merge
             .store()
             .entities()
             .filter_map(|entity| match entity {
                 Entity::Workspace(workspace) => self.entry_of(merge, workspace).ok(),
+                Entity::DeviceLink(DeviceLink {
+                    device: Some(device),
+                    ..
+                }) => distro_entry(merge, *device).ok(),
                 _ => None,
             })
             .collect();
         entries.sort_by(|a, b| a.alias.cmp(&b.alias));
+        entries.dedup();
         entries
     }
 
@@ -185,32 +219,67 @@ impl SshFiles {
     }
 
     fn entry_of(&self, merge: &Merge, workspace: &Workspace) -> Result<Entry, &'static str> {
+        if matches!(workspace.location, WorkspaceLocation::Folder { .. })
+            && reaches_by_entry(best_link(merge, workspace.device).map(|link| &link.route))
+        {
+            return distro_entry(merge, workspace.device);
+        }
         let (alias, host_key) = checked(workspace)?;
         let takes_ssh = capabilities(merge, workspace.device).is_some_and(|does| does.guest_ssh);
         if !takes_ssh {
             return Err("Update maxd on this device to open its containers in an editor.");
         }
-        let proxy = self
-            .proxy(merge, workspace.device, workspace.id)
-            .ok_or("No link reaches this device in a way an editor can use.")?;
+        let proxy = self.proxy(merge, workspace.device, workspace.id)?;
         Ok(Entry {
             alias,
-            workspace: workspace.id,
+            key_alias: key_alias(workspace.id),
             proxy,
-            host_key,
+            host_key: Some(host_key),
         })
     }
 
-    /// The `ProxyCommand` that reaches `workspace` on `device`. A link on
-    /// this machine runs the proxy itself, and any other runs it over the
-    /// link's SSH host, the lowest link ID first so the files stay put.
-    fn proxy(&self, merge: &Merge, device: DeviceId, workspace: WorkspaceId) -> Option<String> {
+    /// The `ProxyCommand` that reaches `workspace` on `device`, or why
+    /// none does. A link on this machine runs the proxy itself, and any
+    /// other runs it over the link's SSH host, the lowest link ID first so
+    /// the files stay put. A distro's goes through the `maxd` on its PC.
+    fn proxy(
+        &self,
+        merge: &Merge,
+        device: DeviceId,
+        workspace: WorkspaceId,
+    ) -> Result<String, &'static str> {
         let mut links: Vec<_> = device_links(merge, device).collect();
         links.sort_by_key(|link| (link.route != Route::Local, link.id));
-        links.iter().find_map(|link| match &link.route {
-            Route::Local => local_proxy(self.maxd.as_deref()?, workspace),
-            Route::Ssh { host } => ssh_proxy(host, workspace),
-        })
+        let guest = workspace.to_string();
+        let mut why = NO_ROUTE;
+        for link in links {
+            let proxy = match &link.route {
+                Route::Local => self
+                    .maxd
+                    .as_deref()
+                    .and_then(|maxd| local_proxy(maxd, &format!("--guest-ssh {guest}")))
+                    .ok_or(NO_ROUTE),
+                Route::Ssh { host } => ssh_proxy(host, workspace).ok_or(NO_ROUTE),
+                // This PC's own `maxd` passes the session on to its distro.
+                Route::Wsl { distro, via: None } => pc_is_new_enough(merge, &Route::Local)
+                    .and_then(|()| {
+                        let maxd = self.maxd.as_deref().filter(|_| wsl::is_distro_name(distro));
+                        let args = format!("--wsl {distro} --guest-ssh {guest}");
+                        maxd.and_then(|maxd| local_proxy(maxd, &args))
+                            .ok_or(NO_ROUTE)
+                    }),
+                Route::Wsl {
+                    distro,
+                    via: Some(host),
+                } => through_pc(merge, distro, host, &[wsl::GUEST_SSH_FLAG, &guest]),
+            };
+            match proxy {
+                Ok(proxy) => return Ok(proxy),
+                Err(reason) if why == NO_ROUTE => why = reason,
+                Err(_) => {}
+            }
+        }
+        Err(why)
     }
 
     /// Writes `config` and `known_hosts` with what `entries` gives, unless
@@ -297,19 +366,16 @@ impl SshFiles {
     /// points.
     fn add_include(&self) -> io::Result<()> {
         let ssh = self.home.join(".ssh");
-        DirBuilder::new()
-            .mode(0o700)
-            .create(&ssh)
-            .or_else(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
-            })?;
+        fsmode::private_dir(&ssh).or_else(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                Ok(())
+            } else {
+                Err(error)
+            }
+        })?;
         let target = self.config_target()?;
         let (text, mode) = match read_limited(&target, MAX_USER_CONFIG) {
-            Ok(text) => (text, fs::metadata(&target)?.mode() & 0o7777),
+            Ok(text) => (text, fsmode::mode_of(&fs::metadata(&target)?) & 0o7777),
             Err(error) if error.kind() == io::ErrorKind::NotFound => (String::new(), 0o600),
             Err(error) => return Err(error),
         };
@@ -344,7 +410,7 @@ impl SshFiles {
             .split_inclusive('\n')
             .filter(|each| each.trim() != line)
             .collect();
-        let mode = fs::metadata(&target)?.mode() & 0o7777;
+        let mode = fsmode::mode_of(&fs::metadata(&target)?) & 0o7777;
         write_atomic(&target, kept.as_bytes(), Atomic::exact(mode))
     }
 
@@ -371,26 +437,33 @@ impl SshFiles {
         text
     }
 
-    /// One container's `Host` entry.
+    /// One container's or distro's `Host` entry. A container's guest
+    /// takes user `agent` and the host key the app knows. A distro's
+    /// session runs as the distro's own user whatever name ssh gives, and
+    /// its key is kept the first time ssh reaches it: the PC's sshd, whose
+    /// key your own `known_hosts` checks, carries that session.
     fn host_block(&self, entry: &Entry) -> String {
         let Entry {
             alias,
-            workspace,
+            key_alias,
             proxy,
-            ..
+            host_key,
         } = entry;
         let dir = &self.spelled;
+        let (user, known, checking) = match host_key {
+            Some(_) => (format!("\x20 User {USER}\n"), KNOWN_HOSTS, "yes"),
+            None => (String::new(), KNOWN_DISTROS, "accept-new"),
+        };
         format!(
             "Host {alias}\n\
-             \x20 User {USER}\n\
+             {user}\
              \x20 ProxyCommand {proxy}\n\
              \x20 IdentityFile \"{dir}/{KEY}\"\n\
              \x20 IdentitiesOnly yes\n\
-             \x20 UserKnownHostsFile \"{dir}/{KNOWN_HOSTS}\"\n\
-             \x20 HostKeyAlias {}\n\
-             \x20 StrictHostKeyChecking yes\n\
+             \x20 UserKnownHostsFile \"{dir}/{known}\"\n\
+             \x20 HostKeyAlias {key_alias}\n\
+             \x20 StrictHostKeyChecking {checking}\n\
              \x20 ForwardAgent no\n",
-            key_alias(*workspace),
         )
     }
 }
@@ -451,18 +524,96 @@ fn key_alias(workspace: WorkspaceId) -> String {
     format!("maxhq-{workspace}")
 }
 
-/// MaxHQ's `known_hosts`, with each entry's host key.
+/// MaxHQ's `known_hosts`, with each container entry's host key.
 fn known_hosts(entries: &[Entry]) -> String {
     entries
         .iter()
-        .map(|entry| format!("{} {}\n", key_alias(entry.workspace), entry.host_key))
+        .filter_map(|entry| {
+            let key = entry.host_key.as_ref()?;
+            Some(format!("{} {key}\n", entry.key_alias))
+        })
         .collect()
+}
+
+/// Whether an editor reaches a folder on a device with `route` through an
+/// entry in the files: a WSL distro on another PC.
+pub fn reaches_by_entry(route: Option<&Route>) -> bool {
+    matches!(route, Some(Route::Wsl { via: Some(_), .. }))
+}
+
+/// The entry for WSL distro `device`, which an editor reaches through the
+/// PC it's on, or why there's none. None of it is there for a device that
+/// isn't a distro on another PC.
+fn distro_entry(merge: &Merge, device: DeviceId) -> Result<Entry, &'static str> {
+    let link = best_link(merge, device).ok_or(NO_ROUTE)?;
+    let Route::Wsl {
+        distro,
+        via: Some(host),
+    } = &link.route
+    else {
+        return Err("Only a container workspace opens in an editor over SSH.");
+    };
+    if !new_enough(link) {
+        return Err("Update maxd in this WSL distro to open it in an editor.");
+    }
+    let proxy = through_pc(merge, distro, host, &[wsl::SSH_FLAG])?;
+    Ok(Entry {
+        alias: wsl_alias(device, distro),
+        key_alias: format!("maxhq-wsl-{device}"),
+        proxy,
+        host_key: None,
+    })
+}
+
+/// The proxy that has the `maxd` on the PC SSH destination `host` reaches
+/// carry `flags` to the `maxd` in its WSL distro `distro`, or why it can't.
+fn through_pc(
+    merge: &Merge,
+    distro: &str,
+    host: &str,
+    flags: &[&str],
+) -> Result<String, &'static str> {
+    pc_is_new_enough(
+        merge,
+        &Route::Ssh {
+            host: host.to_owned(),
+        },
+    )?;
+    let remote = wsl::via_command(distro, flags).ok_or(NO_ROUTE)?;
+    over_ssh(host, &remote).ok_or(NO_ROUTE)
+}
+
+/// Whether the `maxd` the app reaches over `route`, a distro's PC, passes
+/// an editor's session on to its distros. One whose version isn't known
+/// yet gets a try.
+fn pc_is_new_enough(merge: &Merge, route: &Route) -> Result<(), &'static str> {
+    let old = merge.store().entities().any(|entity| {
+        matches!(entity, Entity::DeviceLink(link) if &link.route == route && !new_enough(link))
+    });
+    if old {
+        Err("Update maxd on the PC this WSL distro is on to open it in an editor.")
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether the `maxd` `link` reaches serves an editor's SSH through WSL,
+/// or isn't known not to.
+fn new_enough(link: &DeviceLink) -> bool {
+    link.protocol
+        .is_none_or(|version| version >= WSL_EDITORS_SINCE)
 }
 
 /// The proxy over an SSH link: ssh to the link's host, which runs
 /// `maxd proxy --guest-ssh` there. None for a host that isn't plainly a
 /// host name, which the shell or ssh could read as something else.
 fn ssh_proxy(host: &str, workspace: WorkspaceId) -> Option<String> {
+    over_ssh(host, &format!("{REMOTE_START}{workspace}{REMOTE_END}"))
+}
+
+/// A proxy that runs `remote` over ssh to `host`. None for a host that
+/// isn't plainly a host name.
+fn over_ssh(host: &str, remote: &str) -> Option<String> {
     let plain = !host.is_empty()
         && !host.starts_with('-')
         && host
@@ -471,25 +622,48 @@ fn ssh_proxy(host: &str, workspace: WorkspaceId) -> Option<String> {
     if !plain {
         return None;
     }
-    let remote = format!("{REMOTE_START}{workspace}{REMOTE_END}");
     Some(format!(
         "ssh -o BatchMode=yes -o ControlPath=none {host} {}",
-        quoted(&remote)
+        proxy_word(remote)
     ))
 }
 
-/// The proxy for this machine's own `maxd`, which runs `maxd` itself.
-fn local_proxy(maxd: &Path, workspace: WorkspaceId) -> Option<String> {
+/// The proxy for this machine's own `maxd`, which runs `maxd proxy` with
+/// `args` itself. Only for this module's own arguments, which are plain
+/// words.
+fn local_proxy(maxd: &Path, args: &str) -> Option<String> {
     let maxd = plain_path(maxd)?;
-    Some(format!("{} proxy --guest-ssh {workspace}", quoted(maxd)))
+    Some(format!("{} proxy {args}", proxy_word(&maxd)))
+}
+
+/// `text` as one word of a `ProxyCommand`. On Unix ssh runs the command
+/// through `sh`, so it goes in single quotes. Windows' ssh starts it by
+/// Windows' own rules, which group words in double quotes and read `\"`
+/// as a quote inside them. Only for this module's own words, which hold no
+/// backslash and none of cmd's `&|<>^%`.
+fn proxy_word(text: &str) -> String {
+    if cfg!(windows) {
+        format!("\"{}\"", text.replace('"', "\\\""))
+    } else {
+        quoted(text)
+    }
 }
 
 /// `path` as text that reads the same inside double quotes in an ssh
 /// config and inside single quotes in a shell, with nothing ssh expands.
 /// None for a path that doesn't.
-fn plain_path(path: &Path) -> Option<&str> {
+fn plain_path(path: &Path) -> Option<String> {
     let text = path.to_str()?;
+    // ssh on Windows takes `/` between a path's folders too, so its `\`
+    // is spelled that way rather than read as an escape. A `\\?\` or
+    // network path isn't one it reads plainly.
+    let text = if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.to_owned()
+    };
     let plain = path.is_absolute()
+        && !(cfg!(windows) && text.starts_with("//"))
         && !text
             .chars()
             .any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\' | '$' | '%' | '`'));
@@ -512,7 +686,7 @@ fn client_key(path: &Path) -> io::Result<String> {
             if key.algorithm() != Algorithm::Ed25519 || key.is_encrypted() {
                 return Err(unreadable_key());
             }
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+            fsmode::private_file(path)?;
             key
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => make_key(path)?,
@@ -629,9 +803,25 @@ mod tests {
     /// A view with `workspaces` and a link to [`device`] over `route`.
     fn merge(route: Route, guest_ssh: bool, workspaces: Vec<Workspace>) -> Merge {
         let mut merge = Merge::new();
+        let id = link_to(&mut merge, "devbox", device(), route, guest_ssh, None);
+        let entities = workspaces.into_iter().map(Entity::Workspace).collect();
+        merge.link_event(id, maxhq_client::LinkEvent::Synced(entities));
+        merge
+    }
+
+    /// Adds a connected link `name` to `device` over `route`, whose `maxd`
+    /// speaks `protocol`, and returns its ID.
+    fn link_to(
+        merge: &mut Merge,
+        name: &str,
+        device: DeviceId,
+        route: Route,
+        guest_ssh: bool,
+        protocol: Option<u32>,
+    ) -> LinkId {
         let spec = maxhq_client::LinkSpec {
-            id: LinkId::derive("devbox"),
-            name: "devbox".into(),
+            id: LinkId::derive(name),
+            name: name.into(),
             route: route.clone(),
             fallbacks: Vec::new(),
             last_good: Default::default(),
@@ -640,7 +830,7 @@ mod tests {
         let link = DeviceLink {
             id: spec.id,
             name: spec.name.clone(),
-            device: Some(device()),
+            device: Some(device),
             route,
             state: LinkState::Connected {
                 since: Timestamp(1),
@@ -652,15 +842,84 @@ mod tests {
                 guest_ssh,
                 ..Capabilities::default()
             }),
-            protocol: None,
+            protocol,
             protocol_mismatch: None,
             waiting: Vec::new(),
             routes: Vec::new(),
             claim: None,
         };
         merge.link_event(spec.id, maxhq_client::LinkEvent::Link(Box::new(link)));
-        let entities = workspaces.into_iter().map(Entity::Workspace).collect();
-        merge.link_event(spec.id, maxhq_client::LinkEvent::Synced(entities));
+        spec.id
+    }
+
+    /// The device of WSL distro `Ubuntu`.
+    fn distro() -> DeviceId {
+        DeviceId::derive("ubuntu")
+    }
+
+    /// The route to `Ubuntu` on the PC at `dev@pc`.
+    fn through_the_pc() -> Route {
+        Route::Wsl {
+            distro: "Ubuntu".into(),
+            via: Some("dev@pc".into()),
+        }
+    }
+
+    /// The route to `Ubuntu` on this PC.
+    fn on_this_pc() -> Route {
+        Route::Wsl {
+            distro: "Ubuntu".into(),
+            via: None,
+        }
+    }
+
+    /// `text` as the one word ssh runs on the other end, quoted the way
+    /// this OS's ssh takes it.
+    fn remote(text: &str) -> String {
+        if cfg!(windows) {
+            format!("\"{text}\"")
+        } else {
+            format!("'{text}'")
+        }
+    }
+
+    /// A view with [`through_the_pc`]'s distro, a folder workspace `site`
+    /// in it and a link to the PC, each `maxd` speaking the version given.
+    fn distro_view(distro_speaks: Option<u32>, pc_speaks: Option<u32>) -> Merge {
+        let mut merge = Merge::new();
+        let pc = Route::Ssh {
+            host: "dev@pc".into(),
+        };
+        link_to(
+            &mut merge,
+            "pc",
+            DeviceId::derive("pc"),
+            pc,
+            false,
+            pc_speaks,
+        );
+        let id = link_to(
+            &mut merge,
+            "ubuntu",
+            distro(),
+            through_the_pc(),
+            false,
+            distro_speaks,
+        );
+        let site = Workspace {
+            id: WorkspaceId::derive("site"),
+            project: None,
+            device: distro(),
+            location: WorkspaceLocation::Folder {
+                path: "/home/dev/site".into(),
+            },
+            managed: None,
+            clone: None,
+        };
+        merge.link_event(
+            id,
+            maxhq_client::LinkEvent::Synced(vec![Entity::Workspace(site)]),
+        );
         merge
     }
 
@@ -669,12 +928,30 @@ mod tests {
         let dir = temp.0.join("Application Support/MaxHQ/ssh");
         let home = temp.0.join("home");
         fs::create_dir_all(&home).unwrap();
-        SshFiles::open(
-            dir,
-            home,
-            Some(PathBuf::from("/Applications/MaxHQ.app/maxd")),
-        )
-        .unwrap()
+        SshFiles::open(dir, home, Some(PathBuf::from(MAXD))).unwrap()
+    }
+
+    /// The app's own `maxd`, a path that's absolute on this OS.
+    const MAXD: &str = if cfg!(windows) {
+        "C:/Program Files/MaxHQ/maxd.exe"
+    } else {
+        "/Applications/MaxHQ.app/maxd"
+    };
+
+    /// The ssh word that runs `maxd proxy` for `id` on the host: in single
+    /// quotes for Unix's `sh`, in double quotes by Windows' rules.
+    fn remote_word(id: WorkspaceId) -> String {
+        if cfg!(windows) {
+            format!(
+                "\"sh -c 'PATH=\\\"$PATH:$HOME/.local/bin\\\"; export PATH; \
+                 exec maxd proxy --guest-ssh {id}'\""
+            )
+        } else {
+            format!(
+                "'sh -c '\\''PATH=\"$PATH:$HOME/.local/bin\"; export PATH; \
+                 exec maxd proxy --guest-ssh {id}'\\'''"
+            )
+        }
     }
 
     fn ssh_route() -> Route {
@@ -684,7 +961,7 @@ mod tests {
     }
 
     fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().mode() & 0o777
+        fsmode::mode_of(&fs::metadata(path).unwrap()) & 0o777
     }
 
     #[test]
@@ -743,7 +1020,7 @@ mod tests {
         let text = fs::read_to_string(&key).unwrap();
         assert!(text.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
 
-        fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+        fsmode::set_mode(&key, 0o644).unwrap();
         let again = SshFiles::open(files.dir.clone(), files.home.clone(), None).unwrap();
         assert_eq!(again.public_key(), files.public_key());
         assert_eq!(fs::read_to_string(&key).unwrap(), text);
@@ -796,15 +1073,14 @@ mod tests {
             format!(
                 "Host mhq-{name}.{slug}.maxhq\n\
                  \x20 User agent\n\
-                 \x20 ProxyCommand ssh -o BatchMode=yes -o ControlPath=none dev@devbox \
-                 'sh -c '\\''PATH=\"$PATH:$HOME/.local/bin\"; export PATH; \
-                 exec maxd proxy --guest-ssh {id}'\\'''\n\
+                 \x20 ProxyCommand ssh -o BatchMode=yes -o ControlPath=none dev@devbox {}\n\
                  \x20 IdentityFile \"{dir}/id_ed25519\"\n\
                  \x20 IdentitiesOnly yes\n\
                  \x20 UserKnownHostsFile \"{dir}/known_hosts\"\n\
                  \x20 HostKeyAlias maxhq-{id}\n\
                  \x20 StrictHostKeyChecking yes\n\
-                 \x20 ForwardAgent no\n"
+                 \x20 ForwardAgent no\n",
+                remote_word(id)
             )
         };
         let config = fs::read_to_string(files.dir.join(CONFIG)).unwrap();
@@ -852,8 +1128,12 @@ mod tests {
         let local = merge(Route::Local, true, vec![container("web")]);
         files.write_with(|| files.entries(&local)).unwrap();
         let id = WorkspaceId::derive("web");
-        let line =
-            format!("  ProxyCommand '/Applications/MaxHQ.app/maxd' proxy --guest-ssh {id}\n");
+        let maxd = if cfg!(windows) {
+            format!("\"{MAXD}\"")
+        } else {
+            format!("'{MAXD}'")
+        };
+        let line = format!("  ProxyCommand {maxd} proxy --guest-ssh {id}\n");
         assert!(fs::read_to_string(&config).unwrap().contains(&line));
 
         let old = merge(ssh_route(), false, vec![container("web")]);
@@ -887,8 +1167,9 @@ mod tests {
             assert_eq!(ssh_proxy(host, id), None, "{host:?}");
         }
         assert!(ssh_proxy("dev@devbox.example.com", id).is_some());
-        assert_eq!(local_proxy(Path::new("/odd'path/maxd"), id), None);
-        assert_eq!(local_proxy(Path::new("relative/maxd"), id), None);
+        let args = format!("--guest-ssh {id}");
+        assert_eq!(local_proxy(Path::new("/odd'path/maxd"), &args), None);
+        assert_eq!(local_proxy(Path::new("relative/maxd"), &args), None);
     }
 
     #[test]
@@ -941,16 +1222,19 @@ mod tests {
         // An existing config keeps every line and its mode.
         let mine = "Host devbox\n  HostName devbox.example.com\n  User dev\r\n\nHost *\n  ServerAliveInterval 30";
         fs::write(&config, mine).unwrap();
-        fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
+        fsmode::set_mode(&config, 0o644).unwrap();
+        let had = mode(&config);
         files.set_include(&entry, true).unwrap();
         files.set_include(&entry, true).unwrap();
         assert_eq!(
             fs::read_to_string(&config).unwrap(),
             format!("{line}\n{mine}")
         );
-        assert_eq!(mode(&config), 0o644);
+        assert_eq!(mode(&config), had);
     }
 
+    // Making a link on Windows needs Developer Mode.
+    #[cfg(unix)]
     #[test]
     fn a_config_that_links_elsewhere_changes_where_it_points() {
         let temp = TempDir::new();
@@ -961,7 +1245,7 @@ mod tests {
         fs::create_dir_all(&ssh).unwrap();
         let real = temp.0.join("dotfiles-ssh-config");
         fs::write(&real, "Host devbox\n").unwrap();
-        std::os::unix::fs::symlink(&real, ssh.join("config")).unwrap();
+        maxhq_core::fs_ext::symlink(&real, ssh.join("config")).unwrap();
         files.set_include(&entry, true).unwrap();
         assert!(fs::symlink_metadata(ssh.join("config"))
             .unwrap()
@@ -987,21 +1271,26 @@ mod tests {
         let config = ssh.join("config");
         let mine = "Host devbox\r\n  User dev\n\nHost *\n  ServerAliveInterval 30";
         fs::write(&config, mine).unwrap();
-        fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
+        fsmode::set_mode(&config, 0o644).unwrap();
+        let had = mode(&config);
         files.set_include(&entry, true).unwrap();
         files.remove_include().unwrap();
         assert_eq!(fs::read_to_string(&config).unwrap(), mine);
-        assert_eq!(mode(&config), 0o644);
+        assert_eq!(mode(&config), had);
         files.remove_include().unwrap();
         assert_eq!(fs::read_to_string(&config).unwrap(), mine);
 
         // A config that links elsewhere changes where it points, and one
-        // that links to nothing is left alone.
+        // that links to nothing is left alone. Making a link on Windows
+        // needs Developer Mode.
+        if cfg!(windows) {
+            return;
+        }
         fs::remove_file(&config).unwrap();
         let real = temp.0.join("dotfiles-ssh-config");
         let line = files.include_line();
         fs::write(&real, format!("Host devbox\n  {line}  \nHost *\n")).unwrap();
-        std::os::unix::fs::symlink(&real, &config).unwrap();
+        maxhq_core::fs_ext::symlink(&real, &config).unwrap();
         files.remove_include().unwrap();
         assert!(fs::symlink_metadata(&config)
             .unwrap()
@@ -1036,5 +1325,164 @@ mod tests {
             again.set_include(&entry, true).unwrap(),
             SshIncludeState::Included { .. }
         ));
+    }
+
+    #[test]
+    fn a_wsl_distro_on_another_pc_gets_an_entry_through_the_pcs_maxd() {
+        let temp = TempDir::new();
+        let files = files(&temp);
+        let view = distro_view(None, Some(WSL_EDITORS_SINCE));
+        let alias = wsl_alias(distro(), "Ubuntu");
+        assert_eq!(alias, format!("wsl-ubuntu.{}.maxhq", device_slug(distro())));
+        let proxy = format!(
+            "ssh -o BatchMode=yes -o ControlPath=none dev@pc {}",
+            remote("maxd proxy --wsl Ubuntu --ssh")
+        );
+        let entry = Entry {
+            alias: alias.clone(),
+            key_alias: format!("maxhq-wsl-{}", distro()),
+            proxy: proxy.clone(),
+            host_key: None,
+        };
+        // The distro and its folder give one entry between them.
+        assert_eq!(files.entries(&view), std::slice::from_ref(&entry));
+        assert_eq!(
+            files.entry(&view, WorkspaceId::derive("site")),
+            Some(Ok(entry))
+        );
+
+        files.write_with(|| files.entries(&view)).unwrap();
+        let dir = &files.spelled;
+        let config = fs::read_to_string(files.dir.join(CONFIG)).unwrap();
+        let block = format!(
+            "Host {alias}\n\
+             \x20 ProxyCommand {proxy}\n\
+             \x20 IdentityFile \"{dir}/id_ed25519\"\n\
+             \x20 IdentitiesOnly yes\n\
+             \x20 UserKnownHostsFile \"{dir}/known_distros\"\n\
+             \x20 HostKeyAlias maxhq-wsl-{}\n\
+             \x20 StrictHostKeyChecking accept-new\n\
+             \x20 ForwardAgent no\n",
+            distro()
+        );
+        assert!(config.ends_with(&block), "{config}");
+        // ssh keeps the distro's key itself, in a file the app never writes.
+        assert_eq!(fs::read_to_string(files.dir.join(KNOWN_HOSTS)).unwrap(), "");
+        assert!(!files.dir.join(KNOWN_DISTROS).exists());
+    }
+
+    #[test]
+    fn a_distro_on_another_pc_says_which_maxd_to_update() {
+        let temp = TempDir::new();
+        let files = files(&temp);
+        let site = WorkspaceId::derive("site");
+        let old = Some(WSL_EDITORS_SINCE - 1);
+        assert_eq!(
+            files.entry(&distro_view(old, None), site),
+            Some(Err(
+                "Update maxd in this WSL distro to open it in an editor."
+            ))
+        );
+        assert!(files.entries(&distro_view(old, None)).is_empty());
+        assert_eq!(
+            files.entry(&distro_view(None, old), site),
+            Some(Err(
+                "Update maxd on the PC this WSL distro is on to open it in an editor."
+            ))
+        );
+        let new = Some(WSL_EDITORS_SINCE);
+        assert!(matches!(
+            files.entry(&distro_view(new, new), site),
+            Some(Ok(_))
+        ));
+
+        // A distro on this PC opens through the editors' own WSL support,
+        // and an SSH host as it is, so neither gets an entry.
+        assert!(files
+            .entries(&merge(on_this_pc(), false, Vec::new()))
+            .is_empty());
+        assert!(files
+            .entries(&merge(ssh_route(), true, Vec::new()))
+            .is_empty());
+        assert!(reaches_by_entry(Some(&through_the_pc())));
+        for route in [Route::Local, ssh_route(), on_this_pc()] {
+            assert!(!reaches_by_entry(Some(&route)), "{route:?}");
+        }
+        assert!(!reaches_by_entry(None));
+    }
+
+    #[test]
+    fn a_container_in_a_distro_goes_through_the_maxd_that_reaches_it() {
+        let temp = TempDir::new();
+        let files = files(&temp);
+        let id = WorkspaceId::derive("web");
+        let proxy_of = |view: &Merge| files.entry(view, id).unwrap().map(|entry| entry.proxy);
+        let maxd = if cfg!(windows) {
+            format!("\"{MAXD}\"")
+        } else {
+            format!("'{MAXD}'")
+        };
+
+        // This PC's own maxd passes it on to the distro.
+        let mut here = merge(on_this_pc(), true, vec![container("web")]);
+        assert_eq!(
+            proxy_of(&here),
+            Ok(format!("{maxd} proxy --wsl Ubuntu --guest-ssh {id}"))
+        );
+        let this_pc = DeviceId::derive("this");
+        link_to(
+            &mut here,
+            "this",
+            this_pc,
+            Route::Local,
+            false,
+            Some(WSL_EDITORS_SINCE - 1),
+        );
+        assert_eq!(
+            proxy_of(&here),
+            Err("Update maxd on the PC this WSL distro is on to open it in an editor.")
+        );
+
+        // Another PC's maxd does, over ssh.
+        let mut there = merge(through_the_pc(), true, vec![container("web")]);
+        assert_eq!(
+            proxy_of(&there),
+            Ok(format!(
+                "ssh -o BatchMode=yes -o ControlPath=none dev@pc {}",
+                remote(&format!("maxd proxy --wsl Ubuntu --guest-ssh {id}"))
+            ))
+        );
+        let pc = Route::Ssh {
+            host: "dev@pc".into(),
+        };
+        link_to(
+            &mut there,
+            "pc",
+            DeviceId::derive("pc"),
+            pc,
+            false,
+            Some(WSL_EDITORS_SINCE - 1),
+        );
+        assert_eq!(
+            proxy_of(&there),
+            Err("Update maxd on the PC this WSL distro is on to open it in an editor.")
+        );
+    }
+
+    #[test]
+    fn a_distro_alias_is_its_name_in_plain_words_then_its_device() {
+        let slug = device_slug(distro());
+        assert_eq!(
+            wsl_alias(distro(), "Ubuntu_24.04"),
+            format!("wsl-ubuntu-24-04.{slug}.maxhq")
+        );
+        assert_eq!(
+            wsl_alias(distro(), "openSUSE-Tumbleweed"),
+            format!("wsl-opensuse-tumbleweed.{slug}.maxhq")
+        );
+        assert_ne!(
+            wsl_alias(distro(), "Ubuntu"),
+            wsl_alias(DeviceId::derive("other"), "Ubuntu")
+        );
     }
 }

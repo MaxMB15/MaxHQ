@@ -1,27 +1,44 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Spell check that follows macOS: its languages, its learned words and
-// Ignore Spelling. The composer underlines what `checkSpelling` finds and
-// opens `spellingMenu` on a right click.
+// Spell check that follows the system: its languages, its learned words
+// and Ignore Spelling. The composer underlines what `checkSpelling` finds
+// and opens `spellingMenu` on a right click. macOS and Windows check with
+// their own spell checkers, and Linux with the Hunspell dictionaries the
+// distribution installs.
 
 import { t } from "@maxhq/shared/i18n";
-import type { Misspelling, SpellingChoice } from "@maxhq/shared/bindings";
+import type { MissingDictionary, Misspelling, SpellingChoice } from "@maxhq/shared/bindings";
 import { commands } from "@/data/tauri-commands";
 
 import { unwrap } from "./failure";
 import { inApp, onMac } from "./platform";
 
 /**
- * Whether spell check comes from macOS. Where it doesn't, `checkSpelling`
- * finds nothing, so turn on the text area's own `spellcheck` instead.
+ * Whether spell check comes from the system, which it does in the app.
+ * Where it doesn't, `checkSpelling` finds nothing, so turn on the text
+ * area's own `spellcheck` instead.
  */
-export const hasNativeSpelling = (): boolean => inApp() && onMac();
+export const hasNativeSpelling = (): boolean => inApp();
+
+/**
+ * Whether the system can also correct words as you type, which only macOS
+ * does, through the webview's own spell check.
+ */
+export const correctsSpelling = (): boolean => inApp() && onMac();
+
+/**
+ * The languages you use that no installed dictionary checks, with the
+ * package that adds each. Only Linux leaves dictionaries to you, so it's
+ * empty everywhere else.
+ */
+export const missingDictionaries = (): Promise<MissingDictionary[]> =>
+	inApp() ? unwrap(commands.missingDictionaries()) : Promise.resolve([]);
 
 /**
  * The misspelled words in `text`. Offsets count UTF-16 code units, the
- * same as `String.prototype.slice`. Each sentence gets its own language,
- * so English and Dutch can share a message. A 2,000 word message takes
+ * same as `String.prototype.slice`. English and Dutch can share a
+ * message. A 2,000 word message takes
  * about 40 ms, so check after a pause in typing rather than on every key.
  * Empty outside the app.
  */
@@ -60,4 +77,4 @@ export const spellingMenu = (
 			)
 		: Promise.resolve({ kind: "none" });
 
-export type { Misspelling, SpellingChoice };
+export type { MissingDictionary, Misspelling, SpellingChoice };

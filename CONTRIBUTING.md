@@ -13,7 +13,7 @@ pnpm install
 
 `pnpm install` runs `scripts/install-hooks.sh`, which sets `core.hooksPath` to `.githooks` in your clone. Check it with `git config core.hooksPath`.
 
-The Rust tests build on macOS and Linux. On Linux the desktop crate links WebKitGTK, so install the packages that `.github/actions/install-linux-deps/action.yml` lists first. The app itself targets macOS only.
+The Rust tests build on macOS, Linux and Windows. On Linux the desktop crate links WebKitGTK, so install the packages that `.github/actions/install-linux-deps/action.yml` lists first. The desktop app targets all three, and the phone app iOS and Android.
 
 ## The pre-commit hook
 
@@ -35,11 +35,15 @@ Every push to `main` or `dev`, and every pull request, runs these jobs:
 - `ai-files` runs the same checks as steps 1 and 2 of the hook.
 - `rust` runs `cargo fmt --check`, clippy with warnings as errors, and `cargo test --workspace --locked` on Ubuntu.
 - `rust-macos` runs `cargo test --workspace --locked` on macOS.
+- `rust-windows` runs clippy and the workspace tests on Windows, all but the phone core.
+- `desktop-linux` packs the Linux app as a release does, as an AppImage, a `.deb` and an `.rpm`, on Ubuntu 22.04.
+- `desktop-windows` packs the Windows app as a release does, installs it, starts it and fails if it quits within a minute.
+- `android` builds the phone's Rust core for both Android ABIs and the debug APK, and runs the app's JVM tests.
 - `frontend` runs `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and the desktop, phone, shared and script tests. `pnpm lint` first checks that every English string has a translation in each of the other four languages, with the same placeholders.
 - `licenses` runs cargo-deny's license, advisory and source checks, and `node scripts/check-licenses.mjs`.
 - The Linux binaries workflow builds a static `maxd` for `x86_64-unknown-linux-musl` and uploads it as an artifact.
 
-CI can't run the private names check, since `docs/private-patterns.txt` stays on your machine. CI runs clippy on Linux only. The hook runs it on your machine, so on a Mac it also covers code behind `cfg(target_os = "macos")`.
+CI can't run the private names check, since `docs/private-patterns.txt` stays on your machine. CI runs clippy on Linux and Windows. The hook runs it on your machine, so on a Mac it also covers code behind `cfg(target_os = "macos")`.
 
 ## Releases
 

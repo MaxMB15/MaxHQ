@@ -82,7 +82,11 @@ impl<C: Connector> Devices<C> {
     ) -> Result<ActionOutcome, CommandError> {
         if self.app_keys()?.is_own(&public_key) {
             return Err(failed(
-                "This Mac's own app key can't be removed here".into(),
+                concat!(
+                    maxhq_core::this_device!(This),
+                    "'s own app key can't be removed here"
+                )
+                .into(),
             ));
         }
         let key = IdempotencyKey::generate();
@@ -99,10 +103,9 @@ impl<C: Connector> Devices<C> {
     }
 
     fn app_keys(&self) -> Result<&AppKeys, CommandError> {
-        self.core
-            .app_key
-            .get()
-            .ok_or_else(|| failed("This Mac has no app key".into()))
+        self.core.app_key.get().ok_or_else(|| {
+            failed(concat!(maxhq_core::this_device!(This), " has no app key").into())
+        })
     }
 }
 

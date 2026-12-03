@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The Android SDK on a Mac, for the emulator step 8's leases boot.
+//! The Android SDK on a Mac, a Linux device or a Windows device, for the
+//! emulator step 8's leases boot. Only the pinned builds in
+//! [`defs`] differ from one to the next.
 //!
 //! Google's command-line tools go through the installer into maxd's tools
-//! folder, with a JDK from it too when the Mac has no Java that's new
+//! folder, with a JDK from it too when the device has no Java that's new
 //! enough. The SDK itself lives beside them in `tools/android`, where
 //! `sdkmanager` installs `platform-tools`, `emulator` and one system image
 //! for the Mac's CPU, and where detection finds it.
+//!
+//! On Windows the SDK's programs are `.exe` files and the command-line
+//! tools' launchers batch files, as [`program_file`] names them. On Linux
+//! the emulator needs `/dev/kvm`, and on Windows the Windows Hypervisor
+//! Platform, which the emulator test host's detection checks.
 //!
 //! `sdkmanager` asks you to accept each licence. MaxHQ answers its
 //! prompts one at a time, yes only to a licence whose ID and text you
@@ -26,7 +33,7 @@ use maxhq_protocol::state::{HelperTool, ToolKind, ToolPlace};
 pub use licences::Licences;
 
 use super::defs;
-use super::install::{InstallError, Installer, Layout};
+use super::install::{InstallError, Installer, Layout, Source};
 
 /// The JDK, as the installer knows it.
 pub const JDK: ToolKind = ToolKind::Helper {
@@ -47,8 +54,9 @@ const IMAGE_PLATFORM: &str = "android-36";
 /// How the Android SDK installs on this device.
 #[derive(Clone, Debug)]
 pub struct Sdk {
-    /// Whether this device is a Mac, the only place the SDK installs.
-    pub on_mac: bool,
+    /// The target the SDK's builds are picked for: this device's, as
+    /// [`target_for`](super::install::target_for) gives it.
+    pub target: String,
     /// The file that records the licences you accepted, or `None` when
     /// maxd has no data folder.
     pub licences: Option<PathBuf>,
@@ -74,7 +82,7 @@ impl Sdk {
                 .unwrap_or_default(),
         );
         Self {
-            on_mac: cfg!(target_os = "macos"),
+            target: super::install::target_for(crate::identity::TARGET),
             licences: maxhq_core::paths::data_dir().map(|dir| dir.join("licences.json")),
             javas,
             ask_macos: cfg!(target_os = "macos"),
@@ -92,15 +100,25 @@ impl Sdk {
 }
 
 /// Why MaxHQ won't install `kind` here, when it's the JDK or the Android
-/// SDK and this isn't a Mac.
-pub fn refusal(kind: &ToolKind, workspace: bool, on_mac: bool) -> Option<String> {
+/// SDK and there's no build of it for `target`, this device's.
+pub fn refusal(kind: &ToolKind, workspace: bool, target: &str) -> Option<String> {
     if *kind != JDK && *kind != SDK {
         return None;
     }
     if workspace {
-        return Some("The Android SDK goes on the Mac, not in a workspace.".to_owned());
+        return Some("The Android SDK goes on the device, not in a workspace.".to_owned());
     }
-    (!on_mac).then(|| "MaxHQ installs the Android SDK on a Mac only.".to_owned())
+    let built = |kind: &ToolKind| {
+        matches!(
+            defs::plan(kind, false).map(|plan| plan.source),
+            Some(Source::Archive { files, .. }) if files.iter().any(|file| file.target == target)
+        )
+    };
+    (!(built(&JDK) && built(&SDK))).then(|| {
+        "MaxHQ installs the Android SDK on a Mac, and on a Linux or Windows device with \
+         an x86-64 CPU."
+            .to_owned()
+    })
 }
 
 /// The SDK's folder in `layout`, beside the tools the installer keeps.
@@ -119,15 +137,58 @@ pub fn sdk_root_in(home: &Path) -> PathBuf {
 }
 
 /// The Javas that come with Android Studio, and the one MaxHQ installed,
-/// for the user whose home is `home`.
+/// for the user whose home is `home`, on this device.
 pub fn bundled_javas(home: &Path) -> Vec<PathBuf> {
-    vec![
-        PathBuf::from("/Applications/Android Studio.app/Contents/jbr/Contents/Home"),
-        home.join("Applications/Android Studio.app/Contents/jbr/Contents/Home"),
-        PathBuf::from("/opt/android-studio/jbr"),
-        home.join("android-studio/jbr"),
-        PathBuf::from(jdk_home(&Layout::host(&home.to_string_lossy()))),
-    ]
+    bundled_javas_on(std::env::consts::OS, home)
+}
+
+/// [`bundled_javas`] on `os`, as [`std::env::consts::OS`] names it: where
+/// Android Studio's installer puts it for everyone and for you, then the
+/// one MaxHQ installed.
+pub fn bundled_javas_on(os: &str, home: &Path) -> Vec<PathBuf> {
+    let studio = if os == "windows" {
+        vec![
+            PathBuf::from(r"C:\Program Files\Android\Android Studio\jbr"),
+            home.join("AppData")
+                .join("Local")
+                .join("Programs")
+                .join("Android Studio")
+                .join("jbr"),
+        ]
+    } else {
+        vec![
+            PathBuf::from("/Applications/Android Studio.app/Contents/jbr/Contents/Home"),
+            home.join("Applications/Android Studio.app/Contents/jbr/Contents/Home"),
+            PathBuf::from("/opt/android-studio/jbr"),
+            home.join("android-studio/jbr"),
+        ]
+    };
+    let ours = PathBuf::from(jdk_home(&Layout::host(&home.to_string_lossy())));
+    studio.into_iter().chain([ours]).collect()
+}
+
+/// The files of the SDK's programs on Windows: its own programs and Java
+/// are `.exe`, and the command-line tools' launchers are batch files. A
+/// Mac and Linux name each as it is.
+const WINDOWS_FILES: [(&str, &str); 5] = [
+    ("java", "java.exe"),
+    ("adb", "adb.exe"),
+    ("emulator", "emulator.exe"),
+    ("sdkmanager", "sdkmanager.bat"),
+    ("avdmanager", "avdmanager.bat"),
+];
+
+/// The file of the SDK's program `name`, such as `adb`, on this device.
+pub fn program_file(name: &str) -> String {
+    program_file_on(std::env::consts::OS, name)
+}
+
+/// [`program_file`] on `os`, as [`std::env::consts::OS`] names it.
+pub fn program_file_on(os: &str, name: &str) -> String {
+    let windows = (os == "windows")
+        .then(|| WINDOWS_FILES.iter().find(|(program, _)| *program == name))
+        .flatten();
+    windows.map_or(name, |(_, file)| *file).to_owned()
 }
 
 /// The packages `sdkmanager` installs for a device of `target`: the
@@ -182,7 +243,10 @@ pub async fn install(
         let root = root.clone();
         async move {
             sdkmanager::run(sdkmanager::Run {
-                program: format!("{root}/cmdline-tools/latest/bin/sdkmanager"),
+                program: format!(
+                    "{root}/cmdline-tools/latest/bin/{}",
+                    program_file("sdkmanager")
+                ),
                 root,
                 java_home: java,
                 args,
@@ -205,9 +269,14 @@ pub async fn install(
     if !ran.declined.is_empty() {
         return Ok(Some(ran.declined));
     }
-    let whole = ["platform-tools/adb", "emulator/emulator"]
+    let whole = [("platform-tools", "adb"), ("emulator", "emulator")]
         .iter()
-        .all(|program| Path::new(&root).join(program).is_file());
+        .all(|(dir, program)| {
+            Path::new(&root)
+                .join(dir)
+                .join(program_file(program))
+                .is_file()
+        });
     if !ran.success || !whole {
         return Err(InstallError::Failed(format!(
             "sdkmanager didn't install the emulator: {}",
@@ -224,16 +293,14 @@ fn link_tools(root: &str, dir: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(&tools)?;
     let latest = tools.join("latest");
     let target = PathBuf::from(format!("{dir}/current"));
-    if std::fs::read_link(&latest).ok().as_ref() == Some(&target) {
+    if maxhq_os::link::resolve(&latest).ok().as_ref() == Some(&target) {
         return Ok(());
     }
-    let new = tools.join(".latest.new");
-    let _ = std::fs::remove_file(&new);
-    std::os::unix::fs::symlink(&target, &new)?;
-    if latest.is_dir() && !latest.is_symlink() {
+    // A folder an earlier install left there, not a link, goes first.
+    if latest.is_dir() && maxhq_os::link::resolve(&latest).is_err() {
         std::fs::remove_dir_all(&latest)?;
     }
-    std::fs::rename(&new, &latest)
+    maxhq_os::link::point(&latest, &target)
 }
 
 /// The first of [`Sdk::javas`] new enough for the command-line tools, or
@@ -268,7 +335,7 @@ async fn macos_java() -> Option<PathBuf> {
 
 /// The major version of the Java in `java_home`, if it runs.
 async fn java_major(java_home: &Path) -> Option<u32> {
-    let java = java_home.join("bin").join("java");
+    let java = java_home.join("bin").join(program_file("java"));
     if !java.is_file() {
         return None;
     }
@@ -304,5 +371,54 @@ async fn quick(program: &Path, args: &[&str]) -> Option<String> {
     Some(text)
 }
 
-#[cfg(test)]
+// The fake SDK tools are sh scripts.
+#[cfg(all(test, unix))]
 mod tests;
+
+#[cfg(test)]
+mod names {
+    use super::*;
+
+    #[test]
+    fn windows_names_the_sdk_s_programs_by_their_files() {
+        for (name, file) in [
+            ("java", "java.exe"),
+            ("adb", "adb.exe"),
+            ("emulator", "emulator.exe"),
+            ("sdkmanager", "sdkmanager.bat"),
+            ("avdmanager", "avdmanager.bat"),
+            ("node", "node"),
+        ] {
+            assert_eq!(program_file_on("windows", name), file);
+            assert_eq!(program_file_on("macos", name), name);
+            assert_eq!(program_file_on("linux", name), name);
+        }
+    }
+
+    #[test]
+    fn each_os_looks_for_android_studio_s_java_then_maxhq_s() {
+        let home = Path::new("/home/someone");
+        let ours = PathBuf::from(jdk_home(&Layout::host("/home/someone")));
+        let mac = bundled_javas_on("macos", home);
+        assert_eq!(
+            mac[0],
+            PathBuf::from("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
+        );
+        assert_eq!(mac.len(), 5);
+        assert_eq!(bundled_javas_on("linux", home), mac);
+        let windows = bundled_javas_on("windows", home);
+        assert_eq!(
+            windows,
+            [
+                PathBuf::from(r"C:\Program Files\Android\Android Studio\jbr"),
+                home.join("AppData")
+                    .join("Local")
+                    .join("Programs")
+                    .join("Android Studio")
+                    .join("jbr"),
+                ours.clone(),
+            ]
+        );
+        assert_eq!(mac.last(), Some(&ours));
+    }
+}

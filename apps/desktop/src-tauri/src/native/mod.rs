@@ -12,24 +12,41 @@
 //! [`Offered`], and the ones that read a file refuse any other path, so a
 //! script in the page can't read your disk through them.
 //!
-//! On other platforms the commands answer with nothing to give, or with
-//! [`NativeError::Unsupported`] where an empty answer would mislead.
+//! Linux and Windows share one implementation over cross-platform crates,
+//! and only spell checking and thumbnails go to each system's own: Hunspell
+//! dictionaries and the freedesktop thumbnail cache on Linux, the system
+//! spell checker and the shell's thumbnails on Windows. The spelling menu's
+//! layout and the thumbnail sizes are the same everywhere.
 
 mod describe;
-// Only macOS checks spelling sentence by sentence, but the tests run
-// everywhere.
-#[cfg(any(target_os = "macos", test))]
+mod fit;
+mod spelling;
 mod text;
+
+// The spell checking and PNG code Linux and Windows share. It's plain
+// Rust, so the tests run everywhere.
+#[cfg(any(target_os = "linux", windows, test))]
+mod encode;
+#[cfg(any(target_os = "linux", windows, test))]
+mod speller;
+
+// Linux's dictionaries and thumbnail cache. The tests run on any Unix.
+#[cfg(any(target_os = "linux", all(unix, test)))]
+mod freedesktop;
+#[cfg(any(target_os = "linux", all(unix, test)))]
+mod hunspell;
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
-#[cfg(not(target_os = "macos"))]
-mod other;
-#[cfg(not(target_os = "macos"))]
-use other as platform;
+#[cfg(any(target_os = "linux", windows))]
+mod portable;
+#[cfg(any(windows, test))]
+pub mod windows;
+#[cfg(any(target_os = "linux", windows))]
+use portable as platform;
 
 use std::path::{Path, PathBuf};
 
@@ -59,9 +76,27 @@ pub struct SpellingMenuLabels {
 
 /// The interface labels on the attachment picker.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[cfg_attr(
+    target_os = "macos",
+    allow(dead_code, reason = "macOS picks files and folders in one panel")
+)]
 pub struct AttachmentPickerLabels {
     pub prompt: String,
     pub message: String,
+    /// Where the picker can't take files and folders together, a question
+    /// asks which first. This is its button for files, in English when
+    /// it's left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub files: Option<String>,
+    /// The question's button for folders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub folder: Option<String>,
+    /// The question's button that cancels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub cancel: Option<String>,
 }
 
 /// A word the spell checker doesn't know.
@@ -96,10 +131,6 @@ pub struct WebviewPoint {
 /// to the focused text through the webview, so they come back as `none`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(
-    not(target_os = "macos"),
-    allow(dead_code, reason = "only macOS has the spelling menu")
-)]
 pub enum SpellingChoice {
     /// The menu closed without a spelling choice.
     None,
@@ -111,8 +142,19 @@ pub enum SpellingChoice {
     /// The word is now ignored everywhere in the app until it quits, so
     /// check the text again.
     Ignored,
-    /// The word is now in your macOS dictionary, so check the text again.
+    /// The word is now in your dictionary, so check the text again. On
+    /// macOS and Windows that's the system's own, which other apps share.
     Learned,
+}
+
+/// A language you use that no installed dictionary checks, and the package
+/// that adds one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct MissingDictionary {
+    /// The language as a BCP 47 tag, such as `nl` or `en-GB`.
+    pub language: String,
+    /// The package to install for it, such as `hunspell-nl`.
+    pub package: String,
 }
 
 /// Why a native command failed.
@@ -179,13 +221,24 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Finds the misspelled words in the composer's text, with the languages
-/// and learned words from System Settings. Each sentence gets its own
-/// language guess, so Dutch and English can share a message. Off macOS
-/// nothing is ever misspelled.
+/// and learned words from the system's settings, so Dutch and English can
+/// share a message: macOS guesses each sentence's language, and elsewhere a
+/// word is misspelled only when none of your languages knows it. On Linux
+/// the languages come from your locale, and a language with no dictionary
+/// installed isn't checked.
 #[tauri::command]
 #[specta::specta]
-pub async fn check_spelling(text: String) -> Result<Vec<Misspelling>, NativeError> {
-    blocking(move || platform::check_spelling(&text)).await
+pub async fn check_spelling(app: AppHandle, text: String) -> Result<Vec<Misspelling>, NativeError> {
+    blocking(move || platform::check_spelling(&app, &text)).await
+}
+
+/// The languages you use that spell check can't check, for Settings to
+/// name with the package that adds each. Only Linux leaves dictionaries to
+/// you, so elsewhere it's always empty.
+#[tauri::command]
+#[specta::specta]
+pub async fn missing_dictionaries(app: AppHandle) -> Result<Vec<MissingDictionary>, NativeError> {
+    blocking(move || platform::missing_dictionaries(&app)).await
 }
 
 /// Shows the spelling menu at a point in the webview. With a misspelled
@@ -424,8 +477,9 @@ async fn read_clipboard_image() -> Result<Response, NativeError> {
 
 /// A thumbnail of a dropped, pasted or picked path as PNG bytes, at most
 /// `size` CSS pixels on a side and `scale` pixels per CSS pixel. Files
-/// without a preview get their Finder icon. An empty body means there's
-/// nothing to show, such as for a file that's gone.
+/// without a preview get their Finder or Explorer icon. An empty body means
+/// there's nothing to show, such as for a file that's gone, or on Linux a
+/// file that's neither a picture nor in the thumbnail cache.
 ///
 /// It answers with raw bytes, which the generated bindings can't describe,
 /// so `src/native/files.ts` wraps it by hand.

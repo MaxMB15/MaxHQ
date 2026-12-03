@@ -14,6 +14,11 @@
 //!
 //! [`Setup`] is the installer maxd runs. The recipe calls [`flow`] itself
 //! with the container it's making.
+//!
+//! On Windows there's no sh. The device itself is the only Windows place,
+//! so each script's step runs in maxd ([`windows`]), and a tool's own
+//! installer, winget or npm runs in PowerShell. `current` is a directory
+//! junction there, and no links go in `bin`.
 
 use std::sync::Arc;
 
@@ -23,12 +28,16 @@ use maxhq_protocol::state::{ToolKind, ToolPlace, ToolState};
 use crate::recipe::{Exec, ExecError, ExecOutput, ExecUser};
 
 pub mod fetch;
+#[cfg(test)]
+pub(crate) mod fixture;
 pub mod flow;
 mod lock;
 pub mod releases;
 pub mod scripts;
-#[cfg(test)]
-pub(crate) mod tests;
+// The tests run the install scripts with sh.
+#[cfg(all(test, unix))]
+mod tests;
+mod windows;
 
 pub use releases::{Publishers, Releases};
 
@@ -67,6 +76,18 @@ pub enum Source {
     },
     /// A Python package, run with uvx.
     Uv {
+        /// The package's name.
+        package: String,
+    },
+    /// A winget package, on Windows, installed for the system as its
+    /// installer puts it. MaxHQ keeps a record of it in the tool's folder.
+    Winget {
+        /// The package's winget id, such as `GitHub.cli`.
+        id: String,
+    },
+    /// An npm package installed with `npm install -g`, on Windows, with the
+    /// Node already there. MaxHQ keeps a record of it in the tool's folder.
+    NpmGlobal {
         /// The package's name.
         package: String,
     },
@@ -171,8 +192,9 @@ impl From<Error> for ExecError {
 }
 
 /// The target a machine's archives are for: the static musl build on
-/// Linux, as maxd's own, and the Apple one on a Mac. It takes a target or
-/// what `uname -m` prints, which counts as Linux.
+/// Linux, as maxd's own, the Apple one on a Mac and the MSVC one on
+/// Windows. It takes a target or what `uname -m` prints, which counts as
+/// Linux.
 pub fn target_for(text: &str) -> String {
     let arch = if text.starts_with("aarch64") || text.starts_with("arm64") {
         "aarch64"
@@ -183,6 +205,8 @@ pub fn target_for(text: &str) -> String {
     };
     if text.contains("apple") {
         format!("{arch}-apple-darwin")
+    } else if text.contains("windows") {
+        format!("{arch}-pc-windows-msvc")
     } else {
         format!("{arch}-unknown-linux-musl")
     }
@@ -262,6 +286,12 @@ impl Layout {
     pub fn dir(&self, kind: &ToolKind) -> String {
         format!("{}/{}", self.tools(), name(kind))
     }
+
+    /// Whether the place runs Windows, where the steps run in maxd and
+    /// PowerShell instead of sh.
+    pub fn windows(&self) -> bool {
+        self.target.contains("-windows")
+    }
 }
 
 /// A place to install in: how to reach it and its layout.
@@ -280,8 +310,19 @@ impl Spot<'_> {
         Ok(self.exec.run(&full, self.layout.user, stdin).await?)
     }
 
-    /// Runs a program through `env`, so a missing one exits 127.
+    /// Runs a program through `env`, so a missing one exits 127. Windows
+    /// has no `env`, so a program that doesn't start exits 127 there too.
     pub async fn command(&self, cmd: &[&str]) -> Result<ExecOutput, Error> {
+        if self.layout.windows() {
+            return match self.exec.run(cmd, self.layout.user, None).await {
+                Err(ExecError::Transport(why)) => Ok(ExecOutput {
+                    status: 127,
+                    stdout: Vec::new(),
+                    stderr: why.into_bytes(),
+                }),
+                other => Ok(other?),
+            };
+        }
         let mut full: Vec<&str> = if self.layout.env.is_empty() {
             vec!["env"]
         } else {
@@ -291,8 +332,12 @@ impl Spot<'_> {
         Ok(self.exec.run(&full, self.layout.user, None).await?)
     }
 
-    /// Runs one of the installer's scripts with `args`.
+    /// Runs one of the installer's scripts with `args`. On Windows maxd
+    /// runs the script's twin itself.
     pub async fn sh(&self, script: &str, args: &[&str]) -> Result<ExecOutput, Error> {
+        if self.layout.windows() {
+            return windows::run(script, args).await;
+        }
         let mut cmd = vec!["sh", "-c", script, "maxhq-install"];
         cmd.extend(args);
         self.run(&cmd, None).await
@@ -310,7 +355,57 @@ impl Spot<'_> {
 
     /// The error for a script that exited badly.
     pub fn failed(&self, script: &str, output: &ExecOutput) -> Error {
+        if self.layout.windows() {
+            return Error::Exec(ExecError::failed(&["maxd", windows::step(script)], output));
+        }
         Error::Exec(ExecError::failed(&["sh", "-c", script], output))
+    }
+
+    /// Downloads `url` to `path`, stopping past `most` bytes, and says what
+    /// arrived. On Windows maxd writes the file itself.
+    pub async fn download(
+        &self,
+        url: &str,
+        path: &str,
+        most: Option<u64>,
+        progress: fetch::Progress<'_>,
+    ) -> Result<fetch::Fetched, Error> {
+        if self.layout.windows() {
+            return fetch::download_here(url, std::path::Path::new(path), most, progress)
+                .await
+                .map_err(|why| Error::Exec(ExecError::Transport(why)));
+        }
+        Ok(self
+            .exec
+            .download(url, path, self.layout.user, most, progress)
+            .await?)
+    }
+
+    /// Removes `path` and all in it, if it's there.
+    pub async fn clear(&self, path: &str) -> Result<(), Error> {
+        if self.layout.windows() {
+            return windows::clear(path).await;
+        }
+        self.run(&["rm", "-rf", path], None).await.map(drop)
+    }
+
+    /// Runs `script` in Windows PowerShell, with each of `vars` set first
+    /// as a variable holding its value as plain text.
+    pub async fn powershell(
+        &self,
+        script: &str,
+        vars: &[(&str, &str)],
+    ) -> Result<ExecOutput, Error> {
+        let script = windows::powershell_script(script, vars);
+        let encoded = maxhq_core::shell::powershell::encoded(&script);
+        let cmd = [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-EncodedCommand",
+            encoded.as_str(),
+        ];
+        Ok(self.exec.run(&cmd, self.layout.user, None).await?)
     }
 }
 

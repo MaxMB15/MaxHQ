@@ -29,6 +29,7 @@ import { DevicesScreen } from "./features/devices/DevicesScreen";
 import { LicencesScreen } from "./features/devices/LicencesScreen";
 import { DiagramRenderer } from "./features/diagrams/DiagramRenderer";
 import { InboxScreen } from "./features/inbox/InboxScreen";
+import { KeepComputerWording } from "./features/macs/useMacs";
 import { NewAgentScreen } from "./features/new-agent/NewAgentScreen";
 import { NoteScreen } from "./features/notes/NoteScreen";
 import { NotesScreen } from "./features/notes/NotesScreen";
@@ -64,6 +65,7 @@ import {
 import { pushNavigation, PushSetup } from "./push/PushSetup";
 import { ServicesProvider } from "./services";
 import { color } from "./theme";
+import { ChooseSheet } from "./ui/ChooseSheet";
 import { PictureViewer } from "./ui/Picture";
 
 const Stack = createNativeStackNavigator<Screens>();
@@ -158,6 +160,7 @@ export const App = () => {
 		<SafeAreaProvider>
 			<ServicesProvider source={source} phone={phone}>
 				<PushSetup />
+				<KeepComputerWording />
 				<NavigationContainer ref={pushNavigation} theme={theme} linking={linking}>
 					<Stack.Navigator screenOptions={SCREEN}>
 						<Stack.Screen name="Inbox" component={InboxScreen} />
@@ -241,6 +244,7 @@ export const App = () => {
 				</NavigationContainer>
 				<PromptAlerts />
 				<PictureViewer />
+				<ChooseSheet />
 				<VisualScreen />
 				<DiagramRenderer />
 				<StatusBar style="light" />

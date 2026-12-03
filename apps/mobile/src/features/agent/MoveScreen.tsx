@@ -12,7 +12,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { failureOf } from "@maxhq/shared/agent-view/answer";
 import {
@@ -31,6 +31,7 @@ import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { Hint, Part, TextField } from "../tasks/fields";
 import { Picker } from "../tasks/Picker";
@@ -54,7 +55,7 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 			<View style={styles.screen}>
 				<Header
 					title={t("Move to…")}
-					sheet={Platform.OS === "ios"}
+					sheet
 					back={{ label: t("Close"), onPress: close, close: true }}
 				/>
 				<Text style={styles.gone}>{t("This agent is gone.")}</Text>
@@ -96,12 +97,12 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 	const there = form.device === null ? "" : deviceName(view, form.device);
 	const status = error ?? form.problem;
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={t("Move {{title}} to another device", {
 					title: agent.title || t("This agent"),
 				})}
-				sheet={Platform.OS === "ios"}
+				sheet
 				back={{ label: t("Cancel"), onPress: close, close: true }}
 			/>
 			<ScrollView
@@ -180,7 +181,7 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 				/>
 				{home !== null && !allowed ? <NeedsSwitch /> : null}
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

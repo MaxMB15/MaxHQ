@@ -14,9 +14,9 @@
 // instead, and the row's chevron still lists the editors. Any pick becomes the
 // last editor used, kept in localStorage for every window, and the buttons use
 // it unless the default editor setting fixes them on one or hides them. A
-// container goes over SSH to MaxHQ's alias for it, so until your
-// `~/.ssh/config` includes MaxHQ's, a pick first asks whether the app may add
-// that one line.
+// container, and a WSL distro on another PC, go over SSH to MaxHQ's alias for
+// them, so until your `~/.ssh/config` includes MaxHQ's, a pick first asks
+// whether the app may add that one line.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
@@ -42,7 +42,12 @@ import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { BACKDROP, POPUP, Title } from "@/workspaces/new-workspace";
 import type { AgentId, SshIncludeState, WorkspaceId } from "@maxhq/shared/bindings";
 import type { Editors } from "@maxhq/shared/data/source";
-import { type EditorReach, editorReach, preferredEditor } from "@maxhq/shared/editor/open";
+import {
+	type EditorReach,
+	editorReach,
+	preferredEditor,
+	reachesByEntry,
+} from "@maxhq/shared/editor/open";
 import { cn } from "@/lib/utils";
 import { runPlace } from "@maxhq/shared/terminal/shell";
 import { errorText } from "@maxhq/shared/timeline/store";
@@ -51,7 +56,7 @@ import { linkForDevice } from "@maxhq/shared/view/select";
 import { useRow } from "@maxhq/shared/agent-view/context";
 import { editorPrefsOf, setLast } from "./editor-prefs";
 import { MENU_KEY } from "./run-menu";
-import { baseName } from "@maxhq/shared/agent-view/format";
+import { nameOf } from "@maxhq/shared/folders/path";
 import { viewerKind } from "@maxhq/shared/agent-view/viewer-files";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -101,21 +106,26 @@ export const useOpenIn = (workspace: WorkspaceId | undefined): OpenIn | null => 
 	const link = useView((s) => (found ? linkForDevice(s.view, found.device) : undefined));
 	const { last, fixed } = useStore(editorPrefsOf(services));
 	// A container's alias comes once it runs and its guest reports a host
-	// key, so the state is asked again when either changes.
+	// key, and a distro's follows its link's route and maxd, so the state is
+	// asked again when any of them changes.
 	const queries = useQueryClient();
-	const container = found?.location.type === "container" ? found : undefined;
+	const entry = found && reachesByEntry(found, link) ? found : undefined;
+	const route = entry && link ? link.route : null;
+	const protocol = entry && link ? (link.protocol ?? null) : null;
 	const includeKey = useMemo(
 		() => [
 			SSH_INCLUDE,
-			container?.id,
-			container?.managed?.state.state ?? null,
-			container?.managed?.ssh_host_key ?? null,
+			entry?.id,
+			entry?.managed?.state.state ?? null,
+			entry?.managed?.ssh_host_key ?? null,
+			route,
+			protocol,
 		],
-		[container]
+		[entry, route, protocol]
 	);
 	const { data: answered, error: unchecked } = useQuery({
 		queryKey: includeKey,
-		queryFn: container ? () => source.sshInclude(container.id) : skipToken,
+		queryFn: entry ? () => source.sshInclude(entry.id) : skipToken,
 	});
 	const include = useMemo<SshIncludeState | undefined>(
 		() =>
@@ -187,6 +197,8 @@ const reachDetail = (reach: EditorReach): string | null => {
 			return null;
 		case "remote":
 			return translate("Over SSH to {{host}}", { host: reach.host });
+		case "wsl":
+			return translate("Through WSL in {{distro}}", { distro: reach.distro });
 		case "ask":
 			return translate("Over SSH to {{host}}, after one line of setup", { host: reach.host });
 		case "declined":
@@ -208,7 +220,8 @@ type Pick = { readonly editor: EditorChoice; readonly at?: OpenAt };
 type Report = (editor: EditorChoice, failure: string) => void;
 
 /**
- * The SSH setup a container needs before an editor reaches it. While the
+ * The SSH setup a container, or a WSL distro on another PC, needs before an
+ * editor reaches it. While the
  * app may still ask, it says what line it adds. Once you've said no, it
  * shows the entry to copy, and can still add the line.
  */
@@ -258,12 +271,21 @@ const SshSetupDialog = ({
 		<div className="flex flex-col gap-3.5">
 			{reach.kind === "ask" ? (
 				<>
-					<Title>{translate("Let editors reach this container")}</Title>
+					<Title>
+						{reach.target === "distro"
+							? translate("Let editors reach this WSL distro")
+							: translate("Let editors reach this container")}
+					</Title>
 					<Dialog.Description className="text-[12.5px] text-muted-foreground">
-						{translate(
-							"MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach its containers, such as {{host}}. It changes nothing else.",
-							{ host: reach.host }
-						)}
+						{reach.target === "distro"
+							? translate(
+									"MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach WSL distros on other PCs, such as {{host}}. It changes nothing else.",
+									{ host: reach.host }
+								)
+							: translate(
+									"MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach its containers, such as {{host}}. It changes nothing else.",
+									{ host: reach.host }
+								)}
 					</Dialog.Description>
 					<pre aria-label={translate("The line MaxHQ adds")} className={MONO}>
 						{reach.line}
@@ -271,7 +293,11 @@ const SshSetupDialog = ({
 				</>
 			) : (
 				<>
-					<Title>{translate("Add this container to your SSH config")}</Title>
+					<Title>
+						{reach.target === "distro"
+							? translate("Add this WSL distro to your SSH config")
+							: translate("Add this container to your SSH config")}
+					</Title>
 					<Dialog.Description className="text-[12.5px] text-muted-foreground">
 						{translate(
 							"Copy this entry into your ~/.ssh/config so {{label}} can reach {{host}}, then open it. Or let MaxHQ add its one line after all.",
@@ -726,7 +752,7 @@ const ShowFileButton = ({ path, line }: { path: string; line?: number }) => {
 	const openIn = useOpenIn(workspace);
 	const [failure, setFailure] = useState<string | null>(null);
 	const { choose, dialog } = usePick(openIn, (_editor, why) => setFailure(why));
-	const name = baseName(path);
+	const name = nameOf(path);
 	const editors = openIn && !blocked(openIn.reach) ? openIn.editors : [];
 	return (
 		<>
@@ -811,7 +837,7 @@ const EditFileButton = ({ path, line }: { path: string; line?: number }) => {
 	if (!openIn?.preferred || blocked(openIn.reach)) return null;
 	const { preferred } = openIn;
 	const label = translate("Open {{baseName}} in {{label}}", {
-		baseName: baseName(path),
+		baseName: nameOf(path),
 		label: preferred.label,
 	});
 

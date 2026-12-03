@@ -8,14 +8,16 @@
 // same, the placement and keep-awake choices, and why a part can't change.
 
 import { setsEffort } from "../agent-view/effort";
-import type { DeviceId } from "../bindings";
+import { type DeviceId, FCM_SINCE } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
 import { t } from "../i18n";
+import { wordingFor } from "../lib/os";
 import { localSettingsOf, sameLocalSettings } from "../local-models/models";
 import { runsLocalModels } from "../local-models/select";
 import type { Option } from "../new-agent/spec";
 import { sameTestHostSettings, testHostSettingsOf } from "../test-hosts/hosts";
 import type { ViewState } from "../view/replica";
+import { linkForDevice } from "../view/select";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
@@ -60,6 +62,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		skill_library: kept?.skill_library ?? null,
 		network: kept?.network ?? {},
 		test_hosts: testHostSettingsOf(view, device),
+		windows_shell: kept?.windows_shell ?? "auto",
 	};
 };
 
@@ -82,6 +85,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.history_mib === b.history_mib &&
 	a.claude_setup_token === b.claude_setup_token &&
 	a.shell_integration === b.shell_integration &&
+	a.windows_shell === b.windows_shell &&
 	a.read_other_agents === b.read_other_agents &&
 	a.claude_artifacts === b.claude_artifacts &&
 	a.dispatcher_acts === b.dispatcher_acts &&
@@ -113,47 +117,102 @@ export const PLACEMENT_OPTIONS: readonly Option[] = [
 	},
 ];
 
-/** When a Mac's `maxd` keeps it awake. */
-export const KEEP_AWAKE_OPTIONS: readonly Option[] = [
-	{
-		value: "charger",
-		get label() {
-			return t("On the charger");
+/**
+ * Whether `device` is a Mac, or a Linux or Windows device whose `maxd` came
+ * with the port: protocol FCM_SINCE, the port's first, is also the first
+ * whose `maxd` holds those systems awake and reads Cursor's login there.
+ * An older one does neither, so its settings would do nothing.
+ */
+const macOrPortedPc = (view: ViewState, device: DeviceId): boolean => {
+	const os = view.tables.device.get(device)?.os;
+	if (os === "macos") return true;
+	if (os !== "linux" && os !== "windows") return false;
+	const protocol = linkForDevice(view, device)?.protocol ?? null;
+	return protocol !== null && protocol >= FCM_SINCE;
+};
+
+/** Whether a device's `maxd` can keep it from sleeping. */
+export const keepsAwake = (view: ViewState, device: DeviceId): boolean =>
+	macOrPortedPc(view, device);
+
+/** Whether a device's `maxd` can read this month's Cursor usage. */
+export const readsCursorUsage = (view: ViewState, device: DeviceId): boolean =>
+	macOrPortedPc(view, device);
+
+/**
+ * The Cursor usage card's note and line for the systems of the devices it
+ * lists. A Mac's `maxd` reads the Cursor CLI's login from the Keychain, and
+ * a Linux or Windows one from the CLI's own auth.json, so a card with both
+ * says both. A Mac-only card keeps the Mac's words.
+ */
+export const cursorUsageText = (
+	oses: readonly (string | null | undefined)[]
+): { readonly hint: string; readonly sub: string } => {
+	const pc = oses.find((os) => wordingFor(os) !== undefined);
+	const wording = { context: wordingFor(pc) };
+	return {
+		hint: t("Off by default. One Mac covers the whole account", wording),
+		sub:
+			pc !== undefined && oses.includes("macos")
+				? t(
+						"maxd reads the Cursor CLI's saved login from the Keychain on a Mac, where macOS asks you once to allow it, and from the CLI's auth.json file on Linux and Windows. It then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.",
+						wording
+					)
+				: t(
+						"maxd reads the Cursor CLI's saved login from the Keychain, and macOS asks you once to allow it. It then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.",
+						wording
+					),
+	};
+};
+
+/** When a device's `maxd` keeps it awake, worded for the device's system. */
+export const keepAwakeOptions = (os: string | null | undefined): readonly Option[] => {
+	const wording = { context: wordingFor(os) };
+	return [
+		{
+			value: "charger",
+			get label() {
+				return t("On the charger");
+			},
+			get detail() {
+				return t(
+					"Awake whenever it's plugged in. On battery, only while an agent is working.",
+					wording
+				);
+			},
 		},
-		get detail() {
-			return t("Awake whenever it's plugged in. On battery, only while an agent is working.");
+		{
+			value: "always",
+			get label() {
+				return t("Always");
+			},
+			get detail() {
+				return t(
+					"Awake whenever maxd runs, on battery too. A Mac left unplugged runs until its battery is low.",
+					wording
+				);
+			},
 		},
-	},
-	{
-		value: "always",
-		get label() {
-			return t("Always");
+		{
+			value: "working",
+			get label() {
+				return t("While agents work");
+			},
+			get detail() {
+				return t("Awake only while an agent on this Mac is working.", wording);
+			},
 		},
-		get detail() {
-			return t(
-				"Awake whenever maxd runs, on battery too. A Mac left unplugged runs until its battery is low."
-			);
+		{
+			value: "off",
+			get label() {
+				return t("Off");
+			},
+			get detail() {
+				return t("MaxHQ never keeps this Mac awake, even while an agent works.", wording);
+			},
 		},
-	},
-	{
-		value: "working",
-		get label() {
-			return t("While agents work");
-		},
-		get detail() {
-			return t("Awake only while an agent on this Mac is working.");
-		},
-	},
-	{
-		value: "off",
-		get label() {
-			return t("Off");
-		},
-		get detail() {
-			return t("MaxHQ never keeps this Mac awake, even while an agent works.");
-		},
-	},
-];
+	];
+};
 
 /** Names to pick from, such as a host's Incus networks, each its own label. */
 export const nameOptions = (names: readonly string[]): Option[] =>

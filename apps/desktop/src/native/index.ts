@@ -7,8 +7,11 @@
 export { NativeFailure } from "./failure";
 export {
 	checkSpelling,
+	correctsSpelling,
 	hasNativeSpelling,
+	missingDictionaries,
 	spellingMenu,
+	type MissingDictionary,
 	type Misspelling,
 	type SpellingChoice,
 } from "./spelling";

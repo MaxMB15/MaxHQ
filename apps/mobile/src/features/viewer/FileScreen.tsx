@@ -5,9 +5,11 @@
 // it: its name and path at the top, then the file. It comes through the
 // media cache, up to the viewer's limit for its kind, and a larger one waits
 // for Show anyway. What it draws as is in file.ts. More holds Copy path, and
-// Share on iOS, where Save to Files is, or Save on Android, which puts it in
-// a folder you pick, as a visual's Save as .html does. A file the viewer
-// hasn't fetched whole, such as one too large to show, downloads first.
+// Share on iOS, where Save to Files is, or on Android both Share, which hands
+// it to another app, and Save, which puts it in a folder you pick, as a
+// visual's Save as .html does. A PDF draws through PdfPage, a web view on
+// iOS and the system's renderer on Android. A file the viewer hasn't
+// fetched whole, such as one too large to show, downloads first.
 // How far it has got shows in the note in the file's place, or under the
 // file's name once the file itself shows, as after Show anyway, and Cancel
 // is in the note or in More.
@@ -15,11 +17,10 @@
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import * as Clipboard from "expo-clipboard";
-import { Directory, File, FileMode, Paths } from "expo-file-system";
+import { File, FileMode } from "expo-file-system";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Image, Platform, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WebView } from "react-native-webview";
 
 import { BINARY_SNIFF, looksBinary, textLines } from "@maxhq/shared/agent-view/code-text";
 import {
@@ -30,17 +31,15 @@ import {
 	useDownload,
 } from "@maxhq/shared/agent-view/downloads";
 import { FULL_LIMIT, loadMedia, mediaLost, useMedia } from "@maxhq/shared/agent-view/media";
-import {
-	fileName,
-	folderOf,
-	showAnywayBlocked,
-	viewerLimit,
-} from "@maxhq/shared/agent-view/viewer-files";
+import { showAnywayBlocked, viewerLimit } from "@maxhq/shared/agent-view/viewer-files";
+import { nameOf, parentOf } from "@maxhq/shared/folders/path";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
 
 import { urlOf } from "../../data/native-source";
 import type { ScreenProps } from "../../navigation";
+import { platform } from "../../platform";
+import { saveAs, shareAs, sharesBesideSave } from "../../platform/save";
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -49,49 +48,48 @@ import { Spinner } from "../../ui/Dot";
 import { Header, IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
 import { MarkdownText } from "../../ui/MarkdownText";
+import { Zoomable } from "../../ui/Zoomable";
 import { CodeLines } from "./CodeLines";
 import { binaryNote, fileNote, headerSaveText, lookOf, mimeOf, noViewNote, saveText } from "./file";
+import { PdfPage } from "./PdfPage";
 
 // The words of an error something threw.
 const said = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** What Save or Share is called here. */
-const saveLabel = (): string => (Platform.OS === "ios" ? t("Share") : t("Save"));
+/**
+ * How a file leaves the app: Save, which on iOS is the share sheet, or on
+ * Android Share as well, to hand it to another app.
+ */
+type Way = "save" | "share";
+
+/** The ways this phone offers, in the order they show. */
+const WAYS: readonly Way[] = sharesBesideSave ? ["share", "save"] : ["save"];
+
+/** What a way is called here. */
+const wayLabel = (way: Way): string =>
+	way === "share" || platform.savesByShare ? t("Share") : t("Save");
 
 /**
- * Hands a copy of the file on, through the share sheet on iOS and into a
- * picked folder on Android. A download is `owned`, so it moves rather than
- * copies, and none of it stays behind.
+ * Hands a copy of the file on: through the share sheet on iOS, and on
+ * Android into a picked folder or to an app from the share sheet. A
+ * download is `owned`, so it moves rather than copies, and none of it
+ * stays behind.
  */
-const saveFile = async (url: string, path: string, owned = false): Promise<void> => {
-	const name = fileName(path);
+const saveFile = async (url: string, path: string, way: Way, owned = false): Promise<void> => {
+	const name = nameOf(path);
+	const what = { file: new File(url), owned };
 	try {
-		const file = new File(url);
-		if (Platform.OS === "ios") {
-			// Its own folder, so the copy takes the file's name without meeting the app's own files.
-			const folder = new Directory(Paths.cache, "shared");
-			folder.create({ intermediates: true, idempotent: true });
-			const copy = new File(folder, name);
-			if (owned) await file.move(copy, { overwrite: true });
-			else await file.copy(copy, { overwrite: true });
-			await Share.share({ url: copy.uri });
-			return;
-		}
-		const folder = await Directory.pickDirectoryAsync().catch(() => null);
-		// Closed without picking one.
-		if (!folder) return;
-		await folder.createFile(name, mimeOf(path)).write(await file.bytes());
-		if (owned) file.delete();
-		Alert.alert(t("Saved"), name);
+		if (way === "share") await shareAs(name, mimeOf(path), what);
+		else if (await saveAs(name, mimeOf(path), what)) Alert.alert(t("Saved"), name);
 	} catch (error) {
 		Alert.alert(t("Couldn't save {{what}}", { what: name }), said(error));
 	}
 };
 
 /**
- * Save for the file at `path`: from the viewer's copy at `url` once it has
- * the whole file, and through a download otherwise. A download that ends
- * after the screen closed waits for the next Save.
+ * Save and Share for the file at `path`: from the viewer's copy at `url`
+ * once it has the whole file, and through a download otherwise. A download
+ * that ends after the screen closed waits for the next Save or Share.
  */
 const useSave = (
 	agent: AgentId,
@@ -99,7 +97,7 @@ const useSave = (
 	url: string | null
 ): {
 	readonly download: DownloadState | null;
-	readonly save: () => Promise<void>;
+	readonly save: (way: Way) => Promise<void>;
 	readonly cancel: () => void;
 } => {
 	const { source } = useServices();
@@ -111,8 +109,8 @@ const useSave = (
 			live.current = false;
 		};
 	}, []);
-	const save = async () => {
-		if (url) return saveFile(url, path);
+	const save = async (way: Way) => {
+		if (url) return saveFile(url, path, way);
 		const before = downloadOf(agent, path);
 		if (before?.state === "downloading") return;
 		if (before?.state !== "done" || !new File(urlOf(before.path)).exists)
@@ -122,22 +120,24 @@ const useSave = (
 		// Forgotten either way, since the file moves on and a failure says why now.
 		cancelDownload(source, agent, path);
 		if (landed.state === "failed") {
-			Alert.alert(t("Couldn't save {{what}}", { what: fileName(path) }), landed.reason);
+			Alert.alert(t("Couldn't save {{what}}", { what: nameOf(path) }), landed.reason);
 			return;
 		}
-		await saveFile(urlOf(landed.path), path, true);
+		await saveFile(urlOf(landed.path), path, way, true);
 	};
 	return { download, save, cancel: () => cancelDownload(source, agent, path) };
 };
 
 type Save = ReturnType<typeof useSave>;
 
-/** Save for a file the viewer won't draw, or Cancel while its download is on its way. */
+/** Save, and Share on Android, for a file the viewer won't draw, or Cancel while its download is on its way. */
 const SaveAction = ({ save }: { save: Save }) => {
 	const { t } = useI18n();
 	if (save.download?.state === "downloading")
 		return <Button small label={t("Cancel")} onPress={save.cancel} />;
-	return <Button small label={saveLabel()} onPress={() => void save.save()} />;
+	return WAYS.map((way) => (
+		<Button key={way} small label={wayLabel(way)} onPress={() => void save.save(way)} />
+	));
 };
 
 /**
@@ -225,7 +225,7 @@ const TextFile = ({
 		return (
 			<Note
 				text={t("Couldn't read {{name}}. {{reason}}", {
-					name: fileName(path),
+					name: nameOf(path),
 					reason: read.failure,
 				})}
 			>
@@ -256,7 +256,7 @@ const MarkdownFile = ({
 		return (
 			<Note
 				text={t("Couldn't read {{name}}. {{reason}}", {
-					name: fileName(path),
+					name: nameOf(path),
 					reason: read.failure,
 				})}
 			>
@@ -269,17 +269,17 @@ const MarkdownFile = ({
 			style={styles.fill}
 			contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 24 }]}
 		>
-			<MarkdownText text={read.text} agent={agent} folder={folderOf(path)} />
+			<MarkdownText text={read.text} agent={agent} folder={parentOf(path) ?? ""} />
 		</ScrollView>
 	);
 };
 
-// A picture, filling the space under the header, where a pinch zooms it on iOS.
+// A picture, filling the space under the header, where a pinch zooms it.
 const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: string }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
 	const [box, setBox] = useState<{ width: number; height: number } | null>(null);
-	const name = fileName(path);
+	const name = nameOf(path);
 	return (
 		<View
 			style={styles.fill}
@@ -289,15 +289,7 @@ const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: st
 			}}
 		>
 			{box ? (
-				<ScrollView
-					style={styles.fill}
-					contentContainerStyle={styles.center}
-					maximumZoomScale={5}
-					minimumZoomScale={1}
-					centerContent
-					showsHorizontalScrollIndicator={false}
-					showsVerticalScrollIndicator={false}
-				>
+				<Zoomable content={box} most={5}>
 					<Image
 						accessible
 						accessibilityRole="image"
@@ -314,33 +306,19 @@ const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: st
 						}
 						style={box}
 					/>
-				</ScrollView>
+				</Zoomable>
 			) : null}
 		</View>
 	);
 };
 
-// The page loads only the file itself and runs no script.
-const stays = ({ url }: { url: string }) => url.startsWith("file:") || url.startsWith("about:");
-
-// A PDF, in a web view, which iOS draws.
+// A PDF, or a note in its place when it can't be shown.
 const PdfFile = ({ path, url }: { path: string; url: string }) => {
 	const { t } = useI18n();
 	const [failed, setFailed] = useState(false);
-	if (failed) return <Note text={t("Couldn't show {{name}}.", { name: fileName(path) })} />;
-	return (
-		<WebView
-			source={{ uri: url }}
-			style={styles.web}
-			originWhitelist={["*"]}
-			onShouldStartLoadWithRequest={stays}
-			javaScriptEnabled={false}
-			setSupportMultipleWindows={false}
-			allowsLinkPreview={false}
-			dataDetectorTypes="none"
-			onError={() => setFailed(true)}
-		/>
-	);
+	const name = nameOf(path);
+	if (failed) return <Note text={t("Couldn't show {{name}}.", { name })} />;
+	return <PdfPage url={url} name={name} onError={() => setFailed(true)} />;
 };
 
 /** What the screen shows below its header, as the file's fetch stands. */
@@ -400,7 +378,7 @@ const Body = ({
 	}
 
 	const { url, size } = media;
-	switch (lookOf(path, Platform.OS)) {
+	switch (lookOf(path, platform.opensPdf)) {
 		case "markdown":
 			return <MarkdownFile key={url} agent={agent} path={path} url={url} size={size} />;
 		case "text":
@@ -411,7 +389,7 @@ const Body = ({
 			return <PdfFile key={url} path={path} url={url} />;
 		case "none":
 			return (
-				<Note text={noViewNote(path, size, Platform.OS)} saving={saving}>
+				<Note text={noViewNote(path, size, platform.opensPdf)} saving={saving}>
 					<SaveAction save={save} />
 				</Note>
 			);
@@ -423,7 +401,7 @@ export const FileScreen = ({ navigation, route }: ScreenProps<"File">) => {
 	const { t } = useI18n();
 	const { params } = route;
 	const { agent, path } = params;
-	const name = fileName(path);
+	const name = nameOf(path);
 	const media = useMedia(agent, path);
 	const url = media?.state === "ready" ? media.url : null;
 	const save = useSave(agent, path, url);
@@ -431,9 +409,9 @@ export const FileScreen = ({ navigation, route }: ScreenProps<"File">) => {
 	const more = () =>
 		choose(name, [
 			{ label: t("Copy path"), pick: () => copy(path) },
-			save.download?.state === "downloading"
-				? { label: t("Cancel downloading {{name}}", { name }), pick: save.cancel }
-				: { label: saveLabel(), pick: () => void save.save() },
+			...(save.download?.state === "downloading"
+				? [{ label: t("Cancel downloading {{name}}", { name }), pick: save.cancel }]
+				: WAYS.map((way) => ({ label: wayLabel(way), pick: () => void save.save(way) }))),
 		]);
 	return (
 		<View style={styles.screen}>
@@ -448,7 +426,7 @@ export const FileScreen = ({ navigation, route }: ScreenProps<"File">) => {
 					>
 						{copyLabel(
 							copied,
-							headerSaveText(path, media, save.download, Platform.OS) ?? path
+							headerSaveText(path, media, save.download, platform.opensPdf) ?? path
 						)}
 					</Text>
 				}
@@ -467,10 +445,8 @@ export const FileScreen = ({ navigation, route }: ScreenProps<"File">) => {
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
 	fill: { flex: 1 },
-	center: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
 	path: { color: color.mutedForeground, fontSize: size.meta },
 	page: { paddingHorizontal: 16, paddingTop: 12 },
-	web: { flex: 1, backgroundColor: color.background },
 	note: {
 		flex: 1,
 		alignItems: "center",

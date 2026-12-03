@@ -5,9 +5,10 @@
 // whether a workspace opens in an editor on this Mac, over SSH, or not at all,
 // and which editor the Open in button starts with. The rest is MaxHQ's: the
 // answer comes from the workspace and its device's link, the same way the app
-// decides when it opens one. A container goes over SSH to its alias, once your
-// `~/.ssh/config` includes MaxHQ's or you've said you'll add its entry
-// yourself. The default editor setting is MaxHQ's too.
+// decides when it opens one. A container, and a WSL distro on another PC, go
+// over SSH to MaxHQ's alias for them, once your `~/.ssh/config` includes
+// MaxHQ's or you've said you'll add the entry yourself. The default editor
+// setting is MaxHQ's too.
 
 import { t } from "../i18n";
 
@@ -18,44 +19,76 @@ import type { EditorChoice } from "../data/source";
 export type EditorReach =
 	| { readonly kind: "local" }
 	| { readonly kind: "remote"; readonly host: string }
-	/** A container whose alias needs the `Include` line, which `line` is. */
-	| { readonly kind: "ask"; readonly host: string; readonly line: string }
-	/** A container whose `Include` you said no to. `block` is its entry to copy. */
-	| { readonly kind: "declined"; readonly host: string; readonly block: string }
+	/** A WSL distro on this PC, which the editor opens through its WSL support. */
+	| { readonly kind: "wsl"; readonly distro: string }
+	/** An alias that needs the `Include` line, which `line` is. */
+	| {
+			readonly kind: "ask";
+			readonly host: string;
+			readonly line: string;
+			readonly target: AliasTarget;
+	  }
+	/** An alias whose `Include` you said no to. `block` is its entry to copy. */
+	| {
+			readonly kind: "declined";
+			readonly host: string;
+			readonly block: string;
+			readonly target: AliasTarget;
+	  }
 	| { readonly kind: "unavailable"; readonly reason: string };
+
+/** What an alias reaches, which the SSH setup question names. */
+export type AliasTarget = "container" | "distro";
 
 /** What a container's items say while the app checks its SSH setup. */
 export const CHECKING_SSH = "Checking the SSH setup";
 
 /**
+ * Whether an editor reaches `workspace` through an entry in MaxHQ's SSH
+ * files: a container, or a folder in a WSL distro on another PC, which the
+ * entry reaches through that PC's `maxd`.
+ */
+export const reachesByEntry = (workspace: Workspace, link: DeviceLink | undefined): boolean =>
+	workspace.location.type === "container" ||
+	(link?.route.type === "wsl" && link.route.via !== null);
+
+/**
  * How an editor on this Mac reaches `workspace` through `link`, the link to
  * its device: a folder here opens as it is, and one on another device over
- * that link's SSH host. A container follows `include`, where it stands with
- * your `~/.ssh/config`, which is undefined until the app knows.
+ * that link's SSH host. One that [reachesByEntry] follows `include`, where
+ * it stands with your `~/.ssh/config`, which is undefined until the app
+ * knows.
  */
 export const editorReach = (
 	workspace: Workspace,
 	link: DeviceLink | undefined,
 	include?: SshIncludeState
 ): EditorReach => {
-	if (workspace.location.type === "container") {
+	if (reachesByEntry(workspace, link)) {
+		const target: AliasTarget =
+			workspace.location.type === "container" ? "container" : "distro";
 		switch (include?.type) {
 			case undefined:
 				return { kind: "unavailable", reason: CHECKING_SSH };
 			case "included":
 				return { kind: "remote", host: include.alias };
 			case "ask":
-				return { kind: "ask", host: include.alias, line: include.line };
+				return { kind: "ask", host: include.alias, line: include.line, target };
 			case "declined":
-				return { kind: "declined", host: include.alias, block: include.block };
+				return { kind: "declined", host: include.alias, block: include.block, target };
 			case "unavailable":
 				return { kind: "unavailable", reason: include.reason };
 		}
 	}
 	if (!link) return { kind: "unavailable", reason: t("No route to this device") };
-	return link.route.type === "local"
-		? { kind: "local" }
-		: { kind: "remote", host: link.route.host };
+	switch (link.route.type) {
+		case "local":
+			return { kind: "local" };
+		case "ssh":
+			return { kind: "remote", host: link.route.host };
+		case "wsl":
+			return { kind: "wsl", distro: link.route.distro };
+	}
 };
 
 /**

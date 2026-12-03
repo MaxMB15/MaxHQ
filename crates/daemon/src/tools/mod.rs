@@ -17,13 +17,13 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use maxhq_os::which;
 use maxhq_protocol::message::{ActionOutcome, ToolTarget};
 use maxhq_protocol::model::{Tool, WorkspaceLocation};
 use maxhq_protocol::state::{
@@ -113,29 +113,11 @@ impl HostExec {
                 "MaxHQ doesn't run {name} on the device"
             )));
         }
-        Ok(tokio::process::Command::new(program))
+        Ok(crate::drive::programs::command(program))
     }
 }
 
-/// Starts a process with `start`, trying again for a moment while Linux
-/// says its program is busy. A child that another thread forks while the
-/// program file is still open for writing holds it open until that child
-/// execs, and Linux won't run the file until then.
-pub async fn retry_busy<T, Fut>(mut start: impl FnMut() -> Fut) -> std::io::Result<T>
-where
-    Fut: Future<Output = std::io::Result<T>>,
-{
-    let mut busy = 0;
-    loop {
-        match start().await {
-            Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy && busy < 10 => {
-                busy += 1;
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            started => return started,
-        }
-    }
-}
+pub use maxhq_os::proc::retry_busy;
 
 impl Exec for HostExec {
     fn run<'a>(
@@ -210,12 +192,9 @@ impl Exec for HostExec {
                     "MaxHQ doesn't write files as root on the device".to_owned(),
                 ));
             }
-            use std::os::unix::fs::PermissionsExt;
             tokio::fs::write(path, bytes)
                 .await
-                .and_then(|()| {
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-                })
+                .and_then(|()| maxhq_os::fsmode::set_mode(Path::new(path), mode))
                 .map_err(|err| ExecError::Transport(err.to_string()))
         }
         .boxed()
@@ -231,14 +210,7 @@ impl Probe for SystemProbe {
     }
 
     fn writable(&self, path: &str) -> bool {
-        let Ok(c) = std::ffi::CString::new(path) else {
-            return false;
-        };
-        #[allow(unsafe_code)]
-        // SAFETY: `c` is a valid C string that outlives the call.
-        let writable = unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0;
-        // A folder root owns isn't one to update in, even for root.
-        writable && std::fs::metadata(path).is_ok_and(|meta| meta.uid() != 0 || current_uid() == 0)
+        folder_writable(Path::new(path))
     }
 
     fn small_file(&self, path: &str) -> Option<String> {
@@ -254,7 +226,7 @@ impl Probe for SystemProbe {
     }
 
     fn output(&self, program: &str, args: &[&str]) -> Option<String> {
-        let output = std::process::Command::new(program)
+        let output = crate::drive::programs::std_command(program)
             .args(args)
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -267,10 +239,13 @@ impl Probe for SystemProbe {
     }
 }
 
-#[allow(unsafe_code)]
-fn current_uid() -> u32 {
-    // SAFETY: getuid can't fail.
-    unsafe { libc::getuid() }
+/// Whether this user can write in the folder `path`. A folder root owns
+/// isn't one to update in, unless `maxd` runs as root.
+fn folder_writable(path: &Path) -> bool {
+    let root = maxhq_os::proc::own_ids().is_some_and(|(uid, _)| uid == 0);
+    maxhq_os::fsmode::writable_dir(path)
+        && std::fs::metadata(path)
+            .is_ok_and(|meta| maxhq_os::fsmode::owner_of(&meta) != Some(0) || root)
 }
 
 /// One CLI on the device, as last found.
@@ -349,7 +324,8 @@ impl Tools {
         registry: Arc<dyn Registry>,
         search: Option<OsString>,
     ) -> Self {
-        let home = std::env::var("HOME").ok().filter(|home| !home.is_empty());
+        let home =
+            maxhq_os::home::home_dir().and_then(|home| home.into_os_string().into_string().ok());
         Self {
             hub,
             incus,
@@ -440,8 +416,10 @@ impl Tools {
     }
 
     async fn scan_host(&self, def: &'static Def) -> Option<ToolInfo> {
-        let path = self.find(def.binary)?;
-        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let path = self.find(def)?;
+        let real = std::fs::canonicalize(&path)
+            .map(maxhq_os::path::plain)
+            .unwrap_or_else(|_| path.clone());
         let resolved = {
             let path = path.to_string_lossy().into_owned();
             let real = real.to_string_lossy().into_owned();
@@ -487,12 +465,22 @@ impl Tools {
         })
     }
 
-    fn find(&self, name: &str) -> Option<PathBuf> {
+    /// Where `def`'s command is: on `PATH`, in the usual install folders,
+    /// or on Windows in the folders its own installer uses.
+    fn find(&self, def: &Def) -> Option<PathBuf> {
+        let name = def.binary;
         match &self.search {
-            Some(search) => std::env::split_paths(search)
-                .map(|dir| dir.join(name))
-                .find(|file| file.is_file()),
-            None => crate::service::find_program(name),
+            Some(search) => which::find_in(
+                which::Rules::HOST,
+                name,
+                &[],
+                &which::Env::with_path(Some(search)),
+                &which::Host,
+            ),
+            None => crate::service::find_program(name).or_else(|| {
+                let path = std::env::var_os("PATH");
+                crate::drive::programs::find(name, path.as_deref(), &[], def.cli)
+            }),
         }
     }
 
@@ -707,7 +695,7 @@ impl Tools {
             return refused("That isn't a version MaxHQ can install.".to_owned());
         }
         let workspace = matches!(place, ToolPlace::Workspace { .. });
-        if let Some(reason) = android::refusal(&kind, workspace, self.android.on_mac) {
+        if let Some(reason) = android::refusal(&kind, workspace, &self.android.target) {
             return refused(reason);
         }
         if kind == android::SDK {
@@ -1073,16 +1061,23 @@ async fn container_version(incus: &Incus, instance: &str, def: &Def) -> Option<S
 const MAXHQ_METHOD: &str = "maxhq";
 
 /// True when `real` is the tool MaxHQ installed in `layout`: inside its
-/// folder, or made by the tool's own script MaxHQ ran.
+/// folder, or made by the tool's own script or the package manager MaxHQ
+/// ran, as its `script` or `vendor` record says.
 fn ours(layout: &install::Layout, kind: &ToolKind, real: &Path) -> bool {
     let dir = layout.dir(kind);
-    real.starts_with(&dir) || Path::new(&dir).join("script").is_file()
+    let inside = resolve::normalize(&real.to_string_lossy())
+        .starts_with(&format!("{}/", resolve::normalize(&dir)));
+    inside
+        || ["script", "vendor"]
+            .iter()
+            .any(|record| Path::new(&dir).join(record).is_file())
 }
 
-/// The helpers MaxHQ installed in `layout`, as their records say.
+/// The helpers MaxHQ installed in `layout`, as their records say, and on
+/// Windows the Git Bash you installed yourself.
 fn host_helpers(layout: &install::Layout) -> Vec<ToolInfo> {
     use maxhq_protocol::state::HelperTool;
-    [
+    let archived = [
         HelperTool::Node,
         HelperTool::Uv,
         HelperTool::Gh,
@@ -1090,38 +1085,89 @@ fn host_helpers(layout: &install::Layout) -> Vec<ToolInfo> {
         HelperTool::AndroidSdk,
     ]
     .into_iter()
+    .filter_map(|tool| archived_helper(layout, tool));
+    // On Windows winget installs them, and MaxHQ keeps only its record.
+    let vendored = [
+        HelperTool::Node,
+        HelperTool::Uv,
+        HelperTool::Gh,
+        HelperTool::GitBash,
+    ]
+    .into_iter()
     .filter_map(|tool| {
-        let kind = ToolKind::Helper { tool };
-        let dir = layout.dir(&kind);
-        let record = std::fs::read_to_string(format!("{dir}/current/.install-complete")).ok()?;
-        let line = |key: &str| {
-            record.lines().find_map(|line| {
-                line.strip_prefix(key)
-                    .and_then(|rest| rest.strip_prefix(' '))
-                    .map(str::to_owned)
-            })
-        };
-        let path = match tool {
-            HelperTool::Jdk => Some(format!("{}/bin/java", android::jdk_home(layout))),
-            HelperTool::AndroidSdk => Some(android::sdk_root(layout)),
-            _ => line("link")
-                .and_then(|link| link.split(' ').next().map(str::to_owned))
-                .map(|link| format!("{}/{link}", layout.bin()))
-                .or_else(|| line("entry").map(|entry| format!("{dir}/current/{entry}"))),
-        };
-        Some(ToolInfo {
-            kind,
-            place: ToolPlace::Host,
-            path,
-            version: line("version"),
-            latest: None,
-            owner: ToolOwner::MaxHq,
-            method: MAXHQ_METHOD.to_owned(),
-            update: ToolUpdate::Never,
-            state: ToolState::Idle,
+        let dir = layout.dir(&ToolKind::Helper { tool });
+        let record = std::fs::read_to_string(format!("{dir}/vendor")).ok()?;
+        let record = install::flow::Vendored::read(&record)?;
+        let mut info = helper(tool, Some(record.path), ToolOwner::MaxHq);
+        info.version = Some(record.version);
+        info.method = record.source;
+        Some(info)
+    });
+    let mut helpers: Vec<ToolInfo> = vendored.chain(archived).collect();
+    let git_bash = ToolKind::Helper {
+        tool: HelperTool::GitBash,
+    };
+    if !helpers.iter().any(|info| info.kind == git_bash)
+        && let Some(bash) = maxhq_os::git_bash::find()
+    {
+        let path = Some(bash.to_string_lossy().into_owned());
+        let mut info = helper(HelperTool::GitBash, path, ToolOwner::User);
+        info.method = "Git for Windows".to_owned();
+        helpers.push(info);
+    }
+    helpers
+}
+
+/// A helper on the device, as MaxHQ lists it.
+fn helper(
+    tool: maxhq_protocol::state::HelperTool,
+    path: Option<String>,
+    owner: ToolOwner,
+) -> ToolInfo {
+    ToolInfo {
+        kind: ToolKind::Helper { tool },
+        place: ToolPlace::Host,
+        path,
+        version: None,
+        latest: None,
+        owner,
+        method: MAXHQ_METHOD.to_owned(),
+        update: ToolUpdate::Never,
+        state: ToolState::Idle,
+    }
+}
+
+/// `tool`, when MaxHQ unpacked it into its own folder in `layout`.
+fn archived_helper(
+    layout: &install::Layout,
+    tool: maxhq_protocol::state::HelperTool,
+) -> Option<ToolInfo> {
+    use maxhq_protocol::state::HelperTool;
+    let kind = ToolKind::Helper { tool };
+    let dir = layout.dir(&kind);
+    let record = std::fs::read_to_string(format!("{dir}/current/.install-complete")).ok()?;
+    let line = |key: &str| {
+        record.lines().find_map(|line| {
+            line.strip_prefix(key)
+                .and_then(|rest| rest.strip_prefix(' '))
+                .map(str::to_owned)
         })
-    })
-    .collect()
+    };
+    let path = match tool {
+        HelperTool::Jdk => Some(format!(
+            "{}/bin/{}",
+            android::jdk_home(layout),
+            android::program_file("java")
+        )),
+        HelperTool::AndroidSdk => Some(android::sdk_root(layout)),
+        _ => line("link")
+            .and_then(|link| link.split(' ').next().map(str::to_owned))
+            .map(|link| format!("{}/{link}", layout.bin()))
+            .or_else(|| line("entry").map(|entry| format!("{dir}/current/{entry}"))),
+    };
+    let mut info = helper(tool, path, ToolOwner::MaxHq);
+    info.version = line("version");
+    Some(info)
 }
 
 /// The places [`Tools`] installs into: this device, and the container
@@ -1235,5 +1281,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[cfg(test)]
+// The fake CLIs are sh scripts, and host installs run in sh.
+#[cfg(all(test, unix))]
 mod tests;

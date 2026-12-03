@@ -35,6 +35,7 @@ import { Button } from "../../ui/Button";
 import { Card, CardRow } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Buttons, CardBody, Muted, NoteLine, useAction } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { useRead } from "../pulls/read";
@@ -291,7 +292,7 @@ export const SkillLibraryScreen = ({ navigation }: ScreenProps<"SkillLibrary">) 
 	const [tidies, setTidies] = useState(0);
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={t("Skill library")}
 				subtitle={
@@ -404,7 +405,7 @@ export const SkillLibraryScreen = ({ navigation }: ScreenProps<"SkillLibrary">) 
 					setTidying(null);
 				}}
 			/>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

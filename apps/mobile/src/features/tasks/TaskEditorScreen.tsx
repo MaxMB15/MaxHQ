@@ -14,7 +14,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { type ReactNode, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { DeviceId, Task, Weekday } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -57,6 +57,7 @@ import { Button } from "../../ui/Button";
 import { confirm } from "../../ui/choose";
 import { DateTimeField } from "../../ui/DateTimeField";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { useTaskActions } from "./actions";
 import { AgentPickers } from "./AgentPickers";
@@ -70,6 +71,7 @@ import {
 	RulesFields,
 	SignatureFields,
 } from "./request-fields";
+import { onTheComputer } from "../macs/wording";
 
 /** A line under the form: how the save is going, or why it didn't go through. */
 type Note = { readonly text: string; readonly error: boolean };
@@ -280,7 +282,7 @@ const Form = ({
 										)}
 									</Hint>
 								</View>
-								<Text style={styles.onMac}>{t("On the Mac")}</Text>
+								<Text style={styles.onMac}>{onTheComputer()}</Text>
 							</View>
 						) : (
 							<Hint>{t("The URL shows once, after you save.")}</Hint>
@@ -405,13 +407,13 @@ export const TaskEditorScreen = ({ navigation, route }: ScreenProps<"TaskEditor"
 	const header = (title: string, done?: boolean) => (
 		<Header
 			title={title}
-			sheet={Platform.OS === "ios"}
+			sheet
 			back={{ label: done ? t("Close") : t("Cancel"), onPress: close, close: true }}
 		/>
 	);
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			{id !== undefined && !found ? (
 				<>
 					{header(t("Edit task"), true)}
@@ -425,7 +427,7 @@ export const TaskEditorScreen = ({ navigation, route }: ScreenProps<"TaskEditor"
 					header={header}
 				/>
 			)}
-		</View>
+		</KeyboardScreen>
 	);
 };
 
