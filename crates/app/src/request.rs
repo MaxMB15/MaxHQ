@@ -25,6 +25,7 @@ use maxhq_protocol::ids::{
     LeaseId, LinkId, MoveId, PermissionId, PortId, ProjectId, SignInId, SkillProposalId,
     SkillSourceId, TaskId, TerminalId, TestHostId, TransferId, WorkspaceId,
 };
+use maxhq_protocol::limits::RunawayKind;
 use maxhq_protocol::local_models::ModelAction;
 use maxhq_protocol::message::{
     ActionOutcome, AgentPlace, AgentSpec, AttachmentSource, HostLoad, IgnoredFile, SendMode,
@@ -246,6 +247,17 @@ pub enum Request {
     },
     /// Starts an agent's turn that waits in line for memory now.
     StartNow { agent: AgentId },
+    /// Restarts an idle agent's CLI in place, on the same session.
+    RestartCli { agent: AgentId },
+    /// Clears a runaway from the bell on every device, while it lasts, by
+    /// its kind and its process's pid and start time.
+    ClearRunaway {
+        agent: AgentId,
+        runaway: RunawayKind,
+        pid: u32,
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
+    },
     /// One version of a project note from a device's copy, its head when
     /// `version` is none.
     ReadNote {
@@ -1085,6 +1097,8 @@ pub enum Response {
     StopProcess(ActionOutcome),
     LetProcessRun(ActionOutcome),
     StartNow(ActionOutcome),
+    RestartCli(ActionOutcome),
+    ClearRunaway(ActionOutcome),
     ReadNote(NoteVersion),
     SaveNote(SavedNote),
     NoteHistory(Vec<NoteVersionInfo>),
@@ -1321,6 +1335,8 @@ impl Request {
             Self::StopProcess { .. } => "stop_process",
             Self::LetProcessRun { .. } => "let_process_run",
             Self::StartNow { .. } => "start_now",
+            Self::RestartCli { .. } => "restart_cli",
+            Self::ClearRunaway { .. } => "clear_runaway",
             Self::ReadNote { .. } => "read_note",
             Self::SaveNote { .. } => "save_note",
             Self::NoteHistory { .. } => "note_history",
@@ -1553,6 +1569,8 @@ impl Response {
             Self::StopProcess(_) => "stop_process",
             Self::LetProcessRun(_) => "let_process_run",
             Self::StartNow(_) => "start_now",
+            Self::RestartCli(_) => "restart_cli",
+            Self::ClearRunaway(_) => "clear_runaway",
             Self::ReadNote(_) => "read_note",
             Self::SaveNote(_) => "save_note",
             Self::NoteHistory(_) => "note_history",
@@ -1979,6 +1997,25 @@ impl<C: Connector> App<C> {
             Request::StartNow { agent } => {
                 let action = ClientMessage::StartNow { key, agent };
                 Response::StartNow(devices.act(action).await?)
+            }
+            Request::RestartCli { agent } => {
+                let action = ClientMessage::RestartCli { key, agent };
+                Response::RestartCli(devices.act(action).await?)
+            }
+            Request::ClearRunaway {
+                agent,
+                runaway,
+                pid,
+                start,
+            } => {
+                let action = ClientMessage::ClearRunaway {
+                    key,
+                    agent,
+                    kind: runaway,
+                    pid,
+                    start,
+                };
+                Response::ClearRunaway(devices.act(action).await?)
             }
             Request::ReadNote {
                 device,
@@ -3837,6 +3874,8 @@ mod tests {
             json!({"kind": "stop_process", "agent": a, "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "let_process_run", "agent": a, "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "start_now", "agent": a}),
+            json!({"kind": "restart_cli", "agent": a}),
+            json!({"kind": "clear_runaway", "agent": a, "runaway": "leftover", "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "read_note", "device": mac, "project": project,
                 "note": NoteId::derive("n")}),
             json!({"kind": "save_note", "device": mac, "project": project,
@@ -5068,7 +5107,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 175);
+        assert_eq!(kinds.len() + mac_only.len(), 177);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

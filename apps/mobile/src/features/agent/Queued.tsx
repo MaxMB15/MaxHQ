@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The messages waiting for the turn to end, as dashed bubbles above the
-// compose box, as the desktop shows them. Each can go into the turn now,
-// steered in while it works or sent now past the prompts that wait, go
-// back to the box to edit, or be taken back.
+// The messages waiting for the turn to end, or for memory to free up, as
+// each says, as dashed bubbles above the compose box, as the desktop shows
+// them. Each can go into the turn now, steered in while it works or sent
+// now past the prompts that wait, go back to the box to edit, or be taken
+// back.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { StyleSheet, Text, View } from "react-native";
 
+import { queuedText } from "@maxhq/shared/agent-limits/actions";
 import { SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
 import type { SendMode } from "@maxhq/shared/bindings";
 import { type QueuedMessage, queuedLook } from "@maxhq/shared/composer/send";
@@ -48,7 +50,7 @@ const Bubble = ({
 					<Text style={styles.meta}>{t("{{count}} attachments", { count: files })}</Text>
 				) : null}
 			</View>
-			<Text style={styles.meta}>{t("Queued, sends when this turn ends")}</Text>
+			<Text style={styles.meta}>{queuedText(message)}</Text>
 			<View style={styles.row}>
 				{now !== null ? (
 					<Button

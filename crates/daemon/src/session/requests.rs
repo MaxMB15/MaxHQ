@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use maxhq_core::agents::needs_switch;
+use maxhq_core::tools::admin::AgentRoom;
 use maxhq_core::{context, names, pill_text};
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionKind};
 use maxhq_protocol::context::InlineRef;
@@ -252,7 +253,9 @@ impl Manager {
             | ClientMessage::UnlinkPull { key, .. }
             | ClientMessage::StopProcess { key, .. }
             | ClientMessage::LetProcessRun { key, .. }
-            | ClientMessage::StartNow { key, .. } => *key,
+            | ClientMessage::StartNow { key, .. }
+            | ClientMessage::RestartCli { key, .. }
+            | ClientMessage::ClearRunaway { key, .. } => *key,
             // The connection handles the rest itself.
             ClientMessage::Hello(_)
             | ClientMessage::Sync { .. }
@@ -500,7 +503,12 @@ impl Manager {
             }
             ClientMessage::DeleteAgent { agent, .. } => self.route(key, agent, Ask::Delete),
             ClientMessage::RenameAgent { agent, title, .. } => Some(self.rename(agent, &title)),
-            ClientMessage::SetInbox { agent, change, .. } => Some(self.set_inbox(agent, &change)),
+            ClientMessage::SetInbox { agent, change, .. } => {
+                let before = AgentRoom::of(&self.hub.inbox(agent));
+                let outcome = self.set_inbox(agent, &change);
+                self.note_room(key, agent, before);
+                Some(outcome)
+            }
             ClientMessage::SetProjectHidden {
                 device,
                 project,
@@ -525,10 +533,20 @@ impl Manager {
                 self.stage(key, source);
                 None
             }
-            ClientMessage::SetDeviceSettings { settings, .. } => Some(self.settings(settings)),
+            ClientMessage::SetDeviceSettings { settings, .. } => {
+                let before = self.device_settings().agent_limits;
+                let outcome = self.settings(settings);
+                self.note_device_limits(key, before);
+                Some(outcome)
+            }
             ClientMessage::UpdateDeviceSettings {
                 device, changes, ..
-            } => Some(self.update_settings(device, changes)),
+            } => {
+                let before = self.device_settings().agent_limits;
+                let outcome = self.update_settings(device, changes);
+                self.note_device_limits(key, before);
+                Some(outcome)
+            }
             ClientMessage::WindDown { window_secs, .. } => self.wind_down(key, window_secs),
             ClientMessage::PullsDue { repo, .. } => Some(self.pulls_due(&repo)),
             ClientMessage::LinkPull { agent, number, .. } => Some(self.link_by_you(agent, number)),
@@ -545,6 +563,14 @@ impl Manager {
                 agent, pid, start, ..
             } => Some(self.let_process_run(agent, pid, start)),
             ClientMessage::StartNow { agent, .. } => Some(self.start_now(agent)),
+            ClientMessage::RestartCli { agent, .. } => Some(self.restart_cli(agent)),
+            ClientMessage::ClearRunaway {
+                agent,
+                kind,
+                pid,
+                start,
+                ..
+            } => Some(self.clear_runaway(agent, kind, pid, start)),
             _ => None,
         }
     }

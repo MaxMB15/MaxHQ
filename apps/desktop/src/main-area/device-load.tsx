@@ -18,8 +18,8 @@ import { confirmAndStop } from "@/agent-limits/stop";
 import { useServices } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { SECONDARY, Section, StatusNote } from "@/settings/controls";
-import { findProcess, goneText, hasAgentLimits } from "@maxhq/shared/agent-limits/actions";
-import type { Agent, DeviceId } from "@maxhq/shared/bindings";
+import { commandName, type LoadStop, loadStop } from "@maxhq/shared/agent-limits/actions";
+import type { DeviceId } from "@maxhq/shared/bindings";
 import type { DeviceLoad as Sample } from "@maxhq/shared/data/source";
 import {
 	cpuBars,
@@ -27,7 +27,6 @@ import {
 	LOAD_REFRESH_MS,
 	LOAD_WINDOW_SECS,
 	loadStats,
-	type ProcessRow,
 	processRows,
 } from "@maxhq/shared/fleet/load";
 import type { Diagnostics, UseBucket } from "@maxhq/shared/fleet/wire";
@@ -92,18 +91,6 @@ const History = ({ buckets }: { buckets: readonly UseBucket[] }) => {
 	);
 };
 
-// The command's program, such as "vitest" for "/usr/bin/vitest run".
-const programOf = (command: string): string => command.split(" ")[0]?.split("/").pop() || command;
-
-// The agent that started a row's process, when it can stop it: not the
-// agent's own CLI, as far as its usage says which that is.
-const stopperOf = (view: ViewState, row: ProcessRow): Agent | null => {
-	const agent = row.agent === null ? undefined : view.tables.agent.get(row.agent);
-	if (!agent || !hasAgentLimits(view, agent)) return null;
-	const cli = agent.usage?.top?.some((process) => process.pid === row.pid && process.cli);
-	return cli ? null : agent;
-};
-
 const Processes = ({
 	diagnostics,
 	view,
@@ -111,11 +98,11 @@ const Processes = ({
 }: {
 	diagnostics: Diagnostics;
 	view: ViewState;
-	onStop: (agent: Agent, row: ProcessRow) => void;
+	onStop: (stop: LoadStop) => void;
 }) => {
 	const { t } = useI18n();
 	const rows = processRows(diagnostics, view);
-	const stops = rows.some((row) => stopperOf(view, row) !== null);
+	const stops = rows.some((row) => loadStop(view, row) !== null);
 
 	return (
 		<table
@@ -137,8 +124,8 @@ const Processes = ({
 			</thead>
 			<tbody>
 				{rows.map((p) => {
-					const agent = stopperOf(view, p);
-					const program = programOf(p.command);
+					const stop = loadStop(view, p);
+					const program = commandName(p.command);
 					return (
 						<tr key={p.pid} className="border-t border-row-divider">
 							<td
@@ -163,11 +150,11 @@ const Processes = ({
 							</td>
 							{stops ? (
 								<td className="py-1 pr-4 text-right">
-									{agent ? (
+									{stop ? (
 										<button
 											type="button"
 											aria-label={t("Stop {{name}}", { name: program })}
-											onClick={() => onStop(agent, p)}
+											onClick={() => onStop(stop)}
 											className="inline-flex h-6 cursor-pointer items-center rounded-[5px] border border-input px-2 text-[11px] font-[550] whitespace-nowrap text-status-error-text hover:bg-accent"
 										>
 											{t("Stop")}
@@ -250,15 +237,14 @@ export const DeviceLoad = ({
 
 	const load = live ? sample?.load : null;
 
-	// Stop on a row: the row knows only the pid, so it finds the process in
-	// the agent's tree first, then asks and stops it, and reads again.
-	const stop = async (agent: Agent, row: ProcessRow) => {
+	// Stop on a row asks first, stops the process by its pid and start, and
+	// reads again.
+	const stop = async ({ agent, process }: LoadStop) => {
 		setNote(null);
 		let why: string | null;
 		try {
-			const process = await findProcess(source, agent, row.pid);
-			why = process ? await confirmAndStop(services, agent, process) : goneText();
-			if (process && why === null) setReads((n) => n + 1);
+			why = await confirmAndStop(services, agent, process);
+			if (why === null) setReads((n) => n + 1);
 		} catch (error) {
 			console.warn("Couldn't stop the process", error);
 			why = t("Couldn't reach it. Try again.");
@@ -295,7 +281,7 @@ export const DeviceLoad = ({
 						<Processes
 							diagnostics={diagnostics}
 							view={view}
-							onStop={(agent, row) => void stop(agent, row)}
+							onStop={(row) => void stop(row)}
 						/>
 					) : null}
 					<div className="flex items-center justify-end gap-2.5 border-t border-sidebar-border px-4 py-2.5">

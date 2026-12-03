@@ -334,6 +334,38 @@ describe("openRunaways", () => {
 		expect(openRunaways(view)[1]?.agent).toBe("a3");
 	});
 
+	it("leaves out the runaways someone cleared", () => {
+		const view = applySnapshot({
+			seq: 1,
+			entities: entities({
+				agents: [
+					agent({
+						id: "a1",
+						usage: usage({
+							runaways: [
+								{
+									kind: "memory",
+									process: proc({ pid: 7, start: 70 }),
+									since: NOW - 5 * MIN,
+									cpu: null,
+									cleared: true,
+								},
+								{
+									kind: "cpu",
+									process: proc({ pid: 8, start: 80 }),
+									since: NOW - MIN,
+									cpu: 500,
+									cleared: false,
+								},
+							],
+						}),
+					}),
+				],
+			}),
+		});
+		expect(openRunaways(view).map((open) => open.key)).toEqual(["a1:cpu:8:80"]);
+	});
+
 	it("names a process by its pid and start", () => {
 		expect(processKey({ pid: 12, start: 3456 })).toBe("12:3456");
 	});

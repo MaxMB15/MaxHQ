@@ -49,6 +49,7 @@ import { runName } from "../workflow/select";
 import { mockCliLogins } from "./mock-cli-login";
 import { dispatcherEntities, mockDispatcher } from "./mock-dispatcher";
 import {
+	type LimitCalls,
 	MOCK_MEMORY_MESSAGE,
 	MOCK_WAITING_AGENT,
 	mockLimitCalls,
@@ -497,7 +498,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			});
 		}
 	);
-	const limitCalls: Pick<DataSource, "stopProcess" | "letProcessRun" | "startNow"> = {
+	const limitCalls: LimitCalls = {
 		...limits,
 		startNow: async (agent) => {
 			const result = await limits.startNow(agent);

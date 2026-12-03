@@ -320,6 +320,7 @@ impl Tracker {
                 process: usage_process(biggest, after.contains(&biggest.sample.pid)),
                 since: Timestamp(since),
                 cpu,
+                cleared: false,
             });
         }
         let average = track.cpu.average(RUNAWAY_MS, now);
@@ -334,6 +335,7 @@ impl Tracker {
                 process: usage_process(busiest, after.contains(&busiest.sample.pid)),
                 since: Timestamp(since),
                 cpu: average.unwrap_or(cpu),
+                cleared: false,
             });
         }
         for p in tree.iter().filter(|p| after.contains(&p.sample.pid)) {
@@ -350,6 +352,7 @@ impl Tracker {
                     process: usage_process(p, true),
                     since: Timestamp(ended.unwrap_or(now)),
                     cpu: average,
+                    cleared: false,
                 });
             }
         }
@@ -494,11 +497,11 @@ pub fn moved(old: Option<&AgentUsage>, new: Option<&AgentUsage>) -> bool {
     let pids = |usage: &AgentUsage| -> Vec<(u32, bool)> {
         usage.top.iter().map(|p| (p.pid, p.after_turn)).collect()
     };
-    let runaways = |usage: &AgentUsage| -> Vec<(RunawayKind, u32)> {
+    let runaways = |usage: &AgentUsage| -> Vec<(RunawayKind, u32, u64, bool)> {
         usage
             .runaways
             .iter()
-            .map(|r| (r.kind, r.process.pid))
+            .map(|r| (r.kind, r.process.pid, r.process.start, r.cleared))
             .collect()
     };
     old.memory.abs_diff(new.memory) >= STEP_BYTES
@@ -520,6 +523,7 @@ pub fn device_moved(old: Option<&DeviceLimits>, new: &DeviceLimits) -> bool {
         || old.total != new.total
         || old.waiting != new.waiting
         || old.caps_unavailable != new.caps_unavailable
+        || old.cores != new.cores
         || old.maxd.abs_diff(new.maxd) >= STEP_BYTES
         || old.agents.abs_diff(new.agents) >= STEP_BYTES
 }

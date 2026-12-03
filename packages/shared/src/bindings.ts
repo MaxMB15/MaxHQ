@@ -8,6 +8,8 @@ export const ANSWER_PILLS_SINCE = 31 as const;
 
 export const ARTIFACTS_SINCE = 55 as const;
 
+export const CLEAR_RUNAWAY_SINCE = 79 as const;
+
 export const CLI_LOGIN_SINCE = 35 as const;
 
 export const CLOUD_SERVERS_SINCE = 65 as const;
@@ -46,9 +48,11 @@ export const NOTE_PILLS_SINCE = 28 as const;
 
 export const OLDEST_PROTOCOL_VERSION = 20 as const;
 
-export const PROTOCOL_VERSION = 77 as const;
+export const PROTOCOL_VERSION = 79 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
+
+export const RESTART_CLI_SINCE = 79 as const;
 
 export const SESSIONS_SINCE = 48 as const;
 
@@ -2664,6 +2668,34 @@ key: IdempotencyKey;
 /**  The agent whose turn waits. */
 agent: AgentId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; licence?: never; limit?: never; local_port?: never; lock?: never; mac?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never } | 
 /**
+ *  Restarts an agent's CLI in place: `maxd` ends it and starts it again
+ *  on the same session, so it frees what the CLI built up and goes on
+ *  with no Resume. Refused with why while a turn runs, while it waits
+ *  on you, or when no CLI runs. Since [`RESTART_CLI_SINCE`].
+ */
+({ type: "restart_cli"; 
+/**  Matches the result. */
+key: IdempotencyKey; 
+/**  The agent. */
+agent: AgentId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; licence?: never; limit?: never; local_port?: never; lock?: never; mac?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never } | 
+/**
+ *  Clears a runaway from the bell and the badge on every device. `maxd`
+ *  keeps the clear while the runaway lasts and sends it as
+ *  [`crate::limits::Runaway::cleared`]; a new runaway shows again.
+ *  Since [`CLEAR_RUNAWAY_SINCE`].
+ */
+({ type: "clear_runaway"; 
+/**  Matches the result. */
+key: IdempotencyKey; 
+/**  The agent it's put down to. */
+agent: AgentId; 
+/**  What made it a runaway. */
+kind: RunawayKind; 
+/**  The process, from [`crate::limits::UsageProcess::pid`]. */
+pid: number; 
+/**  When it started. */
+start: number }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; label?: never; lead?: never; lease?: never; licence?: never; limit?: never; local_port?: never; lock?: never; mac?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never } | 
+/**
  *  Reads one version of a project note from the device's copy, its
  *  head when `version` is none. The outcome is
  *  [`ActionOutcome::NoteRead`]. A resend reads again.
@@ -4758,6 +4790,11 @@ export type DeviceLimits = {
 	 *  delegation. Unset when they apply or none is set.
 	 */
 	caps_unavailable?: string | null,
+	/**
+	 *  How many CPU cores the device has, so the cores cap stops there. 0
+	 *  from a `maxd` before [`crate::message::CLEAR_RUNAWAY_SINCE`].
+	 */
+	cores?: number,
 };
 
 /**  A client's connection to one device's `maxd`. */
@@ -9393,6 +9430,17 @@ export type ProcessUse = {
 	rss_now: number,
 	/**  Its most memory, in bytes. */
 	rss_max: number,
+	/**
+	 *  When it started, as [`crate::limits::UsageProcess::start`] gives it,
+	 *  so a row can stop it. None when it couldn't be read, or from a
+	 *  `maxd` before [`CLEAR_RUNAWAY_SINCE`].
+	 */
+	start?: number | null,
+	/**
+	 *  Whether it's the holder `maxd` keeps an agent's CLI in, which ends
+	 *  with its agent rather than on its own. Since [`CLEAR_RUNAWAY_SINCE`].
+	 */
+	holder?: boolean,
 };
 
 /**  How far a run is. */
@@ -9805,7 +9853,10 @@ export type PushKind =
 "error" | 
 /**  An agent finished a turn. */
 "finished" | 
-/**  An agent hit a usage limit. */
+/**
+ *  An agent hit a usage limit, or one of its processes ran away with
+ *  memory or CPU.
+ */
 "limit";
 
 /**  The service a push goes through. */
@@ -10120,6 +10171,13 @@ export type Request =
 { kind: "let_process_run"; agent: AgentId; pid: number; start: number } | 
 /**  Starts an agent's turn that waits in line for memory now. */
 { kind: "start_now"; agent: AgentId } | 
+/**  Restarts an idle agent's CLI in place, on the same session. */
+{ kind: "restart_cli"; agent: AgentId } | 
+/**
+ *  Clears a runaway from the bell on every device, while it lasts, by
+ *  its kind and its process's pid and start time.
+ */
+{ kind: "clear_runaway"; agent: AgentId; runaway: RunawayKind; pid: number; start: number } | 
 /**
  *  One version of a project note from a device's copy, its head when
  *  `version` is none.
@@ -10729,7 +10787,7 @@ export type ResetCreditOutcome =
  *  The answer to a [`Request`], of the same kind. A request that only
  *  does something answers with its kind alone.
  */
-export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
+export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,
@@ -10955,6 +11013,12 @@ export type Runaway = {
 	since: Timestamp,
 	/**  Its average CPU since then, in percent of one core. */
 	cpu: number | null,
+	/**
+	 *  Whether someone cleared it from the bell, on any device, through
+	 *  [`crate::ClientMessage::ClearRunaway`]. The agent's card still shows
+	 *  it.
+	 */
+	cleared?: boolean,
 };
 
 /**  What made an agent a runaway. */

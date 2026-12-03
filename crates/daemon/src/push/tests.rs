@@ -18,6 +18,7 @@ use hyper::{Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use maxhq_protocol::attention::{AttentionEvent, AttentionKind, AttentionOption};
 use maxhq_protocol::ids::{AgentId, AttentionId, PhoneId, WorkspaceId};
+use maxhq_protocol::limits::{AgentUsage, UsageProcess};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{
     Activity, Agent, AgentLink, Control, Vendor, Workspace, WorkspaceLocation,
@@ -773,4 +774,102 @@ async fn push_runs_from_the_hub_on_the_watch_loop() {
     assert_eq!(got.path, format!("/3/device/{TOKEN_A}"));
     assert_eq!(opened(&got, phone("phone-a"))["title"], TITLE_TEXT);
     forget(phone("phone-a"));
+}
+
+/// The agent, idle, with these runaways.
+fn running_away(runaways: Vec<Runaway>) -> Change {
+    let Change::Upsert {
+        value: Entity::Agent(mut agent),
+    } = agent(Activity::Idle)
+    else {
+        unreachable!()
+    };
+    agent.usage = Some(Box::new(AgentUsage {
+        runaways,
+        ..AgentUsage::default()
+    }));
+    Change::Upsert {
+        value: Entity::Agent(agent),
+    }
+}
+
+/// A leftover `vitest` with this process ID.
+fn leftover(pid: u32, cpu: f32, cleared: bool) -> Runaway {
+    Runaway {
+        kind: RunawayKind::Leftover,
+        process: UsageProcess {
+            name: "vitest".into(),
+            pid,
+            start: 7,
+            cpu,
+            memory: 1 << 30,
+            after_turn: true,
+            cli: false,
+        },
+        since: Timestamp(5),
+        cpu,
+        cleared,
+    }
+}
+
+#[tokio::test]
+async fn a_runaway_pushes_once_under_the_limit_switch_and_not_time_sensitive() {
+    let mut h = Harness::new().await;
+    h.push
+        .set_token(phone("phone-a"), token(TOKEN_A, &[PushKind::Limit]));
+    h.push
+        .set_token(phone("phone-b"), token(TOKEN_B, &[PushKind::NeedsInput]));
+    let mut watch = h.watch();
+    watch.observe(vec![running_away(vec![leftover(41, 80.0, false)])]);
+    h.clock.advance(HOLD);
+    assert_eq!(
+        h.send_all(&mut watch).await,
+        [Sent::Done],
+        "phone-b wants prompts only"
+    );
+    let got = h.fake.take();
+    assert_eq!(got[0].path, format!("/3/device/{TOKEN_A}"));
+    assert_eq!(
+        got[0].headers["apns-collapse-id"],
+        format!("runaway:{}:leftover:41:7", agent_id())
+    );
+    let aps = &got[0].body["aps"];
+    for field in ["category", "sound", "interruption-level", "relevance-score"] {
+        assert!(aps.get(field).is_none(), "{field} on a runaway");
+    }
+    let sealed = opened(&got[0], phone("phone-a"));
+    assert_eq!(sealed["title"], TITLE_TEXT);
+    assert_eq!(sealed["body"], "Left vitest running after its turn");
+
+    // The same runaway moving on pushes nothing more.
+    watch.observe(vec![running_away(vec![leftover(41, 95.0, false)])]);
+    h.clock.advance(HOLD);
+    assert!(watch.due().is_empty(), "once per runaway");
+
+    // One cleared inside its hold goes nowhere.
+    let both = vec![leftover(41, 95.0, false), leftover(42, 60.0, false)];
+    watch.observe(vec![running_away(both)]);
+    let cleared = vec![leftover(41, 95.0, false), leftover(42, 60.0, true)];
+    watch.observe(vec![running_away(cleared)]);
+    h.clock.advance(HOLD);
+    assert!(watch.due().is_empty(), "cleared before its push");
+
+    // One that ends and comes back is a new runaway.
+    watch.observe(vec![running_away(Vec::new())]);
+    watch.observe(vec![running_away(vec![leftover(41, 70.0, false)])]);
+    h.clock.advance(HOLD);
+    assert_eq!(h.send_all(&mut watch).await, [Sent::Done]);
+    assert_eq!(h.fake.take().len(), 1);
+}
+
+#[tokio::test]
+async fn a_runaway_open_at_start_pushes_nothing() {
+    let mut h = Harness::new().await;
+    h.tokens(ALL);
+    h.hub.apply([running_away(vec![leftover(41, 80.0, false)])]);
+    let mut watch = h.watch();
+    watch.observe(vec![running_away(vec![leftover(41, 90.0, false)])]);
+    h.clock.advance(HOLD);
+    assert!(watch.due().is_empty());
+    assert!(h.fake.take().is_empty());
 }

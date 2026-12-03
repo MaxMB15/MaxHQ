@@ -215,6 +215,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "AGENT_LIMITS_SINCE",
             maxhq_protocol::message::AGENT_LIMITS_SINCE,
         )
+        .constant(
+            "RESTART_CLI_SINCE",
+            maxhq_protocol::message::RESTART_CLI_SINCE,
+        )
+        .constant(
+            "CLEAR_RUNAWAY_SINCE",
+            maxhq_protocol::message::CLEAR_RUNAWAY_SINCE,
+        )
 }
 
 /// The exporter settings for the generated file.

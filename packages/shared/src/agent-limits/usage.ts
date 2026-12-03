@@ -257,7 +257,7 @@ export const runawayText = (
 	}
 };
 
-/** One runaway open on an agent, for the bell. */
+/** One runaway open on an agent that nobody cleared, for the bell. */
 export type OpenRunaway = {
 	/** Stable while the same process stays a runaway of the same kind. */
 	readonly key: string;
@@ -269,14 +269,20 @@ export type OpenRunaway = {
 export const processKey = (process: Pick<UsageProcess, "pid" | "start">): string =>
 	`${process.pid}:${process.start}`;
 
-/** Every runaway the agents in view report, newest first. */
+/**
+ * Every runaway the agents in view report that nobody cleared from the
+ * bell on any device, newest first. The agent's card shows a cleared one
+ * still.
+ */
 export const openRunaways = (view: ViewState): OpenRunaway[] =>
 	[...view.tables.agent.values()]
 		.flatMap((agent) =>
-			(agent.usage?.runaways ?? []).map((runaway) => ({
-				key: `${agent.id}:${runaway.kind}:${processKey(runaway.process)}`,
-				agent: agent.id,
-				runaway,
-			}))
+			(agent.usage?.runaways ?? [])
+				.filter((runaway) => runaway.cleared !== true)
+				.map((runaway) => ({
+					key: `${agent.id}:${runaway.kind}:${processKey(runaway.process)}`,
+					agent: agent.id,
+					runaway,
+				}))
 		)
 		.sort((a, b) => b.runaway.since - a.runaway.since || a.key.localeCompare(b.key));

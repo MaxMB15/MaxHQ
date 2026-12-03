@@ -339,6 +339,7 @@ fn acts_on(message: &ClientMessage) -> Option<AgentId> {
         | ClientMessage::StopAgent { agent, .. }
         | ClientMessage::DeleteAgent { agent, .. }
         | ClientMessage::StartNow { agent, .. }
+        | ClientMessage::RestartCli { agent, .. }
         | ClientMessage::TerminalOpen { agent, .. }
         | ClientMessage::SessionRun { agent, .. }
         | ClientMessage::SessionShare { agent, .. }

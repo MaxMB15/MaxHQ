@@ -4,9 +4,11 @@
 // An agent's memory and CPU, from its More sheet, as the desktop's agent
 // menu shows them: what it uses and how that splits between its CLI and the
 // tools it started, its busiest processes with Stop, then its own limits:
-// Full speed, Memory limit and Keep loaded, and Restart CLI now. Stop and
-// Restart ask first and say what goes with them; a refusal shows under the
-// row it came from. The numbers come with the view, so the page stays live.
+// Full speed, Memory limit and Keep loaded, and Restart CLI now. Stop asks
+// first and says what goes with it, and waits for the Mac's Let this phone
+// do everything switch. Restart CLI now restarts the CLI in place between
+// turns, so it asks nothing. A refusal shows under the row it came from.
+// The numbers come with the view, so the page stays live.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -20,11 +22,10 @@ import {
 	memoryLimitOptions,
 	memoryLimitValue,
 } from "@maxhq/shared/agent-limits/settings";
+import { restartCli, restartCliFor, stopProcessFor } from "@maxhq/shared/agent-limits/actions";
 import { formatGb, memorySplit, waitingText } from "@maxhq/shared/agent-limits/usage";
-import { canEnd } from "@maxhq/shared/agent-view/controls";
+import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent, InboxChange } from "@maxhq/shared/bindings";
-import { failureOf } from "@maxhq/shared/agent-view/answer";
-import { attempt } from "@maxhq/shared/composer/send";
 import { inboxOf } from "@maxhq/shared/view/inbox";
 
 import type { ScreenProps } from "../../navigation";
@@ -32,11 +33,11 @@ import { useServices, useView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { CardRow } from "../../ui/Card";
-import { confirm } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { Pill } from "../../ui/Pill";
 import { CardBody, type Note, NoteLine } from "../devices/section";
+import { useLetsPhone } from "../phone/everything";
 import { PickRow, SwitchRow } from "../settings/device-parts";
 import {
 	type BusyRow,
@@ -44,12 +45,10 @@ import {
 	type LimitPicks,
 	pendingPicks,
 	pickOf,
-	restartQuestion,
 	setLimit,
 	shownLimits,
-	stopProcess,
-	stopProcessQuestion,
 } from "./limits";
+import { askToStop } from "./stop";
 
 /** CPU as a percent of one core, such as "380%", or a dash before the first reading. */
 const percent = (cpu: number | null): string =>
@@ -66,16 +65,21 @@ const Section = ({ title, children }: { title?: string; children: ReactNode }) =
 	</View>
 );
 
-/** One of the busiest processes, with Stop unless it's the agent's CLI. */
+/** One of the busiest processes, with Stop unless it's the agent's CLI or the phone can't. */
 const ProcessLine = ({
+	agent,
 	row,
 	first,
+	lets,
 	stopping,
 	failure,
 	onStop,
 }: {
+	agent: Agent;
 	row: BusyRow;
 	first: boolean;
+	/** Whether the device takes this phone's Stop. */
+	lets: boolean;
 	stopping: boolean;
 	failure: string | null;
 	onStop: () => void;
@@ -88,13 +92,13 @@ const ProcessLine = ({
 				<Text numberOfLines={1} style={[styles.processName, styles.grow]}>
 					{name}
 				</Text>
-				{row.stops ? (
+				{row.stops && lets ? (
 					<Button
 						label={stopping ? t("Stopping") : t("Stop")}
 						hint={t("Stop {{name}}", { name })}
 						small
 						disabled={stopping}
-						onPress={() => confirm(stopProcessQuestion(name), t("Stop"), onStop)}
+						onPress={() => askToStop(agent, row.process, onStop)}
 					/>
 				) : null}
 			</View>
@@ -119,7 +123,7 @@ const ProcessLine = ({
 };
 
 /** The busiest processes, each stopping on its own. */
-const Busiest = ({ agent }: { agent: Agent }) => {
+const Busiest = ({ agent, lets }: { agent: Agent; lets: boolean }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
 	const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
@@ -134,7 +138,7 @@ const Busiest = ({ agent }: { agent: Agent }) => {
 			next.delete(row.key);
 			return next;
 		});
-		const failure = await stopProcess(source, agent, row.process);
+		const failure = await stopProcessFor(source, agent.id, row.process);
 		if (failure === null) return;
 		setStopping((was) => {
 			const next = new Set(was);
@@ -149,8 +153,10 @@ const Busiest = ({ agent }: { agent: Agent }) => {
 			{rows.map((row, i) => (
 				<ProcessLine
 					key={row.key}
+					agent={agent}
 					row={row}
 					first={i === 0}
+					lets={lets}
 					stopping={stopping.has(row.key)}
 					failure={failures.get(row.key) ?? null}
 					onStop={() => void stop(row)}
@@ -227,16 +233,20 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 	);
 };
 
-/** Restart CLI now: ends the CLI to free its memory, after a confirm. */
+/**
+ * Restart CLI now: restarts the CLI in place to free its memory, on the
+ * same conversation. Off, with why, while a turn runs or no CLI does.
+ */
 const Restart = ({ agent }: { agent: Agent }) => {
-	const { t } = useI18n();
+	useI18n();
 	const { source } = useServices();
 	const [busy, setBusy] = useState(false);
 	const [note, setNote] = useState<Note | null>(null);
+	const { label, detail, off } = restartCli(agent);
 	const restart = async () => {
 		setBusy(true);
 		setNote(null);
-		const failure = failureOf(await attempt(() => source.stopAgent(agent.id)));
+		const failure = await restartCliFor(source, agent.id);
 		setBusy(false);
 		if (failure !== null) setNote({ text: failure, error: true });
 	};
@@ -244,13 +254,12 @@ const Restart = ({ agent }: { agent: Agent }) => {
 		<Section>
 			<CardBody first>
 				<Button
-					label={t("Restart CLI now")}
-					tone="danger"
-					disabled={busy}
-					onPress={() =>
-						confirm(restartQuestion(), t("Restart CLI now"), () => void restart())
-					}
+					label={label}
+					hint={detail}
+					disabled={busy || off !== null}
+					onPress={() => void restart()}
 				/>
+				<Text style={styles.muted}>{off ?? detail}</Text>
 				<NoteLine note={note} />
 			</CardBody>
 		</Section>
@@ -261,6 +270,7 @@ export const AgentLimitsScreen = ({ navigation, route }: ScreenProps<"AgentLimit
 	const { t } = useI18n();
 	const view = useView((s) => s.view);
 	const agent = view.tables.agent.get(route.params.agent);
+	const lets = useLetsPhone(agent ? agentDevice(view, agent) : null);
 	const back = { label: t("Back"), onPress: () => navigation.goBack() };
 
 	if (!agent) {
@@ -310,9 +320,9 @@ export const AgentLimitsScreen = ({ navigation, route }: ScreenProps<"AgentLimit
 						</CardBody>
 					)}
 				</Section>
-				<Busiest agent={agent} />
+				<Busiest agent={agent} lets={lets} />
 				<OwnLimitsCard agent={agent} />
-				{canEnd(agent) ? <Restart agent={agent} /> : null}
+				<Restart agent={agent} />
 			</ScrollView>
 		</View>
 	);

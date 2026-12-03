@@ -28,6 +28,7 @@ use crate::ids::{
     SkillProposalId, SkillSourceId, StreamId, TaskId, TerminalId, TestHostId, TransferId,
     WorkspaceId,
 };
+use crate::limits::RunawayKind;
 use crate::local_models::{ModelAction, ServerFlavor, ServerModel, ServerProbe};
 use crate::model::{
     CommandRule, DeviceSettingChange, DeviceSettings, EditKind, InboxChange, PermissionMode,
@@ -895,6 +896,33 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// The agent whose turn waits.
         agent: AgentId,
+    },
+    /// Restarts an agent's CLI in place: `maxd` ends it and starts it again
+    /// on the same session, so it frees what the CLI built up and goes on
+    /// with no Resume. Refused with why while a turn runs, while it waits
+    /// on you, or when no CLI runs. Since [`RESTART_CLI_SINCE`].
+    RestartCli {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent.
+        agent: AgentId,
+    },
+    /// Clears a runaway from the bell and the badge on every device. `maxd`
+    /// keeps the clear while the runaway lasts and sends it as
+    /// [`crate::limits::Runaway::cleared`]; a new runaway shows again.
+    /// Since [`CLEAR_RUNAWAY_SINCE`].
+    ClearRunaway {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent it's put down to.
+        agent: AgentId,
+        /// What made it a runaway.
+        kind: RunawayKind,
+        /// The process, from [`crate::limits::UsageProcess::pid`].
+        pid: u32,
+        /// When it started.
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
     },
     /// Reads one version of a project note from the device's copy, its
     /// head when `version` is none. The outcome is
@@ -2416,6 +2444,8 @@ impl ClientMessage {
             Self::StopProcess { .. } | Self::LetProcessRun { .. } | Self::StartNow { .. } => {
                 AGENT_LIMITS_SINCE
             }
+            Self::RestartCli { .. } => RESTART_CLI_SINCE,
+            Self::ClearRunaway { .. } => CLEAR_RUNAWAY_SINCE,
             Self::UpdateDeviceSettings { changes, .. } => changes
                 .iter()
                 .map(DeviceSettingChange::since)
@@ -2563,6 +2593,8 @@ impl ClientMessage {
             | Self::StopProcess { key, .. }
             | Self::LetProcessRun { key, .. }
             | Self::StartNow { key, .. }
+            | Self::RestartCli { key, .. }
+            | Self::ClearRunaway { key, .. }
             | Self::ReadNote { key, .. }
             | Self::SaveNote { key, .. }
             | Self::NoteHistory { key, .. }
@@ -2830,6 +2862,16 @@ pub struct ProcessUse {
     /// Its most memory, in bytes.
     #[specta(type = specta_typescript::Number)]
     pub rss_max: u64,
+    /// When it started, as [`crate::limits::UsageProcess::start`] gives it,
+    /// so a row can stop it. None when it couldn't be read, or from a
+    /// `maxd` before [`CLEAR_RUNAWAY_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<specta_typescript::Number>)]
+    pub start: Option<u64>,
+    /// Whether it's the holder `maxd` keeps an agent's CLI in, which ends
+    /// with its agent rather than on its own. Since [`CLEAR_RUNAWAY_SINCE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holder: bool,
 }
 
 impl Eq for ProcessUse {}
@@ -3288,6 +3330,18 @@ pub const WSL_EDITORS_SINCE: u32 = 69;
 /// and [`ClientMessage::StartNow`]. An older one sends no usage and
 /// refuses the rest, so the app hides them. Since protocol 77.
 pub const AGENT_LIMITS_SINCE: u32 = 77;
+
+/// The protocol version whose `maxd` first takes
+/// [`ClientMessage::RestartCli`]. An older one refuses it, so the app ends
+/// the CLI with Stop instead. Since protocol 79.
+pub const RESTART_CLI_SINCE: u32 = 79;
+
+/// The protocol version whose `maxd` first keeps a runaway's clear,
+/// [`ClientMessage::ClearRunaway`] and [`crate::limits::Runaway::cleared`],
+/// and sends the device's cores and each Load row's start and holder mark.
+/// An older one sends none of them, so the app keeps a runaway in the bell
+/// until it ends. Since protocol 79.
+pub const CLEAR_RUNAWAY_SINCE: u32 = 79;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

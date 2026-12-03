@@ -11,6 +11,9 @@
 //! - **Reminder:** a prompt still open [`REMIND`] after its push goes
 //!   again, once, in place of the first, so it sounds again.
 //! - **Switches:** each phone's token says which kinds it wants.
+//! - **Runaways:** a process that runs away with an agent's memory or CPU
+//!   pushes once, not time-sensitive, under the limit switch. One cleared
+//!   inside the hold goes nowhere.
 //!
 //! A push says only "An agent needs you" in the clear. The rest is sealed
 //! to the phone's push key, as [`seal`] lays out. Each token names the
@@ -25,18 +28,19 @@ mod seal;
 pub(crate) mod tests;
 mod tokens;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use maxhq_core::notify::{Alert, Notification, NotificationSender, Notifier, Panes};
+use maxhq_core::notify::{place, title, Alert, Notification, NotificationSender, Notifier, Panes};
 use maxhq_core::store::Store;
-use maxhq_protocol::attention::{AttentionEvent, AttentionKind, AttentionOption};
+use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind, AttentionOption};
 use maxhq_protocol::ids::{AgentId, AttentionId, DeviceId, PhoneId};
+use maxhq_protocol::limits::{Runaway, RunawayKind};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::model::Activity;
+use maxhq_protocol::model::{Activity, Agent};
 use maxhq_protocol::phones::{PushKind, PushService, PushToken};
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use serde::Serialize;
@@ -361,10 +365,22 @@ impl NotificationSender for Collect {
     fn remove_all(&self) {}
 }
 
+/// What a push is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum About {
+    /// An alert the desktop's rules raise.
+    Alert(Alert),
+    /// A runaway of this agent's.
+    Runaway(AgentId, Opened),
+}
+
+/// A runaway, by its kind and its process's ID and start.
+type Opened = (RunawayKind, u32, u64);
+
 /// A push waiting out its hold, or a prompt's reminder waiting its turn.
 struct Held {
     notification: Notification,
-    alert: Alert,
+    about: About,
     due: Instant,
     /// For a reminder, the phones the first push went to.
     reminder: Option<Vec<PhoneId>>,
@@ -377,6 +393,8 @@ struct Watch {
     notifier: Notifier,
     said: Collect,
     held: Vec<Held>,
+    /// Each agent's open runaways, pushed or not, so each pushes once.
+    runaways: HashMap<AgentId, HashSet<Opened>>,
 }
 
 impl Watch {
@@ -388,6 +406,7 @@ impl Watch {
             notifier: Notifier::new(Box::new(said.clone())),
             said,
             held: Vec::new(),
+            runaways: HashMap::new(),
         }
     }
 
@@ -396,6 +415,19 @@ impl Watch {
         if let Some(delta) = self.store.replace(|_| true, entities) {
             self.notifier
                 .observe(&delta, &self.store, &Panes::default());
+        }
+        let agents: Vec<Agent> = self
+            .store
+            .entities()
+            .filter_map(|entity| match entity {
+                Entity::Agent(agent) if !runaways_of(agent).is_empty() => Some(agent.clone()),
+                _ => None,
+            })
+            .collect();
+        self.runaways
+            .retain(|id, _| agents.iter().any(|agent| agent.id == *id));
+        for agent in &agents {
+            self.runaway(agent, quiet);
         }
         if quiet {
             self.said.take();
@@ -409,8 +441,62 @@ impl Watch {
         if let Some(delta) = self.store.apply(changes) {
             self.notifier
                 .observe(&delta, &self.store, &Panes::default());
+            for change in &delta.changes {
+                if let Change::Upsert {
+                    value: Entity::Agent(agent),
+                } = change
+                {
+                    self.runaway(agent, false);
+                }
+            }
         }
         self.take();
+    }
+
+    /// Holds a push for each of `agent`'s runaways that's new and not
+    /// cleared, and drops a held one that ended or was cleared. Each
+    /// pushes once however long it lasts, and one that ends and comes
+    /// back pushes again. When `quiet`, it only notes them.
+    fn runaway(&mut self, agent: &Agent, quiet: bool) {
+        let runaways = runaways_of(agent);
+        let open: HashSet<Opened> = runaways.iter().map(opened).collect();
+        let before = if open.is_empty() {
+            self.runaways.remove(&agent.id)
+        } else {
+            self.runaways.insert(agent.id, open)
+        }
+        .unwrap_or_default();
+        self.held.retain(|held| match held.about {
+            About::Runaway(id, key) if id == agent.id => runaways
+                .iter()
+                .any(|runaway| opened(runaway) == key && !runaway.cleared),
+            _ => true,
+        });
+        if quiet {
+            return;
+        }
+        let due = self.push.inner.clock.now() + HOLD;
+        for runaway in runaways {
+            let key = opened(runaway);
+            if runaway.cleared || before.contains(&key) {
+                continue;
+            }
+            let (kind, pid, start) = key;
+            let notification = Notification {
+                id: format!("runaway:{}:{}:{pid}:{start}", agent.id, kind_name(kind)),
+                agent: agent.id,
+                title: show_hidden(&title(agent)),
+                subtitle: place(agent, &self.store).as_deref().map(show_hidden),
+                body: show_hidden(&runaway_body(runaway)),
+                sound: false,
+            };
+            self.held.push(Held {
+                notification,
+                about: About::Runaway(agent.id, key),
+                due,
+                reminder: None,
+            });
+        }
     }
 
     /// Holds new alerts and drops held ones that cleared.
@@ -422,7 +508,7 @@ impl Watch {
                         .retain(|held| held.notification.id != notification.id);
                     self.held.push(Held {
                         notification,
-                        alert,
+                        about: About::Alert(alert),
                         due: self.push.inner.clock.now() + HOLD,
                         reminder: None,
                     });
@@ -451,7 +537,7 @@ impl Watch {
         for held in due {
             let out = self.outgoing(&held, now);
             if held.reminder.is_none()
-                && matches!(held.alert, Alert::NeedsInput(_))
+                && matches!(held.about, About::Alert(Alert::NeedsInput(_)))
                 && !out.is_empty()
             {
                 self.held.push(Held {
@@ -480,21 +566,22 @@ impl Watch {
             debug!("no push key, so no push");
             return Vec::new();
         }
-        let attention = match held.alert {
-            Alert::NeedsInput(id) => match self.store.get(&EntityKey::Attention(id)) {
-                Some(Entity::Attention(event)) => Some(event),
-                _ => None,
-            },
+        let prompt = match held.about {
+            About::Alert(Alert::NeedsInput(id)) => Some(id),
+            _ => None,
+        };
+        let attention = match prompt.map(|id| self.store.get(&EntityKey::Attention(id))) {
+            Some(Some(Entity::Attention(event))) => Some(event),
             _ => None,
         };
         // A reminder goes only while its prompt is open.
         if held.reminder.is_some() && !self.waits(agent, attention) {
             return Vec::new();
         }
-        let kind = held.alert.kind(attention.map(|event| event.kind));
-        let prompt = match held.alert {
-            Alert::NeedsInput(id) => Some(id),
-            _ => None,
+        let kind = match held.about {
+            About::Alert(alert) => alert.kind(attention.map(|event| event.kind)),
+            // A runaway is about the agent's limits.
+            About::Runaway(..) => PushKind::Limit,
         };
         let message = Message {
             title: clip(&notification.title, LINE_MAX),
@@ -640,6 +727,39 @@ impl Message {
                 self.title = clip(&self.title, self.title.len() / 2);
             }
         }
+    }
+}
+
+/// The runaways `agent` reports.
+fn runaways_of(agent: &Agent) -> &[Runaway] {
+    agent
+        .usage
+        .as_deref()
+        .map_or(&[], |usage| usage.runaways.as_slice())
+}
+
+/// Names a runaway while it lasts.
+fn opened(runaway: &Runaway) -> Opened {
+    let process = &runaway.process;
+    (runaway.kind, process.pid, process.start)
+}
+
+/// A runaway kind's name in a push's ID.
+fn kind_name(kind: RunawayKind) -> &'static str {
+    match kind {
+        RunawayKind::Memory => "memory",
+        RunawayKind::Cpu => "cpu",
+        RunawayKind::Leftover => "leftover",
+    }
+}
+
+/// What a runaway's push says.
+fn runaway_body(runaway: &Runaway) -> String {
+    let name = &runaway.process.name;
+    match runaway.kind {
+        RunawayKind::Memory => format!("{name} uses a lot of memory while memory is short"),
+        RunawayKind::Cpu => format!("Used more than 4 cores for 5 minutes, most of it {name}"),
+        RunawayKind::Leftover => format!("Left {name} running after its turn"),
     }
 }
 

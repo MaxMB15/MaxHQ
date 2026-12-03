@@ -1630,6 +1630,71 @@
       ]
     },
     {
+      "description": "Restarts an agent's CLI in place: `maxd` ends it and starts it again\non the same session, so it frees what the CLI built up and goes on\nwith no Resume. Refused with why while a turn runs, while it waits\non you, or when no CLI runs. Since [`RESTART_CLI_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "restart_cli"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent"
+      ]
+    },
+    {
+      "description": "Clears a runaway from the bell and the badge on every device. `maxd`\nkeeps the clear while the runaway lasts and sends it as\n[`crate::limits::Runaway::cleared`]; a new runaway shows again.\nSince [`CLEAR_RUNAWAY_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent it's put down to.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "kind": {
+          "description": "What made it a runaway.",
+          "$ref": "#/$defs/RunawayKind"
+        },
+        "pid": {
+          "description": "The process, from [`crate::limits::UsageProcess::pid`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "description": "When it started.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "clear_runaway"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "kind",
+        "pid",
+        "start"
+      ]
+    },
+    {
       "description": "Reads one version of a project note from the device's copy, its\nhead when `version` is none. The outcome is\n[`ActionOutcome::NoteRead`]. A resend reads again.",
       "type": "object",
       "properties": {
@@ -13339,6 +13404,10 @@
           "type": "number",
           "format": "float"
         },
+        "holder": {
+          "description": "Whether it's the holder `maxd` keeps an agent's CLI in, which ends\nwith its agent rather than on its own. Since [`CLEAR_RUNAWAY_SINCE`].",
+          "type": "boolean"
+        },
         "pid": {
           "description": "Its process ID.",
           "type": "integer",
@@ -13354,6 +13423,15 @@
         "rss_now": {
           "description": "Its memory in the latest sample, in bytes.",
           "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "start": {
+          "description": "When it started, as [`crate::limits::UsageProcess::start`] gives it,\nso a row can stop it. None when it couldn't be read, or from a\n`maxd` before [`CLEAR_RUNAWAY_SINCE`].",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint64",
           "minimum": 0
         },
@@ -14084,7 +14162,7 @@
           "const": "finished"
         },
         {
-          "description": "An agent hit a usage limit.",
+          "description": "An agent hit a usage limit, or one of its processes ran away with\nmemory or CPU.",
           "type": "string",
           "const": "limit"
         }
@@ -14425,6 +14503,26 @@
       "required": [
         "at",
         "outcome"
+      ]
+    },
+    "RunawayKind": {
+      "description": "What made an agent a runaway.",
+      "oneOf": [
+        {
+          "description": "Its tree uses more than a quarter of the device's memory while\nmemory is short.",
+          "type": "string",
+          "const": "memory"
+        },
+        {
+          "description": "It used more than 4 cores for 5 minutes.",
+          "type": "string",
+          "const": "cpu"
+        },
+        {
+          "description": "A process it started runs after its turn ended, above half a core\nfor 5 minutes.",
+          "type": "string",
+          "const": "leftover"
+        }
       ]
     },
     "Secret": {

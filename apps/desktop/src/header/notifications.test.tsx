@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
@@ -13,7 +13,6 @@ import { createUiStore } from "@maxhq/shared/ui/store";
 import { DEFAULT_BADGE_PREFS } from "@maxhq/shared/view/badge";
 
 import { NotificationBell } from "./notifications";
-import { RUNAWAYS_CLEARED_KEY } from "./runaway-rows";
 
 beforeEach(() => {
 	localStorage.clear();
@@ -21,14 +20,11 @@ beforeEach(() => {
 });
 
 /** The bell over the sample agents, once it counts the ones that need you. */
-const renderBell = async () => {
+const renderBell = async (source = mockSource({ now: () => NOW, tick: false })) => {
 	await act(async () => {
 		render(
 			<FixedNow value={NOW}>
-				<ServicesProvider
-					source={mockSource({ now: () => NOW, tick: false })}
-					ui={createUiStore()}
-				>
+				<ServicesProvider source={source} ui={createUiStore()}>
 					<NotificationBell />
 				</ServicesProvider>
 			</FixedNow>
@@ -111,9 +107,6 @@ describe("runaway rows", () => {
 		return row;
 	};
 
-	/** The runaway rows cleared on this Mac, as saved. */
-	const saved = (): unknown => JSON.parse(localStorage.getItem(RUNAWAYS_CLEARED_KEY) ?? "null");
-
 	it("lists each runaway at the top of Now, newest first, and counts it", async () => {
 		const bell = await renderBell();
 		fireEvent.click(bell);
@@ -123,37 +116,42 @@ describe("runaway rows", () => {
 		expect(Number(bell.textContent)).toBe(texts.length);
 	});
 
-	it("lets a runaway row go with its Dismiss, and keeps it gone on this Mac", async () => {
-		const bell = await renderBell();
+	it("lets a runaway row go with its Dismiss, clearing it on every device", async () => {
+		const source = mockSource({ now: () => NOW, tick: false });
+		const clear = vi.spyOn(source, "clearRunaway");
+		const bell = await renderBell(source);
 		const count = Number(bell.textContent);
 		fireEvent.click(bell);
 		const row = await rowWith(TIDY);
 		await act(async () => {
 			fireEvent.click(within(row).getByRole("button", { name: "Dismiss" }));
 		});
-		const texts = await nowTexts();
-		expect(texts.some((text) => text.includes(TIDY))).toBe(false);
-		expect(texts.some((text) => text.includes(RELEASE))).toBe(true);
+		expect(clear).toHaveBeenCalledTimes(1);
+		expect(clear).toHaveBeenCalledWith(
+			"agent-tidy-pages",
+			"leftover",
+			expect.any(Number),
+			expect.any(Number)
+		);
+		await waitFor(async () =>
+			expect((await nowTexts()).some((text) => text.includes(TIDY))).toBe(false)
+		);
+		expect((await nowTexts()).some((text) => text.includes(RELEASE))).toBe(true);
 		expect(bell).toHaveTextContent(String(count - 1));
-		expect(saved()).toEqual([expect.stringMatching(/^runaway:agent-tidy-pages:leftover:/)]);
-
-		cleanup();
-		const again = await renderBell();
-		expect(again).toHaveTextContent(String(count - 1));
-		fireEvent.click(again);
-		expect((await nowTexts()).some((text) => text.includes(TIDY))).toBe(false);
 	});
 
 	it("takes the runaway rows out with Mark all as read", async () => {
-		const bell = await renderBell();
+		const source = mockSource({ now: () => NOW, tick: false });
+		const clear = vi.spyOn(source, "clearRunaway");
+		const bell = await renderBell(source);
 		fireEvent.click(bell);
 		await rowWith(RELEASE);
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
 		});
+		expect(clear).toHaveBeenCalledTimes(2);
 		const now = screen.getByRole("region", { name: "Now" });
-		expect(within(now).queryByText(RELEASE)).toBeNull();
+		await waitFor(() => expect(within(now).queryByText(RELEASE)).toBeNull());
 		expect(within(now).queryByText(TIDY)).toBeNull();
-		expect(saved()).toHaveLength(2);
 	});
 });

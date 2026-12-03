@@ -46,6 +46,7 @@ export const AgentLimitRows = ({
 	limits,
 	why,
 	capsUnavailable,
+	cores,
 	noteFor,
 	onChange,
 }: {
@@ -57,6 +58,8 @@ export const AgentLimitRows = ({
 	why: string | null;
 	/** Why the device can't hold a cap, as its `maxd` says. */
 	capsUnavailable: string | null;
+	/** How many cores the device has, as its `maxd` says, or null when it doesn't. */
+	cores: number | null;
 	noteFor: (part: AgentLimitsPart) => Note | null;
 	onChange: (part: AgentLimitsPart, limits: Required<AgentLimits>) => void;
 }) => {
@@ -116,7 +119,7 @@ export const AgentLimitRows = ({
 					<Picker
 						label={translate("Also cap agents' CPU at")}
 						value={String(limits.cores ?? 0)}
-						options={coreCapOptions(limits.cores)}
+						options={coreCapOptions(limits.cores, cores)}
 						onChange={(value) => {
 							const cores = Number(value);
 							onChange("cores", {

@@ -111,6 +111,74 @@ async fn an_idle_cli_stops_after_the_set_time_and_its_agent_stays_as_it_was() {
     assert_eq!(h.sent(resumed), ["go on"]);
 }
 
+/// Asks to restart `agent`'s CLI now.
+async fn restart_cli(h: &mut Harness, agent: AgentId) -> ActionOutcome {
+    h.act(|key| ClientMessage::RestartCli { key, agent }).await
+}
+
+#[tokio::test]
+async fn restart_cli_now_stops_an_idle_cli_and_resumes_it_at_once() {
+    let mut h = Harness::new();
+    let (agent, session) = idle_claude(&mut h).await;
+    let launches = h.vendors.launches().len();
+
+    assert_eq!(restart_cli(&mut h, agent).await, ActionOutcome::Done);
+    eventually("the stop", || h.holders.stops(session) == [STOP_GRACE]).await;
+    eventually("the new holder", || h.holders.last() != session).await;
+    let launched = h.vendors.launches();
+    assert_eq!(launched.len(), launches + 1, "one start");
+    assert_eq!(
+        launched.last().map(|launch| launch.1),
+        Some(true),
+        "it resumes"
+    );
+    tokio::time::sleep(QUIET).await;
+    let shown = h.agent(agent);
+    assert_eq!(shown.link, AgentLink::Live);
+    assert!(!shown.asleep, "it runs again, with nothing to resume");
+    assert!(h.sent(h.holders.last()).is_empty(), "nothing is sent");
+
+    // Its next message goes to the new CLI.
+    assert_eq!(h.send(agent, "go on").await, ActionOutcome::Done);
+    assert_eq!(h.sent(h.holders.last()), ["go on"]);
+}
+
+#[tokio::test]
+async fn restart_cli_now_waits_for_a_turn_and_needs_a_running_cli() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    let (agent, session) = idle_claude(&mut h).await;
+    let say = Say {
+        agents: vec![h.reported(agent, Activity::Busy)],
+        turn: Some(true),
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+    assert_eq!(
+        reason(&restart_cli(&mut h, agent).await),
+        "Not while a turn runs. Try again once it ends."
+    );
+    tokio::time::sleep(QUIET).await;
+    assert!(h.holders.stops(session).is_empty(), "the turn goes on");
+
+    let say = Say {
+        agents: vec![h.reported(agent, Activity::Idle)],
+        turn: Some(false),
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+    stops(&h, session, 16).await;
+    assert_eq!(
+        reason(&restart_cli(&mut h, agent).await),
+        "Its CLI isn't running."
+    );
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.holders.sessions(), [session], "nothing starts it");
+
+    let gone = AgentId::derive("gone");
+    assert_eq!(restart_cli(&mut h, gone).await, ActionOutcome::UnknownAgent);
+}
+
 #[tokio::test]
 async fn a_stopped_cli_marks_its_agent_asleep_once_and_the_next_message_wakes_it() {
     let mut h = Harness::new();

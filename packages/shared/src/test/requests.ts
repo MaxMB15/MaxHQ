@@ -181,6 +181,18 @@ export const ACTIONS: Case[] = [
 		{ kind: "let_process_run", agent: "agent-1", pid: 4242, start: 1_700_000 },
 	],
 	["startNow", (s) => s.startNow("agent-1"), { kind: "start_now", agent: "agent-1" }],
+	["restartCli", (s) => s.restartCli("agent-1"), { kind: "restart_cli", agent: "agent-1" }],
+	[
+		"clearRunaway",
+		(s) => s.clearRunaway("agent-1", "leftover", 4242, 1_700_000),
+		{
+			kind: "clear_runaway",
+			agent: "agent-1",
+			runaway: "leftover",
+			pid: 4242,
+			start: 1_700_000,
+		},
+	],
 	["deleteAgent", (s) => s.deleteAgent("agent-1"), { kind: "delete_agent", agent: "agent-1" }],
 	[
 		"moveAgent",

@@ -81,6 +81,10 @@ export const cpuBars = (buckets: readonly UseBucket[]): CpuBar[] => {
 /** One row of the busiest processes. */
 export type ProcessRow = {
 	readonly pid: number;
+	/** When it started, which Stop names it by, or null from an older `maxd`. */
+	readonly start: number | null;
+	/** Whether it's the holder `maxd` keeps an agent's CLI in. */
+	readonly holder: boolean;
 	/** The agent that started it, which can stop it, or null. */
 	readonly agent: AgentId | null;
 	/** The agent's title, or the command's first word. */
@@ -97,6 +101,8 @@ export const processRows = (diagnostics: Diagnostics, view: ViewState): ProcessR
 		.sort((a, b) => b.cpu_now - a.cpu_now)
 		.map((p) => ({
 			pid: p.pid,
+			start: p.start ?? null,
+			holder: p.holder === true,
 			agent: p.agent,
 			name:
 				(p.agent ? view.tables.agent.get(p.agent)?.title : undefined) ??

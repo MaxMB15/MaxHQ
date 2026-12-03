@@ -3,12 +3,13 @@
 
 // What you can do about an agent's memory and CPU, the same in both apps:
 // stop one of its processes after a question that names it and what stops
-// with it, let a runaway run, send a message waiting for memory now, and
-// restart its CLI to free what it holds. `maxd` refuses a process that
-// isn't the agent's, one already gone and the agent's own CLI, and its
-// words show as they come.
+// with it, from its page, its runaway card or its device's Load rows, let
+// a runaway run, clear runaways from the bell on every device, send a
+// message waiting for memory now, and restart its CLI in place to free
+// what it holds. `maxd` refuses a process that isn't the agent's, one
+// already gone and the agent's own CLI, and its words show as they come.
 
-import type { Agent, AgentId, UsageProcess } from "../bindings";
+import type { Agent, AgentId, ProcessUse, UsageProcess } from "../bindings";
 import { failureOf } from "../data/failure";
 import type { ActionResult, DataSource } from "../data/source";
 import { t } from "../i18n";
@@ -16,7 +17,7 @@ import { isWorking } from "../status/activity";
 import type { ViewState } from "../view/replica";
 
 import { keepsAgentLimits } from "./settings";
-import { formatCpu, formatGb } from "./usage";
+import { formatCpu, formatGb, type OpenRunaway } from "./usage";
 
 /**
  * Whether `agent` has memory and CPU settings of its own: a lead agent
@@ -137,21 +138,63 @@ export const startNowFor = (
 	);
 
 /**
- * The process with `pid` in `agent`'s tree, for a row that knows only the
- * pid, such as the device's busiest processes: from what `maxd` last
- * reported on the agent, else from its process list. Null when it's gone.
+ * Clears runaways from the bell on every device: `maxd` keeps each clear
+ * while its process runs away, and a new runaway shows again. Resolves
+ * with why one didn't clear, or null.
  */
-export const findProcess = async (
-	source: Pick<DataSource, "listProcesses">,
-	agent: Agent,
-	pid: number
-): Promise<StoppableProcess | null> => {
-	const shown = agent.usage?.top?.find((process) => process.pid === pid);
-	if (shown) return shown;
-	const listed = await source.listProcesses(agent.id);
-	if (listed.status !== "ok" || listed.data.status !== "listed") return null;
-	const found = listed.data.processes.find((process) => process.pid === pid);
-	return found ? { name: found.name, pid: found.pid, start: found.start, cli: found.cli } : null;
+export const clearRunawaysFor = async (
+	source: Pick<DataSource, "clearRunaway">,
+	runaways: readonly OpenRunaway[]
+): Promise<string | null> => {
+	const reasons = await Promise.all(
+		runaways.map(({ agent, runaway: { kind, process } }) =>
+			settle(
+				() => source.clearRunaway(agent, kind, process.pid, process.start),
+				(message) => message || t("Couldn't reach it. Try again.")
+			)
+		)
+	);
+	return reasons.find((why) => why !== null) ?? null;
+};
+
+/** A command's program, such as "node" for "/usr/local/bin/node server.js". */
+export const commandName = (command: string): string => {
+	const first = command.trim().split(/\s+/)[0] ?? "";
+	return first.split(/[/\\]/).pop() || command;
+};
+
+/** A process on a device's Load page that Stop can reach. */
+export type LoadStop = {
+	readonly agent: Agent;
+	/** The process, named by its program, such as "vitest". */
+	readonly process: StoppableProcess;
+};
+
+/**
+ * Stop for a Load row's process, or null for a row with none: no agent,
+ * one the view no longer has or that has no limits, the agent's own CLI
+ * or the holder `maxd` keeps it in, or a row from a `maxd` that sends no
+ * start time to name the process by.
+ */
+export const loadStop = (
+	view: ViewState,
+	use: Pick<ProcessUse, "agent" | "pid" | "command" | "start" | "holder">
+): LoadStop | null => {
+	const agent = use.agent ? view.tables.agent.get(use.agent) : undefined;
+	if (!agent || !hasAgentLimits(view, agent) || use.holder || use.start == null) return null;
+	// The agent's own reading says whether it's the CLI and whether it
+	// outlived the turn, so the question says what goes with it.
+	const known = agent.usage?.top?.find((process) => process.pid === use.pid);
+	if (agent.pid === use.pid || known?.cli) return null;
+	return {
+		agent,
+		process: {
+			name: commandName(use.command),
+			pid: use.pid,
+			start: use.start,
+			...(known?.after_turn && known.start === use.start ? { after_turn: true } : {}),
+		},
+	};
 };
 
 /** The id prefix `maxd` gives a message it holds back until memory frees up. */
@@ -161,11 +204,12 @@ const MEMORY_MESSAGE = "maxhq-memory-";
 export const waitsForMemory = (message: { readonly id: string }): boolean =>
 	message.id.startsWith(MEMORY_MESSAGE);
 
+/** What a queued message says it waits for: memory, or the turn to end. */
+export const queuedText = (message: { readonly id: string }): string =>
+	waitsForMemory(message) ? t("Waits for memory") : t("Queued, sends when this turn ends");
+
 /** What Stop says about the agent's own CLI, before asking `maxd`. */
 export const itsCliText = (): string => t("That's the agent's CLI. Stop the agent instead.");
-
-/** What Stop says about a process that's no longer there. */
-export const goneText = (): string => t("That process already ended.");
 
 /** Restart CLI now: its words and why it can't now, if it can't. */
 export type RestartCli = {
@@ -176,17 +220,17 @@ export type RestartCli = {
 };
 
 /**
- * Restarts `agent`'s CLI by ending it; the next message starts it again.
- * Resolves with why it didn't, or null.
+ * Restarts `agent`'s CLI in place: `maxd` ends it and starts it again on
+ * the same conversation. Resolves with why it didn't, or null.
  */
 export const restartCliFor = async (
-	source: Pick<DataSource, "stopAgent">,
+	source: Pick<DataSource, "restartCli">,
 	agent: AgentId
 ): Promise<string | null> => {
 	const what = t("restart its CLI");
 	let why: string | null;
 	try {
-		why = reasonOf(await source.stopAgent(agent));
+		why = reasonOf(await source.restartCli(agent));
 	} catch (error) {
 		why = error instanceof Error ? error.message : String(error);
 		if (!why) return t("Couldn't {{what}}.", { what });
@@ -195,18 +239,16 @@ export const restartCliFor = async (
 };
 
 /**
- * Ends the agent's CLI to free its memory; the next message starts it
- * again on the same conversation. Not while a turn runs, which it would
- * cut off, nor when no CLI runs, as while it's asleep.
+ * Restarts the agent's CLI to free its memory, on the same conversation.
+ * Not while a turn runs, which it would cut off, nor when no CLI runs, as
+ * while it's asleep.
  */
 export const restartCli = (agent: Agent): RestartCli => {
 	const running = agent.control === "held" && agent.session !== null && agent.asleep !== true;
 	const turn = isWorking(agent.activity) || agent.activity.state === "needs_input";
 	return {
 		label: t("Restart CLI now"),
-		detail: t(
-			"Frees its memory. The next message starts it again and picks up the conversation."
-		),
+		detail: t("Frees its memory. It starts again at once and picks up the conversation."),
 		off:
 			!running || agent.link.state === "down"
 				? t("Its CLI isn't running.")

@@ -3,9 +3,9 @@
 
 // An agent's memory and CPU in its menus: what it uses now, split into its
 // CLI and the tools it started, its busiest processes with Stop, then Full
-// speed, Memory limit and Keep loaded, and in the sidebar's menu Restart
-// CLI now. Only for an agent whose device keeps limits, which a lead agent
-// MaxHQ holds on a new enough `maxd` is.
+// speed, Memory limit, Keep loaded and Restart CLI now, in the sidebar's
+// menu and the header's More menu alike. Only for an agent whose device
+// keeps limits, which a lead agent MaxHQ holds on a new enough `maxd` is.
 
 import { Menu } from "@base-ui/react/menu";
 import { Check, ChevronRight, Cpu, Gauge, MemoryStick, Pin, RotateCcw } from "lucide-react";
@@ -160,21 +160,18 @@ const Switch = ({
  * The agent's memory and CPU items, between separators. `separators` says
  * whether one goes after them too, as when other items follow. `details`
  * shows what each switch does under it, where the menu has room; without
- * it the words show as you point at the item. `restart` adds Restart CLI
- * now, for a menu without Stop agent. `onFail` shows why something didn't
- * happen.
+ * it the words show as you point at the item. `onFail` shows why something
+ * didn't happen.
  */
 export const AgentLimitsItems = ({
 	agent,
 	separators = "before",
 	details = false,
-	restart = false,
 	onFail,
 }: {
 	agent: AgentId;
 	separators?: "before" | "around";
 	details?: boolean;
-	restart?: boolean;
 	onFail: (text: string) => void;
 }) => {
 	useI18n();
@@ -188,7 +185,7 @@ export const AgentLimitsItems = ({
 	const options = memoryLimitOptions(inbox.memory_limit);
 	const current = options.find((option) => option.value === limit);
 	const processes = (found.usage?.top ?? []).slice(0, MENU_PROCESSES);
-	const restarting = restart ? restartCli(found) : null;
+	const restarting = restartCli(found);
 	const full = fullSpeedDetail();
 	const keep = keepLoadedDetail();
 	return (
@@ -261,24 +258,22 @@ export const AgentLimitsItems = ({
 				checked={inbox.keep_loaded === true}
 				onChange={(on) => change({ change: "keep_loaded", on })}
 			/>
-			{restarting ? (
-				<Menu.Item
-					disabled={restarting.off !== null}
-					onClick={() => {
-						void restartCliFor(services.source, agent).then((why) => {
-							if (why) onFail(why);
-						});
-					}}
-					title={restarting.off ?? restarting.detail}
-					className={MENU_ITEM}
-				>
-					<RotateCcw aria-hidden size={13} strokeWidth={2} className={ICON} />
-					<Words
-						label={restarting.label}
-						detail={restarting.off ?? (details ? restarting.detail : null)}
-					/>
-				</Menu.Item>
-			) : null}
+			<Menu.Item
+				disabled={restarting.off !== null}
+				onClick={() => {
+					void restartCliFor(services.source, agent).then((why) => {
+						if (why) onFail(why);
+					});
+				}}
+				title={restarting.off ?? restarting.detail}
+				className={MENU_ITEM}
+			>
+				<RotateCcw aria-hidden size={13} strokeWidth={2} className={ICON} />
+				<Words
+					label={restarting.label}
+					detail={restarting.off ?? (details ? restarting.detail : null)}
+				/>
+			</Menu.Item>
 			{separators === "around" ? <Menu.Separator className={SEPARATOR} /> : null}
 		</>
 	);
