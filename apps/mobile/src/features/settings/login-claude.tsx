@@ -29,6 +29,7 @@ import { useServices, useView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Card } from "../../ui/Card";
 import { CardBody, CopyTextButton, Muted } from "../devices/section";
+import { tc, tcOwn } from "../macs/wording";
 import { Picker } from "../tasks/Picker";
 import {
 	DeviceTicks,
@@ -75,13 +76,18 @@ const Send = ({ device }: { device?: DeviceId }) => {
 			<CardBody first>
 				{logins.length === 0 ? (
 					<Muted>
-						{t(
-							"No Claude login on the Mac yet. Sign in to Claude Code on the Mac first."
+						{tcOwn(
+							"No Claude login on the Mac yet. Sign in to Claude Code on the Mac first.",
+							{
+								windows:
+									"No Claude login on the PC yet. Sign in to Claude Code on the PC first.",
+								linux: "No Claude login on the computer yet. Sign in to Claude Code on the computer first.",
+							}
 						)}
 					</Muted>
 				) : (
 					<View style={styles.group}>
-						<Text style={styles.label}>{t("Mac login")}</Text>
+						<Text style={styles.label}>{tc("Mac login")}</Text>
 						<Picker
 							label={t("Account")}
 							value={login?.id ?? ""}
@@ -96,7 +102,12 @@ const Send = ({ device }: { device?: DeviceId }) => {
 				)}
 				{command ? (
 					<View style={styles.group}>
-						<Text style={styles.label}>{t("Run this in Terminal on the Mac")}</Text>
+						<Text style={styles.label}>
+							{tcOwn("Run this in Terminal on the Mac", {
+								windows: "Run this in a terminal on the PC",
+								linux: "Run this in a terminal on the computer",
+							})}
+						</Text>
 						<Text accessibilityLabel={t("Command")} selectable style={styles.command}>
 							{command}
 						</Text>

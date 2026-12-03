@@ -1756,5 +1756,11 @@
 	"That folder has a Windows path, not a WSL one.": "Die map heeft een Windows-pad, geen WSL-pad.",
 	"That file has a Windows path, not a WSL one.": "Dat bestand heeft een Windows-pad, geen WSL-pad.",
 	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Antwoord op deze pc, onder {{WHERE_TO_CHANGE}}",
-	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Antwoord op deze computer, onder {{WHERE_TO_CHANGE}}"
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Antwoord op deze computer, onder {{WHERE_TO_CHANGE}}",
+	"Answer this on the Mac_windows": "Beantwoord dit op de pc",
+	"Answer this on the Mac_linux": "Beantwoord dit op de computer",
+	"In the terminal · Open on the Mac_windows": "In de terminal · Openen op de pc",
+	"In the terminal · Open on the Mac_linux": "In de terminal · Openen op de computer",
+	"Waiting for keys · Open on the Mac_windows": "Wacht op toetsen · Openen op de pc",
+	"Waiting for keys · Open on the Mac_linux": "Wacht op toetsen · Openen op de computer"
 }

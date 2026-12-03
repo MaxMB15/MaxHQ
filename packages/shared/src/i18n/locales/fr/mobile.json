@@ -594,5 +594,15 @@
 	"Also cap agents' CPU at": "Plafonner aussi le CPU des agents à",
 	"Agents together use at most this many cores.": "Les agents utilisent ensemble au plus ce nombre de cœurs.",
 	"Memory: {{level}}": "Mémoire : {{level}}",
-	"Caps don't apply on {{name}}. {{reason}}.": "Les plafonds ne s'appliquent pas sur {{name}}. {{reason}}."
+	"Caps don't apply on {{name}}. {{reason}}.": "Les plafonds ne s'appliquent pas sur {{name}}. {{reason}}.",
+	"No Claude login on the PC yet. Sign in to Claude Code on the PC first.": "Aucune connexion Claude sur le PC. Connecte-toi d'abord à Claude Code sur le PC.",
+	"No Claude login on the computer yet. Sign in to Claude Code on the computer first.": "Aucune connexion Claude sur l'ordinateur. Connecte-toi d'abord à Claude Code sur l'ordinateur.",
+	"Run this in a terminal on the PC": "Exécute ceci dans un terminal sur le PC",
+	"Run this in a terminal on the computer": "Exécute ceci dans un terminal sur l'ordinateur",
+	"Not signed in. Run `agent login` in a terminal on the PC.": "Non connecté. Exécute `agent login` dans un terminal sur le PC.",
+	"Not signed in. Run `agent login` in a terminal on the computer.": "Non connecté. Exécute `agent login` dans un terminal sur l'ordinateur.",
+	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Son appareil envoie l'invite à un agent lors de l'exécution de la tâche, que le PC soit allumé ou non.",
+	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Son appareil envoie l'invite à un agent lors de l'exécution de la tâche, que l'ordinateur soit allumé ou non.",
+	"On the PC.": "Sur le PC.",
+	"On the computer.": "Sur l'ordinateur."
 }

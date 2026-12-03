@@ -1756,5 +1756,11 @@
 	"That folder has a Windows path, not a WSL one.": "That folder has a Windows path, not a WSL one.",
 	"That file has a Windows path, not a WSL one.": "That file has a Windows path, not a WSL one.",
 	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Answer on this PC, under {{WHERE_TO_CHANGE}}",
-	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Answer on this computer, under {{WHERE_TO_CHANGE}}"
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Answer on this computer, under {{WHERE_TO_CHANGE}}",
+	"Answer this on the Mac_windows": "Answer this on the PC",
+	"Answer this on the Mac_linux": "Answer this on the computer",
+	"In the terminal · Open on the Mac_windows": "In the terminal · Open on the PC",
+	"In the terminal · Open on the Mac_linux": "In the terminal · Open on the computer",
+	"Waiting for keys · Open on the Mac_windows": "Waiting for keys · Open on the PC",
+	"Waiting for keys · Open on the Mac_linux": "Waiting for keys · Open on the computer"
 }

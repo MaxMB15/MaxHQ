@@ -86,6 +86,8 @@ describe("a program in the terminal", () => {
 		expect(handoffLabel("keys")).toBe("Waiting for keys");
 		expect(handoffPhoneText("in_terminal")).toBe("In the terminal · Open on the Mac");
 		expect(handoffPhoneText("keys")).toBe("Waiting for keys · Open on the Mac");
+		expect(handoffPhoneText("in_terminal", "windows")).toBe("In the terminal · Open on the PC");
+		expect(handoffPhoneText("keys", "linux")).toBe("Waiting for keys · Open on the computer");
 	});
 });
 

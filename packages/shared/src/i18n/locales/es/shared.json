@@ -1808,5 +1808,11 @@
 	"That folder has a Windows path, not a WSL one.": "Esa carpeta tiene una ruta de Windows, no de WSL.",
 	"That file has a Windows path, not a WSL one.": "Ese archivo tiene una ruta de Windows, no de WSL.",
 	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Responde en este PC, en {{WHERE_TO_CHANGE}}",
-	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Responde en este equipo, en {{WHERE_TO_CHANGE}}"
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Responde en este equipo, en {{WHERE_TO_CHANGE}}",
+	"Answer this on the Mac_windows": "Responde en el PC",
+	"Answer this on the Mac_linux": "Responde en el equipo",
+	"In the terminal · Open on the Mac_windows": "En la terminal · Abrir en el PC",
+	"In the terminal · Open on the Mac_linux": "En la terminal · Abrir en el equipo",
+	"Waiting for keys · Open on the Mac_windows": "Esperando teclas · Abrir en el PC",
+	"Waiting for keys · Open on the Mac_linux": "Esperando teclas · Abrir en el equipo"
 }

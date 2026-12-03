@@ -1808,5 +1808,11 @@
 	"That folder has a Windows path, not a WSL one.": "Ce dossier a un chemin Windows, pas un chemin WSL.",
 	"That file has a Windows path, not a WSL one.": "Ce fichier a un chemin Windows, pas un chemin WSL.",
 	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Répondez sur ce PC, sous {{WHERE_TO_CHANGE}}",
-	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Répondez sur cet ordinateur, sous {{WHERE_TO_CHANGE}}"
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Répondez sur cet ordinateur, sous {{WHERE_TO_CHANGE}}",
+	"Answer this on the Mac_windows": "Répondez sur le PC",
+	"Answer this on the Mac_linux": "Répondez sur l'ordinateur",
+	"In the terminal · Open on the Mac_windows": "Dans le terminal · Ouvrir sur le PC",
+	"In the terminal · Open on the Mac_linux": "Dans le terminal · Ouvrir sur l'ordinateur",
+	"Waiting for keys · Open on the Mac_windows": "En attente de touches · Ouvrir sur le PC",
+	"Waiting for keys · Open on the Mac_linux": "En attente de touches · Ouvrir sur l'ordinateur"
 }

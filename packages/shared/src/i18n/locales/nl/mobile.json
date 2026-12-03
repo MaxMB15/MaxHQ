@@ -573,5 +573,15 @@
 	"Also cap agents' CPU at": "CPU van agents ook begrenzen op",
 	"Agents together use at most this many cores.": "Agents gebruiken samen hooguit zoveel kernen.",
 	"Memory: {{level}}": "Geheugen: {{level}}",
-	"Caps don't apply on {{name}}. {{reason}}.": "Limieten gelden niet op {{name}}. {{reason}}."
+	"Caps don't apply on {{name}}. {{reason}}.": "Limieten gelden niet op {{name}}. {{reason}}.",
+	"No Claude login on the PC yet. Sign in to Claude Code on the PC first.": "Nog geen Claude-aanmelding op de pc. Meld je eerst aan bij Claude Code op de pc.",
+	"No Claude login on the computer yet. Sign in to Claude Code on the computer first.": "Nog geen Claude-aanmelding op de computer. Meld je eerst aan bij Claude Code op de computer.",
+	"Run this in a terminal on the PC": "Voer dit uit in een terminal op de pc",
+	"Run this in a terminal on the computer": "Voer dit uit in een terminal op de computer",
+	"Not signed in. Run `agent login` in a terminal on the PC.": "Niet aangemeld. Voer `agent login` uit in een terminal op de pc.",
+	"Not signed in. Run `agent login` in a terminal on the computer.": "Niet aangemeld. Voer `agent login` uit in een terminal op de computer.",
+	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Het apparaat stuurt de prompt naar een agent wanneer de taak wordt uitgevoerd, ook als de pc uit staat.",
+	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Het apparaat stuurt de prompt naar een agent wanneer de taak wordt uitgevoerd, ook als de computer uit staat.",
+	"On the PC.": "Op de pc.",
+	"On the computer.": "Op de computer."
 }

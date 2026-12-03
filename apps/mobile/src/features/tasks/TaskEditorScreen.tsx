@@ -71,7 +71,7 @@ import {
 	RulesFields,
 	SignatureFields,
 } from "./request-fields";
-import { onTheComputer } from "../macs/wording";
+import { onTheComputer, tcOwn } from "../macs/wording";
 
 /** A line under the form: how the save is going, or why it didn't go through. */
 type Note = { readonly text: string; readonly error: boolean };
@@ -186,8 +186,13 @@ const Form = ({
 				automaticallyAdjustKeyboardInsets
 			>
 				<Hint>
-					{t(
-						"Its device sends the prompt to an agent when the task runs, with the Mac closed or not."
+					{tcOwn(
+						"Its device sends the prompt to an agent when the task runs, with the Mac closed or not.",
+						{
+							windows:
+								"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.",
+							linux: "Its device sends the prompt to an agent when the task runs, whether the computer is on or not.",
+						}
 					)}
 				</Hint>
 
