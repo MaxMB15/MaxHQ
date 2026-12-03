@@ -516,10 +516,9 @@ impl<L: LinkControl> Core<L> {
 
     /// What links the devices, which only the Mac has.
     fn facts(&self) -> Result<&dyn PeerFacts, CommandError> {
-        self.peers
-            .get()
-            .map(AsRef::as_ref)
-            .ok_or_else(|| failed("Pair phones from MaxHQ on the Mac".to_owned()))
+        self.peers.get().map(AsRef::as_ref).ok_or_else(|| {
+            failed(concat!("Pair phones from MaxHQ on ", maxhq_core::the_device!()).to_owned())
+        })
     }
 
     /// `device`'s name, and its entry in a phone's book or why it has none:

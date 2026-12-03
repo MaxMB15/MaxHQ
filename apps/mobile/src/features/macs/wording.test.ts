@@ -15,6 +15,7 @@ import {
 	onTheComputer,
 	setComputerWording,
 	tc,
+	tcOwn,
 	unknownWording,
 } from "./wording";
 
@@ -122,5 +123,21 @@ describe("text that names the paired computer", () => {
 		expect(forgetWords(PC, [PC, MAC]).detail).toContain(
 			"box-tower stays, since another computer lists it."
 		);
+	});
+
+	it("reads the phone's own forms where the desktop's say this PC", () => {
+		const run = () =>
+			tcOwn("Run this in Terminal on the Mac", {
+				windows: "Run this in a terminal on the PC",
+				linux: "Run this in a terminal on the computer",
+			});
+		setInterfaceOs("android");
+		expect(run()).toBe("Run this in Terminal on the Mac");
+		setComputerWording("windows");
+		expect(run()).toBe("Run this in a terminal on the PC");
+		setComputerWording("linux");
+		expect(run()).toBe("Run this in a terminal on the computer");
+		setComputerWording("android");
+		expect(run()).toBe("Run this in a terminal on the computer");
 	});
 });

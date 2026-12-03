@@ -37,10 +37,21 @@ export type PushKindInfo = {
 	readonly detail: string;
 };
 
+let denyOpens = false;
+
+/**
+ * Tells the prompts' switch that Deny on a notification opens MaxHQ to
+ * answer, as it does on Android before 12. Elsewhere it answers without
+ * opening the app.
+ */
+export const setDenyOpensApp = (opens: boolean): void => {
+	denyOpens = opens;
+};
+
 /**
  * The switches, in the order settings shows them. Each reads in the words
- * for the interface's system, as `setInterfaceOs` set it: an Android
- * phone's Deny opens MaxHQ, and the Mac shows an iPhone's words.
+ * for the interface's system, as `setInterfaceOs` set it, and the prompts'
+ * switch says whether Deny opens MaxHQ, as `setDenyOpensApp` set it.
  */
 export const PUSH_KINDS: readonly PushKindInfo[] = [
 	{
@@ -49,9 +60,13 @@ export const PUSH_KINDS: readonly PushKindInfo[] = [
 			return t("Needs input");
 		},
 		get detail() {
-			return t(
-				"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen."
-			);
+			return denyOpens
+				? t(
+						"A permission, a question or a secret. Open it to answer. Deny also works from the notification and opens MaxHQ once the phone is unlocked."
+					)
+				: t(
+						"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen."
+					);
 		},
 	},
 	{

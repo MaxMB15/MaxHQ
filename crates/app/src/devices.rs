@@ -936,17 +936,12 @@ impl<C: Connector> Devices<C> {
         here: Here,
         runner: &impl Restarter,
     ) -> Result<(), CommandError> {
-        let route = self
+        let (route, system) = self
             .core
             .view
-            .read(
-                |merge| match merge.store().get(&EntityKey::DeviceLink(link)) {
-                    Some(Entity::DeviceLink(found)) => Some(found.route.clone()),
-                    _ => None,
-                },
-            )
+            .read(|merge| route_and_system(merge, link))
             .ok_or_else(|| gone("This device"))?;
-        restart::restart(&route, here, runner).await?;
+        restart::restart(&route, system.as_deref(), here, runner).await?;
         self.refresh_links(Some(link))
     }
 
@@ -2528,6 +2523,24 @@ async fn forward<L: LinkControl>(id: LinkId, mut events: Receiver<LinkEvent>, co
             runtime.spawn(core.settle(closes, runs));
         }
     }
+}
+
+/// A link's route, and the system of the device it reaches once the view
+/// knows it, as the device's `os` names it.
+#[cfg(feature = "desktop")]
+fn route_and_system(merge: &Merge, link: LinkId) -> Option<(Route, Option<String>)> {
+    let store = merge.store();
+    let Some(Entity::DeviceLink(found)) = store.get(&EntityKey::DeviceLink(link)) else {
+        return None;
+    };
+    let system = match found
+        .device
+        .and_then(|device| store.get(&EntityKey::Device(device)))
+    {
+        Some(Entity::Device(device)) => Some(device.os.clone()),
+        _ => None,
+    };
+    Some((found.route.clone(), system))
 }
 
 /// Whether the view shows a link as connected.
@@ -4263,8 +4276,11 @@ pub(crate) mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn restarting_maxd_goes_by_the_links_route_and_probes_it() {
+        use crate::merge::tests::device_entity;
         use crate::restart::tests::{worked, Recorded};
-        use maxhq_core::service::{remote_restart_command, Manager};
+        use maxhq_core::service::{
+            remote_restart_command, remote_restart_command_windows, Manager,
+        };
 
         let registry = Registry::in_memory().unwrap();
         let nl = registry.add("dev@devbox").unwrap();
@@ -4302,6 +4318,23 @@ pub(crate) mod tests {
                     .restart_maxd_with(LinkId::generate(), mac, &runner)
             ),
             Err(gone("This device"))
+        );
+
+        let Entity::Device(mut pc) = device_entity("devbox", "b") else {
+            unreachable!("device_entity makes a device");
+        };
+        pc.os = "windows".into();
+        connect(&h, &nl, "devbox");
+        h.report(nl.id, LinkEvent::Synced(vec![Entity::Device(pc)]));
+        let windows = Recorded::answering(worked);
+        block_on(h.devices.restart_maxd_with(nl.id, mac, &windows)).unwrap();
+        assert_eq!(
+            windows.ran(),
+            [format!(
+                "ssh dev@devbox {}",
+                remote_restart_command_windows()
+            )],
+            "a Windows device's shell can't run sh"
         );
     }
 

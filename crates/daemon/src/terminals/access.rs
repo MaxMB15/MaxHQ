@@ -18,16 +18,21 @@ use serde::{Deserialize, Serialize};
 
 /// The refusal for running a command, typing into a terminal or watching
 /// a shell, to a phone whose switch is off.
-pub const PHONE_CANT_RUN: &str = "A phone can't run commands, type into a terminal or watch a \
-                                  shell. To let this phone, turn on Let this phone do \
-                                  everything for it in the Mac's Settings, under Phones.";
+pub const PHONE_CANT_RUN: &str = concat!(
+    "A phone can't run commands, type into a terminal or watch a shell. To let this phone, turn \
+     on Let this phone do everything for it in ",
+    maxhq_core::the_computer!(),
+    "'s Settings, under Phones."
+);
 
 /// The refusal for a terminal a phone didn't open, to a phone whose switch
 /// is off.
-pub const PHONE_NOT_ITS_OWN: &str = "A phone can only close, rename or move the runs it \
-                                     started. To let this phone use every terminal, turn on \
-                                     Let this phone do everything for it in the Mac's \
-                                     Settings, under Phones.";
+pub const PHONE_NOT_ITS_OWN: &str = concat!(
+    "A phone can only close, rename or move the runs it started. To let this phone use every \
+     terminal, turn on Let this phone do everything for it in ",
+    maxhq_core::the_computer!(),
+    "'s Settings, under Phones."
+);
 
 /// Who sent a terminal request, as its connection proved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

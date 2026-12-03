@@ -35,6 +35,7 @@ import {
 	type PushTarget,
 	pushTarget,
 	pushToken,
+	setDenyOpensApp,
 } from "@maxhq/shared/push/push";
 import { SYNC_GRACE_MS } from "@maxhq/shared/status/reach";
 
@@ -93,6 +94,8 @@ const payloadOf = (notification: Notifications.Notification): unknown => {
  */
 const denyOpensApp =
 	!platform.answersInBackground || (Platform.OS === "android" && Platform.Version < 31);
+// The prompts' switch and channel say what Deny does on this phone.
+setDenyOpensApp(denyOpensApp);
 
 // A response can come both from the listener and as the last response
 // after a reload, so each is handled once.

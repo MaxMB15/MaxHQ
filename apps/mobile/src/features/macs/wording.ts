@@ -68,15 +68,21 @@ export const computerWordingNow = (): ComputerWording => current;
 export const tc = (key: string, options?: Parameters<typeof t>[1]): string =>
 	t(key, { ...options, context: current });
 
-// The desktop's "On the Mac" means the computer it runs on, "On this PC",
-// and both apps share one set of keys, so the phone's form has keys of its
-// own.
-const ON_THE: Record<OsWording, string> = {
-	windows: "On the PC",
-	linux: "On the computer",
-	android: "On the computer",
-};
+/** A Mac text's own phone forms, for a paired PC and a Linux computer. */
+export type PhoneForms = { readonly windows: string; readonly linux: string };
+
+/**
+ * `tc` for text whose desktop `_windows` and `_linux` forms say "this PC"
+ * or "this computer", the computer the desktop runs on. Both apps share
+ * one set of keys, so the phone's forms for the paired computer, "the PC"
+ * or "the computer", have keys of their own.
+ */
+export const tcOwn = (mac: string, forms: PhoneForms, options?: Parameters<typeof t>[1]): string =>
+	t(current === undefined ? mac : current === "windows" ? forms.windows : forms.linux, {
+		...options,
+		context: undefined,
+	});
 
 /** "On the Mac", for where a setting lives on the paired computer. */
 export const onTheComputer = (): string =>
-	t(current ? ON_THE[current] : "On the Mac", { context: undefined });
+	tcOwn("On the Mac", { windows: "On the PC", linux: "On the computer" });

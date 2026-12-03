@@ -569,5 +569,15 @@
 	"Also cap agents' CPU at": "CPU der Agenten außerdem begrenzen auf",
 	"Agents together use at most this many cores.": "Agenten nutzen zusammen höchstens so viele Kerne.",
 	"Memory: {{level}}": "Arbeitsspeicher: {{level}}",
-	"Caps don't apply on {{name}}. {{reason}}.": "Begrenzungen gelten nicht auf {{name}}. {{reason}}."
+	"Caps don't apply on {{name}}. {{reason}}.": "Begrenzungen gelten nicht auf {{name}}. {{reason}}.",
+	"No Claude login on the PC yet. Sign in to Claude Code on the PC first.": "Noch keine Claude-Anmeldung auf dem PC. Melde dich zuerst bei Claude Code auf dem PC an.",
+	"No Claude login on the computer yet. Sign in to Claude Code on the computer first.": "Noch keine Claude-Anmeldung auf dem Computer. Melde dich zuerst bei Claude Code auf dem Computer an.",
+	"Run this in a terminal on the PC": "Führe dies in einem Terminal auf dem PC aus",
+	"Run this in a terminal on the computer": "Führe dies in einem Terminal auf dem Computer aus",
+	"Not signed in. Run `agent login` in a terminal on the PC.": "Nicht angemeldet. Führe `agent login` in einem Terminal auf dem PC aus.",
+	"Not signed in. Run `agent login` in a terminal on the computer.": "Nicht angemeldet. Führe `agent login` in einem Terminal auf dem Computer aus.",
+	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Das Gerät sendet den Prompt beim Ausführen der Aufgabe an einen Agenten, auch wenn der PC ausgeschaltet ist.",
+	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Das Gerät sendet den Prompt beim Ausführen der Aufgabe an einen Agenten, auch wenn der Computer ausgeschaltet ist.",
+	"On the PC.": "Auf dem PC.",
+	"On the computer.": "Auf dem Computer."
 }

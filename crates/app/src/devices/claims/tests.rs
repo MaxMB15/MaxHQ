@@ -105,6 +105,7 @@ fn a_link_that_names_a_device_another_knows_gets_nothing_until_you_answer() {
     let device = DeviceId::derive("victim");
     hello_as(&h, &victim, "victim", None);
     hello_as(&h, &hostile, "victim", None);
+    until(&h, hostile.id, |line| line.claim.is_some());
 
     let held = line(&h, hostile.id);
     assert_eq!(held.device, None, "it reaches no device meanwhile");
@@ -162,7 +163,7 @@ fn a_second_route_you_say_is_the_same_device_reaches_it_too() {
     let device = DeviceId::derive("victim");
     hello_as(&h, &real, "victim", None);
     hello_as(&h, &second, "victim", None);
-    assert!(line(&h, second.id).claim.is_some());
+    until(&h, second.id, |line| line.claim.is_some());
 
     h.devices.answer_claim(second.id, true).unwrap();
     assert_eq!(
@@ -220,6 +221,7 @@ fn forgetting_a_links_identity_asks_again_at_its_next_hello() {
     let device = DeviceId::derive("victim");
     hello_as(&h, &real, "victim", None);
     hello_as(&h, &second, "victim", None);
+    until(&h, second.id, |line| line.claim.is_some());
     h.devices.answer_claim(second.id, true).unwrap();
     hello_as(&h, &second, "victim", None);
     until(&h, second.id, |line| line.device == Some(device));
@@ -278,6 +280,9 @@ fn this_macs_own_link_is_never_held() {
     };
     link.device = Some(DeviceId::derive("victim"));
     h.report(local.id, LinkEvent::Link(link));
+    until(&h, local.id, |line| {
+        line.device == Some(DeviceId::derive("victim"))
+    });
     let local_line = line(&h, local.id);
     assert_eq!(local_line.claim, None);
     assert!(matches!(local_line.state, LinkState::Connected { .. }));
