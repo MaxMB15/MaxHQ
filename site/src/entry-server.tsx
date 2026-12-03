@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { renderToString } from "react-dom/server";
@@ -110,5 +111,16 @@ export const loadInputs = async (
 		}),
 		loadSiteData((path) => readFile(resolve(dataDir, path), "utf8"), warn),
 	]);
-	return { release, data, site, dataDir };
+	// site.yml copies the reports from the site data into the site, so a report
+	// that isn't there would be a broken link: leave the link out instead.
+	const missing = new Set<string>();
+	const hasReport = (path: string) => {
+		if (existsSync(resolve(dataDir, path))) return true;
+		if (!missing.has(path)) {
+			missing.add(path);
+			warn(`${path} is missing, so the quality page leaves out its link.`);
+		}
+		return false;
+	};
+	return { release, data, site, hasReport, dataDir };
 };

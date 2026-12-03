@@ -24,13 +24,22 @@ export type PageData =
 	| (Common & { route: "downloads"; downloads: DownloadsModel })
 	| (Common & { route: "404" });
 
-/** What the build reads before it renders: the latest release, the site data and where the site lives. */
-export type Inputs = { release: Release; data: SiteData; site: Site };
+/**
+ * What the build reads before it renders: the latest release, the site data,
+ * where the site lives and, when the build can look, which coverage reports
+ * the site data holds.
+ */
+export type Inputs = {
+	release: Release;
+	data: SiteData;
+	site: Site;
+	hasReport?: (path: string) => boolean;
+};
 
 export const buildPage = (
 	route: Route,
 	locale: Locale,
-	{ release, data, site }: Inputs,
+	{ release, data, site, hasReport }: Inputs,
 	t: Translate
 ): PageData => {
 	const fmt = formatFor(locale);
@@ -47,7 +56,14 @@ export const buildPage = (
 			return {
 				...common,
 				route,
-				quality: qualityModel(data.qualityLatest, data.qualityHistory, site, t, fmt),
+				quality: qualityModel(
+					data.qualityLatest,
+					data.qualityHistory,
+					site,
+					t,
+					fmt,
+					hasReport
+				),
 			};
 		case "downloads":
 			return {

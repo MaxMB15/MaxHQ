@@ -38,7 +38,8 @@ const DATA_FILES = [
 ];
 
 // The fonts are under the SIL Open Font License, which travels with every
-// copy. The font files keep their copyright line but not the license text.
+// copy. The font files keep their copyright line but not the license text, so
+// licenses/fonts.txt carries both, and the footer links it.
 const FONTS = ["archivo", "geist-mono"];
 
 const exists = (path) =>
@@ -92,11 +93,16 @@ const main = async () => {
 		await copyFile(from, to);
 	}
 
+	const licenses = await Promise.all(
+		FONTS.map((font) =>
+			readFile(join(root, "node_modules", "@fontsource-variable", font, "LICENSE"), "utf8")
+		)
+	);
 	await mkdir(join(dist, "licenses"), { recursive: true });
-	for (const font of FONTS) {
-		const from = join(root, "node_modules", "@fontsource-variable", font, "LICENSE");
-		await copyFile(from, join(dist, "licenses", `${font}-font.txt`));
-	}
+	await writeFile(
+		join(dist, "licenses", "fonts.txt"),
+		licenses.map((text) => text.trimEnd()).join(`\n\n${"-".repeat(72)}\n\n`) + "\n"
+	);
 
 	await writeFile(join(dist, "sitemap.xml"), entry.sitemapXml(inputs.site));
 	await rm(ssrDir, { recursive: true, force: true });
