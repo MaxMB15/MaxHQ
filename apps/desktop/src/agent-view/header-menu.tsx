@@ -5,10 +5,10 @@
 // shell in the terminal panel, ends the agent's process, which keeps the
 // conversation, copies the ID the CLI resumes the session by, saves the
 // conversation as Markdown in a file you pick or copies it, opens the
-// sheet that lets it run agents, links a PR when it has none, since the
-// PR chips' menu links the rest, moves it to another device, shows what it
-// uses of memory and CPU with their settings, and deletes an agent MaxHQ
-// holds.
+// agent's access sheet and who can reach it, links a PR when it has none,
+// since the PR chips' menu links the rest, moves it to another device,
+// shows what it uses of memory and CPU with their settings, and deletes an
+// agent MaxHQ holds.
 
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -23,6 +23,7 @@ import {
 	Power,
 	SquareTerminal,
 	Trash2,
+	Users,
 } from "lucide-react";
 
 import { useEffect, useState } from "react";
@@ -228,6 +229,9 @@ export const AgentMenu = ({
 	onEnd,
 	onAllow,
 	allowed,
+	access,
+	onReachers,
+	reachers = 0,
 	onLink,
 	onMove,
 	moveOff,
@@ -238,10 +242,19 @@ export const AgentMenu = ({
 	/** Opens the agent's shell in the terminal panel, while its device has terminals. */
 	onTerminal?: () => void;
 	onEnd: () => void;
-	/** Opens the allow sheet, when the agent can hold a permission. */
+	/** Opens the access sheet, when the agent can hold a permission. */
 	onAllow?: () => void;
 	/** Whether it holds one. */
 	allowed?: boolean;
+	/**
+	 * What it reaches, such as "Picked", when its device takes agent access;
+	 * the entry then reads Agent access.
+	 */
+	access?: string;
+	/** Opens "Who can reach this agent", when its device takes agent access. */
+	onReachers?: () => void;
+	/** How many agents, keys and tasks reach it. */
+	reachers?: number;
 	/** Opens the field that links a PR, when the agent has none. */
 	onLink?: () => void;
 	/** Opens the Move dialog, when the agent can move. */
@@ -314,15 +327,37 @@ export const AgentMenu = ({
 								/>
 								<span className="flex min-w-0 flex-1 flex-col gap-px">
 									<span className={LABEL}>
-										{allowed
-											? translate("Change what it can run")
-											: translate("Allow to run agents")}
+										{access !== undefined
+											? translate("Agent access")
+											: allowed
+												? translate("Change what it can run")
+												: translate("Allow to run agents")}
 									</span>
 									<span className={DETAIL}>
-										{allowed
-											? translate("Change or revoke its permission.")
-											: translate("Let it start and manage other agents.")}
+										{access !== undefined
+											? access
+											: allowed
+												? translate("Change or revoke its permission.")
+												: translate(
+														"Let it start and manage other agents."
+													)}
 									</span>
+								</span>
+							</Menu.Item>
+						) : null}
+						{onReachers ? (
+							<Menu.Item onClick={onReachers} className={MENU_ITEM}>
+								<Users
+									aria-hidden
+									size={13}
+									strokeWidth={2}
+									className="shrink-0 text-secondary-foreground"
+								/>
+								<span className={cn(LABEL, "min-w-0 flex-1")}>
+									{translate("Who can reach this agent")}
+								</span>
+								<span className="text-[11px] text-muted-foreground tabular-nums">
+									{reachers}
 								</span>
 							</Menu.Item>
 						) : null}

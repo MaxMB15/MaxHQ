@@ -10,7 +10,7 @@ import { t } from "../i18n";
 import { MODE_LABEL } from "../settings/permission";
 import { formatClock } from "../status/format";
 
-import type { Question, ReachAsk } from "../bindings";
+import type { PermissionMode, Question, ReachAsk } from "../bindings";
 
 /** The question ID of a reach card. */
 export const REACH_QUESTION = "agent-reach";
@@ -93,18 +93,20 @@ const opening = (ask: ReachAsk): string => {
 		: t("{{caller}} can reach only the agents it starts.", { caller: ask.caller });
 };
 
-/** What a message can make the target do, in its mode. */
-const messageRisk = (ask: ReachAsk): string => {
-	const target = firstUp(ask.target);
-	const device = ask.device;
-	if (ask.mode === null) {
+/**
+ * What a message can make `name` do in `mode` on `device`, for the reach
+ * card and the confirm before a Control pill. A null mode isn't known yet.
+ */
+export const modeRisk = (name: string, device: string, mode: PermissionMode | null): string => {
+	const target = firstUp(name);
+	if (mode === null) {
 		return t(
 			"{{target}} runs on {{device}}, so a message can make it change files and run commands.",
 			{ target, device }
 		);
 	}
-	const values = { target, device, mode: MODE_LABEL[ask.mode] };
-	switch (ask.mode) {
+	const values = { target, device, mode: MODE_LABEL[mode] };
+	switch (mode) {
 		case "full_access":
 		case "auto":
 			return t(
@@ -133,7 +135,7 @@ const messageRisk = (ask: ReachAsk): string => {
 const risk = (ask: ReachAsk): string => {
 	switch (ask.act) {
 		case "message":
-			return messageRisk(ask);
+			return modeRisk(ask.target, ask.device, ask.mode);
 		case "interrupt":
 			return t(
 				"Interrupting {{target}} ends its current turn, so work it's doing stops partway.",

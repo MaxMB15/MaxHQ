@@ -331,6 +331,12 @@ export const foldStarted = (
 	return { summary, rows: kept };
 };
 
+/** Whether two actors are the same agent, key or task. */
+export const sameActor = (a: Actor, b: Actor): boolean =>
+	(a.kind === "agent" && b.kind === "agent" && a.agent === b.agent) ||
+	(a.kind === "key" && b.kind === "key" && a.key === b.key) ||
+	(a.kind === "task" && b.kind === "task" && a.task === b.task);
+
 /** Who acted, in words: an agent's title, "an access key" or "the task Nightly". */
 export const actorName = (view: ViewState, actor: Actor): string => {
 	if (actor.kind === "agent") return view.tables.agent.get(actor.agent)?.title ?? t("an agent");

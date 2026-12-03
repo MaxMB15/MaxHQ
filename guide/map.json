@@ -166,8 +166,11 @@
       "id": "settings/grants",
       "link": "maxhq://settings/grants",
       "terms": [
-        "Agents allowed to run agents",
-        "Revoke"
+        "Agents allowed to run or reach agents",
+        "Who",
+        "Starts agents",
+        "Reaches",
+        "Expires"
       ],
       "title": "Grants"
     },

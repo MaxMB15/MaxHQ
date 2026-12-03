@@ -9,9 +9,11 @@
 
 import { t } from "../i18n";
 import { agentDevice } from "../agent-view/move-agent";
+import { failureOf } from "../data/failure";
 import { deviceName } from "../view/select";
 
 import type { AgentId, ControlGrant, DeviceId, PermissionMode } from "../bindings";
+import type { ActionResult, DataSource } from "../data/source";
 import type { ViewState } from "../view/replica";
 
 /** What the confirm for a Control pill should name. */
@@ -101,3 +103,36 @@ const REFUSALS: Record<string, () => string> = {
 
 /** A refused control grant's reason, in the reader's language when it's one maxd words. */
 export const shownControlRefusal = (reason: string): string => REFUSALS[reason]?.() ?? reason;
+
+/**
+ * The device that keeps `grant`, where Take back goes: the holder's, from
+ * its folder, or else the device whose list holds it apart from the
+ * target's copy. Null when neither is known.
+ */
+export const grantHome = (view: ViewState, grant: ControlGrant): DeviceId | null => {
+	const holder = view.tables.agent.get(grant.holder);
+	const device = holder ? agentDevice(view, holder) : null;
+	if (device !== null) return device;
+	const lists = [...view.tables.agent_controls.values()].filter((list) =>
+		list.grants.some((each) => each.holder === grant.holder && each.target === grant.target)
+	);
+	return (lists.find((list) => list.device !== grant.target_device) ?? lists[0])?.device ?? null;
+};
+
+/** Takes back a pill's control at the device that keeps it. */
+export const takeBackGrant = (
+	source: Pick<DataSource, "takeBackControl">,
+	view: ViewState,
+	grant: ControlGrant
+): Promise<ActionResult> => {
+	const home = grantHome(view, grant);
+	return home === null
+		? Promise.resolve({ status: "error", error: { kind: "not_found", what: grant.holder } })
+		: source.takeBackControl(grant.holder, home, grant.target, grant.target_device);
+};
+
+/** Why a control grant or its take back didn't go through, in words, or null when it did. */
+export const controlFailure = (result: ActionResult): string | null =>
+	result.status === "ok" && result.data?.status === "refused"
+		? shownControlRefusal(result.data.reason)
+		: failureOf(result);

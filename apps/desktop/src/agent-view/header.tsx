@@ -7,8 +7,9 @@
 // copies, Open in for an editor, and a
 // More menu, with who started it below for one the agent tools started,
 // the device it moved from with a way back to the old agent, the
-// scheduled tasks that reach it, a chip when it may run agents
-// itself, one for each test machine it leases, one for its latest
+// scheduled tasks that reach it, a chip when it may run or reach agents
+// itself, one for each agent it controls or that controls it through a
+// Control pill, one for each test machine it leases, one for its latest
 // workflow run, and one when it restarts for changed skills. Linking a PR
 // opens a field under the strip, and a double-click on the title, as in
 // the sidebar, turns it into one. The model picker and the menu act only on
@@ -20,7 +21,9 @@
 import { Bot, Check, CircleAlert, Folder, GitBranch, X } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
 
-import { AllowSheet, canAllow, useHeld } from "@/agent-tools/allow-sheet";
+import { AccessSheet, agentHolder, canAllow, useHeld } from "@/agent-tools/access-sheet";
+import { ControlChips, useControlChipCount } from "@/agent-tools/control-chips";
+import { ReachersSheet, useReachers } from "@/agent-tools/reachers-sheet";
 import { confirmAndDelete } from "@/app/delete-agents";
 import { renamesOf, useShownTitle } from "@/app/rename";
 import { useServices, useView } from "@/app/services";
@@ -56,7 +59,8 @@ import { failureOf } from "@maxhq/shared/agent-view/answer";
 import { picksModel } from "@maxhq/shared/agent-view/controls";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { foldedAt, headerNeeds } from "@maxhq/shared/agent-view/header-fit";
-import { canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
+import { agentDevice, canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
+import { reachWord, startsAgents, takesAgentAccess } from "@maxhq/shared/agent-access/grant";
 import { AgentMenu } from "./header-menu";
 import { VendorIcon } from "./icons";
 import { MoveDialog } from "./move-dialog";
@@ -174,8 +178,15 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	const startedBy = startedByLine(view, agent);
 	const allows = canAllow(agent);
 	const held = useHeld(agent);
+	// Whether its device keeps reach and control pills, so the menu offers
+	// Agent access and Who can reach this agent.
+	const device = agentDevice(view, agent);
+	const takes = device !== null && takesAgentAccess(view, device);
+	const reachers = useReachers(agent).length;
+	const controls = useControlChipCount(agent);
 	const deletable = deletableAgents(view, [agent.id]).length > 0;
 	const [allowing, setAllowing] = useState(false);
+	const [reaching, setReaching] = useState(false);
 	const [linking, setLinking] = useState(false);
 	const [moving, setMoving] = useState(false);
 	const movable = canMove(view, agent);
@@ -184,7 +195,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	const folded = useFolded(
 		strip,
 		[observed, allows && held !== undefined, shownPulls(agent).length > 0].filter(Boolean)
-			.length
+			.length + controls
 	);
 	const kind = agentKind(agent, view.tables.account);
 	const mark = agentMark(agent, view.tables.account, view.tables.model_server);
@@ -282,10 +293,17 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 						>
 							<Bot aria-hidden size={12} strokeWidth={2} />
 							<span className={folded.has("account") ? "sr-only" : undefined}>
-								{translate("Can run agents")}
+								{startsAgents(held)
+									? translate("Can run agents")
+									: translate("Agent access")}
 							</span>
 						</button>
 					) : null}
+					<ControlChips
+						agent={agent}
+						folded={folded.has("account")}
+						onReachers={takes ? () => setReaching(true) : undefined}
+					/>
 					<LeaseChips agent={agent.id} />
 					<HeaderRunChipFor agent={agent.id} />
 					<SkillsRestartChip agent={agent.id} />
@@ -371,6 +389,9 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					onEnd={() => run(translate("stop the agent"), () => source.stopAgent(agent.id))}
 					onAllow={allows ? () => setAllowing(true) : undefined}
 					allowed={held !== undefined}
+					access={takes ? reachWord(held) : undefined}
+					onReachers={takes ? () => setReaching(true) : undefined}
+					reachers={reachers}
 					onLink={shownPulls(agent).length === 0 ? () => setLinking(true) : undefined}
 					onMove={movable ? () => setMoving(true) : undefined}
 					moveOff={movable ? moveBlocked(view, agent) : null}
@@ -387,7 +408,14 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					}
 				/>
 				{allows ? (
-					<AllowSheet agent={agent} open={allowing} onOpenChange={setAllowing} />
+					<AccessSheet
+						holder={agentHolder(view, agent)}
+						open={allowing}
+						onOpenChange={setAllowing}
+					/>
+				) : null}
+				{takes ? (
+					<ReachersSheet agent={agent} open={reaching} onOpenChange={setReaching} />
 				) : null}
 				{movable ? (
 					<MoveDialog agent={agent} open={moving} onOpenChange={setMoving} />

@@ -39,6 +39,8 @@ import { type AnswerPlace, shownAnswer, takesAnswerPills } from "@maxhq/shared/p
 import type { InlineRef } from "@maxhq/shared/pills/wire";
 import { EndedCard, PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
 import { ConsentCard } from "./consent";
+import { ReachCard } from "./reach";
+import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { isOpen } from "@maxhq/shared/agent-view/format";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -456,7 +458,9 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 		);
 	}
 	const [first] = item.questions;
+	const reach = first ? reachOf(first) : null;
 	if (isOpen(item.status)) {
+		if (first && reach) return <ReachCard item={item} question={first} ask={reach} />;
 		return first?.consent ? (
 			<ConsentCard item={item} question={first} consent={first.consent} />
 		) : (
@@ -470,7 +474,11 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 			icon={
 				<Ban size={14} strokeWidth={1.9} aria-hidden className="text-subtle-foreground" />
 			}
-			title={first?.consent?.title ?? first?.text ?? translate("A question")}
+			title={
+				reach
+					? reachTitle(reach)
+					: (first?.consent?.title ?? first?.text ?? translate("A question"))
+			}
 			meta={dismissed ? SKIP_WORDS.dismissed : "Closed without an answer"}
 		/>
 	);

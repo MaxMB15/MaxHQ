@@ -8,15 +8,31 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useServices } from "@/app/services";
+import type { Permission } from "@maxhq/shared/bindings";
+import type { DataSource } from "@maxhq/shared/data/source";
 
 const PERMISSIONS = "permissions";
 const KEYS = "access-keys";
 const DEFAULTS = "agent-defaults";
 
+/** The read of every connected device's permissions, for a hook or a one-off fetch. */
+export const permissionsQuery = (source: DataSource) => ({
+	queryKey: [PERMISSIONS],
+	queryFn: () => source.listPermissions(null),
+});
+
 /** Every connected device's permissions, each once. */
 export const usePermissions = () => {
 	const { source } = useServices();
-	return useQuery({ queryKey: [PERMISSIONS], queryFn: () => source.listPermissions(null) });
+	return useQuery(permissionsQuery(source));
+};
+
+const NONE: readonly Permission[] = [];
+
+/** The permissions once read, or none before then or when the read failed. */
+export const usePermissionList = (): readonly Permission[] => {
+	const permissions = usePermissions().data;
+	return permissions?.status === "ok" ? permissions.data : NONE;
 };
 
 /** Every connected device's access keys. */

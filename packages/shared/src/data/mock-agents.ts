@@ -2,11 +2,20 @@
 // Copyright (c) 2026 Max Boksem
 
 // The agent tools calls of the sample data: permissions to run agents,
-// access keys and the defaults a new permission starts with. They live in
-// memory, and each device holds the permissions that name it, the way
-// `maxd` keeps them.
+// access keys, control given with pills and the defaults a new permission
+// starts with. They live in memory, and each device holds the permissions
+// that name it, the way `maxd` keeps them.
 
-import type { DeviceId, KeyId, Permission, PermissionId, Timestamp } from "../bindings";
+import type {
+	AgentControls,
+	AgentId,
+	ControlGrant,
+	DeviceId,
+	KeyId,
+	Permission,
+	PermissionId,
+	Timestamp,
+} from "../bindings";
 import { DEVBOX, DEVBOX_CODEX, MAC } from "./mock-view";
 import {
 	AGENT_DEFAULTS,
@@ -100,9 +109,41 @@ const raycastPermission = (now: Timestamp): Permission => ({
 const names = (permission: Permission, device: DeviceId) =>
 	permission.home === device || permission.devices.includes(device);
 
+/** Where the sample data shows control given with pills: each holder device's list. */
+export type MockControls = {
+	readonly grants: () => readonly ControlGrant[];
+	readonly set: (controls: readonly AgentControls[]) => void;
+};
+
+/** The grants in lists by the device that keeps them. */
+const byDevice = (
+	grants: readonly ControlGrant[],
+	deviceOf: (grant: ControlGrant) => DeviceId
+): AgentControls[] => {
+	const lists = new Map<DeviceId, ControlGrant[]>();
+	for (const grant of grants) {
+		const device = deviceOf(grant);
+		lists.set(device, [...(lists.get(device) ?? []), grant]);
+	}
+	return [...lists].map(([device, kept]) => ({ device, grants: kept }));
+};
+
+/** `permission` without the pill's control of `target`. */
+const withoutPill = (permission: Permission, target: AgentId): Permission => ({
+	...permission,
+	picks: (permission.picks ?? []).filter(
+		(pick) => !(pick.pill && pick.target.type === "agent" && pick.target.agent === target)
+	),
+});
+
+/** A grant that isn't `holder`'s over `target`. */
+const other = (holder: AgentId, target: AgentId) => (grant: ControlGrant) =>
+	!(grant.holder === holder && grant.target === target);
+
 /** The agent tools calls over sample permissions and keys. */
 export const mockAgents = (
-	now: () => Timestamp
+	now: () => Timestamp,
+	controls: MockControls = { grants: () => [], set: () => {} }
 ): Pick<
 	DataSource,
 	| "listPermissions"
@@ -121,6 +162,14 @@ export const mockAgents = (
 	let keys = [...SAMPLE_KEYS];
 	let defaults: AgentDefaults = AGENT_DEFAULTS;
 	let minted = 0;
+	// The device each holder runs on, which keeps its grants.
+	const holderDevices = new Map<AgentId, DeviceId>();
+	const publish = (grants: readonly ControlGrant[]) =>
+		controls.set(byDevice(grants, (grant) => holderDevices.get(grant.holder) ?? MAC));
+	const heldBy = (holder: AgentId) =>
+		[...permissions.values()].find(
+			(p) => p.holder.kind === "agent" && p.holder.agent === holder
+		);
 
 	return {
 		listPermissions: async (device) => ({
@@ -141,9 +190,58 @@ export const mockAgents = (
 			keys = keys.filter((key) => key.permission !== permission);
 			return DONE;
 		},
-		// The sample agents hold no pills, so both calls only say they went.
-		grantControl: async () => DONE,
-		takeBackControl: async () => DONE,
+		// Control from a pill: a pick on the holder's permission, or on a new
+		// one that reaches only its own agents and can't start any, and a
+		// grant on the holder's device.
+		grantControl: async (holder, holderDevice, target, targetDevice, until, message) => {
+			if (holder === target) {
+				return {
+					status: "ok",
+					data: { status: "refused", reason: "An agent already controls itself." },
+				};
+			}
+			const pill = { until, message, at: now() };
+			const held = withoutPill(
+				heldBy(holder) ?? {
+					id: `perm-${holder}`,
+					holder: { kind: "agent", agent: holder },
+					home: holderDevice,
+					devices: [holderDevice],
+					vendors: ["claude", "codex"],
+					accounts: null,
+					places: null,
+					depth: AGENT_DEFAULTS.depth,
+					limits: NO_LIMITS,
+					test_kinds: [],
+					reach: "own",
+					starts: false,
+				},
+				target
+			);
+			permissions.set(held.id, {
+				...held,
+				picks: [
+					...(held.picks ?? []),
+					{
+						target: { type: "agent", agent: target, device: targetDevice },
+						level: "control",
+						pill,
+					},
+				],
+			});
+			holderDevices.set(holder, holderDevice);
+			publish([
+				...controls.grants().filter(other(holder, target)),
+				{ permission: held.id, holder, target, target_device: targetDevice, pill },
+			]);
+			return DONE;
+		},
+		takeBackControl: async (holder, _holderDevice, target) => {
+			const held = heldBy(holder);
+			if (held) permissions.set(held.id, withoutPill(held, target));
+			publish(controls.grants().filter(other(holder, target)));
+			return DONE;
+		},
 		mintKey: async (device, name, permission) => {
 			minted += 1;
 			const key = accessKey(`key-${minted}`, device, name, permission.id);

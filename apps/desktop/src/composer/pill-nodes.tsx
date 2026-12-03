@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The pills that take a place in the text: a file, a visual, a quote, an
-// agent, a note, a command's output and a shell session's commands.
+// agent, a note, a command's output and a shell session's commands. An
+// agent pill also shows its level, Read or Control.
 // Each is one atom that reads as one object mark, so the draft's offsets,
 // spell check and the sent text all count it as one character. The nodes
 // keep only what names the pill. A file's state lives in the composer's
@@ -21,8 +22,14 @@ import {
 import { visualBytes } from "@maxhq/shared/visuals/visual";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
 import type { FileProgress } from "@maxhq/shared/pills/label";
+import { type PillAccess, pillLevel, pillLevelWord } from "@maxhq/shared/agent-access/pill-level";
 import { Extension, mergeAttributes, Node } from "@tiptap/core";
-import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
+import {
+	NodeViewWrapper,
+	ReactNodeViewRenderer,
+	type ReactNodeViewProps,
+	useEditorState,
+} from "@tiptap/react";
 import { createContext, type ComponentType, use } from "react";
 import { useStore } from "zustand";
 
@@ -34,7 +41,8 @@ import { ShownPill } from "@/pills/shown";
 import { ReadVisualPage, ScaledVisual } from "@/visuals/visual-preview";
 
 import { type AttachmentsStore, type Chip, chipDetail } from "./attachments";
-import { PILL_NAMES, PILL_NODES } from "./doc";
+import { lineBefore, PILL_NAMES, PILL_NODES } from "./doc";
+import { LevelBadge } from "./level-badge";
 import type { ComposerNative } from "./native";
 import { useOutputPill } from "./output-pill";
 import { useSessionPill } from "./session-pill";
@@ -56,6 +64,12 @@ export type PillsContextValue = {
 	readonly timeline?: TimelineStore;
 	/** Opens the agent's Agent shell in the terminal panel, which a click on its pill does. */
 	readonly openShell?: () => void;
+	/**
+	 * What an agent pill can give the composer's agent past reading it, or
+	 * null for a pill of that agent itself. Without it, agent pills show no
+	 * level, as in a box whose message doesn't go to an agent.
+	 */
+	readonly access?: (ref: AgentRef) => PillAccess | null;
 };
 
 export const PillsContext = createContext<PillsContextValue | null>(null);
@@ -238,19 +252,50 @@ const QuotePillView = ({ node, selected }: ReactNodeViewProps) => {
 	);
 };
 
-const AgentPillView = ({ node, selected }: ReactNodeViewProps) => {
-	useI18n();
-	const { now, agentOf, deviceName } = usePills();
+const AgentPillView = ({
+	node,
+	selected,
+	editor,
+	getPos,
+	updateAttributes,
+}: ReactNodeViewProps) => {
+	const { language } = useI18n();
+	const { now, agentOf, deviceName, access } = usePills();
 	const ref = node.attrs.ref as AgentRef;
 	const agent = agentOf(ref.agent);
 	const kind = useAgentKind(agent ?? { vendor: ref.vendor, account: null, local: null });
+	// The words before the pill suggest its level, so it reads them as you type.
+	const before = useEditorState({
+		editor,
+		selector: ({ editor: current }) => {
+			const pos = getPos();
+			const { doc } = current.state;
+			return typeof pos === "number" && pos <= doc.content.size ? lineBefore(doc, pos) : "";
+		},
+	});
+	const gives = access?.(ref) ?? null;
+	const level = pillLevel(ref, before, language);
 	const presentation = presentPill(
 		{ kind: "agent", ref, agent, deviceName: deviceName(ref.device), agentKind: kind },
 		{ now }
 	);
+	const shown = gives
+		? {
+				...presentation,
+				aria: `${presentation.aria}, ${pillLevelWord(gives.older === null ? level : "read")}`,
+				trail: (
+					<LevelBadge
+						level={level}
+						access={gives}
+						olderName={gives.older === null ? null : deviceName(gives.older)}
+						onPick={(picked) => updateAttributes({ ref: { ...ref, level: picked } })}
+					/>
+				),
+			}
+		: presentation;
 	return (
 		<NodeViewWrapper as="span" className="pill-node" contentEditable={false}>
-			<ShownPill presentation={presentation} selected={selected} />
+			<ShownPill presentation={shown} selected={selected} />
 		</NodeViewWrapper>
 	);
 };
