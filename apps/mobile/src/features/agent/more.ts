@@ -67,7 +67,7 @@ export type MoreChoice =
 	| "running"
 	| "usage"
 	| "copyOut"
-	| "allowed"
+	| "access"
 	| "move"
 	| "stop"
 	| "delete";
@@ -86,7 +86,7 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
 	running: "Ports and processes",
 	usage: "Memory and CPU",
 	copyOut: "Copy and export…",
-	allowed: "Allowed to run agents",
+	access: "Agent access",
 	move: "Move to…",
 	stop: STOP_AGENT.label,
 	delete: "Delete agent",
@@ -99,11 +99,11 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
  * second line also opens and holds the rest of the desktop's header,
  * Sub-agents for a lead that has some, Ports and processes once its folder
  * is known, Memory and CPU for a lead MaxHQ holds on a device that
- * measures it, Copy and export, Allowed to run agents while it `holds` a
- * permission, which the phone can revoke, Move for one that can move, Stop
- * agent while MaxHQ can end its process, and Delete for one MaxHQ holds.
+ * measures it, Copy and export, Agent access, which shows what it reaches
+ * and who reaches it, Move for one that can move, Stop agent while MaxHQ
+ * can end its process, and Delete for one MaxHQ holds.
  */
-export const moreChoices = (view: ViewState, agent: Agent, holds = false): MoreChoice[] => {
+export const moreChoices = (view: ViewState, agent: Agent): MoreChoice[] => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const choices: MoreChoice[] = ["find", "prompts", "rename"];
 	if (agent.permission) choices.push("permission");
@@ -116,7 +116,7 @@ export const moreChoices = (view: ViewState, agent: Agent, holds = false): MoreC
 	if (showsPorts(view, agent)) choices.push("running");
 	if (showsLimits(view, agent)) choices.push("usage");
 	choices.push("copyOut");
-	if (holds) choices.push("allowed");
+	choices.push("access");
 	if (canMove(view, agent)) choices.push("move");
 	if (canEnd(agent)) choices.push("stop");
 	if (deletableAgents(view, [agent.id]).length > 0) choices.push("delete");

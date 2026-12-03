@@ -12,7 +12,8 @@ import org.json.JSONObject
  * every value as a string: the sealed message under "c", the request
  * under "e", the agent under "t", the kind under "k", "permission" under
  * "a" when the push gets its Deny button, and the notification's id under
- * "n". The app reads the same keys as an iPhone's push, with what opened
+ * "n". A permission push whose choices are a reach request's gets Allow
+ * once beside Deny. The app reads the same keys as an iPhone's push, with what opened
  * under "m", so one set of listeners serves both.
  */
 data class PushNote(
@@ -43,6 +44,15 @@ data class PushNote(
     /** The category with the Deny button, as maxd and the app name it. */
     const val PERMISSION = "permission"
 
+    /**
+     * The category with Allow once beside Deny, for a request to reach
+     * another agent, as the app names it.
+     */
+    const val REACH = "agent-reach"
+
+    /** A reach request's two choices, which maxd sends and nothing else. */
+    private val REACH_CHOICES = setOf("allow_once", "deny")
+
     private val CLEAR = listOf("e", "t", "k", "a", "n")
 
     /**
@@ -70,9 +80,21 @@ data class PushNote(
         body = body,
         channel = kind,
         group = data["t"]?.takeIf { it.isNotEmpty() },
-        category = PERMISSION.takeIf { data["a"] == PERMISSION },
+        category = categoryOf(data["a"], opened),
         prompt = kind == PROMPT,
       )
+    }
+
+    /**
+     * The category for a push maxd marks [a], with its [opened] message:
+     * [REACH] for a permission push whose choices are a reach request's,
+     * [PERMISSION] for another permission push, and none for the rest.
+     */
+    internal fun categoryOf(a: String?, opened: JSONObject?): String? {
+      if (a != PERMISSION) return null
+      val options = opened?.optJSONArray("options") ?: return PERMISSION
+      val ids = (0 until options.length()).map { options.optJSONObject(it)?.optString("id") }
+      return if (ids.size == REACH_CHOICES.size && ids.toSet() == REACH_CHOICES) REACH else PERMISSION
     }
 
     /**

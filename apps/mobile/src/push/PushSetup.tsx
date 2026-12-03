@@ -4,7 +4,8 @@
 // Push on the phone: gives the token to the core, tells the core which
 // agent and dispatcher conversation are on screen, and opens or answers
 // what a push is about.
-// Deny answers in place, once the phone is unlocked (deny.ts). iOS wakes
+// Deny, and a reach request's Allow once, answer in place, once the phone
+// is unlocked (deny.ts, categories.ts). iOS wakes
 // the app in the background for it, or starts it there when it wasn't
 // running. Android 12 and later run the push module's task for it, which
 // starts the app's code without its screen when it isn't running; before
@@ -14,7 +15,7 @@
 // Android phone's pushes come through FCM and the push module, which hands
 // the app the same payload an iPhone's extension does.
 
-import { t, useI18n } from "@maxhq/shared/i18n";
+import { useI18n } from "@maxhq/shared/i18n";
 
 import { createNavigationContainerRef } from "@react-navigation/native";
 import Constants from "expo-constants";
@@ -26,10 +27,8 @@ import { createStore } from "zustand";
 import type { AgentId } from "@maxhq/shared/bindings";
 import {
 	aboutAccount,
-	DENY_ACTION,
 	handledNotifications,
 	heardLive,
-	PERMISSION_CATEGORY,
 	type Presented,
 	pushEnvironment,
 	type PushTarget,
@@ -42,8 +41,9 @@ import type { Screens } from "../navigation";
 import { type Services, useServices } from "../services";
 import { platform } from "../platform";
 import { withBackgroundTime } from "./background";
+import { answersInPlace, pushCategories } from "./categories";
 import { makeChannels } from "./channels";
-import { denyInPlace, holdServices } from "./deny";
+import { answerInPlace, holdServices } from "./deny";
 import { pushStore } from "./kinds";
 import { checkPermission, pushTopic } from "./permission";
 
@@ -87,9 +87,10 @@ const payloadOf = (notification: Notifications.Notification): unknown => {
 };
 
 /**
- * Whether Deny opens the app: where it can't answer from the background,
- * and on Android before 12, which can't ask for the unlock without opening
- * the app. An Android press that does open the app answers in `respond`.
+ * Whether Deny, and a reach request's Allow once, open the app: where it
+ * can't answer from the background, and on Android before 12, which can't
+ * ask for the unlock without opening the app. An Android press that does
+ * open the app answers in `respond`.
  */
 const denyOpensApp =
 	!platform.answersInBackground || (Platform.OS === "android" && Platform.Version < 31);
@@ -108,8 +109,9 @@ const respond = async (services: Services, response: Notifications.NotificationR
 		responded.delete(responded.values().next().value as string);
 	const target = pushTarget(payloadOf(response.notification));
 	if (!target) return;
-	if (response.actionIdentifier === DENY_ACTION) {
-		await withBackgroundTime(() => denyInPlace(services, target));
+	if (answersInPlace(response.actionIdentifier)) {
+		const action = response.actionIdentifier;
+		await withBackgroundTime(() => answerInPlace(services, target, action));
 	} else {
 		openAgent(target);
 	}
@@ -187,20 +189,15 @@ const setUp = async (services: Services): Promise<() => void> => {
 		},
 	});
 	await makeChannels();
-	// Deny answers once the phone is unlocked, without opening the app
-	// where it can. Android 12 and later ask for the unlock through the push
-	// module, which marks each button so; `isAuthenticationRequired` is iOS's.
-	await Notifications.setNotificationCategoryAsync(PERMISSION_CATEGORY, [
-		{
-			identifier: DENY_ACTION,
-			buttonTitle: t("Deny"),
-			options: {
-				opensAppToForeground: denyOpensApp,
-				isAuthenticationRequired: true,
-				isDestructive: true,
-			},
-		},
-	]);
+	// Deny and Allow once answer once the phone is unlocked, without opening
+	// the app where it can. Android 12 and later ask for the unlock through
+	// the push module, which marks each button so; `isAuthenticationRequired`
+	// is iOS's.
+	await Promise.all(
+		pushCategories(denyOpensApp).map(({ id, actions }) =>
+			Notifications.setNotificationCategoryAsync(id, actions)
+		)
+	);
 	stops.push(clearHandled(services));
 
 	const tapped = Notifications.addNotificationResponseReceivedListener((response) => {

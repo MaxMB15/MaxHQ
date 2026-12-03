@@ -18,6 +18,7 @@ import {
 	gitKey,
 	gitNumbers,
 	markedText,
+	type PlacedPill,
 	type Segment,
 } from "@maxhq/shared/pills/draft";
 import { type GitPillsStore, shownItem } from "@maxhq/shared/pills/git-pills";
@@ -84,6 +85,8 @@ export type PillFieldSetup = {
 	readonly notes: MenuNotes | null;
 	/** An agent as the pill `@` puts in, or null for none. */
 	readonly agentPill: (agent: Agent) => AgentRef | null;
+	/** The agent pills that go at Control, which show in their own shade. */
+	readonly controls?: ReadonlySet<PlacedPill>;
 };
 
 export type PillField = {
@@ -129,6 +132,7 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 		onPath,
 		agentsOn,
 		agentPill,
+		controls,
 	} = setup;
 	const { source } = useServices();
 	const view = useView((state) => state.view);
@@ -285,7 +289,9 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 								style={
 									span.kind === "pill" && span.pill.type === "visual"
 										? styles.visual
-										: styles.pill
+										: span.kind === "pill" && controls?.has(span.pill)
+											? styles.control
+											: styles.pill
 								}
 							>
 								{span.text}
@@ -334,4 +340,5 @@ const useNoteChoices = (
 const styles = StyleSheet.create({
 	pill: { color: color.primary, backgroundColor: tint(color.primary, 0.16) },
 	visual: { color: color.visual, backgroundColor: tint(color.visual, 0.16) },
+	control: { color: color.connectingText, backgroundColor: tint(color.connecting, 0.2) },
 });

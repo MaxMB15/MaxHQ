@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Deny from a notification's button, answered in place through the same
-// first-answer-wins path as the card. With the app in the background, the
+// Deny from a notification's button, or a reach request's Allow once,
+// answered in place through the same first-answer-wins path as the card. With the app in the background, the
 // links come back up for the answer and go again after. One whose answer
 // can't reach the device leaves a note to open MaxHQ instead.
 //
-// On an iPhone, the app's push listener calls `denyInPlace`. On Android
+// On an iPhone, the app's push listener calls `answerInPlace`. On Android
 // the push module runs the task registered here instead (DenyTask.kt), in
 // the app's JavaScript, with or without its screen. When the screen is up,
 // the task answers through its services; when it isn't, through services of
@@ -19,7 +19,8 @@ import * as Notifications from "expo-notifications";
 import { AppRegistry, AppState } from "react-native";
 
 import {
-	denyFromButton,
+	answerPushButton,
+	DENY_ACTION,
 	type PushTarget,
 	pushTarget,
 	targetPayload,
@@ -54,8 +55,12 @@ const wakeLinks = async (phone: PhoneCalls) => {
 	if (kind) phone.networkChanged(kind);
 };
 
-/** Answers no to what `target` is about, through `services`. */
-export const denyInPlace = async (services: Services, target: PushTarget): Promise<void> => {
+/** Answers what `target` is about with the button `action`, through `services`. */
+export const answerInPlace = async (
+	services: Services,
+	target: PushTarget,
+	action: string
+): Promise<void> => {
 	const { source, phone } = services;
 	if (phone && AppState.currentState !== "active") await wakeLinks(phone);
 	const inView = () => {
@@ -66,7 +71,9 @@ export const denyInPlace = async (services: Services, target: PushTarget): Promi
 			? view.getState().view.tables.attention.get(target.attention)?.options
 			: undefined;
 	};
-	const outcome = await denyFromButton(target, inView, (id, answer) => source.answer(id, answer));
+	const outcome = await answerPushButton(action, target, inView, (id, answer) =>
+		source.answer(id, answer)
+	);
 	if (outcome === "unreached") {
 		// Shown at once, on Android in the prompts' channel.
 		await Notifications.scheduleNotificationAsync({
@@ -100,16 +107,26 @@ const parsed = (data: unknown): unknown => {
 	}
 };
 
-/** The task: `data` is the notification's data as JSON, as the push module sends it. */
-const denyFromTask = async ({ data }: { data?: unknown }): Promise<void> => {
+/**
+ * The task: `data` is the notification's data as JSON, as the push module
+ * sends it, and `action` the button, Deny unless it says otherwise.
+ */
+const denyFromTask = async ({
+	data,
+	action,
+}: {
+	data?: unknown;
+	action?: unknown;
+}): Promise<void> => {
 	const target = pushTarget(parsed(data));
 	if (!target) return;
-	if (held) return denyInPlace(held, target);
+	const button = typeof action === "string" && action ? action : DENY_ACTION;
+	if (held) return answerInPlace(held, target, button);
 	const { source, phone } = createSource();
 	const view = createViewStore();
 	const stop = connectView(view, source);
 	try {
-		await denyInPlace({ source, phone, view }, target);
+		await answerInPlace({ source, phone, view }, target, button);
 	} finally {
 		stop();
 	}

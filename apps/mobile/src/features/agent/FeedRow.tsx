@@ -21,6 +21,7 @@ import { cardChanges, type FeedCard } from "@maxhq/shared/timeline/output";
 import { useView } from "../../services";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfItem } from "../attention/prompt";
+import { useLetsPhone } from "../phone/everything";
 import { useFeed } from "./feed-context";
 import { FoundRow } from "./FeedFind";
 import type { FeedGoal } from "./find";
@@ -56,9 +57,9 @@ const Card = ({ item }: { item: FeedCard }) => {
 	const { agent, vendor, device, store, readOnly } = useFeed();
 	const event = useView((s) => s.view.tables.attention.get(item.attention));
 	const changes = useStore(store, (s) => cardChanges(s, item));
-	const blocked = useView((s) =>
-		dismissBlocked(s.view, answerPlace(s.view, agent)?.device ?? null)
-	);
+	const home = useView((s) => answerPlace(s.view, agent)?.device ?? null);
+	const blocked = useView((s) => dismissBlocked(s.view, home));
+	const lasting = useLetsPhone(home);
 	return (
 		<AttentionCard
 			prompt={promptOfItem(item, event)}
@@ -66,6 +67,7 @@ const Card = ({ item }: { item: FeedCard }) => {
 			place={device}
 			changes={changes}
 			dismiss={readOnly ? undefined : { blocked }}
+			lasting={lasting}
 		/>
 	);
 };

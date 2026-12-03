@@ -17,7 +17,14 @@ import { useStore } from "zustand";
 
 import { keptValue, useKept } from "@maxhq/shared/agent-view/kept";
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
-import type { Agent, AgentId, DeviceId, SendMode, TimelineItem } from "@maxhq/shared/bindings";
+import type {
+	Agent,
+	AgentId,
+	ControlUntil,
+	DeviceId,
+	SendMode,
+	TimelineItem,
+} from "@maxhq/shared/bindings";
 import { imageNote } from "@maxhq/shared/composer/images";
 import {
 	attempt,
@@ -48,6 +55,7 @@ import { Paperclip } from "../../ui/glyphs";
 import { pickFiles, type PickFrom } from "../composer/attach";
 import { AttachStrip } from "../composer/AttachStrip";
 import { type Box, boxOf } from "../composer/box";
+import { ControlConfirm } from "../composer/ControlConfirm";
 import {
 	draftKeys,
 	draftOfFragment,
@@ -61,9 +69,23 @@ import {
 	wholeOf,
 	withRestored,
 } from "../composer/draft";
+import {
+	type ControlAsk,
+	controlAsks,
+	controlPills,
+	grantControls,
+	type Holder,
+	type PillLevel,
+	pillLevels,
+	readOnlyLines,
+	toggled,
+	withLevels,
+} from "../composer/levels";
 import { openBox, sendFromBox } from "../composer/open-boxes";
 import { usePillField } from "../composer/PillField";
+import { PillLevels } from "../composer/PillLevels";
 import { sendDraft } from "../composer/send";
+import { useLetsPhone } from "../phone/everything";
 import { askAutoDefault, autoConsent } from "./auto-consent";
 import { canSend, draftKey, otherSend, sendLabel, sendMode, stopsTurn } from "./compose";
 import { MemoryStrip } from "./MemoryStrip";
@@ -106,7 +128,7 @@ export const Composer = ({
 	/** The agent's messages that wait for the turn to end. */
 	queued: readonly TimelineItem[];
 }) => {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 
 	const services = useServices();
 	const { source } = services;
@@ -114,6 +136,9 @@ export const Composer = ({
 	// Where the agent runs, where its files stage and its pills point.
 	const home = agentDevice(view, agent);
 	const on = home ?? ("" as DeviceId);
+	// A Control pill needs a device that lets this phone give control.
+	const lets = useLetsPhone(home);
+	const holder: Holder = { agent: agent.id, device: home, lets };
 	const box = useMemo(() => boxOf(source, agent.id, on), [agent.id, on, source]);
 	const { staging, gitPills } = box;
 	// What you wrote while the app ran, or else what the phone saved before.
@@ -128,7 +153,15 @@ export const Composer = ({
 	useLayoutEffect(() => {
 		latest.current = draft;
 	}, [draft]);
+	// The Control pills a send would grant, while the box asks about them.
+	const [asking, setAsking] = useState<{
+		readonly asks: readonly ControlAsk[];
+		readonly mode: SendMode;
+	} | null>(null);
+	const [until, setUntil] = useState<ControlUntil>("revoked");
 	const setDraft = (next: PhoneDraft) => {
+		// A change to the message asks again at the next send.
+		setAsking(null);
 		latest.current = next;
 		keepDraft(next);
 		staging.getState().keepOnly(draftKeys(next));
@@ -163,6 +196,9 @@ export const Composer = ({
 		const file = staging.getState().files.find((each) => each.key === key);
 		return file && factsOfStaged(file);
 	};
+	const levels = pillLevels(view, draft.segments, holder, language);
+	const levelsOf = (segments: readonly Segment[]): PillLevel[] =>
+		pillLevels(services.view.getState().view, segments, holder, language);
 	const inputRef = useRef<TextInputInstance>(null);
 	const field = usePillField({
 		ref: inputRef,
@@ -187,6 +223,7 @@ export const Composer = ({
 		agentsOn: null,
 		notes: notePillBlocked(view, on) === null ? { own: ownProject, only: false } : null,
 		agentPill: (other) => agentPillOf(view, other, on),
+		controls: controlPills(levels),
 	});
 
 	// Quotes sent here from a message, now and later, go in at the caret.
@@ -224,7 +261,25 @@ export const Composer = ({
 		return failure === null;
 	};
 
-	const press = async (mode: SendMode) => {
+	/**
+	 * The agents a send's Control pills would give control of, which it asks
+	 * about first. Control a grant already gives needs no asking, so the
+	 * grants are read when the view alone can't tell.
+	 */
+	const asksFor = async (sent: readonly PillLevel[]): Promise<ControlAsk[]> => {
+		const first = controlAsks(services.view.getState().view, [], agent.id, sent);
+		if (first.length === 0) return first;
+		const read = await source.listPermissions(null).catch(() => null);
+		const permissions = read?.status === "ok" ? read.data : [];
+		return controlAsks(services.view.getState().view, permissions, agent.id, sent);
+	};
+
+	/**
+	 * Sends the message as `mode` says. A Control pill not held yet asks
+	 * first; once you allow it, `allowed` is granted before the message goes,
+	 * and a refusal keeps the message in the box.
+	 */
+	const press = async (mode: SendMode, allowed: readonly ControlAsk[] | null = null) => {
 		if (sending) return;
 		setSending(true);
 		// The agent's screen keeps this box until the send ends.
@@ -237,6 +292,21 @@ export const Composer = ({
 			const now = latest.current;
 			if (!filled(now)) return;
 			setError(null);
+			const sentLevels = levelsOf(now.segments);
+			if (allowed === null) {
+				const asks = await asksFor(sentLevels);
+				if (asks.length > 0) {
+					setUntil("revoked");
+					setAsking({ asks, mode });
+					return;
+				}
+			} else if (allowed.length > 0 && home !== null) {
+				const refused = await grantControls(source, agent.id, home, allowed, until);
+				if (refused !== null) {
+					setError(refused);
+					return;
+				}
+			}
 			const viewNow = () => services.view.getState().view;
 			const { sent, failure } = await sendDraft(
 				{
@@ -251,7 +321,7 @@ export const Composer = ({
 					agree: () => agreeToSend(agent, autoConsent, askAutoDefault, source, viewNow()),
 					onWait: setWaitingFiles,
 				},
-				now,
+				{ ...now, segments: withLevels(now.segments, sentLevels) },
 				mode
 			);
 			if (sent) {
@@ -379,6 +449,19 @@ export const Composer = ({
 				onRemove={(message) => void remove(message)}
 			/>
 			{error ? <Text style={styles.failed}>{error}</Text> : null}
+			{asking ? (
+				<ControlConfirm
+					holder={agent.title}
+					asks={asking.asks}
+					until={until}
+					onUntil={setUntil}
+					onAllow={() => {
+						setAsking(null);
+						void press(asking.mode, asking.asks);
+					}}
+					onCancel={() => setAsking(null)}
+				/>
+			) : null}
 			{field.menu}
 			<View style={styles.box}>
 				<AttachStrip
@@ -388,6 +471,18 @@ export const Composer = ({
 					onRemove={removeFile}
 				/>
 				{note ? <Text style={styles.note}>{note}</Text> : null}
+				<PillLevels
+					levels={levels}
+					lines={readOnlyLines(view, levels, holder)}
+					disabled={busy}
+					onToggle={(index) => {
+						const now = latest.current;
+						setDraft({
+							...now,
+							segments: toggled(now.segments, levelsOf(now.segments), index),
+						});
+					}}
+				/>
 				<TextInput
 					ref={inputRef}
 					style={styles.input}

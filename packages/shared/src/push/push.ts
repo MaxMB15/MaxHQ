@@ -229,6 +229,36 @@ export const denyAnswer = (options: readonly AttentionOption[]): AttentionAnswer
 	return deny ? { type: "option", id: deny.id } : null;
 };
 
+/**
+ * The category a reach request's push sits in on the phone, with Allow
+ * once beside Deny. maxd sends it as a permission push; its two choices,
+ * by these IDs, are what mark it.
+ */
+export const REACH_CATEGORY = "agent-reach";
+
+/**
+ * The yes on a reach request's push. It lets the one call go; lasting
+ * access never comes from a notification.
+ */
+export const ALLOW_ONCE_ACTION = "allow_once";
+
+/** Whether a push's choices are a reach request's: Allow once and Deny, by ID, and nothing else. */
+export const isReachPush = (options: readonly AttentionOption[]): boolean =>
+	options.length === 2 &&
+	options.some((option) => option.id === ALLOW_ONCE_ACTION) &&
+	options.some((option) => option.id === DENY_ACTION);
+
+/** The answer a push's button gives among the request's choices, or null when none fits. */
+export const buttonAnswer = (
+	action: string,
+	options: readonly AttentionOption[]
+): AttentionAnswer | null => {
+	if (action === DENY_ACTION) return denyAnswer(options);
+	if (action === ALLOW_ONCE_ACTION && isReachPush(options))
+		return { type: "option", id: ALLOW_ONCE_ACTION };
+	return null;
+};
+
 /** How long a button's answer keeps trying while the links come up. */
 export const ANSWER_PATIENCE_MS = 20_000;
 
@@ -284,13 +314,14 @@ const NOT_YET: ActionResult = {
 };
 
 /**
- * Denies a push's request from its button. The choices come with the push
- * when the extension opened it, or else from the view once it's in, so the
- * answer waits for the view as it waits for the link. A request the view
- * holds with no choices is one only its card may answer, so the phone says
- * to open MaxHQ straight away.
+ * Answers a push's request from its button, Deny or a reach request's
+ * Allow once. The choices come with the push when the extension opened it,
+ * or else from the view once it's in, so the answer waits for the view as
+ * it waits for the link. A request the view holds with no choices is one
+ * only its card may answer, so the phone says to open MaxHQ straight away.
  */
-export const denyFromButton = (
+export const answerPushButton = (
+	action: string,
 	target: PushTarget,
 	optionsInView: () => readonly AttentionOption[] | undefined,
 	answer: (attention: AttentionId, answer: AttentionAnswer) => Promise<ActionResult>,
@@ -303,7 +334,7 @@ export const denyFromButton = (
 		async () => {
 			const options = target.options.length > 0 ? target.options : optionsInView();
 			if (!options) return NOT_YET;
-			const picked = denyAnswer(options);
+			const picked = buttonAnswer(action, options);
 			return picked
 				? answer(attention, picked)
 				: { status: "error", error: { kind: "failed", message: t("No choice fits.") } };
@@ -312,6 +343,16 @@ export const denyFromButton = (
 		wait
 	);
 };
+
+/** Denies a push's request from its button, as `answerPushButton` does. */
+export const denyFromButton = (
+	target: PushTarget,
+	optionsInView: () => readonly AttentionOption[] | undefined,
+	answer: (attention: AttentionId, answer: AttentionAnswer) => Promise<ActionResult>,
+	patience?: number,
+	wait?: (ms: number) => Promise<void>
+): Promise<ButtonOutcome> =>
+	answerPushButton(DENY_ACTION, target, optionsInView, answer, patience, wait);
 
 /** The note that says a button's answer didn't go. */
 export const UNREACHED_TITLE = "Open MaxHQ to answer";

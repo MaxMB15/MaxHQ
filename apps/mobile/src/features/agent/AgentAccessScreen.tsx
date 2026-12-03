@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+// An agent's access, from its More sheet: what its grant reaches, with a
+// banner while it reaches every agent on its devices, and who can reach
+// the agent. maxd takes reach, picks and Start agents only from the Mac,
+// so the phone shows them and says so; it revokes the grant and takes back
+// control given with a pill.
+
+import { useI18n } from "@maxhq/shared/i18n";
+
+import { useEffect, useMemo } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useStore } from "zustand";
+
+import { canAllow } from "@maxhq/shared/agent-tools/scope";
+import type { Agent } from "@maxhq/shared/bindings";
+import { useNow } from "@maxhq/shared/lib/clock";
+
+import type { ScreenProps } from "../../navigation";
+import { useServices, useView } from "../../services";
+import { color, size, tint } from "../../theme";
+import { Button } from "../../ui/Button";
+import { Card, CardRow } from "../../ui/Card";
+import { ConnectionBanner } from "../../ui/ConnectionBanner";
+import { Header } from "../../ui/Header";
+import { CardBody } from "../devices/section";
+import { tc } from "../macs/wording";
+import { type AccessRow, heldAccess, reachedBy } from "./access";
+import { askRevoke } from "./AgentMore";
+import { useTakeBack } from "./ControlChips";
+import { heldPermission, loadPermissions, permissions } from "./permissions";
+import { useShownTitle } from "./renames";
+
+export const AgentAccessScreen = ({ navigation, route }: ScreenProps<"AgentAccess">) => {
+	const { t } = useI18n();
+	const agent = useView((s) => s.view.tables.agent.get(route.params.agent));
+	const back = { label: t("Back"), onPress: () => navigation.goBack() };
+	if (agent) return <Access agent={agent} back={back} />;
+	return (
+		<View style={styles.screen}>
+			<Header title={t("Agent access")} back={back} />
+			<Text style={styles.gone}>{t("This agent is gone.")}</Text>
+		</View>
+	);
+};
+
+/** Rows with Take back where control came from a pill. */
+const Rows = ({
+	rows,
+	busy,
+	onTakeBack,
+}: {
+	rows: readonly AccessRow[];
+	busy: boolean;
+	onTakeBack: (row: AccessRow) => void;
+}) => {
+	const { t } = useI18n();
+	return rows.map((row) => (
+		<CardRow key={row.key} label={row.name} note={row.line}>
+			{row.takeBack ? (
+				<Button
+					label={t("Take back")}
+					small
+					disabled={busy}
+					onPress={() => onTakeBack(row)}
+				/>
+			) : null}
+		</CardRow>
+	));
+};
+
+const Access = ({
+	agent,
+	back,
+}: {
+	agent: Agent;
+	back: { label: string; onPress: () => void };
+}) => {
+	const { t } = useI18n();
+	const { source } = useServices();
+	const view = useView((s) => s.view);
+	const list = useStore(permissions, (s) => s.list);
+	const now = useNow(30_000);
+	const title = useShownTitle(agent);
+	const taking = useTakeBack();
+	useEffect(() => {
+		void loadPermissions(permissions, source);
+	}, [source]);
+
+	const allows = canAllow(agent);
+	const held = heldPermission(list, agent);
+	const access = useMemo(
+		() => (held ? heldAccess(view, agent, held, now) : null),
+		[view, agent, held, now]
+	);
+	const reached = useMemo(
+		() => (list ? reachedBy(view, list, agent, now) : null),
+		[view, list, agent, now]
+	);
+	const takeBack = (row: AccessRow) => row.takeBack && taking.ask(row.takeBack);
+
+	return (
+		<View style={styles.screen}>
+			<Header
+				title={t("Agent access")}
+				back={back}
+				subtitle={
+					<Text numberOfLines={1} style={styles.subtitle}>
+						{title}
+					</Text>
+				}
+			/>
+			<ConnectionBanner />
+			<ScrollView contentContainerStyle={styles.content}>
+				{allows ? (
+					<Card
+						title={t("What it can reach")}
+						note={tc("Change reach, picks and Start agents on the Mac.")}
+					>
+						{list === null ? (
+							<CardRow label={t("Reading permissions")} />
+						) : !held || !access ? (
+							<CardRow label={tc("Not allowed. Allow it on the Mac.")} />
+						) : (
+							<>
+								{access.banner ? (
+									<CardBody>
+										<Text style={styles.banner}>{access.banner}</Text>
+									</CardBody>
+								) : null}
+								<CardRow label={t("Reach")}>
+									<Text style={styles.value}>{access.reach}</Text>
+								</CardRow>
+								<CardRow label={t("Starts agents")}>
+									<Text style={styles.value}>{access.starts}</Text>
+								</CardRow>
+								<CardRow label={t("Expires")}>
+									<Text style={styles.value}>{access.expires}</Text>
+								</CardRow>
+								<Rows
+									rows={access.picks}
+									busy={taking.busy}
+									onTakeBack={takeBack}
+								/>
+								<CardRow label={t("Revoke its permission")}>
+									<Button
+										label={t("Revoke")}
+										tone="danger"
+										small
+										onPress={() => askRevoke(source, held)}
+									/>
+								</CardRow>
+							</>
+						)}
+					</Card>
+				) : null}
+				<Card title={t("Who can reach this agent")}>
+					{reached === null ? (
+						<CardRow label={t("Reading permissions")} />
+					) : reached.length === 0 ? (
+						<CardRow label={t("No other agent or key reaches it.")} />
+					) : (
+						<Rows rows={reached} busy={taking.busy} onTakeBack={takeBack} />
+					)}
+				</Card>
+				{taking.error ? <Text style={styles.error}>{taking.error}</Text> : null}
+			</ScrollView>
+		</View>
+	);
+};
+
+const styles = StyleSheet.create({
+	screen: { flex: 1, backgroundColor: color.background },
+	content: { padding: 12, paddingBottom: 40, gap: 12 },
+	gone: { color: color.mutedForeground, fontSize: size.small, padding: 16 },
+	subtitle: { color: color.mutedForeground, fontSize: size.meta, marginTop: 1 },
+	value: {
+		flexShrink: 1,
+		color: color.secondaryForeground,
+		fontSize: size.small,
+		textAlign: "right",
+	},
+	banner: {
+		color: color.connectingText,
+		backgroundColor: tint(color.connecting, 0.1),
+		fontSize: size.small,
+		padding: 8,
+		borderRadius: 6,
+	},
+	error: { color: color.destructive, fontSize: size.small, paddingHorizontal: 4 },
+});

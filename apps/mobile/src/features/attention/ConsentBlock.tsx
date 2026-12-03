@@ -64,7 +64,7 @@ const Row = ({ row }: { row: ConsentRow }) => {
 };
 
 /** The details, each a muted label over its value. */
-const Facts = ({ facts }: { facts: readonly ConsentFact[] }) => {
+export const Facts = ({ facts }: { facts: readonly ConsentFact[] }) => {
 	return (
 		<View style={styles.facts}>
 			{facts.map((fact, i) => (
