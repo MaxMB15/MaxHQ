@@ -1804,5 +1804,9 @@
 	"Memory limit": "Límite de memoria",
 	"CLI": "CLI",
 	"Start now": "Iniciar ahora",
-	"Let it run": "Dejar que siga"
+	"Let it run": "Dejar que siga",
+	"That folder has a Windows path, not a WSL one.": "Esa carpeta tiene una ruta de Windows, no de WSL.",
+	"That file has a Windows path, not a WSL one.": "Ese archivo tiene una ruta de Windows, no de WSL.",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Responde en este PC, en {{WHERE_TO_CHANGE}}",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Responde en este equipo, en {{WHERE_TO_CHANGE}}"
 }

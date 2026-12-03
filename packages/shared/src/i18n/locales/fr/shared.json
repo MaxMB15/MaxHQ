@@ -1804,5 +1804,9 @@
 	"Memory limit": "Limite de mémoire",
 	"CLI": "CLI",
 	"Start now": "Démarrer maintenant",
-	"Let it run": "Le laisser tourner"
+	"Let it run": "Le laisser tourner",
+	"That folder has a Windows path, not a WSL one.": "Ce dossier a un chemin Windows, pas un chemin WSL.",
+	"That file has a Windows path, not a WSL one.": "Ce fichier a un chemin Windows, pas un chemin WSL.",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Répondez sur ce PC, sous {{WHERE_TO_CHANGE}}",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Répondez sur cet ordinateur, sous {{WHERE_TO_CHANGE}}"
 }

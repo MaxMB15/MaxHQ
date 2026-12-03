@@ -1752,5 +1752,9 @@
 	"Memory limit": "Memory limit",
 	"CLI": "CLI",
 	"Start now": "Start now",
-	"Let it run": "Let it run"
+	"Let it run": "Let it run",
+	"That folder has a Windows path, not a WSL one.": "That folder has a Windows path, not a WSL one.",
+	"That file has a Windows path, not a WSL one.": "That file has a Windows path, not a WSL one.",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Answer on this PC, under {{WHERE_TO_CHANGE}}",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Answer on this computer, under {{WHERE_TO_CHANGE}}"
 }

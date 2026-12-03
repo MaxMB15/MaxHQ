@@ -47,6 +47,7 @@ import {
 } from "@maxhq/shared/skills/library";
 import {
 	budgetsOf,
+	cursorOwnNote,
 	EMPTY_LOCK,
 	hasUpdates,
 	hideHint,
@@ -271,16 +272,18 @@ const LibraryPicker = ({
 const CliGroup = ({
 	group,
 	budget,
-	mac,
+	os,
 }: {
 	group: CliSkills;
 	budget: ReturnType<typeof budgetsOf>[number] | undefined;
-	mac: boolean;
+	/** The scanned device's system. */
+	os: string | undefined;
 }) => {
-	const { t } = useI18n();
+	useI18n();
 
 	const hint = hideHint(group.cli);
 	const fixed = group.skills.some((s) => s.place === "plugin" || s.place === "system");
+	const own = group.cli === "cursor" ? cursorOwnNote(os) : null;
 	return (
 		<div
 			role="group"
@@ -322,12 +325,8 @@ const CliGroup = ({
 			{fixed && hint ? (
 				<p className="selectable px-4 pb-3 text-xs text-muted-foreground">{hint}</p>
 			) : null}
-			{group.cli === "cursor" && mac ? (
-				<p className="selectable px-4 pb-3 text-xs text-muted-foreground">
-					{t(
-						"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here."
-					)}
-				</p>
+			{own ? (
+				<p className="selectable px-4 pb-3 text-xs text-muted-foreground">{own}</p>
 			) : null}
 		</div>
 	);
@@ -347,7 +346,7 @@ const Effective = ({
 	const { source } = useServices();
 	const view = useView((s) => s.view);
 	const scan = useSkillScan(source, place ? device : null, place);
-	const mac = view.tables.device.get(device)?.os === "macos";
+	const os = view.tables.device.get(device)?.os;
 	const skills = scan?.skills ?? null;
 	const budgets = skills ? budgetsOf(view, project, skills) : [];
 	return (
@@ -391,7 +390,7 @@ const Effective = ({
 						key={group.cli}
 						group={group}
 						budget={budgets.find((b) => b.cli === group.cli)}
-						mac={mac}
+						os={os}
 					/>
 				))
 			)}

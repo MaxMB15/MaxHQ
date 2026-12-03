@@ -1752,5 +1752,9 @@
 	"Memory limit": "Geheugenlimiet",
 	"CLI": "CLI",
 	"Start now": "Nu starten",
-	"Let it run": "Laten draaien"
+	"Let it run": "Laten draaien",
+	"That folder has a Windows path, not a WSL one.": "Die map heeft een Windows-pad, geen WSL-pad.",
+	"That file has a Windows path, not a WSL one.": "Dat bestand heeft een Windows-pad, geen WSL-pad.",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_windows": "Antwoord op deze pc, onder {{WHERE_TO_CHANGE}}",
+	"Answer on the Mac, under {{WHERE_TO_CHANGE}}_linux": "Antwoord op deze computer, onder {{WHERE_TO_CHANGE}}"
 }
