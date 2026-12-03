@@ -4,6 +4,7 @@
 // These run the real Mermaid, so a new version that walks dates another way
 // fails here and not in someone's feed.
 
+import type { Dayjs } from "dayjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import globals from "@/styles/globals.css?raw";
@@ -34,19 +35,36 @@ describe("a chart that covers too long a time", () => {
 			gantt(...Array.from({ length: 40 }, (_, index) => `t${index}: 2000-01-01, 400y`)),
 		],
 	])(
-		"fails in good time for %s",
+		"stops early for %s",
 		async (_name, source) => {
 			const { drawDiagram } = await fresh();
-			// Mermaid loads on the first draw, which takes a while on a busy
-			// machine, so a small diagram loads it before the clock starts.
+			// Mermaid and the step limit load with the first diagram, so a
+			// small one goes first and the count below covers only the chart.
 			await drawDiagram("flowchart LR\n a --> b");
-			const started = performance.now();
-			const drawing = await drawDiagram(source);
-			expect(drawing).toEqual({
-				state: "failed",
-				reason: "The chart covers too long a time to draw.",
-			});
-			expect(performance.now() - started).toBeLessThan(10_000);
+			// It counts the steps through the chart's dates, the work the limit
+			// bounds, rather than timing it, since a busy machine can stretch
+			// any time.
+			const { default: dayjs } = await import("dayjs");
+			const proto = dayjs.prototype as Dayjs;
+			const add = proto.add;
+			let steps = 0;
+			proto.add = function (...args) {
+				steps += 1;
+				return add.apply(this, args);
+			};
+			try {
+				const drawing = await drawDiagram(source);
+				expect(drawing).toEqual({
+					state: "failed",
+					reason: "The chart covers too long a time to draw.",
+				});
+			} finally {
+				proto.add = add;
+			}
+			// The limit stops it a few hundred thousand steps in, where each
+			// chart needs millions to finish.
+			expect(steps).toBeGreaterThan(0);
+			expect(steps).toBeLessThan(1_000_000);
 		},
 		40_000
 	);
