@@ -82,6 +82,10 @@ export const vendorHasMode = (
 export const osDefault = (os: string | undefined): PermissionMode =>
 	os === "macos" ? "auto" : "full_access";
 
+/** The note on a device's New agents card: the mode its own system starts with. */
+export const osDefaultNote = (os: string | undefined): string =>
+	osDefault(os) === "auto" ? t("Auto by default") : t("Full access by default");
+
 /** The mode the device starts new agents in, as its `maxd` reports it. */
 export const deviceDefault = (view: ViewState, device: DeviceId): PermissionMode =>
 	view.tables.device_settings.get(device)?.default_permission ??
