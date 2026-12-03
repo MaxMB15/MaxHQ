@@ -11,7 +11,7 @@
 // put while a press is down and for a moment after, since text that moved
 // under a double click would select another word. Fences and list markers
 // always show, so a block's lines don't jump. A quote's `>` marks hide while
-// the caret is off their line, and each depth draws a bar of its own.
+// the caret is off them, and each depth draws a bar of its own.
 //
 // A Mermaid block, a formula block, a table and a callout draw as they will
 // read once the selection is off their lines, and a click or an arrow key
@@ -26,10 +26,10 @@
 // with every label the text defines, and a change to those labels reads all
 // of it again.
 //
-// A note turns on more of it: markers show while the caret is on their line,
-// a fence's while the caret is in its block, a task's box ticks on a click,
-// Command-click opens a link, and a picture on a line of its own draws. A
-// note also draws the raw HTML a reply would, such as `<mark>` in a sentence
+// A note turns on more of it: a fence's lines fold away while the caret is
+// out of its block, a task's box draws until the caret is in its `- [ ]` and
+// ticks on a click, Command-click opens a link, and a picture on a line of
+// its own draws. A note also draws the raw HTML a reply would, such as `<mark>` in a sentence
 // and a `<details>` block. The composer leaves HTML as text, since a message
 // you send shows its HTML as text too.
 //
@@ -87,8 +87,8 @@ export const MARKERS_HELD_MS = 250;
 export type MarkdownLookOptions = {
 	/** The longest text that gets the look, past which it stays plain. */
 	readonly maxLength: number;
-	/** Markers show while the selection is on their lines, and a fence's while it's in the block. */
-	readonly byLine: boolean;
+	/** A fence's lines, and a heading's underline, fold away while the selection is off their block. */
+	readonly foldLines: boolean;
 	/** A task's `[ ]` draws as a box, and a click ticks it. */
 	readonly tasks: boolean;
 	/** Command-click opens a link. */
@@ -118,7 +118,7 @@ export type VisualHost = {
 /** The composer's look. */
 export const COMPOSER_LOOK: MarkdownLookOptions = {
 	maxLength: MAX_MARKDOWN_LENGTH,
-	byLine: false,
+	foldLines: false,
 	tasks: false,
 	links: false,
 	images: false,
@@ -149,8 +149,8 @@ export type FenceCode = {
 	readonly text: string;
 };
 
-/** A formula in a sentence, drawn while the selection is off it, or off `within` when set. */
-type Formula = Range & { readonly source: string; readonly within?: Range };
+/** A formula in a sentence, drawn while the selection is off it. */
+type Formula = Range & { readonly source: string };
 
 /** A block drawn as it will read while the selection is off `within`. */
 type Preview = {
@@ -259,6 +259,9 @@ const OPENING_MATH = /^(\${2,})/;
 const CLOSING_FENCE = /^[\s>]*(`{3,}|~{3,}|\${2,})\s*$/;
 const SETEXT_LINE = /[=-]+[ \t]*$/;
 const TASK_BOX = /^\s*(?:[-*+]|\d+[.)])\s+(\[[ xX]\])/;
+// A task with nothing after its box yet. GFM reads it as text until a word
+// follows, but its box draws as soon as `- [ ] ` is typed.
+const EMPTY_TASK = /^\s*(?:[-*+]|\d+[.)])\s+(\[[ xX]\])(?=[ \t]+$)/;
 // What a backslash escapes.
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
 // The deepest quote that draws a bar of its own.
@@ -277,6 +280,14 @@ const quoteMark = (line: string, depth: number): Range | null => {
 		if (each === depth) return { from: line.indexOf(">", at), to: mark.lastIndex };
 	}
 	return null;
+};
+
+/** A line's leading run of quote marks, from its first `>` through the last one's space. */
+const quoteMarks = (line: string): Range | null => {
+	const mark = / {0,3}> ?/y;
+	let to = 0;
+	while (mark.exec(line)) to = mark.lastIndex;
+	return to === 0 ? null : { from: line.indexOf(">"), to };
 };
 
 /**
@@ -374,25 +385,11 @@ export const markdownLook = (
 		return start + line.length + 2;
 	}, 1);
 
-	/** The line a document position is on. */
-	const lineOf = (pos: number): number => {
-		let low = 0;
-		let high = lineStarts.length - 1;
-		while (low < high) {
-			const middle = (low + high + 1) >> 1;
-			if ((lineStarts[middle] ?? 0) <= pos) low = middle;
-			else high = middle - 1;
-		}
-		return low;
-	};
 	/** The lines from the first through the last, as one range. */
 	const linesRange = (first: number, last: number): Range => ({
 		from: lineStarts[first] ?? 0,
 		to: (lineStarts[last] ?? 0) + (sourceLines[last]?.length ?? 0),
 	});
-	/** Where markers show: the span itself, or in a note the lines it's on. */
-	const reveal = (range: Range): Range =>
-		options.byLine ? linesRange(lineOf(range.from), lineOf(range.to)) : range;
 
 	const addLine = (line: number, className: string) => {
 		const had = lines.get(line);
@@ -410,12 +407,11 @@ export const markdownLook = (
 		const last = children?.at(-1)?.position;
 		if (!position || !first || !last) return;
 		const span = { from: positionOf(position.start), to: positionOf(position.end) };
-		const within = reveal(span);
 		const from = positionOf(first.start);
 		const to = positionOf(last.end);
 		if (className && from < to) runs.push({ from, to, className });
-		addMarker(span.from, from, within);
-		addMarker(to, span.to, within);
+		addMarker(span.from, from, span);
+		addMarker(to, span.to, span);
 	};
 
 	const formula = ({ position, value }: TreeNode) => {
@@ -424,22 +420,19 @@ export const markdownLook = (
 		const source = restoreDollars(value ?? "");
 		if (source.trim() === "" || source.includes(OBJECT_MARK)) return;
 		const range = { from: positionOf(position.start), to: positionOf(position.end) };
-		formulas.push(
-			options.byLine ? { ...range, source, within: reveal(range) } : { ...range, source }
-		);
+		formulas.push({ ...range, source });
 	};
 
 	const inlineCode = ({ position }: TreeNode) => {
 		if (!position) return;
 		const span = { from: positionOf(position.start), to: positionOf(position.end) };
-		const within = reveal(span);
 		let ticks = 0;
 		while (text[(position.start.offset ?? 0) + ticks] === "`") ticks++;
 		const from = span.from + ticks;
 		const to = span.to - ticks;
 		if (from < to) runs.push({ from, to, className: "md-code" });
-		addMarker(span.from, from, within);
-		addMarker(to, span.to, within);
+		addMarker(span.from, from, span);
+		addMarker(to, span.to, span);
 	};
 
 	const codeBlock = (node: TreeNode) => {
@@ -468,7 +461,7 @@ export const markdownLook = (
 		}
 		// In a note a fence's own lines fold away while the caret is out of
 		// its block. One in a list or a quote shares its line with their marks.
-		if (options.byLine && topLevel.has(node)) {
+		if (options.foldLines && topLevel.has(node)) {
 			const block = linesRange(first, last);
 			const foldLine = (line: number) => {
 				const { from, to } = linesRange(line, line);
@@ -500,25 +493,31 @@ export const markdownLook = (
 		const from = positionOf(position.start);
 		const end = first ? positionOf(first.start) : positionOf(position.end);
 		const line = position.start.line - 1;
-		const box =
-			options.tasks && typeof node.checked === "boolean"
-				? TASK_BOX.exec(sourceLines[line] ?? "")
-				: null;
+		const read = typeof node.checked === "boolean";
+		const box = !options.tasks
+			? null
+			: (read ? TASK_BOX : EMPTY_TASK).exec(sourceLines[line] ?? "");
 		if (!box?.[1]) {
 			addMarker(from, end, null);
 			return;
 		}
+		const checked = read ? node.checked === true : box[1] !== "[ ]";
 		const lineStart = lineStarts[line] ?? 0;
 		const at = lineStart + box[0].length - box[1].length;
-		const within = linesRange(line, line);
-		// The box stands in for the list's dash, so the dash hides with it.
+		// The box stands in for the list's dash, so the dash hides with it,
+		// and both show while the caret is in them or just past the `]`.
+		const within = { from, to: at + 3 };
 		addMarker(from, at, within);
-		tasks.push({ from: at, to: at + 3, checked: node.checked === true, within });
-		if (!node.checked) return;
+		tasks.push({ from: at, to: at + 3, checked, within });
+		if (!checked) return;
 		addLine(line, "md-task-done");
 		const words = (sourceLines[line] ?? "").slice(box[0].length).search(/\S/);
 		if (words >= 0)
-			runs.push({ from: at + 3 + words, to: within.to, className: "md-task-done-text" });
+			runs.push({
+				from: at + 3 + words,
+				to: linesRange(line, line).to,
+				className: "md-task-done-text",
+			});
 	};
 
 	// A picture on a line of its own, which in a note draws as it reads. One
@@ -545,7 +544,7 @@ export const markdownLook = (
 			if (child.type !== "html" || !position || value.includes("\n")) continue;
 			const tag = { from: positionOf(position.start), to: positionOf(position.end) };
 			if (LINE_BREAK_TAG.test(value)) {
-				markers.push({ ...tag, within: reveal(tag), lineBreak: true });
+				markers.push({ ...tag, within: tag, lineBreak: true });
 				continue;
 			}
 			const match = TAG.exec(value);
@@ -559,7 +558,7 @@ export const markdownLook = (
 			const opener = open[at];
 			if (!opener) continue;
 			open.splice(at);
-			const within = reveal({ from: opener.tag.from, to: tag.to });
+			const within = { from: opener.tag.from, to: tag.to };
 			if (opener.tag.to < tag.from)
 				runs.push({ from: opener.tag.to, to: tag.from, className: `md-tag-${name}` });
 			addMarker(opener.tag.from, opener.tag.to, within);
@@ -602,13 +601,13 @@ export const markdownLook = (
 		const underline = SETEXT_LINE.exec(sourceLines[last] ?? "");
 		if (start === undefined || !underline) return;
 		const to = start + (sourceLines[last]?.length ?? 0);
-		if (!options.byLine) addMarker(start + underline.index, to, null);
+		if (!options.foldLines) addMarker(start + underline.index, to, null);
 		else if (topLevel.has(node)) addMarker(start, to, linesRange(first, last), last);
 		else addMarker(start + underline.index, to, linesRange(first, last));
 	};
 
 	// A quote at `depth`. Its own `>` on each of its lines hides while the
-	// caret is off the line. One that starts with `[!NOTE]` is a callout,
+	// caret is off the line's run of `>` marks. One that starts with `[!NOTE]` is a callout,
 	// which on lines of its own draws whole, and otherwise takes its colour
 	// with its `[!NOTE]` dimmed.
 	const quote = (node: TreeNode, depth: number) => {
@@ -619,9 +618,13 @@ export const markdownLook = (
 		for (let line = first; line <= last; line++) {
 			quoteDepths.set(line, Math.max(quoteDepths.get(line) ?? 0, depth));
 			const mark = quoteMark(sourceLines[line] ?? "", depth);
+			const marks = quoteMarks(sourceLines[line] ?? "");
 			const start = lineStarts[line];
-			if (mark && start !== undefined)
-				addMarker(start + mark.from, start + mark.to, linesRange(line, line));
+			if (mark && marks && start !== undefined)
+				addMarker(start + mark.from, start + mark.to, {
+					from: start + marks.from,
+					to: start + marks.to,
+				});
 		}
 		const paragraph = node.children?.[0];
 		const opener = paragraph?.type === "paragraph" ? paragraph.children?.[0] : undefined;
@@ -645,7 +648,7 @@ export const markdownLook = (
 			// Text can run over lines, and each line break is two positions.
 			const breaks = source.slice(0, at).split("\n").length - 1;
 			const from = positionOf(position.start) + at + breaks;
-			addMarker(from, from + 1, reveal({ from, to: from + 2 }));
+			addMarker(from, from + 1, { from, to: from + 2 });
 		}
 	};
 
@@ -659,7 +662,7 @@ export const markdownLook = (
 			case "break":
 				if (position && text[position.start.offset ?? 0] === "\\") {
 					const from = positionOf(position.start);
-					addMarker(from, from + 1, reveal({ from, to: from + 1 }));
+					addMarker(from, from + 1, { from, to: from + 1 });
 				}
 				return;
 			case "linkReference":
@@ -683,7 +686,7 @@ export const markdownLook = (
 				const call = { from: positionOf(position.start), to: positionOf(position.end) };
 				footnotes.push({
 					...call,
-					within: reveal(call),
+					within: call,
 					id: node.identifier,
 					inDefinition,
 				});
@@ -747,7 +750,7 @@ export const markdownLook = (
 				if (!topLevel.has(node)) return addMarker(rule.from, rule.to, null);
 				const line = position.start.line - 1;
 				addLine(line, "md-rule");
-				addMarker(rule.from, rule.to, reveal(rule), line);
+				addMarker(rule.from, rule.to, rule, line);
 				return;
 			}
 			case "heading": {
@@ -1034,7 +1037,7 @@ const showingKey = (block: Read, selection: Range, open: number): string => {
 	const at = open - block.from;
 	let key = "";
 	for (const marker of look.markers) key += showing(marker, from, to) ? "1" : "0";
-	for (const each of look.formulas) key += touches(each.within ?? each, from, to) ? "1" : "0";
+	for (const each of look.formulas) key += touches(each, from, to) ? "1" : "0";
 	for (const preview of look.previews) key += sourceShows(preview, from, to, at) ? "1" : "0";
 	for (const task of look.tasks) key += touches(task.within, from, to) ? "1" : "0";
 	for (const each of look.footnotes) key += touches(each.within, from, to) ? "1" : "0";
@@ -1363,7 +1366,7 @@ const decorate = (
 		if (!shown && marker.lineBreak) inner.push(lineBreak(marker.from));
 	}
 	for (const formula of look.formulas) {
-		if (touches(formula.within ?? formula, from, to)) inner.push(inline(formula, "md-code"));
+		if (touches(formula, from, to)) inner.push(inline(formula, "md-code"));
 		else inner.push(inline(formula, "md-hidden"), formulaWidget(formula, formula.from));
 	}
 	for (const task of look.tasks)

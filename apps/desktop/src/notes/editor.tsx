@@ -95,7 +95,7 @@ type NoteEditorProps = {
 /** The longest note, past which it stays plain text. */
 const NOTE_LOOK: MarkdownLookOptions = {
 	maxLength: 1024 * 1024,
-	byLine: true,
+	foldLines: true,
 	tasks: true,
 	links: true,
 	images: true,
