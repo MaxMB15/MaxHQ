@@ -80,6 +80,9 @@ type RemoteCalls = Pick<
 	| "openLocalhost"
 	| "listProcesses"
 	| "signalProcess"
+	| "stopProcess"
+	| "letProcessRun"
+	| "startNow"
 	| "readNote"
 	| "saveNote"
 	| "noteHistory"
@@ -205,6 +208,9 @@ export const remoteCalls = (): RemoteCalls => ({
 	openLocalhost: async () => {},
 	listProcesses: async () => ({ status: "ok", data: { status: "listed", processes: [] } }),
 	signalProcess: done,
+	stopProcess: done,
+	letProcessRun: done,
+	startNow: done,
 	readNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	saveNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	noteHistory: async () => ({ status: "ok", data: [] }),

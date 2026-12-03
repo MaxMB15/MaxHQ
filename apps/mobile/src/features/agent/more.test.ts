@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type Agent, type AgentId, EFFORT_SINCE } from "@maxhq/shared/bindings";
+import { type Agent, AGENT_LIMITS_SINCE, type AgentId, EFFORT_SINCE } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { keptConsent } from "@maxhq/shared/settings/auto-mode";
 import { pullLink } from "@maxhq/shared/test/pulls";
@@ -170,6 +170,27 @@ describe("the More sheet", () => {
 			"running",
 			"copyOut",
 		]);
+	});
+
+	it("offers Memory and CPU after Ports and processes, once the device measures agents", () => {
+		const at = (protocol: number, target: Agent = held) =>
+			applySnapshot({
+				seq: 1,
+				entities: entities({
+					agents: [target],
+					workspaces: [workspace({ id: "w1" })],
+					links: [link({ id: "local", device: "dev-mac", protocol })],
+				}),
+			});
+		const choices = moreChoices(at(AGENT_LIMITS_SINCE), held);
+		expect(choices.slice(choices.indexOf("running"), choices.indexOf("running") + 2)).toEqual([
+			"running",
+			"usage",
+		]);
+		expect(MORE_LABEL.usage).toBe("Memory and CPU");
+		expect(moreChoices(at(AGENT_LIMITS_SINCE - 1), held)).not.toContain("usage");
+		const watched = { ...held, control: "observed" } as Agent;
+		expect(moreChoices(at(AGENT_LIMITS_SINCE, watched), watched)).not.toContain("usage");
 	});
 
 	it("offers Allowed to run agents only while it holds a permission", () => {

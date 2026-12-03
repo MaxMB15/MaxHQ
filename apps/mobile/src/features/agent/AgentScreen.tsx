@@ -92,6 +92,7 @@ import { ForwardChips, PortOffers } from "./PortOffers";
 import { PromptsSheet } from "./PromptsSheet";
 import { useShownTitle } from "./renames";
 import { ResumeBanner } from "./ResumeBanner";
+import { RunawayCard } from "./RunawayCard";
 
 type Back = { label: string; onPress: () => void };
 
@@ -432,6 +433,7 @@ const AgentBody = ({
 				<CloneBanner workspace={agent.workspace} />
 				<MovedBanner agent={agent} way="to" />
 				{observed ? null : <ResumeBanner agent={agent} />}
+				{observed ? null : <RunawayCard agent={agent} />}
 				{hasComposer(agent) ? (
 					<Composer key={agent.id} agent={agent} device={device} queued={queued} />
 				) : (

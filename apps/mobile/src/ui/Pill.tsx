@@ -15,6 +15,8 @@ const TONE = {
 		text: color.terminal,
 	},
 	plain: { box: color.secondary, border: color.input, text: color.mutedForeground },
+	warn: { box: tint(color.busy, 0.16), border: "transparent", text: color.busyText },
+	error: { box: tint(color.error, 0.16), border: "transparent", text: color.errorText },
 } as const;
 
 export const Pill = ({

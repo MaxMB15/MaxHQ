@@ -7,7 +7,7 @@
 // device's settings page shares between apps: whether two sets are the
 // same, the placement and keep-awake choices, and why a part can't change.
 
-import { agentLimitsOf } from "../agent-limits/settings";
+import { agentLimitsOf, keepsAgentLimits } from "../agent-limits/settings";
 import { setsEffort } from "../agent-view/effort";
 import { type DeviceId, FCM_SINCE } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
@@ -242,6 +242,8 @@ export type SettingsWhy = {
 	readonly artifacts: string | null;
 	/** The local model settings, which need a `maxd` that runs local models. */
 	readonly local: string | null;
+	/** What agents may use of the device's memory and CPU. */
+	readonly agentLimits: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -280,5 +282,6 @@ export const settingsWhy = (
 		reads: tooOld(knowsReadRights(view, device), false),
 		artifacts: tooOld(knowsClaudeArtifacts(view, device), false),
 		local: tooOld(runsLocalModels(view, device), true),
+		agentLimits: tooOld(keepsAgentLimits(view, device), true),
 	};
 };

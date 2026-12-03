@@ -48,6 +48,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 import { type Move, modelsOf, movesOf } from "@maxhq/shared/view/select";
 
 import type { Choice } from "../../ui/choose";
+import { showsLimits } from "./limits";
 import { showsPorts } from "./running";
 import { hasSubAgents } from "./sub-agents";
 import { tc } from "../macs/wording";
@@ -64,6 +65,7 @@ export type MoreChoice =
 	| "details"
 	| "subAgents"
 	| "running"
+	| "usage"
 	| "copyOut"
 	| "allowed"
 	| "move"
@@ -82,6 +84,7 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
 	details: "Details",
 	subAgents: "Sub-agents",
 	running: "Ports and processes",
+	usage: "Memory and CPU",
 	copyOut: "Copy and export…",
 	allowed: "Allowed to run agents",
 	move: "Move to…",
@@ -95,7 +98,8 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
  * Link a pull request while none is linked, Details, which the header's
  * second line also opens and holds the rest of the desktop's header,
  * Sub-agents for a lead that has some, Ports and processes once its folder
- * is known, Copy and export, Allowed to run agents while it `holds` a
+ * is known, Memory and CPU for a lead MaxHQ holds on a device that
+ * measures it, Copy and export, Allowed to run agents while it `holds` a
  * permission, which the phone can revoke, Move for one that can move, Stop
  * agent while MaxHQ can end its process, and Delete for one MaxHQ holds.
  */
@@ -110,6 +114,7 @@ export const moreChoices = (view: ViewState, agent: Agent, holds = false): MoreC
 	choices.push("details");
 	if (hasSubAgents(view, agent.id)) choices.push("subAgents");
 	if (showsPorts(view, agent)) choices.push("running");
+	if (showsLimits(view, agent)) choices.push("usage");
 	choices.push("copyOut");
 	if (holds) choices.push("allowed");
 	if (canMove(view, agent)) choices.push("move");

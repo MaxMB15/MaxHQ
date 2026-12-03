@@ -164,6 +164,7 @@ export const AgentMore = ({
 			details: () => navigation.navigate("AgentInfo", { agent: now.id }),
 			subAgents: () => navigation.navigate("SubAgents", { agent: now.id }),
 			running: () => navigation.navigate("Running", { agent: now.id }),
+			usage: () => navigation.navigate("AgentLimits", { agent: now.id }),
 			copyOut: () => copyOut(now),
 			allowed: confirmRevoke,
 			move: () => navigation.navigate("MoveAgent", { agent: now.id }),
