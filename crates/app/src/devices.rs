@@ -1845,7 +1845,8 @@ impl<L: LinkControl> Core<L> {
     /// dropped before the answer came, so the outbox can keep it: it goes
     /// again under the same key, and the device acts on it once. A device
     /// still connected that didn't answer in time is an error, as with any
-    /// action.
+    /// action. A `maxd` too old for the change refuses it, so the outbox
+    /// lets it go instead of holding it, and what waits behind it, for good.
     async fn send_inbox(
         &self,
         targets: &[Target],
@@ -1860,6 +1861,11 @@ impl<L: LinkControl> Core<L> {
                 Err(error) if error.try_next() => {}
                 Err(error)
                     if error.timed_out() && !self.view.read(|merge| connected(merge, *id)) => {}
+                Err(error) if error.too_old() => {
+                    return Ok(Some(ActionOutcome::Refused {
+                        reason: format!("maxd on {name} is too old for this; update it"),
+                    }));
+                }
                 Err(error) => return Err(request_failed(&error, name)),
             }
         }
@@ -5702,6 +5708,51 @@ pub(crate) mod tests {
             )]
         );
         assert_eq!(shown_agent(&h, "d").inbox, Inbox::default());
+    }
+
+    #[test]
+    fn a_change_the_device_is_too_old_for_is_refused_and_holds_up_nothing() {
+        let (h, nl) = devbox_away();
+        let clear = InboxChange::Clear {
+            through: Timestamp(1_000),
+        };
+        set_inbox(&h, "b", clear.clone()).unwrap();
+        set_inbox(&h, "c", InboxChange::Settle).unwrap();
+        let kept: Vec<IdempotencyKey> = outbox(&h).iter().map(|queued| queued.key).collect();
+        assert_eq!(
+            shown_agent(&h, "b").inbox.cleared,
+            Some(Timestamp(1_000)),
+            "the view shows the clear while it waits"
+        );
+        h.sender.take();
+        h.fake.calls();
+
+        // devbox comes back on the oldest maxd this app talks to.
+        h.fake.record().oldest.insert(nl.id);
+        devbox_back(&h, &nl);
+        outbox_empties(&h);
+        assert_eq!(
+            inbox_keys(&h, nl.id),
+            kept,
+            "the settle behind it still goes"
+        );
+        let too_old = "maxd on devbox is too old for this; update it";
+        assert_eq!(
+            refusals(&h),
+            [(
+                format!("inbox:{}", kept[0]),
+                format!("Couldn't clear b title from the notifications on devbox: {too_old}")
+            )]
+        );
+
+        // Straight to a connected device, the refusal comes back as it is.
+        assert_eq!(
+            set_inbox(&h, "d", clear),
+            Ok(ActionOutcome::Refused {
+                reason: too_old.to_owned()
+            })
+        );
+        assert!(outbox(&h).is_empty());
     }
 
     #[test]

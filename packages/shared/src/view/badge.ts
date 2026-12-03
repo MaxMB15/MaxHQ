@@ -3,17 +3,18 @@
 
 // The number on the app's icon: the agents that need you, as you choose
 // what counts. An agent counts once, for the first reason that fits it,
-// while it's in the inbox: not settled, not snoozed and not in a hidden
-// project. Only lead agents count, as only they alert, since a sub-agent's
-// prompt shows on its lead too. A prompt that is an error counts as a
-// failure, as its notification does.
+// while it's in the inbox: not settled, not snoozed, not cleared from the
+// bell since it began to count and not in a hidden project. Only lead
+// agents count, as only they alert, since a sub-agent's prompt shows on its
+// lead too. A prompt that is an error counts as a failure, as its
+// notification does.
 
 import type { StoreApi } from "zustand/vanilla";
 
 import type { Agent, Timestamp } from "../bindings";
 import { t } from "../i18n";
 
-import { inboxOf, isSnoozed } from "./inbox";
+import { inboxOf, isCleared, isSnoozed } from "./inbox";
 import { all, type ViewState } from "./replica";
 import { hiddenProjects } from "./select";
 import type { ViewStore } from "./store";
@@ -117,6 +118,19 @@ export const badgeReason = (view: ViewState, agent: Agent): BadgeReason | null =
 	}
 };
 
+/**
+ * When the agent began to count: its prompt's time, or its last activity.
+ * Both are on its device's clock, which a clear compares with.
+ */
+const badgeSince = (view: ViewState, agent: Agent): Timestamp => {
+	const { activity } = agent;
+	const asked =
+		activity.state === "needs_input"
+			? view.tables.attention.get(activity.attention)?.created_at
+			: undefined;
+	return asked ?? agent.last_activity_at;
+};
+
 /** One agent that counts on the badge. */
 export type BadgeItem = {
 	/** The agent. */
@@ -125,13 +139,15 @@ export type BadgeItem = {
 	readonly reason: BadgeReason;
 	/** When it started to count: its prompt's time, or its last activity. */
 	readonly since: Timestamp;
+	/** Whether you cleared it from the bell since, so it no longer counts. */
+	readonly cleared: boolean;
 };
 
 /**
- * Every agent that counts for one of `counts`, the newest first. The badge
- * and the bell's Now list both read this, so they always agree.
+ * Every agent that would count for one of `counts`, the newest first, with
+ * the ones you cleared from the bell, which still want you in the agent.
  */
-export const badgeItems = (
+export const wantingItems = (
 	view: ViewState,
 	now: Timestamp,
 	counts: readonly BadgeReason[]
@@ -147,15 +163,21 @@ export const badgeItems = (
 		if (inbox.settled !== null || isSnoozed(inbox, now)) continue;
 		const project = view.tables.workspace.get(agent.workspace)?.project;
 		if (project && hidden.has(project)) continue;
-		const { activity } = agent;
-		const asked =
-			activity.state === "needs_input"
-				? view.tables.attention.get(activity.attention)?.created_at
-				: undefined;
-		items.push({ agent, reason, since: asked ?? agent.last_activity_at });
+		const since = badgeSince(view, agent);
+		items.push({ agent, reason, since, cleared: isCleared(inbox, since) });
 	}
 	return items.sort((a, b) => b.since - a.since || a.agent.id.localeCompare(b.agent.id));
 };
+
+/**
+ * Every agent that counts for one of `counts`, the newest first. The badge
+ * and the bell's Now list both read this, so they always agree.
+ */
+export const badgeItems = (
+	view: ViewState,
+	now: Timestamp,
+	counts: readonly BadgeReason[]
+): BadgeItem[] => wantingItems(view, now, counts).filter((item) => !item.cleared);
 
 /** How many agents count, or 0 when the badge is off. */
 export const badgeCount = (view: ViewState, now: Timestamp, prefs: BadgePrefs): number =>

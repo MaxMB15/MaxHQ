@@ -26,6 +26,8 @@ export const FOLDERS_SINCE = 46 as const;
 
 export const FRESH_SESSIONS_SINCE = 64 as const;
 
+export const INBOX_CLEAR_SINCE = 74 as const;
+
 export const INPUT_MODES_SINCE = 59 as const;
 
 export const MAX_INLINE_ATTACHMENT = 8388608 as const;
@@ -40,7 +42,7 @@ export const NOTE_PILLS_SINCE = 28 as const;
 
 export const OLDEST_PROTOCOL_VERSION = 20 as const;
 
-export const PROTOCOL_VERSION = 65 as const;
+export const PROTOCOL_VERSION = 74 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -6116,6 +6118,13 @@ export type Inbox = {
 	 *  it out.
 	 */
 	continue_at_limit?: boolean | null,
+	/**
+	 *  You cleared it from the bell and the badges then: what it wants
+	 *  that began at or before this, on its device's clock, no longer
+	 *  counts there. Its card still shows it. A `maxd` from before
+	 *  [`crate::message::INBOX_CLEAR_SINCE`] leaves it out.
+	 */
+	cleared?: Timestamp | null,
 };
 
 /**
@@ -6161,6 +6170,15 @@ on: boolean } |
 { change: "continue_at_limit"; 
 /**  Whether it carries on. */
 on: boolean } | 
+/**
+ *  Clears the agent from the bell and the badges, up to a time no
+ *  later than now. Something it begins to want after that counts
+ *  again. A `maxd` before [`crate::message::INBOX_CLEAR_SINCE`]
+ *  refuses it.
+ */
+{ change: "clear"; 
+/**  When what it wants began, as [`Inbox::cleared`] keeps it. */
+through: Timestamp } | 
 /**
  *  Puts back the inbox an undo restores. A snooze that has ended since
  *  stays ended, and restoring a settled inbox settles the agent as

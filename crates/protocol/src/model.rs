@@ -757,6 +757,12 @@ pub struct Inbox {
     /// it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_at_limit: Option<bool>,
+    /// You cleared it from the bell and the badges then: what it wants
+    /// that began at or before this, on its device's clock, no longer
+    /// counts there. Its card still shows it. A `maxd` from before
+    /// [`crate::message::INBOX_CLEAR_SINCE`] leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleared: Option<Timestamp>,
 }
 
 /// When and why an agent was settled.
@@ -832,6 +838,14 @@ pub enum InboxChange {
     ContinueAtLimit {
         /// Whether it carries on.
         on: bool,
+    },
+    /// Clears the agent from the bell and the badges, up to a time no
+    /// later than now. Something it begins to want after that counts
+    /// again. A `maxd` before [`crate::message::INBOX_CLEAR_SINCE`]
+    /// refuses it.
+    Clear {
+        /// When what it wants began, as [`Inbox::cleared`] keeps it.
+        through: Timestamp,
     },
     /// Puts back the inbox an undo restores. A snooze that has ended since
     /// stays ended, and restoring a settled inbox settles the agent as

@@ -90,12 +90,27 @@ export const apply = (inbox: Inbox, change: InboxChange, now: Timestamp): Inbox 
 			return { ...inbox, auto_settle_off: !change.on };
 		case "continue_at_limit":
 			return { ...inbox, continue_at_limit: change.on };
-		case "restore":
-			return isSnoozed(change.inbox, now)
+		case "clear":
+			return clear(inbox, Math.min(change.through, now));
+		case "restore": {
+			const restored = isSnoozed(change.inbox, now)
 				? { ...change.inbox }
 				: { ...change.inbox, snoozed_until: null, snoozed_at: null };
+			// An undo puts back where the agent sat, not what the bell showed.
+			return inbox.cleared == null ? restored : clear(restored, inbox.cleared);
+		}
 	}
 };
+
+/** Clears the inbox from the bell and the badges up to `through`. A clear never moves back. */
+const clear = (inbox: Inbox, through: Timestamp): Inbox => ({
+	...inbox,
+	cleared: Math.max(inbox.cleared ?? through, through),
+});
+
+/** Whether you cleared what the agent wanted from `since` on, so it no longer counts. */
+export const isCleared = (inbox: Inbox, since: Timestamp): boolean =>
+	inbox.cleared != null && since <= inbox.cleared;
 
 /**
  * Whether an agent that turns to this activity wakes from its snooze

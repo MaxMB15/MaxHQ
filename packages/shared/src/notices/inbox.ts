@@ -5,21 +5,38 @@
 // selector, so the two always agree, and the bell's count follows Show the
 // badge as the Dock's does. Earlier is the notification log the
 // devices keep, newest first, a page at a time, less the notices about
-// what an agent in Now still wants, which Now shows. Mark all as read marks
-// every notice read and settles what's only unseen, while a prompt stays
-// in Now until you answer it. Opening an agent marks its notices read
-// through the source, wherever it opens.
+// what an agent in Now still wants, which Now shows. Mark all as read,
+// Clear and each row's Dismiss take Now rows out: a finished agent is
+// marked seen, and one that waits on you or failed is cleared on its
+// device, so every screen and badge agrees. The agent keeps its card, and
+// whatever it wants next counts again. Opening an agent marks its notices
+// read through the source, wherever it opens.
 
 import { t } from "../i18n";
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-import type { AgentId, Notice, NoticeKind, NoticePage, Timestamp } from "../bindings";
+import {
+	type AgentId,
+	type DeviceId,
+	INBOX_CLEAR_SINCE,
+	type Notice,
+	type NoticeKind,
+	type NoticePage,
+	type Timestamp,
+} from "../bindings";
+import { attempt } from "../agent-view/limit-wait";
 import { describe } from "../data/request-source";
 import type { CommandResult, DataSource } from "../data/source";
-import { type BadgeItem, type BadgePrefs, type BadgeReason, badgeItems } from "../view/badge";
+import {
+	type BadgeItem,
+	type BadgePrefs,
+	type BadgeReason,
+	badgeItems,
+	wantingItems,
+} from "../view/badge";
 import type { ViewState } from "../view/replica";
-import { attentionOf, deviceName } from "../view/select";
+import { attentionOf, deviceName, linkForDevice } from "../view/select";
 
 import type { NoticeCalls } from "./requests";
 
@@ -42,7 +59,17 @@ export type InboxRow = {
 	readonly at: Timestamp;
 	/** Whether it shows the unread dot. */
 	readonly unread: boolean;
-	/** Why it stays after Mark all as read, if it does. */
+	/** Why it counts, for a Now row. */
+	readonly reason?: BadgeReason;
+	/**
+	 * Whether Mark all as read, Clear and Dismiss take it out of Now. Only a
+	 * device whose maxd keeps a clear lets a waiting or failed row go.
+	 */
+	readonly dismissible: boolean;
+	/**
+	 * A line under the row: why it stays in Now, or that its agent still
+	 * waits on you though you cleared it.
+	 */
 	readonly stays?: string;
 	/** Whether the agent is gone, so the row can't open it. */
 	readonly gone: boolean;
@@ -77,11 +104,23 @@ const nowText = (view: ViewState, item: BadgeItem): string => {
 	return kind ? NOTICE_TEXT[kind]() : t("Stopped with an error");
 };
 
-/** Why a reason outlasts Mark all as read. */
+/**
+ * Why a reason outlasts Mark all as read, on a device whose maxd is too
+ * old to keep a clear.
+ */
 const STAYS: Record<BadgeReason, (() => string) | null> = {
 	waiting: () => t("Stays until you answer it"),
 	failed: () => t("Stays until it runs again"),
 	finished: null,
+};
+
+/**
+ * Whether the device's maxd keeps a clear from the bell. A link that's
+ * down keeps the version it last had, so a change waits in the outbox.
+ */
+export const takesClear = (view: ViewState, device: DeviceId): boolean => {
+	const protocol = linkForDevice(view, device)?.protocol ?? null;
+	return protocol !== null && protocol >= INBOX_CLEAR_SINCE;
 };
 
 /** The agent's project, or its device. */
@@ -98,15 +137,19 @@ export const nowRows = (
 		const { agent } = item;
 		const workspace = view.tables.workspace.get(agent.workspace);
 		const project = workspace?.project ? view.tables.project.get(workspace.project) : undefined;
+		const device = workspace?.device ?? "";
+		const dismissible = item.reason === "finished" || takesClear(view, device);
 		return {
 			key: `now-${agent.id}`,
 			agent: agent.id,
 			title: agent.title || t("This agent"),
-			place: placeOf(view, project?.name, workspace?.device ?? ""),
+			place: placeOf(view, project?.name, device),
 			what: nowText(view, item),
 			at: item.since,
 			unread: true,
-			stays: STAYS[item.reason]?.(),
+			reason: item.reason,
+			dismissible,
+			stays: dismissible ? undefined : STAYS[item.reason]?.(),
 			gone: false,
 		};
 	});
@@ -138,7 +181,8 @@ const stillWanted = (view: ViewState, items: readonly BadgeItem[]) => {
 /**
  * The Earlier rows, one for each notice that's past. A notice about what
  * an agent in Now, for `counts`, still wants shows only there, so a prompt
- * waiting on you doesn't show twice.
+ * waiting on you doesn't show twice. One about what an agent you cleared
+ * from Now still wants says it waits on you in the agent.
  */
 export const earlierRows = (
 	view: ViewState,
@@ -146,7 +190,15 @@ export const earlierRows = (
 	now: Timestamp,
 	counts: readonly BadgeReason[]
 ): InboxRow[] => {
-	const live = stillWanted(view, badgeItems(view, now, counts));
+	const items = wantingItems(view, now, counts);
+	const live = stillWanted(
+		view,
+		items.filter((item) => !item.cleared)
+	);
+	const waits = stillWanted(
+		view,
+		items.filter((item) => item.cleared)
+	);
 	return notices
 		.filter((notice) => !live(notice))
 		.map((notice) => ({
@@ -157,6 +209,8 @@ export const earlierRows = (
 			what: notice.summary || NOTICE_TEXT[notice.kind](),
 			at: notice.at,
 			unread: notice.read_at === null,
+			dismissible: false,
+			stays: waits(notice) ? t("Still waiting on you in the agent") : undefined,
 			gone: !view.tables.agent.has(notice.agent),
 		}));
 };
@@ -181,28 +235,17 @@ export type NoticeLog = {
 	readonly load: () => Promise<void>;
 	/** Fetches a page with {@link NOTICE_PAGE} more. */
 	readonly more: () => Promise<void>;
-	/**
-	 * Marks every notice read, and marks seen each of `finished`, the Now
-	 * agents that count only until you look at them.
-	 */
-	readonly readAll: (finished: readonly AgentId[]) => Promise<void>;
-	/** Forgets every notice. */
-	readonly clear: () => Promise<void>;
+	/** Marks every notice read, and takes each of the Now `rows` out. */
+	readonly readAll: (rows: readonly InboxRow[]) => Promise<void>;
+	/** Forgets every notice, and takes each of the Now `rows` out. */
+	readonly clear: (rows: readonly InboxRow[]) => Promise<void>;
+	/** Takes one Now row out, and marks its agent's notices read. */
+	readonly dismiss: (row: InboxRow) => Promise<void>;
 };
-
-/** The finished agents among the Now rows' badge items, for Mark all as read. */
-export const finishedAgents = (
-	view: ViewState,
-	now: Timestamp,
-	counts: readonly BadgeReason[]
-): AgentId[] =>
-	badgeItems(view, now, counts)
-		.filter((item) => item.reason === "finished")
-		.map((item) => item.agent.id);
 
 /** A log over `calls`, empty until the first load. */
 export const createNoticeLog = (
-	calls: NoticeCalls & Pick<DataSource, "markSeen">,
+	calls: NoticeCalls & Pick<DataSource, "markSeen" | "setInbox">,
 	now: () => Timestamp = Date.now
 ): NoticeLog => {
 	const store = createStore<NoticeLogState>(() => ({
@@ -228,26 +271,53 @@ export const createNoticeLog = (
 			store.setState({ failed: describe(result.error) });
 		}
 	};
+	// A finished agent counts until you see it; one that waits on you or
+	// failed is cleared on its device up to when it began to count, so what
+	// it wants next counts again. The view hears either at once.
+	const leave = async (row: InboxRow) => {
+		if (!row.dismissible) return;
+		if (row.reason === "finished") {
+			void calls.markSeen(row.agent);
+			return;
+		}
+		const failure = await attempt(async () => {
+			const [result] = await calls.setInbox([row.agent], {
+				change: "clear",
+				through: row.at,
+			});
+			if (!result) throw new Error(t("It didn't go through."));
+			return result;
+		});
+		if (failure) store.setState({ failed: failure });
+	};
+	const readUntil = (at: Timestamp, agent: AgentId | null) =>
+		change((page) => {
+			let marked = 0;
+			const notices = page.notices.map((notice) => {
+				if (notice.read_at !== null || (agent !== null && notice.agent !== agent)) {
+					return notice;
+				}
+				marked += 1;
+				return { ...notice, read_at: at };
+			});
+			const unread = agent === null ? 0 : Math.max(0, page.unread - marked);
+			return { ...page, notices, unread };
+		});
 	return {
 		store,
 		load: () => fetch(store.getState().limit),
 		more: () => fetch(store.getState().limit + NOTICE_PAGE),
-		readAll: async (finished) => {
-			const at = now();
-			change((page) => ({
-				...page,
-				notices: page.notices.map((notice) => ({
-					...notice,
-					read_at: notice.read_at ?? at,
-				})),
-				unread: 0,
-			}));
-			for (const agent of finished) void calls.markSeen(agent);
-			await settle(calls.readNotices(null));
+		readAll: async (rows) => {
+			readUntil(now(), null);
+			await Promise.all([...rows.map(leave), settle(calls.readNotices(null))]);
 		},
-		clear: async () => {
+		clear: async (rows) => {
 			change(() => ({ notices: [], total: 0, unread: 0 }));
-			await settle(calls.clearNotices());
+			await Promise.all([...rows.map(leave), settle(calls.clearNotices())]);
+		},
+		dismiss: async (row) => {
+			readUntil(now(), row.agent);
+			await Promise.all([leave(row), settle(calls.readNotices(row.agent))]);
 		},
 	};
 };

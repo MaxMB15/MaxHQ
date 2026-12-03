@@ -9894,6 +9894,17 @@
           "description": "You turned auto-settle off for this agent.",
           "type": "boolean"
         },
+        "cleared": {
+          "description": "You cleared it from the bell and the badges then: what it wants\nthat began at or before this, on its device's clock, no longer\ncounts there. Its card still shows it. A `maxd` from before\n[`crate::message::INBOX_CLEAR_SINCE`] leaves it out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "continue_at_limit": {
           "description": "Whether the agent carries on once a usage limit that cut its turn\noff resets. None follows its device's default for its vendor, as\n[`DeviceSettings::continues_at_limit`] gives it. Only Claude Code and\nCodex agents MaxHQ holds carry on. A `maxd` from before this leaves\nit out.",
           "type": [
@@ -10104,6 +10115,24 @@
           "required": [
             "change",
             "on"
+          ]
+        },
+        {
+          "description": "Clears the agent from the bell and the badges, up to a time no\nlater than now. Something it begins to want after that counts\nagain. A `maxd` before [`crate::message::INBOX_CLEAR_SINCE`]\nrefuses it.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "clear"
+            },
+            "through": {
+              "description": "When what it wants began, as [`Inbox::cleared`] keeps it.",
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "change",
+            "through"
           ]
         },
         {

@@ -14,6 +14,7 @@ import {
 	autoSettles,
 	DEFAULT_INBOX,
 	inboxOf,
+	isCleared,
 	isSnoozed,
 	onMessage,
 	settle,
@@ -123,6 +124,27 @@ describe("applying a change", () => {
 		expect(apply(on, { change: "continue_at_limit", on: false }, NOW).continue_at_limit).toBe(
 			false
 		);
+	});
+
+	it("clearing from the bell moves only forward and never past now", () => {
+		const cleared = apply(DEFAULT_INBOX, { change: "clear", through: at(1) }, NOW);
+		expect(cleared).toEqual({ ...DEFAULT_INBOX, cleared: at(1) });
+		expect(isCleared(cleared, at(2))).toBe(true);
+		expect(isCleared(cleared, at(1))).toBe(true);
+		// What began after the clear counts again.
+		expect(isCleared(cleared, at(1) + 1)).toBe(false);
+		expect(apply(cleared, { change: "clear", through: at(2) }, NOW).cleared).toBe(at(1));
+		// A clear ahead of the clock stops at now, so what comes later counts.
+		expect(apply(cleared, { change: "clear", through: NOW + DAY }, NOW).cleared).toBe(NOW);
+		expect(isCleared(DEFAULT_INBOX, at(2))).toBe(false);
+	});
+
+	it("restoring keeps the later clear", () => {
+		const before = pinned("m");
+		const settled = apply(before, { change: "settle" }, NOW);
+		const cleared = apply(settled, { change: "clear", through: at(1) }, NOW);
+		const restored = apply(cleared, { change: "restore", inbox: before }, NOW);
+		expect(restored).toEqual({ ...pinned("m"), cleared: at(1) });
 	});
 
 	it("leaves the inbox it was given alone", () => {

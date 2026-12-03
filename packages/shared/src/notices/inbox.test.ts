@@ -3,29 +3,53 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { Agent, Notice } from "../bindings";
+import {
+	type ActionOutcome,
+	type Agent,
+	type AgentId,
+	INBOX_CLEAR_SINCE,
+	type Notice,
+} from "../bindings";
+import type { ActionResult, DataSource } from "../data/source";
 import { mockNotices } from "../data/mock-notices";
 import { mockSource } from "../data/mock-source";
-import { agent, attention, device, entities, MIN, NOW, project, workspace } from "../test/build";
+import {
+	agent,
+	attention,
+	device,
+	entities,
+	link,
+	MIN,
+	NOW,
+	project,
+	workspace,
+} from "../test/build";
 import { BADGE_REASONS, type BadgeReason, badgeCount, DEFAULT_BADGE_PREFS } from "../view/badge";
+import { DEFAULT_INBOX } from "../view/inbox";
 import { applySnapshot, type ViewState } from "../view/replica";
 
 import {
 	bellCount,
 	createNoticeLog,
 	earlierRows,
-	finishedAgents,
 	hasMore,
+	type InboxRow,
 	NOTICE_PAGE,
 	nowRows,
+	takesClear,
 } from "./inbox";
 import type { NoticeCalls } from "./requests";
 
-const viewOf = (agents: Agent[], hidden: string[] = []): ViewState =>
+const viewOf = (
+	agents: Agent[],
+	hidden: string[] = [],
+	protocol: number = INBOX_CLEAR_SINCE
+): ViewState =>
 	applySnapshot({
 		seq: 1,
 		entities: [
 			...entities({
+				links: [link({ id: "mac", name: "Home Mac", device: "dev-mac", protocol })],
 				devices: [device({ id: "dev-mac", name: "Home Mac" })],
 				projects: [project("p1", "example-app"), project("p2", "hidden-app")],
 				workspaces: [
@@ -84,14 +108,16 @@ describe("the Now list", () => {
 		]);
 	});
 
-	it("says what each agent wants, where it runs and whether it stays", () => {
+	it("says what each agent wants and where it runs, and lets every row go", () => {
 		const rows = nowRows(view, NOW, BADGE_REASONS);
 		expect(rows.find((row) => row.agent === "ask")).toMatchObject({
 			title: "Release checklist",
 			place: "example-app",
 			what: "Asking for permission",
 			at: NOW - 5 * MIN,
-			stays: "Stays until you answer it",
+			reason: "waiting",
+			dismissible: true,
+			stays: undefined,
 		});
 		expect(rows.find((row) => row.agent === "question")).toMatchObject({
 			place: "Home Mac",
@@ -99,13 +125,62 @@ describe("the Now list", () => {
 		});
 		expect(rows.find((row) => row.agent === "done")).toMatchObject({
 			what: "Done, not opened yet",
+			reason: "finished",
+			dismissible: true,
 			stays: undefined,
 		});
 		expect(rows.find((row) => row.agent === "crashed")).toMatchObject({
 			what: "Stopped with an error",
+			reason: "failed",
+			dismissible: true,
+			stays: undefined,
+		});
+	});
+
+	it("keeps a waiting or failed row whose maxd can't keep a clear, and says why", () => {
+		const old = viewOf([ask, done, crashed], [], INBOX_CLEAR_SINCE - 1);
+		expect(takesClear(old, "dev-mac")).toBe(false);
+		expect(takesClear(viewOf([]), "dev-mac")).toBe(true);
+		const rows = nowRows(old, NOW, BADGE_REASONS);
+		expect(rows.find((row) => row.agent === "ask")).toMatchObject({
+			dismissible: false,
+			stays: "Stays until you answer it",
+		});
+		expect(rows.find((row) => row.agent === "crashed")).toMatchObject({
+			dismissible: false,
 			stays: "Stays until it runs again",
 		});
-		expect(finishedAgents(view, NOW, BADGE_REASONS)).toEqual(["done"]);
+		// Marking a finished agent seen works on any maxd.
+		expect(rows.find((row) => row.agent === "done")).toMatchObject({
+			dismissible: true,
+			stays: undefined,
+		});
+	});
+
+	it("leaves out what you cleared, keeps the count in step and counts what comes next", () => {
+		const cleared = (over: Agent, through: number): Agent => ({
+			...over,
+			inbox: { ...DEFAULT_INBOX, cleared: through },
+		});
+		const after = viewOf([
+			cleared(ask, NOW - 5 * MIN),
+			question,
+			done,
+			cleared(crashed, NOW - 10 * MIN),
+		]);
+		const rows = nowRows(after, NOW, BADGE_REASONS);
+		expect(rows.map((row) => row.agent)).toEqual(["done", "question"]);
+		expect(rows).toHaveLength(badgeCount(after, NOW, DEFAULT_BADGE_PREFS));
+		// A new prompt and a new failure count again.
+		const next = viewOf([
+			cleared(ask, NOW - 6 * MIN),
+			cleared({ ...crashed, last_activity_at: NOW - MIN }, NOW - 10 * MIN),
+		]);
+		expect(nowRows(next, NOW, BADGE_REASONS).map((row) => row.agent)).toEqual([
+			"crashed",
+			"ask",
+		]);
+		expect(badgeCount(next, NOW, DEFAULT_BADGE_PREFS)).toBe(2);
 	});
 
 	it("gives the bell a count only while Show the badge is on", () => {
@@ -180,6 +255,23 @@ describe("the Earlier list", () => {
 		]);
 	});
 
+	it("says an agent you cleared from Now still waits on you", () => {
+		const view = viewOf([{ ...ask, inbox: { ...DEFAULT_INBOX, cleared: NOW - 5 * MIN } }]);
+		const rows = earlierRows(
+			view,
+			[
+				notice({ id: 1, kind: "permission", at: NOW - 5 * MIN }),
+				notice({ id: 2, kind: "permission", at: NOW - 30 * MIN }),
+			],
+			NOW,
+			BADGE_REASONS
+		);
+		expect(rows.map(({ key, stays, dismissible }) => ({ key, stays, dismissible }))).toEqual([
+			{ key: "dev-mac-1", stays: "Still waiting on you in the agent", dismissible: false },
+			{ key: "dev-mac-2", stays: undefined, dismissible: false },
+		]);
+	});
+
 	it("shows each of the sample's prompts once", async () => {
 		const source = mockSource({ now: () => NOW, tick: false });
 		const view = applySnapshot(await source.snapshot());
@@ -200,11 +292,39 @@ describe("the Earlier list", () => {
 	});
 });
 
+const nowRow = (over: Partial<InboxRow> & { agent: AgentId }): InboxRow => ({
+	key: `now-${over.agent}`,
+	title: over.agent,
+	place: "example-app",
+	what: "Asking for permission",
+	at: NOW - MIN,
+	unread: true,
+	reason: "waiting",
+	dismissible: true,
+	gone: false,
+	...over,
+});
+
+const outcome = (data: ActionOutcome): ActionResult[] => [{ status: "ok", data }];
+
 describe("the notice log", () => {
 	const logOver = (
 		calls: NoticeCalls,
-		markSeen = vi.fn(async () => ({ status: "ok" as const, data: null }))
-	) => ({ log: createNoticeLog({ ...calls, markSeen }, () => NOW), markSeen });
+		setInbox = vi.fn<DataSource["setInbox"]>(async () => outcome({ status: "done" }))
+	) => {
+		const markSeen = vi.fn<DataSource["markSeen"]>(async () => ({ status: "ok", data: null }));
+		const log = createNoticeLog({ ...calls, markSeen, setInbox }, () => NOW);
+		return { log, markSeen, setInbox };
+	};
+	// Every kind of Now row, and one whose maxd can't keep a clear.
+	const rows = [
+		nowRow({ agent: "done", reason: "finished", at: NOW }),
+		nowRow({ agent: "ask", at: NOW - 5 * MIN }),
+		nowRow({ agent: "crashed", reason: "failed", at: NOW - 10 * MIN }),
+		nowRow({ agent: "old", dismissible: false }),
+	];
+	const clears = (setInbox: ReturnType<typeof logOver>["setInbox"]) =>
+		setInbox.mock.calls.map(([agents, change]) => [agents, change]);
 
 	it("loads a page and brings more a page at a time", async () => {
 		const { log } = logOver(mockNotices(() => NOW));
@@ -220,14 +340,20 @@ describe("the notice log", () => {
 		expect(times).toEqual([...times].sort((a, b) => b - a));
 	});
 
-	it("marks every notice read and settles the finished agents", async () => {
+	it("marks every notice read and takes every Now row out", async () => {
 		const calls = mockNotices(() => NOW);
-		const { log, markSeen } = logOver(calls);
+		const { log, markSeen, setInbox } = logOver(calls);
 		await log.load();
 		expect(log.store.getState().page?.unread).toBe(4);
-		await log.readAll(["done"]);
-		expect(markSeen).toHaveBeenCalledWith("done");
+		await log.readAll(rows);
+		expect(markSeen.mock.calls).toEqual([["done"]]);
+		// Waiting and failed rows clear up to when they began to count.
+		expect(clears(setInbox)).toEqual([
+			[["ask"], { change: "clear", through: NOW - 5 * MIN }],
+			[["crashed"], { change: "clear", through: NOW - 10 * MIN }],
+		]);
 		expect(log.store.getState().page?.unread).toBe(0);
+		expect(log.store.getState().failed).toBeNull();
 		await log.load();
 		expect(log.store.getState().page?.notices.every((n) => n.read_at !== null)).toBe(true);
 	});
@@ -241,10 +367,48 @@ describe("the notice log", () => {
 		expect(unread.length).toBeGreaterThan(0);
 	});
 
-	it("clears every notice", async () => {
-		const { log } = logOver(mockNotices(() => NOW));
+	it("dismisses one row and reads its agent's notices", async () => {
+		const calls = mockNotices(() => NOW);
+		const readNotices = vi.spyOn(calls, "readNotices");
+		const { log, markSeen, setInbox } = logOver(calls);
 		await log.load();
-		await log.clear();
+		const page = log.store.getState().page;
+		const agent = page?.notices.find((n) => n.read_at === null)?.agent ?? "";
+		const theirs = page?.notices.filter((n) => n.agent === agent && n.read_at === null) ?? [];
+		expect(theirs.length).toBeGreaterThan(0);
+		await log.dismiss(nowRow({ agent, reason: "failed", at: NOW - 3 * MIN }));
+		expect(clears(setInbox)).toEqual([[[agent], { change: "clear", through: NOW - 3 * MIN }]]);
+		expect(markSeen).not.toHaveBeenCalled();
+		expect(readNotices).toHaveBeenCalledWith(agent);
+		const after = log.store.getState().page;
+		expect(after?.unread).toBe(4 - theirs.length);
+		expect(after?.notices.filter((n) => n.agent === agent && n.read_at === null)).toEqual([]);
+		// A finished row is marked seen, and one that can't go stays.
+		await log.dismiss(nowRow({ agent: "done", reason: "finished" }));
+		await log.dismiss(nowRow({ agent: "old", dismissible: false }));
+		expect(markSeen.mock.calls).toEqual([["done"]]);
+		expect(setInbox).toHaveBeenCalledTimes(1);
+	});
+
+	it("says why a row didn't clear", async () => {
+		const refused = vi.fn<DataSource["setInbox"]>(async () =>
+			outcome({ status: "refused", reason: "maxd on devbox is too old for this" })
+		);
+		const { log } = logOver(
+			mockNotices(() => NOW),
+			refused
+		);
+		await log.load();
+		await log.readAll(rows);
+		expect(log.store.getState().failed).toBe("maxd on devbox is too old for this.");
+	});
+
+	it("clears every notice and takes every Now row out", async () => {
+		const { log, markSeen, setInbox } = logOver(mockNotices(() => NOW));
+		await log.load();
+		await log.clear(rows);
+		expect(markSeen.mock.calls).toEqual([["done"]]);
+		expect(setInbox).toHaveBeenCalledTimes(2);
 		expect(log.store.getState().page).toEqual({ notices: [], total: 0, unread: 0 });
 		await log.load();
 		expect(log.store.getState().page?.total).toBe(0);
@@ -260,7 +424,7 @@ describe("the notice log", () => {
 			}),
 		});
 		await log.load();
-		await log.clear();
+		await log.clear([]);
 		expect(log.store.getState().failed).toBe("devbox isn't connected");
 		expect(log.store.getState().page?.total).toBe(27);
 	});

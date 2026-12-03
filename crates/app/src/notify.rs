@@ -242,6 +242,7 @@ fn undone(change: &InboxChange, title: &str) -> String {
         InboxChange::ContinueAtLimit { on: false } => {
             format!("stop {title} continuing after the usage limit")
         }
+        InboxChange::Clear { .. } => format!("clear {title} from the notifications"),
         InboxChange::Restore { .. } => format!("undo the change to {title}"),
     }
 }
