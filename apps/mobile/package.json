@@ -49,7 +49,7 @@
 		"expo-media-library": "~58.0.14",
 		"expo-notifications": "~58.1.7",
 		"expo-quietmark": "0.1.1",
-		"expo-screen-orientation": "~58.0.4",
+		"expo-screen-orientation": "58.0.3",
 		"expo-status-bar": "~58.0.3",
 		"expo-system-ui": "~58.0.7",
 		"katex": "^0.19.1",
