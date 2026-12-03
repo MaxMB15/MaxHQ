@@ -15,6 +15,7 @@ use openssh::{ControlPersist, KnownHosts, Session, SessionBuilder, Stdio};
 use tracing::debug;
 
 use super::{ssh_reason, RUN_TIMEOUT};
+use crate::masters;
 use crate::pinned::PinnedSsh;
 use crate::setup::Output;
 use crate::ssh_config::{is_safe_destination, SshConfig};
@@ -22,11 +23,6 @@ use crate::transport::{Conn, DialError, Rest, StderrTail, CONNECT_TIMEOUT, LOGIN
 
 /// How long a ControlMaster stays up once nothing uses it.
 const MASTER_IDLE_SECS: usize = 600;
-
-/// The longest control folder that leaves room for openssh's
-/// `.ssh-connectionXXXXXX/master` and ssh's own temporary suffix inside the
-/// 104 bytes a socket path can take on macOS.
-const MAX_CONTROL_DIR: usize = 56;
 
 /// The SSH masters, one per host.
 pub(super) struct Masters {
@@ -41,7 +37,7 @@ impl Masters {
     /// folder when it's none or too long for a socket path.
     pub fn new(control_dir: Option<PathBuf>) -> Self {
         Self {
-            control_dir: control_dir.filter(|dir| dir.as_os_str().len() <= MAX_CONTROL_DIR),
+            control_dir: control_dir.filter(|dir| masters::fits(dir)),
             sessions: Mutex::new(HashMap::new()),
         }
     }
@@ -198,6 +194,34 @@ impl Masters {
         let removed = self.sessions.lock().expect("masters lock").remove(host);
         if let Some(session) = removed.and_then(|session| Arc::try_unwrap(session).ok()) {
             let _ = session.close().await;
+        }
+    }
+
+    /// Closes every master, for a `maxd` that's stopping. Nothing drops
+    /// them otherwise, and each leaves its folder behind.
+    pub async fn close_all(&self) {
+        let all: Vec<Arc<Session>> = self
+            .sessions
+            .lock()
+            .expect("masters lock")
+            .drain()
+            .map(|(_, session)| session)
+            .collect();
+        futures::future::join_all(all.into_iter().map(close)).await;
+    }
+}
+
+/// Closes a master, even one a connection still holds, and removes its
+/// folder.
+async fn close(session: Arc<Session>) {
+    match Arc::try_unwrap(session) {
+        Ok(session) => {
+            let _ = session.close().await;
+        }
+        Err(held) => {
+            let control: Box<Path> = held.control_socket().into();
+            let _ = Session::resume(control.clone(), None).close().await;
+            masters::remove_folder_of(&control);
         }
     }
 }

@@ -537,6 +537,14 @@ impl Timeline {
         )
     }
 
+    /// Forgets the events kept for clients catching up, for a timeline no
+    /// client has open. A client that opens it again gets a reset.
+    pub fn forget_events(&mut self) {
+        self.floor = self.seq;
+        self.events = VecDeque::new();
+        self.event_bytes = 0;
+    }
+
     /// The newest `limit` items, oldest first, and whether older ones exist.
     pub fn newest(&self, limit: usize) -> (Vec<TimelineItem>, bool) {
         page(self.items().rev(), limit)

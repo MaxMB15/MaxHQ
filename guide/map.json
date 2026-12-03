@@ -31,6 +31,15 @@
       "title": "Updates"
     },
     {
+      "id": "settings/memory",
+      "link": "maxhq://settings/memory",
+      "terms": [
+        "Memory",
+        "Unload hidden conversations after"
+      ],
+      "title": "Memory"
+    },
+    {
       "id": "settings/composer",
       "link": "maxhq://settings/composer",
       "terms": [

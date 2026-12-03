@@ -237,10 +237,100 @@ async fn an_open_pane_keeps_the_cli() {
     h.open(agent, None, 50).await;
     still_runs(&h, session, 60, "you're watching it").await;
 
-    h.phone.send(ClientMessage::CloseTimeline { agent });
-    tokio::time::sleep(QUIET).await;
+    close(&h, agent).await;
     still_runs(&h, session, 14, "you just looked away").await;
     stops(&h, session, 2).await;
+}
+
+/// The phone closes a timeline.
+async fn close(h: &Harness, agent: AgentId) {
+    h.phone.send(ClientMessage::CloseTimeline { agent });
+    tokio::time::sleep(QUIET).await;
+}
+
+/// The phone says which of its open timelines someone looks at.
+async fn watching(h: &Harness, agents: Vec<AgentId>) {
+    h.phone.send(ClientMessage::Watching { agents });
+    tokio::time::sleep(QUIET).await;
+}
+
+#[tokio::test]
+async fn an_open_pane_keeps_the_cli_only_while_someone_looks_at_it() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    let (agent, session) = idle_claude(&mut h).await;
+    h.open(agent, None, 50).await;
+    watching(&h, vec![agent]).await;
+    still_runs(&h, session, 60, "you're looking at it").await;
+
+    // Its window lost focus, or the phone app went to the background.
+    watching(&h, Vec::new()).await;
+    still_runs(&h, session, 14, "you just looked away").await;
+    stops(&h, session, 2).await;
+
+    // The view keeps its timeline, so what the woken CLI says reaches it.
+    assert_eq!(h.send(agent, "go on").await, ActionOutcome::Done);
+    let resumed = h.holders.last();
+    let say = Say {
+        timeline: vec![upsert(agent, said(agent, "u2", "go on"))],
+        ..Say::default()
+    };
+    h.say(resumed, &say).await;
+    let (_, shown) = events(h.phone.timeline(agent).await);
+    assert_eq!(event_ids(&shown), ["u2"]);
+}
+
+#[tokio::test]
+async fn a_view_coming_back_counts_again() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    let (agent, session) = idle_claude(&mut h).await;
+    h.open(agent, None, 50).await;
+    watching(&h, Vec::new()).await;
+    still_runs(&h, session, 10, "not idle long enough").await;
+
+    watching(&h, vec![agent]).await;
+    still_runs(&h, session, 60, "you came back to it").await;
+}
+
+#[tokio::test]
+async fn looking_at_a_timeline_that_isnt_open_keeps_nothing() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    let (agent, session) = idle_claude(&mut h).await;
+    watching(&h, vec![agent]).await;
+    stops(&h, session, 16).await;
+}
+
+/// Moves the clock on to the next look for idle agents.
+async fn look(h: &Harness) {
+    wait(h, 1);
+    tokio::time::sleep(QUIET).await;
+}
+
+#[tokio::test]
+async fn a_timeline_nobody_opens_for_two_looks_forgets_its_events() {
+    let mut h = Harness::new();
+    let (agent, session) = idle_claude(&mut h).await;
+    let (seen, ..) = reset(h.open(agent, None, 50).await);
+    close(&h, agent).await;
+    let say = Say {
+        timeline: vec![upsert(agent, said(agent, "u2", "more"))],
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+
+    // Back within the minute, the client catches up from where it was.
+    look(&h).await;
+    let (_, caught) = events(h.open(agent, Some(seen), 50).await);
+    assert_eq!(event_ids(&caught), ["u2"]);
+    close(&h, agent).await;
+
+    // Later it starts over from a reset.
+    look(&h).await;
+    look(&h).await;
+    let (_, items, _) = reset(h.open(agent, Some(seen), 50).await);
+    assert_eq!(ids(&items), ["u1", "u2"]);
 }
 
 #[tokio::test]

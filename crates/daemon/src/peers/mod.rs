@@ -73,6 +73,9 @@ const CONNECT_WITHIN: Duration = Duration::from_secs(30);
 /// short enough for a webhook's sender to get an answer.
 const REACH_WITHIN: Duration = Duration::from_secs(5);
 
+/// How long a stopping `maxd` waits for its SSH masters to close.
+const CLOSE_MASTERS: Duration = Duration::from_secs(5);
+
 /// How long a request sent the other way waits for its answer, which
 /// covers the longest agent wait.
 const ANSWER_WITHIN: Duration = Duration::from_secs(3720);
@@ -1532,6 +1535,19 @@ static PEERS: OnceLock<Peers> = OnceLock::new();
 pub fn install(peers: Peers) {
     if PEERS.set(peers.clone()).is_ok() {
         tokio::spawn(peers.run());
+    }
+}
+
+/// Closes the installed links and their SSH masters, for a `maxd` that's
+/// stopping. A master that doesn't answer is left after a few seconds.
+pub async fn shutdown() {
+    let Some(peers) = PEERS.get() else {
+        return;
+    };
+    peers.0.client.suspend();
+    let closed = peers.0.client.close_masters();
+    if tokio::time::timeout(CLOSE_MASTERS, closed).await.is_err() {
+        warn!("some SSH masters didn't close in time");
     }
 }
 

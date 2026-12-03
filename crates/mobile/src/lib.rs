@@ -367,20 +367,24 @@ pub fn push_token(token: String) -> String {
     }))
 }
 
-/// What [`presence`] takes: the agent on screen, or `null`.
+/// What [`presence`] takes: the agent on screen, or `null`, and the
+/// dispatcher's conversation while its sheet shows, or `null`.
 #[derive(Debug, Deserialize)]
 struct Presence {
     agent: Option<AgentId>,
+    /// Left out by an app from before the dispatcher counted as watched.
+    #[serde(default)]
+    dispatcher: Option<AgentId>,
 }
 
 /// Tells the core which agent is on screen, so no device pushes about it
-/// while the app is open. `json` is `{"agent":"<id>"}`, or
-/// `{"agent":null}` off an agent's screen. Answers a reply with
-/// `data: null`.
+/// while the app is open, and which agents count as watched. `json` is
+/// `{"agent":"<id>","dispatcher":"<id>"}`, with `null` for either one not
+/// on screen. Answers a reply with `data: null`.
 #[uniffi::export]
 pub fn presence(json: String) -> String {
     reply(read::<Presence>(&json).and_then(|presence| {
-        core()?.presence(presence.agent);
+        core()?.presence(presence.agent, presence.dispatcher);
         Ok(())
     }))
 }
@@ -844,7 +848,7 @@ mod tests {
         core.subscribe(listener.clone());
         core.app_state(AppState::Background);
         core.app_state(AppState::Active);
-        core.presence(Some(AgentId::derive("agent")));
+        core.presence(Some(AgentId::derive("agent")), None);
         core.push_token(serde_json::from_value(token()).unwrap());
         core.network_changed(Network::Cellular);
         core.reloaded();

@@ -57,6 +57,7 @@ import {
 import { GITHUB_LOGIN_TERMS } from "../github-login";
 import { LOCAL_MODELS_TERMS } from "../local-models-settings";
 import { LOGIN_STEPS } from "../login-steps";
+import { MEMORY_TERMS, MemorySettingsSection } from "../memory-settings";
 import { OPENROUTER_LOGIN_TERMS } from "../openrouter-login";
 import { NOTIFICATIONS_TERMS, NotificationsSettingsPage } from "../notifications-settings";
 import { PHONES_TERMS } from "../phones-settings";
@@ -133,6 +134,14 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: UPDATES_TERMS,
 		Body: UpdatesSettingsPage,
+	},
+	{
+		card: "memory",
+		group: "general",
+		title: "Memory",
+		scope: "mac",
+		terms: MEMORY_TERMS,
+		Body: MemorySettingsSection,
 	},
 	{
 		card: "composer",

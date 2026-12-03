@@ -1770,6 +1770,7 @@ impl<C: Connector> App<C> {
                     Shown::default()
                 };
                 self.view.set_shown(&caller.window, shown);
+                devices.set_watching(self.view.watching());
                 Response::SetShown
             }
             Request::RefreshUsage { account } => {

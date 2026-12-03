@@ -175,6 +175,21 @@ async fn a_sub_agent_that_goes_takes_its_timeline_unless_it_is_open() {
 }
 
 #[tokio::test]
+async fn an_acp_sub_agent_that_goes_takes_its_timeline_unless_it_is_open() {
+    let mut h = Harness::new();
+    h.cursor_account(LoginKind::ConfigDir);
+    let (lead, session) = h.start_cursor().await;
+    let closed = sub_with_reply(&h, lead, session, "s0").await;
+    let open = sub_with_reply(&h, lead, session, "s1").await;
+    h.open(open, None, 50).await;
+
+    subs_gone(&h, session, &[closed, open]).await;
+    keeps_timeline(&h, closed, false).await;
+    keeps_timeline(&h, open, true).await;
+    assert!(h.sessions.kept().await.timelines.contains(&lead));
+}
+
+#[tokio::test]
 async fn a_dropped_timeline_is_forgotten_once_a_new_one_starts_above_it_anyway() {
     let mut h = Harness::new();
     let (lead, session) = h.start_claude(None).await;

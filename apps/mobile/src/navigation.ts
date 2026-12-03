@@ -61,7 +61,8 @@ export type Screens = {
 			| "above-conversation"
 			| "notifications"
 			| "dispatcher"
-			| "agent-tools";
+			| "agent-tools"
+			| "memory";
 	};
 	/**
 	 * A login's page, or the Firebase key's, with `device` first when it's

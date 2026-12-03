@@ -32,6 +32,10 @@ pub struct Shown {
     /// Every agent whose pane shows: the active pane of each group, docked
     /// or floating.
     pub visible: Vec<AgentId>,
+    /// Whether the window has focus. Only its panes count as watched, so a
+    /// device may free the CLI of an agent no window with focus shows.
+    #[serde(default)]
+    pub active: bool,
 }
 
 /// Where each batch of deltas goes, oldest first. The desktop app emits it
@@ -93,9 +97,10 @@ impl View {
         let mut state = self.lock();
         // Only one window has focus at a time, so the newest to say it has
         // one wins over a report that hasn't caught up yet.
-        if shown.focused.is_some() {
+        if shown.active || shown.focused.is_some() {
             for other in state.windows.values_mut() {
                 other.focused = None;
+                other.active = false;
             }
         }
         state.windows.insert(window.to_owned(), shown);
@@ -108,6 +113,18 @@ impl View {
         if state.windows.remove(window).is_some() {
             state.combine();
         }
+    }
+
+    /// The agents whose panes show in the window with focus, which the
+    /// devices count as watched.
+    pub fn watching(&self) -> Vec<AgentId> {
+        let state = self.lock();
+        state
+            .windows
+            .values()
+            .filter(|shown| shown.active)
+            .flat_map(|shown| shown.visible.iter().copied())
+            .collect()
     }
 
     /// Reads the merged state.
@@ -290,6 +307,7 @@ pub(crate) mod tests {
         Shown {
             focused: focused.map(AgentId::derive),
             visible: visible.iter().copied().map(AgentId::derive).collect(),
+            active: focused.is_some(),
         }
     }
 

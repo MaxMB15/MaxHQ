@@ -332,9 +332,13 @@ export const phoneCalls = (bridge: Bridge) => ({
 	networkChanged: (kind: PhoneNetwork) => readReply<null>(bridge.networkChanged(kind)),
 	/** Hands the core the push token and kinds, which it gives every device. */
 	pushToken: (token: PushToken) => readReply<null>(bridge.pushToken(JSON.stringify(token))),
-	/** Tells the core which agent is on screen, so no device pushes about it. */
-	presence: (agent: AgentId | null) =>
-		readReply<null>(bridge.presence(JSON.stringify({ agent }))),
+	/**
+	 * Tells the core which agent is on screen, so no device pushes about it,
+	 * and which dispatcher conversation shows. While the app is active, both
+	 * count as watched, which keeps their CLIs from their idle release.
+	 */
+	presence: (agent: AgentId | null, dispatcher: AgentId | null = null) =>
+		readReply<null>(bridge.presence(JSON.stringify({ agent, dispatcher }))),
 	/** The phone's key and its `authorized_keys` line. */
 	phoneKey: () => readReply<PhoneKey>(bridge.phoneKey()),
 	/** Adds a device by hand: a name, `user@host:port`, and its host key line. */

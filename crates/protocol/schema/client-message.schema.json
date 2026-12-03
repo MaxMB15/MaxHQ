@@ -684,6 +684,27 @@
       ]
     },
     {
+      "description": "Says which of the timelines this client has open someone looks at:\nshown in a focused window on a desktop, or on screen with the app in\nfront on a phone. Each one replaces the last. Idle release counts\nonly these as watched, so a timeline open in a hidden view keeps\ncoming but no longer keeps its agent's CLI running. A client that\nnever sends it watches every timeline it opens. Since\n[`WATCHING_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agents": {
+          "description": "The agents whose timelines someone looks at.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "watching"
+        }
+      },
+      "required": [
+        "type",
+        "agents"
+      ]
+    },
+    {
       "description": "Makes a container workspace. The outcome is\n[`ActionOutcome::Created`], and the workspace shows its progress.",
       "type": "object",
       "properties": {

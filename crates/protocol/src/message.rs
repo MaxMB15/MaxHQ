@@ -544,6 +544,17 @@ pub enum ClientMessage {
         /// The agent whose timeline to stop sending.
         agent: AgentId,
     },
+    /// Says which of the timelines this client has open someone looks at:
+    /// shown in a focused window on a desktop, or on screen with the app in
+    /// front on a phone. Each one replaces the last. Idle release counts
+    /// only these as watched, so a timeline open in a hidden view keeps
+    /// coming but no longer keeps its agent's CLI running. A client that
+    /// never sends it watches every timeline it opens. Since
+    /// [`WATCHING_SINCE`].
+    Watching {
+        /// The agents whose timelines someone looks at.
+        agents: Vec<AgentId>,
+    },
     /// Makes a container workspace. The outcome is
     /// [`ActionOutcome::Created`], and the workspace shows its progress.
     CreateWorkspace {
@@ -2416,6 +2427,7 @@ impl ClientMessage {
             Self::StopProcess { .. } | Self::LetProcessRun { .. } | Self::StartNow { .. } => {
                 AGENT_LIMITS_SINCE
             }
+            Self::Watching { .. } => WATCHING_SINCE,
             Self::UpdateDeviceSettings { changes, .. } => changes
                 .iter()
                 .map(DeviceSettingChange::since)
@@ -2706,6 +2718,7 @@ impl ClientMessage {
             | Self::OpenTimeline { .. }
             | Self::LoadOlder { .. }
             | Self::CloseTimeline { .. }
+            | Self::Watching { .. }
             | Self::OpenWorkflow { .. }
             | Self::CloseWorkflow { .. }
             | Self::UploadCancel { .. }
@@ -3288,6 +3301,12 @@ pub const WSL_EDITORS_SINCE: u32 = 69;
 /// and [`ClientMessage::StartNow`]. An older one sends no usage and
 /// refuses the rest, so the app hides them. Since protocol 77.
 pub const AGENT_LIMITS_SINCE: u32 = 77;
+
+/// The protocol version whose `maxd` first takes [`ClientMessage::Watching`]
+/// and counts only the timelines a client says someone looks at as watched
+/// when it stops idle CLIs. An older one keeps the CLI of every agent a
+/// client has open, so the app doesn't send it there. Since protocol 80.
+pub const WATCHING_SINCE: u32 = 80;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -4511,6 +4530,18 @@ mod tests {
     }
 
     #[test]
+    fn watching_goes_only_to_a_maxd_that_reads_it() {
+        let watching = ClientMessage::Watching {
+            agents: vec![agent()],
+        };
+        assert_eq!(watching.since(), WATCHING_SINCE);
+        assert!(!watching.reaches(Some(WATCHING_SINCE - 1)));
+        assert!(watching.action_key().is_none());
+        assert_eq!(WATCHING_SINCE, 80);
+        const { assert!(WATCHING_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
     fn show_anyway_goes_only_to_a_maxd_that_reads_it() {
         let fetch = |anyway| ClientMessage::FetchBegin {
             key: key(),
@@ -4915,6 +4946,12 @@ mod tests {
             (
                 "close_timeline",
                 ClientMessage::CloseTimeline { agent: agent() },
+            ),
+            (
+                "watching",
+                ClientMessage::Watching {
+                    agents: vec![agent()],
+                },
             ),
         ];
         for (tag, message) in messages {

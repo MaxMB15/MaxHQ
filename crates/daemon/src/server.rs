@@ -1489,6 +1489,7 @@ impl Connection {
             | ClientMessage::OpenTimeline { .. }
             | ClientMessage::LoadOlder { .. }
             | ClientMessage::CloseTimeline { .. }
+            | ClientMessage::Watching { .. }
             | ClientMessage::FindPaths { .. }
             | ClientMessage::ListProcesses { .. }
             | ClientMessage::SignalProcess { .. }

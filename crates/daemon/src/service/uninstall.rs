@@ -469,21 +469,11 @@ impl Steps<'_> {
         let Some(runtime) = &self.setup.runtime else {
             return;
         };
-        let Ok(entries) = fs::read_dir(runtime) else {
-            return;
-        };
-        let mut masters: Vec<PathBuf> = entries
-            .flatten()
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(".ssh-connection")
-            })
-            .map(|entry| entry.path().join("master"))
+        let masters: Vec<PathBuf> = maxhq_client::masters::left(runtime)
+            .into_iter()
+            .map(|dir| dir.join("master"))
             .filter(|master| master.exists())
             .collect();
-        masters.sort();
         let mut closed = 0;
         for master in masters {
             let master = master.to_string_lossy();

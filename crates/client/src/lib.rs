@@ -36,6 +36,7 @@
 mod backoff;
 pub mod forward;
 mod link;
+pub mod masters;
 pub mod media;
 pub mod netkey;
 pub mod pinned;
@@ -317,6 +318,13 @@ impl Client {
     /// system would cut the connections anyway.
     pub fn suspend(&self) {
         self.life.send_replace(true);
+    }
+
+    /// Closes the SSH masters the links logged in through, for a `maxd`
+    /// that's stopping. Its links' masters outlive it otherwise, each with
+    /// a folder of its own.
+    pub async fn close_masters(&self) {
+        self.shared.transport.close_masters().await;
     }
 
     /// Ends a [`Client::suspend`]: every link that isn't connected dials
