@@ -609,5 +609,15 @@
 	"Change reach, picks and Start agents on the Mac._linux": "Reichweite, Auswahl und Agenten starten änderst du auf dem Computer.",
 	"Narrow each one in Settings on the Mac.": "Grenze jede in den Einstellungen auf dem Mac ein.",
 	"Narrow each one in Settings on the Mac._windows": "Grenze jede in den Einstellungen auf dem PC ein.",
-	"Narrow each one in Settings on the Mac._linux": "Grenze jede in den Einstellungen auf dem Computer ein."
+	"Narrow each one in Settings on the Mac._linux": "Grenze jede in den Einstellungen auf dem Computer ein.",
+	"No Claude login on the PC yet. Sign in to Claude Code on the PC first.": "Noch keine Claude-Anmeldung auf dem PC. Melde dich zuerst bei Claude Code auf dem PC an.",
+	"No Claude login on the computer yet. Sign in to Claude Code on the computer first.": "Noch keine Claude-Anmeldung auf dem Computer. Melde dich zuerst bei Claude Code auf dem Computer an.",
+	"Run this in a terminal on the PC": "Führe dies in einem Terminal auf dem PC aus",
+	"Run this in a terminal on the computer": "Führe dies in einem Terminal auf dem Computer aus",
+	"Not signed in. Run `agent login` in a terminal on the PC.": "Nicht angemeldet. Führe `agent login` in einem Terminal auf dem PC aus.",
+	"Not signed in. Run `agent login` in a terminal on the computer.": "Nicht angemeldet. Führe `agent login` in einem Terminal auf dem Computer aus.",
+	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Das Gerät sendet den Prompt beim Ausführen der Aufgabe an einen Agenten, auch wenn der PC ausgeschaltet ist.",
+	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Das Gerät sendet den Prompt beim Ausführen der Aufgabe an einen Agenten, auch wenn der Computer ausgeschaltet ist.",
+	"On the PC.": "Auf dem PC.",
+	"On the computer.": "Auf dem Computer."
 }

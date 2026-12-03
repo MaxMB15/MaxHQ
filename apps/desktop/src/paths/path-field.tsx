@@ -41,7 +41,8 @@ import { browseWay, supportsFolders } from "@maxhq/shared/folders/select";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { isThisMac } from "@maxhq/shared/settings/app-keys";
 import { macDevice } from "@maxhq/shared/settings/logins";
-import { deviceName } from "@maxhq/shared/view/select";
+import { wslHere } from "@maxhq/shared/status/wsl";
+import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
 import { CheckoutTag, FolderBrowserDialog } from "./folder-browser";
 
@@ -110,10 +111,11 @@ export const PathField = ({
 	const [unread, setUnread] = useState<DeviceId | null>(null);
 
 	const here = device !== null && isThisMac(view, device);
+	const wsl = device !== null && wslHere(linkForDevice(view, device)?.route);
 	const way = device === null ? null : browseWay(view, device, inApp());
 	const name = device === null ? "" : deviceName(view, device);
 	const dropped = landed !== null && landed.device === device ? landed.dropped : null;
-	const outcome = dropped === null ? null : dropOutcome(dropped, wants, here, field.home);
+	const outcome = dropped === null ? null : dropOutcome(dropped, wants, here, field.home, wsl);
 	const twinPath = twin !== null && twin.dropped === dropped ? twin.path : null;
 
 	const { typed, entries } = field;
@@ -213,7 +215,7 @@ export const PathField = ({
 			path: trimSeparators(info?.path ?? first),
 			folder: info?.kind === "folder",
 		};
-		const out = dropOutcome(dropped, wants, here, field.home);
+		const out = dropOutcome(dropped, wants, here, field.home, wsl);
 		if (out.kind === "use") put(out.path);
 		setLanded({ device, dropped });
 		setTwin(null);
@@ -247,7 +249,7 @@ export const PathField = ({
 
 	/** What the line under the field says, and how. */
 	const line = ((): { text: string; tone: "muted" | "error" } | null => {
-		if (over) return { text: dropHint(wants, here), tone: here ? "muted" : "error" };
+		if (over) return { text: dropHint(wants, here, wsl), tone: here ? "muted" : "error" };
 		if (unread !== null && unread === device)
 			return { text: translate("Couldn't read what you dropped. Try again."), tone: "error" };
 		if (outcome?.kind === "use")

@@ -343,8 +343,13 @@ impl Listeners {
             .await
             .map_err(|_| {
                 failed(format!(
-                    "Port {port} on this Mac is busy, so the sign-in can't come back. \
-                     Quit what's using it, such as another sign-in, and try again"
+                    concat!(
+                        "Port {port} on ",
+                        maxhq_core::this_device!(),
+                        " is busy, so the sign-in can't come back. Quit what's using it, \
+                         such as another sign-in, and try again"
+                    ),
+                    port = port
                 ))
             })?;
         let v6 = if shape.ipv6 {
@@ -414,9 +419,12 @@ impl Expected {
                     && redirect.port_or_known_default() == Some(port);
                 if !here {
                     return Err(failed(
-                        "The device's sign-in page sends the browser somewhere this Mac \
-                         doesn't listen"
-                            .to_owned(),
+                        concat!(
+                            "The device's sign-in page sends the browser somewhere ",
+                            maxhq_core::this_device!(),
+                            " doesn't listen"
+                        )
+                        .to_owned(),
                     ));
                 }
                 redirect.path().to_owned()

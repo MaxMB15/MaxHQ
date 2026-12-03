@@ -34,7 +34,7 @@ import {
 	useGated,
 	useSecretSend,
 } from "./login-parts";
-import { onTheComputer } from "../macs/wording";
+import { onTheComputer, tcOwn } from "../macs/wording";
 
 const OnTheMac = () => {
 	const { t } = useI18n();
@@ -45,7 +45,10 @@ const OnTheMac = () => {
 			{logins.length === 0 ? (
 				<CardBody first>
 					<StepNote
-						text={t("Not signed in. Run `agent login` in Terminal on the Mac.")}
+						text={tcOwn("Not signed in. Run `agent login` in Terminal on the Mac.", {
+							windows: "Not signed in. Run `agent login` in a terminal on the PC.",
+							linux: "Not signed in. Run `agent login` in a terminal on the computer.",
+						})}
 					/>
 				</CardBody>
 			) : (

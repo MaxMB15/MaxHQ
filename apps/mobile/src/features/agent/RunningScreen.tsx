@@ -50,6 +50,7 @@ import { Spinner } from "../../ui/Dot";
 import { ChevronDown, ChevronRight } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
+import { tcOwn } from "../macs/wording";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { PortPage } from "./PortPage";
 import {
@@ -563,7 +564,7 @@ export const RunningScreen = ({ navigation, route }: ScreenProps<"Running">) => 
 				device: name,
 				value2: network?.kind.type === "tailscale" ? "Tailscale" : "SSH",
 			})
-		: t("On this Mac.");
+		: tcOwn("On this Mac.", { windows: "On the PC.", linux: "On the computer." });
 	const agents = workspace
 		? all(view, "agent").filter((a) => a.workspace === workspace.id && a.parent === null).length
 		: 0;

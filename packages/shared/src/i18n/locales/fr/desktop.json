@@ -25,7 +25,7 @@
 	"Reaching these devices needs Tailscale on this Mac_linux": "Tailscale est nécessaire sur cet ordinateur pour accéder à ces appareils",
 	"Runs your agents on this Mac_windows": "Exécute vos agents sur ce PC",
 	"Runs your agents on this Mac_linux": "Exécute vos agents sur cet ordinateur",
-	"Stops maxd on this Mac and takes it out of your login items._windows": "Arrête maxd sur ce PC et le retire de vos applications de démarrage.",
+	"Stops maxd on this Mac and takes it out of your login items._windows": "Arrête maxd sur ce PC et supprime la tâche qui le démarre quand vous vous connectez.",
 	"Stops maxd on this Mac and takes it out of your login items._linux": "Arrête maxd sur cet ordinateur et l'empêche de démarrer à l'ouverture de session.",
 	"That's your agent history, the notes kept on this Mac, your settings and your keys. MaxHQ quits once it's done._windows": "Cela comprend l'historique de vos agents, les notes conservées sur ce PC, vos réglages et vos clés. MaxHQ se ferme une fois l'opération terminée.",
 	"That's your agent history, the notes kept on this Mac, your settings and your keys. MaxHQ quits once it's done._linux": "Cela comprend l'historique de vos agents, les notes conservées sur cet ordinateur, vos réglages et vos clés. MaxHQ se ferme une fois l'opération terminée.",
@@ -1546,5 +1546,7 @@
 	"Read. Click to ask for Control when you send.": "Lecture. Cliquez pour demander le Contrôle à l'envoi.",
 	"Control, already given. Click for Read.": "Contrôle, déjà donné. Cliquez pour Lecture.",
 	"Control, asked for when you send. Click for Read.": "Contrôle, demandé à l'envoi. Cliquez pour Lecture.",
-	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} exécute un maxd plus ancien, cette pastille ne peut donc que lire."
+	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} exécute un maxd plus ancien, cette pastille ne peut donc que lire.",
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._windows": "Les compétences propres à Cursor dans %USERPROFILE%\\.cursor ne sont pas lues et ne s'affichent donc pas ici.",
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Les compétences propres à Cursor dans ~/.cursor ne sont pas lues et ne s'affichent donc pas ici."
 }

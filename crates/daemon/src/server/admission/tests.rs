@@ -22,7 +22,7 @@ use crate::app_keys::testing;
 use crate::server::proof::unproven;
 use crate::server::terminals::NOT_FOR_TERMINALS;
 use crate::server::tests::{hello, serve, Served, TestClient, WAIT};
-use crate::server::{NOT_FOR_CURSOR_RULES, NOT_FOR_FOLDERS, NOT_FOR_USAGE_DAYS};
+use crate::server::{NOT_FOR_CURSOR_RULES, NOT_FOR_FOLDERS, NOT_FOR_USAGE_DAYS, PHONE_NO_KEYS};
 use crate::terminals::access::Opener;
 use crate::testing::TempDir;
 
@@ -585,8 +585,6 @@ async fn as_phone(served: &Served, phone: PhoneId) -> (TestClient, ServerHello) 
     }
 }
 
-const NO_KEYS_FROM_A_PHONE: &str = "A phone can't let other keys in. Do that from the Mac.";
-
 #[tokio::test]
 async fn a_phone_cannot_answer_a_card() {
     let served = served(QUICK, None);
@@ -601,7 +599,7 @@ async fn a_phone_cannot_answer_a_card() {
     let card = until_cards(&served, 1).await.remove(0);
     assert_eq!(
         answer(&mut own, card.id, true).await,
-        refused(NO_KEYS_FROM_A_PHONE)
+        refused(PHONE_NO_KEYS)
     );
     assert_eq!(cards(&served), [card]);
 }
@@ -634,7 +632,7 @@ async fn a_phone_that_doesnt_prove_gets_a_card_and_a_yes_lets_it_in_as_a_phone()
     // Let in, it may still do only what a phone may.
     assert_eq!(
         answer(&mut own, card.id, true).await,
-        refused(NO_KEYS_FROM_A_PHONE)
+        refused(PHONE_NO_KEYS)
     );
 }
 

@@ -63,6 +63,25 @@ describe("dropOutcome", () => {
 		});
 	});
 
+	it("says a drop for a WSL distro on this PC has a Windows path", () => {
+		const folder = "C:\\Users\\dev\\code\\shop";
+		expect(dropOutcome({ path: folder, folder: true }, "folder", false, null, true)).toEqual({
+			kind: "elsewhere",
+			folder,
+			why: "That folder has a Windows path, not a WSL one.",
+		});
+		expect(
+			dropOutcome({ path: `${folder}\\a.ts`, folder: false }, "file", false, null, true)
+		).toEqual({
+			kind: "elsewhere",
+			folder,
+			why: "That file has a Windows path, not a WSL one.",
+		});
+		expect(dropHint("folder", false, true)).toBe(
+			"That folder has a Windows path, not a WSL one."
+		);
+	});
+
 	it("says what a drop will do while it's over the field", () => {
 		expect(dropHint("folder", true)).toBe("Drop to use this folder");
 		expect(dropHint("file", true)).toBe("Drop to use this file");

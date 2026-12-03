@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { setInterfaceOs, t } from "../i18n";
+import { setInterfaceOs } from "../i18n";
 
 import type { ActionResult } from "../data/source";
 import { SYNC_GRACE_MS } from "../status/reach";
@@ -30,6 +30,7 @@ import {
 	pushToken,
 	pushUpdateNote,
 	readKinds,
+	setDenyOpensApp,
 	switchKind,
 	takesPushes,
 	targetPayload,
@@ -66,18 +67,21 @@ describe("kinds", () => {
 		expect(readKinds('"needs_input"')).toEqual(DEFAULT_KINDS);
 	});
 
-	it("tells an Android phone that Deny opens MaxHQ", () => {
-		const prompt = (kinds: typeof PUSH_KINDS) =>
-			kinds.find((each) => each.kind === "needs_input");
-		const plain =
-			"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen.";
-		expect(prompt(PUSH_KINDS)?.detail).toBe(t(plain));
+	it("says what Deny does on the phone's system", () => {
+		const prompt = () => PUSH_KINDS.find((each) => each.kind === "needs_input")?.detail;
+		const lead = "A permission, a question or a secret. Open it to answer. ";
+		expect(prompt()).toBe(`${lead}Deny also works from the lock screen.`);
 		setInterfaceOs("android");
 		try {
-			expect(prompt(PUSH_KINDS)?.detail).toBe(
-				"A permission, a question or a secret. Open it to answer. Deny also works from the notification and opens MaxHQ once the phone is unlocked."
+			expect(prompt()).toBe(
+				`${lead}Deny also works from the notification without opening MaxHQ, once the phone is unlocked.`
+			);
+			setDenyOpensApp(true);
+			expect(prompt()).toBe(
+				`${lead}Deny also works from the notification and opens MaxHQ once the phone is unlocked.`
 			);
 		} finally {
+			setDenyOpensApp(false);
 			setInterfaceOs(null);
 		}
 	});

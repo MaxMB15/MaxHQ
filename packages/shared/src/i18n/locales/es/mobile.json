@@ -630,5 +630,15 @@
 	"Change reach, picks and Start agents on the Mac._linux": "Cambia el alcance, las elecciones e Iniciar agentes en el equipo.",
 	"Narrow each one in Settings on the Mac.": "Limita cada uno en Ajustes en el Mac.",
 	"Narrow each one in Settings on the Mac._windows": "Limita cada uno en Ajustes en el PC.",
-	"Narrow each one in Settings on the Mac._linux": "Limita cada uno en Ajustes en el equipo."
+	"Narrow each one in Settings on the Mac._linux": "Limita cada uno en Ajustes en el equipo.",
+	"No Claude login on the PC yet. Sign in to Claude Code on the PC first.": "Aún no hay una sesión de Claude en el PC. Inicia sesión en Claude Code en el PC primero.",
+	"No Claude login on the computer yet. Sign in to Claude Code on the computer first.": "Aún no hay una sesión de Claude en el equipo. Inicia sesión en Claude Code en el equipo primero.",
+	"Run this in a terminal on the PC": "Ejecuta esto en un terminal en el PC",
+	"Run this in a terminal on the computer": "Ejecuta esto en un terminal en el equipo",
+	"Not signed in. Run `agent login` in a terminal on the PC.": "Sin sesión iniciada. Ejecuta `agent login` en un terminal en el PC.",
+	"Not signed in. Run `agent login` in a terminal on the computer.": "Sin sesión iniciada. Ejecuta `agent login` en un terminal en el equipo.",
+	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Su dispositivo envía la instrucción a un agente cuando se ejecuta la tarea, aunque el PC esté apagado.",
+	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Su dispositivo envía la instrucción a un agente cuando se ejecuta la tarea, aunque el equipo esté apagado.",
+	"On the PC.": "En el PC.",
+	"On the computer.": "En el equipo."
 }

@@ -25,7 +25,7 @@
 	"Reaching these devices needs Tailscale on this Mac_linux": "Zum Erreichen dieser Geräte ist Tailscale auf diesem Computer erforderlich",
 	"Runs your agents on this Mac_windows": "Führt deine Agenten auf diesem PC aus",
 	"Runs your agents on this Mac_linux": "Führt deine Agenten auf diesem Computer aus",
-	"Stops maxd on this Mac and takes it out of your login items._windows": "Stoppt maxd auf diesem PC und entfernt es aus deinen Autostart-Apps.",
+	"Stops maxd on this Mac and takes it out of your login items._windows": "Stoppt maxd auf diesem PC und entfernt die Aufgabe, die es bei der Anmeldung startet.",
 	"Stops maxd on this Mac and takes it out of your login items._linux": "Stoppt maxd auf diesem Computer und sorgt dafür, dass es bei der Anmeldung nicht mehr startet.",
 	"That's your agent history, the notes kept on this Mac, your settings and your keys. MaxHQ quits once it's done._windows": "Das sind dein Agentenverlauf, die Notizen auf diesem PC, deine Einstellungen und deine Schlüssel. MaxHQ beendet sich, sobald das erledigt ist.",
 	"That's your agent history, the notes kept on this Mac, your settings and your keys. MaxHQ quits once it's done._linux": "Das sind dein Agentenverlauf, die Notizen auf diesem Computer, deine Einstellungen und deine Schlüssel. MaxHQ beendet sich, sobald das erledigt ist.",
@@ -1525,5 +1525,7 @@
 	"Read. Click to ask for Control when you send.": "Lesen. Klicke, um beim Senden Kontrolle zu verlangen.",
 	"Control, already given. Click for Read.": "Kontrolle, bereits gegeben. Klicke für Lesen.",
 	"Control, asked for when you send. Click for Read.": "Kontrolle, wird beim Senden verlangt. Klicke für Lesen.",
-	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} läuft mit einem älteren maxd, daher kann dieser Baustein nur lesen."
+	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} läuft mit einem älteren maxd, daher kann dieser Baustein nur lesen.",
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._windows": "Cursors eigene Skills in %USERPROFILE%\\.cursor werden nicht gelesen und erscheinen daher hier nicht.",
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Cursors eigene Skills in ~/.cursor werden nicht gelesen und erscheinen daher hier nicht."
 }

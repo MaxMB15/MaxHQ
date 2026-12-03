@@ -12,6 +12,7 @@
 
 import type { TerminalId, Timestamp } from "../bindings";
 import { t } from "../i18n";
+import type { OsWording } from "../lib/os";
 
 import type { TerminalEntity } from "./select";
 
@@ -88,8 +89,11 @@ export const handoffOf = (running: boolean, terminal: Modes | undefined): Handof
 export const handoffLabel = (handoff: Handoff): string =>
 	handoff === "in_terminal" ? t("In the terminal") : t("Waiting for keys");
 
-/** The phone's words, which send you to the Mac since it has no keys to give. */
-export const handoffPhoneText = (handoff: Handoff): string =>
+/**
+ * The phone's words, which send you to the paired computer since the phone
+ * has no keys to give. `wording` is that computer's, none for a Mac.
+ */
+export const handoffPhoneText = (handoff: Handoff, wording?: OsWording): string =>
 	handoff === "in_terminal"
-		? t("In the terminal · Open on the Mac")
-		: t("Waiting for keys · Open on the Mac");
+		? t("In the terminal · Open on the Mac", { context: wording })
+		: t("Waiting for keys · Open on the Mac", { context: wording });

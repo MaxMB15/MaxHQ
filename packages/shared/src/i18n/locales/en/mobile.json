@@ -609,5 +609,15 @@
 	"Change reach, picks and Start agents on the Mac._linux": "Change reach, picks and Start agents on the computer.",
 	"Narrow each one in Settings on the Mac.": "Narrow each one in Settings on the Mac.",
 	"Narrow each one in Settings on the Mac._windows": "Narrow each one in Settings on the PC.",
-	"Narrow each one in Settings on the Mac._linux": "Narrow each one in Settings on the computer."
+	"Narrow each one in Settings on the Mac._linux": "Narrow each one in Settings on the computer.",
+	"No Claude login on the PC yet. Sign in to Claude Code on the PC first.": "No Claude login on the PC yet. Sign in to Claude Code on the PC first.",
+	"No Claude login on the computer yet. Sign in to Claude Code on the computer first.": "No Claude login on the computer yet. Sign in to Claude Code on the computer first.",
+	"Run this in a terminal on the PC": "Run this in a terminal on the PC",
+	"Run this in a terminal on the computer": "Run this in a terminal on the computer",
+	"Not signed in. Run `agent login` in a terminal on the PC.": "Not signed in. Run `agent login` in a terminal on the PC.",
+	"Not signed in. Run `agent login` in a terminal on the computer.": "Not signed in. Run `agent login` in a terminal on the computer.",
+	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Its device sends the prompt to an agent when the task runs, whether the PC is on or not.",
+	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Its device sends the prompt to an agent when the task runs, whether the computer is on or not.",
+	"On the PC.": "On the PC.",
+	"On the computer.": "On the computer."
 }

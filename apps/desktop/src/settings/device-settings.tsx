@@ -68,6 +68,7 @@ import {
 	idleUnderPressure,
 	keepsAgentLimits,
 } from "@maxhq/shared/agent-limits/settings";
+import { osDefaultNote } from "@maxhq/shared/settings/permission";
 import { filledPictures } from "@maxhq/shared/settings/pictures";
 import { knowsReadRights } from "@maxhq/shared/settings/read-rights";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
@@ -474,7 +475,7 @@ const Cards = ({
 					title={translate("New agents")}
 					id={deviceCardId("new-agents")}
 					label={translate("Settings for {{name}}", { name: name })}
-					hint={translate("Auto on the Mac and Full access on remote devices by default")}
+					hint={osDefaultNote(os)}
 				>
 					<Row
 						title={translate("Default mode")}

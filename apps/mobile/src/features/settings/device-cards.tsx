@@ -41,6 +41,7 @@ import {
 	memoryItemsOptions,
 	NO_LIMIT_WARNING,
 } from "@maxhq/shared/settings/memory";
+import { osDefaultNote } from "@maxhq/shared/settings/permission";
 import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/setup-tokens";
 import { skillLibrary } from "@maxhq/shared/skills/library";
 import { deviceName } from "@maxhq/shared/view/select";
@@ -78,10 +79,7 @@ export const NewAgentsCard = ({ view, device, lets, why, saver }: CardProps) => 
 	const { shown, save, noteFor } = saver;
 	const effortOff = isOff(why.effort, lets);
 	return (
-		<Card
-			title={t("New agents")}
-			note={t("Auto on the Mac and Full access on remote devices by default")}
-		>
+		<Card title={t("New agents")} note={osDefaultNote(view.tables.device.get(device)?.os)}>
 			<PickRow
 				label={t("Default mode")}
 				sub={

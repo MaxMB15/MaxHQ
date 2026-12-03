@@ -25,7 +25,7 @@
 	"Reaching these devices needs Tailscale on this Mac_linux": "Reaching these devices needs Tailscale on this computer",
 	"Runs your agents on this Mac_windows": "Runs your agents on this PC",
 	"Runs your agents on this Mac_linux": "Runs your agents on this computer",
-	"Stops maxd on this Mac and takes it out of your login items._windows": "Stops maxd on this PC and takes it out of your startup apps.",
+	"Stops maxd on this Mac and takes it out of your login items._windows": "Stops maxd on this PC and removes the task that starts it when you sign in.",
 	"Stops maxd on this Mac and takes it out of your login items._linux": "Stops maxd on this computer and stops it starting when you log in.",
 	"That's your agent history, the notes kept on this Mac, your settings and your keys. MaxHQ quits once it's done._windows": "That's your agent history, the notes kept on this PC, your settings and your keys. MaxHQ quits once it's done.",
 	"That's your agent history, the notes kept on this Mac, your settings and your keys. MaxHQ quits once it's done._linux": "That's your agent history, the notes kept on this computer, your settings and your keys. MaxHQ quits once it's done.",
@@ -1525,5 +1525,7 @@
 	"Read. Click to ask for Control when you send.": "Read. Click to ask for Control when you send.",
 	"Control, already given. Click for Read.": "Control, already given. Click for Read.",
 	"Control, asked for when you send. Click for Read.": "Control, asked for when you send. Click for Read.",
-	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} runs an older maxd, so this pill can only read."
+	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} runs an older maxd, so this pill can only read.",
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._windows": "Cursor's own skills in %USERPROFILE%\\.cursor aren't read, so they don't show here.",
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Cursor's own skills in ~/.cursor aren't read, so they don't show here."
 }

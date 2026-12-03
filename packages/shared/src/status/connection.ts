@@ -23,7 +23,7 @@ import { type ClaimNames, heldConnection } from "../ui/link-claim";
 
 import type { Check, CheckId, CheckState, Fact, HoverCard } from "./card";
 import { formatAgo, formatWhen, ordinal, plural, sentence } from "./format";
-import { wslLabel } from "./wsl";
+import { wslHere, wslLabel } from "./wsl";
 
 /** How the connection dot looks. */
 export type ConnectionLook =
@@ -228,7 +228,7 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 	const local = link.route.type === "local";
 	// A distro on this PC is reached through `wsl.exe`, with no network
 	// between, and one on another PC through SSH to that PC.
-	const wslHere = link.route.type === "wsl" && link.route.via === null;
+	const distroHere = wslHere(link.route);
 	const host =
 		link.route.type === "ssh"
 			? link.route.host
@@ -238,7 +238,7 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 	const state = link.state;
 	const checks: Check[] = [];
 
-	if (!local && !wslHere)
+	if (!local && !distroHere)
 		checks.push(
 			check("net", t("Net"), t("This Mac's network"), "unknown", t("Not checked yet"))
 		);
@@ -290,7 +290,7 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 		);
 	}
 
-	if (!local && !wslHere)
+	if (!local && !distroHere)
 		checks.push(check("ping", t("Ping"), t("Ping"), "unknown", t("Not checked yet")));
 
 	let sshState: CheckState = "unknown";
@@ -363,7 +363,7 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 					: maxdDetail;
 		checks.push(check("maxd", "maxd", "maxd", maxdLocal, detail));
 	} else {
-		const leg = wslHere ? "WSL" : "SSH";
+		const leg = distroHere ? "WSL" : "SSH";
 		checks.push(check("ssh", leg, leg, sshState, sshDetail));
 		checks.push(check("maxd", "maxd", "maxd", maxdState, maxdDetail));
 	}

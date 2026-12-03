@@ -13,6 +13,10 @@ import type { DeviceLink, Route } from "../bindings";
 /** A route to a WSL distro. */
 export type WslRoute = Extract<Route, { type: "wsl" }>;
 
+/** Whether `route` reaches a WSL distro on this PC, through `wsl.exe`. */
+export const wslHere = (route: Route | undefined): boolean =>
+	route?.type === "wsl" && route.via === null;
+
 /**
  * The name of the Windows machine a WSL route's distro is on: the device a
  * link in `links` reaches at the route's SSH destination, else that

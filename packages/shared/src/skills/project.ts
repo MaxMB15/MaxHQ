@@ -27,6 +27,7 @@ import type {
 	TreeHash,
 	Vendor,
 } from "../bindings";
+import { wordingFor } from "../lib/os";
 import { all, type ViewState } from "../view/replica";
 
 import { budgetOf, type Budget, pushesOut, skillsByCli } from "./effective";
@@ -316,6 +317,18 @@ export const hideHint = (cli: Vendor): string | null =>
 		cursor: null,
 		acp: null,
 	})[cli];
+
+/**
+ * What the Cursor group says of the skills in Cursor's own folder, which
+ * the scan doesn't read on any system, in the words of `os`, the scanned
+ * device's. Null while that isn't known.
+ */
+export const cursorOwnNote = (os: string | undefined): string | null =>
+	os === undefined
+		? null
+		: t("Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here.", {
+				context: wordingFor(os),
+			});
 
 /** The devices whose `maxd` takes skills requests, by name, for a tidy each. */
 export const devicesWithSkills = (view: ViewState): DeviceId[] =>
