@@ -1,5 +1,16 @@
 # MaxHQ
 
+[![Release](../../raw/site-data/badges/release.svg)](../../releases/latest)
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Installs](../../raw/site-data/badges/installs.svg)](../../releases)
+[![Tests](../../raw/site-data/badges/tests.svg)](../../actions/workflows/quality.yml)
+[![TS coverage](../../raw/site-data/badges/coverage-typescript.svg)](../../actions/workflows/quality.yml)
+[![Rust coverage](../../raw/site-data/badges/coverage-rust.svg)](../../actions/workflows/quality.yml)
+[![Clippy](../../raw/site-data/badges/clippy.svg)](../../actions/workflows/quality.yml)
+[![Advisories](../../raw/site-data/badges/advisories.svg)](../../actions/workflows/quality.yml)
+[![Lines of code](../../raw/site-data/badges/lines-of-code.svg)](../../actions/workflows/quality.yml)
+
 MaxHQ is a desktop app for macOS, Windows and Linux that runs coding agents on several machines at once. You start, watch and answer Claude Code, Codex and Cursor agents from one window, whether they run on the computer in front of you, on a Linux server, in Incus containers on that server, or in WSL on a Windows PC. Apps for iPhone and Android show the same agents and let you answer them when you're away from your desk.
 
 A daemon called `maxd` runs on every device. It starts the agent CLIs, keeps them running after you close the app, and tells the apps what they're doing. The apps reach each `maxd` over SSH, and a WSL distribution's through `wsl.exe`.

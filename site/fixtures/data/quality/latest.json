@@ -1,0 +1,56 @@
+{
+	"version": 1,
+	"sha": "7274a20a991d0e3f3056adb7b45fe7b5bdeb50ac",
+	"date": "2026-12-01T15:44:45.000Z",
+	"runUrl": null,
+	"appVersion": "0.1.8",
+	"coverage": {
+		"typescript": null,
+		"rust": null,
+		"packages": [
+			{
+				"name": "packages/shared",
+				"language": "typescript",
+				"lines": 85.4,
+				"coveredLines": 15017,
+				"totalLines": 17591
+			}
+		]
+	},
+	"tests": {
+		"rust": 5058,
+		"typescript": 5319,
+		"scripts": 27,
+		"failed": 0,
+		"skipped": 22
+	},
+	"lint": {
+		"clippyWarnings": null,
+		"eslintErrors": null,
+		"eslintWarnings": null
+	},
+	"typecheckErrors": null,
+	"advisories": {
+		"rust": 1,
+		"npm": 5
+	},
+	"size": {
+		"linesOfCode": {
+			"rust": 428256,
+			"typescript": 262907,
+			"javascript": 2043,
+			"css": 1446,
+			"swift": 215,
+			"kotlin": 0,
+			"shell": 1416,
+			"other": 30728
+		},
+		"files": 2529,
+		"desktopBundleBytes": null,
+		"desktopBundleGzipBytes": null
+	},
+	"dependencies": {
+		"cargo": 707,
+		"npm": 1255
+	}
+}

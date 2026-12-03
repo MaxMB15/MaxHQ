@@ -48,7 +48,14 @@ export default defineConfig(
 	},
 	{
 		// Build configs and repo scripts run in Node.
-		files: ["apps/*/*.config.ts", "packages/*/*.config.ts", "scripts/**/*.mjs", "*.mjs"],
+		files: [
+			"apps/*/*.config.ts",
+			"packages/*/*.config.ts",
+			"site/*.config.ts",
+			"site/scripts/**/*.mjs",
+			"scripts/**/*.mjs",
+			"*.mjs",
+		],
 		languageOptions: {
 			globals: { ...globals.node },
 		},

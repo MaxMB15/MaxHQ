@@ -1,0 +1,692 @@
+{
+	"version": 1,
+	"generatedAt": "2026-12-02T22:15:22.630Z",
+	"repo": "Example-User/MaxHQ",
+	"totals": {
+		"installer": 31,
+		"update": 37,
+		"maxd": 29,
+		"updateCheck": 160,
+		"phoneUpdateCheck": 33
+	},
+	"platforms": {
+		"macos": 31,
+		"windows": 0,
+		"linux": 0,
+		"android": 0
+	},
+	"releases": [
+		{
+			"tag": "v0.1.8",
+			"publishedAt": "2026-11-26T08:49:42Z",
+			"prerelease": false,
+			"totals": {
+				"installer": 5,
+				"update": 5,
+				"maxd": 4,
+				"updateCheck": 44,
+				"phoneUpdateCheck": 9
+			},
+			"assets": [
+				{
+					"name": "MaxHQ_0.1.8_aarch64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_0.1.8_aarch64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.8_x64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.8_x64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_aarch64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_x64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "SHA256SUMS",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "latest-v2.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 39
+				},
+				{
+					"name": "latest.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 5
+				},
+				{
+					"name": "maxd-aarch64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "maxd-x86_64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "mobile.json",
+					"kind": "phone-update-check",
+					"platform": null,
+					"arch": null,
+					"count": 9
+				},
+				{
+					"name": "model-catalog.json",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "model-catalog.json.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 4
+				}
+			]
+		},
+		{
+			"tag": "v0.1.7",
+			"publishedAt": "2026-11-22T20:45:06Z",
+			"prerelease": false,
+			"totals": {
+				"installer": 4,
+				"update": 8,
+				"maxd": 4,
+				"updateCheck": 38,
+				"phoneUpdateCheck": 13
+			},
+			"assets": [
+				{
+					"name": "MaxHQ_0.1.7_aarch64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 5
+				},
+				{
+					"name": "MaxHQ_0.1.7_aarch64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_0.1.7_x64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_0.1.7_x64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_aarch64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_x64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "SHA256SUMS",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 4
+				},
+				{
+					"name": "latest-v2.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 27
+				},
+				{
+					"name": "latest.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 11
+				},
+				{
+					"name": "maxd-aarch64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "maxd-x86_64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "mobile.json",
+					"kind": "phone-update-check",
+					"platform": null,
+					"arch": null,
+					"count": 13
+				},
+				{
+					"name": "model-catalog.json",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 4
+				},
+				{
+					"name": "model-catalog.json.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 5
+				}
+			]
+		},
+		{
+			"tag": "v0.1.6",
+			"publishedAt": "2026-11-22T01:02:53Z",
+			"prerelease": false,
+			"totals": {
+				"installer": 2,
+				"update": 3,
+				"maxd": 2,
+				"updateCheck": 6,
+				"phoneUpdateCheck": 5
+			},
+			"assets": [
+				{
+					"name": "MaxHQ_0.1.6_aarch64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.6_aarch64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 1
+				},
+				{
+					"name": "MaxHQ_0.1.6_x64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 1
+				},
+				{
+					"name": "MaxHQ_0.1.6_x64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 1
+				},
+				{
+					"name": "MaxHQ_aarch64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 1
+				},
+				{
+					"name": "MaxHQ_x64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 1
+				},
+				{
+					"name": "SHA256SUMS",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 1
+				},
+				{
+					"name": "latest.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 6
+				},
+				{
+					"name": "maxd-aarch64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "aarch64",
+					"count": 1
+				},
+				{
+					"name": "maxd-x86_64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "x64",
+					"count": 1
+				},
+				{
+					"name": "mobile.json",
+					"kind": "phone-update-check",
+					"platform": null,
+					"arch": null,
+					"count": 5
+				},
+				{
+					"name": "model-catalog.json",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "model-catalog.json.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				}
+			]
+		},
+		{
+			"tag": "v0.1.5",
+			"publishedAt": "2026-11-20T10:50:45Z",
+			"prerelease": false,
+			"totals": {
+				"installer": 4,
+				"update": 6,
+				"maxd": 4,
+				"updateCheck": 23,
+				"phoneUpdateCheck": 6
+			},
+			"assets": [
+				{
+					"name": "MaxHQ_0.1.5_aarch64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 4
+				},
+				{
+					"name": "MaxHQ_0.1.5_aarch64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.5_x64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.5_x64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_aarch64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_x64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "SHA256SUMS",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "latest.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 23
+				},
+				{
+					"name": "maxd-aarch64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "maxd-x86_64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "mobile.json",
+					"kind": "phone-update-check",
+					"platform": null,
+					"arch": null,
+					"count": 6
+				}
+			]
+		},
+		{
+			"tag": "v0.1.3",
+			"publishedAt": "2026-11-19T10:12:37Z",
+			"prerelease": false,
+			"totals": {
+				"installer": 4,
+				"update": 6,
+				"maxd": 4,
+				"updateCheck": 18,
+				"phoneUpdateCheck": 0
+			},
+			"assets": [
+				{
+					"name": "MaxHQ_0.1.3_aarch64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 4
+				},
+				{
+					"name": "MaxHQ_0.1.3_aarch64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.3_x64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.3_x64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_aarch64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_x64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "SHA256SUMS",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "latest.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 18
+				},
+				{
+					"name": "maxd-aarch64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "maxd-x86_64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "x64",
+					"count": 2
+				}
+			]
+		},
+		{
+			"tag": "v0.1.2",
+			"publishedAt": "2026-11-16T09:33:19Z",
+			"prerelease": false,
+			"totals": {
+				"installer": 6,
+				"update": 5,
+				"maxd": 4,
+				"updateCheck": 25,
+				"phoneUpdateCheck": 0
+			},
+			"assets": [
+				{
+					"name": "MaxHQ_0.1.2_aarch64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_0.1.2_aarch64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_0.1.2_x64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.2_x64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "MaxHQ_aarch64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 4
+				},
+				{
+					"name": "MaxHQ_x64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "SHA256SUMS",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 3
+				},
+				{
+					"name": "latest.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 25
+				},
+				{
+					"name": "maxd-aarch64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "maxd-x86_64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "x64",
+					"count": 2
+				}
+			]
+		},
+		{
+			"tag": "v0.1.1",
+			"publishedAt": "2026-11-15T20:55:56Z",
+			"prerelease": false,
+			"totals": {
+				"installer": 6,
+				"update": 4,
+				"maxd": 7,
+				"updateCheck": 6,
+				"phoneUpdateCheck": 0
+			},
+			"assets": [
+				{
+					"name": "MaxHQ_0.1.1_aarch64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.1_aarch64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.1_x64.app.tar.gz",
+					"kind": "update",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_0.1.1_x64.app.tar.gz.sig",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 2
+				},
+				{
+					"name": "MaxHQ_aarch64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "aarch64",
+					"count": 4
+				},
+				{
+					"name": "MaxHQ_x64.dmg",
+					"kind": "installer",
+					"platform": "macos",
+					"arch": "x64",
+					"count": 2
+				},
+				{
+					"name": "SHA256SUMS",
+					"kind": "other",
+					"platform": null,
+					"arch": null,
+					"count": 4
+				},
+				{
+					"name": "latest.json",
+					"kind": "update-check",
+					"platform": null,
+					"arch": null,
+					"count": 6
+				},
+				{
+					"name": "maxd-aarch64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "aarch64",
+					"count": 3
+				},
+				{
+					"name": "maxd-x86_64-unknown-linux-musl",
+					"kind": "maxd",
+					"platform": "linux",
+					"arch": "x64",
+					"count": 4
+				}
+			]
+		}
+	]
+}

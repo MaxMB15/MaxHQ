@@ -1,0 +1,336 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+# Measures the code on main after each merge, for the website's quality page:
+# test coverage, test counts, lint warnings, type errors, advisories, size and
+# dependencies. ci.yml decides whether a change may merge and stops at the first
+# failure. This workflow only measures, so every measuring step goes on when it
+# fails and the record says null for whatever it couldn't measure.
+#
+# The typescript, rust and clippy jobs each upload their reports. The record job
+# turns them into one record with scripts/site/quality.mjs, adds it to the
+# history on the site-data branch and replaces the HTML coverage reports there.
+# site.yml listens for this workflow finishing and publishes the website, so
+# the page shows the record within minutes.
+#
+# A manual run from another branch measures that branch but records nothing,
+# so the history only ever holds main.
+name: Quality
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# Merges that land while a run is going wait for it. When several wait, only the
+# newest runs, which records main as it is now and skips the commits between.
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The test log and the clippy stream are read by a script, not a person.
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  # As in ci.yml: line numbers for backtraces, without the rest of the debug
+  # info that fills the Rust caches.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  typescript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the frontend
+        uses: ./.github/actions/setup-frontend
+
+      # Outside the checkout, so neither eslint nor git sees the reports.
+      - name: Make the report folders
+        run: |
+          echo "REPORTS=$RUNNER_TEMP/reports" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP"/reports/{coverage/typescript,tests,lint,advisories}
+
+      # One package at a time, so a type error in one still checks the others.
+      - name: Typecheck
+        run: |
+          for package in apps/desktop apps/mobile packages/shared; do
+            pnpm --filter "./$package" typecheck >> "$REPORTS/typecheck.log" 2>&1 || true
+          done
+
+      - name: Lint
+        run: pnpm exec eslint apps/desktop apps/mobile packages scripts -f json -o "$REPORTS/lint/eslint.json" || true
+
+      - name: Test the scripts
+        run: node --test --test-reporter=tap "scripts/**/*.test.mjs" > "$REPORTS/tests/node-test.log" 2>&1 || true
+
+      # The desktop app's vitest.config.ts already says which files count. The
+      # phone app and the shared package have no coverage settings, so these
+      # count their src/ the same way. Absolute paths, since pnpm runs vitest
+      # in the package's folder. reportOnFailure keeps the coverage of a run
+      # with a failed test, which the record counts as failed.
+      - name: Test the desktop app with coverage
+        run: >-
+          pnpm --filter ./apps/desktop exec vitest run
+          --coverage.enabled --coverage.reportOnFailure
+          --coverage.reporter=json-summary --coverage.reporter=html
+          --coverage.reportsDirectory="$REPORTS/coverage/typescript/desktop"
+          --reporter=default --reporter=json --outputFile.json="$REPORTS/tests/vitest-desktop.json"
+          || true
+
+      - name: Test the phone app and the shared package with coverage
+        run: |
+          for package in apps/mobile packages/shared; do
+            name=$(basename "$package")
+            pnpm --filter "./$package" exec vitest run \
+              --coverage.enabled --coverage.reportOnFailure --coverage.provider=v8 \
+              --coverage.include='src/**/*.{ts,tsx}' --coverage.exclude='src/**/*.test.{ts,tsx}' \
+              --coverage.reporter=json-summary --coverage.reporter=html \
+              --coverage.reportsDirectory="$REPORTS/coverage/typescript/$name" \
+              --reporter=default --reporter=json --outputFile.json="$REPORTS/tests/vitest-$name.json" \
+              || true
+          done
+
+      # Only the bundle's size is measured. The record job reads it from
+      # apps/desktop/dist, as a release build would leave it.
+      - name: Build the desktop frontend
+        continue-on-error: true
+        run: pnpm --filter ./apps/desktop exec vite build
+
+      # pnpm audit exits non-zero when it finds anything, which is a result.
+      - name: Audit npm packages
+        run: pnpm audit --json > "$REPORTS/advisories/pnpm-audit.json" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-typescript
+          path: ${{ runner.temp }}/reports
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-dist
+          path: apps/desktop/dist
+          retention-days: 7
+          if-no-files-found: ignore
+
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The instrumented test build is bigger than ci.yml's, which already
+      # nearly fills the runner's disk. This job never uses the runner's .NET,
+      # Android, Haskell or CodeQL.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # The desktop crate links WebKitGTK, so its tests need it too.
+      - name: Install Linux dependencies
+        uses: ./.github/actions/install-linux-deps
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+
+      # Its own key: the instrumented build shares nothing with ci.yml's.
+      - name: Rust cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: ". -> target"
+          shared-key: quality-coverage
+
+      - name: Install cargo-llvm-cov and cargo-deny
+        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        with:
+          tool: cargo-llvm-cov@0.8.7,cargo-deny@0.20.2
+
+      # tauri::generate_context! needs frontendDist to exist, as in ci.yml.
+      - name: Create an empty frontend build
+        run: mkdir -p apps/desktop/dist
+
+      - name: Make the report folders
+        run: |
+          echo "REPORTS=$RUNNER_TEMP/reports" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP"/reports/{coverage/rust,tests,advisories}
+
+      # Every test runs, even after one fails, so the counts are whole.
+      - name: Test with coverage
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo llvm-cov --workspace --locked --no-report --no-fail-fast 2>&1 | tee "$REPORTS/tests/cargo-test.log"
+
+      # The HTML goes to coverage/rust/html, which the record job publishes.
+      - name: Write the coverage reports
+        continue-on-error: true
+        run: |
+          cargo llvm-cov report --json --summary-only --output-path "$REPORTS/coverage/rust/summary.json"
+          cargo llvm-cov report --html --output-dir "$REPORTS/coverage/rust"
+
+      # cargo-deny writes its findings to stderr, and exits non-zero on any.
+      - name: Check Rust advisories
+        run: cargo deny --format json check advisories 2> "$REPORTS/advisories/cargo-deny.json" || true
+
+      - name: Disk left
+        if: always()
+        run: df -h /
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-rust
+          path: ${{ runner.temp }}/reports
+          retention-days: 7
+
+  clippy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install Linux dependencies
+        uses: ./.github/actions/install-linux-deps
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: ". -> target"
+          shared-key: quality-clippy
+
+      - name: Create an empty frontend build
+        run: mkdir -p apps/desktop/dist
+
+      # Without ci.yml's -D warnings, so warnings are counted instead of failing
+      # the build. The JSON stream goes to stdout and the progress to stderr.
+      - name: Clippy
+        run: |
+          mkdir -p "$RUNNER_TEMP/reports/lint"
+          cargo clippy --workspace --all-targets --locked --message-format=json > "$RUNNER_TEMP/reports/lint/clippy.json" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-clippy
+          path: ${{ runner.temp }}/reports
+          retention-days: 7
+
+  # Runs when a measuring job failed too, since the others' results still
+  # count. Only main records. Every job that writes site-data, here and in
+  # site.yml, takes the site-data group, so the writes take turns.
+  record:
+    needs: [typescript, rust, clippy]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    concurrency:
+      group: site-data
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      # A job that failed before its upload leaves its reports out, and the
+      # record says null for them.
+      - name: Download the reports
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: quality-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/reports
+
+      - name: Download the desktop frontend build
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: desktop-dist
+          path: apps/desktop/dist
+
+      - name: Fetch the site data
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sh scripts/site/data-branch.sh fetch "$RUNNER_TEMP/site-data"
+
+      # The record's date is the commit's, so the history follows the merges.
+      - name: Record this commit
+        env:
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -o pipefail
+          node scripts/site/quality.mjs --reports "$RUNNER_TEMP/reports" --out "$RUNNER_TEMP/site-data" \
+            --sha "$SHA" --date "$(git log -1 --format=%cI "$SHA")" --run-url "$RUN_URL" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Only this commit's reports stay. A report that's missing now is left out
+      # rather than kept from an older commit, which the record would contradict.
+      - name: Replace the HTML reports
+        run: |
+          set -euo pipefail
+          from="$RUNNER_TEMP/reports/coverage"
+          to="$RUNNER_TEMP/site-data/quality/reports"
+          rm -rf "$to"
+          for package in desktop mobile shared; do
+            if [ -f "$from/typescript/$package/index.html" ]; then
+              mkdir -p "$to/typescript"
+              cp -R "$from/typescript/$package" "$to/typescript/$package"
+            fi
+          done
+          if [ -f "$from/rust/html/index.html" ]; then
+            mkdir -p "$to"
+            cp -R "$from/rust/html" "$to/rust"
+          fi
+          du -sh "$RUNNER_TEMP/site-data/quality"
+
+      # The README shows these by a relative path into site-data, so each write
+      # redraws them from what it's about to publish.
+      - name: Draw the README badges
+        run: node scripts/site/badges.mjs --data "$RUNNER_TEMP/site-data"
+
+      - name: Publish the site data
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: sh scripts/site/data-branch.sh publish "$RUNNER_TEMP/site-data" "Quality of ${SHA:0:12}"
