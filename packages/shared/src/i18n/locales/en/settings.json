@@ -1197,5 +1197,16 @@
 	"Not set up": "Not set up",
 	"Models in Local models": "Models in Local models",
 	"Link a device to sign in with OpenRouter on it.": "Link a device to sign in with OpenRouter on it.",
-	"OpenRouter on {{name}}": "OpenRouter on {{name}}"
+	"OpenRouter on {{name}}": "OpenRouter on {{name}}",
+	"Full Disk Access": "Full Disk Access",
+	"This Mac's maxd": "This Mac's maxd",
+	"Checking…": "Checking…",
+	"macOS didn't say": "macOS didn't say",
+	"Folders and disks": "Folders and disks",
+	"Full Disk Access settings": "Full Disk Access settings",
+	"macOS asks once before MaxHQ reads a folder like this.": "macOS asks once before MaxHQ reads a folder like this.",
+	"One switch covers MaxHQ, this Mac's maxd and the agents they start.": "One switch covers MaxHQ, this Mac's maxd and the agents they start.",
+	"This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.": "This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.",
+	"Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.": "Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.",
+	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder."
 }

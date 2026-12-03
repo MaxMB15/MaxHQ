@@ -4,9 +4,11 @@
 // MaxHQ's own folder browser, for a device the system picker can't see. It
 // lists one folder at a time through that device's maxd: a breadcrumb with
 // an up button, checkouts tagged with their branch, Show hidden, New folder,
-// and Choose with the chosen path in the footer. A path field opens it from
-// Browse…, and anything else that wants a folder on a device can too. What
-// it does lives in @maxhq/shared/folders/browser; this draws it.
+// and Choose with the chosen path in the footer. A folder on this Mac that
+// macOS asks about gets a link to the Full Disk Access card. A path field
+// opens it from Browse…, and anything else that wants a folder on a device
+// can too. What it does lives in @maxhq/shared/folders/browser; this draws
+// it.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { ArrowUp, ChevronRight, File, Folder } from "lucide-react";
@@ -17,10 +19,12 @@ import { Spinner } from "@/agent-view/icons";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { FIELD, PRIMARY, SECONDARY } from "@/settings/controls";
+import { FolderAccessHint } from "@/settings/full-disk-access-settings";
 import type { DeviceId, FolderEntry } from "@maxhq/shared/bindings";
 import { crumbsOf, type FolderBrowser, useFolderBrowser } from "@maxhq/shared/folders/browser";
 import { checkoutTag, joinPath, type PathWants } from "@maxhq/shared/folders/path";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import { isThisMac } from "@maxhq/shared/settings/app-keys";
 import { deviceName } from "@maxhq/shared/view/select";
 
 const ROW =
@@ -94,11 +98,14 @@ const Browser = ({
 	start,
 	wants,
 	onChoose,
+	onLeave,
 }: {
 	device: DeviceId;
 	start: string;
 	wants: PathWants;
 	onChoose: (path: string) => void;
+	/** Closes the browser, for a link that leads elsewhere. */
+	onLeave: () => void;
 }) => {
 	useI18n();
 	const services = useServices();
@@ -266,6 +273,14 @@ const Browser = ({
 					</p>
 				) : null}
 			</div>
+			{listing ? (
+				<FolderAccessHint
+					path={listing.path}
+					home={listing.home}
+					here={isThisMac(view, device)}
+					onLeave={onLeave}
+				/>
+			) : null}
 			<div className="flex items-center gap-2">
 				<span
 					title={chosen ?? undefined}
@@ -333,6 +348,7 @@ export const FolderBrowserDialog = ({
 						onChoose(path);
 						onOpenChange(false);
 					}}
+					onLeave={() => onOpenChange(false)}
 				/>
 			</Dialog.Popup>
 		</Dialog.Portal>

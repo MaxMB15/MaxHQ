@@ -61,7 +61,7 @@ import {
 	showPlace,
 	useSettings,
 } from "../store";
-import { buildIndex, GROUPS, ownViews, PAGE, SCOPE_LABEL } from "./cards";
+import { buildIndex, GROUPS, ownViews, PAGE, SCOPE_LABEL, showsHere } from "./cards";
 import { DevicesGroup } from "./devices";
 import { type Hit, type HitGroup, type Results, searchSettings } from "./find";
 import { currentGroup, JUMP_MS } from "./spy";
@@ -345,7 +345,8 @@ const GroupSection = ({
 const GroupCards = ({ group, results }: { group: SettingsGroup; results: Results | null }) => {
 	useI18n();
 	const cards = PAGE.filter(
-		(entry) => entry.group === group && (!results || results.cards.has(entry.card))
+		(entry) =>
+			entry.group === group && showsHere(entry) && (!results || results.cards.has(entry.card))
 	);
 	return cards.map((entry, at) => (
 		<Fragment key={entry.card}>

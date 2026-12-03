@@ -56,6 +56,20 @@ Agents on this Mac need maxd running. When MaxHQ can't reach it, the Mac's page 
 
 If maxd was uninstalled, Start maxd puts it back. To make a running maxd start fresh, click Restart maxd on the device's page. Wind down for restart first asks busy agents to finish the step they're on, so the restart doesn't cut them off.
 
+## Stop macOS asking about folders
+<!-- id: troubleshooting/folder-prompts -->
+<!-- covers: settings/full-disk-access -->
+
+macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk under /Volumes, or another app's data. Allow once and it remembers, for each place. To never be asked, give MaxHQ Full Disk Access.
+
+1. Open Settings › Permissions and find the Full Disk Access card.
+2. Read what it allows: with it, agents can read anything your account can, including Mail, Messages and browser data.
+3. Click Open System Settings and turn on MaxHQ in the list.
+4. If System Settings offers to quit and reopen MaxHQ, let it. The card then says On.
+
+- Under This Mac's maxd, the card says whether one switch covers everything. A maxd that runs from outside MaxHQ, such as one you built yourself, needs its own switch: add that file with the + button.
+- MaxHQ itself looks inside these places only when you open them, in the folder browser or by typing a path.
+
 ## Sign in again
 <!-- id: troubleshooting/sign-in-again -->
 

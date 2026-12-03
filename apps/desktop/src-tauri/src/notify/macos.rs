@@ -31,8 +31,7 @@ use maxhq_protocol::ids::AgentId;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
-use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSArray, NSBundle, NSError, NSString, NSURL};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
@@ -244,15 +243,9 @@ pub fn open_settings() -> Result<(), NativeError> {
         .bundleIdentifier()
         .map(|id| id.to_string())
         .unwrap_or_default();
-    let link =
-        format!("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={id}");
-    let url = NSURL::URLWithString(&NSString::from_str(&link))
-        .ok_or_else(|| NativeError::failed("that isn't a System Settings link"))?;
-    if NSWorkspace::sharedWorkspace().openURL(&url) {
-        Ok(())
-    } else {
-        Err(NativeError::failed("System Settings didn't open"))
-    }
+    crate::privacy::open_system_settings(&format!(
+        "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={id}"
+    ))
 }
 
 impl NotificationSender for Center {

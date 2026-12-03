@@ -218,6 +218,16 @@
       "title": "Remembered answers"
     },
     {
+      "id": "settings/full-disk-access",
+      "link": "maxhq://settings/full-disk-access",
+      "terms": [
+        "Full Disk Access",
+        "This Mac's maxd",
+        "Open System Settings"
+      ],
+      "title": "Full Disk Access"
+    },
+    {
       "id": "settings/projects",
       "link": "maxhq://settings/projects",
       "terms": [

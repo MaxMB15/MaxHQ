@@ -68,6 +68,15 @@ done <<EOF
 $files
 EOF
 
+# macOS keeps privacy grants for code that meets the app's designated
+# requirement, so it names the identifier and the team alone, and a grant
+# outlives a change of certificate kind (see package-macos.sh).
+designated=$(codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p' | tr -d '"')
+if [ "$designated" != "anchor apple generic and identifier com.maxagenthq.maxhq and certificate leaf[subject.OU] = $team" ]; then
+	problems="$problems
+  its designated requirement names more than its identifier and team: $designated"
+fi
+
 if [ -n "$dmg" ]; then
 	codesign --verify --strict --verbose=2 "$dmg"
 	dmg_team=$(team_of "$dmg")

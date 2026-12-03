@@ -5670,6 +5670,21 @@ export type FreshReason =
  */
 "no_marks";
 
+/**  What the Full Disk Access card shows. */
+export type FullDiskAccess = {
+	/**
+	 *  Whether this app has it, or none when this Mac didn't say, or it
+	 *  isn't a Mac.
+	 */
+	granted: boolean | null,
+	/**
+	 *  The `maxd` this Mac's service runs, when it isn't the one inside
+	 *  this app. macOS counts the one inside as the app, with the agents
+	 *  it starts, but another as a program of its own, with its own switch.
+	 */
+	separate_maxd: string | null,
+};
+
 /**  Whether a device's webhooks can be reached, at the address it picked. */
 export type FunnelState = 
 /**  No webhook is on. */

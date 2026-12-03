@@ -1199,5 +1199,16 @@
 	"Not set up": "Sin configurar",
 	"Models in Local models": "Modelos en Modelos locales",
 	"Link a device to sign in with OpenRouter on it.": "Vincula un dispositivo para iniciar sesión con OpenRouter en él.",
-	"OpenRouter on {{name}}": "OpenRouter en {{name}}"
+	"OpenRouter on {{name}}": "OpenRouter en {{name}}",
+	"Full Disk Access": "Acceso total al disco",
+	"This Mac's maxd": "maxd de este Mac",
+	"Checking…": "Comprobando…",
+	"macOS didn't say": "macOS no lo indicó",
+	"Folders and disks": "Carpetas y discos",
+	"Full Disk Access settings": "Ajustes de acceso total al disco",
+	"macOS asks once before MaxHQ reads a folder like this.": "macOS pregunta una vez antes de que MaxHQ lea una carpeta como esta.",
+	"One switch covers MaxHQ, this Mac's maxd and the agents they start.": "Un solo interruptor cubre MaxHQ, el maxd de este Mac y los agentes que inician.",
+	"This Mac's maxd runs from {{path}}, outside MaxHQ, so macOS asks about it apart. Add that file under Full Disk Access too, with the + button.": "El maxd de este Mac se ejecuta desde {{path}}, fuera de MaxHQ, así que macOS pregunta por él aparte. Añade también ese archivo en Acceso total al disco, con el botón +.",
+	"Without it, macOS asks before MaxHQ or an agent reads your Desktop, Documents or Downloads folder, a disk, or another app's data, once for each. System Settings may ask to quit and reopen MaxHQ after you turn it on.": "Sin él, macOS pregunta antes de que MaxHQ o un agente lea tu carpeta Escritorio, Documentos o Descargas, un disco o los datos de otra app, una vez para cada uno. Ajustes del Sistema puede pedir que cierres y vuelvas a abrir MaxHQ después de activarlo.",
+	"With it, agents can read anything your account can, including Mail, Messages and browser data. Without it, macOS asks once for each folder.": "Con él, los agentes pueden leer todo lo que tu cuenta puede leer, incluidos Mail, Mensajes y los datos del navegador. Sin él, macOS pregunta una vez por cada carpeta."
 }

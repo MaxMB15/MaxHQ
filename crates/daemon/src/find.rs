@@ -14,6 +14,8 @@ use ignore::WalkBuilder;
 use maxhq_core::find::PathRanker;
 use maxhq_protocol::find::{PathKind, PathMatch, MAX_PATH_MATCHES};
 
+use crate::guarded::guarded;
+
 /// The most entries one search looks at.
 const MAX_VISITS: usize = 100_000;
 
@@ -37,6 +39,15 @@ const MAX_QUERY: usize = 256;
 /// first, as paths relative to `root` with `/` between parts. It blocks, so
 /// callers run it off the async threads.
 pub fn find_paths(root: &Path, query: &str) -> Result<Vec<PathMatch>, String> {
+    find_paths_from(root, query, std::env::home_dir().as_deref())
+}
+
+/// [`find_paths`] with `home` as the home folder.
+fn find_paths_from(
+    root: &Path,
+    query: &str,
+    home: Option<&Path>,
+) -> Result<Vec<PathMatch>, String> {
     if !root.is_absolute() {
         return Err("the agent's folder isn't an absolute path".to_owned());
     }
@@ -49,6 +60,11 @@ pub fn find_paths(root: &Path, query: &str) -> Result<Vec<PathMatch>, String> {
     } else {
         MAX_DEPTH
     };
+    // Below the agent's folder, one macOS asks about is passed over, so a
+    // walk from home doesn't ask for Desktop, Library and each disk. One
+    // picked as the agent's folder is walked as any other.
+    let picked = guarded(root, home);
+    let home = home.map(Path::to_path_buf);
     let walk = WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(true)
@@ -58,7 +74,10 @@ pub fn find_paths(root: &Path, query: &str) -> Result<Vec<PathMatch>, String> {
         .require_git(false)
         .follow_links(false)
         .max_depth(Some(depth))
-        .filter_entry(|entry| entry.file_name() != ".git")
+        .filter_entry(move |entry| {
+            entry.file_name() != ".git"
+                && (picked || entry.depth() == 0 || !guarded(entry.path(), home.as_deref()))
+        })
         .build();
     let started = Instant::now();
     let mut ranker = PathRanker::new(&query);
@@ -186,6 +205,29 @@ mod tests {
         assert!(found.contains(&"src/main.rs"));
         assert!(!found.contains(&"src/domain/mainline.rs"));
         assert!(!found.iter().any(|path| path.starts_with("target")));
+    }
+
+    #[test]
+    fn a_mac_walks_from_home_around_what_it_asks_about() {
+        let dir = TempDir::new();
+        let home = dir.path();
+        for file in [
+            "Desktop/plan.md",
+            "Library/Containers/app/plan.md",
+            "code/plan.md",
+        ] {
+            let file = home.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "x").unwrap();
+        }
+        let found = find_paths_from(home, "plan", Some(home)).unwrap();
+        let found = paths(&found);
+        let mac = cfg!(target_os = "macos");
+        assert!(found.contains(&"code/plan.md"));
+        assert_eq!(found.contains(&"Desktop/plan.md"), !mac);
+        assert_eq!(found.contains(&"Library/Containers/app/plan.md"), !mac);
+        let desktop = find_paths_from(&home.join("Desktop"), "plan", Some(home)).unwrap();
+        assert_eq!(paths(&desktop), ["plan.md"], "a picked folder is walked");
     }
 
     #[test]

@@ -182,6 +182,39 @@ sign() {
 	fi
 }
 
+# The identity's team, from a throwaway signature, since a release names
+# its identity by hash. Empty when signing ad hoc.
+team=
+read_team() {
+	[ "$identity" != - ] || return 0
+	probe=$(mktemp -d)
+	cp /usr/bin/true "$probe/probe"
+	codesign --force --sign "$identity" --timestamp=none "$probe/probe"
+	team=$(codesign -dv "$probe/probe" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+	rm -rf "$probe"
+	case "$team" in
+	"" | *[!A-Z0-9]*) die "can't tell which team $identity belongs to" ;;
+	esac
+}
+
+# Signs code as `id` with the hardened runtime. macOS keeps a privacy
+# grant, such as a folder or Full Disk Access, for code that meets the
+# designated requirement it had when you allowed it. codesign's default
+# names the kind of certificate too, so an Apple Development build and a
+# Developer ID build would each ask again for everything the other was
+# allowed. This one names the id and the team alone, as maxd's own check
+# of the app does.
+sign_code() {
+	id=$1
+	shift
+	if [ -n "$team" ]; then
+		sign --options runtime --identifier "$id" \
+			-r="designated => anchor apple generic and identifier \"$id\" and certificate leaf[subject.OU] = \"$team\"" "$@"
+	else
+		sign --options runtime --identifier "$id" "$@"
+	fi
+}
+
 # Which update key signs: the current one, or the next one of a key change.
 case "${MAXHQ_UPDATE_KEY:-current}" in
 current) key_flag= ;;
@@ -227,15 +260,16 @@ assemble() {
 	if [ "$identity" = - ]; then
 		note "Signing ad hoc"
 	else
-		note "Signing with $identity"
+		read_team
+		note "Signing with $identity, team $team"
 	fi
 
 	# Inner code first, each signed on its own, so its bytes are final before
 	# they're hashed. maxd's enrollment check needs the hardened runtime.
 	install -m 0755 "$target_dir/release/maxd" "$macos/maxd"
-	sign --options runtime --identifier com.maxagenthq.maxd "$macos/maxd"
+	sign_code com.maxagenthq.maxd "$macos/maxd"
 	install -m 0755 "$target_dir/release/maxd-vm" "$macos/maxd-vm"
-	sign --options runtime --identifier com.maxagenthq.maxd-vm \
+	sign_code com.maxagenthq.maxd-vm \
 		--entitlements "$ROOT/crates/vm/maxd-vm.entitlements" "$macos/maxd-vm"
 
 	set -- "maxd-$mac_target=$macos/maxd"
@@ -264,7 +298,7 @@ assemble() {
 	node "$RELEASE/maxd-release.mjs" --version "$version" --out "$manifest" "$@"
 	update_sign "$manifest"
 
-	sign --options runtime "$app"
+	sign_code com.maxagenthq.maxhq "$app"
 	codesign --verify --deep --strict "$app"
 	if [ "$notarize" = 1 ]; then
 		sh "$RELEASE/notarize.sh" "$app"
