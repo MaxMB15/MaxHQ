@@ -585,10 +585,12 @@ pub struct SessionOwner {
     pub vendor: Vendor,
 }
 
-/// The holder's launch for a driver's launch.
-pub fn launch(session: SessionId, launch: drive::Launch) -> Launch {
+/// The holder's launch for a driver's launch. A `low_priority` CLI runs
+/// below normal priority, and so does everything it starts.
+pub fn launch(session: SessionId, launch: drive::Launch, low_priority: bool) -> Launch {
     Launch {
         session,
+        low_priority,
         program: launch.program,
         args: launch.args,
         env: launch.env,

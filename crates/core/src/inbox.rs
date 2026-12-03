@@ -53,6 +53,9 @@ pub fn apply(inbox: &Inbox, change: &InboxChange, now: Timestamp) -> Inbox {
         InboxChange::AutoSettle { on } => next.auto_settle_off = !on,
         InboxChange::ContinueAtLimit { on } => next.continue_at_limit = Some(*on),
         InboxChange::Clear { through } => clear(&mut next, (*through).min(now)),
+        InboxChange::MemoryLimit { limit } => next.memory_limit = *limit,
+        InboxChange::KeepLoaded { on } => next.keep_loaded = *on,
+        InboxChange::FullSpeed { on } => next.full_speed = *on,
         InboxChange::Restore { inbox } => {
             let cleared = next.cleared;
             next = inbox.clone();
@@ -261,6 +264,7 @@ mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 

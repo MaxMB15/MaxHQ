@@ -165,7 +165,7 @@ impl Manager {
 
     /// The holder that runs an agent's CLI, while it runs and nothing
     /// else is starting, stopping or moving it.
-    fn running_hold(&self, lead: AgentId) -> Option<SessionId> {
+    pub(super) fn running_hold(&self, lead: AgentId) -> Option<SessionId> {
         let held = self.held.get(&lead)?;
         let settled = !held.released
             && held.paused.is_none()
@@ -193,7 +193,7 @@ impl Manager {
 
     /// Whether something keeps an agent's CLI running for now: what
     /// [`Self::in_use`] names, or a pane you have open.
-    fn kept(&self, lead: AgentId, session: SessionId) -> bool {
+    pub(super) fn kept(&self, lead: AgentId, session: SessionId) -> bool {
         let mut agents = self.subs_of(lead);
         agents.push(lead);
         let watched = self.clients.values().any(|viewer| {
@@ -202,10 +202,21 @@ impl Manager {
         watched || self.in_use(lead, session)
     }
 
+    /// Since when an agent's running CLI has been idle, in wall-clock
+    /// milliseconds, or none while something keeps it running.
+    pub(super) fn idle_since(&self, lead: AgentId, session: SessionId) -> Option<u64> {
+        if self.kept(lead, session) {
+            return None;
+        }
+        let kept = self.idle.kept.get(&lead).copied().unwrap_or(Timestamp(0));
+        let held = self.held.get(&lead)?;
+        Some(held.agent.last_activity_at.max(kept).0)
+    }
+
     /// Whether an agent's CLI has something to do: a turn, a message on
     /// its way, a question for you, a session with nothing to resume yet,
     /// or work only the CLI holds.
-    fn in_use(&self, lead: AgentId, session: SessionId) -> bool {
+    pub(super) fn in_use(&self, lead: AgentId, session: SessionId) -> bool {
         let (Some(held), Some(hold)) = (self.held.get(&lead), self.holds.get(&session)) else {
             return true;
         };
@@ -220,7 +231,10 @@ impl Manager {
         let in_flight = held.own_process() && self.routed.values().any(|routed| *routed == session);
         let resumable = held.vendor() != Vendor::Claude || self.has_transcript(lead);
         self.mid_turn(lead)
-            || !held.queued.is_empty()
+            || held
+                .queued
+                .iter()
+                .any(|item| !self.memory.waits(lead, &item.id))
             || !hold.parked.is_empty()
             || asking
             || in_flight
@@ -230,7 +244,7 @@ impl Manager {
 
     /// Lets an idle agent's CLI go. A Claude or ACP agent's holder stops,
     /// and a Codex agent's thread is let go on its app-server.
-    async fn release(&mut self, lead: AgentId, session: SessionId) {
+    pub(super) async fn release(&mut self, lead: AgentId, session: SessionId) {
         let Some(own) = self.held.get(&lead).map(super::held::Held::own_process) else {
             return;
         };
@@ -258,7 +272,7 @@ impl Manager {
     /// Stops each Codex app-server whose threads are all let go or not
     /// loaded, and none busy, only `account`'s when one is named. The next
     /// action for one of them starts it again and adopts the thread.
-    fn stop_unused_servers(&mut self, account: Option<AccountId>) {
+    pub(super) fn stop_unused_servers(&mut self, account: Option<AccountId>) {
         let keys: Vec<ServerKey> = self
             .servers
             .keys()

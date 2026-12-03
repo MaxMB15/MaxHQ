@@ -145,6 +145,9 @@ pub struct Launch {
     pub cwd: PathBuf,
     /// How the CLI frames its messages.
     pub framing: Framing,
+    /// Whether the CLI, and everything it starts, runs below normal
+    /// priority, so the computer stays quick while agents work.
+    pub low_priority: bool,
 }
 
 /// A user for the CLI to run as.

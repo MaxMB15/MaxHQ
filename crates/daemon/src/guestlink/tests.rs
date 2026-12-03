@@ -1242,6 +1242,7 @@ async fn a_spawn_the_guest_refused_reads_as_the_guest_said_it() {
 fn codex_launch(session: SessionId) -> maxhq_hold::Launch {
     maxhq_hold::Launch {
         session,
+        low_priority: false,
         program: PathBuf::from("/usr/local/bin/codex"),
         args: Vec::new(),
         env: Vec::new(),

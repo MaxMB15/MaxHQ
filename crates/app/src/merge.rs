@@ -780,6 +780,7 @@ pub(crate) mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         })
     }
 
@@ -1260,6 +1261,7 @@ pub(crate) mod tests {
             build: Some(build.into()),
             target: None,
             wsl: None,
+            limits: None,
         })
     }
 

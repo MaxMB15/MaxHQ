@@ -375,6 +375,7 @@ mod tests {
                     build: None,
                     target: None,
                     wsl: None,
+                    limits: None,
                 }),
             },
             Change::Upsert {
@@ -441,6 +442,7 @@ mod tests {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 

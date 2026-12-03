@@ -11,7 +11,8 @@ use maxhq_os::win::raw;
 use tokio::sync::oneshot;
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::System::Threading::{
-    GetExitCodeProcess, WaitForSingleObject, CREATE_NO_WINDOW, INFINITE,
+    GetExitCodeProcess, WaitForSingleObject, BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW,
+    INFINITE,
 };
 
 use super::{Sig, Status};
@@ -30,6 +31,12 @@ pub(crate) const FLAGS: u32 = proc::GROUP_FLAGS | CREATE_NO_WINDOW;
 /// before it can start anything.
 pub(crate) fn prepare(command: &mut Command) {
     command.creation_flags(FLAGS);
+}
+
+/// Starts the program below normal priority, which what it starts
+/// inherits. Call it after [`prepare`], whose flags it keeps.
+pub(crate) fn lower(command: &mut Command) {
+    command.creation_flags(FLAGS | BELOW_NORMAL_PRIORITY_CLASS);
 }
 
 /// The program, by its ID and a handle that keeps the ID from going to

@@ -55,6 +55,7 @@ pub fn device(data_dir: &Path) -> Result<Device, IdentityError> {
         build: build().map(str::to_owned),
         target: Some(TARGET.to_owned()),
         wsl: None,
+        limits: None,
     })
 }
 

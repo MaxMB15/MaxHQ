@@ -106,6 +106,10 @@ pub(crate) struct LaunchFile {
     pub keyed: bool,
     pub cwd: OsBytes,
     pub framing: Framing,
+    /// Whether the CLI runs below normal priority. A spawner from before
+    /// priorities leaves it out, and its CLI runs at normal priority.
+    #[serde(default)]
+    pub low_priority: bool,
     /// The folder to put the socket in.
     pub sockets: OsBytes,
     pub rotate_at: u64,
@@ -131,6 +135,7 @@ impl LaunchFile {
             keyed: true,
             cwd: launch.cwd.as_path().into(),
             framing: launch.framing,
+            low_priority: launch.low_priority,
             sockets: sockets.into(),
             rotate_at: limits.rotate_at,
             stderr_cap: limits.stderr_cap,
@@ -446,6 +451,7 @@ mod tests {
     fn a_launch_file_from_before_keys_reads_as_unkeyed() {
         let launch = Launch {
             session: SessionId::generate(),
+            low_priority: true,
             program: "agent".into(),
             args: Vec::new(),
             env: Vec::new(),
@@ -457,10 +463,15 @@ mod tests {
         };
         let file = LaunchFile::new(&launch, Path::new("/sockets"), &Limits::default());
         assert!(file.keyed);
+        assert!(file.low_priority);
         let mut json = serde_json::to_value(&file).unwrap();
-        json.as_object_mut().unwrap().remove("keyed");
+        let fields = json.as_object_mut().unwrap();
+        fields.remove("keyed");
+        fields.remove("low_priority");
         let old: LaunchFile = serde_json::from_value(json).unwrap();
         assert!(!old.keyed);
+        // A spawner from before leaves the CLI at normal priority.
+        assert!(!old.low_priority);
     }
 
     #[test]

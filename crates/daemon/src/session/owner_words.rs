@@ -64,6 +64,14 @@ impl OwnerWords {
         }
     }
 
+    /// Moves the message under `old` to `new`, for one that waits for
+    /// memory and reaches its agent later under a key of its own.
+    pub(super) fn rekey(&mut self, old: IdempotencyKey, new: IdempotencyKey) {
+        if let Some(sent) = self.sent.remove(&old) {
+            self.sent.insert(new, sent);
+        }
+    }
+
     /// Forgets the message under `key` once its request is done.
     pub(super) fn done(&mut self, key: IdempotencyKey) {
         self.sent.remove(&key);

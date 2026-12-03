@@ -9,11 +9,12 @@
 //! as [`Monitor::memory`] gives it.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use maxhq_hold::{Found, Holds};
 use maxhq_protocol::ids::{AgentId, SessionId, WorkspaceId};
+use maxhq_protocol::limits::Pressure;
 use maxhq_protocol::message::{ActionOutcome, ContainerUse, ProcessUse, UseBucket};
 use maxhq_protocol::model::{Activity, WorkspaceLocation};
 use maxhq_protocol::state::Entity;
@@ -22,6 +23,7 @@ use tracing::warn;
 
 use crate::hub::Hub;
 use crate::incus::{Incus, InstanceName};
+use crate::limits::measure::{self, Reading, Tracker};
 use crate::memory;
 
 pub mod collect;
@@ -85,6 +87,8 @@ pub struct Monitor {
     incus: Option<Incus>,
     kept: Mutex<Kept>,
     memory: Mutex<memory::Watch>,
+    /// Who gets each sample's usage, once it's set.
+    on_reading: OnceLock<Box<dyn Fn(Reading) + Send + Sync>>,
 }
 
 impl Monitor {
@@ -96,10 +100,16 @@ impl Monitor {
             incus,
             kept: Mutex::new(Kept::default()),
             memory: Mutex::new(memory::Watch::default()),
+            on_reading: OnceLock::new(),
         });
         let task = Arc::clone(&monitor);
         tokio::spawn(async move { task.run(holds).await });
         monitor
+    }
+
+    /// Hands `then` what each agent uses, at every sample.
+    pub fn on_reading(&self, then: impl Fn(Reading) + Send + Sync + 'static) {
+        let _ = self.on_reading.set(Box::new(then));
     }
 
     async fn run(&self, holds: Arc<Holds>) {
@@ -113,6 +123,8 @@ impl Monitor {
                 return;
             }
         }
+        let tracker = Arc::new(Mutex::new(Tracker::default()));
+        let total = total_memory();
         let mut tick = tokio::time::interval(SAMPLE_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         for count in 0u64.. {
@@ -121,16 +133,30 @@ impl Monitor {
             let (roots, holders) = roots(&holds).await;
             let owners = owners(&holders, &agents);
             let measure = (count % SAMPLES_PER_MEASURE == 0).then(|| {
-                let sessions: Vec<_> = agents.iter().map(|a| (a.agent, a.session)).collect();
-                (holders, sessions)
+                agents
+                    .iter()
+                    .map(|a| (a.agent, a.session))
+                    .collect::<Vec<_>>()
             });
+            let runs: Vec<measure::Run> = agents
+                .iter()
+                .filter(|a| a.lead)
+                .map(|a| measure::Run {
+                    agent: a.agent,
+                    session: a.session,
+                    busy: a.busy,
+                })
+                .collect();
+            let read = self.on_reading.get().is_some();
             let collector = Arc::clone(&collector);
-            let Ok((sample, usage)) = tokio::task::spawn_blocking(move || {
+            let tracker = Arc::clone(&tracker);
+            let Ok((sample, usage, reading)) = tokio::task::spawn_blocking(move || {
                 let sample = lock(&collector).sample(&roots);
-                let usage = measure.map(|(holders, sessions)| {
-                    memory::Usage::measure(&sample, &holders, &sessions)
-                });
-                (sample, usage)
+                let usage =
+                    measure.map(|sessions| memory::Usage::measure(&sample, &holders, &sessions));
+                let reading =
+                    read.then(|| read_usage(&mut lock(&tracker), &sample, &holders, &runs, total));
+                (sample, usage, reading)
             })
             .await
             else {
@@ -145,6 +171,9 @@ impl Monitor {
                     .map(|a| a.session)
                     .collect();
                 lock(&self.memory).record(usage, &busy);
+            }
+            if let (Some(reading), Some(then)) = (reading, self.on_reading.get()) {
+                then(reading);
             }
         }
     }
@@ -198,6 +227,8 @@ struct Running {
     session: SessionId,
     /// Whether it's at work.
     busy: bool,
+    /// Whether it's a lead, not a sub-agent.
+    lead: bool,
 }
 
 impl Running {
@@ -212,10 +243,52 @@ impl Running {
                     agent.activity,
                     Activity::Starting | Activity::Busy | Activity::BusyInSubagents
                 ),
+                lead: agent.parent.is_none(),
             }),
             _ => None,
         })
     }
+}
+
+/// What each lead agent uses in `sample`.
+fn read_usage(
+    tracker: &mut Tracker,
+    sample: &Sample,
+    holders: &HashMap<u32, SessionId>,
+    runs: &[measure::Run],
+    total: u64,
+) -> Reading {
+    let seen = measure::Seen {
+        maxd: std::process::id(),
+        holders,
+        runs,
+        pressure: pressure(),
+        total,
+    };
+    // The footprint counts compressed and swapped memory, which resident
+    // memory leaves out.
+    let size = |p: &collect::ProcessSample| {
+        memory::footprint::of(p.pid).map_or(p.resident_bytes, |footprint| footprint.now)
+    };
+    tracker.read(sample, &seen, size, maxhq_os::proc::started)
+}
+
+/// How short of memory the device is now.
+fn pressure() -> Pressure {
+    match maxhq_os::memory::pressure() {
+        maxhq_os::memory::Pressure::Normal => Pressure::Normal,
+        maxhq_os::memory::Pressure::Warning => Pressure::Warning,
+        maxhq_os::memory::Pressure::Critical => Pressure::Critical,
+    }
+}
+
+/// The device's memory, in bytes.
+fn total_memory() -> u64 {
+    use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+    System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+    )
+    .total_memory()
 }
 
 /// `maxd` and every live holder, with each holder's session by its process
@@ -428,6 +501,7 @@ mod tests {
             command: format!("process {pid} {}", "x".repeat(300)),
             cpu_percent: cpu,
             resident_bytes: rss,
+            detached: false,
         }
     }
 
@@ -522,6 +596,7 @@ mod tests {
             workspace: WorkspaceId::generate(),
             session,
             busy: false,
+            lead: true,
         };
         let holders = HashMap::from([(200, session), (300, other)]);
         let owners = owners(&holders, &[running]);

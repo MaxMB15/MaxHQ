@@ -229,6 +229,23 @@ pub enum Request {
         start: u64,
         signal: ProcessSignal,
     },
+    /// Stops a process the device puts down to an agent, by the pid and
+    /// start time its usage gave: SIGTERM, then SIGKILL 5 seconds later.
+    StopProcess {
+        agent: AgentId,
+        pid: u32,
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
+    },
+    /// Lets a runaway process run, so it raises no runaway again.
+    LetProcessRun {
+        agent: AgentId,
+        pid: u32,
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
+    },
+    /// Starts an agent's turn that waits in line for memory now.
+    StartNow { agent: AgentId },
     /// One version of a project note from a device's copy, its head when
     /// `version` is none.
     ReadNote {
@@ -1065,6 +1082,9 @@ pub enum Response {
     FindInTimeline(TimelineFind),
     ListProcesses(ProcessList),
     SignalProcess(ActionOutcome),
+    StopProcess(ActionOutcome),
+    LetProcessRun(ActionOutcome),
+    StartNow(ActionOutcome),
     ReadNote(NoteVersion),
     SaveNote(SavedNote),
     NoteHistory(Vec<NoteVersionInfo>),
@@ -1298,6 +1318,9 @@ impl Request {
             Self::FindInTimeline { .. } => "find_in_timeline",
             Self::ListProcesses { .. } => "list_processes",
             Self::SignalProcess { .. } => "signal_process",
+            Self::StopProcess { .. } => "stop_process",
+            Self::LetProcessRun { .. } => "let_process_run",
+            Self::StartNow { .. } => "start_now",
             Self::ReadNote { .. } => "read_note",
             Self::SaveNote { .. } => "save_note",
             Self::NoteHistory { .. } => "note_history",
@@ -1527,6 +1550,9 @@ impl Response {
             Self::FindInTimeline(_) => "find_in_timeline",
             Self::ListProcesses(_) => "list_processes",
             Self::SignalProcess(_) => "signal_process",
+            Self::StopProcess(_) => "stop_process",
+            Self::LetProcessRun(_) => "let_process_run",
+            Self::StartNow(_) => "start_now",
             Self::ReadNote(_) => "read_note",
             Self::SaveNote(_) => "save_note",
             Self::NoteHistory(_) => "note_history",
@@ -1931,6 +1957,28 @@ impl<C: Connector> App<C> {
                     signal,
                 };
                 Response::SignalProcess(devices.act(action).await?)
+            }
+            Request::StopProcess { agent, pid, start } => {
+                let action = ClientMessage::StopProcess {
+                    key,
+                    agent,
+                    pid,
+                    start,
+                };
+                Response::StopProcess(devices.act(action).await?)
+            }
+            Request::LetProcessRun { agent, pid, start } => {
+                let action = ClientMessage::LetProcessRun {
+                    key,
+                    agent,
+                    pid,
+                    start,
+                };
+                Response::LetProcessRun(devices.act(action).await?)
+            }
+            Request::StartNow { agent } => {
+                let action = ClientMessage::StartNow { key, agent };
+                Response::StartNow(devices.act(action).await?)
             }
             Request::ReadNote {
                 device,
@@ -3786,6 +3834,9 @@ mod tests {
                 "start": 1_700_000_000_000_000_u64,
                 "signal": "term",
             }),
+            json!({"kind": "stop_process", "agent": a, "pid": 4242, "start": 1_700_000_000_u64}),
+            json!({"kind": "let_process_run", "agent": a, "pid": 4242, "start": 1_700_000_000_u64}),
+            json!({"kind": "start_now", "agent": a}),
             json!({"kind": "read_note", "device": mac, "project": project,
                 "note": NoteId::derive("n")}),
             json!({"kind": "save_note", "device": mac, "project": project,
@@ -5017,7 +5068,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 172);
+        assert_eq!(kinds.len() + mac_only.len(), 175);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

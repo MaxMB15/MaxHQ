@@ -58,6 +58,14 @@ pub fn installed() -> Arc<dyn Leases> {
     }
 }
 
+/// Ends each ready lease that has had no call for `idle_for`, which low
+/// memory asks for.
+pub fn close_idle(idle_for: std::time::Duration) {
+    if let Some(store) = STORE.get() {
+        store.close_idle(idle_for);
+    }
+}
+
 /// Answers `CheckTestHosts` once detection looked again.
 pub async fn check() -> ActionOutcome {
     match STORE.get() {

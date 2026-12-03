@@ -12,6 +12,7 @@
 //! staging attachments also run off that task and post their results back.
 //! Clients reach it through [`Sessions`].
 
+mod agent_limits;
 mod agent_tools;
 pub mod attach;
 pub mod clock;
@@ -345,6 +346,12 @@ impl Sessions {
     /// now, after a banked reset you used there landed.
     pub fn reset_used(&self, account: AccountId) {
         let _ = self.tx.send(Input::ResetUsed(account));
+    }
+
+    /// Hands the manager what each agent's processes use now, which it
+    /// shows and acts on when memory runs short.
+    pub fn usage(&self, reading: crate::limits::measure::Reading) {
+        let _ = self.tx.send(Input::Usage(Box::new(reading)));
     }
 
     /// Runs a call another device's `maxd` sent for a caller whose home is
@@ -731,6 +738,8 @@ enum Input {
     },
     /// This device stopped linking to another.
     CutOff(DeviceId),
+    /// What each agent's processes use now, from the sampler.
+    Usage(Box<crate::limits::measure::Reading>),
     /// A test asks what the manager remembers of an agent's session cards.
     #[cfg(test)]
     Remembered {
@@ -931,6 +940,9 @@ struct Manager {
     idle_ends: HashMap<AgentId, Restarts>,
     /// What finds agents idle long enough to stop their CLIs.
     idle: idle::Idle,
+    /// What agents use, what low memory asks of them, and the turns
+    /// waiting for memory.
+    memory: agent_limits::Memory,
     /// When to store what's dirty.
     flush_at: Option<Instant>,
     /// When to read outside histories next.
@@ -1036,6 +1048,7 @@ impl Manager {
             stranded: HashMap::new(),
             idle_ends: HashMap::new(),
             idle: idle::Idle::default(),
+            memory: agent_limits::Memory::default(),
             flush_at: None,
             next_poll: None,
         }
@@ -1345,6 +1358,7 @@ impl Manager {
             }
             Input::TaskTargets { from, agents } => self.heard_task_targets(from, agents),
             Input::CutOff(device) => self.cut_off(device),
+            Input::Usage(reading) => self.usage(*reading).await,
             #[cfg(test)]
             Input::Remembered { agent, done } => {
                 let _ = done.send(self.remembered(agent));
@@ -1581,6 +1595,7 @@ impl Manager {
             }
         };
         agent.asleep = held.released;
+        agent.usage = self.memory.shown(lead).cloned().map(Box::new);
         agent.running = self.running(&agent, session);
         agent.permission = Some(AgentPermission {
             requested: held.mode,
@@ -1764,6 +1779,7 @@ impl Manager {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 

@@ -94,6 +94,11 @@ pub struct Device {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wsl: Option<Vec<WslDistro>>,
+    /// How short of memory the device is and what its agents use. Unset
+    /// until `maxd` first measured, and from a `maxd` older than
+    /// [`crate::message::AGENT_LIMITS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<crate::limits::DeviceLimits>,
 }
 
 /// A Linux distro WSL runs on a Windows device.
@@ -750,6 +755,11 @@ pub struct Agent {
     /// `maxd` from before [`crate::message::LOCAL_MODELS_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<Box<LocalRun>>,
+    /// What the agent's processes use of its device's memory and CPU.
+    /// Unset while none runs, for sub-agents, and from a `maxd` from before
+    /// [`crate::message::AGENT_LIMITS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Box<crate::limits::AgentUsage>>,
 }
 
 /// Where a lead agent sits in the sidebar. The agent's own `maxd` keeps it,
@@ -788,6 +798,20 @@ pub struct Inbox {
     /// [`crate::message::INBOX_CLEAR_SINCE`] leaves it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleared: Option<Timestamp>,
+    /// The most memory the agent may use before its CLI restarts between
+    /// turns and its new turns wait. A `maxd` from before
+    /// [`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as
+    /// [`crate::limits::MemoryLimit::Auto`].
+    #[serde(default, skip_serializing_if = "crate::limits::MemoryLimit::is_auto")]
+    pub memory_limit: crate::limits::MemoryLimit,
+    /// Keeps the agent's CLI loaded when memory runs short: it isn't
+    /// released early or restarted for its size.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_loaded: bool,
+    /// Runs the agent's CLI at normal priority rather than below your
+    /// apps, from its next start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full_speed: bool,
 }
 
 /// When and why an agent was settled.
@@ -871,6 +895,24 @@ pub enum InboxChange {
     Clear {
         /// When what it wants began, as [`Inbox::cleared`] keeps it.
         through: Timestamp,
+    },
+    /// Sets [`Inbox::memory_limit`]. A `maxd` before
+    /// [`crate::message::AGENT_LIMITS_SINCE`] refuses it, as it does the
+    /// two below.
+    MemoryLimit {
+        /// The limit.
+        limit: crate::limits::MemoryLimit,
+    },
+    /// Sets [`Inbox::keep_loaded`].
+    KeepLoaded {
+        /// Whether its CLI stays loaded.
+        on: bool,
+    },
+    /// Sets [`Inbox::full_speed`]. A running CLI restarts at the new
+    /// priority once its turn ends.
+    FullSpeed {
+        /// Whether its CLI runs at normal priority.
+        on: bool,
     },
     /// Puts back the inbox an undo restores. A snooze that has ended since
     /// stays ended, and restoring a settled inbox settles the agent as
@@ -1190,6 +1232,15 @@ pub struct DeviceSettings {
     /// it out, which reads as [`WindowsShell::Auto`].
     #[serde(default, skip_serializing_if = "WindowsShell::is_auto")]
     pub windows_shell: WindowsShell,
+    /// What `maxd` does when memory runs short, and the caps on what all
+    /// agents use together. A `maxd` from before
+    /// [`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as
+    /// the defaults: [`crate::limits::MemoryMode::Gentle`] and no caps.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::limits::AgentLimits::is_default"
+    )]
+    pub agent_limits: crate::limits::AgentLimits,
 }
 
 impl DeviceSettings {
@@ -1228,6 +1279,7 @@ impl DeviceSettings {
             claude_artifacts,
             local_models,
             windows_shell,
+            agent_limits,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1360,6 +1412,11 @@ impl DeviceSettings {
                 value: *windows_shell,
             });
         }
+        if differs(&|old| old.agent_limits == *agent_limits) {
+            changes.push(Change::AgentLimits {
+                value: agent_limits.clone(),
+            });
+        }
         changes
     }
 
@@ -1397,6 +1454,7 @@ impl DeviceSettings {
             DeviceSettingChange::ChatGapMinutes { value } => self.chat_gap_minutes = value,
             DeviceSettingChange::LocalModels { value } => self.local_models = value,
             DeviceSettingChange::WindowsShell { value } => self.windows_shell = value,
+            DeviceSettingChange::AgentLimits { value } => self.agent_limits = value,
         }
     }
 
@@ -1472,6 +1530,7 @@ impl DeviceSettingChange {
             Self::ChatGapMinutes { .. } => crate::message::DISPATCHER_CHATS_SINCE,
             Self::LocalModels { .. } => crate::message::LOCAL_MODELS_SINCE,
             Self::WindowsShell { .. } => crate::message::WINDOWS_SHELL_SINCE,
+            Self::AgentLimits { .. } => crate::message::AGENT_LIMITS_SINCE,
             _ => 26,
         }
     }
@@ -1629,6 +1688,11 @@ pub enum DeviceSettingChange {
     WindowsShell {
         /// What it becomes.
         value: WindowsShell,
+    },
+    /// See [`DeviceSettings::agent_limits`].
+    AgentLimits {
+        /// What it becomes.
+        value: crate::limits::AgentLimits,
     },
 }
 

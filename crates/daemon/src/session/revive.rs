@@ -1262,6 +1262,9 @@ impl Manager {
         record.workspace = guest;
         record.boot = self.boot_at(guest);
         record.login = kind_of(&login.auth);
+        // A guest starts its CLIs at the priority its container gives.
+        let low = guest.is_none() && self.low_priority(&self.codex_leads(server_key));
+        record.low_priority = guest.is_none().then_some(low);
         record.note_launch(&launch);
         // Stored first, so a restarted `maxd` knows a holder it may have
         // started.
@@ -1279,7 +1282,7 @@ impl Manager {
             }
         }
         self.met_again(session);
-        let launch = holders::launch(session, launch);
+        let launch = holders::launch(session, launch, low);
         self.reach(session, Reaching::Codex { restart }, Some(launch), 0, None);
         Ok(session)
     }
@@ -1425,6 +1428,8 @@ impl Manager {
         // waits for the link, which notes it then.
         record.boot = self.boot_at(guest);
         record.login = kind_of(&login.auth);
+        let low = guest.is_none() && self.low_priority(&[lead]);
+        record.low_priority = guest.is_none().then_some(low);
         record.vendor_session = vendor_session;
         record.note_launch(&launch);
         // Stored first, so a restarted `maxd` knows a holder it may have
@@ -1441,7 +1446,7 @@ impl Manager {
         }
         self.holds.insert(session, hold);
         self.met_again(session);
-        let launch = holders::launch(session, launch);
+        let launch = holders::launch(session, launch, low);
         self.reach(session, reaching, Some(launch), 0, seed);
         session
     }
@@ -1578,6 +1583,7 @@ impl Manager {
                             ..
                         }
                     )
+                    && !self.memory.waits(lead, &item.id)
             })
             .cloned()
             .collect();

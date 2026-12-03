@@ -147,6 +147,21 @@ describe("applying a change", () => {
 		expect(restored).toEqual({ ...pinned("m"), cleared: at(1) });
 	});
 
+	it("setting the memory limit, Keep loaded and Full speed", () => {
+		const limited = apply(
+			DEFAULT_INBOX,
+			{ change: "memory_limit", limit: { kind: "gib", gib: 4 } },
+			NOW
+		);
+		expect(limited.memory_limit).toEqual({ kind: "gib", gib: 4 });
+		expect(apply(limited, { change: "keep_loaded", on: true }, NOW).keep_loaded).toBe(true);
+		expect(apply(limited, { change: "full_speed", on: true }, NOW).full_speed).toBe(true);
+		expect(apply(limited, { change: "full_speed", on: true }, NOW).memory_limit).toEqual({
+			kind: "gib",
+			gib: 4,
+		});
+	});
+
 	it("leaves the inbox it was given alone", () => {
 		const inbox = pinned("m");
 		apply(inbox, { change: "settle" }, NOW);

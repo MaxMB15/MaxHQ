@@ -249,7 +249,10 @@ impl Manager {
             | ClientMessage::WindDown { key, .. }
             | ClientMessage::PullsDue { key, .. }
             | ClientMessage::LinkPull { key, .. }
-            | ClientMessage::UnlinkPull { key, .. } => *key,
+            | ClientMessage::UnlinkPull { key, .. }
+            | ClientMessage::StopProcess { key, .. }
+            | ClientMessage::LetProcessRun { key, .. }
+            | ClientMessage::StartNow { key, .. } => *key,
             // The connection handles the rest itself.
             ClientMessage::Hello(_)
             | ClientMessage::Sync { .. }
@@ -535,6 +538,13 @@ impl Manager {
                 number,
                 ..
             } => Some(self.unlink_by_you(agent, &repo, number)),
+            ClientMessage::StopProcess {
+                agent, pid, start, ..
+            } => Some(self.stop_process(agent, pid, start)),
+            ClientMessage::LetProcessRun {
+                agent, pid, start, ..
+            } => Some(self.let_process_run(agent, pid, start)),
+            ClientMessage::StartNow { agent, .. } => Some(self.start_now(agent)),
             _ => None,
         }
     }
@@ -1242,6 +1252,9 @@ impl Manager {
                     effort,
                 }
             }
+            Ask::Cancel(item) if self.memory.waits(lead, &item) => {
+                return Some(self.cancel_waiting(lead, &item));
+            }
             Ask::Interrupt if parked => return Some(refused("the agent isn't running")),
             Ask::Interrupt | Ask::Cancel(_) if unreachable => return Some(refused(UNREACHABLE)),
             Ask::Interrupt => Action::Interrupt { key, agent: lead },
@@ -1276,8 +1289,7 @@ impl Manager {
                     refs,
                     attachments,
                 };
-                self.send_input(key, lead, message, mode);
-                return None;
+                return self.send_input(key, lead, message, mode);
             }
         };
         self.work.push_back((target, action));
@@ -1339,26 +1351,26 @@ impl Manager {
             refs,
             attachments: staged,
         };
-        self.send_input(key, lead, message, mode);
-        None
+        self.send_input(key, lead, message, mode)
     }
 
     /// Sends your message to a held agent. One that's paused or whose CLI
     /// is down comes back for it, and one waiting for its limit to reset
-    /// stops waiting.
+    /// stops waiting. A new turn waits in line instead while memory is
+    /// short, which answers at once.
     fn send_input(
         &mut self,
         key: IdempotencyKey,
         lead: AgentId,
         mut message: Message,
         mode: SendMode,
-    ) {
+    ) -> Option<ActionOutcome> {
         // A restart flag left from a wind-down is stale once you write, and
         // so is a carry-on owed for a limit.
         self.drop_flag(lead);
         self.drop_carry_on(lead);
         if !self.held.contains_key(&lead) {
-            return;
+            return None;
         }
         // A session pill keeps only what its card shares, and a message
         // you sent seals the cards as it goes, queued or not.
@@ -1366,7 +1378,25 @@ impl Manager {
         if self.yours.remove(&key) {
             self.seal_cards(lead, &message.refs, true);
         }
+        if self.waits_for_memory(lead, mode) {
+            self.line_up(key, lead, message);
+            return Some(ActionOutcome::Done);
+        }
         self.owner_words.reached(key, lead);
+        self.after.insert(key, (lead, After::Sent));
+        self.send_now(key, lead, message, mode);
+        None
+    }
+
+    /// Hands a message to its agent's driver, bringing back an agent that's
+    /// paused or whose CLI is down.
+    pub(super) fn send_now(
+        &mut self,
+        key: IdempotencyKey,
+        lead: AgentId,
+        message: Message,
+        mode: SendMode,
+    ) {
         let Some(held) = self.held.get(&lead) else {
             return;
         };
@@ -1376,7 +1406,6 @@ impl Manager {
             self.unpause(lead, false);
             self.revive(lead);
         }
-        self.after.insert(key, (lead, After::Sent));
         self.work.push_back((
             Target::Agent(lead),
             Action::Send {
@@ -1392,7 +1421,7 @@ impl Manager {
 
     /// Takes back a message queued on an agent that isn't running, which
     /// only MaxHQ still has.
-    fn cancel_parked(&mut self, lead: AgentId, item: &ItemId) -> ActionOutcome {
+    pub(super) fn cancel_parked(&mut self, lead: AgentId, item: &ItemId) -> ActionOutcome {
         let queued = self
             .timelines
             .get(&lead)

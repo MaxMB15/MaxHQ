@@ -315,6 +315,11 @@ pub struct HoldRecord {
     /// kept, since some are secret.
     #[serde(default)]
     pub env: Vec<String>,
+    /// Whether the CLI started below normal priority, or none for a holder
+    /// from a `maxd` that didn't say. A different wish now restarts the
+    /// CLI between turns.
+    #[serde(default)]
+    pub low_priority: Option<bool>,
 }
 
 impl HoldRecord {
@@ -332,6 +337,7 @@ impl HoldRecord {
             vendor_session: None,
             args: Vec::new(),
             env: Vec::new(),
+            low_priority: None,
         }
     }
 

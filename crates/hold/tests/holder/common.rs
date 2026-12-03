@@ -273,6 +273,7 @@ pub(crate) fn test_limits() -> Limits {
 pub(crate) fn fake_launch(session: SessionId, framing: Framing, cwd: &Path) -> Launch {
     Launch {
         session,
+        low_priority: false,
         program: exe(),
         args: vec!["__child".into()],
         env: vec![("FAKE_AGENT".into(), "1".into())],

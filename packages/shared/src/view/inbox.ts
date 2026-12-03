@@ -90,6 +90,12 @@ export const apply = (inbox: Inbox, change: InboxChange, now: Timestamp): Inbox 
 			return { ...inbox, auto_settle_off: !change.on };
 		case "continue_at_limit":
 			return { ...inbox, continue_at_limit: change.on };
+		case "memory_limit":
+			return { ...inbox, memory_limit: change.limit };
+		case "keep_loaded":
+			return { ...inbox, keep_loaded: change.on };
+		case "full_speed":
+			return { ...inbox, full_speed: change.on };
 		case "clear":
 			return clear(inbox, Math.min(change.through, now));
 		case "restore": {

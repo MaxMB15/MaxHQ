@@ -259,6 +259,7 @@ mod tests {
                 build: None,
                 target: None,
                 wsl: None,
+                limits: None,
             },
             HashMap::new(),
         );
@@ -323,6 +324,7 @@ mod tests {
                 running: None,
                 moved: None,
                 local: None,
+                usage: None,
             }),
         }]);
         id

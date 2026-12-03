@@ -56,6 +56,7 @@ const WAIT: Duration = Duration::from_secs(5);
 /// How long a test waits to be sure something didn't happen.
 const QUIET: Duration = Duration::from_millis(50);
 
+mod agent_limits;
 mod agents;
 mod automated;
 mod container_reach;
@@ -106,6 +107,7 @@ fn device() -> Device {
         build: None,
         target: None,
         wsl: None,
+        limits: None,
     }
 }
 
@@ -814,6 +816,7 @@ impl Harness {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         }
     }
 
@@ -978,6 +981,7 @@ impl Harness {
             running: None,
             moved: None,
             local: None,
+            usage: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2322,6 +2326,7 @@ async fn device_settings_are_stored_and_published() {
         claude_setup_token: false,
         shell_integration: true,
         windows_shell: Default::default(),
+        agent_limits: Default::default(),
         read_other_agents: true,
         dispatcher_acts: true,
         chat_gap_minutes: 30,

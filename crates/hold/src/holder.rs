@@ -272,6 +272,9 @@ impl Started {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         tree::prepare(&mut command);
+        if launch.low_priority {
+            tree::lower(&mut command);
+        }
         for key in &launch.env_remove {
             command.env_remove(&key.0);
         }

@@ -2627,6 +2627,9 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::FindPaths { agent, .. }
         | ClientMessage::ListProcesses { agent, .. }
         | ClientMessage::SignalProcess { agent, .. }
+        | ClientMessage::StopProcess { agent, .. }
+        | ClientMessage::LetProcessRun { agent, .. }
+        | ClientMessage::StartNow { agent, .. }
         | ClientMessage::FindGitItems { agent, .. }
         | ClientMessage::ExcerptAgent { agent, .. }
         | ClientMessage::FindInTimeline { agent, .. }
@@ -4444,6 +4447,7 @@ pub(crate) mod tests {
             claude_setup_token: false,
             shell_integration: true,
             windows_shell: Default::default(),
+            agent_limits: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
@@ -4579,6 +4583,7 @@ pub(crate) mod tests {
                 claude_setup_token: false,
                 shell_integration: true,
                 windows_shell: Default::default(),
+                agent_limits: Default::default(),
                 read_other_agents: true,
                 dispatcher_acts: true,
                 chat_gap_minutes: 30,

@@ -143,7 +143,7 @@ impl Usage {
 }
 
 /// A command line's program name, without its folder.
-fn program(command: &str) -> String {
+pub(crate) fn program(command: &str) -> String {
     let first = command.split_whitespace().next().unwrap_or_default();
     first.rsplit('/').next().unwrap_or(first).to_owned()
 }
@@ -276,6 +276,7 @@ mod tests {
             command: command.to_owned(),
             cpu_percent: 0.0,
             resident_bytes: mib * MIB,
+            detached: false,
         }
     }
 
