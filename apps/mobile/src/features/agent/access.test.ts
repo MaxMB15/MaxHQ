@@ -61,7 +61,7 @@ describe("heldAccess", () => {
 		const access = heldAccess(v, v.tables.agent.get("planner")!, grant({ id: "p1" }), NOW);
 		expect(access.reach).toBe("All on its devices");
 		expect(access.banner).toBe(
-			"Planner can read, message and stop any agent on Mac and Devbox. 1 of them runs in Full access. It was made before you could narrow it."
+			"Reaches 2 agents. Planner can read, message and stop any agent on Mac and Devbox, including the 1 in Full access. It was made before you could narrow it."
 		);
 		const chosen = heldAccess(
 			v,
@@ -99,13 +99,10 @@ describe("heldAccess", () => {
 					title: "Take back control?",
 					detail: "Planner can no longer message, stop or move Release notes.",
 				},
-				holder: "planner",
-				holderDevice: "mac",
-				target: "notes",
-				targetDevice: "devbox",
+				grant: { holder: "planner", target: "notes", target_device: "devbox" },
 			},
 		});
-		expect(access.picks[0]!.line).toMatch(/^Control · From your message, /);
+		expect(access.picks[0]!.line).toMatch(/^Can control · from your message, /);
 		const picked = heldAccess(
 			v,
 			v.tables.agent.get("planner")!,
@@ -113,8 +110,8 @@ describe("heldAccess", () => {
 			NOW
 		);
 		expect(picked.picks.map((row) => [row.name, row.line, row.takeBack === null])).toEqual([
-			["Reviewer", "Read", true],
-			["Website", "Control · Project", true],
+			["Reviewer", "Can read", true],
+			["Website", "Can control · Project", true],
 			["Release notes", access.picks[0]!.line, false],
 		]);
 	});
@@ -145,18 +142,20 @@ describe("reachedBy", () => {
 			NOW
 		);
 		expect(
-			rows.map((row) => [row.name, row.line.split(" · ")[0], row.takeBack?.holder ?? null])
+			rows.map((row) => [
+				row.name,
+				row.line.split(" · ")[0],
+				row.takeBack?.grant.holder ?? null,
+			])
 		).toEqual([
-			["Planner", "Control", "planner"],
-			["Reviewer", "Control", null],
+			["Planner", "Can control", "planner"],
+			["Reviewer", "Can control", null],
 		]);
 		expect(rows[0]!.takeBack).toMatchObject({
 			question: { detail: "Planner can no longer message, stop or move Release notes." },
-			holderDevice: "mac",
-			target: "notes",
-			targetDevice: "devbox",
+			grant: { holder: "planner", target: "notes", target_device: "devbox" },
 		});
-		expect(rows[1]!.line).toBe("Control · Reaches all on Devbox");
+		expect(rows[1]!.line).toBe("Can control · reaches all on Devbox");
 		expect(reachedBy(v, [], v.tables.agent.get("review")!, NOW)).toEqual([]);
 	});
 });

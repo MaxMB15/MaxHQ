@@ -159,6 +159,7 @@ import { type ControlAnswer, ControlConfirm } from "./control-confirm";
 import { usePermissionList } from "@/agent-tools/queries";
 import { takesAgentAccess } from "@maxhq/shared/agent-access/grant";
 import {
+	type ControlAsk,
 	controlPlan,
 	giveControl,
 	pillAccess,
@@ -475,7 +476,7 @@ const ComposerBody = ({
 	const permissions = usePermissionList();
 	/** The confirm a send's Control pills opened, while it waits on you. */
 	const [confirming, setConfirming] = useState<{
-		readonly asks: readonly AgentRef[];
+		readonly asks: readonly ControlAsk[];
 		readonly answer: (answer: ControlAnswer) => void;
 	} | null>(null);
 	useEffect(() => {
@@ -842,8 +843,7 @@ const ComposerBody = ({
 		const plan = controlPlan(
 			services.view.getState().view,
 			permissions,
-			agent.id,
-			device,
+			{ agent: agent.id, device, lets: true },
 			segments,
 			language
 		);
@@ -857,9 +857,9 @@ const ComposerBody = ({
 		if (answer.type === "keep") return null;
 		if (answer.type === "read")
 			return { allowed: plan.held, grants: [], until: "revoked" as const };
-		const grants = plan.asks.filter((ref) => answer.agents.has(ref.agent));
+		const grants = plan.asks.filter((ask) => answer.agents.has(ask.ref.agent));
 		return {
-			allowed: new Set([...plan.held, ...grants.map((ref) => ref.agent)]),
+			allowed: new Set([...plan.held, ...grants.map((ask) => ask.ref.agent)]),
 			grants,
 			until: answer.until,
 		};
@@ -1499,7 +1499,6 @@ const ComposerBody = ({
 						<ControlConfirm
 							holder={agent}
 							asks={confirming.asks}
-							permissions={permissions}
 							onAnswer={confirming.answer}
 						/>
 					)}

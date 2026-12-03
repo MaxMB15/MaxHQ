@@ -9,7 +9,7 @@
 
 import { t } from "../i18n";
 import { agentDevice } from "../agent-view/move-agent";
-import { failureOf } from "../data/failure";
+import { attempt, failureOf } from "../composer/send";
 import { deviceName } from "../view/select";
 
 import type { AgentId, ControlGrant, DeviceId, PermissionMode } from "../bindings";
@@ -104,12 +104,15 @@ const REFUSALS: Record<string, () => string> = {
 /** A refused control grant's reason, in the reader's language when it's one maxd words. */
 export const shownControlRefusal = (reason: string): string => REFUSALS[reason]?.() ?? reason;
 
+/** The two agents a pill's control joins, which is all Take back needs. */
+export type ControlPair = Pick<ControlGrant, "holder" | "target" | "target_device">;
+
 /**
  * The device that keeps `grant`, where Take back goes: the holder's, from
  * its folder, or else the device whose list holds it apart from the
  * target's copy. Null when neither is known.
  */
-export const grantHome = (view: ViewState, grant: ControlGrant): DeviceId | null => {
+export const grantHome = (view: ViewState, grant: ControlPair): DeviceId | null => {
 	const holder = view.tables.agent.get(grant.holder);
 	const device = holder ? agentDevice(view, holder) : null;
 	if (device !== null) return device;
@@ -119,20 +122,51 @@ export const grantHome = (view: ViewState, grant: ControlGrant): DeviceId | null
 	return (lists.find((list) => list.device !== grant.target_device) ?? lists[0])?.device ?? null;
 };
 
-/** Takes back a pill's control at the device that keeps it. */
+/**
+ * Takes back a pill's control at the device that keeps it. With none
+ * known, it fails without asking any device.
+ */
 export const takeBackGrant = (
 	source: Pick<DataSource, "takeBackControl">,
 	view: ViewState,
-	grant: ControlGrant
+	grant: ControlPair
 ): Promise<ActionResult> => {
 	const home = grantHome(view, grant);
 	return home === null
-		? Promise.resolve({ status: "error", error: { kind: "not_found", what: grant.holder } })
+		? Promise.resolve({
+				status: "error",
+				error: {
+					kind: "failed",
+					message: t("MaxHQ doesn't know where the agent runs yet."),
+				},
+			})
 		: source.takeBackControl(grant.holder, home, grant.target, grant.target_device);
 };
 
-/** Why a control grant or its take back didn't go through, in words, or null when it did. */
+/**
+ * Why a control grant or its take back didn't go through, in words such as
+ * "Mac isn't connected", or null when it did.
+ */
 export const controlFailure = (result: ActionResult): string | null =>
-	result.status === "ok" && result.data?.status === "refused"
+	result.status === "ok" && result.data.status === "refused"
 		? shownControlRefusal(result.data.reason)
 		: failureOf(result);
+
+/** Why it didn't go through, as a sentence with its full stop, or null when it did. */
+export const controlReason = (result: ActionResult): string | null => {
+	const reason = controlFailure(result);
+	return reason === null || /[.!?]$/.test(reason) ? reason : `${reason}.`;
+};
+
+/**
+ * Takes back a pill's control, and says why it didn't go in a sentence for
+ * an error line, or gives null once it did.
+ */
+export const takeBack = async (
+	source: Pick<DataSource, "takeBackControl">,
+	view: ViewState,
+	grant: ControlPair
+): Promise<string | null> => {
+	const reason = controlReason(await attempt(() => takeBackGrant(source, view, grant)));
+	return reason === null ? null : t("Couldn't take control back. {{reason}}", { reason });
+};

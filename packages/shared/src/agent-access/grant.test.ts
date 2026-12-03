@@ -3,12 +3,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import { AGENT_ACCESS_SINCE, type Entity, type Permission } from "../bindings";
+import { AGENT_ACCESS_SINCE, type ControlGrant, type Entity, type Permission } from "../bindings";
 import { NO_LIMITS } from "../data/source";
 import { agent, device, entities, link, NOW, project, workspace } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
 import {
+	activePicks,
+	expiresLine,
 	grantRows,
 	grantWithPick,
 	holdsControl,
@@ -17,8 +19,11 @@ import {
 	reachCandidates,
 	reachDraft,
 	reachersOf,
+	reacherLine,
 	reachLine,
 	reachOver,
+	reachWord,
+	startsLine,
 	startsSummary,
 	takesAgentAccess,
 	wideBanner,
@@ -415,5 +420,308 @@ describe("takesAgentAccess", () => {
 		expect(takesAgentAccess(v, "mac")).toBe(true);
 		expect(takesAgentAccess(v, "box")).toBe(false);
 		expect(takesAgentAccess(v, "gone")).toBe(false);
+	});
+});
+
+// The phone's cases: a Mac, and a devbox whose maxd predates agent access.
+const reachView = (extra: Entity[] = []) =>
+	applySnapshot({
+		seq: 1,
+		entities: [
+			...entities({
+				devices: [
+					device({ id: "mac", name: "Mac" }),
+					device({ id: "devbox", name: "Devbox" }),
+				],
+				links: [
+					link({ id: "l-mac", device: "mac", name: "Mac", protocol: AGENT_ACCESS_SINCE }),
+					link({
+						id: "l-box",
+						device: "devbox",
+						name: "Devbox",
+						protocol: AGENT_ACCESS_SINCE - 1,
+					}),
+				],
+				projects: [project("site", "Website")],
+				workspaces: [
+					workspace({ id: "w-mac", device: "mac" }),
+					workspace({ id: "w-box", device: "devbox" }),
+					workspace({ id: "w-site", device: "mac", project: "site" }),
+				],
+				agents: [
+					agent({ id: "planner", title: "Planner", workspace: "w-mac" }),
+					agent({
+						id: "notes",
+						title: "Release notes",
+						workspace: "w-box",
+						permission: { requested: "auto", effective: "full_access" },
+					}),
+					agent({ id: "review", title: "Reviewer", workspace: "w-mac" }),
+					agent({ id: "page", title: "Landing page", workspace: "w-site" }),
+					agent({
+						id: "child",
+						title: "Builder",
+						workspace: "w-mac",
+						origin: {
+							permission: "p-planner",
+							by: { kind: "agent", agent: "planner" },
+							device: "mac",
+						},
+					}),
+				],
+			}),
+			...extra,
+		],
+	});
+
+const permission = (over: Partial<Permission> & { id: string }): Permission => ({
+	holder: { kind: "agent", agent: "planner" },
+	home: "mac",
+	devices: ["mac"],
+	vendors: ["claude"],
+	accounts: null,
+	places: null,
+	depth: 2,
+	...over,
+});
+
+const controlOf = (holder: string, target: string): ControlGrant => ({
+	permission: `p-${holder}`,
+	holder,
+	target,
+	target_device: "mac",
+	pill: { until: "revoked", message: null, at: NOW - 60_000 },
+});
+
+const controls = (grants: ControlGrant[]): Entity => ({
+	entity: "agent_controls",
+	device: "mac",
+	grants,
+});
+
+describe("takesAgentAccess, by link", () => {
+	it("needs a maxd from agent access on", () => {
+		expect(takesAgentAccess(reachView(), "mac")).toBe(true);
+		expect(takesAgentAccess(reachView(), "devbox")).toBe(false);
+		expect(takesAgentAccess(reachView(), "gone")).toBe(false);
+	});
+});
+
+describe("reachLine on two devices", () => {
+	it("reads a grant from before reach as all on its devices", () => {
+		expect(reachLine(reachView(), permission({ id: "p1" }))).toBe("All on Mac");
+		expect(reachLine(reachView(), permission({ id: "p1", devices: ["mac", "devbox"] }))).toBe(
+			"All on 2 devices"
+		);
+	});
+
+	it("counts picks under Picked and pills whatever the reach", () => {
+		const picks: Permission["picks"] = [
+			{ target: { type: "agent", agent: "review", device: "mac" }, level: "read" },
+			{ target: { type: "project", project: "site" }, level: "control" },
+			{
+				target: { type: "agent", agent: "notes", device: "devbox" },
+				level: "control",
+				pill: { at: NOW },
+			},
+		];
+		expect(reachLine(reachView(), permission({ id: "p1", reach: "picked", picks }))).toBe(
+			"Its own, 2 agents, 1 project"
+		);
+		const own = permission({ id: "p1", reach: "own", picks });
+		expect(activePicks(own)).toHaveLength(1);
+		expect(reachLine(reachView(), own)).toBe("Its own, Release notes (control)");
+	});
+
+	it("names the one agent a grant that can't start reaches", () => {
+		expect(
+			reachLine(
+				reachView(),
+				permission({
+					id: "p1",
+					reach: "picked",
+					starts: false,
+					picks: [{ target: { type: "agent", agent: "notes", device: "devbox" } }],
+				})
+			)
+		).toBe("Release notes (read)");
+		expect(reachLine(reachView(), permission({ id: "p1", reach: "own", starts: false }))).toBe(
+			"None"
+		);
+	});
+});
+
+describe("startsLine and expiresLine", () => {
+	it("says where it starts agents, or No", () => {
+		expect(startsLine(reachView(), permission({ id: "p1", devices: ["mac", "devbox"] }))).toBe(
+			"Mac and Devbox"
+		);
+		expect(startsLine(reachView(), permission({ id: "p1", starts: false }))).toBe("No");
+	});
+
+	it("says Never without an end", () => {
+		expect(expiresLine(permission({ id: "p1" }), NOW)).toBe("Never");
+		expect(
+			expiresLine(
+				permission({ id: "p1", limits: { ...NO_LIMITS, expires_at: NOW + 60_000 } }),
+				NOW
+			)
+		).not.toBe("Never");
+	});
+});
+
+describe("reachWord and a grant's row", () => {
+	it("names each reach as its choice reads", () => {
+		expect((["own", "picked", "all"] as const).map((reach) => reachWord({ reach }))).toEqual([
+			"Its own",
+			"Picked",
+			"All on its devices",
+		]);
+	});
+
+	it("gives a row's facts", () => {
+		const [row] = grantRows(reachView(), [permission({ id: "p1", reach: "own" })], [], NOW);
+		expect(row).toMatchObject({ starts: "Mac", reaches: "Its own", expires: "Never" });
+	});
+});
+
+describe("the banners, for a phone", () => {
+	it("counts grants still at All, and sends you to the Mac to narrow them", () => {
+		expect(wideBanner([permission({ id: "p1", reach: "own" })], "mac")).toBeNull();
+		expect(
+			wideBanner([permission({ id: "p1" }), permission({ id: "p2", reach: "all" })], "mac")
+		).toMatch(/^2 grants reach every agent/);
+		expect(wideBanner([permission({ id: "p1" })], "mac")).toBe(
+			"1 grant reaches every agent on its devices. It was made before you could narrow it."
+		);
+	});
+
+	it("names what a grant at All reaches, and the agents in Full access", () => {
+		expect(
+			wideWarning(
+				reachView(),
+				permission({ id: "p1", reach: "all", devices: ["mac", "devbox"] }),
+				"Planner",
+				"mac"
+			)
+		).toBe(
+			"Reaches 4 agents. Planner can read, message and stop any agent on Mac and Devbox, including the 1 in Full access."
+		);
+		expect(
+			wideWarning(reachView(), permission({ id: "p1", reach: "all" }), "Planner", "mac")
+		).toBe("Reaches 3 agents. Planner can read, message and stop any agent on Mac.");
+		expect(wideWarning(reachView(), permission({ id: "p1" }), "Planner", "mac")).toMatch(
+			/ It was made before you could narrow it\.$/
+		);
+	});
+});
+
+describe("reachersOf on two devices", () => {
+	it("lists who started it, picked its project and grants at All", () => {
+		const permissions = [
+			permission({ id: "p-planner", reach: "own" }),
+			permission({
+				id: "p-review",
+				holder: { kind: "agent", agent: "review" },
+				reach: "picked",
+				picks: [{ target: { type: "project", project: "site" } }],
+			}),
+			permission({ id: "p-key", holder: { kind: "key", key: "k1" } }),
+		];
+		const v = reachView();
+		const child = v.tables.agent.get("child")!;
+		expect(reachersOf(v, permissions, child, NOW).map((row) => [row.key, row.why])).toEqual([
+			["started-planner", "started it"],
+			["grant-p-key", "reaches all on Mac"],
+		]);
+		const rows = reachersOf(v, permissions, v.tables.agent.get("page")!, NOW);
+		expect(rows.map((row) => [row.key, row.name, row.level])).toEqual([
+			["grant-p-review", "Reviewer", "read"],
+			["grant-p-key", "An access key", "control"],
+		]);
+		expect(reacherLine(rows[0]!)).toBe("Can read · you picked its project, Website");
+	});
+
+	it("leaves out the agent's own grant", () => {
+		const v = reachView();
+		expect(
+			reachersOf(v, [permission({ id: "p-planner" })], v.tables.agent.get("planner")!, NOW)
+		).toEqual([]);
+	});
+
+	it("shows each pill's control, and a grant the list hasn't read yet", () => {
+		const v = reachView([
+			controls([controlOf("planner", "review"), controlOf("notes", "review")]),
+		]);
+		const review = v.tables.agent.get("review")!;
+		const pillPick = {
+			target: { type: "agent", agent: "review", device: "mac" },
+			level: "control",
+			pill: { at: NOW - 60_000 },
+		} as const;
+		const held = [permission({ id: "p-planner", reach: "own", picks: [pillPick] })];
+		const rows = reachersOf(v, held, review, NOW);
+		expect(rows.map((row) => [row.key, row.action, row.control?.holder])).toEqual([
+			["pill-planner", "take_back", "planner"],
+			["pill-notes", "take_back", "notes"],
+		]);
+		expect(reacherLine(rows[0]!)).toMatch(/^Can control · from your message, /);
+		const unread = reachersOf(reachView(), held, review, NOW);
+		expect(unread.map((row) => [row.key, row.level, row.action, row.control])).toEqual([
+			["grant-p-planner", "control", null, null],
+		]);
+		expect(reacherLine(unread[0]!)).toMatch(/^Can control · from your message, /);
+	});
+
+	it("gives a pick at Control the row over one at Read", () => {
+		const v = reachView();
+		const rows = reachersOf(
+			v,
+			[
+				permission({
+					id: "p-review",
+					holder: { kind: "agent", agent: "review" },
+					reach: "picked",
+					picks: [
+						{ target: { type: "agent", agent: "page", device: "mac" }, level: "read" },
+						{ target: { type: "project", project: "site" }, level: "control" },
+					],
+				}),
+			],
+			v.tables.agent.get("page")!,
+			NOW
+		);
+		expect(rows.map((row) => [row.level, row.why, row.action])).toEqual([
+			["control", "you picked its project, Website", "narrow"],
+		]);
+	});
+});
+
+describe("holdsControl on two devices", () => {
+	it("holds for an agent it started, a grant at Control and a pill", () => {
+		const permissions = [permission({ id: "p-planner", reach: "own" })];
+		const v = reachView([controls([controlOf("planner", "notes")])]);
+		expect(holdsControl(v, permissions, "planner", "child")).toBe(true);
+		expect(holdsControl(v, permissions, "planner", "notes")).toBe(true);
+		expect(holdsControl(v, [], "planner", "notes")).toBe(true);
+		expect(holdsControl(v, permissions, "planner", "review")).toBe(false);
+		expect(holdsControl(v, [permission({ id: "p-planner" })], "planner", "review")).toBe(true);
+	});
+
+	it("doesn't count Read, another holder or an agent the view lacks", () => {
+		const permissions = [
+			permission({
+				id: "p-planner",
+				reach: "picked",
+				picks: [
+					{ target: { type: "agent", agent: "review", device: "mac" }, level: "read" },
+				],
+			}),
+		];
+		expect(holdsControl(reachView(), permissions, "planner", "review")).toBe(false);
+		expect(holdsControl(reachView(), permissions, "review", "child")).toBe(false);
+		expect(
+			holdsControl(reachView(), [permission({ id: "p-planner" })], "planner", "gone")
+		).toBe(false);
 	});
 });

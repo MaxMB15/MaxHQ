@@ -15,6 +15,17 @@ import {
 import { Pressable, StyleSheet, Text, TextInput, type TextInputInstance, View } from "react-native";
 import { useStore } from "zustand";
 
+import { takesAgentAccess } from "@maxhq/shared/agent-access/grant";
+import {
+	type ControlAsk,
+	controlPlan,
+	giveControl,
+	type PillHolder,
+	type PillLevel,
+	pillLevels,
+	sentLevels,
+	toggled,
+} from "@maxhq/shared/agent-access/pill-level";
 import { keptValue, useKept } from "@maxhq/shared/agent-view/kept";
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type {
@@ -22,6 +33,7 @@ import type {
 	AgentId,
 	ControlUntil,
 	DeviceId,
+	Permission,
 	SendMode,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
@@ -69,18 +81,7 @@ import {
 	wholeOf,
 	withRestored,
 } from "../composer/draft";
-import {
-	type ControlAsk,
-	controlAsks,
-	controlPills,
-	grantControls,
-	type Holder,
-	type PillLevel,
-	pillLevels,
-	readOnlyLines,
-	toggled,
-	withLevels,
-} from "../composer/levels";
+import { controlPills, readOnlyLines } from "../composer/levels";
 import { openBox, sendFromBox } from "../composer/open-boxes";
 import { usePillField } from "../composer/PillField";
 import { PillLevels } from "../composer/PillLevels";
@@ -138,7 +139,7 @@ export const Composer = ({
 	const on = home ?? ("" as DeviceId);
 	// A Control pill needs a device that lets this phone give control.
 	const lets = useLetsPhone(home);
-	const holder: Holder = { agent: agent.id, device: home, lets };
+	const holder: PillHolder = { agent: agent.id, device: home, lets };
 	const box = useMemo(() => boxOf(source, agent.id, on), [agent.id, on, source]);
 	const { staging, gitPills } = box;
 	// What you wrote while the app ran, or else what the phone saved before.
@@ -266,12 +267,14 @@ export const Composer = ({
 	 * about first. Control a grant already gives needs no asking, so the
 	 * grants are read when the view alone can't tell.
 	 */
-	const asksFor = async (sent: readonly PillLevel[]): Promise<ControlAsk[]> => {
-		const first = controlAsks(services.view.getState().view, [], agent.id, sent);
+	const asksFor = async (segments: readonly Segment[]): Promise<readonly ControlAsk[]> => {
+		const asks = (permissions: readonly Permission[]) =>
+			controlPlan(services.view.getState().view, permissions, holder, segments, language)
+				.asks;
+		const first = asks([]);
 		if (first.length === 0) return first;
 		const read = await source.listPermissions(null).catch(() => null);
-		const permissions = read?.status === "ok" ? read.data : [];
-		return controlAsks(services.view.getState().view, permissions, agent.id, sent);
+		return asks(read?.status === "ok" ? read.data : []);
 	};
 
 	/**
@@ -292,22 +295,39 @@ export const Composer = ({
 			const now = latest.current;
 			if (!filled(now)) return;
 			setError(null);
-			const sentLevels = levelsOf(now.segments);
+			const viewNow = () => services.view.getState().view;
 			if (allowed === null) {
-				const asks = await asksFor(sentLevels);
+				const asks = await asksFor(now.segments);
 				if (asks.length > 0) {
 					setUntil("revoked");
 					setAsking({ asks, mode });
 					return;
 				}
 			} else if (allowed.length > 0 && home !== null) {
-				const refused = await grantControls(source, agent.id, home, allowed, until);
+				const refused = await giveControl(
+					source,
+					viewNow(),
+					agent.id,
+					home,
+					allowed,
+					until
+				);
 				if (refused !== null) {
 					setError(refused);
 					return;
 				}
 			}
-			const viewNow = () => services.view.getState().view;
+			// Each agent pill names its level, and Control only where it may.
+			// A maxd from before levels gets its pills as they were.
+			const control = new Set(
+				levelsOf(now.segments)
+					.filter((each) => each.level === "control")
+					.map((each) => each.pill.agent)
+			);
+			const segments =
+				home !== null && takesAgentAccess(viewNow(), home)
+					? sentLevels(now.segments, language, control)
+					: now.segments;
 			const { sent, failure } = await sendDraft(
 				{
 					source,
@@ -321,7 +341,7 @@ export const Composer = ({
 					agree: () => agreeToSend(agent, autoConsent, askAutoDefault, source, viewNow()),
 					onWait: setWaitingFiles,
 				},
-				{ ...now, segments: withLevels(now.segments, sentLevels) },
+				{ ...now, segments },
 				mode
 			);
 			if (sent) {
@@ -473,7 +493,7 @@ export const Composer = ({
 				{note ? <Text style={styles.note}>{note}</Text> : null}
 				<PillLevels
 					levels={levels}
-					lines={readOnlyLines(view, levels, holder)}
+					lines={readOnlyLines(view, levels)}
 					disabled={busy}
 					onToggle={(index) => {
 						const now = latest.current;

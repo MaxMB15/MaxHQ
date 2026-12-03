@@ -44,17 +44,20 @@ export const takesAgentAccess = (view: ViewState, device: DeviceId): boolean => 
 };
 
 /** What a grant reaches. One saved before reach reaches every agent on its devices. */
-export const grantReach = (permission: Permission): Reach => permission.reach ?? "all";
+export const grantReach = (permission: Pick<Permission, "reach">): Reach =>
+	permission.reach ?? "all";
 
 /** Whether a grant reaches every agent on its devices, so the views suggest narrowing it. */
-export const isWide = (permission: Permission): boolean => grantReach(permission) === "all";
+export const isWide = (permission: Pick<Permission, "reach">): boolean =>
+	grantReach(permission) === "all";
 
 /** Whether a grant was saved before reach, so it reaches everything without your choosing. */
 export const madeBeforeReach = (permission: Pick<Permission, "reach">): boolean =>
 	permission.reach == null;
 
 /** Whether a grant may start agents. One saved before the switch may. */
-export const startsAgents = (permission: Permission): boolean => permission.starts ?? true;
+export const startsAgents = (permission: Pick<Permission, "starts">): boolean =>
+	permission.starts ?? true;
 
 /** What a pick lets the holder do. */
 export const pickLevel = (pick: ReachPick): AccessLevel => pick.level ?? "read";
@@ -74,7 +77,7 @@ export const pillPicks = (permission: Permission): ReachPick[] =>
 	(permission.picks ?? []).filter((pick) => !!pick.pill);
 
 /** The picks that count for the holder: the pills, and the rest while the reach is Picked. */
-const activePicks = (permission: Permission): ReachPick[] =>
+export const activePicks = (permission: Permission): ReachPick[] =>
 	grantReach(permission) === "picked" ? (permission.picks ?? []) : pillPicks(permission);
 
 /** The sheet's part of a grant: its reach, the picks it shows, and the start switch. */
@@ -202,7 +205,7 @@ export const holdsControl = (
 };
 
 /** "Its own", "Picked" or "All on its devices", or "None" with no grant. */
-export const reachWord = (permission: Permission | undefined): string => {
+export const reachWord = (permission: Pick<Permission, "reach"> | undefined): string => {
 	if (!permission) return t("None");
 	switch (grantReach(permission)) {
 		case "own":
@@ -244,11 +247,17 @@ const agentDetail = (view: ViewState, agent: Agent): string => {
 		.join(" · ");
 };
 
+/** An agent's title, "This agent" while it has none, or "This agent is gone". */
+export const agentName = (view: ViewState, id: AgentId): string => {
+	const agent = view.tables.agent.get(id);
+	return agent ? agent.title || t("This agent") : t("This agent is gone");
+};
+
 /** A pick's agent title or project name. */
-const pickTitle = (view: ViewState, target: PickTarget): string =>
+export const pickTitle = (view: ViewState, target: PickTarget): string =>
 	target.type === "agent"
-		? (view.tables.agent.get(target.agent)?.title ?? t("This agent is gone"))
-		: (view.tables.project.get(target.project)?.name ?? t("No project"));
+		? agentName(view, target.agent)
+		: (view.tables.project.get(target.project)?.name ?? t("A removed project"));
 
 /** A pick as its row shows it. */
 export const pickRow = (view: ViewState, pick: ReachPick): PickRow => {
@@ -350,11 +359,23 @@ export const devicesLine = (view: ViewState, permission: Pick<Permission, "devic
 	listInWords(permission.devices.map((device) => deviceName(view, device)));
 
 /**
+ * Where a banner sends you to narrow a grant: here, on a view that edits
+ * grants, or the Mac, from a phone that can't save one.
+ */
+export type NarrowWhere = "here" | "mac";
+
+/**
  * What a grant at All risks, for its banner: how many agents it reaches,
  * what `holder` may do to them, how many run in Full access, and, for one
- * saved before reach, that it was made before you could narrow it.
+ * saved before reach, that it was made before you could narrow it. Only a
+ * view that edits grants asks you to pick what it reaches.
  */
-export const wideWarning = (view: ViewState, permission: WideScope, holder: string): string => {
+export const wideWarning = (
+	view: ViewState,
+	permission: WideScope,
+	holder: string,
+	where: NarrowWhere = "here"
+): string => {
 	const agents = reachedAgents(view, permission);
 	const full = agents.filter((agent) => modeOf(agent) === "full_access").length;
 	const devices = devicesLine(view, permission);
@@ -370,24 +391,31 @@ export const wideWarning = (view: ViewState, permission: WideScope, holder: stri
 					devices,
 				}),
 	];
-	if (madeBeforeReach(permission))
-		parts.push(t("It was made before you could narrow it. Pick what it reaches."));
+	if (madeBeforeReach(permission)) {
+		parts.push(t("They were made before you could narrow them.", { count: 1 }));
+		if (where === "here") parts.push(t("Pick what it reaches."));
+	}
 	return parts.join(" ");
 };
 
-/** The Settings banner over grants at All, or null when none is. */
-export const wideBanner = (permissions: readonly Permission[]): string | null => {
+/**
+ * The Settings banner over grants at All, or null when none is. Only a view
+ * that edits grants asks you to open one.
+ */
+export const wideBanner = (
+	permissions: readonly Permission[],
+	where: NarrowWhere = "here"
+): string | null => {
 	const wide = permissions.filter(isWide);
 	if (wide.length === 0) return null;
-	return wide.every(madeBeforeReach)
-		? t(
-				"{{count, number}} grants reach every agent on their devices. They were made before you could narrow them. Open one to pick what it reaches.",
-				{ count: wide.length }
-			)
-		: t(
-				"{{count, number}} grants reach every agent on their devices. Open one to pick what it reaches.",
-				{ count: wide.length }
-			);
+	const count = wide.length;
+	return [
+		t("{{count, number}} grants reach every agent on their devices.", { count }),
+		...(wide.every(madeBeforeReach)
+			? [t("They were made before you could narrow them.", { count })]
+			: []),
+		...(where === "here" ? [t("Open one to pick what it reaches.", { count })] : []),
+	].join(" ");
 };
 
 /**
@@ -463,11 +491,20 @@ export const grantOf = (
 ): Permission | undefined => permissions.find((p) => sameActor(p.holder, holder));
 
 /**
+ * The order a grant's picks of one agent go in, the first giving its row:
+ * Control before Read, then a pill's, the agent's own pick, its project's.
+ */
+const pickOrder = (pick: ReachPick): number =>
+	(pickLevel(pick) === "control" ? 0 : 3) +
+	(pick.pill ? 0 : pick.target.type === "agent" ? 1 : 2);
+
+/**
  * Who can reach `target`, besides you: the agent that started it, each
  * pill's control over it, then the grants that pick it, its project or
  * every agent on its device. A holder shows once, at its first reason,
  * apart from a pill's control, which always shows so you can take it back.
- * `keys` names the access keys among them.
+ * A pill's pick shows even before the view holds its control, without
+ * Take back. `keys` names the access keys among them.
  */
 export const reachersOf = (
 	view: ViewState,
@@ -535,23 +572,34 @@ export const reachersOf = (
 				);
 			continue;
 		}
-		if (grantReach(permission) !== "picked") continue;
-		const picks = sheetPicks(permission);
-		const own = picks.find(
-			(pick) => pick.target.type === "agent" && pick.target.agent === target.id
-		);
-		if (own) {
-			row(pickLevel(own), t("you picked it"), "remove");
-			continue;
-		}
-		const projectPick = picks.find(
-			(pick) => pick.target.type === "project" && pick.target.project === project
-		);
-		if (project !== null && projectPick)
-			row(pickLevel(projectPick), t("picks its project"), "narrow");
+		const [pick] = activePicks(permission)
+			.filter((each) =>
+				each.target.type === "agent"
+					? each.target.agent === target.id
+					: project !== null && each.target.project === project
+			)
+			.sort((a, b) => pickOrder(a) - pickOrder(b));
+		if (!pick) continue;
+		if (pick.pill)
+			row(
+				pickLevel(pick),
+				t("from your message, {{when}}", { when: formatWhen(pick.pill.at, now) }),
+				null
+			);
+		else if (pick.target.type === "agent") row(pickLevel(pick), t("you picked it"), "remove");
+		else
+			row(
+				pickLevel(pick),
+				t("you picked its project, {{project}}", { project: pickTitle(view, pick.target) }),
+				"narrow"
+			);
 	}
 	return rows;
 };
+
+/** A reacher's line under its name, such as "Can read · you picked it". */
+export const reacherLine = (row: Pick<Reacher, "level" | "why">): string =>
+	`${levelWord(row.level)} · ${row.why}`;
 
 /** The agents "Let another agent reach it" offers: lead agents MaxHQ runs that don't reach it yet. */
 export const reachCandidates = (
@@ -668,7 +716,7 @@ export type KeyName = { readonly id: string; readonly name: string };
 export const holderName = (view: ViewState, holder: Actor, keys: readonly KeyName[]): string => {
 	switch (holder.kind) {
 		case "agent":
-			return view.tables.agent.get(holder.agent)?.title || t("This agent is gone");
+			return agentName(view, holder.agent);
 		case "key": {
 			const key = keys.find((each) => each.id === holder.key);
 			return key ? t("{{name}} key", { name: key.name }) : t("An access key");

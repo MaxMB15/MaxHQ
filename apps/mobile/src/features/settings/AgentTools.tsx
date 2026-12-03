@@ -14,7 +14,7 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import { memo, useCallback, useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { grantFacts, wideBanner } from "@maxhq/shared/agent-access/reach-lines";
+import { grantRows, wideBanner } from "@maxhq/shared/agent-access/grant";
 
 import {
 	type AgentGrantRow,
@@ -54,7 +54,7 @@ const useRevoke = (permission: PermissionId, reload: () => Promise<unknown>) => 
 	return { ...action, revoke };
 };
 
-/** A grant's facts, label first, as `grantFacts` gives them. */
+/** A grant's facts, label first: Starts agents, Reaches and Expires. */
 type Facts = readonly (readonly [string, string])[];
 
 /** Each row's facts, by its permission, once the permissions are read. */
@@ -63,7 +63,16 @@ const factsOf = (
 	permissions: readonly Permission[],
 	now: Timestamp
 ): ReadonlyMap<PermissionId, Facts> =>
-	new Map(permissions.map((each) => [each.id, grantFacts(view, each, now)]));
+	new Map(
+		grantRows(view, permissions, [], now).map((row) => [
+			row.permission.id,
+			[
+				[t("Starts agents"), row.starts],
+				[t("Reaches"), row.reaches],
+				[t("Expires"), row.expires],
+			],
+		])
+	);
 
 /** The facts under a row; `inset` pads them as a card row's text, for a row that isn't padded. */
 const FactLines = ({ facts, inset = true }: { facts: Facts | undefined; inset?: boolean }) =>
@@ -194,7 +203,7 @@ export const AgentToolsPage = () => {
 		() => factsOf(view, permissions.data ?? [], now),
 		[view, permissions.data, now]
 	);
-	const banner = permissions.data ? wideBanner(permissions.data) : null;
+	const banner = permissions.data ? wideBanner(permissions.data, "mac") : null;
 	const keyList = useMemo(
 		() => (keys.data ? keyRows(view, keys.data, permissions.data ?? [], now) : null),
 		[view, keys.data, permissions.data, now]

@@ -42,6 +42,8 @@ import {
 	pillPicks,
 	type ReachDraft,
 	reachDraft,
+	reacherLine,
+	reachWord,
 	setPick,
 	startsSummary,
 	takesAgentAccess,
@@ -120,17 +122,6 @@ export const NarrowBanner = ({ text }: { text: string }) => {
 };
 
 const REACHES: readonly Reach[] = ["own", "picked", "all"];
-
-const reachLabel = (reach: Reach): string => {
-	switch (reach) {
-		case "own":
-			return translate("Its own");
-		case "picked":
-			return translate("Picked");
-		case "all":
-			return translate("All on its devices");
-	}
-};
 
 const reachHint = (reach: Reach): string => {
 	switch (reach) {
@@ -470,7 +461,7 @@ const Form = ({
 							onClick={() => editReach({ reach: each })}
 							className={SEG_ITEM}
 						>
-							{reachLabel(each)}
+							{reachWord({ reach: each })}
 						</button>
 					))}
 				</div>
@@ -493,12 +484,12 @@ const Form = ({
 							<ReachRow
 								key={`pill-${targetKey(target)}`}
 								title={row.title}
-								detail={`${levelWord("control")} · ${t(
-									"from your message, {{when}}",
-									{
+								detail={reacherLine({
+									level: "control",
+									why: t("from your message, {{when}}", {
 										when: formatWhen(pick.pill?.at ?? now, now),
-									}
-								)}`}
+									}),
+								})}
 							>
 								{holderAgent !== null &&
 								home !== null &&

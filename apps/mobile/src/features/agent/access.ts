@@ -10,31 +10,31 @@
 import { t } from "@maxhq/shared/i18n";
 
 import {
-	countedPicks,
+	activePicks,
+	agentName,
 	expiresLine,
-	grantReach,
-	levelLabel,
-	levelOf,
-	pickName,
-	reachesAll,
-	reachLabel,
-	reachRowLine,
+	holderName,
+	isWide,
+	levelWord,
+	pickLevel,
+	pickTitle,
+	reacherLine,
+	reachersOf,
+	reachWord,
 	startsLine,
-	whoReaches,
-	wideLine,
-} from "@maxhq/shared/agent-access/reach-lines";
+	wideWarning,
+} from "@maxhq/shared/agent-access/grant";
 import type { Agent, Permission, Timestamp } from "@maxhq/shared/bindings";
-import { formatWhen, sentence } from "@maxhq/shared/status/format";
+import { formatWhen } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
-import { actorName } from "@maxhq/shared/view/select";
 
-import { deviceOfAgent, type TakeBackOf, takeBackQuestion } from "./control-chips";
+import { type TakeBackOf, takeBackQuestion } from "./control-chips";
 
 /** One row of an access list, with Take back when control came from a pill. */
 export type AccessRow = {
 	readonly key: string;
 	readonly name: string;
-	/** Its level and how it came: "Control · From your message, 10:42". */
+	/** Its level and how it came: "Can control · from your message, 10:42". */
 	readonly line: string;
 	readonly takeBack: TakeBackOf | null;
 };
@@ -57,43 +57,38 @@ export const heldAccess = (
 	agent: Agent,
 	held: Permission,
 	now: Timestamp
-): HeldAccess => {
-	const wide = reachesAll(held) ? wideLine(view, held) : null;
-	return {
-		reach: reachLabel(grantReach(held)),
-		banner:
-			wide !== null && held.reach == null
-				? `${wide} ${t("It was made before you could narrow it.")}`
-				: wide,
-		starts: startsLine(view, held),
-		expires: expiresLine(held, now),
-		picks: countedPicks(held).map((pick, index) => {
-			const name = pickName(view, pick);
-			const level = levelLabel(levelOf(pick));
-			const target = pick.target;
-			const how = pick.pill
-				? t("From your message, {{time}}", { time: formatWhen(pick.pill.at, now) })
-				: target.type === "project"
-					? t("Project")
-					: null;
-			return {
-				key: target.type === "agent" ? target.agent : `${target.project}#${index}`,
-				name,
-				line: how ? `${level} · ${how}` : level,
-				takeBack:
-					pick.pill && target.type === "agent"
-						? {
-								question: takeBackQuestion(agent.title || t("This agent"), name),
+): HeldAccess => ({
+	reach: reachWord(held),
+	banner: isWide(held) ? wideWarning(view, held, holderName(view, held.holder, []), "mac") : null,
+	starts: startsLine(view, held),
+	expires: expiresLine(held, now),
+	picks: activePicks(held).map((pick, index) => {
+		const name = pickTitle(view, pick.target);
+		const level = levelWord(pickLevel(pick));
+		const target = pick.target;
+		const how = pick.pill
+			? t("from your message, {{when}}", { when: formatWhen(pick.pill.at, now) })
+			: target.type === "project"
+				? t("Project")
+				: null;
+		return {
+			key: target.type === "agent" ? target.agent : `${target.project}#${index}`,
+			name,
+			line: how ? `${level} · ${how}` : level,
+			takeBack:
+				pick.pill && target.type === "agent"
+					? {
+							question: takeBackQuestion(agentName(view, agent.id), name),
+							grant: {
 								holder: agent.id,
-								holderDevice: deviceOfAgent(view, agent.id),
 								target: target.agent,
-								targetDevice: target.device,
-							}
-						: null,
-			};
-		}),
-	};
-};
+								target_device: target.device,
+							},
+						}
+					: null,
+		};
+	}),
+});
 
 /** Who can reach `agent`, each with how, and Take back for a pill's control. */
 export const reachedBy = (
@@ -102,20 +97,14 @@ export const reachedBy = (
 	agent: Agent,
 	now: Timestamp
 ): AccessRow[] =>
-	whoReaches(view, permissions, agent).map((row) => {
-		const name = sentence(actorName(view, row.holder));
-		return {
-			key: row.permission,
-			name,
-			line: reachRowLine(view, row, agent, now),
-			takeBack: row.pill
-				? {
-						question: takeBackQuestion(name, agent.title || t("This agent")),
-						holder: row.pill.holder,
-						holderDevice: deviceOfAgent(view, row.pill.holder),
-						target: agent.id,
-						targetDevice: row.pill.target_device,
-					}
-				: null,
-		};
-	});
+	reachersOf(view, permissions, agent, now).map((row) => ({
+		key: row.key,
+		name: row.name,
+		line: reacherLine(row),
+		takeBack: row.control
+			? {
+					question: takeBackQuestion(row.name, agentName(view, agent.id)),
+					grant: row.control,
+				}
+			: null,
+	}));

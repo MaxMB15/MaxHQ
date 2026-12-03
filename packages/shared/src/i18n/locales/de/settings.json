@@ -1412,9 +1412,6 @@
 	"iPhone photos are often HEIC, which only a Mac reads. On, one you attach for an agent on Linux or Windows goes as a JPEG. Off sends it as it is, and that agent can't read it.": "iPhone-Fotos sind oft HEIC, das nur ein Mac liest. An geht ein Foto, das du für einen Agent unter Linux oder Windows anhängst, als JPEG. Aus sendet es, wie es ist, und dieser Agent kann es nicht lesen.",
 	"Couldn't change the HEIC setting: {{message}}": "HEIC-Einstellung konnte nicht geändert werden: {{message}}",
 	"Who": "Wer",
-	"Starts agents": "Startet Agenten",
-	"Reaches": "Erreicht",
-	"Expires": "Läuft ab",
 	"Open {{name}}'s access": "Zugriff von {{name}} öffnen",
 	"Agents allowed to run or reach agents": "Agenten, die Agenten ausführen oder erreichen dürfen",
 	"Give access from the agent's menu": "Zugriff über das Menü des Agenten geben"

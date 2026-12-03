@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { agent, device, entities, workspace } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
 import type { ControlGrant, Entity } from "../bindings";
+import type { ActionResult, DataSource } from "../data/source";
 
 import {
 	controlFacts,
@@ -17,6 +18,7 @@ import {
 	controlsOver,
 	grantHome,
 	shownControlRefusal,
+	takeBack,
 } from "./control";
 
 const grant = (holder: string, target: string): ControlGrant => ({
@@ -138,7 +140,58 @@ describe("control wording", () => {
 		).toBe("An agent already controls itself.");
 		expect(
 			controlFailure({ status: "error", error: { kind: "not_connected", device: "mac" } })
-		).toBe("The device isn't connected, so nothing changed");
+		).toBe("mac isn't connected");
 		expect(controlFailure({ status: "ok", data: { status: "done" } })).toBeNull();
+	});
+});
+
+describe("takeBack", () => {
+	const DONE: ActionResult = { status: "ok", data: { status: "done" } };
+
+	it("sends the holder's device and the target's", async () => {
+		const takeBackControl = vi.fn<DataSource["takeBackControl"]>(async () => DONE);
+		const pairs = [
+			{ holder: "notes", target: "review", target_device: "mac" },
+			{ holder: "planner", target: "notes", target_device: "devbox" },
+		];
+		for (const pair of pairs)
+			expect(await takeBack({ takeBackControl }, view(), pair)).toBeNull();
+		expect(takeBackControl.mock.calls).toEqual([
+			["notes", "devbox", "review", "mac"],
+			["planner", "mac", "notes", "devbox"],
+		]);
+	});
+
+	it("says why it didn't go, in a sentence", async () => {
+		const pair = { holder: "planner", target: "review", target_device: "mac" };
+		const offline = vi.fn<DataSource["takeBackControl"]>(async () => ({
+			status: "error",
+			error: { kind: "not_connected", device: "Mac" },
+		}));
+		expect(await takeBack({ takeBackControl: offline }, view(), pair)).toBe(
+			"Couldn't take control back. Mac isn't connected."
+		);
+		const refused = vi.fn<DataSource["takeBackControl"]>(async () => ({
+			status: "ok",
+			data: { status: "refused", reason: "Neither agent runs on this device." },
+		}));
+		expect(await takeBack({ takeBackControl: refused }, view(), pair)).toBe(
+			"Couldn't take control back. Neither agent runs on this device."
+		);
+		const throws = vi.fn<DataSource["takeBackControl"]>(async () => {
+			throw new Error("The link dropped");
+		});
+		expect(await takeBack({ takeBackControl: throws }, view(), pair)).toBe(
+			"Couldn't take control back. The link dropped."
+		);
+	});
+
+	it("asks no device while none is known to keep it", async () => {
+		const takeBackControl = vi.fn<DataSource["takeBackControl"]>(async () => DONE);
+		const gone = { holder: "ghost", target: "review", target_device: "mac" };
+		expect(await takeBack({ takeBackControl }, view(), gone)).toBe(
+			"Couldn't take control back. MaxHQ doesn't know where the agent runs yet."
+		);
+		expect(takeBackControl).not.toHaveBeenCalled();
 	});
 });

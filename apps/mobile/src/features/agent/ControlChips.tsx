@@ -10,24 +10,26 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { takeBack } from "@maxhq/shared/agent-access/control";
 import type { AgentId } from "@maxhq/shared/bindings";
 
 import { useServices, useView } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { confirm } from "../../ui/choose";
-import { controlChips, takeBack, type TakeBackOf } from "./control-chips";
+import { controlChips, type TakeBackOf } from "./control-chips";
 import { loadPermissions, permissions } from "./permissions";
 
 /** Asks, then takes control back and reads the permissions again, holding why it didn't go. */
 export const useTakeBack = () => {
-	const { source } = useServices();
+	const services = useServices();
+	const { source } = services;
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const ask = (of: TakeBackOf) =>
 		confirm(of.question, t("Take back"), () => {
 			setBusy(true);
 			setError(null);
-			void takeBack(source, of).then((reason) => {
+			void takeBack(source, services.view.getState().view, of.grant).then((reason) => {
 				setBusy(false);
 				setError(reason);
 				if (reason === null) void loadPermissions(permissions, source);
