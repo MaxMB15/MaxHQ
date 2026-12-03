@@ -13,6 +13,13 @@
 #                   ─> windows-maxd (x64, arm64) ────┘               └─> build-linux (x64, arm64) ───┤                 │
 #                   ─> build-android (APK, App Bundle) ──────────────────────────────────────────────┴─> sign-android ─┘
 #
+#   ci (every check in ci.yml) ─> sign-macos, release-testflight, sign-fleet, sign-desktop, sign-android, publish-latest-json
+#
+# The ci job runs every check on the tag, as a push to main does, while the
+# builds run. Every job that signs, uploads or waits for an approval needs it
+# to pass, so a release never ships a commit that fails a check. The builds
+# don't wait for it.
+#
 # Building and signing run in separate jobs. The build jobs run every
 # dependency's build code, so they get no secret and no token they could
 # write with. The jobs that hold a key (sign-macos, release-testflight,
@@ -25,10 +32,10 @@
 # One approval starts every job waiting on the environment at that moment,
 # and GitHub asks again for any job that gets there later. A release asks
 # up to three times:
-# - sign-fleet, once the maxd builds are done. The Windows and Linux apps
-#   carry the maxd-release.json it signs, so they build only after it.
+# - sign-fleet, once the maxd builds and ci are done. The Windows and Linux
+#   apps carry the maxd-release.json it signs, so they build only after it.
 # - sign-macos, one job for each Mac, and release-testflight, which wait for
-#   the same Linux maxd, Mac and iPhone builds.
+#   the same Linux maxd, Mac and iPhone builds and ci.
 # - sign-desktop and sign-android, which wait for the same Windows, Linux
 #   and Android builds.
 # The last two often come up together and take one approval.
@@ -76,6 +83,15 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # Every check in ci.yml on the tag's commit. Its run on dev may have
+  # skipped the checks the last changes didn't need, so this runs them all.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+    with:
+      full: true
+
   # The draft exists before any build, so the parallel jobs upload to it
   # without racing to create it.
   prepare-release:
@@ -290,7 +306,7 @@ jobs:
   # together with release-testflight.
   sign-macos:
     name: sign-macos (${{ matrix.arch }})
-    needs: [prepare-release, linux-maxd, build-macos, build-ios]
+    needs: [ci, prepare-release, linux-maxd, build-macos, build-ios]
     strategy:
       fail-fast: false
       matrix:
@@ -560,7 +576,7 @@ jobs:
   # three jobs. While the key is on disk, only the export, which needs
   # nothing but Node and Xcode, and Apple's uploader run.
   release-testflight:
-    needs: [linux-maxd, build-macos, build-ios]
+    needs: [ci, linux-maxd, build-macos, build-ios]
     runs-on: macos-26
     environment: macos-signing
     permissions:
@@ -678,10 +694,10 @@ jobs:
   # signs. The update key lives in macos-signing, so a reviewer approves the
   # job before it starts.
   sign-fleet:
-    needs: [prepare-release, linux-maxd, windows-maxd]
+    needs: [ci, prepare-release, linux-maxd, windows-maxd]
     if: >-
-      ${{ !cancelled() && needs.prepare-release.result == 'success' &&
-      needs.linux-maxd.result == 'success' }}
+      ${{ !cancelled() && needs.ci.result == 'success' &&
+      needs.prepare-release.result == 'success' && needs.linux-maxd.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: macos-signing
     permissions:
@@ -795,8 +811,10 @@ jobs:
   # Android build too, though it doesn't use it, so it reaches the approval
   # together with sign-android.
   sign-desktop:
-    needs: [prepare-release, build-windows, build-linux, build-android]
-    if: ${{ !cancelled() && needs.prepare-release.result == 'success' }}
+    needs: [ci, prepare-release, build-windows, build-linux, build-android]
+    if: >-
+      ${{ !cancelled() && needs.ci.result == 'success' &&
+      needs.prepare-release.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: macos-signing
     permissions:
@@ -873,10 +891,10 @@ jobs:
   # once the Android build has passed. It needs Node, the runner's Android
   # SDK and a JDK, and installs no package.
   sign-android:
-    needs: [prepare-release, build-windows, build-linux, build-android]
+    needs: [ci, prepare-release, build-windows, build-linux, build-android]
     if: >-
-      ${{ !cancelled() && needs.prepare-release.result == 'success' &&
-      needs.build-android.result == 'success' }}
+      ${{ !cancelled() && needs.ci.result == 'success' &&
+      needs.prepare-release.result == 'success' && needs.build-android.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: macos-signing
     permissions:
@@ -934,13 +952,14 @@ jobs:
             "$RUNNER_TEMP/signed/MaxHQ.apk" "$RUNNER_TEMP/signed/MaxHQ.aab"
 
   # Uploads maxd, the update manifests, the model catalog and mobile.json
-  # once the Mac, iPhone and Linux maxd builds have passed and the iPhone
+  # once ci and the Mac, iPhone and Linux maxd builds have passed and the iPhone
   # build is in TestFlight, then publishes the draft when the tag asked for
   # it. It waits for the Windows maxd, sign-fleet, Windows and Linux app and
   # Android jobs to finish, but not for them to pass: what they made goes in, and a platform whose job
   # failed is left out until "Re-run failed jobs", which runs this job again.
   publish-latest-json:
     needs:
+      - ci
       - prepare-release
       - linux-maxd
       - sign-macos
@@ -954,7 +973,7 @@ jobs:
       - build-android
       - sign-android
     if: >-
-      ${{ !cancelled() && needs.prepare-release.result == 'success' &&
+      ${{ !cancelled() && needs.ci.result == 'success' && needs.prepare-release.result == 'success' &&
       needs.linux-maxd.result == 'success' && needs.sign-macos.result == 'success' &&
       needs.build-ios.result == 'success' && needs.release-testflight.result == 'success' }}
     runs-on: ubuntu-24.04

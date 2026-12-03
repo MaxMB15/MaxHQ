@@ -3,15 +3,17 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+	BUILDS,
 	FULL,
 	HIDDEN,
+	NOT_ON_WINDOWS,
 	affected,
 	changedFiles,
 	commands,
@@ -63,6 +65,8 @@ test("a dev-dependency's user is checked but not followed", () => {
 		["d", [{ name: "e", dev: false }]],
 	]);
 	assert.deepEqual([...dependents(["a"], users)].sort(), ["a", "b", "c", "d"]);
+	// What the change builds into leaves the tests out.
+	assert.deepEqual([...dependents(["a"], users, { dev: false })].sort(), ["a", "b", "c"]);
 	// A normal edge from elsewhere still follows it.
 	users.get("b").push({ name: "d", dev: false });
 	assert.deepEqual([...dependents(["a"], users)].sort(), ["a", "b", "c", "d", "e"]);
@@ -194,11 +198,11 @@ test("a deleted file runs its package's tests", () => {
 });
 
 test("styles and images reach tests without a type check", () => {
-	const result = plan(["apps/desktop/src/styles/panes.css"]);
+	const result = plan(["apps/desktop/src/styles/globals.css"]);
 	assert.deepEqual(result.ts["apps/desktop"], {
 		name: "maxhq-desktop",
 		typecheck: false,
-		tests: ["apps/desktop/src/styles/panes.css"],
+		tests: ["apps/desktop/src/styles/globals.css"],
 	});
 });
 
@@ -220,10 +224,61 @@ test("the files that change everything run everything", () => {
 });
 
 test("a workflow change runs everything in CI and only formatting locally", () => {
-	const local = plan([".github/workflows/ci.yml"]);
-	assert.equal(local.full, false);
-	assert.equal(local.formatOnly, true);
-	assert.equal(plan([".github/workflows/ci.yml"], { ci: true }).full, true);
+	for (const path of [".github/workflows/ci.yml", ".gitattributes"]) {
+		const local = plan([path]);
+		assert.equal(local.full, false, path);
+		assert.equal(local.formatOnly, true, path);
+		assert.equal(plan([path], { ci: true }).full, true, path);
+	}
+});
+
+test("every build names crates, packages and files that exist", () => {
+	const dirs = workspace.packages.map((pkg) => pkg.dir);
+	for (const [name, build] of Object.entries(BUILDS)) {
+		for (const crate of build.crates)
+			assert.ok(crateNames.includes(crate), `${name}: ${crate}`);
+		for (const dir of build.packages) assert.ok(dirs.includes(dir), `${name}: ${dir}`);
+		for (const path of build.paths)
+			assert.ok(
+				tracked.some((file) => matches(path, file)),
+				`${name}: no tracked file matches ${path}`
+			);
+	}
+	for (const crate of NOT_ON_WINDOWS) assert.ok(crateNames.includes(crate), crate);
+});
+
+test("the app builds run when what they build changes", () => {
+	const builds = (...paths) => plan(paths).builds;
+	// maxd goes into the desktop app, and the protocol into every app.
+	assert.deepEqual(builds("crates/daemon/src/main.rs"), ["desktop"]);
+	assert.deepEqual(builds("crates/protocol/src/lib.rs"), ["desktop", "android"]);
+	// maxd's tests use the phone core, which leaves maxd's build as it was.
+	assert.deepEqual(builds("crates/mobile/src/lib.rs"), ["android"]);
+	assert.deepEqual(builds("apps/desktop/src-tauri/src/lib.rs"), ["desktop"]);
+	// maxd's push vectors reach the phone core through a hidden link.
+	assert.deepEqual(builds("crates/daemon/fixtures/push-vectors.json"), ["desktop", "android"]);
+
+	// The desktop app's frontend and the shared package it uses, not tests.
+	assert.deepEqual(builds("apps/desktop/src/app/app.tsx"), ["desktop"]);
+	assert.deepEqual(builds("apps/desktop/src/styles/globals.css"), ["desktop"]);
+	assert.deepEqual(builds("packages/shared/src/lib/clock.tsx"), ["desktop"]);
+	assert.deepEqual(builds("apps/desktop/src/app/content-policy.test.ts"), []);
+	assert.deepEqual(builds("guide/devices.md"), ["desktop"]);
+
+	// The phone's native side, not its JavaScript, which Metro serves.
+	assert.deepEqual(builds("apps/mobile/src/App.tsx"), []);
+	assert.deepEqual(builds("apps/mobile/app.config.ts"), ["android"]);
+	assert.deepEqual(builds("apps/mobile/modules/maxhq-push/android/build.gradle"), ["android"]);
+	assert.deepEqual(builds("apps/mobile/scripts/native.ts"), ["android"]);
+	assert.deepEqual(builds("apps/mobile/scripts/native.test.ts"), []);
+
+	// The packaging scripts. The version reaches both.
+	assert.deepEqual(builds("scripts/release/package-desktop.mjs"), ["desktop"]);
+	assert.deepEqual(builds("scripts/release/version.mjs"), ["desktop", "android"]);
+	assert.deepEqual(builds("scripts/release/sign.mjs"), []);
+
+	assert.deepEqual(builds("docs/notes.md"), []);
+	assert.deepEqual(plan(["Cargo.lock"]).builds, Object.keys(BUILDS));
 });
 
 test("docs only run formatting", () => {
@@ -274,14 +329,41 @@ test("the GitHub output is one key=value line each", () => {
 	assert.equal(output.desktop_tests, "related");
 	assert.equal(output.scripts, "false");
 	assert.equal(output.format_only, "false");
+	assert.equal(output.rust_windows, "true");
+	assert.equal(output.windows_cargo_args, "-p maxd");
+	assert.equal(output.desktop_build, "true");
+	assert.equal(output.android_build, "false");
 	assert.deepEqual(JSON.parse(output.json), result);
 
 	const full = parseOutput(githubOutput(plan(["Cargo.lock"])));
 	assert.equal(full.full, "true");
 	assert.equal(full.reason, "Cargo.lock changed");
 	assert.equal(full.cargo_args, "--workspace");
+	assert.equal(full.windows_cargo_args, "--workspace --exclude maxhq-mobile");
+	assert.equal(full.rust_windows, "true");
+	assert.equal(full.desktop_build, "true");
+	assert.equal(full.android_build, "true");
 	assert.equal(full.desktop_tests, "all");
 	assert.equal(full.scripts, "true");
+
+	// Windows leaves the phone core out, so a plan of it alone leaves Windows idle.
+	const mobileOnly = parseOutput(
+		githubOutput({ ...plan(["docs/a.md"]), rust: ["maxhq-mobile"] })
+	);
+	assert.equal(mobileOnly.rust, "true");
+	assert.equal(mobileOnly.cargo_args, "-p maxhq-mobile");
+	assert.equal(mobileOnly.rust_windows, "false");
+	assert.equal(mobileOnly.windows_cargo_args, "");
+	// A change to the phone core reaches maxd's tests, which Windows runs.
+	const phone = parseOutput(githubOutput(plan(["crates/mobile/src/lib.rs"])));
+	assert.equal(phone.windows_cargo_args, "-p maxd");
+	assert.equal(phone.android_build, "true");
+	assert.equal(phone.desktop_build, "false");
+
+	// A line break in a value can't start a key of its own.
+	const odd = parseOutput(githubOutput({ ...plan(["Cargo.lock"]), reason: "a\nb=c changed" }));
+	assert.equal(odd.reason, "a b=c changed");
+	assert.equal(odd.b, undefined);
 });
 
 test("the commands run the cheap checks first", () => {
@@ -400,4 +482,36 @@ test("the command line prints the plan", () => {
 	const missing = run("--since");
 	assert.equal(missing.status, 2);
 	assert.match(missing.stderr, /--since needs a value/);
+	assert.equal(run("--plan").status, 2);
+});
+
+test("a saved plan runs again without Rust", (t) => {
+	const { dir } = scratch(t);
+	const file = join(dir, "plan.json");
+	writeFileSync(file, JSON.stringify(plan(["crates/daemon/src/main.rs"])));
+	const run = (...args) => spawnSync("node", [script, ...args], { cwd: root, encoding: "utf8" });
+
+	const github = run("--plan", file, "--output", "github");
+	assert.equal(github.status, 0, github.stderr);
+	assert.equal(parseOutput(github.stdout).cargo_args, "-p maxd");
+
+	// The Rust jobs check maxd, which leaves nothing here but formatting.
+	const rest = run("--plan", file, "--run", "--no-rust");
+	assert.equal(rest.status, 0, rest.stderr);
+	assert.match(rest.stdout, /formatting only/);
+	assert.doesNotMatch(rest.stdout + rest.stderr, /cargo/);
+});
+
+test("the script runs when started by a relative or linked path", (t) => {
+	const { dir } = scratch(t);
+	const link = join(dir, "affected.mjs");
+	symlinkSync(script, link);
+	for (const path of ["scripts/affected.mjs", link]) {
+		const result = spawnSync("node", [path, "--output", "github", "docs/a.md"], {
+			cwd: root,
+			encoding: "utf8",
+		});
+		assert.equal(result.status, 0, `${path}: ${result.stderr}`);
+		assert.equal(parseOutput(result.stdout).format_only, "true", path);
+	}
 });
