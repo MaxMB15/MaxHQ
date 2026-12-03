@@ -1249,7 +1249,7 @@ pub(crate) mod tests {
         assert_eq!(merge.store().since(Seq::default()), None);
     }
 
-    fn device_entity(device: &str, build: &str) -> Entity {
+    pub(crate) fn device_entity(device: &str, build: &str) -> Entity {
         Entity::Device(Device {
             id: DeviceId::derive(device),
             name: device.into(),
