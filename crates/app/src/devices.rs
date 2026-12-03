@@ -90,6 +90,7 @@ mod peers;
 mod phones;
 mod push;
 mod terminals;
+mod watching;
 mod workflows;
 
 #[cfg(feature = "desktop")]
@@ -684,6 +685,8 @@ struct Core<L> {
     app_key: OnceLock<crate::app_keys::AppKeys>,
     /// The phone's push token and presence.
     push: push::Push,
+    /// Which agents someone looks at in this app.
+    watching: watching::Watching,
     /// Keeps the devices' project notes in step.
     notes: notes::Relay,
 }
@@ -780,6 +783,7 @@ impl<C: Connector> Devices<C> {
                 #[cfg(feature = "desktop")]
                 app_key: OnceLock::new(),
                 push: push::Push::default(),
+                watching: watching::Watching::default(),
                 notes: notes::Relay::default(),
             }),
             maxd,
@@ -2411,9 +2415,11 @@ async fn forward<L: LinkControl>(id: LinkId, mut events: Receiver<LinkEvent>, co
         if came_up && core.view.read(|merge| takes_ssh(merge, id)) {
             core.push_ssh_key(id);
         }
-        // A device that takes phones gets the push token and presence.
+        // A device that takes phones gets the push token and presence, and
+        // every device hears which agents the app watches.
         if came_up {
             core.phone_came_up(id);
+            core.watching_came_up(id);
         }
         // A device that came up over SSH gets the host key your own
         // known_hosts has for it, when MaxHQ has none.

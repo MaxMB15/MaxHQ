@@ -5,7 +5,9 @@
 // C-8). A prompt alerts unless its agent's pane has focus. A finished turn,
 // a usage limit and a resume alert only when no pane shows the agent. So
 // each window reports the pane with focus, if it has one, and every pane on
-// screen: the active pane of each group, docked or floating.
+// screen: the active pane of each group, docked or floating. It also says
+// whether the window has focus, since only the panes of that window count
+// as watched, which keeps their agents' CLIs from their idle release.
 
 import type { DockviewApi } from "dockview-react";
 import { useSyncExternalStore } from "react";
@@ -60,13 +62,16 @@ export const visibleAgents = (dock: DockLike): AgentId[] => {
 /**
  * What a window's panes show. With no panes, such as while they hide under
  * the devices view, or with the window off screen, nothing shows. Only a
- * window with focus has a focused pane.
+ * window with focus has a focused pane, and is active.
  */
 export const shownIn = (dock: DockLike | null, window: WindowState): Shown => {
-	if (!dock || !window.visible) return { focused: null, visible: [] };
+	// A window with focus but no panes still takes focus from the others.
+	const active = window.visible && window.focused;
+	if (!dock || !window.visible) return { focused: null, visible: [], active };
 	return {
 		focused: window.focused ? agentIn(dock.activeGroup) : null,
 		visible: visibleAgents(dock),
+		active,
 	};
 };
 

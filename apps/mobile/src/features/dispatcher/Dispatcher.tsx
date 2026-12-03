@@ -10,6 +10,7 @@
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
+import { useIsFocused } from "@react-navigation/native";
 import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Animated,
@@ -28,6 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
 import type { Agent, AgentId, Plan } from "@maxhq/shared/bindings";
+import { useShownLately } from "@maxhq/shared/data/shown-lately";
 import {
 	CONFIRM_HINT,
 	inConversation,
@@ -62,6 +64,7 @@ import { useTimeline } from "@maxhq/shared/timeline/use-timeline";
 import { attentionOf, deviceName } from "@maxhq/shared/view/select";
 
 import { useBackPress } from "../../platform/back";
+import { shownDispatcher } from "../../push/PushSetup";
 import { type Services, useServices, useView } from "../../services";
 import { color, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -73,6 +76,7 @@ import { AttentionCard } from "../attention/AttentionCard";
 import { useTypedField } from "../composer/typed-field";
 import { promptOfEvent } from "../attention/prompt";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { useLingerMs } from "../settings/linger-pref";
 import { ASK_PLACEHOLDER, type DispatcherBar, dispatcherBar, resultLine, sheetOpens } from "./bar";
 import { dispatcherPrefs } from "./prefs";
 import { tc } from "../macs/wording";
@@ -183,6 +187,13 @@ export const Dispatcher = ({
 	);
 	const bar = dispatcherBar(view, state, prefs, open);
 	const insets = useSafeAreaInsets();
+
+	// The open sheet's conversation counts as watched while this screen is
+	// in front, which keeps its CLI from its idle release.
+	const focused = useIsFocused();
+	const watched = open && focused ? (bar.talking?.id ?? null) : null;
+	useEffect(() => shownDispatcher.setState({ agent: watched }), [watched]);
+	useEffect(() => () => shownDispatcher.setState({ agent: null }), []);
 
 	useEffect(() => {
 		if (slide.isOpen() !== open) slide.go(open);
@@ -371,6 +382,10 @@ const Sheet = ({
 
 	const { busy, note, ran } = useStore(flow.store);
 	const { talking, plan, reach } = bar;
+	// Under another screen, the conversation lets its feed go a while after
+	// it was hidden, as an agent's screen does, and opens it again when it
+	// shows. It keeps the feed while the dispatcher works on a request.
+	const kept = useShownLately(useIsFocused() || busy, useLingerMs());
 	const device = useView((s) =>
 		reach.device ? deviceName(s.view, reach.device) : tc("the Mac")
 	);
@@ -406,7 +421,7 @@ const Sheet = ({
 				keyboardShouldPersistTaps="handled"
 			>
 				{talking ? (
-					<Conversation agent={talking} device={device} />
+					kept && <Conversation agent={talking} device={device} />
 				) : (
 					<Text style={styles.hint}>{noConversationHint(busy)}</Text>
 				)}

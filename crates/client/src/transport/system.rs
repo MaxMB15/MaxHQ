@@ -191,6 +191,11 @@ impl Transport for Pinned {
     fn shell_is_windows(&self, host: &str) {
         self.windows.note(host);
     }
+
+    #[cfg(unix)]
+    fn close_masters(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.masters.close_all())
+    }
 }
 
 /// The SSH hosts whose shell said it has no `sh`, which get

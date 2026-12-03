@@ -452,9 +452,11 @@ describe("phone calls", () => {
 		expect(phone.pushToken({ ...token, kinds: [...token.kinds] })).toEqual(OK);
 		expect(fake.bridge.pushToken).toHaveBeenCalledWith(JSON.stringify(token));
 		expect(phone.presence("agent-1")).toEqual(OK);
-		expect(fake.bridge.presence).toHaveBeenCalledWith('{"agent":"agent-1"}');
-		expect(phone.presence(null)).toEqual(OK);
-		expect(fake.bridge.presence).toHaveBeenCalledWith('{"agent":null}');
+		expect(fake.bridge.presence).toHaveBeenCalledWith('{"agent":"agent-1","dispatcher":null}');
+		expect(phone.presence(null, "dispatcher-1")).toEqual(OK);
+		expect(fake.bridge.presence).toHaveBeenCalledWith(
+			'{"agent":null,"dispatcher":"dispatcher-1"}'
+		);
 	});
 
 	it("throws when the core doesn't start", () => {

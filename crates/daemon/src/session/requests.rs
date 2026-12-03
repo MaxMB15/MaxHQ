@@ -83,6 +83,10 @@ const STILL_CLONING: &str = "this folder is still being cloned";
 /// How many sub-agents deep a lead's session is looked for.
 const MAX_NESTING: usize = 16;
 
+/// The most agents a client's [`ClientMessage::Watching`] may name, far
+/// more than any screen shows.
+const MAX_WATCHING: usize = 1024;
+
 /// What a client is told when it acts on an agent whose container can't be
 /// reached.
 pub(super) const UNREACHABLE: &str =
@@ -156,6 +160,10 @@ impl Manager {
             }
             ClientMessage::CloseTimeline { agent } => {
                 self.close_timeline(conn, *agent);
+                return;
+            }
+            ClientMessage::Watching { agents } => {
+                self.watching(conn, agents);
                 return;
             }
             ClientMessage::FindPaths { key, agent, query } => {
@@ -1718,6 +1726,8 @@ impl Manager {
             return;
         };
         viewer.open.insert(agent, limit);
+        // Opened since the last look, so its events stay till the next.
+        self.idle.unopened.remove(&agent);
         if !self.timelines.contains_key(&agent) && !self.held.contains_key(&self.lead_of(agent)) {
             match lead {
                 Some(lead) if self.hub.get(&EntityKey::Agent(agent)).is_none() => {
@@ -1863,6 +1873,17 @@ impl Manager {
             viewer.open.remove(&agent);
         }
         self.drop_unwatched([agent]);
+    }
+
+    /// Notes which of a client's open timelines someone looks at, for idle
+    /// release. A view coming back counts again at the next look, and its
+    /// agent's idle time starts over then. A CLI already let go starts again
+    /// at the next message, as when a timeline opens, so a glance costs
+    /// nothing.
+    fn watching(&mut self, conn: u64, agents: &[AgentId]) {
+        if let Some(viewer) = self.clients.get_mut(&conn) {
+            viewer.watching = Some(agents.iter().take(MAX_WATCHING).copied().collect());
+        }
     }
 
     /// A client's connection ended.

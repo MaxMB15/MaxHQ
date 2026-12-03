@@ -1383,5 +1383,8 @@
 	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "Alle agents op {{name}} delen hooguit zoveel kernen. Alleen Linux houdt ze daaraan.",
 	"Memory by agent": "Geheugen per agent",
 	"Legend": "Legenda",
-	"Agents that use the most": "Agents die het meest gebruiken"
+	"Agents that use the most": "Agents die het meest gebruiken",
+	"Unload hidden conversations after": "Verborgen gesprekken vrijgeven na",
+	"An agent you can't see, such as a tab behind another or a screen you left, keeps its conversation loaded this long. Then it unloads to save memory and loads again when you come back. Never keeps them all loaded, which uses more memory.": "Een agent die je niet ziet, zoals een tabblad achter een ander of een scherm dat je verliet, houdt zijn gesprek zo lang geladen. Daarna wordt het vrijgegeven om geheugen te sparen en laadt het opnieuw als je terugkomt. Nooit houdt ze allemaal geladen, wat meer geheugen kost.",
+	"the hidden conversations setting": "de instelling voor verborgen gesprekken"
 }

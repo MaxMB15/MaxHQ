@@ -1383,5 +1383,8 @@
 	"All agents on {{name}} share at most this many cores. Only Linux holds them to it.": "Alle Agenten auf {{name}} teilen sich höchstens so viele Kerne. Nur Linux hält sie daran.",
 	"Memory by agent": "Arbeitsspeicher pro Agent",
 	"Legend": "Legende",
-	"Agents that use the most": "Agenten mit dem höchsten Verbrauch"
+	"Agents that use the most": "Agenten mit dem höchsten Verbrauch",
+	"Unload hidden conversations after": "Verborgene Gespräche entladen nach",
+	"An agent you can't see, such as a tab behind another or a screen you left, keeps its conversation loaded this long. Then it unloads to save memory and loads again when you come back. Never keeps them all loaded, which uses more memory.": "Ein Agent, den du nicht siehst, etwa ein Tab hinter einem anderen oder ein Bildschirm, den du verlassen hast, hält sein Gespräch so lange geladen. Danach wird es entladen, um Speicher zu sparen, und lädt neu, wenn du zurückkommst. Nie hält alle geladen, was mehr Speicher braucht.",
+	"the hidden conversations setting": "die Einstellung für verborgene Gespräche"
 }

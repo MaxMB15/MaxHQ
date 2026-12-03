@@ -8,7 +8,7 @@
 //! `session/load` for an ACP agent, and a thread resume for Codex, whose
 //! app-server stops once none of its threads is in use.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use maxhq_protocol::ids::{AccountId, AgentId, SessionId};
@@ -36,6 +36,8 @@ pub(super) struct Idle {
     /// activity doesn't show, such as an open pane. Its idle time counts
     /// from then too.
     kept: HashMap<AgentId, Timestamp>,
+    /// The timelines no client had open at the last look.
+    pub(super) unopened: HashSet<AgentId>,
 }
 
 impl Idle {
@@ -58,6 +60,7 @@ impl Manager {
         }
         self.idle.next_check = Some(now + CHECK_EVERY);
         self.finds.age();
+        self.forget_unopened_events();
         if self.winding.is_some() {
             return;
         }
@@ -90,6 +93,30 @@ impl Manager {
             }
         }
         self.stop_unused_servers(None);
+    }
+
+    /// Forgets the events of each timeline no client opened since the last
+    /// look, so a client that left a minute ago can still catch up. A
+    /// timeline can keep thousands of them, and one that comes back later
+    /// gets a reset.
+    fn forget_unopened_events(&mut self) {
+        let open: HashSet<AgentId> = self
+            .clients
+            .values()
+            .flat_map(|viewer| viewer.open.keys().copied())
+            .collect();
+        let unopened: HashSet<AgentId> = self
+            .timelines
+            .keys()
+            .filter(|agent| !open.contains(agent))
+            .copied()
+            .collect();
+        for agent in unopened.intersection(&self.idle.unopened) {
+            if let Some(timeline) = self.timelines.get_mut(agent) {
+                timeline.forget_events();
+            }
+        }
+        self.idle.unopened = unopened;
     }
 
     /// Lets go of the CLIs this device runs for `account`'s agents, after
@@ -192,13 +219,15 @@ impl Manager {
     }
 
     /// Whether something keeps an agent's CLI running for now: what
-    /// [`Self::in_use`] names, or a pane you have open.
+    /// [`Self::in_use`] names, or a pane you look at. A pane open in a
+    /// hidden or unfocused window doesn't, once its app says so.
     pub(super) fn kept(&self, lead: AgentId, session: SessionId) -> bool {
         let mut agents = self.subs_of(lead);
         agents.push(lead);
-        let watched = self.clients.values().any(|viewer| {
-            viewer.person && agents.iter().any(|agent| viewer.open.contains_key(agent))
-        });
+        let watched = self
+            .clients
+            .values()
+            .any(|viewer| viewer.person && agents.iter().any(|agent| viewer.watches(agent)));
         watched || self.in_use(lead, session)
     }
 

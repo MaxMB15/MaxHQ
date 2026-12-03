@@ -241,6 +241,7 @@ Set Prefer on a strong server so agents land there first, and leave a laptop on 
 The Resources card on a device's tab keeps agents from holding memory they don't use.
 
 - Idle agents, Stop idle CLIs after: maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message. Pick Never, 15 or 30 minutes, or 1, 2, 4 or 8 hours. It's 1 hour by default.
+- An agent you're watching doesn't count as idle: one in a pane of the MaxHQ window you're using, or in front on a phone with the app open. A pane in a hidden window or one you've left for another app, or a phone in the background, doesn't keep the CLI running. Its conversation stays open.
 - Memory, Recent items kept in memory per agent: maxd keeps this many of each agent's newest items in memory, and the rest on disk until you scroll back. It's 256 by default.
 - History kept per agent: past this size, an agent's oldest items leave its timeline on this device. They stay in the agent's own history. It's 256 MB by default.
 

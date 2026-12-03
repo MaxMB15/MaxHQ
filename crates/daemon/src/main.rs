@@ -727,9 +727,10 @@ async fn serve() -> Result<Stopped, RunError> {
         path: data.join(hooks::PORT_FILE),
         source,
     })?;
+    let masters = paths::runtime_dir().map(|runtime| peer_masters(&runtime));
     let peers = peers::Files::system().map(|files| {
         let pins = maxhq_client::pinned::Pins::default();
-        let client = maxhq_client::Client::peers(pins.clone(), paths::runtime_dir());
+        let client = maxhq_client::Client::peers(pins.clone(), masters);
         peers::Peers::new(
             hub.device().id,
             files,
@@ -905,9 +906,22 @@ async fn serve() -> Result<Stopped, RunError> {
     // Held agents keep running in their holders, and the next maxd
     // reconnects to them.
     sessions.shutdown().await;
+    // The links' SSH masters would outlive it, each with a folder.
+    peers::shutdown().await;
     // Dropping the listener removes the socket file.
     drop(listener);
     Ok(stopped)
+}
+
+/// Where the links' SSH masters go under `runtime`, once the folders a
+/// `maxd` before this one left there are gone. Nothing else removes them,
+/// and this one holds the socket, so none is still in use.
+fn peer_masters(runtime: &Path) -> PathBuf {
+    let swept = maxhq_client::masters::sweep(runtime);
+    if swept > 0 {
+        info!(swept, "removed the SSH master folders an earlier maxd left");
+    }
+    maxhq_client::masters::peer_dir(runtime)
 }
 
 /// Why [`serve`] stopped.

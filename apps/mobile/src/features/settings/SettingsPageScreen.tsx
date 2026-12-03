@@ -3,8 +3,9 @@
 
 // A page Settings opens, as the desktop's App group has them: the agent
 // list's shelves and snooze options, the composer, the port prompts above
-// the conversation, notifications, the dispatcher, and the agent tools. The agent list's settings stay on this
-// phone; the others keep where they kept before.
+// the conversation, notifications, the dispatcher, the agent tools, and
+// memory. The agent list's and memory's settings stay on this phone; the
+// others keep where they kept before.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -22,6 +23,7 @@ import { SendSection } from "../agent/SendSection";
 import { DispatcherSection } from "../dispatcher/DispatcherSection";
 import { keepInboxPrefs, useInboxPrefs } from "../inbox/prefs";
 import { AgentToolsPage } from "./AgentTools";
+import { LingerSection } from "./LingerSection";
 import { SnoozeOptions } from "./SnoozeOptions";
 
 export type SettingsPage = Screens["SettingsPage"]["page"];
@@ -44,6 +46,8 @@ export const settingsPageTitle = (
 			return t("Dispatcher");
 		case "agent-tools":
 			return t("Agent tools");
+		case "memory":
+			return t("Memory");
 	}
 };
 
@@ -85,6 +89,8 @@ const Body = ({ page }: { page: SettingsPage }) => {
 			return <DispatcherSection />;
 		case "agent-tools":
 			return <AgentToolsPage />;
+		case "memory":
+			return <LingerSection />;
 	}
 };
 

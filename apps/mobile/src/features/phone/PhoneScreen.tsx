@@ -48,6 +48,7 @@ const APP_PAGES: readonly SettingsPage[] = [
 	"notifications",
 	"dispatcher",
 	"agent-tools",
+	"memory",
 ];
 
 /** The rows that open the app's pages. */

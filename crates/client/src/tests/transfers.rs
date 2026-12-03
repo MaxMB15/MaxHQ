@@ -23,28 +23,6 @@ const ANY_ROOM: Room = Room {
     keep_at_most: 0,
 };
 
-/// A folder of its own for one test, removed when it drops.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("maxhq-client-{}", IdempotencyKey::generate()));
-        std::fs::create_dir_all(&path).unwrap();
-        Self(std::fs::canonicalize(path).unwrap())
-    }
-
-    fn join(&self, path: &str) -> PathBuf {
-        self.0.join(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// A frame from the client.
 #[derive(Debug)]
 enum Got {

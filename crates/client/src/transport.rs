@@ -270,6 +270,12 @@ pub(crate) trait Transport: Send + Sync + 'static {
     /// shell said it has no `sh`. Only the system's SSH tells hosts apart.
     fn shell_is_windows(&self, _host: &str) {}
 
+    /// Closes every SSH master, for a `maxd` that's stopping. Only
+    /// openssh's masters outlive it, so only pinned links close any.
+    fn close_masters(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
     /// Runs one fixed command on an SSH host over its master, logging in
     /// first if there's none. Only the system `ssh` runs commands.
     #[cfg(feature = "system-ssh")]

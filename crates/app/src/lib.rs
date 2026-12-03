@@ -225,6 +225,7 @@ impl<C: Connector> App<C> {
     /// it showed alert again, and lets go of the timelines it watched.
     pub fn close_window(&self, window: &str) {
         self.view.forget_window(window);
+        self.devices.set_watching(self.view.watching());
         self.release_window(window);
     }
 }

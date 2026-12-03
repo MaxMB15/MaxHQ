@@ -97,17 +97,24 @@ describe("shownIn", () => {
 	const focusedOnB: DockLike = { groups: [group("a"), group("b")], activeGroup: group("b") };
 
 	it("has a focused pane only while the window has focus", () => {
-		expect(shownIn(focusedOnB, ON_SCREEN)).toEqual({ focused: "b", visible: ["a", "b"] });
+		expect(shownIn(focusedOnB, ON_SCREEN)).toEqual({
+			focused: "b",
+			visible: ["a", "b"],
+			active: true,
+		});
 		expect(shownIn(focusedOnB, { focused: false, visible: true })).toEqual({
 			focused: null,
 			visible: ["a", "b"],
+			active: false,
 		});
 	});
 
 	it("shows nothing from a window off screen or with no panes", () => {
-		const nothing: Shown = { focused: null, visible: [] };
+		const nothing: Shown = { focused: null, visible: [], active: false };
 		expect(shownIn(focusedOnB, { focused: true, visible: false })).toEqual(nothing);
-		expect(shownIn(null, ON_SCREEN)).toEqual(nothing);
+		// With focus but no panes, it still takes focus from the other windows.
+		expect(shownIn(null, ON_SCREEN)).toEqual({ ...nothing, active: true });
+		expect(shownIn(null, { focused: false, visible: true })).toEqual(nothing);
 	});
 
 	it("has no focused pane when the active group is hidden", () => {
@@ -115,7 +122,7 @@ describe("shownIn", () => {
 			groups: [group("a")],
 			activeGroup: group("b", { visible: false }),
 		};
-		expect(shownIn(shown, ON_SCREEN)).toEqual({ focused: null, visible: ["a"] });
+		expect(shownIn(shown, ON_SCREEN)).toEqual({ focused: null, visible: ["a"], active: true });
 	});
 });
 
@@ -127,10 +134,18 @@ describe("what a real layout shows", () => {
 			pane(api, "b");
 			pane(api, "c", { direction: "right" });
 		});
-		expect(shownIn(api, ON_SCREEN)).toEqual({ focused: "c", visible: ["b", "c"] });
+		expect(shownIn(api, ON_SCREEN)).toEqual({
+			focused: "c",
+			visible: ["b", "c"],
+			active: true,
+		});
 
 		act(() => api.getPanel("a")?.api.setActive());
-		expect(shownIn(api, ON_SCREEN)).toEqual({ focused: "a", visible: ["a", "c"] });
+		expect(shownIn(api, ON_SCREEN)).toEqual({
+			focused: "a",
+			visible: ["a", "c"],
+			active: true,
+		});
 	});
 
 	it("shows a floating pane", () => {
@@ -144,7 +159,11 @@ describe("what a real layout shows", () => {
 			if (b) api.addFloatingGroup(b);
 		});
 		expect(api.groups).toHaveLength(2);
-		expect(shownIn(api, ON_SCREEN)).toEqual({ focused: "b", visible: ["a", "b"] });
+		expect(shownIn(api, ON_SCREEN)).toEqual({
+			focused: "b",
+			visible: ["a", "b"],
+			active: true,
+		});
 	});
 
 	it("shows only the maximized group while one is", () => {
@@ -157,10 +176,14 @@ describe("what a real layout shows", () => {
 			const b = api.getPanel("b");
 			if (b) api.maximizeGroup(b);
 		});
-		expect(shownIn(api, ON_SCREEN)).toEqual({ focused: "b", visible: ["b"] });
+		expect(shownIn(api, ON_SCREEN)).toEqual({ focused: "b", visible: ["b"], active: true });
 
 		act(() => api.exitMaximizedGroup());
-		expect(shownIn(api, ON_SCREEN)).toEqual({ focused: "b", visible: ["a", "b"] });
+		expect(shownIn(api, ON_SCREEN)).toEqual({
+			focused: "b",
+			visible: ["a", "b"],
+			active: true,
+		});
 	});
 });
 
@@ -195,14 +218,16 @@ describe("watchShown", () => {
 		const stop = watchShown(services);
 		const detach = panesOf(services).attach(api);
 		await settle();
-		expect(setShown.mock.calls).toEqual([[{ focused: null, visible: [] }]]);
+		expect(setShown.mock.calls).toEqual([[{ focused: null, visible: [], active: true }]]);
 
 		act(() => {
 			pane(api, "a");
 			pane(api, "b", { direction: "right" });
 		});
 		await settle();
-		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: "b", visible: ["a", "b"] }]);
+		expect(setShown.mock.calls.at(-1)).toEqual([
+			{ focused: "b", visible: ["a", "b"], active: true },
+		]);
 		const count = setShown.mock.calls.length;
 
 		window.dispatchEvent(new Event("focus"));
@@ -223,26 +248,32 @@ describe("watchShown", () => {
 			pane(api, "a");
 		});
 		await settle();
-		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: "a", visible: ["a"] }]);
+		expect(setShown.mock.calls.at(-1)).toEqual([
+			{ focused: "a", visible: ["a"], active: true },
+		]);
 
 		focus.mockReturnValue(false);
 		window.dispatchEvent(new Event("blur"));
 		await settle();
-		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: null, visible: ["a"] }]);
+		expect(setShown.mock.calls.at(-1)).toEqual([
+			{ focused: null, visible: ["a"], active: false },
+		]);
 
 		const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
 		document.dispatchEvent(new Event("visibilitychange"));
 		await settle();
-		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: null, visible: [] }]);
+		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: null, visible: [], active: false }]);
 
 		hidden.mockReturnValue("visible");
 		document.dispatchEvent(new Event("visibilitychange"));
 		await settle();
-		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: null, visible: ["a"] }]);
+		expect(setShown.mock.calls.at(-1)).toEqual([
+			{ focused: null, visible: ["a"], active: false },
+		]);
 
 		act(() => services.ui.getState().setMode("devices"));
 		await settle();
-		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: null, visible: [] }]);
+		expect(setShown.mock.calls.at(-1)).toEqual([{ focused: null, visible: [], active: false }]);
 
 		detach();
 		stop();
