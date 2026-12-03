@@ -19,7 +19,7 @@ Pair a phone from Settings in MaxHQ on your computer, with a code you scan in Ma
 4. Click Show the code. The Pairing code shows.
 5. On the phone, open MaxHQ, type This phone's name and choose Scan the code. Without the camera, use Or paste the code, then Pair.
 
-The phone then lists the devices it can reach. If the code ran out, the phone says "That pairing is over. Start again on the Mac." Click Show a new code. A new code doesn't cancel the one before, which still works until its 10 minutes end. A device lets at most four pairings wait at once; past that it says to try again in a few minutes.
+The phone then lists the devices it can reach. If the code ran out, the phone says "That pairing is over. Start again on the Mac." Through a Windows PC it says the PC there, and through a Linux computer the computer. Click Show a new code. A new code doesn't cancel the one before, which still works until its 10 minutes end. A device lets at most four pairings wait at once; past that it says to try again in a few minutes.
 
 ## What the phone app does
 <!-- id: phones/app -->
@@ -110,7 +110,7 @@ With it off, the phone can still follow your agents and act on the ones that run
 - Change a project's settings, end test machine leases and accept licences.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show greyed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones."
+It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show greyed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## Remove a phone or pair it again
 <!-- id: phones/remove -->
