@@ -158,6 +158,21 @@ impl Next {
             true
         }
     }
+
+    /// Forgets the repositories no longer watched, and the PRs no longer
+    /// read on a timer: only a linked PR that may still be open is.
+    fn forget(&mut self, repos: &BTreeMap<String, (RepoName, Vec<Watched>)>) {
+        let open: HashSet<&PullKey> = repos
+            .values()
+            .flat_map(|(_, agents)| agents)
+            .flat_map(|agent| &agent.pulls)
+            .filter(|link| pulls::open(link))
+            .map(|link| &link.key)
+            .collect();
+        self.lists.retain(|key, _| repos.contains_key(key));
+        self.pulls.retain(|pull, _| open.contains(pull));
+        self.warned.retain(|key, _| repos.contains_key(key));
+    }
 }
 
 struct Watcher {
@@ -195,12 +210,7 @@ impl Watcher {
     async fn pass(&self) -> Option<Polled<Vec<Found>>> {
         let repos = watched(&self.hub, self.clock.wall());
         let due = self.due.take();
-        {
-            let mut next = self.next();
-            next.lists.retain(|key, _| repos.contains_key(key));
-            next.pulls.retain(|pull, _| repos.contains_key(&pull.repo));
-            next.warned.retain(|key, _| repos.contains_key(key));
-        }
+        self.next().forget(&repos);
         let (mut read, mut failed) = (0, 0);
         let mut found = Vec::new();
         for (key, (repo, agents)) in &repos {
@@ -490,7 +500,68 @@ fn budget(pacing: Pacing) -> cadence::Budget {
 
 #[cfg(test)]
 mod tests {
-    use super::Next;
+    use maxhq_protocol::pulls::{LinkSource, Mergeable, ReviewState};
+
+    use super::*;
+
+    fn link(repo: &str, number: u64, source: LinkSource, state: Option<PullState>) -> PullLink {
+        let snapshot = state.map(|state| PullSnapshot {
+            title: "A change".into(),
+            state,
+            draft: false,
+            author: "someone".into(),
+            head: "feature".into(),
+            base: "main".into(),
+            head_sha: "abc".into(),
+            checks: ChecksState::None,
+            mergeable: Mergeable::Unknown,
+            review: ReviewState::None,
+            additions: 1,
+            deletions: 1,
+            updated_at: Timestamp(1),
+            merged_at: None,
+        });
+        PullLink {
+            key: pulls::key(repo, number),
+            source,
+            at: Timestamp(1),
+            snapshot,
+            watch: None,
+        }
+    }
+
+    #[test]
+    fn only_linked_prs_that_may_be_open_keep_their_next_read() {
+        let repo = RepoName::parse("owner/app").unwrap();
+        let agent = Watched {
+            id: AgentId::generate(),
+            branch: None,
+            pulls: vec![
+                link("owner/app", 1, LinkSource::Agent, Some(PullState::Open)),
+                link("owner/app", 2, LinkSource::Branch, None),
+                link("owner/app", 3, LinkSource::Created, Some(PullState::Merged)),
+                link("owner/app", 4, LinkSource::Dismissed, Some(PullState::Open)),
+            ],
+            last_activity_at: Timestamp(1),
+        };
+        let repos = BTreeMap::from([(repo.key(), (repo, vec![agent]))]);
+        let mut next = Next::default();
+        let now = Instant::now();
+        // 5 matched a branch and was never linked, and nobody watches the
+        // other repo any more.
+        for number in 1..=5 {
+            next.pulls.insert(pulls::key("owner/app", number), now);
+        }
+        next.pulls.insert(pulls::key("owner/gone", 1), now);
+        next.lists.insert("owner/app".into(), now);
+        next.lists.insert("owner/gone".into(), now);
+
+        next.forget(&repos);
+        let mut kept: Vec<u64> = next.pulls.keys().map(|pull| pull.number).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, [1, 2]);
+        assert_eq!(next.lists.keys().collect::<Vec<_>>(), ["owner/app"]);
+    }
 
     #[test]
     fn the_same_error_is_news_once_until_the_repo_reads() {

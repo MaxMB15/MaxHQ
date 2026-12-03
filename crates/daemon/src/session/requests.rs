@@ -1856,7 +1856,8 @@ impl Manager {
             self.outside.remove(&agent);
             self.reads.remove(&agent);
             if let Some(timeline) = self.timelines.remove(&agent) {
-                self.retired.insert(agent, timeline.seq().0);
+                self.retire(agent, &timeline);
+                self.finds.forget(agent);
             }
         }
         if self.outside.is_empty() {

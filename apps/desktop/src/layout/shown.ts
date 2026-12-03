@@ -8,6 +8,7 @@
 // screen: the active pane of each group, docked or floating.
 
 import type { DockviewApi } from "dockview-react";
+import { useSyncExternalStore } from "react";
 
 import { markSeenIfLooking } from "@/app/open-agent";
 import type { Services } from "@/app/services";
@@ -69,11 +70,21 @@ export const shownIn = (dock: DockLike | null, window: WindowState): Shown => {
 	};
 };
 
+const windowVisible = () => document.visibilityState !== "hidden";
+
 /** The state of the window this runs in, from the document. */
 export const windowState = (): WindowState => ({
 	focused: document.hasFocus(),
-	visible: document.visibilityState !== "hidden",
+	visible: windowVisible(),
 });
+
+const onVisibility = (notify: () => void) => {
+	document.addEventListener("visibilitychange", notify);
+	return () => document.removeEventListener("visibilitychange", notify);
+};
+
+/** Whether the window this runs in is on screen, kept current. */
+export const useWindowVisible = (): boolean => useSyncExternalStore(onVisibility, windowVisible);
 
 // Every dockview event after which a different pane may show.
 const watchDock = (api: DockviewApi, changed: () => void): (() => void) => {

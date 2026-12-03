@@ -371,6 +371,35 @@ fn a_restart_mark_shows_until_the_agents_restart_and_outlasts_an_apply() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_removed_worktree_is_forgotten_and_the_apply_goes_on() {
+    let setup = setup(None);
+    let (workspace, repo) = setup.folder("repo");
+    setup
+        .delivery
+        .set_project(setup.project, setup.skills.clone())
+        .unwrap();
+    let worktree = setup.dir.path().join("worktree");
+    fs::create_dir_all(worktree.join(".git/info")).unwrap();
+    setup.delivery.ensure(&place(workspace, &worktree)).unwrap();
+    assert_eq!(setup.published().checkouts.len(), 1);
+
+    // The skill copies are read-only, so the tree is made writable first.
+    crate::skills::apply::writable(&worktree).unwrap();
+    fs::remove_dir_all(&worktree).unwrap();
+    setup.delivery.clone().apply(setup.project).await.unwrap();
+    let paths: Vec<String> = setup
+        .published()
+        .checkouts
+        .into_iter()
+        .map(|checkout| checkout.path)
+        .collect();
+    assert_eq!(paths, [repo.display().to_string()]);
+    let state = setup.delivery.lock();
+    assert!(!state.seen.contains_key(&worktree));
+    assert!(!state.folders[&setup.project].contains(&worktree));
+}
+
+#[tokio::test]
 async fn a_container_gets_its_set_on_a_read_only_disk_once_and_links_to_it() {
     let mut state = IncusState::default();
     state.add(

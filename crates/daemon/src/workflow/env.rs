@@ -69,6 +69,12 @@ impl Envs {
         self.lock().remove(folder);
     }
 
+    /// Whether a scan of `folder` is kept.
+    #[cfg(test)]
+    pub(super) fn has(&self, folder: &Path) -> bool {
+        self.lock().contains_key(folder)
+    }
+
     /// The variables for an agent starting in `cwd`: those of the nearest
     /// followed folder holding it, or of a scan of `cwd` itself. A scan past
     /// [`SCAN_WAIT`] goes on alone: this agent starts without its variables,

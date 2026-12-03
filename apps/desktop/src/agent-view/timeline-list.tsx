@@ -54,19 +54,21 @@ const SCROLL_KEYS = new Set(["PageUp", "ArrowUp", "Home", "PageDown", "ArrowDown
 // What sits above the first item.
 type Top = "more" | "error" | "start" | "none";
 
-// Where a list was when it unmounted, by agent.
+// Where a list was when it unmounted, by the timeline it showed. A
+// timeline closed for good takes its place with it.
 type Snapshot = {
-	readonly timeline: Timeline;
 	readonly offset: number;
 	readonly measurements: VirtualItem[];
 	readonly following: boolean;
 	readonly seen: ItemId | null;
 };
 
-const snapshots = new Map<AgentId, Snapshot>();
+let snapshots = new WeakMap<Timeline, Snapshot>();
 
 /** Forgets where every list was, for tests. */
-export const clearSnapshots = () => snapshots.clear();
+export const clearSnapshots = () => {
+	snapshots = new WeakMap();
+};
 
 const isTyping = (target: EventTarget) =>
 	target instanceof HTMLElement &&
@@ -230,10 +232,7 @@ const TimelineListView = ({
 	const hasOlder = useStore(store, (s) => s.hasOlder);
 	const loadingOlder = useStore(store, (s) => s.loadingOlder);
 
-	const [saved] = useState(() => {
-		const snapshot = snapshots.get(agent);
-		return snapshot?.timeline === timeline ? snapshot : undefined;
-	});
+	const [saved] = useState(() => snapshots.get(timeline));
 	const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
 	const [following, setFollowing] = useState(saved?.following ?? true);
 	const [seen, setSeen] = useState<ItemId | null>(saved?.seen ?? null);
@@ -315,17 +314,16 @@ const TimelineListView = ({
 		latest.current = { following, seen };
 	});
 
-	// Keep the place for the next mount of this agent.
+	// Keep the place for the next mount on this timeline.
 	useEffect(
 		() => () => {
-			snapshots.set(agent, {
-				timeline,
+			snapshots.set(timeline, {
 				offset: virtualizer.scrollOffset ?? 0,
 				measurements: virtualizer.takeSnapshot(),
 				...latest.current,
 			});
 		},
-		[agent, timeline, virtualizer]
+		[timeline, virtualizer]
 	);
 
 	// Also once the scroller mounts: a timeline that was already loaded is ready

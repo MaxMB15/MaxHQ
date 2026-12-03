@@ -9,7 +9,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useFold } from "@maxhq/shared/agent-view/find-context";
@@ -34,6 +34,7 @@ import { Elapsed } from "../../ui/Elapsed";
 import { ChevronDown, ChevronRight, CircleCheck, CircleX } from "../../ui/glyphs";
 import { MarkdownText } from "../../ui/MarkdownText";
 import { useFeed } from "./feed-context";
+import { keepWork, lastWork, readsOwnTimeline } from "./sub-agent-work";
 
 type Item = Extract<TimelineItem, { kind: "subagent" }>;
 
@@ -62,12 +63,23 @@ const Meta = ({ item, work }: { item: Item; work: Work }) => {
 	);
 };
 
-// A sub-agent with a timeline of its own.
-const OwnMeta = ({ agent, item }: { agent: AgentId; item: Item }) => {
+// A sub-agent with a timeline of its own, read while it runs or its report
+// shows. Otherwise the card shows what it last counted.
+const OwnMeta = ({ agent, item, open }: { agent: AgentId; item: Item; open: boolean }) =>
+	readsOwnTimeline(item.status, open) ? (
+		<ReadMeta agent={agent} item={item} />
+	) : (
+		<Meta item={item} work={lastWork(item.id)} />
+	);
+
+const ReadMeta = ({ agent, item }: { agent: AgentId; item: Item }) => {
 	const { source } = useServices();
 	const timeline = useTimeline(source, agent);
 	const work = useWork(timeline.store, everything, isOpen(item.status), true);
-	return <Meta item={item} work={work} />;
+	const { tools, partial } = work;
+	useEffect(() => keepWork(item.id, { tools, partial, now: null }), [item.id, tools, partial]);
+	// Until its timeline loads, what the card counted before.
+	return <Meta item={item} work={work.tools !== null ? work : lastWork(item.id)} />;
 };
 
 // A sub-agent whose steps sit after its card in the lead's timeline.
@@ -129,7 +141,7 @@ export const SubAgentCard = ({ item }: { item: Item }) => {
 					{item.description}
 				</Text>
 				{item.subagent ? (
-					<OwnMeta agent={item.subagent} item={item} />
+					<OwnMeta agent={item.subagent} item={item} open={open && hasResult} />
 				) : (
 					<NestedMeta item={item} />
 				)}

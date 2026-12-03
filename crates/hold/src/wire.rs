@@ -27,6 +27,16 @@ pub(crate) const MAX_LINE: usize = 64 * 1024 * 1024;
 /// with every byte escaped as JSON's `\u00XX`, and room for what's around it.
 const MAX_MESSAGE: usize = 6 * MAX_LINE + 1024 * 1024;
 
+/// The most room a read buffer keeps between lines. A holder lives for
+/// weeks, so one long line mustn't leave its buffer that size for good.
+pub(crate) const KEEP_BUF: usize = 64 * 1024;
+
+/// Empties a read buffer, giving back any room past [`KEEP_BUF`].
+pub(crate) fn clear_buf(buf: &mut Vec<u8>) {
+    buf.clear();
+    buf.shrink_to(KEEP_BUF);
+}
+
 /// From a client to the holder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -139,7 +149,7 @@ where
     R: AsyncBufRead + Unpin,
     T: DeserializeOwned,
 {
-    buf.clear();
+    clear_buf(buf);
     let read = reader.take(cap as u64 + 1).read_until(b'\n', buf).await?;
     if read == 0 {
         return Ok(None);
@@ -179,6 +189,23 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         assert!(buf.len() <= 1025, "{}", buf.len());
+    }
+
+    #[tokio::test]
+    async fn a_long_message_gives_its_room_back_on_the_next_read() {
+        let long = serde_json::to_vec(&"x".repeat(1 << 20)).unwrap();
+        let both = [&long[..], b"\n\"short\"\n"].concat();
+        let mut reader = both.as_slice();
+        let mut buf = Vec::new();
+        let read: Option<String> = recv_within(&mut reader, &mut buf, MAX_MESSAGE)
+            .await
+            .unwrap();
+        assert_eq!(read.map(|text| text.len()), Some(1 << 20));
+        let read: Option<String> = recv_within(&mut reader, &mut buf, MAX_MESSAGE)
+            .await
+            .unwrap();
+        assert_eq!(read.as_deref(), Some("short"));
+        assert!(buf.capacity() <= KEEP_BUF, "{}", buf.capacity());
     }
 
     /// `ToHolder` as holders before keys have it, word for word.

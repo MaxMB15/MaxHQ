@@ -328,7 +328,8 @@ pub struct Limits {
     /// How much of that stderr goes in [`Exit::stderr_tail`].
     pub stderr_tail: usize,
     /// How many bytes of recent output the holder keeps in memory, so a
-    /// client catching up rarely reads the disk.
+    /// client catching up rarely reads the disk. A client further behind
+    /// reads the older lines from the log.
     pub memory_tail: usize,
     /// How long a holder stays up after the CLI ends when no client has
     /// seen the end.
@@ -341,7 +342,7 @@ impl Default for Limits {
             rotate_at: 64 * 1024 * 1024,
             stderr_cap: 1024 * 1024,
             stderr_tail: 64 * 1024,
-            memory_tail: 4 * 1024 * 1024,
+            memory_tail: 1024 * 1024,
             linger: Duration::from_secs(10 * 60),
         }
     }

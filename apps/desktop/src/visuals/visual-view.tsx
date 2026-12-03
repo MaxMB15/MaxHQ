@@ -174,7 +174,8 @@ export const VisualView = ({ visual }: { visual: VisualTransfer }) => {
  * page this window doesn't have, as after a restart, closes.
  */
 export const VisualPaneFor = ({ pageKey, close }: { pageKey: string; close: () => void }) => {
-	const visual = visualPage(pageKey);
+	// Read once, so the pane keeps its page after the window lets go of it.
+	const [visual] = useState(() => visualPage(pageKey));
 	useEffect(() => {
 		if (!visual) close();
 	}, [visual, close]);

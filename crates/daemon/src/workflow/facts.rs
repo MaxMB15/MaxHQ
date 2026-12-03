@@ -139,6 +139,9 @@ impl World for HubWorld {
             |e| matches!(e, Entity::WorkflowRun(_)),
             runs.into_iter().map(Entity::WorkflowRun),
         );
+    }
+
+    fn forget_gone(&self) {
         // Notes of agents that left the hub are no use to anyone.
         let agents: HashSet<AgentId> = self
             .hub
@@ -228,15 +231,19 @@ fn state(activity: &Activity) -> AgentState {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::time::{Duration, Instant};
 
     use maxhq_protocol::guest::GuestAgentState;
     use maxhq_protocol::ids::{BootId, DeviceId};
     use maxhq_protocol::model::{AgentLink, Control, Device, Vendor, Workspace};
     use maxhq_protocol::state::Change;
     use maxhq_protocol::timeline::ItemStatus;
+    use maxhq_workflow::fake::MemFiles;
 
     use super::*;
     use crate::session::clock::FakeClock;
+    use crate::workflow::env::Envs;
+    use crate::workflow::follow::{Follower, TICK};
     use crate::workflow::notes::tests::ran;
 
     fn world() -> HubWorld {
@@ -388,5 +395,29 @@ mod tests {
         let kept = w.commands(lead);
         assert_eq!(kept.len(), 4);
         assert!(kept[0].starts_with('6') && kept[3].starts_with('9'));
+    }
+
+    #[test]
+    fn notes_of_an_agent_that_left_go_on_the_next_tick() {
+        let w = world();
+        let (app, _) = folder(&w, "app");
+        let lead = agent(&w, "lead", app, None, Activity::Busy);
+        let stays = agent(&w, "stays", app, None, Activity::Busy);
+        for id in [lead, stays] {
+            w.notes
+                .item(id, &ran(id, "make test", ItemStatus::Completed), true);
+        }
+        let mut follower = Follower::new(w.hub.device().id, Envs::default(), Duration::ZERO);
+        let files = MemFiles::default();
+        let now = Instant::now();
+        follower.tick(&files, &w, now);
+
+        // No run changes, so nothing is published again.
+        w.hub.apply([Change::Remove {
+            key: EntityKey::Agent(lead),
+        }]);
+        follower.tick(&files, &w, now + TICK);
+        assert!(w.commands(lead).is_empty());
+        assert_eq!(w.commands(stays), ["make test"]);
     }
 }

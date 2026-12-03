@@ -52,8 +52,17 @@ import { TimelineList } from "./timeline-list";
 import { useAutoOpen } from "./auto-open";
 import { useTimeline } from "./use-timeline";
 
-/** One agent's conversation. Fills its parent's height. */
-export const AgentView = ({ agent }: { agent: Agent }) => {
+/**
+ * One agent's conversation. Fills its parent's height. `onSending` hears
+ * when the composer starts and ends a send.
+ */
+export const AgentView = ({
+	agent,
+	onSending,
+}: {
+	agent: Agent;
+	onSending?: (sending: boolean) => void;
+}) => {
 	const { source, ui } = useServices();
 	const timeline = useTimeline(agent.id);
 	useAutoOpen(agent.id, timeline);
@@ -182,6 +191,7 @@ export const AgentView = ({ agent }: { agent: Agent }) => {
 							queued={queued}
 							timeline={timeline.store}
 							dropTarget={pane}
+							onSending={onSending}
 						/>
 					</ErrorBoundary>
 				) : null}

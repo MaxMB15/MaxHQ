@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Hands the data source and the view store to every screen, and keeps the
-// view current and the drafts saved while the app runs. On the phone's
-// core, it also tells the core when the app comes to the screen or leaves
-// it, and when the phone changes networks.
+// Hands the data source and the view store to every screen, keeps the view
+// current and the drafts saved while the app runs, and lets a deleted
+// agent's box go. On the phone's core, it also tells the core when the app
+// comes to the screen or leaves it, and when the phone changes networks.
 
 import NetInfo from "@react-native-community/netinfo";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
@@ -22,6 +22,7 @@ import {
 
 import type { PhoneCalls } from "./data/native-source";
 import { watchDrafts } from "./features/agent/saved-drafts";
+import { dropGoneBoxes } from "./features/composer/box";
 
 /** What every screen reaches through `useServices`. */
 export type Services = {
@@ -52,6 +53,7 @@ export const ServicesProvider = ({
 	const [services] = useState<Services>(() => ({ source, phone, view: createViewStore() }));
 	useEffect(() => connectView(services.view, services.source), [services]);
 	useEffect(() => watchDrafts(services.view), [services]);
+	useEffect(() => dropGoneBoxes(services.view, services.source), [services]);
 	useEffect(() => {
 		const { phone } = services;
 		if (!phone) return;

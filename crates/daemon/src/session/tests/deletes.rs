@@ -3,6 +3,7 @@
 
 //! Deleting an agent: what goes with it, the stop that comes first, the
 //! agents that can't be deleted, and why a deleted agent never comes back.
+//! Also what goes with a sub-agent its CLI says is gone.
 
 use super::*;
 
@@ -120,4 +121,72 @@ async fn an_agent_from_a_terminal_or_a_sub_agent_isnt_deleted() {
     assert!(h.hub.get(&EntityKey::Agent(sub.id)).is_some());
     assert!(h.holders.stops(session).is_empty());
     assert!(h.db.deleted().unwrap().is_empty());
+}
+
+/// Waits until the manager keeps `agent`'s timeline, or doesn't.
+async fn keeps_timeline(h: &Harness, agent: AgentId, want: bool) {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while h.sessions.kept().await.timelines.contains(&agent) != want {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the manager never got to keeping the timeline: {want}"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Adds a sub-agent to `lead` whose timeline holds the reply `id`.
+async fn sub_with_reply(h: &Harness, lead: AgentId, session: SessionId, id: &str) -> AgentId {
+    let sub = add_sub(h, lead, session).await.id;
+    let say = Say {
+        timeline: vec![upsert(
+            sub,
+            reply(sub, id, "found it", ItemStatus::Completed),
+        )],
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+    keeps_timeline(h, sub, true).await;
+    sub
+}
+
+/// The CLI says the sub-agents finished.
+async fn subs_gone(h: &Harness, session: SessionId, subs: &[AgentId]) {
+    let say = Say {
+        gone: subs.to_vec(),
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+}
+
+#[tokio::test]
+async fn a_sub_agent_that_goes_takes_its_timeline_unless_it_is_open() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(None).await;
+    let closed = sub_with_reply(&h, lead, session, "s0").await;
+    let open = sub_with_reply(&h, lead, session, "s1").await;
+    let (_, items, _) = reset(h.open(open, None, 50).await);
+    assert_eq!(ids(&items), ["s1"]);
+
+    subs_gone(&h, session, &[closed, open]).await;
+    keeps_timeline(&h, closed, false).await;
+    keeps_timeline(&h, open, true).await;
+    assert!(h.sessions.kept().await.timelines.contains(&lead));
+}
+
+#[tokio::test]
+async fn a_dropped_timeline_is_forgotten_once_a_new_one_starts_above_it_anyway() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(None).await;
+    let first = sub_with_reply(&h, lead, session, "s0").await;
+    subs_gone(&h, session, &[first]).await;
+    keeps_timeline(&h, first, false).await;
+    assert_eq!(h.sessions.kept().await.retired, 1);
+
+    // A second later every new timeline starts above the first one's seq.
+    h.clock.advance(Duration::from_secs(1));
+    let second = sub_with_reply(&h, lead, session, "s1").await;
+    subs_gone(&h, session, &[second]).await;
+    keeps_timeline(&h, second, false).await;
+    assert_eq!(h.sessions.kept().await.retired, 1);
 }

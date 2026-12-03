@@ -5,6 +5,8 @@
 //! samples `maxd` and every holder's process tree each 5 seconds and keeps
 //! the last hour. [`Monitor::read`] cuts that into buckets and finds the
 //! busiest processes, and [`load`] reads the device's free CPU and memory.
+//! Once a minute the task also measures what each process holds in memory,
+//! as [`Monitor::memory`] gives it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -13,13 +15,14 @@ use std::time::Duration;
 use maxhq_hold::{Found, Holds};
 use maxhq_protocol::ids::{AgentId, SessionId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, ContainerUse, ProcessUse, UseBucket};
-use maxhq_protocol::model::WorkspaceLocation;
+use maxhq_protocol::model::{Activity, WorkspaceLocation};
 use maxhq_protocol::state::Entity;
 use maxhq_protocol::time::Timestamp;
 use tracing::warn;
 
 use crate::hub::Hub;
 use crate::incus::{Incus, InstanceName};
+use crate::memory;
 
 pub mod collect;
 pub mod history;
@@ -31,6 +34,8 @@ use history::{HistoryRecorder, HISTORY_RETENTION_MS};
 
 /// How often the task samples.
 const SAMPLE_EVERY: Duration = Duration::from_secs(5);
+/// How many samples go by between two memory measures.
+const SAMPLES_PER_MEASURE: u64 = memory::MEASURE_EVERY.as_secs() / SAMPLE_EVERY.as_secs();
 /// The shortest bucket, one sample long.
 const MIN_BUCKET_SECS: u32 = 5;
 /// The most buckets one read gives.
@@ -53,7 +58,25 @@ pub struct Owner {
 #[derive(Default)]
 struct Kept {
     history: HistoryRecorder,
-    owners: HashMap<u32, Owner>,
+    /// Whose each root was, and when it last was a root.
+    owners: HashMap<u32, (Owner, u64)>,
+}
+
+impl Kept {
+    /// Keeps `sample`, with whose its roots are, and forgets whose a root
+    /// was once no sample kept can have it.
+    fn record(&mut self, sample: &Sample, owners: HashMap<u32, Owner>) {
+        let now = sample.sampled_at_ms;
+        self.history.record(sample);
+        self.owners
+            .extend(owners.into_iter().map(|(pid, owner)| (pid, (owner, now))));
+        self.owners
+            .retain(|_, (_, seen)| now.saturating_sub(*seen) <= HISTORY_RETENTION_MS);
+    }
+
+    fn owner(&self, pid: u32) -> Option<Owner> {
+        self.owners.get(&pid).map(|(owner, _)| *owner)
+    }
 }
 
 /// Samples `maxd` and its holders in the background.
@@ -61,6 +84,7 @@ pub struct Monitor {
     hub: Hub,
     incus: Option<Incus>,
     kept: Mutex<Kept>,
+    memory: Mutex<memory::Watch>,
 }
 
 impl Monitor {
@@ -71,6 +95,7 @@ impl Monitor {
             hub,
             incus,
             kept: Mutex::new(Kept::default()),
+            memory: Mutex::new(memory::Watch::default()),
         });
         let task = Arc::clone(&monitor);
         tokio::spawn(async move { task.run(holds).await });
@@ -90,44 +115,45 @@ impl Monitor {
         }
         let mut tick = tokio::time::interval(SAMPLE_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
+        for count in 0u64.. {
             tick.tick().await;
-            let (roots, owners) = self.roots(&holds).await;
+            let agents = Running::all(&self.hub);
+            let (roots, holders) = roots(&holds).await;
+            let owners = owners(&holders, &agents);
+            let measure = (count % SAMPLES_PER_MEASURE == 0).then(|| {
+                let sessions: Vec<_> = agents.iter().map(|a| (a.agent, a.session)).collect();
+                (holders, sessions)
+            });
             let collector = Arc::clone(&collector);
-            let Ok(sample) =
-                tokio::task::spawn_blocking(move || lock(&collector).sample(&roots)).await
+            let Ok((sample, usage)) = tokio::task::spawn_blocking(move || {
+                let sample = lock(&collector).sample(&roots);
+                let usage = measure.map(|(holders, sessions)| {
+                    memory::Usage::measure(&sample, &holders, &sessions)
+                });
+                (sample, usage)
+            })
+            .await
             else {
                 warn!("the diagnostics sampler stopped");
                 return;
             };
-            let mut kept = lock(&self.kept);
-            kept.history.record(&sample);
-            kept.owners.extend(owners);
+            lock(&self.kept).record(&sample, owners);
+            if let Some(usage) = usage {
+                let busy = agents
+                    .iter()
+                    .filter(|a| a.busy)
+                    .map(|a| a.session)
+                    .collect();
+                lock(&self.memory).record(usage, &busy);
+            }
         }
     }
 
-    /// `maxd` and every live holder, with the agent each holder runs.
-    async fn roots(&self, holds: &Holds) -> (Vec<Root>, HashMap<u32, Owner>) {
-        let mut roots = vec![Root {
-            pid: std::process::id(),
-            start_time_ms: None,
-        }];
-        let agents = agents_by_session(&self.hub);
-        let mut owners = HashMap::new();
-        let sessions = holds.list().unwrap_or_default();
-        for session in sessions {
-            let Ok(Found::Live { holder_pid }) = holds.find(session).await else {
-                continue;
-            };
-            roots.push(Root {
-                pid: holder_pid,
-                start_time_ms: None,
-            });
-            if let Some(owner) = agents.get(&session) {
-                owners.insert(holder_pid, *owner);
-            }
-        }
-        (roots, owners)
+    /// The newest measure of what `maxd`, each holder and each agent's CLI
+    /// hold in memory, taken once a minute.
+    #[allow(dead_code)] // For memory limits to read.
+    pub fn memory(&self) -> Option<Arc<memory::Usage>> {
+        lock(&self.memory).latest()
     }
 
     /// What was used over the last `window_secs`, in buckets of
@@ -138,7 +164,13 @@ impl Monitor {
             let kept = lock(&self.kept);
             let window_ms = u64::from(window_secs) * 1_000;
             let samples = kept.history.read(window_ms, now);
-            summarize(&samples, &kept.owners, window_secs, bucket_secs, now)
+            summarize(
+                &samples,
+                |pid| kept.owner(pid),
+                window_secs,
+                bucket_secs,
+                now,
+            )
         };
         let (containers, error) = match &self.incus {
             Some(incus) => containers(incus, &self.hub).await,
@@ -159,40 +191,81 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Each agent with a session, by that session.
-fn agents_by_session(hub: &Hub) -> HashMap<SessionId, Owner> {
-    hub.snapshot()
-        .entities
-        .into_iter()
-        .filter_map(|entity| match entity {
-            Entity::Agent(agent) => agent.session.map(|session| {
-                (
-                    session,
-                    Owner {
-                        agent: agent.id,
-                        workspace: agent.workspace,
-                    },
-                )
+/// An agent with a session.
+struct Running {
+    agent: AgentId,
+    workspace: WorkspaceId,
+    session: SessionId,
+    /// Whether it's at work.
+    busy: bool,
+}
+
+impl Running {
+    /// Every agent with a session.
+    fn all(hub: &Hub) -> Vec<Self> {
+        hub.pick(|entity| match entity {
+            Entity::Agent(agent) => agent.session.map(|session| Self {
+                agent: agent.id,
+                workspace: agent.workspace,
+                session,
+                busy: matches!(
+                    agent.activity,
+                    Activity::Starting | Activity::Busy | Activity::BusyInSubagents
+                ),
             }),
             _ => None,
         })
+    }
+}
+
+/// `maxd` and every live holder, with each holder's session by its process
+/// ID.
+async fn roots(holds: &Holds) -> (Vec<Root>, HashMap<u32, SessionId>) {
+    let mut roots = vec![Root {
+        pid: std::process::id(),
+        start_time_ms: None,
+    }];
+    let mut holders = HashMap::new();
+    for session in holds.list().unwrap_or_default() {
+        let Ok(Found::Live { holder_pid }) = holds.find(session).await else {
+            continue;
+        };
+        roots.push(Root {
+            pid: holder_pid,
+            start_time_ms: None,
+        });
+        holders.insert(holder_pid, session);
+    }
+    (roots, holders)
+}
+
+/// The agent each holder runs, by the holder's process ID.
+fn owners(holders: &HashMap<u32, SessionId>, agents: &[Running]) -> HashMap<u32, Owner> {
+    let by_session: HashMap<SessionId, Owner> = agents
+        .iter()
+        .map(|running| {
+            let owner = Owner {
+                agent: running.agent,
+                workspace: running.workspace,
+            };
+            (running.session, owner)
+        })
+        .collect();
+    holders
+        .iter()
+        .filter_map(|(pid, session)| Some((*pid, *by_session.get(session)?)))
         .collect()
 }
 
 /// Incus's totals for each container workspace on the device.
 async fn containers(incus: &Incus, hub: &Hub) -> (Vec<ContainerUse>, Option<String>) {
-    let workspaces: Vec<(WorkspaceId, String)> = hub
-        .snapshot()
-        .entities
-        .into_iter()
-        .filter_map(|entity| match entity {
-            Entity::Workspace(workspace) => match workspace.location {
-                WorkspaceLocation::Container { instance, .. } => Some((workspace.id, instance)),
-                WorkspaceLocation::Folder { .. } => None,
-            },
-            _ => None,
-        })
-        .collect();
+    let workspaces: Vec<(WorkspaceId, String)> = hub.pick(|entity| match entity {
+        Entity::Workspace(workspace) => match &workspace.location {
+            WorkspaceLocation::Container { instance, .. } => Some((workspace.id, instance.clone())),
+            WorkspaceLocation::Folder { .. } => None,
+        },
+        _ => None,
+    });
     let mut used = Vec::new();
     let mut error = None;
     for (workspace, instance) in workspaces {
@@ -226,7 +299,7 @@ fn finite(value: f32) -> f32 {
 /// Buckets and the busiest processes from `samples`, oldest first.
 fn summarize(
     samples: &[Sample],
-    owners: &HashMap<u32, Owner>,
+    owner_of: impl Fn(u32) -> Option<Owner>,
     window_secs: u32,
     bucket_secs: u32,
     now_ms: u64,
@@ -317,7 +390,7 @@ fn summarize(
     let mut top: Vec<ProcessUse> = seen
         .into_values()
         .map(|seen| {
-            let owner = owners.get(&seen.root);
+            let owner = owner_of(seen.root);
             ProcessUse {
                 agent: owner.map(|owner| owner.agent),
                 workspace: owner.map(|owner| owner.workspace),
@@ -394,7 +467,7 @@ mod tests {
             ),
         ];
 
-        let (buckets, top) = summarize(&samples, &owners, 60, 10, now);
+        let (buckets, top) = summarize(&samples, |pid| owners.get(&pid).copied(), 60, 10, now);
 
         assert_eq!(buckets.len(), 6);
         assert_eq!(buckets[0].started_at, Timestamp(0));
@@ -422,11 +495,46 @@ mod tests {
     }
 
     #[test]
+    fn whose_a_root_was_is_forgotten_once_no_kept_sample_has_it() {
+        let owner = Owner {
+            agent: AgentId::generate(),
+            workspace: WorkspaceId::generate(),
+        };
+        let mut kept = Kept::default();
+        kept.record(&sample(0, Vec::new()), HashMap::from([(200, owner)]));
+        kept.record(&sample(HISTORY_RETENTION_MS, Vec::new()), HashMap::new());
+        assert_eq!(kept.owner(200), Some(owner), "a sample of the hour has it");
+
+        kept.record(
+            &sample(HISTORY_RETENTION_MS + 5_000, Vec::new()),
+            HashMap::new(),
+        );
+        assert_eq!(kept.owner(200), None);
+        assert!(kept.owners.is_empty());
+    }
+
+    #[test]
+    fn each_holder_is_put_down_to_the_agent_in_its_session() {
+        let (session, other) = (SessionId::generate(), SessionId::generate());
+        let agent = AgentId::generate();
+        let running = Running {
+            agent,
+            workspace: WorkspaceId::generate(),
+            session,
+            busy: false,
+        };
+        let holders = HashMap::from([(200, session), (300, other)]);
+        let owners = owners(&holders, &[running]);
+        assert_eq!(owners.len(), 1);
+        assert_eq!(owners.get(&200).map(|owner| owner.agent), Some(agent));
+    }
+
+    #[test]
     fn a_read_keeps_to_the_bucket_limits() {
-        let (buckets, top) = summarize(&[], &HashMap::new(), 3_600, 1, 3_600_000);
+        let (buckets, top) = summarize(&[], |_| None, 3_600, 1, 3_600_000);
         assert_eq!(buckets.len(), 720);
         assert!(top.is_empty());
-        let (buckets, _) = summarize(&[], &HashMap::new(), 7_200, 60, 7_200_000);
+        let (buckets, _) = summarize(&[], |_| None, 7_200, 60, 7_200_000);
         assert_eq!(buckets.len(), 60);
     }
 
@@ -436,7 +544,7 @@ mod tests {
             1_000,
             vec![process(1, 1, f32::NAN, 0), process(2, 1, f32::INFINITY, 0)],
         )];
-        let (buckets, top) = summarize(&samples, &HashMap::new(), 60, 60, 2_000);
+        let (buckets, top) = summarize(&samples, |_| None, 60, 60, 2_000);
         for bucket in &buckets {
             assert!(bucket.avg_cpu.is_finite() && bucket.max_cpu.is_finite());
         }
@@ -452,7 +560,7 @@ mod tests {
     #[test]
     fn only_the_ten_busiest_are_given() {
         let processes = (1..=15).map(|pid| process(pid, 1, pid as f32, 0)).collect();
-        let (_, top) = summarize(&[sample(1_000, processes)], &HashMap::new(), 60, 60, 2_000);
+        let (_, top) = summarize(&[sample(1_000, processes)], |_| None, 60, 60, 2_000);
         let pids: Vec<u32> = top.iter().map(|p| p.pid).collect();
         assert_eq!(pids, (6..=15).rev().collect::<Vec<_>>());
     }
