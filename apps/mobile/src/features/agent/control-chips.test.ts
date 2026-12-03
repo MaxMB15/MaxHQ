@@ -6,9 +6,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { ControlGrant, Entity } from "@maxhq/shared/bindings";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { agent, device, entities, NOW, workspace } from "@maxhq/shared/test/build";
+import { takeBack } from "@maxhq/shared/agent-access/control";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
-import { controlChips, takeBack } from "./control-chips";
+import { controlChips } from "./control-chips";
 
 const DONE: ActionResult = { status: "ok", data: { status: "done" } };
 
@@ -78,15 +79,13 @@ describe("controlChips", () => {
 	});
 });
 
-describe("takeBack", () => {
+describe("Take back from a chip", () => {
 	it("sends the holder's device and the target's", async () => {
 		const takeBackControl = vi.fn(async () => DONE);
 		const source = { takeBackControl } as unknown as DataSource;
-		const chips = controlChips(
-			view([grant("planner", "notes", "devbox"), grant("notes", "review", "mac")]),
-			"notes"
-		);
-		for (const chip of chips) expect(await takeBack(source, chip)).toBeNull();
+		const v = view([grant("planner", "notes", "devbox"), grant("notes", "review", "mac")]);
+		const chips = controlChips(v, "notes");
+		for (const chip of chips) expect(await takeBack(source, v, chip.grant)).toBeNull();
 		expect(takeBackControl.mock.calls).toEqual([
 			["notes", "devbox", "review", "mac"],
 			["planner", "mac", "notes", "devbox"],
@@ -100,14 +99,20 @@ describe("takeBack", () => {
 				error: { kind: "not_connected", device: "Mac" },
 			}),
 		} as unknown as DataSource;
-		const [chip] = controlChips(view([grant("planner", "review", "mac")]), "planner");
-		expect(await takeBack(source, chip!)).toBe(
+		const v = view([grant("planner", "review", "mac")]);
+		const [chip] = controlChips(v, "planner");
+		expect(await takeBack(source, v, chip!.grant)).toBe(
 			"Couldn't take control back. Mac isn't connected."
 		);
-		const gone = controlChips(view([grant("ghost", "review", "mac")]), "review")[0]!;
-		expect(gone.label).toBe("Controlled by This agent");
-		expect(await takeBack(source, gone)).toBe(
-			"Couldn't take control back. MaxHQ doesn't know where the agent runs yet."
-		);
+	});
+
+	it("names a holder that's gone, and takes back at the device whose list keeps it", async () => {
+		const takeBackControl = vi.fn(async () => DONE);
+		const source = { takeBackControl } as unknown as DataSource;
+		const v = view([grant("ghost", "review", "mac")]);
+		const gone = controlChips(v, "review")[0]!;
+		expect(gone.label).toBe("Controlled by This agent is gone");
+		expect(await takeBack(source, v, gone.grant)).toBeNull();
+		expect(takeBackControl.mock.calls).toEqual([["ghost", "mac", "review", "mac"]]);
 	});
 });

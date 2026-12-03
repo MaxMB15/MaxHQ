@@ -11,12 +11,13 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import { StyleSheet, Text, View } from "react-native";
 
 import { controlRisk } from "@maxhq/shared/agent-access/control";
+import { type ControlAsk, loopLine } from "@maxhq/shared/agent-access/pill-level";
 import type { ControlUntil } from "@maxhq/shared/bindings";
 import { listInWords } from "@maxhq/shared/status/format";
 
 import { color, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
-import { type ControlAsk, factsLine, loopLine } from "./levels";
+import { factsLine } from "./levels";
 
 const UNTIL: readonly { readonly until: ControlUntil; readonly label: () => string }[] = [
 	{ until: "revoked", label: () => t("Until taken back") },
@@ -51,7 +52,7 @@ export const ControlConfirm = ({
 			{asks.map((ask) => {
 				const facts = factsLine(ask.facts, holder);
 				return (
-					<View key={ask.target} style={styles.ask}>
+					<View key={ask.ref.agent} style={styles.ask}>
 						<Text style={styles.line}>{controlRisk(holder, ask.title)}</Text>
 						{facts ? <Text style={styles.facts}>{facts}</Text> : null}
 						{ask.loop ? (

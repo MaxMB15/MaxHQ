@@ -9,11 +9,10 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { levelLabel } from "@maxhq/shared/agent-access/reach-lines";
+import { type PillLevel, pillLevelWord } from "@maxhq/shared/agent-access/pill-level";
 
 import { color, size, tint } from "../../theme";
 import { NeedsSwitch } from "../phone/everything";
-import type { PillLevel } from "./levels";
 
 export const PillLevels = ({
 	levels,
@@ -41,7 +40,7 @@ export const PillLevels = ({
 						<Pressable
 							key={each.index}
 							accessibilityRole="button"
-							accessibilityLabel={`${each.pill.title}, ${levelLabel(each.level)}`}
+							accessibilityLabel={`${each.pill.title}, ${pillLevelWord(each.level)}`}
 							accessibilityHint={
 								each.readOnly === null
 									? t("Switches the pill between Read and Control")
@@ -60,7 +59,7 @@ export const PillLevels = ({
 								{each.pill.title}
 							</Text>
 							<Text style={[styles.level, control && styles.controlText]}>
-								{levelLabel(each.level)}
+								{pillLevelWord(each.level)}
 							</Text>
 						</Pressable>
 					);

@@ -1411,9 +1411,6 @@
 	"iPhone photos are often HEIC, which only a Mac reads. On, one you attach for an agent on Linux or Windows goes as a JPEG. Off sends it as it is, and that agent can't read it.": "iPhone photos are often HEIC, which only a Mac reads. On, one you attach for an agent on Linux or Windows goes as a JPEG. Off sends it as it is, and that agent can't read it.",
 	"Couldn't change the HEIC setting: {{message}}": "Couldn't change the HEIC setting: {{message}}",
 	"Who": "Who",
-	"Starts agents": "Starts agents",
-	"Reaches": "Reaches",
-	"Expires": "Expires",
 	"Open {{name}}'s access": "Open {{name}}'s access",
 	"Agents allowed to run or reach agents": "Agents allowed to run or reach agents",
 	"Give access from the agent's menu": "Give access from the agent's menu"

@@ -17,12 +17,8 @@ import { useServices, useView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { SECONDARY } from "@/settings/controls";
 import type { Agent, ControlGrant } from "@maxhq/shared/bindings";
-import {
-	controlFailure,
-	controlsHeldBy,
-	controlsOver,
-	takeBackGrant,
-} from "@maxhq/shared/agent-access/control";
+import { controlsHeldBy, controlsOver, takeBack } from "@maxhq/shared/agent-access/control";
+import { agentName } from "@maxhq/shared/agent-access/grant";
 import { formatClock } from "@maxhq/shared/status/format";
 
 /** The look of a header chip. */
@@ -51,7 +47,7 @@ const ControlChip = ({
 	const [open, setOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const name = (agent: string) => view.tables.agent.get(agent)?.title || t("This agent is gone");
+	const name = (agent: string) => agentName(view, agent);
 	const holder = name(grant.holder);
 	const target = name(grant.target);
 	const other = side === "holder" ? grant.target : grant.holder;
@@ -68,19 +64,13 @@ const ControlChip = ({
 				})
 			: t("Since your message at {{time}} · until you take it back", { time });
 
-	const takeBack = async () => {
+	const takeBackNow = async () => {
 		setBusy(true);
 		setError(null);
-		try {
-			const failure = controlFailure(await takeBackGrant(services.source, view, grant));
-			if (failure) setError(failure);
-			else setOpen(false);
-		} catch (e) {
-			console.warn("Couldn't take back control", e);
-			setError(t("Couldn't {{what}}. Try again.", { what: t("take back control") }));
-		} finally {
-			setBusy(false);
-		}
+		const failure = await takeBack(services.source, view, grant);
+		setBusy(false);
+		if (failure) setError(failure);
+		else setOpen(false);
 	};
 
 	return (
@@ -101,7 +91,7 @@ const ControlChip = ({
 					type="button"
 					className={SECONDARY}
 					disabled={busy}
-					onClick={() => void takeBack()}
+					onClick={() => void takeBackNow()}
 				>
 					{t("Take back control")}
 				</button>

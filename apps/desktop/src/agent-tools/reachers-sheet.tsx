@@ -20,9 +20,9 @@ import type { ActionResult } from "@maxhq/shared/data/source";
 import { controlFailure, takeBackGrant } from "@maxhq/shared/agent-access/control";
 import {
 	grantWithPick,
-	levelWord,
 	pickNote,
 	type Reacher,
+	reacherLine,
 	reachCandidates,
 	reachersOf,
 	withoutAgent,
@@ -160,11 +160,7 @@ const Body = ({ agent }: { agent: Agent }) => {
 			) : (
 				<ul aria-label={t("Who can reach this agent")} className="flex flex-col gap-1.5">
 					{rows.map((row) => (
-						<ReachRow
-							key={row.key}
-							title={row.name}
-							detail={`${levelWord(row.level)} · ${row.why}`}
-						>
+						<ReachRow key={row.key} title={row.name} detail={reacherLine(row)}>
 							{button(row)}
 						</ReachRow>
 					))}

@@ -11,11 +11,10 @@
 import { Repeat } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import type { Agent, AgentId, ControlUntil, Permission } from "@maxhq/shared/bindings";
-import { controlFacts, controlRisk } from "@maxhq/shared/agent-access/control";
-import { holdsControl } from "@maxhq/shared/agent-access/grant";
+import type { Agent, AgentId, ControlUntil } from "@maxhq/shared/bindings";
+import { controlRisk } from "@maxhq/shared/agent-access/control";
+import { type ControlAsk, loopLine } from "@maxhq/shared/agent-access/pill-level";
 import { modeRisk } from "@maxhq/shared/agent-access/reach-card";
-import type { AgentRef } from "@maxhq/shared/pills/draft";
 import { deviceName } from "@maxhq/shared/view/select";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { useView } from "@/app/services";
@@ -47,27 +46,14 @@ type Target = {
 	readonly across: string | null;
 };
 
-const targetOf = (
-	view: ViewState,
-	permissions: readonly Permission[],
-	holder: Agent,
-	holderName: string,
-	ref: AgentRef
-): Target => {
-	const name = view.tables.agent.get(ref.agent)?.title || ref.title;
-	const facts = controlFacts(view, holder.id, ref.agent);
+const targetOf = (view: ViewState, holderName: string, ask: ControlAsk): Target => {
+	const { ref, title: name, facts } = ask;
 	const where = facts.deviceName ?? deviceName(view, ref.device);
-	const values = { holder: holderName, target: name };
 	return {
 		agent: ref.agent,
 		name,
 		risk: `${controlRisk(holderName, name)} ${modeRisk(name, where, facts.mode)}`,
-		loop: holdsControl(view, permissions, ref.agent, holder.id)
-			? translate(
-					"{{target}} already controls {{holder}}, so they would control each other.",
-					values
-				)
-			: null,
+		loop: ask.loop ? loopLine(name, holderName) : null,
 		across:
 			facts.crossesDevices && facts.holderDevice !== null
 				? translate("{{holder}} runs on {{device}}, so this reaches another device.", {
@@ -82,25 +68,23 @@ const targetOf = (
 export const ControlConfirm = ({
 	holder,
 	asks,
-	permissions,
 	onAnswer,
 }: {
 	holder: Agent;
-	asks: readonly AgentRef[];
-	permissions: readonly Permission[];
+	asks: readonly ControlAsk[];
 	onAnswer: (answer: ControlAnswer) => void;
 }) => {
 	useI18n();
 	const view = useView((state) => state.view);
 	const [until, setUntil] = useState<ControlUntil>("revoked");
 	const [ticked, setTicked] = useState<ReadonlySet<AgentId>>(
-		() => new Set(asks.map((ref) => ref.agent))
+		() => new Set(asks.map((ask) => ask.ref.agent))
 	);
 	const box = useRef<HTMLElement>(null);
 	useEffect(() => box.current?.focus(), []);
 
 	const holderName = holder.title || translate("This agent");
-	const targets = asks.map((ref) => targetOf(view, permissions, holder, holderName, ref));
+	const targets = asks.map((ask) => targetOf(view, holderName, ask));
 	const several = targets.length > 1;
 	const [first] = targets;
 	const title =
