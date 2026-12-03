@@ -524,7 +524,7 @@
 	"Stopped on an error": "Stopped on an error",
 	"Needs input": "Needs input",
 	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen.": "A permission, a question or a secret. Open it to answer. Deny also works from the lock screen.",
-	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen._android": "A permission, a question or a secret. Open it to answer. Deny also works from the notification and opens MaxHQ once the phone is unlocked.",
+	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen._android": "A permission, a question or a secret. Open it to answer. Deny also works from the notification without opening MaxHQ, once the phone is unlocked.",
 	"Error": "Error",
 	"An agent stopped on an error": "An agent stopped on an error",
 	"Finished": "Finished",
@@ -1762,5 +1762,6 @@
 	"In the terminal · Open on the Mac_windows": "In the terminal · Open on the PC",
 	"In the terminal · Open on the Mac_linux": "In the terminal · Open on the computer",
 	"Waiting for keys · Open on the Mac_windows": "Waiting for keys · Open on the PC",
-	"Waiting for keys · Open on the Mac_linux": "Waiting for keys · Open on the computer"
+	"Waiting for keys · Open on the Mac_linux": "Waiting for keys · Open on the computer",
+	"A permission, a question or a secret. Open it to answer. Deny also works from the notification and opens MaxHQ once the phone is unlocked.": "A permission, a question or a secret. Open it to answer. Deny also works from the notification and opens MaxHQ once the phone is unlocked."
 }

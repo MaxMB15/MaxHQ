@@ -967,7 +967,7 @@
 	"Asks you a question": "Te hace una pregunta",
 	"Stopped on an error": "Detenido por un error",
 	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen.": "Un permiso, una pregunta o un dato secreto. Abre el agente para responder. También puedes denegar desde la pantalla de bloqueo.",
-	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen._android": "Un permiso, una pregunta o un dato secreto. Abre el agente para responder. También puedes denegar desde la notificación, y MaxHQ se abre cuando desbloqueas el teléfono.",
+	"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen._android": "Un permiso, una pregunta o un dato secreto. Abre el agente para responder. También puedes denegar desde la notificación sin abrir MaxHQ, cuando desbloqueas el teléfono.",
 	"An agent stopped on an error": "Un agente se ha detenido por un error",
 	"A turn ended while you were away": "Un turno ha terminado mientras estabas fuera",
 	"An agent waits for a usage limit to reset": "Un agente espera a que se restablezca un límite de uso",
@@ -1814,5 +1814,6 @@
 	"In the terminal · Open on the Mac_windows": "En la terminal · Abrir en el PC",
 	"In the terminal · Open on the Mac_linux": "En la terminal · Abrir en el equipo",
 	"Waiting for keys · Open on the Mac_windows": "Esperando teclas · Abrir en el PC",
-	"Waiting for keys · Open on the Mac_linux": "Esperando teclas · Abrir en el equipo"
+	"Waiting for keys · Open on the Mac_linux": "Esperando teclas · Abrir en el equipo",
+	"A permission, a question or a secret. Open it to answer. Deny also works from the notification and opens MaxHQ once the phone is unlocked.": "Un permiso, una pregunta o un dato secreto. Abre el agente para responder. También puedes denegar desde la notificación, y MaxHQ se abre cuando desbloqueas el teléfono."
 }
