@@ -244,6 +244,21 @@ The Resources card on a device's tab keeps agents from holding memory they don't
 - Memory, Recent items kept in memory per agent: maxd keeps this many of each agent's newest items in memory, and the rest on disk until you scroll back. It's 256 by default.
 - History kept per agent: past this size, an agent's oldest items leave its timeline on this device. They stay in the agent's own history. It's 256 MB by default.
 
+## Memory mode and agent caps
+<!-- id: devices/memory-mode -->
+<!-- covers: settings/device/resources -->
+
+The Memory group of the Resources card also sets what maxd does when the device runs short of memory. No setting stops a turn that's running.
+
+- Memory mode, Gentle by default:
+  - Off: MaxHQ leaves memory to the system. Idle agents still stop after the Idle agents time.
+  - Gentle: when the system warns, maxd stops idle agents' CLIs after 10 minutes and restarts big CLIs between turns.
+  - Firm: starts at the first warning, and new turns also wait in a fair line until memory frees up. A message that waits shows Start now, which sends it anyway.
+- Also cap agents at: maxd takes the same steps once all its agents together use more than this, even when the device has room. It's No cap by default.
+- Also cap agents' CPU at, on a Linux device: all agents share at most this many cores. The row says so when maxd's service can't hold them to it.
+
+Under the settings, a bar shows how much of the device's memory agents use, with the agents that use the most. Each agent's menu has its own Memory limit (Auto, 2, 4 or 8 GB, or No limit), Keep loaded and Full speed.
+
 ## Terminals: shell integration
 <!-- id: devices/terminals -->
 <!-- covers: settings/device/terminals -->
