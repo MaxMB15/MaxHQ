@@ -99,4 +99,53 @@ describe("the sample processes", () => {
 			refused("That agent isn't running, so it has no processes to stop.")
 		);
 	});
+
+	it("stops a process for good, even the worker that holds on, and refuses the CLI", async () => {
+		const source = calls();
+		const [cli, , worker] = await list(source, "agent-sidebar-sort");
+		if (!cli || !worker) throw new Error("No processes");
+		expect(await source.stopProcess("agent-w1", worker.pid, worker.start)).toEqual({
+			status: "ok",
+			data: { status: "done" },
+		});
+		expect((await list(source, "agent-sidebar-sort")).map((p) => p.pid)).not.toContain(
+			worker.pid
+		);
+		expect(await source.stopProcess("agent-sidebar-sort", cli.pid, cli.start)).toEqual(
+			refused(
+				"Couldn't stop that process: that's the agent itself, so stop the agent instead"
+			)
+		);
+		expect(await source.stopProcess("agent-sidebar-sort", worker.pid, worker.start)).toEqual(
+			refused(
+				"Couldn't stop that process: that process isn't running in the agent's tree any more"
+			)
+		);
+		expect(await source.stopProcess("agent-nope", 9, 9)).toEqual({
+			status: "error",
+			error: { kind: "not_found", what: "agent agent-nope" },
+		});
+	});
+
+	it("starts a turn only when one waits for memory, and lets any agent's process run", async () => {
+		const waiting = agent({
+			id: "agent-waits",
+			usage: { memory: 0, cli: 0, cpu: 0, waiting: { place: 1 } },
+		});
+		const source = mockProcesses(
+			() => NOW,
+			(id) => [...AGENTS, waiting].find((a) => a.id === id)
+		);
+		expect(await source.startNow("agent-waits")).toEqual({
+			status: "ok",
+			data: { status: "done" },
+		});
+		expect(await source.startNow("agent-gtfs")).toEqual(
+			refused("Nothing of this agent waits for memory.")
+		);
+		expect(await source.letProcessRun("agent-gtfs", 9, 9)).toEqual({
+			status: "ok",
+			data: { status: "done" },
+		});
+	});
 });

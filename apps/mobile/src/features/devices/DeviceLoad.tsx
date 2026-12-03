@@ -26,12 +26,16 @@ import {
 	type ProcessRow,
 	processRows,
 } from "@maxhq/shared/fleet/load";
+import type { DeviceId } from "@maxhq/shared/bindings";
 import type { Diagnostics, UseBucket } from "@maxhq/shared/fleet/wire";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { useAppActive, useServices } from "../../services";
 import { color, font, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { confirm } from "../../ui/choose";
+import { loadStop, stopFromLoad, stopProcessQuestion } from "../agent/limits";
 import { Buttons, CardBody, Muted, type Note, NoteLine, type SectionProps } from "./section";
 
 const CHART_HEIGHT = 96;
@@ -80,21 +84,91 @@ const History = ({ buckets }: { buckets: readonly UseBucket[] }) => {
 	);
 };
 
-const ProcessLine = memo(function ProcessLine({ row }: { row: ProcessRow }) {
+const ProcessLine = memo(function ProcessLine({
+	row,
+	stop,
+	stopping,
+	failure,
+	onStop,
+}: {
+	row: ProcessRow;
+	/** The process's own name, under a row an agent's process can stop from. */
+	stop: string | null;
+	stopping: boolean;
+	failure: string | null;
+	onStop: (row: ProcessRow) => void;
+}) {
+	const { t } = useI18n();
 	return (
-		<View style={[styles.process, styles.line]} accessible>
-			<Text numberOfLines={1} style={styles.processName}>
-				{row.name}
-			</Text>
-			<Text style={styles.number}>{row.cpu}</Text>
-			<Text style={[styles.number, styles.muted]}>{row.peak}</Text>
-			<Text style={[styles.number, styles.memory]}>{row.memory}</Text>
+		<View style={styles.line}>
+			<View style={styles.process} accessible>
+				<Text numberOfLines={1} style={styles.processName}>
+					{row.name}
+				</Text>
+				<Text style={styles.number}>{row.cpu}</Text>
+				<Text style={[styles.number, styles.muted]}>{row.peak}</Text>
+				<Text style={[styles.number, styles.memory]}>{row.memory}</Text>
+			</View>
+			{stop !== null ? (
+				<View style={styles.stop}>
+					<Text numberOfLines={1} style={styles.stopName}>
+						{stop}
+					</Text>
+					<Button
+						label={stopping ? t("Stopping") : t("Stop")}
+						hint={t("Stop {{name}}", { name: stop })}
+						small
+						disabled={stopping}
+						onPress={() => onStop(row)}
+					/>
+				</View>
+			) : null}
+			{failure !== null ? (
+				<Text accessibilityLiveRegion="polite" style={styles.failure}>
+					{failure}
+				</Text>
+			) : null}
 		</View>
 	);
 });
 
-const Processes = ({ rows }: { rows: readonly ProcessRow[] }) => {
+const Processes = ({
+	rows,
+	device,
+	diagnostics,
+	view,
+	onStopped,
+}: {
+	rows: readonly ProcessRow[];
+	device: DeviceId;
+	diagnostics: Diagnostics;
+	view: ViewState;
+	/** Reads the list again once a process stopped. */
+	onStopped: () => void;
+}) => {
 	const { t } = useI18n();
+	const { source } = useServices();
+	const [stopping, setStopping] = useState<number | null>(null);
+	const [failure, setFailure] = useState<{ pid: number; text: string } | null>(null);
+	const stopOf = (pid: number) =>
+		loadStop(
+			view,
+			device,
+			diagnostics.top.find((use) => use.pid === pid)
+		);
+	const ask = (row: ProcessRow) => {
+		const stop = stopOf(row.pid);
+		if (!stop) return;
+		confirm(stopProcessQuestion(stop.name), t("Stop"), () => {
+			setStopping(row.pid);
+			setFailure(null);
+			void stopFromLoad(source, stop).then((why) => {
+				setStopping(null);
+				if (why === null) onStopped();
+				else setFailure({ pid: row.pid, text: why });
+			});
+		});
+	};
 	return (
 		<View accessibilityLabel={t("Busiest processes")}>
 			<View style={[styles.process, styles.line]}>
@@ -104,7 +178,14 @@ const Processes = ({ rows }: { rows: readonly ProcessRow[] }) => {
 				<Text style={[styles.number, styles.memory, styles.head]}>{t("Memory")}</Text>
 			</View>
 			{rows.map((row) => (
-				<ProcessLine key={row.pid} row={row} />
+				<ProcessLine
+					key={row.pid}
+					row={row}
+					stop={stopOf(row.pid)?.name ?? null}
+					stopping={stopping === row.pid}
+					failure={failure?.pid === row.pid ? failure.text : null}
+					onStop={ask}
+				/>
 			))}
 		</View>
 	);
@@ -204,7 +285,13 @@ export const DeviceLoad = ({ device, name, live, view }: SectionProps) => {
 						<History buckets={diagnostics.buckets} />
 					) : null}
 					{diagnostics && diagnostics.top.length > 0 ? (
-						<Processes rows={processRows(diagnostics, view)} />
+						<Processes
+							rows={processRows(diagnostics, view)}
+							device={device}
+							diagnostics={diagnostics}
+							view={view}
+							onStopped={() => setReads((n) => n + 1)}
+						/>
 					) : null}
 					<CardBody>
 						<NoteLine note={note} />
@@ -266,4 +353,24 @@ const styles = StyleSheet.create({
 	},
 	muted: { color: color.mutedForeground },
 	memory: { width: 64 },
+	stop: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 8,
+		paddingLeft: 26,
+		paddingRight: 14,
+		paddingBottom: 7,
+	},
+	stopName: {
+		flex: 1,
+		color: color.mutedForeground,
+		fontFamily: font.mono,
+		fontSize: size.tiny,
+	},
+	failure: {
+		color: color.errorText,
+		fontSize: size.meta,
+		paddingHorizontal: 14,
+		paddingBottom: 7,
+	},
 });

@@ -66,6 +66,7 @@ import { usePillField } from "../composer/PillField";
 import { sendDraft } from "../composer/send";
 import { askAutoDefault, autoConsent } from "./auto-consent";
 import { canSend, draftKey, otherSend, sendLabel, sendMode, stopsTurn } from "./compose";
+import { MemoryStrip } from "./MemoryStrip";
 import { QueuedList } from "./Queued";
 import { savedDrafts } from "./saved-drafts";
 import { busySendPref } from "./send-pref";
@@ -368,6 +369,7 @@ export const Composer = ({
 
 	return (
 		<View style={styles.bar}>
+			<MemoryStrip agent={agent} />
 			<QueuedList
 				messages={waiting}
 				now={nowMode(turnOf(agent.activity))}

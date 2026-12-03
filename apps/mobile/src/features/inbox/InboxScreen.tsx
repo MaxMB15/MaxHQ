@@ -79,6 +79,7 @@ import { type SwipeAction, SwipeRow } from "../../ui/SwipeRow";
 import { AdmissionCard } from "../attention/AdmissionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfEvent } from "../attention/prompt";
+import { chipLook } from "../agent/limits";
 import { createRenameDialog } from "../agent/more";
 import { tagOf } from "../macs/macs";
 import { MacSwitch } from "../macs/MacSwitch";
@@ -756,6 +757,8 @@ const AgentRow = ({
 	const meta = phoneRowMeta(view, agent, now);
 	// A lead's latest run, as a chip that opens it, unless selecting.
 	const chip = picked === null ? chipOf(view, agent.id) : null;
+	// What the agent uses, past 1 GB, while memory grows, or while it's busy.
+	const usage = chipLook(agent.usage);
 	const openRun = useOpenRun();
 	const content = (
 		<View style={[styles.row, { paddingLeft: 10 + level * 16 }]}>
@@ -775,6 +778,7 @@ const AgentRow = ({
 			</View>
 			{tag ? <MacTag name={tag} /> : null}
 			{chip ? <RowRunChip chip={chip} /> : null}
+			{usage ? <Pill label={usage.text} tone={usage.hot ? "warn" : "plain"} /> : null}
 			{meta.kind === "input" ? (
 				<Pill label={t("Input")} tone="ready" />
 			) : (
@@ -804,7 +808,7 @@ const AgentRow = ({
 			spoken={spokenRowActions(chip, openRun)}
 			onPress={() => onOpen(agent)}
 			onLongPress={onMore}
-			label={agent.title}
+			label={usage ? `${agent.title}, ${usage.spoken}` : agent.title}
 		>
 			{content}
 		</SwipeRow>

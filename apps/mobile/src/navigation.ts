@@ -81,6 +81,8 @@ export type Screens = {
 	MoveAgent: { readonly agent: AgentId };
 	/** The ports an agent's workspace listens on and the processes it left running. */
 	Running: { readonly agent: AgentId };
+	/** An agent's memory and CPU: its busiest processes with Stop, and its own limits. */
+	AgentLimits: { readonly agent: AgentId };
 	/** A lead agent's sub-agents and its context window. */
 	SubAgents: { readonly agent: AgentId };
 	/** The form that starts an agent, in `project` when one is given. */

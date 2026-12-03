@@ -9,7 +9,18 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import type { PermissionMode } from "@maxhq/shared/bindings";
+import {
+	agentLimitsOf,
+	coreCapOptions,
+	idleUnderPressure,
+	keepsAgentLimits,
+	memoryCapDetail,
+	memoryCapFrom,
+	memoryCapOptions,
+	memoryModeDetail,
+	memoryModeOptions,
+} from "@maxhq/shared/agent-limits/settings";
+import type { MemoryMode, PermissionMode } from "@maxhq/shared/bindings";
 import { failureOf } from "@maxhq/shared/data/failure";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import { wordingFor } from "@maxhq/shared/lib/os";
@@ -38,7 +49,17 @@ import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
 import { CardBody, Muted } from "../devices/section";
 import { EffortRows } from "./device-effort";
-import { type CardProps, isOff, NumberRow, PartNote, PickRow, SwitchRow } from "./device-parts";
+import {
+	type CardProps,
+	isOff,
+	NumberRow,
+	type Part,
+	PartNote,
+	PickRow,
+	SwitchRow,
+} from "./device-parts";
+import { memoryPanel } from "./memory-limits";
+import { MemoryUse } from "./MemoryUse";
 
 const askAuto = (yes: () => void) => confirm(AUTO_QUESTION, AUTO_QUESTION.action, yes);
 
@@ -200,9 +221,14 @@ export const PlacementCard = ({ name, lets, why, saver }: CardProps) => {
 	);
 };
 
-export const IdleCard = ({ lets, why, saver }: CardProps) => {
+export const IdleCard = ({ view, device, lets, why, saver }: CardProps) => {
 	const { t } = useI18n();
 	const { shown, save, noteFor } = saver;
+	// Gentle and Firm release idle agents sooner while memory is short.
+	const sooner =
+		keepsAgentLimits(view, device) && shown.agent_limits.memory_mode !== "off"
+			? ` ${idleUnderPressure()}`
+			: "";
 	return (
 		<Card title={t("Idle agents")} note={t("1 hour by default")}>
 			<PickRow
@@ -211,7 +237,7 @@ export const IdleCard = ({ lets, why, saver }: CardProps) => {
 					why.idle ??
 					t(
 						"maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message."
-					)
+					) + sooner
 				}
 				value={String(shown.idle_release_minutes)}
 				options={idleReleaseOptions(shown.idle_release_minutes)}
@@ -223,12 +249,48 @@ export const IdleCard = ({ lets, why, saver }: CardProps) => {
 	);
 };
 
-export const MemoryCard = ({ lets, why, saver }: CardProps) => {
+export const MemoryCard = ({ view, device, name, lets, why, saver }: CardProps) => {
 	const { t } = useI18n();
 	const { shown, save, noteFor } = saver;
 	const off = isOff(why.memory, lets);
+	// The choices as shown, with the defaults for any the device leaves out.
+	const limits = { ...agentLimitsOf(view, device), ...shown.agent_limits };
+	const limitsOff = isOff(why.agentLimits, lets);
+	const saveLimits = (part: Part, change: Partial<typeof limits>) =>
+		void save(part, { agent_limits: { ...limits, ...change } });
+	const panel = keepsAgentLimits(view, device) ? memoryPanel(view, device, name) : null;
 	return (
 		<Card title={t("Memory")} note={t("256 items and 256 MB per agent by default")}>
+			<PickRow
+				label={t("When {{name}} runs short of memory", { name })}
+				sub={why.agentLimits ?? memoryModeDetail(limits.memory_mode)}
+				value={limits.memory_mode}
+				options={memoryModeOptions()}
+				off={limitsOff}
+				note={noteFor("memoryMode")}
+				onPick={(mode) => saveLimits("memoryMode", { memory_mode: mode as MemoryMode })}
+			/>
+			<PickRow
+				label={t("Also cap agents at")}
+				sub={why.agentLimits ?? memoryCapDetail()}
+				value={String(limits.memory_cap_gib ?? 0)}
+				options={memoryCapOptions(limits.memory_cap_gib)}
+				off={limitsOff}
+				note={noteFor("memoryCap")}
+				onPick={(gib) => saveLimits("memoryCap", { memory_cap_gib: memoryCapFrom(gib) })}
+			/>
+			{view.tables.device.get(device)?.os === "linux" ? (
+				<PickRow
+					label={t("Also cap agents' CPU at")}
+					sub={why.agentLimits ?? t("Agents together use at most this many cores.")}
+					value={String(limits.cores ?? 0)}
+					options={coreCapOptions(limits.cores)}
+					off={limitsOff}
+					note={noteFor("cores")}
+					onPick={(count) => saveLimits("cores", { cores: Number(count) || null })}
+				/>
+			) : null}
+			{panel ? <MemoryUse panel={panel} /> : null}
 			<PickRow
 				label={t("Recent items kept in memory per agent")}
 				sub={
