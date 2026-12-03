@@ -10,6 +10,7 @@ declare function setInterval(handler: () => void, timeout?: number): number;
 declare function clearInterval(id: number | undefined): void;
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 declare function btoa(data: string): string;
+declare function atob(data: string): string;
 // Shaped as the DOM's, so the two declarations merge where both are seen.
 interface Console {
 	warn(...data: unknown[]): void;

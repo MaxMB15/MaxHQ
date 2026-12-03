@@ -14,17 +14,23 @@
 // its own before it says it couldn't show.
 //
 // The viewer sits over the whole app, so a row that scrolls out of the list's
-// window while the agent works doesn't close it.
+// window while the agent works doesn't close it. While it's open a phone turns
+// with the device, so a wide picture can fill the screen on its side, and
+// Save adds the picture to the phone's photos.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { useEffect, useState } from "react";
+import { lockAsync, OrientationLock } from "expo-screen-orientation";
+import { type ReactNode, useEffect, useState } from "react";
 import {
 	Image,
+	type LayoutChangeEvent,
 	Modal,
+	Platform,
 	Pressable,
 	ScrollView,
 	StyleSheet,
+	type StyleProp,
 	Text,
 	useWindowDimensions,
 	View,
@@ -45,17 +51,25 @@ import {
 	useMedia,
 } from "@maxhq/shared/agent-view/media";
 import { morePictures, previewOf, shownPictures } from "@maxhq/shared/agent-view/pictures";
+import { useOutcome } from "@maxhq/shared/lib/outcome";
 
 import { useServices } from "../services";
 import { color, radius, size, tint } from "../theme";
 import { Button } from "./Button";
 import { Spinner } from "./Dot";
 import { Close } from "./Icon";
+import { turningOf } from "./orientation";
+import { savePicture, sharePicture } from "./picture-save";
 import type { BlockPicture } from "./markdown";
 
 /** A picture to show whole: one the app can load now, or one on the agent's device. */
-type Whole = { readonly name: string } & (
-	| { readonly kind: "url"; readonly url: string }
+export type Whole = { readonly name: string } & (
+	| {
+			readonly kind: "url";
+			readonly url: string;
+			/** The file's own name, to save it under, when `name` is a caption. */
+			readonly file?: string;
+	  }
 	| {
 			readonly kind: "device";
 			readonly agent: AgentId;
@@ -80,6 +94,34 @@ export const showPicture = (agent: AgentId, file: AttachmentRef): void =>
 		name: file.name,
 		thumbnail: previewOf(file),
 	});
+
+/** Something showing a picture, called `label`, that shows `whole` on a tap. */
+export const WholeButton = ({
+	whole,
+	label,
+	style,
+	onLayout,
+	children,
+}: {
+	whole: Whole;
+	label: string;
+	style: StyleProp<ViewStyle>;
+	onLayout?: (event: LayoutChangeEvent) => void;
+	children: ReactNode;
+}) => {
+	const { t } = useI18n();
+	return (
+		<Pressable
+			accessibilityRole="imagebutton"
+			accessibilityLabel={t("Show {{name}} full size", { name: label })}
+			onPress={() => showWhole(whole)}
+			onLayout={onLayout}
+			style={style}
+		>
+			{children}
+		</Pressable>
+	);
+};
 
 const percent = (sent: number, total: number) =>
 	total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : null;
@@ -146,23 +188,16 @@ const ShownPicture = ({
 	whole: Whole;
 	onFail: () => void;
 }) => {
-	const { t } = useI18n();
-
 	const natural = useNaturalSize(url, onFail);
 	return natural ? (
-		<Pressable
-			accessibilityRole="imagebutton"
-			accessibilityLabel={t("Show {{name}} full size", { name: label })}
-			onPress={() => showWhole(whole)}
-			style={[styles.frame, frameOf(natural)]}
-		>
+		<WholeButton whole={whole} label={label} style={[styles.frame, frameOf(natural)]}>
 			<Image
 				source={{ uri: url }}
 				resizeMode="contain"
 				onError={onFail}
 				style={StyleSheet.absoluteFill}
 			/>
-		</Pressable>
+		</WholeButton>
 	) : (
 		<View style={[styles.frame, styles.waiting]} />
 	);
@@ -232,7 +267,7 @@ const DevicePicture = ({
 					key={media.url}
 					url={media.url}
 					label={label}
-					whole={{ kind: "url", url: media.url, name: label }}
+					whole={{ kind: "url", url: media.url, name: label, file: name }}
 					onFail={() =>
 						void mediaLost(source, agent, path, t("Couldn't show {{name}}.", { name }))
 					}
@@ -313,10 +348,9 @@ const PictureThumb = ({
 	}, [source, agent, path, thumbnail]);
 	const face = thumbnail ?? (media?.state === "ready" ? media.url : null);
 	return (
-		<Pressable
-			accessibilityRole="imagebutton"
-			accessibilityLabel={t("Show {{name}} full size", { name })}
-			onPress={() => showWhole({ kind: "device", agent, path, name, thumbnail })}
+		<WholeButton
+			whole={{ kind: "device", agent, path, name, thumbnail }}
+			label={name}
 			style={styles.thumb}
 		>
 			{face ? (
@@ -340,7 +374,7 @@ const PictureThumb = ({
 					{name}
 				</Text>
 			</View>
-		</Pressable>
+		</WholeButton>
 	);
 };
 
@@ -434,6 +468,56 @@ const WholeNote = ({ text, onRetry }: { text: string; onRetry?: () => void }) =>
 	);
 };
 
+// React Native's share sheet takes a file on iOS only.
+const SHARES = Platform.OS === "ios";
+
+// Save and Share for the picture at `url`, saved as `file`, each saying for a
+// moment how it went.
+const PictureActions = ({ url, file }: { url: string; file: string }) => {
+	const { t } = useI18n();
+	const insets = useSafeAreaInsets();
+	const [saved, save] = useOutcome(t("Couldn't save"));
+	const [shared, share] = useOutcome(t("Couldn't share"));
+	const failure =
+		saved.state === "failed" ? saved.reason : shared.state === "failed" ? shared.reason : null;
+	return (
+		<View
+			pointerEvents="box-none"
+			style={[
+				styles.actions,
+				{ bottom: insets.bottom + 12, left: insets.left + 12, right: insets.right + 12 },
+			]}
+		>
+			{failure ? (
+				<Text accessibilityRole="alert" style={styles.actionNote}>
+					{failure}
+				</Text>
+			) : null}
+			<View style={styles.actionRow}>
+				{SHARES ? (
+					<Button
+						small
+						label={shared.state === "failed" ? t("Couldn't share") : t("Share")}
+						onPress={() => share(() => sharePicture(url, file))}
+					/>
+				) : null}
+				<Button
+					small
+					label={
+						saved.state === "done"
+							? t("Saved")
+							: saved.state === "failed"
+								? t("Couldn't save")
+								: t("Save")
+					}
+					hint={t("Adds the picture to your photos.")}
+					onPress={() => save(() => savePicture(url, file))}
+				/>
+			</View>
+		</View>
+	);
+};
+
 // A picture on the agent's device, fetched whole when the viewer opens.
 const DeviceWhole = ({
 	agent,
@@ -457,13 +541,21 @@ const DeviceWhole = ({
 	switch (media?.state) {
 		case "ready":
 			return (
-				<Zoomed
-					url={media.url}
-					label={name}
-					onFail={() =>
-						void mediaLost(source, agent, path, t("Couldn't show {{name}}.", { name }))
-					}
-				/>
+				<>
+					<Zoomed
+						url={media.url}
+						label={name}
+						onFail={() =>
+							void mediaLost(
+								source,
+								agent,
+								path,
+								t("Couldn't show {{name}}.", { name })
+							)
+						}
+					/>
+					<PictureActions url={media.url} file={name} />
+				</>
 			);
 		case "failed":
 			return (
@@ -516,17 +608,30 @@ const DeviceWhole = ({
 	}
 };
 
-// A picture the app can load now. One that won't draw says so.
-const UrlWhole = ({ url, name }: { url: string; name: string }) => {
+// A picture the app can load now, saved as `file`. One that won't draw says so.
+const UrlWhole = ({ url, name, file }: { url: string; name: string; file: string }) => {
 	const { t } = useI18n();
 
 	const [failed, setFailed] = useState(false);
 	return failed ? (
 		<WholeNote text={t("Couldn't show {{name}}.", { name })} />
 	) : (
-		<Zoomed url={url} label={name} onFail={() => setFailed(true)} />
+		<>
+			<Zoomed url={url} label={name} onFail={() => setFailed(true)} />
+			<PictureActions url={url} file={file} />
+		</>
 	);
 };
+
+// What each way of turning asks of the screen. Upright is the phone's own
+// way up, never upside down.
+const LOCKS = {
+	upright: OrientationLock.PORTRAIT_UP,
+	sideways: OrientationLock.DEFAULT,
+	any: OrientationLock.ALL,
+} as const;
+
+const TABLET = Platform.OS === "ios" && Platform.isPad;
 
 /** The picture shown whole, over the whole app. Mount it once. */
 export const PictureViewer = () => {
@@ -534,12 +639,29 @@ export const PictureViewer = () => {
 
 	const whole = useStore(shown, (s) => s.whole);
 	const insets = useSafeAreaInsets();
+	const viewing = whole !== null;
+	// The viewer mounts with the app, so this also sets the way up at start.
+	// A device that can't lock stays as it is.
+	useEffect(() => {
+		lockAsync(LOCKS[turningOf(viewing, TABLET)]).catch(() => undefined);
+	}, [viewing]);
 	if (!whole) return null;
 	return (
-		<Modal visible transparent animationType="fade" onRequestClose={closeWhole}>
+		<Modal
+			visible
+			transparent
+			animationType="fade"
+			supportedOrientations={["portrait", "landscape"]}
+			onRequestClose={closeWhole}
+		>
 			<View accessibilityViewIsModal onAccessibilityEscape={closeWhole} style={styles.scrim}>
 				{whole.kind === "url" ? (
-					<UrlWhole key={whole.url} url={whole.url} name={whole.name} />
+					<UrlWhole
+						key={whole.url}
+						url={whole.url}
+						name={whole.name}
+						file={whole.file ?? whole.name}
+					/>
 				) : (
 					<DeviceWhole
 						key={`${whole.agent}\n${whole.path}`}
@@ -554,7 +676,7 @@ export const PictureViewer = () => {
 					accessibilityLabel={t("Close")}
 					onPress={closeWhole}
 					hitSlop={8}
-					style={[styles.close, { top: insets.top + 8 }]}
+					style={[styles.close, { top: insets.top + 8, right: insets.right + 12 }]}
 				>
 					<Close tint={color.foregroundStrong} />
 				</Pressable>
@@ -638,7 +760,6 @@ const styles = StyleSheet.create({
 	scrim: { flex: 1, backgroundColor: "#000000" },
 	close: {
 		position: "absolute",
-		right: 12,
 		width: 36,
 		height: 36,
 		alignItems: "center",
@@ -658,6 +779,19 @@ const styles = StyleSheet.create({
 		backgroundColor: "rgba(0, 0, 0, 0.6)",
 	},
 	progressText: { color: color.terminal, fontSize: size.meta, fontVariant: ["tabular-nums"] },
+	actions: { position: "absolute", alignItems: "flex-end", gap: 8 },
+	actionRow: { flexDirection: "row", gap: 8 },
+	actionNote: {
+		maxWidth: 360,
+		paddingHorizontal: 10,
+		paddingVertical: 6,
+		borderRadius: radius.sm,
+		overflow: "hidden",
+		backgroundColor: tint("#000000", 0.7),
+		color: color.terminal,
+		fontSize: size.meta,
+		textAlign: "right",
+	},
 	wholeNote: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 32 },
 	wholeNoteText: { color: color.terminal, fontSize: size.small, textAlign: "center" },
 });

@@ -45,6 +45,9 @@ const config: ExpoConfig = {
 		// The phone's data holds files from your devices, so it stays out of
 		// backups, as the core keeps it out of them on iOS.
 		allowBackup: false,
+		// The media library asks for this to read chosen photos; saving one
+		// needs no read access.
+		blockedPermissions: ["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"],
 		adaptiveIcon: {
 			foregroundImage: "./assets/adaptive-icon.png",
 			backgroundColor: "#14181F",
@@ -59,6 +62,16 @@ const config: ExpoConfig = {
 				microphonePermission: false,
 				recordAudioAndroid: false,
 				barcodeScannerEnabled: true,
+			},
+		],
+		// The picture viewer turns with the device and saves to Photos, asking
+		// only to add pictures, never to read them.
+		["expo-screen-orientation", { initialOrientation: "PORTRAIT_UP" }],
+		[
+			"expo-media-library",
+			{
+				savePhotosPermission: "Allow MaxHQ to add the pictures you save to your photos.",
+				granularPermissions: [],
 			},
 		],
 		// Photos and files you attach to a message. Nothing is recorded.

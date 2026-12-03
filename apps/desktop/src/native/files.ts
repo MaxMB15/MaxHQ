@@ -4,8 +4,8 @@
 // Attachments from the system: the picker, the clipboard, a description
 // for each chip and its thumbnail. The page only learns a path from a drop,
 // a paste or the picker, and the backend refuses to describe or thumbnail
-// any other path. An export goes the other way, to the file you pick in the
-// save dialog.
+// any other path. An export or a picture goes the other way, to the file
+// you pick in the save dialog.
 
 import { useEffect, useState } from "react";
 
@@ -14,7 +14,7 @@ import { t } from "@maxhq/shared/i18n";
 import type { FileKind, PathInfo, SavedExport } from "@maxhq/shared/bindings";
 import { commands } from "@/data/tauri-commands";
 
-import { invokeBytes, unwrap } from "./failure";
+import { invokeBytes, invokeNative, unwrap } from "./failure";
 import { inApp } from "./platform";
 
 /**
@@ -77,6 +77,19 @@ export const saveExport = (
 	folder: string | null
 ): Promise<SavedExport | null> =>
 	inApp() ? unwrap(commands.saveExport(text, name, folder)) : Promise.resolve(null);
+
+/**
+ * Asks where to save a picture in the save dialog, suggesting `name`, and
+ * writes `bytes` there. Resolves with the file written, or null when you
+ * cancel. Outside the app there's no dialog, so nothing is saved.
+ */
+export const saveImage = (bytes: Uint8Array, name: string): Promise<SavedExport | null> =>
+	inApp()
+		? invokeNative<SavedExport | null>("save_image", bytes, {
+				// A header holds only ASCII.
+				headers: { "maxhq-name": encodeURIComponent(name) },
+			})
+		: Promise.resolve(null);
 
 /**
  * Asks for one folder, or one file when `file` is set, in the system

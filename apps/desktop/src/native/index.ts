@@ -20,6 +20,7 @@ export {
 	readClipboardImage,
 	revealPath,
 	saveExport,
+	saveImage,
 	thumbnail,
 	useThumbnail,
 	type FileKind,

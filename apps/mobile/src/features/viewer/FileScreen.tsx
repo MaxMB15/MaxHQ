@@ -48,6 +48,7 @@ import { choose } from "../../ui/choose";
 import { Spinner } from "../../ui/Dot";
 import { Header, IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
+import { WholeButton } from "../../ui/Picture";
 import { MarkdownText } from "../../ui/MarkdownText";
 import { CodeLines } from "./CodeLines";
 import { binaryNote, fileNote, headerSaveText, lookOf, mimeOf, noViewNote, saveText } from "./file";
@@ -281,7 +282,9 @@ const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: st
 	const [box, setBox] = useState<{ width: number; height: number } | null>(null);
 	const name = fileName(path);
 	return (
-		<View
+		<WholeButton
+			whole={{ kind: "url", url, name }}
+			label={name}
 			style={styles.fill}
 			onLayout={(event) => {
 				const { width, height } = event.nativeEvent.layout;
@@ -316,7 +319,7 @@ const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: st
 					/>
 				</ScrollView>
 			) : null}
-		</View>
+		</WholeButton>
 	);
 };
 

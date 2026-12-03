@@ -367,6 +367,7 @@
 	"MaxHQ hasn't heard about unsaved work in it yet, so some could be lost": "MaxHQ hasn't heard about unsaved work in it yet, so some could be lost",
 	"Copied": "Copied",
 	"Couldn't copy": "Couldn't copy",
+	"Couldn't save": "Couldn't save",
 	"Another agent works on this branch. They'll share its folder.": "Another agent works on this branch. They'll share its folder.",
 	"Give the branch a name.": "Give the branch a name.",
 	"A branch can't start with a dash.": "A branch can't start with a dash.",

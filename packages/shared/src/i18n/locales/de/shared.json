@@ -260,6 +260,7 @@
 	"Last read": "Zuletzt gelesen",
 	"Copied": "Kopiert",
 	"Couldn't copy": "Kopieren fehlgeschlagen",
+	"Couldn't save": "Speichern fehlgeschlagen",
 	"In use": "Wird verwendet",
 	"Not connected": "Nicht verbunden",
 	"Agent default": "Agentenstandard",

@@ -25,6 +25,7 @@ import {
 	type ProjectId,
 	type Timestamp,
 } from "../bindings";
+import { fileNameText } from "../lib/file-name";
 import type { NoteRef } from "../pills/draft";
 import { noteLabel } from "../pills/label";
 import { formatWhen } from "../status/format";
@@ -255,16 +256,7 @@ const COPY_NAME_MAX = 60;
  * out, then `.md`.
  */
 export const noteCopyName = (title: string): string => {
-	const clean = Array.from(
-		noteLabel(title)
-			.replace(/[\p{Cc}/\\:*?"<>|]/gu, " ")
-			.replace(/\s+/g, " ")
-			.trim()
-			.replace(/^\.+/, "")
-	)
-		.slice(0, COPY_NAME_MAX)
-		.join("")
-		.trim();
+	const clean = fileNameText(noteLabel(title), COPY_NAME_MAX);
 	return `${clean === "" ? t("Note") : clean}.md`;
 };
 

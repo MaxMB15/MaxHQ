@@ -78,9 +78,20 @@ export type IosConfig = {
 // local network, and shows this line. App Transport Security lets plain
 // http through to local addresses only, such as a page on a forwarded port
 // at 127.0.0.1; everything else still needs https.
+//
+// The iPhone may turn every way, but expo-screen-orientation keeps the app
+// upright except while a picture shows whole (src/ui/orientation.ts). Prebuild
+// warns that this list overrides the config's `orientation`, which still sets
+// Android's.
 const INFO_PLIST = {
 	NSLocalNetworkUsageDescription: "MaxHQ reaches your Mac and other devices on your network.",
 	NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+	UISupportedInterfaceOrientations: [
+		"UIInterfaceOrientationPortrait",
+		"UIInterfaceOrientationPortraitUpsideDown",
+		"UIInterfaceOrientationLandscapeLeft",
+		"UIInterfaceOrientationLandscapeRight",
+	],
 };
 
 // The signed build gets push, an app group and a Keychain access group, all
