@@ -1668,5 +1668,18 @@
 	"Pair a Mac to use the dispatcher_linux": "Koppel een computer om de dispatcher te gebruiken",
 	"Pair a Mac to use the dispatcher_android": "Koppel een computer om de dispatcher te gebruiken",
 	"Update MaxHQ on {{name}} to use the dispatcher_windows": "De dispatcher komt met een nieuwere MaxHQ op {{name}}",
-	"Update MaxHQ on {{name}} to use the dispatcher_linux": "De dispatcher komt met een nieuwere MaxHQ op {{name}}"
+	"Update MaxHQ on {{name}} to use the dispatcher_linux": "De dispatcher komt met een nieuwere MaxHQ op {{name}}",
+	"{{date}}: no turns": "{{date}}: geen beurten",
+	"{{date}}: {{turns}}, {{agents}}": "{{date}}: {{turns}}, {{agents}}",
+	"{{count, number}} turn_one": "{{count, number}} beurt",
+	"{{count, number}} turn_other": "{{count, number}} beurten",
+	"{{count, number}} turns in the last year_one": "{{count, number}} beurt in het afgelopen jaar",
+	"{{count, number}} turns in the last year_other": "{{count, number}} beurten in het afgelopen jaar",
+	"Longest streak: {{days}}": "Langste reeks: {{days}}",
+	"Current streak: {{days}}": "Huidige reeks: {{days}}",
+	"Not counted while offline: {{names}}.": "Niet geteld zolang ze offline zijn: {{names}}.",
+	"Not counted until maxd is updated: {{names}}.": "Niet geteld tot maxd is bijgewerkt: {{names}}.",
+	"Couldn't count: {{names}}.": "Kon niet tellen: {{names}}.",
+	"Less": "Minder",
+	"Counting turns": "Beurten tellen"
 }

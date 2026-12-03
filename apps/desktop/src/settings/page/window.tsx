@@ -62,6 +62,7 @@ import {
 	showPlace,
 	useSettings,
 } from "../store";
+import { UsageCalendar } from "../usage-calendar";
 import { buildIndex, GROUPS, ownViews, PAGE, SCOPE_LABEL } from "./cards";
 import { DevicesGroup } from "./devices";
 import { type Hit, type HitGroup, type Results, searchSettings } from "./find";
@@ -458,6 +459,11 @@ const Page = memo(function Page({
 			style={{ "--dot-surface": "var(--card)" } as CSSProperties}
 		>
 			<div className="flex max-w-[700px] flex-col gap-3">
+				{results ? null : (
+					<div className="pt-6">
+						<UsageCalendar />
+					</div>
+				)}
 				{GROUPS.filter(({ group }) => !results || results.groups.has(group)).map(
 					({ group, label, hint }) => (
 						<GroupSection

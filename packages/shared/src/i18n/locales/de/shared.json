@@ -1668,5 +1668,18 @@
 	"Pair a Mac to use the dispatcher_linux": "Verbinde einen Computer, um den Dispatcher zu nutzen",
 	"Pair a Mac to use the dispatcher_android": "Verbinde einen Computer, um den Dispatcher zu nutzen",
 	"Update MaxHQ on {{name}} to use the dispatcher_windows": "Der Dispatcher kommt mit einer neueren MaxHQ-Version auf {{name}}",
-	"Update MaxHQ on {{name}} to use the dispatcher_linux": "Der Dispatcher kommt mit einer neueren MaxHQ-Version auf {{name}}"
+	"Update MaxHQ on {{name}} to use the dispatcher_linux": "Der Dispatcher kommt mit einer neueren MaxHQ-Version auf {{name}}",
+	"{{date}}: no turns": "{{date}}: keine Züge",
+	"{{date}}: {{turns}}, {{agents}}": "{{date}}: {{turns}}, {{agents}}",
+	"{{count, number}} turn_one": "{{count, number}} Zug",
+	"{{count, number}} turn_other": "{{count, number}} Züge",
+	"{{count, number}} turns in the last year_one": "{{count, number}} Zug im letzten Jahr",
+	"{{count, number}} turns in the last year_other": "{{count, number}} Züge im letzten Jahr",
+	"Longest streak: {{days}}": "Längste Serie: {{days}}",
+	"Current streak: {{days}}": "Aktuelle Serie: {{days}}",
+	"Not counted while offline: {{names}}.": "Nicht gezählt, solange offline: {{names}}.",
+	"Not counted until maxd is updated: {{names}}.": "Nicht gezählt, bis maxd aktualisiert ist: {{names}}.",
+	"Couldn't count: {{names}}.": "Konnte nicht zählen: {{names}}.",
+	"Less": "Weniger",
+	"Counting turns": "Züge werden gezählt"
 }

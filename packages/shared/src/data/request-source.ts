@@ -25,6 +25,7 @@ import { folderCalls } from "../folders/requests";
 import { openRouterCalls } from "../local-models/openrouter";
 import { noticeCalls } from "../notices/requests";
 import { cursorRuleCalls } from "../settings/cursor-rules";
+import { usageDayCalls } from "../settings/usage-calendar";
 import { resetCreditCalls } from "../status/reset-credits";
 import { terminalCalls } from "../terminal/requests";
 import { sessionCalls } from "../terminal/session";
@@ -255,6 +256,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	...folderCalls(ask),
 	...noticeCalls(ask),
 	...cursorRuleCalls(ask),
+	...usageDayCalls(ask),
 	...resetCreditCalls(ask),
 	...openRouterCalls(ask),
 	appInfo: async () => orThrow(await ask({ kind: "app_info" })),

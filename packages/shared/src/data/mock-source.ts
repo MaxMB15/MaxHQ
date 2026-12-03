@@ -85,6 +85,7 @@ import { mockTerminals } from "./mock-terminals";
 import { mockFolders } from "./mock-folders";
 import { mockNotices } from "./mock-notices";
 import { mockCursorRules } from "./mock-cursor-rules";
+import { mockUsageDays } from "./mock-usage-days";
 import { mockResetCredits } from "./mock-reset-credits";
 import { mockLinks } from "./mock-links";
 import { mockNetworkAccess, mockPhone, mockPhones } from "./mock-phones";
@@ -1707,6 +1708,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...mockFolders(),
 		...mockNotices(now),
 		...mockCursorRules(),
+		...mockUsageDays(),
 		...mockResetCredits({
 			get: (id) => {
 				const e = current.get(`account:${id}`);

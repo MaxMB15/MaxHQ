@@ -22,7 +22,7 @@ use crate::app_keys::testing;
 use crate::server::proof::unproven;
 use crate::server::terminals::NOT_FOR_TERMINALS;
 use crate::server::tests::{hello, serve, Served, TestClient, WAIT};
-use crate::server::{NOT_FOR_CURSOR_RULES, NOT_FOR_FOLDERS};
+use crate::server::{NOT_FOR_CURSOR_RULES, NOT_FOR_FOLDERS, NOT_FOR_USAGE_DAYS};
 use crate::terminals::access::Opener;
 use crate::testing::TempDir;
 
@@ -785,4 +785,21 @@ async fn a_program_let_in_from_its_card_still_cant_reach_cursor_rules() {
         };
         assert_eq!(ask(&mut other, rules).await, refused(NOT_FOR_CURSOR_RULES));
     }
+}
+
+#[tokio::test]
+async fn a_program_let_in_from_its_card_still_cant_count_turns() {
+    let served = served(QUICK, None);
+    let (mut app, _) = TestClient::greeted(&served.socket).await;
+    let mut other = stranger(&served).await;
+    let card = until_cards(&served, 1).await.remove(0);
+    assert_eq!(answer(&mut app, card.id, true).await, ActionOutcome::Done);
+    assert!(may_sync(&mut other).await);
+
+    let count = ClientMessage::UsageDays {
+        key: IdempotencyKey::generate(),
+        device: served.hub.device().id,
+        bounds: Vec::new(),
+    };
+    assert_eq!(ask(&mut other, count).await, refused(NOT_FOR_USAGE_DAYS));
 }

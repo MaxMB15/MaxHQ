@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // Settings, as a short first page of cards whose rows open a page each:
-// this phone's name and language, the Macs it pairs with, About, then the
-// app's pages (the agent list, the composer, what shows above the
-// conversation, notifications, the dispatcher, agent tools and the skill
-// library), the logins, each project's settings, and the devices
+// the usage calendar, this phone's name and language, the Macs it pairs
+// with, About, then the app's pages (the agent list, the composer, what
+// shows above the conversation, notifications, the dispatcher, agent tools
+// and the skill library), the logins, each project's settings, and the devices
 // with each one's settings and, by hand, the line that lets the phone into
 // a device and a form to add one. Opened from the first screen's "Add a
 // device by hand", the form starts open and in view.
@@ -37,6 +37,7 @@ import { type SettingsPage, settingsPageTitle } from "../settings/SettingsPageSc
 import { hintOf, SIGN_IN_PAGES, stepsOf } from "../settings/sign-in-pages";
 import { AboutSection } from "../updates/AboutSection";
 import { tc } from "../macs/wording";
+import { UsageCalendarCard } from "./UsageCalendarCard";
 
 type Navigation = ScreenProps<"Settings">["navigation"];
 
@@ -147,6 +148,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 				{header}
 				<ScrollView contentContainerStyle={styles.content}>
 					<Text style={styles.note}>{t("The sample data has no phone.")}</Text>
+					<UsageCalendarCard />
 					<Card title={t("This phone")}>
 						<LanguageRow first />
 					</Card>
@@ -173,6 +175,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 				keyboardShouldPersistTaps="handled"
 				automaticallyAdjustKeyboardInsets
 			>
+				<UsageCalendarCard />
 				<Card title={t("This phone")}>
 					<CardRow label={t("Name")} note={named ? nameNote() : undefined}>
 						<Text style={styles.value} numberOfLines={1}>

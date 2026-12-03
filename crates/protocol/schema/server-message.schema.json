@@ -2131,6 +2131,27 @@
           ]
         },
         {
+          "description": "A device's turns per day, for [`ClientMessage::UsageDays`]. Since\nprotocol 73.",
+          "type": "object",
+          "properties": {
+            "days": {
+              "description": "One for each day asked for, oldest first.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DayUsage"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "usage_days"
+            }
+          },
+          "required": [
+            "status",
+            "days"
+          ]
+        },
+        {
           "description": "What spending a banked reset came to, for\n[`ClientMessage::UseResetCredit`]. Since protocol 58.",
           "type": "object",
           "properties": {
@@ -5586,6 +5607,28 @@
       "required": [
         "path",
         "rules"
+      ]
+    },
+    "DayUsage": {
+      "description": "One day's counts on a device. Since protocol 73.",
+      "type": "object",
+      "properties": {
+        "agents": {
+          "description": "How many agents started at least one.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "turns": {
+          "description": "The turns its lead agents started: each time one went from waiting\nto working.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "turns",
+        "agents"
       ]
     },
     "Days": {

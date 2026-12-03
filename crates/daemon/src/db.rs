@@ -255,6 +255,14 @@ pub fn migrations() -> Migrations<'static> {
             "CREATE TABLE allowed_edits (project TEXT NOT NULL, kind TEXT NOT NULL, \
              PRIMARY KEY (project, kind));",
         ),
+        // When each lead agent started a turn, for the usage calendar,
+        // keyed by time so a year's days are one range. A turn goes once
+        // it's older than the longest calendar, as `crate::turns` keeps
+        // new ones.
+        M::up(
+            "CREATE TABLE turns (at INTEGER NOT NULL, agent TEXT NOT NULL, \
+             PRIMARY KEY (at, agent)) WITHOUT ROWID;",
+        ),
     ])
 }
 

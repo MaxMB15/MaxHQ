@@ -1303,6 +1303,7 @@ impl Manager {
                 }
             }
             Input::Moved(moved) => {
+                self.count_turn(&moved);
                 self.agent_moved(moved.agent, moved.from.as_ref(), &moved.to);
                 self.continue_at_limit(&moved);
                 self.take_over_moved(&moved);
@@ -1421,6 +1422,19 @@ impl Manager {
     fn store_holder(&self, session: SessionId, record: &HoldRecord) {
         if let Err(err) = self.db.put_holder(session, record) {
             warn!(%err, %session, "couldn't store the holder");
+        }
+    }
+
+    /// Counts a turn for the usage calendar when a lead agent goes from
+    /// waiting to working. The first report this run isn't one: the run
+    /// before may have counted it.
+    fn count_turn(&self, moved: &hub::Moved) {
+        let waited = moved.from.as_ref().is_some_and(|from| !held::is_busy(from));
+        if waited
+            && held::is_busy(&moved.to)
+            && let Err(err) = crate::turns::record(&self.db, moved.agent, self.clock.wall())
+        {
+            warn!(%err, agent = %moved.agent, "couldn't count a turn");
         }
     }
 

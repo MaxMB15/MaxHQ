@@ -951,6 +951,11 @@ async fn a_peer_link_carries_only_calls_wakes_and_answers() {
             device: b.id,
             call: maxhq_protocol::cursor_rules::CursorRuleCall::List,
         },
+        ClientMessage::UsageDays {
+            key: IdempotencyKey::generate(),
+            device: b.id,
+            bounds: Vec::new(),
+        },
         ClientMessage::UseResetCredit {
             key: IdempotencyKey::generate(),
             account: maxhq_protocol::ids::AccountId::derive("codex"),

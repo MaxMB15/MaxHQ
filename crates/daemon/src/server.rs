@@ -76,6 +76,11 @@ const NOT_FOR_NOTICES: &str = "Only the MaxHQ app and phones that proved their k
 const NOT_FOR_CURSOR_RULES: &str = "Only the MaxHQ app and phones that proved their keys may \
                                     read or change Cursor's rules on this device.";
 
+/// The refusal for a usage calendar request from a connection that isn't
+/// the app or a proven phone.
+const NOT_FOR_USAGE_DAYS: &str = "Only the MaxHQ app and phones that proved their keys may \
+                                  count this device's turns.";
+
 /// The refusal for spending a banked reset from anything but the app.
 const NOT_FOR_RESETS: &str = "Only the MaxHQ desktop app may use a Codex reset, after you \
                               confirm it there.";
@@ -1406,6 +1411,21 @@ impl Connection {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_CURSOR_RULES)
                     .await
             }
+            // And the turns counted for the usage calendar.
+            ClientMessage::UsageDays {
+                key,
+                device,
+                bounds,
+            } if self.terminal_caller().is_some() => {
+                let me = self.hub.device().id;
+                let days = crate::turns::answer(self.db.clone(), me, device, bounds);
+                self.answer_when(key, tokio::spawn(days));
+                Ok(())
+            }
+            message @ ClientMessage::UsageDays { .. } => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_USAGE_DAYS)
+                    .await
+            }
             // A reset can't be undone, so only the app spends one, for a
             // click you confirmed. Not a phone, whatever its switch says,
             // and never agents' tools or a link from another device. A
@@ -2124,6 +2144,7 @@ pub(crate) mod tests {
     use maxhq_protocol::state::{Change, Entity, EntityKey, Replica};
     use maxhq_protocol::time::Timestamp;
     use maxhq_protocol::timeline::TimelineUpdate;
+    use maxhq_protocol::usage_days::DayUsage;
     use maxhq_protocol::OLDEST_PROTOCOL_VERSION;
     use tokio::io::AsyncWriteExt;
     use tokio::time::timeout;
@@ -3321,6 +3342,50 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn usage_days_answer_the_app_and_never_agents_tools() {
+        let served = serve();
+        let at = Timestamp(1_800_000_000_000);
+        crate::turns::record(&served.db, AgentId::derive("a"), at).unwrap();
+        let count = ClientMessage::UsageDays {
+            key: IdempotencyKey::derive("count"),
+            device: served.hub.device().id,
+            bounds: vec![at, Timestamp(at.0 + 1)],
+        };
+
+        let mut tools = TestClient::connect(&served.socket).await;
+        let ClientMessage::Hello(mut hello) = hello(ProtocolRange::OURS) else {
+            unreachable!()
+        };
+        hello.role = ClientRole::Mcp;
+        tools.send(&ClientMessage::Hello(hello)).await;
+        assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
+        tools.send(&count).await;
+        assert!(matches!(
+            tools.recv().await,
+            ServerMessage::Error {
+                code: ErrorCode::NotAllowed,
+                ..
+            }
+        ));
+
+        let (mut app, _) = TestClient::greeted(&served.socket).await;
+        app.send(&count).await;
+        match app.recv().await {
+            ServerMessage::ActionResult {
+                outcome: ActionOutcome::UsageDays { days },
+                ..
+            } => assert_eq!(
+                days,
+                [DayUsage {
+                    turns: 1,
+                    agents: 1
+                }]
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
     async fn only_the_app_may_use_a_codex_reset() {
         let served = serve();
         let reset = || ClientMessage::UseResetCredit {
@@ -4169,6 +4234,12 @@ pub(crate) mod tests {
                 key: key("cursor-rule-list"),
                 device: DeviceId::derive("devbox"),
                 call: CursorRuleCall::List,
+            },
+            // And count turns for the usage calendar.
+            ClientMessage::UsageDays {
+                key: key("usage-days"),
+                device: served.hub.device().id,
+                bounds: vec![Timestamp(0), Timestamp(1)],
             },
         ] {
             own.send(&message).await;

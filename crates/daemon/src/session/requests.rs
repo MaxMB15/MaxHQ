@@ -390,6 +390,7 @@ impl Manager {
             | ClientMessage::MakeFolder { .. }
             | ClientMessage::Notices { .. }
             | ClientMessage::CursorRules { .. }
+            | ClientMessage::UsageDays { .. }
             | ClientMessage::UseResetCredit { .. }
             | ClientMessage::SessionRun { .. }
             | ClientMessage::SessionShare { .. }

@@ -47,6 +47,7 @@ use maxhq_protocol::tasks::{FunnelState, HookAddress, Run, Task, TaskDelivery};
 use maxhq_protocol::terminal::TerminalKind;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{FindAt, ItemId, TimelineFind};
+use maxhq_protocol::usage_days::UsageDayList;
 use maxhq_protocol::workflow::{NodeDetail, RunKey};
 use maxhq_protocol::ClientMessage;
 use serde::{Deserialize, Serialize};
@@ -1008,6 +1009,14 @@ pub enum Request {
         device: DeviceId,
         call: CursorRuleCall,
     },
+    /// Counts the turns `device`'s agents started in each day between
+    /// `bounds`, where each of your days starts and the last one ends, for
+    /// the usage calendar. A `maxd` too old to count them answers
+    /// `too_old` rather than failing.
+    UsageDays {
+        device: DeviceId,
+        bounds: Vec<Timestamp>,
+    },
 }
 
 /// The answer to a [`Request`], of the same kind. A request that only
@@ -1241,6 +1250,7 @@ pub enum Response {
     ClearNotices,
     ModelAction(ActionOutcome),
     CursorRules(CursorRuleList),
+    UsageDays(UsageDayList),
 }
 
 impl Request {
@@ -1467,6 +1477,7 @@ impl Request {
             Self::ClearNotices => "clear_notices",
             Self::ModelAction { .. } => "model_action",
             Self::CursorRules { .. } => "cursor_rules",
+            Self::UsageDays { .. } => "usage_days",
         }
     }
 }
@@ -1695,6 +1706,7 @@ impl Response {
             Self::ClearNotices => "clear_notices",
             Self::ModelAction(_) => "model_action",
             Self::CursorRules(_) => "cursor_rules",
+            Self::UsageDays(_) => "usage_days",
         }
     }
 }
@@ -2975,6 +2987,20 @@ impl<C: Connector> App<C> {
                     Some(other) => return Err(lookup_failed(other)),
                 }
             }
+            Request::UsageDays { device, bounds } => {
+                let action = ClientMessage::UsageDays {
+                    key,
+                    device,
+                    bounds,
+                };
+                match devices.act_unless_old(action).await? {
+                    None => Response::UsageDays(UsageDayList::TooOld),
+                    Some(ActionOutcome::UsageDays { days }) => {
+                        Response::UsageDays(UsageDayList::Listed { days })
+                    }
+                    Some(other) => return Err(lookup_failed(other)),
+                }
+            }
         })
     }
 
@@ -3554,6 +3580,7 @@ mod tests {
     use maxhq_protocol::ids::{AdmissionId, AttachmentId};
     use maxhq_protocol::model::HiddenProjects;
     use maxhq_protocol::tasks::DeviceTasks;
+    use maxhq_protocol::usage_days::DayUsage;
     use serde_json::{json, Value};
 
     use super::*;
@@ -3987,6 +4014,7 @@ mod tests {
                 "action": {"action": "download", "model": "qwen3.6-35b-a3b", "file": "model-Q4.gguf"},
             }),
             json!({"kind": "cursor_rules", "device": mac, "call": {"kind": "list"}}),
+            json!({"kind": "usage_days", "device": mac, "bounds": [0, 86_400_000]}),
         ]
         .into_iter()
         .chain(skill_requests(mac))
@@ -4989,7 +5017,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 171);
+        assert_eq!(kinds.len() + mac_only.len(), 172);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting
@@ -5133,6 +5161,55 @@ mod tests {
         assert_eq!(
             block_on(app.request(&caller, ask(CursorRuleCall::List))),
             Ok(Response::CursorRules(CursorRuleList::TooOld))
+        );
+    }
+
+    #[test]
+    fn usage_days_come_from_the_device_named_and_an_old_maxd_counts_none() {
+        let (h, _, nl) = two_devices();
+        let app = App::new(h.view.clone(), h.devices, FakeShell::default());
+        let caller = Caller {
+            window: "main".into(),
+            on_screen: true,
+        };
+        let bounds = vec![Timestamp(0), Timestamp(86_400_000)];
+        let ask = || Request::UsageDays {
+            device: DeviceId::derive("nl"),
+            bounds: bounds.clone(),
+        };
+        let days = vec![DayUsage {
+            turns: 42,
+            agents: 7,
+        }];
+        h.fake
+            .record()
+            .acts
+            .push_back(ActionOutcome::UsageDays { days: days.clone() });
+        assert_eq!(
+            block_on(app.request(&caller, ask())),
+            Ok(Response::UsageDays(UsageDayList::Listed { days }))
+        );
+        let calls = h.fake.calls();
+        let [(
+            link,
+            Call::Send(ClientMessage::UsageDays {
+                device,
+                bounds: sent,
+                ..
+            }),
+        )] = &calls[..]
+        else {
+            panic!("{calls:?}");
+        };
+        assert_eq!(
+            (*link, *device, sent),
+            (nl.id, DeviceId::derive("nl"), &bounds)
+        );
+
+        h.fake.record().old.insert(nl.id);
+        assert_eq!(
+            block_on(app.request(&caller, ask())),
+            Ok(Response::UsageDays(UsageDayList::TooOld))
         );
     }
 

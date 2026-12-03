@@ -177,13 +177,13 @@ export const useI18n = () => {
 const locale = () => i18n.language ?? "en";
 export const formatNumber = (value: number, options?: Intl.NumberFormatOptions): string =>
 	new Intl.NumberFormat(locale(), options).format(value);
+/** A date formatter in the interface language, to reuse for many dates. */
+export const dateFormatter = (options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
+	new Intl.DateTimeFormat(locale(), options);
 export const formatDate = (
 	value: Date | number | string,
 	options?: Intl.DateTimeFormatOptions
-): string =>
-	new Intl.DateTimeFormat(locale(), options).format(
-		typeof value === "string" ? new Date(value) : value
-	);
+): string => dateFormatter(options).format(typeof value === "string" ? new Date(value) : value);
 export const formatRelativeTime = (
 	value: number,
 	unit: Intl.RelativeTimeFormatUnit,
