@@ -35,6 +35,14 @@ export const commands = {
 	 */
 	uploadPasted: (device: DeviceId, target: UploadTarget, name: string, mime: string, data: string, progress: Channel<TransferProgress>) => typedError<ActionOutcome, CommandError>(__TAURI_INVOKE("upload_pasted", { device, target, name, mime, data, progress })),
 	/**
+	 *  Whether HEIC photos upload as JPEGs to a device whose `maxd` can't read
+	 *  them, or nothing off a Mac, where no photo converts and Settings leaves
+	 *  the switch out.
+	 */
+	heicToJpeg: () => __TAURI_INVOKE<boolean | null>("heic_to_jpeg"),
+	/**  Turns that on or off. It lasts across restarts. */
+	setHeicToJpeg: (on: boolean) => typedError<null, NativeError>(__TAURI_INVOKE("set_heic_to_jpeg", { on })),
+	/**
 	 *  Fetches a file or folder an agent can see into `~/Downloads/MaxHQ`,
 	 *  under a name nothing there has yet. `progress` hears how far it has
 	 *  got.

@@ -13,6 +13,8 @@ What Settings holds, where to find each setting, and what its labels do. Setting
 
 Click the gear at the top of the window, or press `⌘,` (`Ctrl+,` off a Mac). Settings opens where you left it.
 
+At the top, Activity shows a year of agent turns on all your devices as a grid of days, with the total and your streaks. The phone's settings start with it too.
+
 - The left column lists the groups: General, Chat and agents, Notifications, Accounts, Devices and phones, Permissions and Projects. Click one to scroll the page to it. The group you're in is marked as you scroll.
 - Under Their own views are Skills, Scheduled tasks, Local models and Keyboard shortcuts. Skills, Scheduled tasks and Local models open in place of the page, with Back at the top. Keyboard shortcuts shows its list over any view.
 - A login's Manage and a project's Open also open a view in place of the page. Back, or Esc, returns to the page where you were. A second Esc closes Settings.
@@ -25,7 +27,7 @@ Click the gear at the top of the window, or press `⌘,` (`Ctrl+,` off a Mac). S
 
 Each card has a tag that says where it applies.
 
-- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this computer.
+- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, Memory, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this computer.
 - Every device: the card covers all your devices, with a row for each one where it differs. The accounts table, Cursor usage, Other agents, Grants, New permissions, Access keys, App keys and the projects list cover every device.
 - A device's name: the card is on that device's tab under Devices and phones, and a change goes to that device only. See [Devices and links](devices.md).
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
@@ -185,6 +187,16 @@ The Updates card, under General, shows this app's version and where its update s
 - Check now looks for a newer version. When one is there, What's new opens its notes and Update now installs it.
 - Check for updates automatically: a little after MaxHQ opens, then every few hours. It's kept on this computer.
 - A copy that doesn't update itself says why. On a Mac, MaxHQ updates itself only from the Applications folder, so move it there. On Linux, a .deb or .rpm package doesn't update itself, and an AppImage needs a folder you can write to. A copy built from source updates by building the new version. See [Updates](updates.md).
+
+## Memory: unload hidden conversations
+<!-- id: settings/memory -->
+<!-- covers: settings/memory -->
+
+The Memory card, under General, sets how long an agent you can't see keeps its conversation loaded in this app's memory. It's kept on this computer.
+
+- Unload hidden conversations after: 2, 5, 10 or 30 minutes, 1 hour, or Never. It's 10 minutes by default. An agent in a tab behind another, or in a window that's hidden or minimized, keeps its conversation loaded this long. Then it unloads to save memory, and loads again when you come back. Never keeps them all loaded, which uses more memory.
+- The phone has its own, under App, Memory in its Settings, for screens you left.
+- Each device's memory settings are on its tab, in the Resources card. See [Devices and links](devices.md).
 
 ## Phones: pair a phone
 <!-- id: settings/phones -->

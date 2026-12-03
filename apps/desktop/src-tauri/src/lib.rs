@@ -86,6 +86,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::open_workflow,
             commands::upload,
             commands::upload_pasted,
+            commands::heic_to_jpeg,
+            commands::set_heic_to_jpeg,
             commands::download,
             commands::attach_from_agent,
             commands::copy_project,
@@ -128,6 +130,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         ])
         .typ::<maxhq_protocol::ClientMessage>()
         .typ::<maxhq_protocol::ServerMessage>()
+        .typ::<maxhq_protocol::pictures::PictureVendor>()
         .constant("PROTOCOL_VERSION", maxhq_protocol::PROTOCOL_VERSION)
         .constant(
             "OLDEST_PROTOCOL_VERSION",
@@ -214,6 +217,23 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant(
             "AGENT_LIMITS_SINCE",
             maxhq_protocol::message::AGENT_LIMITS_SINCE,
+        )
+        .constant(
+            "RESTART_CLI_SINCE",
+            maxhq_protocol::message::RESTART_CLI_SINCE,
+        )
+        .constant(
+            "CLEAR_RUNAWAY_SINCE",
+            maxhq_protocol::message::CLEAR_RUNAWAY_SINCE,
+        )
+        .constant(
+            "PICTURE_SETTINGS_SINCE",
+            maxhq_protocol::message::PICTURE_SETTINGS_SINCE,
+        )
+        .constant("PICTURE_DEFAULTS", maxhq_protocol::pictures::defaults())
+        .constant(
+            "AGENT_ACCESS_SINCE",
+            maxhq_protocol::message::AGENT_ACCESS_SINCE,
         )
 }
 

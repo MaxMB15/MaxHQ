@@ -6,26 +6,35 @@
 //! same place, timeline and inbox. Whatever needs the CLI next starts it
 //! again on the same session, as after any stop: `--resume` for Claude,
 //! `session/load` for an ACP agent, and a thread resume for Codex, whose
-//! app-server stops once none of its threads is in use.
+//! app-server stops once none of its threads is in use. Restart CLI now
+//! stops one the same way and starts it again at once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use maxhq_protocol::ids::{AccountId, AgentId, SessionId};
+use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{LoginKind, Vendor};
 use maxhq_protocol::time::Timestamp;
 use tracing::info;
 
-use super::held::{ServerKey, Target};
+use super::held::{Held, ServerKey, Target};
 use super::recovery::continue_message;
 use super::revive::Cut;
 use super::vendors::one_process_per_agent;
-use super::Manager;
+use super::{refused, Manager};
 use crate::drive::claude::same_server;
 use crate::drive::{Action, Effects};
 
 /// How often idle agents are looked for.
 const CHECK_EVERY: Duration = Duration::from_secs(60);
+
+/// What Restart CLI now is told while a turn runs.
+const MID_TURN: &str = "Not while a turn runs. Try again once it ends.";
+/// What Restart CLI now is told when no CLI runs.
+const NOT_RUNNING: &str = "Its CLI isn't running.";
+/// What Restart CLI now is told while something else keeps the CLI busy.
+const IN_USE: &str = "It can't restart until it's idle.";
 
 /// What the manager keeps to find idle agents.
 #[derive(Default)]
@@ -36,6 +45,14 @@ pub(super) struct Idle {
     /// activity doesn't show, such as an open pane. Its idle time counts
     /// from then too.
     kept: HashMap<AgentId, Timestamp>,
+    /// The timelines no client had open at the last look.
+    pub(super) unopened: HashSet<AgentId>,
+    /// The agents whose CLI you asked to restart, which stop on the next
+    /// pass.
+    restart: Vec<AgentId>,
+    /// The holder each of those stops in, so its agent starts again once
+    /// that one ends.
+    restarting: HashMap<AgentId, SessionId>,
 }
 
 impl Idle {
@@ -52,12 +69,14 @@ impl Manager {
     /// whose model server changed at the same time, and of what find kept
     /// and stopped using.
     pub(super) async fn release_idle(&mut self) {
+        self.restart_asked().await;
         let now = self.clock.now();
         if self.idle.next_check.is_some_and(|at| at > now) {
             return;
         }
         self.idle.next_check = Some(now + CHECK_EVERY);
         self.finds.age();
+        self.forget_unopened_events();
         if self.winding.is_some() {
             return;
         }
@@ -90,6 +109,82 @@ impl Manager {
             }
         }
         self.stop_unused_servers(None);
+    }
+
+    /// Forgets the events of each timeline no client opened since the last
+    /// look, so a client that left a minute ago can still catch up. A
+    /// timeline can keep thousands of them, and one that comes back later
+    /// gets a reset.
+    fn forget_unopened_events(&mut self) {
+        let open: HashSet<AgentId> = self
+            .clients
+            .values()
+            .flat_map(|viewer| viewer.open.keys().copied())
+            .collect();
+        let unopened: HashSet<AgentId> = self
+            .timelines
+            .keys()
+            .filter(|agent| !open.contains(agent))
+            .copied()
+            .collect();
+        for agent in unopened.intersection(&self.idle.unopened) {
+            if let Some(timeline) = self.timelines.get_mut(agent) {
+                timeline.forget_events();
+            }
+        }
+        self.idle.unopened = unopened;
+    }
+
+    /// Restarts an agent's CLI in place, when you ask: it stops as an idle
+    /// one does and starts again on the same session, so it frees what it
+    /// built up and goes on with no Resume. Not while a turn runs or
+    /// something else keeps it busy, nor when no CLI runs.
+    pub(super) fn restart_cli(&mut self, agent: AgentId) -> ActionOutcome {
+        let lead = self.lead_of(agent);
+        if !self.held.contains_key(&lead) {
+            return ActionOutcome::UnknownAgent;
+        }
+        if self.mid_turn(lead) {
+            return refused(MID_TURN);
+        }
+        let Some(session) = self.running_hold(lead) else {
+            return refused(NOT_RUNNING);
+        };
+        if self.in_use(lead, session) {
+            return refused(IN_USE);
+        }
+        if !self.idle.restart.contains(&lead) {
+            self.idle.restart.push(lead);
+        }
+        ActionOutcome::Done
+    }
+
+    /// Stops each CLI you asked to restart that's still idle. A Claude or
+    /// ACP agent starts again once its holder ends. A Codex agent's thread
+    /// is let go, with its app-server when none of its threads is in use,
+    /// and comes back with its next action.
+    async fn restart_asked(&mut self) {
+        let holds = &self.holds;
+        self.idle
+            .restarting
+            .retain(|_, session| holds.contains_key(session));
+        for lead in std::mem::take(&mut self.idle.restart) {
+            let Some(session) = self.running_hold(lead) else {
+                continue;
+            };
+            let Some(held) = self.held.get(&lead).filter(|_| !self.in_use(lead, session)) else {
+                continue;
+            };
+            let (own, account) = (held.own_process(), held.account);
+            info!(%lead, %session, "restarting an agent's CLI, as you asked");
+            if own {
+                self.idle.restarting.insert(lead, session);
+            }
+            self.release(lead, session).await;
+            if !own {
+                self.stop_unused_servers(Some(account));
+            }
+        }
     }
 
     /// Lets go of the CLIs this device runs for `account`'s agents, after
@@ -192,13 +287,15 @@ impl Manager {
     }
 
     /// Whether something keeps an agent's CLI running for now: what
-    /// [`Self::in_use`] names, or a pane you have open.
+    /// [`Self::in_use`] names, or a pane you look at. A pane open in a
+    /// hidden or unfocused window doesn't, once its app says so.
     pub(super) fn kept(&self, lead: AgentId, session: SessionId) -> bool {
         let mut agents = self.subs_of(lead);
         agents.push(lead);
-        let watched = self.clients.values().any(|viewer| {
-            viewer.person && agents.iter().any(|agent| viewer.open.contains_key(agent))
-        });
+        let watched = self
+            .clients
+            .values()
+            .any(|viewer| viewer.person && agents.iter().any(|agent| viewer.watches(agent)));
         watched || self.in_use(lead, session)
     }
 
@@ -245,7 +342,7 @@ impl Manager {
     /// Lets an idle agent's CLI go. A Claude or ACP agent's holder stops,
     /// and a Codex agent's thread is let go on its app-server.
     pub(super) async fn release(&mut self, lead: AgentId, session: SessionId) {
-        let Some(own) = self.held.get(&lead).map(super::held::Held::own_process) else {
+        let Some(own) = self.held.get(&lead).map(Held::own_process) else {
             return;
         };
         if own {
@@ -342,21 +439,23 @@ impl Manager {
     }
 
     /// An idle agent's CLI stopped. The agent stays as it was, and its CLI
-    /// starts again for what came while it stopped, or for a turn that
-    /// began meanwhile and was cut off. Otherwise it waits for the next
-    /// message.
+    /// starts again for what came while it stopped, for a turn that began
+    /// meanwhile and was cut off, or because you asked to restart it.
+    /// Otherwise it waits for the next message.
     pub(super) fn released(&mut self, cut: Cut, parked: Vec<(Target, Action)>) {
         let lead = cut.lead;
+        let restarting = self.idle.restarting.remove(&lead);
         let Some(held) = self.held.get_mut(&lead) else {
             self.refuse_parked(parked, "the agent's process ended");
             return;
         };
+        let restart = restarting.is_some() && restarting == held.session;
         held.session = None;
         held.released = true;
         if cut.busy {
             held.owed = Some(continue_message(&cut.items));
         }
-        if cut.busy || !parked.is_empty() {
+        if cut.busy || !parked.is_empty() || restart {
             self.resume_agent(lead);
             self.work.extend(parked);
             return;

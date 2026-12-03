@@ -12,10 +12,12 @@ import {
 	type Entity,
 	FCM_SINCE,
 	type NetworkAccess,
+	PICTURE_SETTINGS_SINCE,
 	WINDOWS_SHELL_SINCE,
 } from "@maxhq/shared/bindings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
 import { NO_LIMIT_WARNING } from "@maxhq/shared/settings/memory";
+import { filledPictures } from "@maxhq/shared/settings/pictures";
 import { LOADED_MODEL, MAC_SERVER } from "@maxhq/shared/data/mock-local-models";
 import { DEVBOX, MAC } from "@maxhq/shared/data/mock-view";
 import { LOCAL_MODEL_DEFAULTS } from "@maxhq/shared/local-models/models";
@@ -168,12 +170,14 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(await section("Mac")).findByText("Saved")).toBeInTheDocument();
 		expect(await mode("Mac")).toHaveTextContent("Ask first");
@@ -203,12 +207,14 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 	});
 
@@ -262,12 +268,14 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 	});
 
@@ -288,10 +296,11 @@ describe("device settings", () => {
 	it("can't change a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
-		// The default mode, both usage limits and the placement each say it.
+		// The default mode, both usage limits, the reset notice and the
+		// placement each say it.
 		expect(
 			within(await section("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(4);
+		).toHaveLength(5);
 	});
 
 	it("shows the network and pool new workspaces get", async () => {
@@ -335,12 +344,14 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 	});
@@ -375,12 +386,14 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 	});
 
@@ -429,12 +442,14 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 		expect(days).toHaveValue("14");
@@ -494,12 +509,14 @@ describe("device settings", () => {
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
+			reset_notice_hours: 24,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
 			test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
 			windows_shell: "auto",
 			agent_limits: { memory_mode: "gentle", memory_cap_gib: null, cores: null },
+			pictures: filledPictures(null),
 		});
 		expect(await within(section).findByText("Saved")).toBeInTheDocument();
 		expect(within(section).getByRole("switch", { name: "Snooze at the limit" })).toBeChecked();
@@ -907,6 +924,88 @@ describe("memory", () => {
 	});
 });
 
+describe("pictures", () => {
+	const pictures = (name: string) => screen.findByRole("region", { name: `Pictures on ${name}` });
+	const fit = async (name: string) =>
+		within(await pictures(name)).getByRole("switch", { name: "Fit pictures for agents" });
+	const edge = async (name: string, vendor: string) =>
+		within(await pictures(name)).getByRole("combobox", {
+			name: new RegExp(`^Long edge for ${vendor},`),
+		});
+	const cap = async (name: string, vendor: string) =>
+		within(await pictures(name)).getByRole("combobox", {
+			name: new RegExp(`^Size cap for ${vendor},`),
+		});
+
+	// The mock source with devbox's maxd from before the setting.
+	const before = (source: DataSource): DataSource => ({
+		...source,
+		snapshot: async () => {
+			const snapshot = await source.snapshot();
+			const entities = snapshot.entities.map((e): Entity =>
+				e.entity === "device_link" && e.device === "dev-devbox"
+					? { ...e, protocol: PICTURE_SETTINGS_SINCE - 1 }
+					: e
+			);
+			return { ...snapshot, entities };
+		},
+	});
+
+	it("fits by default at each vendor's own limits, and says what off risks", async () => {
+		await renderDevice("link-devbox");
+		expect(await fit("devbox")).toBeChecked();
+		expect(await edge("devbox", "Claude Code")).toHaveTextContent("Default (2,576 px)");
+		expect(await edge("devbox", "Codex")).toHaveTextContent("Default (2,048 px)");
+		expect(await edge("devbox", "Local models")).toHaveTextContent("Default (2,000 px)");
+		expect(await cap("devbox", "Cursor")).toHaveTextContent("Default (3.75 MB)");
+		expect(
+			within(await pictures("devbox")).getByText(
+				/Off sends each picture as it came, and an agent may refuse a big one\./
+			)
+		).toBeInTheDocument();
+	});
+
+	it("saves a vendor's long edge, keeping the other settings", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		await choose(await edge("Mac", "Cursor"), "1,568 px");
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-mac",
+				memory_items: 256,
+				pictures: expect.objectContaining({ fit: true, cursor: { long_edge: 1568 } }),
+			})
+		);
+		expect(await within(await pictures("Mac")).findByText("Saved")).toBeInTheDocument();
+		expect(await edge("Mac", "Cursor")).toHaveTextContent("1,568 px");
+	});
+
+	it("turns fitting off, which leaves the limits nothing to do", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		fireEvent.click(await fit("Mac"));
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({ pictures: expect.objectContaining({ fit: false }) })
+		);
+		await waitFor(async () => expect(await fit("Mac")).not.toBeChecked());
+		expect(await edge("Mac", "Claude Code")).toBeDisabled();
+	});
+
+	it("can't change on a maxd from before the setting", async () => {
+		await renderDevice("link-devbox", "connected", before);
+		const toggle = await fit("devbox");
+		expect(toggle).toHaveAttribute("aria-disabled", "true");
+		expect(await edge("devbox", "Codex")).toBeDisabled();
+		expect(
+			within(await pictures("devbox")).getByText(
+				"devbox's maxd is too old for these. Update it first."
+			)
+		).toBeInTheDocument();
+	});
+});
+
 describe("agent limits", () => {
 	const memory = (name: string) => screen.findByRole("region", { name: `Memory on ${name}` });
 	const modes = async (name: string) =>
@@ -1007,6 +1106,16 @@ describe("agent limits", () => {
 		const save = vi.spyOn(source, "setDeviceSettings");
 		const picker = await cores("devbox");
 		if (!picker) throw new Error("No core cap");
+		fireEvent.click(picker);
+		// devbox has 12 cores, so the caps stop below them.
+		expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+			"No cap",
+			"1 core",
+			"2 cores",
+			"4 cores",
+			"8 cores",
+		]);
+		fireEvent.keyDown(picker, { key: "Escape" });
 		await choose(picker, "4 cores");
 		expect(save).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -1265,6 +1374,62 @@ describe("placement", () => {
 		expect(await within(region).findByText("Saved")).toBeInTheDocument();
 		expect(
 			within(region).getByRole("combobox", { name: "Placement, Prefer" })
+		).toBeInTheDocument();
+	});
+});
+
+describe("banked resets", () => {
+	const resets = (name: string) =>
+		screen.findByRole("region", { name: `Banked resets on ${name}` });
+
+	it("is 1 day before by default and saves Off, keeping the rest", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const region = await resets("Mac");
+		const picker = within(region).getByRole("combobox", {
+			name: "Notice before one expires, 1 day before",
+		});
+		fireEvent.click(picker);
+		const options = await screen.findAllByRole("option");
+		expect(options.map((o) => o.textContent)).toEqual([
+			"Off",
+			"1 hour before",
+			"1 day before",
+			"3 days before",
+		]);
+		fireEvent.pointerDown(options[0]!, { pointerType: "mouse" });
+		fireEvent.click(options[0]!);
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-mac",
+				reset_notice_hours: 0,
+				default_permission: "auto",
+				chat_gap_minutes: 30,
+			})
+		);
+		expect(await within(region).findByText("Saved")).toBeInTheDocument();
+	});
+
+	it("can't change on a maxd from before the setting", async () => {
+		const before = (source: DataSource): DataSource => ({
+			...source,
+			snapshot: async () => {
+				const snapshot = await source.snapshot();
+				const entities = snapshot.entities.map((e): Entity => {
+					if (e.entity !== "device_settings" || e.device !== "dev-devbox") return e;
+					const rest = { ...e };
+					delete rest.reset_notice_hours;
+					return rest;
+				});
+				return { ...snapshot, entities };
+			},
+		});
+		await renderDevice("link-devbox", "connected", before);
+		const region = await resets("devbox");
+		expect(within(region).getByRole("combobox")).toBeDisabled();
+		expect(
+			within(region).getByText("devbox's maxd is too old for this. Update it first.")
 		).toBeInTheDocument();
 	});
 });

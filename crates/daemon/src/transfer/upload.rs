@@ -24,27 +24,33 @@ use tracing::debug;
 use super::disk::{self, one_top, remove, ticker, Land};
 use super::push::{self, Stop};
 use super::{
-    guest_attachment, End, Event, FromGuest, GuestLink, GuestStored, Next, Remote, Shared, Task,
-    STALE_AFTER,
+    guest_attachment, ready, End, Event, FromGuest, GuestLink, GuestStored, Next, Remote, Shared,
+    Task, STALE_AFTER,
 };
-use crate::session::attach::StageError;
+use crate::picture::Target;
 
 /// Where an upload on this device lands.
 enum Dest {
-    /// The staging folder, as an attachment.
-    Staging,
+    /// The staging folder, as an attachment, with what a picture is fitted
+    /// to.
+    Staging(Option<Target>),
     /// The skill store, as the tree it must hash to.
     Tree(TreeHash, Arc<dyn TreeStore>),
 }
 
-/// Lands an upload in this device's staging folder.
-pub(super) async fn stage(task: &mut Task, source: UploadSource) -> Option<End> {
+/// Lands an upload in this device's staging folder, fitting a picture to
+/// `fit`.
+pub(super) async fn stage(
+    task: &mut Task,
+    source: UploadSource,
+    fit: Option<Target>,
+) -> Option<End> {
     let id = AttachmentId(task.transfer.0);
     // A begin sent again after the upload landed and its task ended.
     if let Some(found) = find(&task.shared, id).await {
         return Some(End::Stored(found));
     }
-    land_here(task, source, &Dest::Staging).await
+    land_here(task, source, &Dest::Staging(fit)).await
 }
 
 /// Lands an upload in this device's skill store as `tree`.
@@ -207,30 +213,35 @@ async fn finish(task: &Task, incoming: &Path, land: &Land, dest: &Dest) -> Resul
         ));
     };
     let from = incoming.join(top);
-    if let Dest::Tree(tree, store) = dest {
-        let (tree, store, incoming) = (tree.clone(), store.clone(), incoming.to_owned());
-        return disk::blocking(move || {
-            match skill_tree::of(&DiskFs, &from) {
-                Ok(found) if found == tree => {}
-                Ok(_) => {
-                    // Not a hash mismatch, which a client answers by
-                    // sending again: the same files would fail the same.
-                    return Err(Failure::new(
-                        ErrorCode::NotAllowed,
-                        None,
-                        format!("the skill's files don't match {}", tree.0),
-                    ));
+    let target = match dest {
+        Dest::Staging(target) => *target,
+        Dest::Tree(tree, store) => {
+            let (tree, store, incoming) = (tree.clone(), store.clone(), incoming.to_owned());
+            return disk::blocking(move || {
+                match skill_tree::of(&DiskFs, &from) {
+                    Ok(found) if found == tree => {}
+                    Ok(_) => {
+                        // Not a hash mismatch, which a client answers by
+                        // sending again: the same files would fail the same.
+                        return Err(Failure::new(
+                            ErrorCode::NotAllowed,
+                            None,
+                            format!("the skill's files don't match {}", tree.0),
+                        ));
+                    }
+                    Err(err) => {
+                        return Err(Failure::new(ErrorCode::NotAllowed, None, err.to_string()))
+                    }
                 }
-                Err(err) => return Err(Failure::new(ErrorCode::NotAllowed, None, err.to_string())),
-            }
-            store
-                .land(&tree, &from)
-                .map_err(|reason| Failure::new(ErrorCode::Internal, None, reason))?;
-            let _ = maxhq_transfer::remove_tree(&incoming);
-            Ok(End::Landed)
-        })
-        .await;
-    }
+                store
+                    .land(&tree, &from)
+                    .map_err(|reason| Failure::new(ErrorCode::Internal, None, reason))?;
+                let _ = maxhq_transfer::remove_tree(&incoming);
+                Ok(End::Landed)
+            })
+            .await;
+        }
+    };
     let id = AttachmentId(task.transfer.0);
     let into = task.shared.root.join("staged").join(id.to_string());
     let to = into.join(top);
@@ -241,37 +252,23 @@ async fn finish(task: &Task, incoming: &Path, land: &Land, dest: &Dest) -> Resul
         fs::create_dir_all(&into).map_err(fail)?;
         fs::rename(&from, &to).map_err(fail)?;
         let _ = maxhq_transfer::remove_tree(&incoming);
-        let found = shared.store.landed(id).ok_or_else(|| {
-            Failure::new(
-                ErrorCode::Internal,
-                None,
-                "an upload landed but can't be found in staging",
-            )
-        })?;
-        // A picture this device can't convert is refused with the reason,
-        // so its card says what to do.
-        let found = found.map_err(|err| {
-            let code = match err {
-                StageError::Picture(_) => ErrorCode::NotAllowed,
-                _ => ErrorCode::Internal,
-            };
-            Failure::new(code, None, err.to_string())
-        })?;
-        Ok(End::Stored(found))
+        ready(&shared.store, id, target).map(End::Stored)
     })
     .await
 }
 
-/// Relays an upload to a container's guest.
+/// Relays an upload to a container's guest, which fits a picture to
+/// `fit`.
 pub(super) async fn relay(
     task: &mut Task,
     link: GuestLink,
     agent: Option<AgentId>,
     source: UploadSource,
+    fit: Option<Target>,
 ) -> Option<End> {
     let end = match source {
-        UploadSource::Stream { entries, .. } => forward(task, &link, agent, entries).await,
-        UploadSource::DevicePath { path } => push_path(task, &link, agent, path).await,
+        UploadSource::Stream { entries, .. } => forward(task, &link, agent, entries, fit).await,
+        UploadSource::DevicePath { path } => push_path(task, &link, agent, path, fit).await,
     };
     match end {
         Ok(end) => end,
@@ -287,6 +284,7 @@ async fn forward(
     link: &GuestLink,
     agent: Option<AgentId>,
     entries: Vec<ManifestEntry>,
+    fit: Option<Target>,
 ) -> Result<Option<End>, Failure> {
     one_top(&entries)?;
     let transfer = task.transfer;
@@ -295,6 +293,7 @@ async fn forward(
         transfer,
         agent,
         entries: entries.clone(),
+        fit,
     };
     link.message(&begin)
         .await
@@ -368,6 +367,7 @@ async fn push_path(
     link: &GuestLink,
     agent: Option<AgentId>,
     path: String,
+    fit: Option<Target>,
 ) -> Result<Option<End>, Failure> {
     let path = PathBuf::from(path);
     if !path.is_absolute() {
@@ -379,7 +379,7 @@ async fn push_path(
     }
     let walk = disk::walk(path).await?;
     one_top(&walk.entries)?;
-    match push::push(task, link, agent, &walk).await {
+    match push::push(task, link, agent, fit, &walk).await {
         Ok(landed) => stored(task, link, agent, walk.entries, &landed).map(Some),
         Err(Stop::Cancelled) => Ok(Some(End::Cancelled)),
         Err(Stop::Failed(failure)) => Err(failure),

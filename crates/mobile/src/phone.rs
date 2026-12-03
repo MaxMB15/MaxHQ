@@ -377,9 +377,13 @@ impl Core {
         self.shared.app.devices().set_push_token(push);
     }
 
-    /// Says which agent is on screen, if any, so no device pushes about it.
-    pub fn presence(&self, agent: Option<AgentId>) {
-        self.shared.app.devices().show_agent(agent);
+    /// Says which agent is on screen, if any, so no device pushes about it,
+    /// and which dispatcher conversation shows. Both count as watched while
+    /// the app is active.
+    pub fn presence(&self, agent: Option<AgentId>, dispatcher: Option<AgentId>) {
+        let devices = self.shared.app.devices();
+        devices.show_dispatcher(dispatcher);
+        devices.show_agent(agent);
     }
 
     /// Names the phone's network, so each link tries the route that last

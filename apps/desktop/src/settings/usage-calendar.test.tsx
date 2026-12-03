@@ -49,7 +49,7 @@ const openSettings = async (answer: Answer = today) => {
 	);
 	await screen.findAllByRole("button", { name: /devbox/ });
 	const { dialog, nav } = await openSettingsWindow();
-	const calendar = within(dialog).getByRole("region", { name: "Usage" });
+	const calendar = within(dialog).getByRole("region", { name: "Activity" });
 	return { source, dialog, nav, calendar };
 };
 
@@ -93,7 +93,7 @@ describe("the usage calendar", () => {
 		fireEvent.keyDown(dialog, { key: "Escape" });
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
 		const again = await openSettingsWindow();
-		const reopened = within(again.dialog).getByRole("region", { name: "Usage" });
+		const reopened = within(again.dialog).getByRole("region", { name: "Activity" });
 		expect(
 			await within(reopened).findByTitle("Oct 25: 42 turns, 7 agents")
 		).toBeInTheDocument();
@@ -124,6 +124,6 @@ describe("the usage calendar", () => {
 		const field = within(nav).getByRole("searchbox", { name: "Search settings" });
 		fireEvent.change(field, { target: { value: "sidebar" } });
 		expect(await within(dialog).findAllByText(/sidebar/i)).not.toHaveLength(0);
-		expect(within(dialog).queryByRole("region", { name: "Usage" })).toBeNull();
+		expect(within(dialog).queryByRole("region", { name: "Activity" })).toBeNull();
 	});
 });

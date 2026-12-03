@@ -794,21 +794,23 @@ impl Connection {
         // removes a credential, signs in, changes how this device is set
         // up or installs anything. So a stolen phone's key can't either.
         // Nor can it read a file by its path on the device, list or make
-        // folders, start or move agents, set one to Auto or Full access,
-        // start tasks, make, clone or remove workspaces, place files in
-        // them, open a shell, reach a guest's shell or ports, signal a
-        // process, copy files out, download models, build or reset a test
-        // host, or change hosts, snapshots, moves, skills, the skill
-        // library or its sources, or Cursor's saved rules. Nor, as
-        // `terminals::access` says, run a `!` command, type into a
-        // terminal or watch a shell. The phone asks the dispatcher,
-        // answers and steers agents that already run. Unless the Mac
-        // turned the phone's switch on, which lets it do all of these.
+        // folders, start or move agents, let one control another, set one
+        // to Auto or Full access, start tasks, make, clone or remove
+        // workspaces, place files in them, open a shell, reach a guest's
+        // shell or ports, signal, stop or let run a process, start a turn
+        // ahead of the memory line, copy files out, download models, build
+        // or reset a test host, or change hosts, snapshots, moves, skills,
+        // the skill library or its sources, or Cursor's saved rules. Nor, as
+        // `terminals::access` says, run a `!` command, type into a terminal
+        // or watch a shell. The phone asks the dispatcher, answers and
+        // steers agents that already run. Unless the Mac turned the phone's
+        // switch on, which lets it do all of these.
         if self.phone.is_some()
             && matches!(
                 message,
                 ClientMessage::StartAgent { .. }
                     | ClientMessage::MoveAgent { .. }
+                    | ClientMessage::GrantControl { .. }
                     | ClientMessage::SetPermission {
                         mode: PermissionMode::Auto | PermissionMode::FullAccess,
                         ..
@@ -833,6 +835,9 @@ impl Connection {
                     | ClientMessage::OpenForward { .. }
                     | ClientMessage::TunnelOpen { .. }
                     | ClientMessage::SignalProcess { .. }
+                    | ClientMessage::StopProcess { .. }
+                    | ClientMessage::LetProcessRun { .. }
+                    | ClientMessage::StartNow { .. }
                     | ClientMessage::FetchFiles { .. }
                     | ClientMessage::ApplyHost { .. }
                     | ClientMessage::RestoreSnapshot { .. }
@@ -1396,7 +1401,8 @@ impl Connection {
             // The notification log answers the app and proven phones too.
             ClientMessage::Notices { key, device, call } if self.terminal_caller().is_some() => {
                 let me = self.hub.device().id;
-                let call = crate::notices::answer(self.db.clone(), me, device, call);
+                let protocol = self.route.protocol().unwrap_or_default();
+                let call = crate::notices::answer(self.db.clone(), me, device, call, protocol);
                 self.answer_when(key, tokio::spawn(call));
                 Ok(())
             }
@@ -1495,12 +1501,15 @@ impl Connection {
             | ClientMessage::OpenTimeline { .. }
             | ClientMessage::LoadOlder { .. }
             | ClientMessage::CloseTimeline { .. }
+            | ClientMessage::Watching { .. }
             | ClientMessage::FindPaths { .. }
             | ClientMessage::ListProcesses { .. }
             | ClientMessage::SignalProcess { .. }
             | ClientMessage::StopProcess { .. }
             | ClientMessage::LetProcessRun { .. }
             | ClientMessage::StartNow { .. }
+            | ClientMessage::RestartCli { .. }
+            | ClientMessage::ClearRunaway { .. }
             | ClientMessage::FindGitItems { .. }
             | ClientMessage::ExcerptAgent { .. }
             | ClientMessage::FindInTimeline { .. }
@@ -1522,6 +1531,8 @@ impl Connection {
             | ClientMessage::RevokePermission { .. }
             | ClientMessage::ListPermissions { .. }
             | ClientMessage::MintKey { .. }
+            | ClientMessage::GrantControl { .. }
+            | ClientMessage::TakeBackControl { .. }
             | ClientMessage::ListKeys { .. }) => {
                 if let Some(client) = &self.client {
                     client.send(message);
@@ -3623,6 +3634,9 @@ pub(crate) mod tests {
                 limits: Limits::default(),
                 test_kinds: Vec::new(),
                 leave_container: LeaveContainer::Ask,
+                reach: None,
+                picks: Vec::new(),
+                starts: true,
             })
         };
         let tool = || ToolKind::Agent { tool: Tool::Claude };
@@ -3646,6 +3660,16 @@ pub(crate) mod tests {
                 key: key("start"),
                 spec: spec(),
             },
+            ClientMessage::GrantControl {
+                key: key("control"),
+                holder: AgentId::derive("holder"),
+                holder_device: me,
+                target: AgentId::derive("target"),
+                target_device: me,
+                until: Default::default(),
+                message: None,
+                permission: None,
+            },
             ClientMessage::SaveTask {
                 key: key("task"),
                 task: Box::new(Task {
@@ -3668,7 +3692,7 @@ pub(crate) mod tests {
             },
             ClientMessage::SetDeviceSettings {
                 key: key("settings"),
-                settings: crate::hub::default_settings(served.hub.device()),
+                settings: Box::new(crate::hub::default_settings(served.hub.device())),
             },
             ClientMessage::UpdateDeviceSettings {
                 key: key("setting"),
@@ -3758,6 +3782,22 @@ pub(crate) mod tests {
                 pid: 1,
                 start: 0,
                 signal: ProcessSignal::Kill,
+            },
+            ClientMessage::StopProcess {
+                key: key("stop-process"),
+                agent: AgentId::derive("a"),
+                pid: 1,
+                start: 0,
+            },
+            ClientMessage::LetProcessRun {
+                key: key("let-run"),
+                agent: AgentId::derive("a"),
+                pid: 1,
+                start: 0,
+            },
+            ClientMessage::StartNow {
+                key: key("start-now"),
+                agent: AgentId::derive("a"),
             },
             ClientMessage::FetchFiles {
                 key: key("fetch-files"),
@@ -3967,6 +4007,7 @@ pub(crate) mod tests {
             },
             ClientMessage::StageAttachment {
                 key: key("stage"),
+                agent: None,
                 source: AttachmentSource::Path { path: path.clone() },
             },
             ClientMessage::FetchBegin {
@@ -4328,6 +4369,7 @@ pub(crate) mod tests {
         );
         let stage = || ClientMessage::StageAttachment {
             key: IdempotencyKey::generate(),
+            agent: None,
             source: AttachmentSource::Path { path: path.clone() },
         };
         own.send(&stage()).await;
@@ -4395,6 +4437,7 @@ pub(crate) mod tests {
         // the Mac.
         own.send(&ClientMessage::StageAttachment {
             key: key("pasted"),
+            agent: None,
             source: AttachmentSource::Bytes {
                 name: "a.txt".into(),
                 mime: "text/plain".into(),

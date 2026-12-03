@@ -74,6 +74,7 @@ import { CanvasPaneFor } from "@/workflow/canvas-pane";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { movedTo } from "@maxhq/shared/agent-view/outside";
 import { useShownLately } from "@maxhq/shared/data/shown-lately";
+import { useLingerMs } from "@/settings/linger-prefs";
 import { finishedLead, finishedNote } from "@maxhq/shared/agent-view/finished";
 import { agentLook } from "@maxhq/shared/status/activity";
 import { noteSummary } from "@maxhq/shared/view/notes";
@@ -484,7 +485,10 @@ const AgentPane = ({ api, params }: IDockviewPanelProps<AgentParams>) => {
 	const windowVisible = useWindowVisible();
 	// The panes stay mounted under the devices view, but you can't see them.
 	const projects = useUi((s) => s.mode === "projects");
-	const kept = useShownLately((panelVisible && windowVisible && projects) || sending);
+	const kept = useShownLately(
+		(panelVisible && windowVisible && projects) || sending,
+		useLingerMs()
+	);
 	if (moved)
 		return (
 			<div className="grid h-full place-items-center px-8">

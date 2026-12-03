@@ -18,7 +18,7 @@ use maxhq_core::tools::admin::{self, Risk, Wants};
 use maxhq_core::tools::dispatch::MAX_ITEMS;
 use maxhq_core::tools::Call;
 use maxhq_protocol::agents::{
-    self, Actor, LeaveContainer, Limits, PeerCall, Permission, ToolAnswer,
+    self, Actor, LeaveContainer, Limits, PeerCall, Permission, Reach, ToolAnswer,
 };
 use maxhq_protocol::dispatch::{AdminAction, Plan, PlanItem, PlanOutcome, PlanStep};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId};
@@ -61,6 +61,11 @@ const UNDOABLE: &str = "Done. The user can undo it from the card under your answ
 
 /// What the dispatcher hears for an agent or a task made at once.
 pub(super) const UNDO_STEP: &str = "The user can undo it from the card under your answer.";
+
+/// Why a change that lets agents use more than the user set waits for
+/// them.
+pub(super) const LOOSENS: &str =
+    "It lets agents use more memory or CPU than you set, so the device may slow.";
 
 /// Why a start above the device's default mode waits for the user.
 pub(super) const RAISED: &str = "It runs an agent in a mode above this device's default.";
@@ -220,8 +225,9 @@ impl Manager {
                 .is_some_and(|words| self.owner_asked_for(lead, words, *mode))
         });
         let phoned = admin::needs_switch(&step) && self.phone_asked(lead);
+        let loosens = self.loosens(&step);
         let risk = match admin::risk(&step, busy) {
-            Risk::Direct if raised.is_some() || phoned => Risk::Confirm,
+            Risk::Direct if raised.is_some() || phoned || loosens => Risk::Confirm,
             risk => risk,
         };
         let acts = settings.dispatcher_acts;
@@ -229,7 +235,9 @@ impl Manager {
         match admin::decide(risk, asked, acts, made) {
             Risk::Never => self.reply_now(reply, Err(NEVER.into())),
             Risk::Confirm => {
-                let why = if !acts {
+                let why = if loosens {
+                    LOOSENS
+                } else if !acts {
                     "Act directly is off in the dispatcher's settings."
                 } else if !asked {
                     "The dispatcher suggests it."
@@ -503,6 +511,11 @@ impl Manager {
                     limits: Limits::default(),
                     test_kinds: Vec::new(),
                     leave_container: LeaveContainer::default(),
+                    // A new grant reaches only the agents it starts, until
+                    // you pick more.
+                    reach: Some(Reach::Own),
+                    picks: Vec::new(),
+                    starts: true,
                 }),
             },
             A::RevokePermission { agent } => match self.permission_of(agent) {
@@ -567,6 +580,7 @@ impl Manager {
             },
             permission: PermissionId::derive("dispatcher"),
             level: 0,
+            pills: Vec::new(),
             call: agents::ToolCall {
                 tool: ACT_THERE.into(),
                 arguments: json!({"action": action, "expect": expect}),
@@ -810,6 +824,16 @@ impl Manager {
             .is_some_and(|running| {
                 matches!(running.then, Then::Plan | Then::Undo { .. } | Then::Peer(_))
             })
+    }
+
+    /// Whether the change under `key` is one the dispatcher made here at
+    /// once, without the user.
+    pub(super) fn dispatcher_made(&self, key: IdempotencyKey) -> bool {
+        self.dispatcher
+            .admin
+            .running
+            .get(&key)
+            .is_some_and(|running| matches!(running.then, Then::Tool { .. }))
     }
 
     /// Whether the request under `key` is a task the dispatcher saves at

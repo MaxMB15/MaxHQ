@@ -340,10 +340,10 @@ describe("device load", () => {
 			).toBeInTheDocument();
 		});
 
-		it("says when the process already ended, asking nothing", async () => {
+		it("leaves Stop off a row its maxd sends no start time for", async () => {
 			const { source } = renderDevice("link-mac");
-			// The history lists a process the agent's reading doesn't, and its
-			// tree no longer has it either.
+			// An agent's process from a maxd that doesn't name processes by
+			// their start yet.
 			const read = source.readDiagnostics;
 			vi.spyOn(source, "readDiagnostics").mockImplementation(async (...args) => {
 				const result = await read(...args);
@@ -361,20 +361,8 @@ describe("device load", () => {
 				};
 				return { ...result, data: { ...result.data, top: [node, ...result.data.top] } };
 			});
-			vi.spyOn(source, "listProcesses").mockResolvedValue({
-				status: "ok",
-				data: { status: "listed", processes: [] },
-			});
-			const stop = vi.spyOn(source, "stopProcess");
-			fireEvent.click(within(await table()).getByRole("button", { name: "Stop node" }));
-
-			expect(
-				await within(await screen.findByRole("region", { name: "Load on Mac" })).findByText(
-					"That process already ended."
-				)
-			).toBeInTheDocument();
-			expect(screen.queryByRole("alertdialog")).toBeNull();
-			expect(stop).not.toHaveBeenCalled();
+			expect(await within(await table()).findByText("node")).toBeInTheDocument();
+			expect(await stopButtons()).not.toContain("Stop node");
 		});
 	});
 });

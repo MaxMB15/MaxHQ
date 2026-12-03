@@ -672,7 +672,7 @@ impl Harness {
             .map(|(_, value)| PathBuf::from(value))
     }
 
-    async fn start_cursor(&mut self) -> (AgentId, SessionId) {
+    pub(super) async fn start_cursor(&mut self) -> (AgentId, SessionId) {
         let spec = self.spec(Vendor::Cursor, None);
         let agent = started(
             self.act(|key| ClientMessage::StartAgent { key, spec })

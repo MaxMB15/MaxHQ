@@ -68,6 +68,7 @@ import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfEvent } from "../attention/prompt";
 import { useBoxSending } from "../composer/open-boxes";
 import { PullChips } from "../pulls";
+import { useLingerMs } from "../settings/linger-pref";
 import { Automations } from "../tasks";
 import { LeaseChips } from "../test-hosts/LeaseChips";
 import { RunChipBar } from "../workflow/RunChips";
@@ -103,12 +104,12 @@ export const AgentScreen = ({ navigation, route }: ScreenProps<"Agent">) => {
 	const agent = useView((s) => s.view.tables.agent.get(id));
 	const back = { label: t("Back to agents"), onPress: () => navigation.goBack() };
 	// A screen under others lets its feed go a while after it was hidden, so
-	// screens left on the stack don't each hold a feed in memory and keep
-	// their agent's CLI from its idle release, and opens it again when it
-	// shows. It keeps the feed while a message it sent is on its way.
+	// screens left on the stack don't each hold a feed in memory, and opens
+	// it again when it shows. How long is this phone's Memory setting. It
+	// keeps the feed while a message it sent is on its way.
 	const focused = useIsFocused();
 	const sending = useBoxSending(id);
-	const kept = useShownLately(focused || sending);
+	const kept = useShownLately(focused || sending, useLingerMs());
 	// The prompt the feed last went to, so each push moves it once, kept
 	// here while the screen lets its feed go.
 	const [went, setWent] = useState<AttentionId | undefined>(undefined);

@@ -66,6 +66,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc::Receiver;
 use tokio::task::JoinHandle;
 
+use crate::heic;
 use crate::merge::{Merge, Waiting};
 use crate::notify;
 use crate::registry::{local_link, Queued, Registry, RegistryError};
@@ -90,6 +91,7 @@ mod peers;
 mod phones;
 mod push;
 mod terminals;
+mod watching;
 mod workflows;
 
 #[cfg(feature = "desktop")]
@@ -684,6 +686,8 @@ struct Core<L> {
     app_key: OnceLock<crate::app_keys::AppKeys>,
     /// The phone's push token and presence.
     push: push::Push,
+    /// Which agents someone looks at in this app.
+    watching: watching::Watching,
     /// Keeps the devices' project notes in step.
     notes: notes::Relay,
 }
@@ -780,6 +784,7 @@ impl<C: Connector> Devices<C> {
                 #[cfg(feature = "desktop")]
                 app_key: OnceLock::new(),
                 push: push::Push::default(),
+                watching: watching::Watching::default(),
                 notes: notes::Relay::default(),
             }),
             maxd,
@@ -1016,7 +1021,7 @@ impl<C: Connector> Devices<C> {
             None => {
                 let whole = ClientMessage::SetDeviceSettings {
                     key: IdempotencyKey::generate(),
-                    settings,
+                    settings: Box::new(settings),
                 };
                 self.act_on(device, whole).await
             }
@@ -1084,11 +1089,13 @@ impl<C: Connector> Devices<C> {
     }
 
     /// Readies a file, a folder or pasted bytes on a device, to send to an
-    /// agent there.
+    /// agent there. A picture is fitted to `agent`'s vendor's limits, or to
+    /// the ones for other agents when none is named.
     pub async fn stage(
         &self,
         device: DeviceId,
         source: AttachmentSource,
+        agent: Option<AgentId>,
     ) -> Result<ActionOutcome, CommandError> {
         if let AttachmentSource::Bytes { data, .. } = &source {
             match decoded_len(data) {
@@ -1104,6 +1111,7 @@ impl<C: Connector> Devices<C> {
         }
         let action = ClientMessage::StageAttachment {
             key: IdempotencyKey::generate(),
+            agent,
             source,
         };
         self.act_on(device, action).await
@@ -1226,6 +1234,15 @@ impl<C: Connector> Devices<C> {
         path: PathBuf,
         on_progress: OnProgress,
     ) -> Result<ActionOutcome, CommandError> {
+        if self.wants_jpeg(device, &target) {
+            let file = path.clone();
+            if let Some((name, jpeg)) = self.converting(move || heic::file_as_jpeg(&file)).await {
+                let mime = heic::JPEG_MIME.to_owned();
+                return self
+                    .upload_bytes(device, target, name, mime, jpeg, on_progress)
+                    .await;
+            }
+        }
         let targets = self.core.view.read(|merge| device_targets(merge, device))?;
         self.core
             .request_through(targets, move |link| {
@@ -1247,6 +1264,10 @@ impl<C: Connector> Devices<C> {
         bytes: Vec<u8>,
         on_progress: OnProgress,
     ) -> Result<ActionOutcome, CommandError> {
+        let (name, mime, bytes) = match self.jpeg_of(device, &target, &name, &bytes).await {
+            Some((name, jpeg)) => (name, heic::JPEG_MIME.to_owned(), jpeg),
+            None => (name, mime, bytes),
+        };
         let targets = self.core.view.read(|merge| device_targets(merge, device))?;
         self.core
             .request_through(targets, move |link| {
@@ -1258,6 +1279,48 @@ impl<C: Connector> Devices<C> {
                 }
             })
             .await
+    }
+
+    /// Whether HEIC photos uploading to `target` on `device` go as JPEGs,
+    /// as [`heic::wanted`] says.
+    fn wants_jpeg(&self, device: DeviceId, target: &UploadTarget) -> bool {
+        let os = self.core.view.read(
+            |merge| match merge.store().get(&EntityKey::Device(device)) {
+                Some(Entity::Device(found)) => Some(found.os.clone()),
+                _ => None,
+            },
+        );
+        heic::wanted(heic::enabled(&self.registry()), os.as_deref(), target)
+    }
+
+    /// `bytes` as a JPEG, when they hold a HEIC photo [`Devices::wants_jpeg`]
+    /// says goes as one.
+    async fn jpeg_of(
+        &self,
+        device: DeviceId,
+        target: &UploadTarget,
+        name: &str,
+        bytes: &[u8],
+    ) -> Option<(String, Vec<u8>)> {
+        if maxhq_os::picture::heif(bytes).is_none() || !self.wants_jpeg(device, target) {
+            return None;
+        }
+        let (name, bytes) = (name.to_owned(), bytes.to_vec());
+        self.converting(move || heic::as_jpeg(&name, &bytes)).await
+    }
+
+    /// Runs `convert` where blocking is fine, since decoding a big photo
+    /// takes a moment.
+    async fn converting(
+        &self,
+        convert: impl FnOnce() -> Option<(String, Vec<u8>)> + Send + 'static,
+    ) -> Option<(String, Vec<u8>)> {
+        self.core
+            .runtime
+            .spawn_blocking(convert)
+            .await
+            .ok()
+            .flatten()
     }
 
     /// Fetches a file or folder an agent can see into the downloads folder,
@@ -2406,9 +2469,11 @@ async fn forward<L: LinkControl>(id: LinkId, mut events: Receiver<LinkEvent>, co
         if came_up && core.view.read(|merge| takes_ssh(merge, id)) {
             core.push_ssh_key(id);
         }
-        // A device that takes phones gets the push token and presence.
+        // A device that takes phones gets the push token and presence, and
+        // every device hears which agents the app watches.
         if came_up {
             core.phone_came_up(id);
+            core.watching_came_up(id);
         }
         // A device that came up over SSH gets the host key your own
         // known_hosts has for it, when MaxHQ has none.
@@ -2643,6 +2708,8 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::StopProcess { agent, .. }
         | ClientMessage::LetProcessRun { agent, .. }
         | ClientMessage::StartNow { agent, .. }
+        | ClientMessage::RestartCli { agent, .. }
+        | ClientMessage::ClearRunaway { agent, .. }
         | ClientMessage::FindGitItems { agent, .. }
         | ClientMessage::ExcerptAgent { agent, .. }
         | ClientMessage::FindInTimeline { agent, .. }
@@ -3058,8 +3125,8 @@ pub(crate) mod tests {
         Close(AgentId),
         Refresh,
         Upload(UploadTarget, PathBuf),
-        /// Bytes uploaded, by the name they go under.
-        UploadBytes(UploadTarget, String),
+        /// Bytes uploaded, by the name they go under, with their type.
+        UploadBytes(UploadTarget, String, String, Vec<u8>),
         Download(AgentId, String),
         /// A file fetched to hand on to a device.
         Copy(AgentId, String),
@@ -3591,15 +3658,14 @@ pub(crate) mod tests {
             &self,
             target: UploadTarget,
             name: String,
-            _mime: String,
-            _bytes: Vec<u8>,
+            mime: String,
+            bytes: Vec<u8>,
             on_progress: OnProgress,
         ) -> impl Future<Output = Result<ActionOutcome, TransferError>> + Send {
-            let started = self
-                .record
-                .lock()
-                .unwrap()
-                .transfer(self.id, Call::UploadBytes(target, name.clone()));
+            let started = self.record.lock().unwrap().transfer(
+                self.id,
+                Call::UploadBytes(target, name.clone(), mime, bytes),
+            );
             let (id, record) = (self.id, self.record.clone());
             async move {
                 started?;
@@ -3910,6 +3976,7 @@ pub(crate) mod tests {
             login: LoginKind::ConfigDir,
             origin: None,
             model_server: None,
+            reset_notice: None,
         })
     }
 
@@ -4481,9 +4548,11 @@ pub(crate) mod tests {
             shell_integration: true,
             windows_shell: Default::default(),
             agent_limits: Default::default(),
+            pictures: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
+            reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
         }
@@ -4555,7 +4624,7 @@ pub(crate) mod tests {
             matches!(
                 calls.last(),
                 Some((link, Call::Send(ClientMessage::SetDeviceSettings { settings, .. })))
-                    if *link == nl.id && *settings == new
+                    if *link == nl.id && **settings == new
             ),
             "{calls:?}"
         );
@@ -4592,7 +4661,7 @@ pub(crate) mod tests {
 
         let settings = |device: &str| ClientMessage::SetDeviceSettings {
             key: IdempotencyKey::generate(),
-            settings: DeviceSettings {
+            settings: Box::new(DeviceSettings {
                 device: DeviceId::derive(device),
                 default_permission: PermissionMode::Ask,
                 workspace_network: None,
@@ -4617,12 +4686,14 @@ pub(crate) mod tests {
                 shell_integration: true,
                 windows_shell: Default::default(),
                 agent_limits: Default::default(),
+                pictures: Default::default(),
                 read_other_agents: true,
                 dispatcher_acts: true,
                 chat_gap_minutes: 30,
+                reset_notice_hours: 24,
                 local_models: Default::default(),
                 claude_artifacts: true,
-            },
+            }),
         };
         act(settings("nl")).unwrap();
         assert_eq!(went_through(&h), [nl.id]);
@@ -4637,18 +4708,22 @@ pub(crate) mod tests {
         let path = AttachmentSource::Path {
             path: "/tmp/notes.md".into(),
         };
-        block_on(h.devices.stage(DeviceId::derive("nl"), path.clone())).unwrap();
+        // The agent it's for goes along, so a picture fits its vendor.
+        let b = Some(AgentId::derive("b"));
+        block_on(h.devices.stage(DeviceId::derive("nl"), path.clone(), b)).unwrap();
         let calls = h.fake.calls();
-        let [(id, Call::Send(ClientMessage::StageAttachment { source, .. }))] = calls.as_slice()
+        let [(id, Call::Send(ClientMessage::StageAttachment { source, agent, .. }))] =
+            calls.as_slice()
         else {
             panic!("staging sent {calls:?}");
         };
-        assert_eq!((*id, source), (nl.id, &path));
+        assert_eq!((*id, source, *agent), (nl.id, &path, b));
 
         // What the `@` menu found goes to the device of the agent whose
         // folder the search looked in.
         let found = |agent: &str| ClientMessage::StageAttachment {
             key: IdempotencyKey::generate(),
+            agent: None,
             source: AttachmentSource::Found {
                 agent: AgentId::derive(agent),
                 path: "src/main.rs".into(),
@@ -4943,6 +5018,7 @@ pub(crate) mod tests {
             vendor: Vendor::Claude,
             device: DeviceId::derive("nl"),
             excerpt: None,
+            level: Default::default(),
         };
         let like = AttentionAnswer::Text {
             text: "Like \u{FFFC}".into(),
@@ -5110,16 +5186,16 @@ pub(crate) mod tests {
         let over = "A".repeat((MAX_INLINE_ATTACHMENT + 1) / 3 * 4);
         assert_eq!(decoded_len(&over), Some(MAX_INLINE_ATTACHMENT + 1));
         assert_eq!(
-            block_on(h.devices.stage(nl_device, paste(over))),
+            block_on(h.devices.stage(nl_device, paste(over), None)),
             Err(failed("A paste can be at most 8 MiB".to_owned()))
         );
         assert_eq!(
-            block_on(h.devices.stage(nl_device, paste("abc".into()))),
+            block_on(h.devices.stage(nl_device, paste("abc".into()), None)),
             Err(failed("The pasted data isn't base64".to_owned()))
         );
         assert!(h.fake.calls().is_empty());
 
-        block_on(h.devices.stage(nl_device, paste(at_limit))).unwrap();
+        block_on(h.devices.stage(nl_device, paste(at_limit), None)).unwrap();
         assert_eq!(went_through(&h), [nl.id]);
         assert_eq!(decoded_len("aGk="), Some(2));
         assert_eq!(decoded_len(""), Some(0));

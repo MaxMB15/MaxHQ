@@ -14,6 +14,7 @@ use thiserror::Error;
 
 use crate::acp::AcpAgent;
 use crate::admission::{Admission, AppKey};
+use crate::agents::AgentControls;
 use crate::attention::AttentionEvent;
 use crate::dispatch::{Dispatcher, DispatcherChat};
 use crate::frame::MAX_FRAME_LEN;
@@ -152,6 +153,9 @@ pub enum Entity {
     /// A device's hardware, model catalog and model files. Since
     /// [`crate::message::LOCAL_MODELS_SINCE`].
     LocalModels(LocalModels),
+    /// The control one agent holds over another through a pill, as a
+    /// device keeps it. Since [`crate::message::AGENT_ACCESS_SINCE`].
+    AgentControls(AgentControls),
 }
 
 /// Names one entity, for removal and lookup.
@@ -274,6 +278,8 @@ pub enum EntityKey {
     ModelServer(ModelServerId),
     /// A device's local models, named by the device.
     LocalModels(DeviceId),
+    /// A device's control grants, named by the device.
+    AgentControls(DeviceId),
 }
 
 impl Entity {
@@ -334,6 +340,7 @@ impl Entity {
             Self::DispatcherChat(chat) => EntityKey::DispatcherChat(chat.agent),
             Self::ModelServer(server) => EntityKey::ModelServer(server.id),
             Self::LocalModels(models) => EntityKey::LocalModels(models.device),
+            Self::AgentControls(controls) => EntityKey::AgentControls(controls.device),
         }
     }
 }
@@ -993,9 +1000,11 @@ mod tests {
             shell_integration: true,
             windows_shell: Default::default(),
             agent_limits: Default::default(),
+            pictures: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
+            reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
         });
@@ -1033,6 +1042,7 @@ mod tests {
                 "read_other_agents": true,
                 "dispatcher_acts": true,
                 "chat_gap_minutes": 30,
+                "reset_notice_hours": 24,
                 "claude_artifacts": true,
                 "local_models": {
                     "idle_unload_minutes": 15,
@@ -1050,6 +1060,7 @@ mod tests {
         old.as_object_mut().unwrap().remove("read_other_agents");
         old.as_object_mut().unwrap().remove("dispatcher_acts");
         old.as_object_mut().unwrap().remove("chat_gap_minutes");
+        old.as_object_mut().unwrap().remove("reset_notice_hours");
         old.as_object_mut().unwrap().remove("local_models");
         assert_eq!(serde_json::from_value::<Entity>(old).unwrap(), settings);
     }
@@ -1458,6 +1469,7 @@ mod tests {
                     usage_failure: None,
                     acp: None,
                     model_server: None,
+                    reset_notice: None,
                 }),
             ),
         ];
@@ -1567,6 +1579,7 @@ mod tests {
                 ..AcpFeatures::default()
             }),
             model_server: None,
+            reset_notice: None,
         });
         let value = round_trip(&account);
         assert_eq!(value["vendor"], "acp");

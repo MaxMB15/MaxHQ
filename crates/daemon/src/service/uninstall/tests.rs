@@ -695,6 +695,7 @@ fn the_ssh_connections_maxd_kept_open_are_closed() {
     let runtime = setup.runtime.clone().unwrap();
     write(&runtime.join(".ssh-connectionAbC123/master"), "");
     fs::create_dir_all(runtime.join(".ssh-connectionDeF456")).unwrap();
+    write(&runtime.join("mux/.ssh-connectionGhI789/master"), "");
     write(&runtime.join("other/master"), "");
     let mut fake = Fake::default().fail("pgrep", "");
     let mut holders = FakeHolders::default();
@@ -706,16 +707,21 @@ fn the_ssh_connections_maxd_kept_open_are_closed() {
         &mut holders,
     );
     result.unwrap();
-    assert_eq!(said, ["Closed 1 SSH connection to your other devices."]);
+    assert_eq!(said, ["Closed 2 SSH connections to your other devices."]);
+    let exit = |master: PathBuf| format!("ssh -S {} -O exit maxhq", master.display());
     assert_eq!(
         changes(&fake),
-        [format!(
-            "ssh -S {} -O exit maxhq",
-            runtime
-                .join(".ssh-connectionAbC123")
-                .join("master")
-                .display()
-        )]
+        [
+            // Joined one part at a time, as the walk builds them, so the
+            // separators match on Windows too.
+            exit(runtime.join(".ssh-connectionAbC123").join("master")),
+            exit(
+                runtime
+                    .join("mux")
+                    .join(".ssh-connectionGhI789")
+                    .join("master")
+            ),
+        ]
     );
 }
 

@@ -3,12 +3,12 @@
 
 // One device's settings, opened from its page, as the desktop's device
 // settings show them: the mode and effort new agents start at, the inbox,
-// usage limits, placement, idle agents, memory and setup-tokens, a Mac's
-// sleep and Cursor usage, an Incus host's new workspaces, the skill
-// library, network access with its phones, the ACP agents, and what only
-// the Mac changes. Its `maxd` keeps them, and a save sends them all. The
-// Mac lets this phone change them only with its switch on for the device;
-// without it every control shows but stays off.
+// usage limits, placement, idle agents, memory, pictures and
+// setup-tokens, a Mac's sleep and Cursor usage, an Incus host's new
+// workspaces, the skill library, network access with its phones, the ACP
+// agents, and what only the Mac changes. Its `maxd` keeps them, and a save
+// sends them all. The Mac lets this phone change them only with its switch
+// on for the device; without it every control shows but stays off.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -37,11 +37,13 @@ import {
 	MemoryCard,
 	NewAgentsCard,
 	PlacementCard,
+	ResetNoticeCard,
 	SetupTokensCard,
 	SleepCard,
 	WorkspacesCard,
 } from "./device-cards";
 import { NetworkCard, OnTheMacCard } from "./device-network";
+import { PicturesCard } from "./device-pictures";
 import { type CardProps, useDeviceSave } from "./device-parts";
 import { someCards } from "./device-settings";
 
@@ -58,9 +60,11 @@ const Cards = (section: SectionProps) => {
 			<NewAgentsCard {...props} />
 			<InboxCard {...props} />
 			<LimitsCard {...props} />
+			<ResetNoticeCard {...props} />
 			<PlacementCard {...props} />
 			<IdleCard {...props} />
 			<MemoryCard {...props} />
+			<PicturesCard {...props} />
 			<SetupTokensCard {...props} />
 			{some.sleep ? <SleepCard {...props} /> : null}
 			{some.cursor ? <CursorCard {...props} /> : null}

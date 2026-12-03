@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Max Boksem
 
 // A device's tab in Settings: how it's reached, the mode new agents on it
-// start in with their usage limits and placement, when its idle agents
-// settle, the resources its agents get (how long an idle agent keeps its
-// CLI running, how much of each agent's timeline its `maxd` keeps, and on
-// a Mac when it keeps the Mac awake), whether its terminals mark commands,
-// whether it takes Claude setup-tokens, and, on a device with Incus, the
-// network and storage pool new workspaces get, whether it holds the skill
-// library, whether phones reach it over the network, and its test
+// start in with their usage limits, the notice before a banked reset
+// expires and placement, when its idle agents settle, the resources its
+// agents get (how long an idle agent keeps its CLI running, how much of
+// each agent's timeline its `maxd` keeps, and on a Mac when it keeps the
+// Mac awake), how it fits pictures for agents, whether its terminals mark
+// commands, whether it takes Claude setup-tokens, and, on a device with
+// Incus, the network and storage pool new workspaces get, whether it holds
+// the skill library, whether phones reach it over the network, and its test
 // machines. Its `maxd` keeps them and reports them, and a save sends them
 // all, so changing one keeps the others as the device has them. Holding
 // the skill library is a move of its own, since only one device holds it.
@@ -68,7 +69,9 @@ import {
 	keepsAgentLimits,
 } from "@maxhq/shared/agent-limits/settings";
 import { osDefaultNote } from "@maxhq/shared/settings/permission";
+import { filledPictures } from "@maxhq/shared/settings/pictures";
 import { knowsReadRights } from "@maxhq/shared/settings/read-rights";
+import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/setup-tokens";
 import { knowsShellIntegration } from "@maxhq/shared/settings/shell-integration";
 import { picksWindowsShell } from "@maxhq/shared/settings/windows-shell";
@@ -93,6 +96,7 @@ import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-
 import { EffortDefaultRows } from "./effort-defaults";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
+import { PictureRows, pictureTerms } from "./picture-fit";
 import { failureOf, type Note } from "./result";
 import { deviceCardId } from "./store";
 import { Value } from "./value";
@@ -104,6 +108,7 @@ type Part =
 	| "effort"
 	| "inbox"
 	| "limits"
+	| "reset-notice"
 	| "placement"
 	| "idle"
 	| "memory"
@@ -118,6 +123,7 @@ type Part =
 	| "reads"
 	| "artifacts"
 	| "tokens"
+	| "pictures"
 	| AgentLimitsPart;
 
 /**
@@ -228,6 +234,8 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Claude Code agents continue"),
 				translate("Codex agents continue"),
 				translate("Continue after the limit"),
+				translate("Banked resets"),
+				translate("Notice before one expires"),
 				translate("Placement"),
 				translate("New agents you don't place"),
 			],
@@ -260,6 +268,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 					: []),
 			],
 		},
+		{ id: "pictures", terms: pictureTerms() },
 		{
 			id: "terminals",
 			terms: [
@@ -549,6 +558,33 @@ const Cards = ({
 						</Row>
 					</CardPart>
 					<CardPart
+						title={translate("Banked resets")}
+						label={translate("Banked resets on {{name}}", { name: name })}
+						hint={translate("1 day before by default")}
+					>
+						<Row
+							title={translate("Notice before one expires")}
+							sub={
+								why.resetNotice ??
+								translate(
+									"{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.",
+									{ name: name }
+								)
+							}
+						>
+							<StatusNote note={noteFor("reset-notice")} />
+							<Picker
+								label={translate("Notice before one expires")}
+								value={String(shown.reset_notice_hours)}
+								options={resetNoticeOptions(shown.reset_notice_hours)}
+								onChange={(hours) =>
+									void save("reset-notice", { reset_notice_hours: Number(hours) })
+								}
+								disabled={why.resetNotice !== null}
+							/>
+						</Row>
+					</CardPart>
+					<CardPart
 						title={translate("Placement")}
 						label={translate("Placement for {{name}}", { name: name })}
 						hint={translate("Normal by default")}
@@ -671,6 +707,7 @@ const Cards = ({
 							capsUnavailable={
 								view.tables.device.get(device)?.limits?.caps_unavailable ?? null
 							}
+							cores={view.tables.device.get(device)?.limits?.cores || null}
 							noteFor={noteFor}
 							onChange={(part, limits) => void save(part, { agent_limits: limits })}
 						/>
@@ -759,6 +796,21 @@ const Cards = ({
 							</Row>
 						</CardPart>
 					) : null}
+				</Section>
+			) : null}
+			{shows("pictures") ? (
+				<Section
+					title={translate("Pictures")}
+					id={deviceCardId("pictures")}
+					label={translate("Pictures on {{name}}", { name: name })}
+					hint={translate("On by default, at each vendor's limits")}
+				>
+					<PictureRows
+						pictures={filledPictures(shown.pictures)}
+						why={why.pictures}
+						note={noteFor("pictures")}
+						onChange={(pictures) => void save("pictures", { pictures })}
+					/>
 				</Section>
 			) : null}
 			{shows("terminals") ? (

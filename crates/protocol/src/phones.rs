@@ -171,7 +171,8 @@ pub enum PushKind {
     Error,
     /// An agent finished a turn.
     Finished,
-    /// An agent hit a usage limit.
+    /// An agent hit a usage limit, or one of its processes ran away with
+    /// memory or CPU.
     Limit,
 }
 

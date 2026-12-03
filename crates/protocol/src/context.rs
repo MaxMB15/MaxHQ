@@ -14,6 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::agents::AccessLevel;
 use crate::ids::{AgentId, AttachmentId, DeviceId, NoteId, ProjectId, TerminalId};
 use crate::model::Vendor;
 use crate::terminal::LineSpan;
@@ -65,6 +66,13 @@ pub enum InlineRef {
         /// The snapshot, staged like any attachment, when the tool can't
         /// reach the agent.
         excerpt: Option<AttachmentId>,
+        /// What the pill gives the agent it's sent to: read, or control
+        /// granted when you sent it. A pill from before control, from an
+        /// older app or from anything but your own send reads as
+        /// [`AccessLevel::Read`]. Since
+        /// [`crate::message::AGENT_ACCESS_SINCE`].
+        #[serde(default, skip_serializing_if = "is_read")]
+        level: AccessLevel,
     },
     /// A project note, read live through MaxHQ's note tools when it's in
     /// the agent's own project, or from a copy when it's in another one,
@@ -180,6 +188,23 @@ impl InlineRef {
     pub fn is_placed(&self) -> bool {
         !matches!(self, Self::GitItem { .. })
     }
+
+    /// Reads a pill at control as read, for a message that isn't your own
+    /// send. Whether it changed.
+    pub fn to_read(&mut self) -> bool {
+        match self {
+            Self::Agent { level, .. } if *level == AccessLevel::Control => {
+                *level = AccessLevel::Read;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_read(level: &AccessLevel) -> bool {
+    *level == AccessLevel::Read
 }
 
 /// One command in an [`InlineRef::Session`].
@@ -284,6 +309,7 @@ mod tests {
                 vendor: Vendor::Codex,
                 device: "0199a7c2-0000-7000-8000-000000000007".parse().unwrap(),
                 excerpt: None,
+                level: AccessLevel::Control,
             },
             InlineRef::Note {
                 project: ProjectId::derive("project"),
@@ -488,6 +514,33 @@ mod tests {
             }]),
             crate::message::SESSIONS_SINCE
         );
+    }
+
+    #[test]
+    fn an_agent_pill_from_before_control_reads_as_read() {
+        let old = json!({
+            "type": "agent",
+            "agent": agent(),
+            "title": "api refactor",
+            "vendor": "codex",
+            "device": "0199a7c2-0000-7000-8000-000000000007",
+            "excerpt": null,
+        });
+        let mut parsed: InlineRef = serde_json::from_value(old.clone()).unwrap();
+        assert!(matches!(
+            parsed,
+            InlineRef::Agent {
+                level: AccessLevel::Read,
+                ..
+            }
+        ));
+        // A read pill writes as before, so an older peer reads it the same.
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), old);
+        assert!(!parsed.to_read());
+        let mut control = all().remove(2);
+        assert_eq!(serde_json::to_value(&control).unwrap()["level"], "control");
+        assert!(control.to_read());
+        assert_eq!(control, parsed);
     }
 
     #[test]

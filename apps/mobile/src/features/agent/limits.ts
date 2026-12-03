@@ -2,32 +2,24 @@
 // Copyright (c) 2026 Max Boksem
 
 // What an agent's memory and CPU look like on the phone: the chip on its
-// row, its Memory and CPU page with the busiest processes and its own
-// limits, and the Stop that ends one of its processes, from that page, its
-// runaway card or its device's Load page. Stop asks first, names the
-// process and what goes with it, and shows the device's refusal. A Load row
-// doesn't carry the start time Stop names a process by, so it comes from
-// the agent's usage or else from its process list.
+// row, and its Memory and CPU page with the busiest processes and its own
+// limits. Stop, Let it run, Start now and Restart CLI now come from the
+// shared `agent-limits/actions`, as on the desktop.
 
 import { t } from "@maxhq/shared/i18n";
 
 import { keepsAgentLimits } from "@maxhq/shared/agent-limits/settings";
 import { formatCpu, formatGb, processKey, usageChip } from "@maxhq/shared/agent-limits/usage";
-import { failureOf } from "@maxhq/shared/agent-view/answer";
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type {
 	Agent,
 	AgentUsage,
-	DeviceId,
 	Inbox,
 	InboxChange,
 	MemoryLimit,
-	ProcessUse,
 	UsageProcess,
 } from "@maxhq/shared/bindings";
-import { attempt } from "@maxhq/shared/composer/send";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
-import { errorText } from "@maxhq/shared/timeline/store";
 import { failureLines, inboxFailureOf } from "@maxhq/shared/view/inbox-actions";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -76,109 +68,6 @@ export const busyRows = (usage: AgentUsage | null | undefined): BusyRow[] =>
 		after: process.after_turn === true,
 		stops: process.cli !== true,
 	}));
-
-/** What Stop asks before it ends `name`. */
-export const stopProcessQuestion = (
-	name: string
-): { readonly title: string; readonly detail: string } => ({
-	title: t("Stop {{name}}", { name }),
-	detail: t(
-		"MaxHQ asks {{name}} to end and ends it after 5 seconds if it's still running. Processes it started may stop with it, and a command waiting on it fails. The agent keeps running.",
-		{ name }
-	),
-});
-
-/** What Restart CLI now asks first. */
-export const restartQuestion = (): { readonly title: string; readonly detail: string } => ({
-	title: t("Restart CLI now"),
-	detail: t(
-		"Ends its CLI to free memory. A turn that's running stops too. The conversation stays, and the CLI starts again with your next message."
-	),
-});
-
-/** Ends one process of the agent's. Resolves to the device's refusal, or null once it's done. */
-export const stopProcess = async (
-	source: Pick<DataSource, "stopProcess">,
-	agent: Agent,
-	process: Pick<UsageProcess, "pid" | "start">
-): Promise<string | null> =>
-	failureOf(await attempt(() => source.stopProcess(agent.id, process.pid, process.start)));
-
-/** Lets a runaway run. Resolves to why it didn't go through, or null. */
-export const letRun = async (
-	source: Pick<DataSource, "letProcessRun">,
-	agent: Agent,
-	process: Pick<UsageProcess, "pid" | "start">
-): Promise<string | null> =>
-	failureOf(await attempt(() => source.letProcessRun(agent.id, process.pid, process.start)));
-
-/** Starts the agent's turn that waits for memory. Resolves to why it didn't, or null. */
-export const startNow = async (
-	source: Pick<DataSource, "startNow">,
-	agent: Agent
-): Promise<string | null> => failureOf(await attempt(() => source.startNow(agent.id)));
-
-/** A process on a device's Load page that Stop can reach: one an agent started, not its CLI. */
-export type LoadStop = {
-	readonly agent: Agent;
-	readonly pid: number;
-	/** The process's own name, such as "vitest", where the row shows its agent's. */
-	readonly name: string;
-};
-
-/** A command's program, such as "node" for "/usr/local/bin/node server.js". */
-export const commandName = (command: string): string => {
-	const first = command.trim().split(/\s+/)[0] ?? "";
-	return first.split(/[/\\]/).pop() || command;
-};
-
-/** The process that keeps an agent's CLI alive, which its Load rows list too. */
-const HOLDER = /^maxhq-hold(\.exe)?$/i;
-
-/**
- * Stop for a Load row's process, or null for a row with none: no agent,
- * one the view no longer has, the agent's own CLI or the holder that keeps
- * it, or a device whose maxd can't stop one process.
- */
-export const loadStop = (
-	view: ViewState,
-	device: DeviceId,
-	use: Pick<ProcessUse, "agent" | "pid" | "command"> | undefined
-): LoadStop | null => {
-	if (!use?.agent || !keepsAgentLimits(view, device)) return null;
-	const agent = view.tables.agent.get(use.agent);
-	const name = commandName(use.command);
-	if (!agent || agent.pid === use.pid || HOLDER.test(name)) return null;
-	return { agent, pid: use.pid, name };
-};
-
-/**
- * Ends a Load row's process. Its start comes from the agent's usage, else
- * from its process list; a process in neither has ended. Resolves to why it
- * didn't stop, or null.
- */
-export const stopFromLoad = async (
-	source: Pick<DataSource, "stopProcess" | "listProcesses">,
-	stop: LoadStop
-): Promise<string | null> => {
-	let start = stop.agent.usage?.top?.find((p) => p.pid === stop.pid)?.start;
-	if (start === undefined) {
-		let listed: Awaited<ReturnType<DataSource["listProcesses"]>>;
-		try {
-			listed = await source.listProcesses(stop.agent.id);
-		} catch (error) {
-			return error instanceof Error && error.message
-				? error.message
-				: t("Couldn't reach it. Try again.");
-		}
-		if (listed.status === "error") return errorText(listed.error);
-		if (listed.data.status !== "listed")
-			return t("This device's maxd is too old to list processes.");
-		start = listed.data.processes.find((p) => p.pid === stop.pid)?.start;
-	}
-	if (start === undefined) return t("That process already ended.");
-	return stopProcess(source, stop.agent, { pid: stop.pid, start });
-};
 
 /** The agent's own limits as its page shows them. */
 export type OwnLimits = {

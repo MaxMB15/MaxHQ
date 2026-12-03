@@ -16,6 +16,7 @@ import { memo, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Svg, { Rect } from "react-native-svg";
 
+import { loadStop, stopProcessFor } from "@maxhq/shared/agent-limits/actions";
 import type { DeviceLoad as Sample } from "@maxhq/shared/data/source";
 import {
 	cpuBars,
@@ -34,8 +35,8 @@ import { useAppActive, useServices } from "../../services";
 import { color, font, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { confirm } from "../../ui/choose";
-import { loadStop, stopFromLoad, stopProcessQuestion } from "../agent/limits";
+import { askToStop } from "../agent/stop";
+import { useLetsPhone } from "../phone/everything";
 import { Buttons, CardBody, Muted, type Note, NoteLine, type SectionProps } from "./section";
 
 const CHART_HEIGHT = 96;
@@ -135,13 +136,11 @@ const ProcessLine = memo(function ProcessLine({
 const Processes = ({
 	rows,
 	device,
-	diagnostics,
 	view,
 	onStopped,
 }: {
 	rows: readonly ProcessRow[];
 	device: DeviceId;
-	diagnostics: Diagnostics;
 	view: ViewState;
 	/** Reads the list again once a process stopped. */
 	onStopped: () => void;
@@ -150,19 +149,17 @@ const Processes = ({
 	const { source } = useServices();
 	const [stopping, setStopping] = useState<number | null>(null);
 	const [failure, setFailure] = useState<{ pid: number; text: string } | null>(null);
-	const stopOf = (pid: number) =>
-		loadStop(
-			view,
-			device,
-			diagnostics.top.find((use) => use.pid === pid)
-		);
+	// Stop waits for the Mac's Let this phone do everything switch.
+	const lets = useLetsPhone(device);
+	const stopOf = (row: ProcessRow) => (lets ? loadStop(view, row) : null);
 	const ask = (row: ProcessRow) => {
-		const stop = stopOf(row.pid);
+		const stop = stopOf(row);
 		if (!stop) return;
-		confirm(stopProcessQuestion(stop.name), t("Stop"), () => {
+		const { agent, process } = stop;
+		askToStop(agent, process, () => {
 			setStopping(row.pid);
 			setFailure(null);
-			void stopFromLoad(source, stop).then((why) => {
+			void stopProcessFor(source, agent.id, process).then((why) => {
 				setStopping(null);
 				if (why === null) onStopped();
 				else setFailure({ pid: row.pid, text: why });
@@ -181,7 +178,7 @@ const Processes = ({
 				<ProcessLine
 					key={row.pid}
 					row={row}
-					stop={stopOf(row.pid)?.name ?? null}
+					stop={stopOf(row)?.process.name ?? null}
 					stopping={stopping === row.pid}
 					failure={failure?.pid === row.pid ? failure.text : null}
 					onStop={ask}
@@ -288,7 +285,6 @@ export const DeviceLoad = ({ device, name, live, view }: SectionProps) => {
 						<Processes
 							rows={processRows(diagnostics, view)}
 							device={device}
-							diagnostics={diagnostics}
 							view={view}
 							onStopped={() => setReads((n) => n + 1)}
 						/>

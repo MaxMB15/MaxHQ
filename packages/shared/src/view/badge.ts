@@ -7,10 +7,12 @@
 // bell since it began to count and not in a hidden project. Only lead
 // agents count, as only they alert, since a sub-agent's prompt shows on its
 // lead too. A prompt that is an error counts as a failure, as its
-// notification does.
+// notification does. Each runaway process counts too, like its row in the
+// bell, until it ends or someone clears it on any device.
 
 import type { StoreApi } from "zustand/vanilla";
 
+import { openRunaways } from "../agent-limits/usage";
 import type { Agent, Timestamp } from "../bindings";
 import { t } from "../i18n";
 
@@ -179,9 +181,12 @@ export const badgeItems = (
 	counts: readonly BadgeReason[]
 ): BadgeItem[] => wantingItems(view, now, counts).filter((item) => !item.cleared);
 
-/** How many agents count, or 0 when the badge is off. */
+/**
+ * How many rows the bell's Now list has, the agents that count and the
+ * runaways nobody cleared, or 0 when the badge is off.
+ */
 export const badgeCount = (view: ViewState, now: Timestamp, prefs: BadgePrefs): number =>
-	prefs.show ? badgeItems(view, now, prefs.counts).length : 0;
+	prefs.show ? badgeItems(view, now, prefs.counts).length + openRunaways(view).length : 0;
 
 /** How often the count looks again with no change, for a snooze that ran out. */
 export const BADGE_RECHECK_MS = 60_000;

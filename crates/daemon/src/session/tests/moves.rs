@@ -157,6 +157,9 @@ async fn allow_both(mac: &mut Harness, devbox: &mut Harness, lead: AgentId) {
         limits: Limits::default(),
         test_kinds: Vec::new(),
         leave_container: LeaveContainer::Ask,
+        reach: None,
+        picks: Vec::new(),
+        starts: true,
     };
     devbox.give(permission.clone()).await;
     mac.give(permission).await;
@@ -667,7 +670,10 @@ impl Harness {
             ..hub::default_settings(&self.host)
         };
         let outcome = self
-            .act(|key| ClientMessage::SetDeviceSettings { key, settings })
+            .act(|key| ClientMessage::SetDeviceSettings {
+                key,
+                settings: Box::new(settings),
+            })
             .await;
         assert_eq!(outcome, ActionOutcome::Done);
     }

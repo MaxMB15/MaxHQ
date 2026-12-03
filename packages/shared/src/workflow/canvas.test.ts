@@ -8,8 +8,12 @@ import { mockRunSnapshot, nodeState } from "../data/mock-workflow";
 import { NOW } from "../test/build";
 import { GATES, REVIEW_LOOPS, REVIEW_SHAPE } from "../test/workflow";
 import {
+	arrowHead,
 	barLabel,
+	type Box,
 	CARD,
+	type CanvasEdge,
+	type CanvasLayout,
 	canvasBadge,
 	columnLayout,
 	dashOffsets,
@@ -18,6 +22,8 @@ import {
 	elkGraph,
 	forwardEdges,
 	fromElk,
+	type GroupBox,
+	labelRoom,
 	type LoopRoute,
 	loopRoutes,
 	type Point,
@@ -28,6 +34,39 @@ import { badgeRect, type Rect } from "./lanes";
 // Whether two rectangles don't overlap.
 const apart = (a: Rect, b: Rect): boolean =>
 	a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+
+const rectOf = (box: Box): Rect => ({
+	left: box.x,
+	right: box.x + box.width,
+	top: box.y,
+	bottom: box.y + box.height,
+});
+
+// A route's lines, as rectangles with no width or no height.
+const linesOf = (points: readonly Point[]): Rect[] =>
+	points.slice(1).map((p, k) => {
+		const q = points[k]!;
+		return {
+			left: Math.min(p.x, q.x),
+			right: Math.max(p.x, q.x),
+			top: Math.min(p.y, q.y),
+			bottom: Math.max(p.y, q.y),
+		};
+	});
+
+// Whether a horizontal line and a vertical one cross away from their ends.
+const crosses = (h: Rect, v: Rect): boolean =>
+	h.left < v.left && v.left < h.right && v.top < h.top && h.top < v.bottom;
+
+// About how wide the review run's group label runs at 11px: "Analysis
+// gates" and its count, at about 6.4px a character, 6px apart.
+const REVIEW_LABEL = ("Analysis gates".length + "5/5".length) * 6.4 + 6;
+
+// The room left of a shape's first group's members, as ELK gets it.
+const padLeft = (shape: RunShape): number => {
+	const group = elkGraph(shape).children?.find((child) => child.id.startsWith("g:"));
+	return Number(/left=(\d+)/.exec(group?.layoutOptions?.["elk.padding"] ?? "")?.[1]);
+};
 
 const SETTINGS = mockRunSnapshot(NOW, "t-20261101-example-settings");
 const SYNC = mockRunSnapshot(NOW, "t-20261101-example-sync");
@@ -150,6 +189,23 @@ describe("elkGraph", () => {
 			targets: ["n:implement"],
 		});
 	});
+
+	it("pads a group's left so the edge down into its first member passes right of the label", () => {
+		// "Checks" ends left of the first member's middle as it is.
+		expect(padLeft(SMALL)).toBe(12);
+		const left = padLeft(REVIEW_SHAPE);
+		expect(left).toBeGreaterThan(12);
+		// The first gate's middle, less the gap the label keeps, is past the label.
+		expect(left + CARD.width / 2 - 8).toBeGreaterThanOrEqual(12 + REVIEW_LABEL);
+	});
+
+	it("pads a long label's group by half a card at most, and cuts the label short instead", () => {
+		const long: RunShape = {
+			...SMALL,
+			groups: [{ id: "g", label: "Checks ".repeat(10), collapsed: false }],
+		};
+		expect(padLeft(long)).toBe(12 + CARD.width / 2);
+	});
 });
 
 describe("fromElk", () => {
@@ -229,6 +285,51 @@ describe("columnLayout", () => {
 
 	it("lays out the omitted nodes too, so it depends on the shape alone", () => {
 		expect(columnLayout(SETTINGS.shape).nodes.size).toBe(SETTINGS.shape.nodes.length);
+	});
+
+	it("lines every card up right of a group's label, as ELK pads it", () => {
+		const layout = columnLayout(REVIEW_SHAPE);
+		const [group] = layout.groups;
+		const first = layout.nodes.get(GATES[0])!;
+		expect(new Set([...layout.nodes.values()].map((box) => box.x))).toEqual(new Set([first.x]));
+		expect(first.x - group!.x).toBe(padLeft(REVIEW_SHAPE));
+		expect(group!.x + group!.width).toBe(first.x + CARD.width + 12);
+		expect(labelRoom(group!, layout.edges)).toBeGreaterThanOrEqual(REVIEW_LABEL);
+	});
+});
+
+describe("labelRoom", () => {
+	const group: GroupBox = {
+		id: "g",
+		label: "Checks",
+		members: ["b", "c"],
+		x: 0,
+		y: 100,
+		width: 450,
+		height: 100,
+	};
+	const edge = (...points: Point[]): CanvasEdge => ({ id: "e", from: "a", to: "b", points });
+
+	it("runs the label up to the first edge that crosses the header, less a gap", () => {
+		const into = edge(
+			{ x: 200, y: 56 },
+			{ x: 200, y: 80 },
+			{ x: 112, y: 80 },
+			{ x: 112, y: 130 }
+		);
+		const further = edge({ x: 300, y: 56 }, { x: 300, y: 130 });
+		expect(labelRoom(group, [further, into])).toBe(112 - 8 - 12);
+	});
+
+	it("takes the whole header when no edge crosses it right of where the label starts", () => {
+		const left = edge({ x: 6, y: 56 }, { x: 6, y: 300 });
+		const above = edge({ x: 100, y: 0 }, { x: 100, y: 100 });
+		const below = edge({ x: 100, y: 140 }, { x: 100, y: 180 });
+		expect(labelRoom(group, [left, above, below])).toBe(450 - 24);
+	});
+
+	it("leaves no room when an edge runs along the header from its left", () => {
+		expect(labelRoom(group, [edge({ x: 0, y: 110 }, { x: 300, y: 110 })])).toBe(0);
 	});
 });
 
@@ -313,6 +414,125 @@ describe("loopRoutes", () => {
 		const a = layout.nodes.get("a")!;
 		expect(self!.points[0]!.y).toBeGreaterThan(self!.points.at(-1)!.y);
 		expect(self!.points[0]!.x).toBe(a.x + a.width);
+	});
+
+	// A group laid out as ELK does it, its members side by side, under a
+	// card and over another.
+	const rowNodes = new Map<string, Box>([
+		["a", { x: 238, y: 0, ...CARD }],
+		["b", { x: 12, y: 126, ...CARD }],
+		["c", { x: 238, y: 126, ...CARD }],
+		["e", { x: 464, y: 126, ...CARD }],
+		["d", { x: 238, y: 264, ...CARD }],
+	]);
+	const ROW: CanvasLayout = {
+		hash: "row",
+		nodes: rowNodes,
+		groups: [
+			{
+				id: "g",
+				label: "Checks",
+				members: ["b", "c", "e"],
+				x: 0,
+				y: 96,
+				width: 676,
+				height: 98,
+			},
+		],
+		edges: ["b", "c", "e"].flatMap((member): CanvasEdge[] => {
+			const box = rowNodes.get(member)!;
+			const middle = box.x + CARD.width / 2;
+			return [
+				{
+					id: `a->${member}`,
+					from: "a",
+					to: member,
+					points: [
+						{ x: 338, y: 56 },
+						{ x: middle, y: box.y },
+					],
+				},
+				{
+					id: `${member}->d`,
+					from: member,
+					to: "d",
+					points: [
+						{ x: middle, y: box.y + box.height },
+						{ x: 338, y: 264 },
+					],
+				},
+			];
+		}),
+	};
+	const cards = [...rowNodes.values()].map(rectOf);
+
+	it("comes up into a group's member from below, clear of the members beside it", () => {
+		const routes = loopRoutes(
+			ROW,
+			[loop("d", "b", 1), loop("d", "c", 1), loop("d", "g", 1)],
+			false
+		);
+		const [toB, toC, toGroup] = routes;
+		const b = rowNodes.get("b")!;
+		const c = rowNodes.get("c")!;
+		const group = ROW.groups[0]!;
+		for (const [route, card] of [
+			[toB!, b],
+			[toC!, c],
+		] as const) {
+			const end = route.points.at(-1)!;
+			expect(end).toEqual({ x: card.x + card.width * 0.75, y: card.y + card.height });
+			// It comes up into the card from a channel in the group's room below it.
+			const channel = route.points.at(-2)!;
+			expect(channel.x).toBe(end.x);
+			expect(channel.y).toBeGreaterThan(end.y);
+			expect(channel.y).toBeLessThan(group.y + group.height);
+			expect(arrowHead(route.points)).toBe(
+				`M ${end.x - 3} ${end.y + 5} L ${end.x} ${end.y} L ${end.x + 3} ${end.y + 5}`
+			);
+		}
+		// The leftmost runs deepest, so neither channel crosses the way up to the other.
+		expect(toB!.points.at(-2)!.y).toBeGreaterThan(toC!.points.at(-2)!.y);
+		// A group's box has nothing beside it, so a loop still comes back into its side.
+		expect(toGroup!.points.at(-1)).toEqual({
+			x: group.x + group.width,
+			y: group.y + group.height / 2,
+		});
+		for (const route of routes) {
+			for (const line of linesOf(route.points)) {
+				for (const card of cards) expect(apart(line, card)).toBe(true);
+			}
+			for (const other of routes) {
+				if (other === route) continue;
+				for (const h of linesOf(route.points)) {
+					for (const v of linesOf(other.points)) expect(crosses(h, v)).toBe(false);
+				}
+			}
+		}
+	});
+
+	it("leaves a group's member from below when others sit right of it", () => {
+		const [route] = loopRoutes(ROW, [loop("b", "a", 1)], false);
+		const b = rowNodes.get("b")!;
+		const [start, channel] = route!.points;
+		expect(start).toEqual({ x: b.x + b.width * 0.75, y: b.y + b.height });
+		expect(channel).toEqual({ x: start!.x, y: b.y + b.height + 6 });
+		for (const line of linesOf(route!.points)) {
+			for (const card of cards) expect(apart(line, card)).toBe(true);
+		}
+	});
+
+	it("points the arrowhead the way the last line runs", () => {
+		const left = [
+			{ x: 20, y: 0 },
+			{ x: 10, y: 0 },
+		];
+		expect(arrowHead(left)).toBe("M 15 3 L 10 0 L 15 -3");
+		const up = [
+			{ x: 10, y: 20 },
+			{ x: 10, y: 10 },
+		];
+		expect(arrowHead(up)).toBe("M 7 15 L 10 10 L 13 15");
 	});
 
 	it("draws the mock run's loops that ran", () => {

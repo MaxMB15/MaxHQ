@@ -32,6 +32,10 @@ pub struct Shown {
     /// Every agent whose pane shows: the active pane of each group, docked
     /// or floating.
     pub visible: Vec<AgentId>,
+    /// Whether the window has focus. Only its panes count as watched, so a
+    /// device may free the CLI of an agent no window with focus shows.
+    #[serde(default)]
+    pub active: bool,
 }
 
 /// Where each batch of deltas goes, oldest first. The desktop app emits it
@@ -93,9 +97,10 @@ impl View {
         let mut state = self.lock();
         // Only one window has focus at a time, so the newest to say it has
         // one wins over a report that hasn't caught up yet.
-        if shown.focused.is_some() {
+        if shown.active || shown.focused.is_some() {
             for other in state.windows.values_mut() {
                 other.focused = None;
+                other.active = false;
             }
         }
         state.windows.insert(window.to_owned(), shown);
@@ -108,6 +113,18 @@ impl View {
         if state.windows.remove(window).is_some() {
             state.combine();
         }
+    }
+
+    /// The agents whose panes show in the window with focus, which the
+    /// devices count as watched.
+    pub fn watching(&self) -> Vec<AgentId> {
+        let state = self.lock();
+        state
+            .windows
+            .values()
+            .filter(|shown| shown.active)
+            .flat_map(|shown| shown.visible.iter().copied())
+            .collect()
     }
 
     /// Reads the merged state.
@@ -149,6 +166,12 @@ impl View {
         }
     }
 
+    /// Takes alerts you cleared from the bell off screen: `agent`'s, or
+    /// every notification from the app with none.
+    pub fn dismiss_alerts(&self, agent: Option<AgentId>) {
+        self.lock().notifier.dismiss(agent);
+    }
+
     /// Says that `device` refused a change the outbox held for it, and why.
     pub fn refused(&self, queued: &Queued, device: &str, reason: &str) {
         let state = self.lock();
@@ -184,7 +207,7 @@ impl State {
 pub(crate) mod tests {
     use super::*;
     use crate::merge::tests::{agent, connected, link_state, spec, unreachable};
-    use crate::notify::tests::FakeSender;
+    use crate::notify::tests::{FakeSender, Sent};
     use maxhq_client::LinkEvent;
     use maxhq_protocol::ids::AttentionId;
     use maxhq_protocol::model::Activity;
@@ -290,6 +313,7 @@ pub(crate) mod tests {
         Shown {
             focused: focused.map(AgentId::derive),
             visible: visible.iter().copied().map(AgentId::derive).collect(),
+            active: focused.is_some(),
         }
     }
 
@@ -336,5 +360,24 @@ pub(crate) mod tests {
             ("b", Activity::NeedsInput { attention: second }),
         ]);
         assert_eq!(sender.delivered(), [format!("needs-input:{first}")]);
+    }
+
+    #[test]
+    fn clearing_the_bell_takes_its_banners_off_screen() {
+        let (view, set, sender) = with_agents();
+        set(&[("a", Activity::Busy), ("b", Activity::Busy)]);
+        set(&[("a", Activity::DoneUnread), ("b", Activity::DoneUnread)]);
+        assert_eq!(sender.delivered().len(), 2);
+
+        // Dismiss and opening an agent take only that agent's.
+        view.dismiss_alerts(Some(AgentId::derive("a")));
+        assert_eq!(
+            sender.take(),
+            [Sent::Remove(vec![format!("done:{}", AgentId::derive("a"))])]
+        );
+
+        // Clear and Mark all as read take every one the app showed.
+        view.dismiss_alerts(None);
+        assert_eq!(sender.take(), [Sent::RemoveAll]);
     }
 }

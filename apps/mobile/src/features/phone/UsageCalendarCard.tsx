@@ -154,7 +154,7 @@ export const UsageCalendarCard = () => {
 		: undefined;
 	const left = count ? leftOutText(count.left) : "";
 	return (
-		<Card title={t("Usage")}>
+		<Card title={t("Activity")}>
 			<View style={styles.body}>
 				<View style={styles.grid}>
 					<View style={styles.weekdays}>

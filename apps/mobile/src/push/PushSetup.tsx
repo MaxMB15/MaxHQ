@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // Push on the phone: gives the token to the core, tells the core which
-// agent is on screen, and opens or answers what a push is about.
+// agent and dispatcher conversation are on screen, and opens or answers
+// what a push is about.
 // Deny answers in place, once the phone is unlocked (deny.ts). iOS wakes
 // the app in the background for it, or starts it there when it wasn't
 // running. Android 12 and later run the push module's task for it, which
@@ -20,9 +21,11 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
+import { createStore } from "zustand";
 
 import type { AgentId } from "@maxhq/shared/bindings";
 import {
+	aboutAccount,
 	DENY_ACTION,
 	handledNotifications,
 	heardLive,
@@ -48,14 +51,26 @@ import { checkPermission, pushTopic } from "./permission";
 /** The app's navigation, so a push can open its agent from outside a screen. */
 export const pushNavigation = createNavigationContainerRef<Screens>();
 
+/**
+ * The dispatcher conversation whose sheet is open on the screen in front,
+ * which the dispatcher sets, so the core counts it as watched.
+ */
+export const shownDispatcher = createStore<{ readonly agent: AgentId | null }>(() => ({
+	agent: null,
+}));
+
 const READY_TRIES = 50;
 const READY_EVERY_MS = 100;
 
-/** Opens the agent once the navigation is up, as after a cold start. */
+/**
+ * Opens the agent once the navigation is up, as after a cold start, or
+ * Usage for a push about an account.
+ */
 const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 	if (pushNavigation.isReady()) {
 		const { agent, attention } = target;
-		pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });
+		if (aboutAccount(target)) pushNavigation.navigate("Usage");
+		else pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });
 	} else if (tries > 0) {
 		setTimeout(() => openAgent(target, tries - 1), READY_EVERY_MS);
 	}
@@ -117,9 +132,10 @@ const presentedNow = async (): Promise<Presented[]> =>
 
 /**
  * Clears the notifications that are done with while the app is on screen:
- * the ones for the agent you're looking at, and prompts answered since. It
- * looks as you move between screens and come back to the app, and a while
- * after the view changes, once the devices have had time to sync.
+ * the ones for the agent you're looking at, prompts answered since, and
+ * what the bell cleared on any screen. It looks as you move between
+ * screens and come back to the app, and a while after the view changes,
+ * once the devices have had time to sync.
  */
 const clearHandled = (services: Services): (() => void) => {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -223,17 +239,29 @@ const setUp = async (services: Services): Promise<() => void> => {
 	};
 };
 
-/** Tells the core which agent is on screen, so its device holds back that agent's pushes. */
+/**
+ * Tells the core which agent is on screen, so its device holds back that
+ * agent's pushes, and which dispatcher conversation shows. While the app
+ * is active, both count as watched.
+ */
 const watchScreen = (services: Services): (() => void) => {
 	const { phone } = services;
 	if (!phone) return () => {};
-	let shown: string | null = null;
-	return pushNavigation.addListener("state", () => {
+	let shown = JSON.stringify([null, null]);
+	const report = () => {
 		const agent = shownAgent();
-		if (agent === shown) return;
-		shown = agent;
-		phone.presence(agent);
-	});
+		const dispatcher = shownDispatcher.getState().agent;
+		const now = JSON.stringify([agent, dispatcher]);
+		if (now === shown) return;
+		shown = now;
+		phone.presence(agent, dispatcher);
+	};
+	const moved = pushNavigation.addListener("state", report);
+	const talked = shownDispatcher.subscribe(report);
+	return () => {
+		moved();
+		talked();
+	};
 };
 
 /** Mounted once inside the services, beside the navigation it opens. */

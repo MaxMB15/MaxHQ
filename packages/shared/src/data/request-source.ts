@@ -299,13 +299,20 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "find_in_timeline", agent, query, at })),
 	answer: (event, answer, refs = []) =>
 		ask({ kind: "answer", event, answer, ...(refs.length > 0 ? { refs: [...refs] } : {}) }),
-	stageAttachments: async (device, paths) =>
-		orThrow(await ask({ kind: "stage_offered", device, paths })),
+	stageAttachments: async (device, paths, agent) =>
+		orThrow(await ask({ kind: "stage_offered", device, paths, ...(agent ? { agent } : {}) })),
 	stageFound: async (agent, paths) => orThrow(await ask({ kind: "stage_found", agent, paths })),
-	stagePasted: async (device, name, mime, bytes) =>
+	stagePasted: async (device, name, mime, bytes, agent) =>
 		bytes.length > MAX_PASTE
 			? TOO_LARGE
-			: ask({ kind: "stage_pasted", device, name, mime, data: toBase64(bytes) }),
+			: ask({
+					kind: "stage_pasted",
+					device,
+					name,
+					mime,
+					data: toBase64(bytes),
+					...(agent ? { agent } : {}),
+				}),
 	setDeviceSettings: (settings) => ask({ kind: "set_device_settings", settings }),
 	createWorkspace: (spec) => ask({ kind: "create_workspace", spec }),
 	startWorkspace: (workspace) => ask({ kind: "start_workspace", workspace }),
@@ -386,6 +393,9 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	stopProcess: (agent, pid, start) => ask({ kind: "stop_process", agent, pid, start }),
 	letProcessRun: (agent, pid, start) => ask({ kind: "let_process_run", agent, pid, start }),
 	startNow: (agent) => ask({ kind: "start_now", agent }),
+	restartCli: (agent) => ask({ kind: "restart_cli", agent }),
+	clearRunaway: (agent, runaway, pid, start) =>
+		ask({ kind: "clear_runaway", agent, runaway, pid, start }),
 	readNote: (device, project, note, version) =>
 		ask({ kind: "read_note", device, project, note, version }),
 	saveNote: (device, project, note, save) =>
@@ -421,6 +431,24 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	listPermissions: (device) => ask({ kind: "list_permissions", device }),
 	grantPermission: (permission) => ask({ kind: "grant_permission", permission }),
 	revokePermission: (permission) => ask({ kind: "revoke_permission", permission }),
+	grantControl: (holder, holderDevice, target, targetDevice, until, message) =>
+		ask({
+			kind: "grant_control",
+			holder,
+			holder_device: holderDevice,
+			target,
+			target_device: targetDevice,
+			until,
+			message,
+		}),
+	takeBackControl: (holder, holderDevice, target, targetDevice) =>
+		ask({
+			kind: "take_back_control",
+			holder,
+			holder_device: holderDevice,
+			target,
+			target_device: targetDevice,
+		}),
 	mintKey: (device, name, permission) => ask({ kind: "mint_key", device, name, permission }),
 	listKeys: (device) => ask({ kind: "list_keys", device }),
 	listDeviceLinks: (device) => ask({ kind: "list_device_links", device }),

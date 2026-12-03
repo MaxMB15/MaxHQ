@@ -20,6 +20,10 @@ tokio.workspace = true
 libc.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
+# ImageIO, which decodes HEIC pictures.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+
 # Linux's holds log the failures no caller sees: a `systemd-inhibit` that
 # fails after it started, and a D-Bus service that took no hold.
 [target.'cfg(target_os = "linux")'.dependencies]

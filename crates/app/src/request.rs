@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use maxhq_protocol::acp::{AcpAgent, AcpEnvValue};
-use maxhq_protocol::agents::{AccessKey, MoveTo, Permission};
+use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission};
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
@@ -25,6 +25,7 @@ use maxhq_protocol::ids::{
     LeaseId, LinkId, MoveId, PermissionId, PortId, ProjectId, SignInId, SkillProposalId,
     SkillSourceId, TaskId, TerminalId, TestHostId, TransferId, WorkspaceId,
 };
+use maxhq_protocol::limits::RunawayKind;
 use maxhq_protocol::local_models::ModelAction;
 use maxhq_protocol::message::{
     ActionOutcome, AgentPlace, AgentSpec, AttachmentSource, HostLoad, IgnoredFile, SendMode,
@@ -246,6 +247,17 @@ pub enum Request {
     },
     /// Starts an agent's turn that waits in line for memory now.
     StartNow { agent: AgentId },
+    /// Restarts an idle agent's CLI in place, on the same session.
+    RestartCli { agent: AgentId },
+    /// Clears a runaway from the bell on every device, while it lasts, by
+    /// its kind and its process's pid and start time.
+    ClearRunaway {
+        agent: AgentId,
+        runaway: RunawayKind,
+        pid: u32,
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
+    },
     /// One version of a project note from a device's copy, its head when
     /// `version` is none.
     ReadNote {
@@ -290,6 +302,10 @@ pub enum Request {
     StageOffered {
         device: DeviceId,
         paths: Vec<String>,
+        /// The agent they're for, whose vendor's limits a picture is
+        /// fitted to.
+        #[serde(default)]
+        agent: Option<AgentId>,
     },
     /// Readies files or folders the `@` menu found in an agent's folder, by
     /// the paths the search gave, with one result for each, in order. They
@@ -303,6 +319,9 @@ pub enum Request {
         name: String,
         mime: String,
         data: String,
+        /// The agent they're for, as for [`Request::StageOffered`].
+        #[serde(default)]
+        agent: Option<AgentId>,
     },
     /// Stops an upload or download. Its channel hears that it failed.
     CancelTransfer { transfer: TransferId },
@@ -610,6 +629,26 @@ pub enum Request {
     GrantPermission { permission: Permission },
     /// Takes a permission off every connected device.
     RevokePermission { permission: PermissionId },
+    /// Gives an agent control of another with a pill, on the holder's
+    /// device and then the target's. The app sends it before the message
+    /// the pill is in.
+    GrantControl {
+        holder: AgentId,
+        holder_device: DeviceId,
+        target: AgentId,
+        target_device: DeviceId,
+        #[serde(default)]
+        until: ControlUntil,
+        #[serde(default)]
+        message: Option<IdempotencyKey>,
+    },
+    /// Takes back the control a pill gave an agent of another.
+    TakeBackControl {
+        holder: AgentId,
+        holder_device: DeviceId,
+        target: AgentId,
+        target_device: DeviceId,
+    },
     /// Makes an access key on a device, which holds `permission`.
     MintKey {
         device: DeviceId,
@@ -1085,6 +1124,8 @@ pub enum Response {
     StopProcess(ActionOutcome),
     LetProcessRun(ActionOutcome),
     StartNow(ActionOutcome),
+    RestartCli(ActionOutcome),
+    ClearRunaway(ActionOutcome),
     ReadNote(NoteVersion),
     SaveNote(SavedNote),
     NoteHistory(Vec<NoteVersionInfo>),
@@ -1172,6 +1213,8 @@ pub enum Response {
     ListPermissions(Vec<Permission>),
     GrantPermission(ActionOutcome),
     RevokePermission(ActionOutcome),
+    GrantControl(ActionOutcome),
+    TakeBackControl(ActionOutcome),
     MintKey(ActionOutcome),
     ListKeys(Vec<AccessKey>),
     ListDeviceLinks(Vec<PeerLink>),
@@ -1321,6 +1364,8 @@ impl Request {
             Self::StopProcess { .. } => "stop_process",
             Self::LetProcessRun { .. } => "let_process_run",
             Self::StartNow { .. } => "start_now",
+            Self::RestartCli { .. } => "restart_cli",
+            Self::ClearRunaway { .. } => "clear_runaway",
             Self::ReadNote { .. } => "read_note",
             Self::SaveNote { .. } => "save_note",
             Self::NoteHistory { .. } => "note_history",
@@ -1404,6 +1449,8 @@ impl Request {
             Self::ListPermissions { .. } => "list_permissions",
             Self::GrantPermission { .. } => "grant_permission",
             Self::RevokePermission { .. } => "revoke_permission",
+            Self::GrantControl { .. } => "grant_control",
+            Self::TakeBackControl { .. } => "take_back_control",
             Self::MintKey { .. } => "mint_key",
             Self::ListKeys { .. } => "list_keys",
             Self::ListDeviceLinks { .. } => "list_device_links",
@@ -1553,6 +1600,8 @@ impl Response {
             Self::StopProcess(_) => "stop_process",
             Self::LetProcessRun(_) => "let_process_run",
             Self::StartNow(_) => "start_now",
+            Self::RestartCli(_) => "restart_cli",
+            Self::ClearRunaway(_) => "clear_runaway",
             Self::ReadNote(_) => "read_note",
             Self::SaveNote(_) => "save_note",
             Self::NoteHistory(_) => "note_history",
@@ -1636,6 +1685,8 @@ impl Response {
             Self::ListPermissions(_) => "list_permissions",
             Self::GrantPermission(_) => "grant_permission",
             Self::RevokePermission(_) => "revoke_permission",
+            Self::GrantControl(_) => "grant_control",
+            Self::TakeBackControl(_) => "take_back_control",
             Self::MintKey(_) => "mint_key",
             Self::ListKeys(_) => "list_keys",
             Self::ListDeviceLinks(_) => "list_device_links",
@@ -1770,6 +1821,7 @@ impl<C: Connector> App<C> {
                     Shown::default()
                 };
                 self.view.set_shown(&caller.window, shown);
+                devices.set_watching(self.view.watching());
                 Response::SetShown
             }
             Request::RefreshUsage { account } => {
@@ -1980,6 +2032,25 @@ impl<C: Connector> App<C> {
                 let action = ClientMessage::StartNow { key, agent };
                 Response::StartNow(devices.act(action).await?)
             }
+            Request::RestartCli { agent } => {
+                let action = ClientMessage::RestartCli { key, agent };
+                Response::RestartCli(devices.act(action).await?)
+            }
+            Request::ClearRunaway {
+                agent,
+                runaway,
+                pid,
+                start,
+            } => {
+                let action = ClientMessage::ClearRunaway {
+                    key,
+                    agent,
+                    kind: runaway,
+                    pid,
+                    start,
+                };
+                Response::ClearRunaway(devices.act(action).await?)
+            }
             Request::ReadNote {
                 device,
                 project,
@@ -2038,8 +2109,12 @@ impl<C: Connector> App<C> {
                 answer,
                 refs,
             } => Response::Answer(devices.answer(event, answer, refs).await?),
-            Request::StageOffered { device, paths } => {
-                let stage = |path| stage_path(devices, device, path);
+            Request::StageOffered {
+                device,
+                paths,
+                agent,
+            } => {
+                let stage = |path| stage_path(devices, device, path, agent);
                 Response::StageOffered(stage_each(&self.offered, paths, stage).await)
             }
             Request::StageFound { agent, paths } => {
@@ -2047,6 +2122,7 @@ impl<C: Connector> App<C> {
                 for path in paths {
                     let action = ClientMessage::StageAttachment {
                         key: IdempotencyKey::generate(),
+                        agent: None,
                         source: AttachmentSource::Found { agent, path },
                     };
                     replies.push(devices.act(action).await.into());
@@ -2058,9 +2134,10 @@ impl<C: Connector> App<C> {
                 name,
                 mime,
                 data,
+                agent,
             } => {
                 let source = AttachmentSource::Bytes { name, mime, data };
-                Response::StagePasted(devices.stage(device, source).await?)
+                Response::StagePasted(devices.stage(device, source, agent).await?)
             }
             Request::CancelTransfer { transfer } => {
                 devices.cancel_transfer(transfer);
@@ -2497,6 +2574,31 @@ impl<C: Connector> App<C> {
             Request::RevokePermission { permission } => {
                 Response::RevokePermission(self.revoke_permission(permission).await?)
             }
+            Request::GrantControl {
+                holder,
+                holder_device,
+                target,
+                target_device,
+                until,
+                message,
+            } => Response::GrantControl(
+                self.grant_control(
+                    (holder, holder_device),
+                    (target, target_device),
+                    until,
+                    message,
+                )
+                .await?,
+            ),
+            Request::TakeBackControl {
+                holder,
+                holder_device,
+                target,
+                target_device,
+            } => Response::TakeBackControl(
+                self.take_back_control((holder, holder_device), (target, target_device))
+                    .await?,
+            ),
             Request::MintKey {
                 device,
                 name,
@@ -3837,6 +3939,8 @@ mod tests {
             json!({"kind": "stop_process", "agent": a, "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "let_process_run", "agent": a, "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "start_now", "agent": a}),
+            json!({"kind": "restart_cli", "agent": a}),
+            json!({"kind": "clear_runaway", "agent": a, "runaway": "leftover", "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "read_note", "device": mac, "project": project,
                 "note": NoteId::derive("n")}),
             json!({"kind": "save_note", "device": mac, "project": project,
@@ -4003,6 +4107,8 @@ mod tests {
             json!({"kind": "list_permissions", "device": null}),
             json!({"kind": "grant_permission", "permission": permission.clone()}),
             json!({"kind": "revoke_permission", "permission": permission["id"]}),
+            json!({"kind": "grant_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac, "until": "reply_ends"}),
+            json!({"kind": "take_back_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac}),
             json!({"kind": "mint_key", "device": mac, "name": "ci-bot", "permission": permission}),
             json!({"kind": "list_keys", "device": mac}),
             json!({"kind": "list_device_links", "device": mac}),
@@ -5068,7 +5174,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 175);
+        assert_eq!(kinds.len() + mac_only.len(), 179);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

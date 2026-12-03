@@ -672,6 +672,7 @@ fn a_book_carries_the_macs_models_and_whose_agents_use_them() {
             usage_failure: None,
             acp: None,
             model_server: Some(ModelServerId::derive("model-server:mac:managed")),
+            reset_notice: None,
         })),
     );
     let mut agent = crate::merge::tests::agent("local", "w", Activity::Idle);

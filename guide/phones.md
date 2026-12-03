@@ -33,6 +33,7 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - Devices lists each device. Tap one for its page, with its workspaces, New workspace, test machine leases and licences to accept.
 - Usage shows your plans' limits and any banked Codex resets, with when the next one expires. Only the desktop app can use one.
 - Settings has This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices. Where the phone's labels say Mac, they read PC once you pair Windows PCs, and computer for Linux, for a mix, or on Android before the first pairing, so Paired Macs reads Paired PCs or Paired computers.
+- Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
 
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
 

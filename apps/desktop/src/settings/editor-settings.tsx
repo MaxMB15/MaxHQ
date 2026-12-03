@@ -20,6 +20,7 @@ import { setTypingPrefs, useTypingPrefs } from "@/composer/typing-prefs";
 import { BUSY_SEND_WORDS, type BusySend } from "@maxhq/shared/composer/send";
 
 import { Row, Section } from "./controls";
+import { HeicRow } from "./heic-setting";
 import { type Choice, Pick as Picker } from "./snooze-presets";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -50,6 +51,7 @@ export const COMPOSER_TERMS: readonly string[] = [
 	"Steer",
 	"Check spelling",
 	"Correct spelling automatically",
+	"Convert HEIC photos to JPEG",
 ];
 
 /** The Open in card. */
@@ -126,7 +128,8 @@ const languageName = (tag: string, language: string): string => {
 
 /**
  * The Composer card: what Enter does while an agent works, Check spelling,
- * and Correct spelling automatically, which needs it.
+ * Correct spelling automatically, which needs it, and on a Mac the HEIC
+ * switch.
  */
 export const ComposerSettings = () => {
 	const { language } = useI18n();
@@ -198,6 +201,7 @@ export const ComposerSettings = () => {
 					onCheckedChange={(on) => setTypingPrefs(services, { correctSpelling: on })}
 				/>
 			</Row>
+			<HeicRow />
 		</Section>
 	);
 };

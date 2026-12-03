@@ -23,6 +23,7 @@ pub mod fleet;
 pub mod forwards;
 #[cfg(feature = "desktop")]
 pub mod hang_watch;
+pub mod heic;
 pub mod hidden;
 pub mod host_fix;
 pub mod keys;
@@ -225,6 +226,7 @@ impl<C: Connector> App<C> {
     /// it showed alert again, and lets go of the timelines it watched.
     pub fn close_window(&self, window: &str) {
         self.view.forget_window(window);
+        self.devices.set_watching(self.view.watching());
         self.release_window(window);
     }
 }

@@ -28,6 +28,7 @@ export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 export const PAGE_CARDS = [
 	"appearance",
 	"updates",
+	"memory",
 	"composer",
 	"open-in",
 	"above-conversation",
@@ -56,6 +57,7 @@ export const DEVICE_CARDS = [
 	"new-agents",
 	"inbox",
 	"resources",
+	"pictures",
 	"terminals",
 	"setup-tokens",
 	"workspaces",

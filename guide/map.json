@@ -31,6 +31,15 @@
       "title": "Updates"
     },
     {
+      "id": "settings/memory",
+      "link": "maxhq://settings/memory",
+      "terms": [
+        "Memory",
+        "Unload hidden conversations after"
+      ],
+      "title": "Memory"
+    },
+    {
       "id": "settings/composer",
       "link": "maxhq://settings/composer",
       "terms": [
@@ -39,7 +48,8 @@
         "Queue",
         "Steer",
         "Check spelling",
-        "Correct spelling automatically"
+        "Correct spelling automatically",
+        "Convert HEIC photos to JPEG"
       ],
       "title": "Composer"
     },
@@ -516,6 +526,8 @@
         "Claude Code agents continue",
         "Codex agents continue",
         "Continue after the limit",
+        "Banked resets",
+        "Notice before one expires",
         "Placement",
         "New agents you don't place"
       ],
@@ -545,6 +557,21 @@
         "Keep this Mac awake"
       ],
       "title": "Resources"
+    },
+    {
+      "id": "settings/device/pictures",
+      "link": "maxhq://device/{device}/pictures",
+      "terms": [
+        "Fit pictures for agents",
+        "Each vendor's limits",
+        "Claude Code",
+        "Codex",
+        "Cursor",
+        "Cloud services",
+        "Local models",
+        "Other agents"
+      ],
+      "title": "Pictures"
     },
     {
       "id": "settings/device/terminals",
@@ -1260,7 +1287,7 @@
     },
     {
       "agents": false,
-      "description": "Changes an agent, by the id list_agents gives: rename it, snooze it for some minutes, wake, settle or unsettle it, mark it read, set its permission mode, model or effort, or stop or delete it.",
+      "description": "Changes an agent, by the id list_agents gives: rename it, snooze it for some minutes, wake, settle or unsettle it, mark it read, set its permission mode, model or effort, set its memory limit or turn Keep loaded or Full speed on or off, or stop or delete it.",
       "dispatcher": true,
       "id": "tool/manage_agent",
       "link": "maxhq://settings/dispatcher",

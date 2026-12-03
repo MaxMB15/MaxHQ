@@ -160,6 +160,19 @@ impl NotificationSender for Filtered {
         self.inner.alert(&notification, alert, kind);
     }
 
+    fn notice(&self, notification: &Notification, kind: PushKind) {
+        let prefs = self.prefs.get();
+        if !prefs.show || !prefs.kinds.contains(&kind) {
+            tracing::debug!(id = notification.id, ?kind, "this kind of notice is off");
+            return;
+        }
+        let notification = Notification {
+            sound: prefs.sound(false),
+            ..notification.clone()
+        };
+        self.inner.notice(&notification, kind);
+    }
+
     fn remove(&self, ids: &[String]) {
         self.inner.remove(ids);
     }
@@ -495,6 +508,29 @@ pub(crate) mod tests {
                 Sent::Deliver(alerted("e", false)),
                 Sent::Deliver(alerted("d", true)),
                 Sent::Deliver(alerted("l", true)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reset_notice_follows_the_limit_switch_and_the_other_sound() {
+        let (filter, sender, prefs) = filtered();
+        filter.notice(&alerted("r", false), PushKind::Limit);
+        prefs.set(NotificationPrefs {
+            other_sound: true,
+            ..NotificationPrefs::default()
+        });
+        filter.notice(&alerted("r2", false), PushKind::Limit);
+        prefs.set(NotificationPrefs {
+            kinds: vec![PushKind::NeedsInput],
+            ..NotificationPrefs::default()
+        });
+        filter.notice(&alerted("r3", false), PushKind::Limit);
+        assert_eq!(
+            sender.take(),
+            [
+                Sent::Deliver(alerted("r", false)),
+                Sent::Deliver(alerted("r2", true)),
             ]
         );
     }

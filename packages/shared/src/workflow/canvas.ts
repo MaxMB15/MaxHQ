@@ -31,11 +31,15 @@ export const CARD = { width: 200, height: 56 } as const;
 
 // The room around a group's members, with its label on top.
 const PAD = { top: 30, side: 12, bottom: 12 } as const;
+// A group's header: how tall it is, where its label starts, and the room
+// the label keeps from an edge that crosses the header.
+const HEADER = { height: 28, left: 12, clear: 8 } as const;
 // The gap between cards in the fallback column.
 const GAP = 28;
 // How far right of what sits beside it a loop runs at least, how far apart
-// lanes sit, and how far apart two loop ends on one box sit at most.
-const LANE = { first: 28, step: 20, port: 16, inset: 10 } as const;
+// lanes sit, how far apart two loop ends on one box sit at most, and how far
+// under a card its loops run when other cards sit right of it.
+const LANE = { first: 28, step: 20, port: 16, inset: 10, under: PAD.bottom / 2 } as const;
 
 export type Box = {
 	readonly x: number;
@@ -190,6 +194,20 @@ const fansOf = (edges: readonly { from: string; to: string }[]) => {
 
 type Fans = ReturnType<typeof fansOf>;
 
+// About how wide a group's header label runs at 11px: its name, a gap, and
+// how many of its members are done.
+const labelWidth = (label: string, members: number): number =>
+	Math.ceil((label.length + 2 * String(members).length + 1) * 6.4 + 6);
+
+// The room left of a group's members, so the edge down into the first one
+// passes right of the label. At most half a card more than the other sides,
+// where a long label gets cut short instead.
+const padLeft = (label: string, members: number): number =>
+	Math.min(
+		PAD.side + CARD.width / 2,
+		Math.max(PAD.side, HEADER.left + labelWidth(label, members) + HEADER.clear - CARD.width / 2)
+	);
+
 const card = (node: NodeShape, fans: Fans): ElkGraph => {
 	const ports = [
 		...(fans.out.has(node.id)
@@ -222,7 +240,7 @@ export const elkGraph = (shape: RunShape): ElkGraph => {
 						id: groupKey(item.id),
 						layoutOptions: {
 							"elk.direction": "DOWN",
-							"elk.padding": `[top=${PAD.top},left=${PAD.side},bottom=${PAD.bottom},right=${PAD.side}]`,
+							"elk.padding": `[top=${PAD.top},left=${padLeft(item.label, item.members.length)},bottom=${PAD.bottom},right=${PAD.side}]`,
 						},
 						children: item.members.map((member) => card(member, fans)),
 					}
@@ -284,13 +302,21 @@ export const fromElk = (shape: RunShape, laid: ElkGraph): CanvasLayout => {
 export const columnLayout = (shape: RunShape): CanvasLayout => {
 	const nodes = new Map<string, Box>();
 	const groups: GroupBox[] = [];
-	const x = PAD.side;
+	const items = itemsOf(shape);
+	const pads = new Map(
+		items.flatMap((item) =>
+			item.kind === "group"
+				? [[item.id, padLeft(item.label, item.members.length)] as const]
+				: []
+		)
+	);
+	const x = Math.max(PAD.side, ...pads.values());
 	let y = 0;
 	const place = (node: NodeShape) => {
 		nodes.set(node.id, { x, y, ...CARD });
 		y += CARD.height + GAP;
 	};
-	for (const item of itemsOf(shape)) {
+	for (const item of items) {
 		if (item.kind === "node") {
 			place(item.node);
 			continue;
@@ -299,13 +325,14 @@ export const columnLayout = (shape: RunShape): CanvasLayout => {
 		y += PAD.top;
 		for (const member of item.members) place(member);
 		y += PAD.bottom - GAP;
+		const pad = pads.get(item.id)!;
 		groups.push({
 			id: item.id,
 			label: item.label,
 			members: item.members.map((member) => member.id),
-			x: 0,
+			x: x - pad,
 			y: top,
-			width: CARD.width + 2 * PAD.side,
+			width: pad + CARD.width + PAD.side,
 			height: y - top,
 		});
 		y += GAP;
@@ -317,6 +344,28 @@ export const columnLayout = (shape: RunShape): CanvasLayout => {
 		points: straight(nodes.get(from)!, nodes.get(to)!),
 	}));
 	return { hash: shape.hash, nodes, groups, edges };
+};
+
+/**
+ * How wide a group's header label may run: from where it starts to the
+ * first edge that crosses the header, less the room it keeps from it.
+ */
+export const labelRoom = (group: GroupBox, edges: readonly CanvasEdge[]): number => {
+	const left = group.x + HEADER.left;
+	const top = group.y;
+	const bottom = group.y + HEADER.height;
+	let right = group.x + group.width - HEADER.left;
+	for (const { points } of edges) {
+		points.slice(1).forEach((p, k) => {
+			const q = points[k]!;
+			const crosses =
+				Math.max(p.y, q.y) > top &&
+				Math.min(p.y, q.y) < bottom &&
+				Math.max(p.x, q.x) > left;
+			if (crosses) right = Math.min(right, Math.max(left, Math.min(p.x, q.x)) - HEADER.clear);
+		});
+	}
+	return Math.max(0, right - left);
 };
 
 /** A loop's route on a lane of its own, right of what sits beside it. */
@@ -333,16 +382,25 @@ export type LoopRoute = {
 	readonly tone: Tone;
 };
 
-// What a loop's end is drawn at: a card, or the box of a group it goes back to.
-const endOf = (layout: CanvasLayout, id: string): Box | undefined =>
-	layout.nodes.get(id) ?? layout.groups.find((group) => group.id === id);
-
-const loopEnd = (key: string, box: Box): LoopEnd => ({
-	key,
-	top: box.y,
-	bottom: box.y + box.height,
-	right: box.x + box.width,
-});
+/**
+ * What a loop's end is drawn at: a card, or the box of a group it goes back
+ * to. A card with another card right of it in its rows, as a group's member
+ * has, takes its loops from below, so they don't run through that card.
+ */
+const loopEnd = (layout: CanvasLayout, key: string): LoopEnd | undefined => {
+	const card = layout.nodes.get(key);
+	const box = card ?? layout.groups.find((group) => group.id === key);
+	if (!box) return undefined;
+	const end = { key, top: box.y, bottom: box.y + box.height, right: box.x + box.width };
+	const beside =
+		card !== undefined &&
+		[...layout.nodes.values()].some(
+			(other) =>
+				other.x >= end.right && other.y < end.bottom && end.top < other.y + other.height
+		);
+	if (!beside) return end;
+	return { ...end, under: { x: box.x + box.width * 0.75, y: end.bottom + LANE.under } };
+};
 
 // The box around a route.
 const boundsOf = (points: readonly Point[]): Box => {
@@ -371,11 +429,11 @@ export const loopRoutes = (
 ): LoopRoute[] => {
 	const shown = loops.flatMap((loop) => {
 		if (loop.count === 0 && !possible) return [];
-		const from = endOf(layout, loop.from);
-		const to = endOf(layout, loop.to);
+		const from = loopEnd(layout, loop.from);
+		const to = loopEnd(layout, loop.to);
 		if (!from || !to) return [];
 		const text = loop.count === 0 ? "0" : loopCount(loop);
-		return [{ loop, from: loopEnd(loop.from, from), to: loopEnd(loop.to, to), text }];
+		return [{ loop, from, to, text }];
 	});
 	const beside = [
 		...layout.nodes.values(),
@@ -432,6 +490,21 @@ export const dashOffsets = (edges: readonly CanvasEdge[], period: number): Map<s
 /** An SVG path through points, in straight lines. */
 export const pathThrough = (points: readonly Point[]): string =>
 	points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+
+/** An open arrowhead at a route's end, pointing the way its last line runs. */
+export const arrowHead = (points: readonly Point[], length = 5, half = 3): string => {
+	const end = points.at(-1)!;
+	const before = points.at(-2) ?? end;
+	const run = Math.hypot(end.x - before.x, end.y - before.y) || 1;
+	const dx = (end.x - before.x) / run;
+	const dy = (end.y - before.y) / run;
+	const back = { x: end.x - length * dx, y: end.y - length * dy };
+	return pathThrough([
+		{ x: back.x + half * dy, y: back.y - half * dx },
+		end,
+		{ x: back.x - half * dy, y: back.y + half * dx },
+	]);
+};
 
 /** One attempt on the timeline. */
 export type TimelineBar = {

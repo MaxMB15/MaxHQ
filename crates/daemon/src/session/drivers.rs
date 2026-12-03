@@ -606,13 +606,12 @@ impl Manager {
             self.hub.apply_held([Change::Remove {
                 key: EntityKey::Agent(agent),
             }]);
-            // A finished Claude sub-agent is read back from its transcript
-            // when it's opened, so its timeline can go. Other vendors keep
-            // theirs, having nowhere to read it back from.
-            let vendor = self.held.get(&lead).map(Held::vendor);
-            if vendor == Some(Vendor::Claude) {
-                self.drop_unwatched([agent]);
-            }
+            // A finished sub-agent's timeline goes unless a client has it
+            // open, or it would stay for the life of `maxd`. A Claude one is
+            // read back from its transcript when it's opened again. An ACP
+            // one has nowhere to be read back from, so the lead's tool call
+            // that started it is what stays.
+            self.drop_unwatched([agent]);
             self.publish(lead);
             return;
         }
@@ -681,6 +680,8 @@ impl Manager {
         let own = held
             .session
             .filter(|_| one_process_per_agent(held.vendor()));
+        // Deleting either agent ends the control a pill gave.
+        self.forget_in_picks(lead);
         let agents = self.forget_leads(&[lead]);
         if let Some(session) = own {
             self.stop_hold(session);

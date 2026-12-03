@@ -73,6 +73,8 @@ export type StageContext = {
 	readonly native: ComposerNative;
 	/** Where files upload to on a remote device, or null when the agent runs on this Mac. */
 	readonly target?: UploadTarget | null;
+	/** The agent they're for, whose vendor's limits a picture staged here fits. */
+	readonly agent?: AgentId | null;
 };
 
 /** A file on an agent's device, which that agent can read, such as one in its timeline. */
@@ -356,7 +358,7 @@ export const createAttachments = (): AttachmentsStore => {
 
 			addPaths: (context, paths, options = {}) => {
 				if (paths.length === 0) return [];
-				const { source, device, native } = context;
+				const { source, device, native, agent = null } = context;
 				const foundIn = options.foundIn ?? null;
 				const target = foundIn === null ? context.target : null;
 				const added = paths.map((path): Chip => {
@@ -417,14 +419,14 @@ export const createAttachments = (): AttachmentsStore => {
 					return keys;
 				}
 
-				source.stageAttachments(device, [...paths]).then(
+				source.stageAttachments(device, [...paths], agent).then(
 					(results) => keys.forEach((key, index) => settle(key, results[index])),
 					(error: unknown) => fail(keys, error)
 				);
 				return keys;
 			},
 
-			addBytes: ({ source, device, target }, name, mime, bytes) => {
+			addBytes: ({ source, device, target, agent = null }, name, mime, bytes) => {
 				const key = newKey();
 				const preview = IMAGE_MIME.test(mime)
 					? URL.createObjectURL(
@@ -458,7 +460,7 @@ export const createAttachments = (): AttachmentsStore => {
 					});
 					return key;
 				}
-				source.stagePasted(device, name, mime, bytes).then(
+				source.stagePasted(device, name, mime, bytes, agent).then(
 					(result) => settle(key, result),
 					(error: unknown) => fail([key], error)
 				);

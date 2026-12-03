@@ -7,10 +7,12 @@ import { setInterfaceOs } from "../i18n";
 
 import type { ActionResult } from "../data/source";
 import { SYNC_GRACE_MS } from "../status/reach";
-import { agent, attention, entities, link, NOW, workspace } from "../test/build";
+import { agent, attention, entities, link, MIN, NOW, workspace } from "../test/build";
+import { DEFAULT_INBOX } from "../view/inbox";
 import { applySnapshot } from "../view/replica";
 import { FCM_SINCE } from "../bindings";
 import {
+	aboutAccount,
 	answerFromButton,
 	awaitingPushUpdate,
 	DEFAULT_KINDS,
@@ -183,6 +185,13 @@ describe("pushTarget", () => {
 		const target = { agent: AGENT, attention: ATTENTION, options: [] };
 		expect(pushTarget(targetPayload(target))).toEqual(target);
 	});
+
+	it("tells a push about an account from one about an agent", () => {
+		const reset = pushTarget({ aps: { ...aps, "thread-id": "account:acc-1" } });
+		expect(reset && aboutAccount(reset)).toBe(true);
+		const agent = pushTarget({ aps });
+		expect(agent && aboutAccount(agent)).toBe(false);
+	});
 });
 
 describe("denyAnswer", () => {
@@ -330,5 +339,59 @@ describe("handledNotifications", () => {
 		expect(handledNotifications(presented, view(NOW - 1), null, NOW)).toEqual([]);
 		const gone = [note("n6", "a9", "e-answered")];
 		expect(handledNotifications(gone, view(NOW - SYNC_GRACE_MS), null, NOW)).toEqual([]);
+	});
+
+	it("clears what the bell cleared on another screen", () => {
+		const cleared = (since: number) =>
+			applySnapshot({
+				seq: 1,
+				entities: entities({
+					agents: [
+						// Cleared from the bell after its prompt came.
+						agent({
+							id: "a1",
+							activity: { state: "needs_input", attention: "e-cleared" },
+							inbox: { ...DEFAULT_INBOX, cleared: NOW - MIN },
+						}),
+						// Asked again since the clear, so that prompt counts.
+						agent({
+							id: "a2",
+							activity: { state: "needs_input", attention: "e-new" },
+							inbox: { ...DEFAULT_INBOX, cleared: NOW - 3 * MIN },
+						}),
+						// Its finished turn was marked seen.
+						agent({ id: "a3", activity: { state: "idle" } }),
+						agent({ id: "a4", activity: { state: "done_unread" } }),
+						agent({
+							id: "a5",
+							activity: { state: "waiting_for_limit_reset", resets_at: null },
+						}),
+					],
+					workspaces: [workspace({ id: "w1" })],
+					links: [
+						link({
+							id: "mac",
+							device: "dev-mac",
+							state: { state: "connected", since },
+						}),
+					],
+					attention: [
+						attention({ id: "e-cleared", agent: "a1" }),
+						attention({ id: "e-new", agent: "a2" }),
+					],
+				}),
+			});
+		const shown = [
+			note("needs-input:e-cleared", "a1", "e-cleared"),
+			note("needs-input:e-new", "a2", "e-new"),
+			note("done:a3", "a3", null),
+			note("done:a4", "a4", null),
+			note("limit:a5", "a5", null),
+		];
+		expect(handledNotifications(shown, cleared(NOW - SYNC_GRACE_MS), null, NOW)).toEqual([
+			"needs-input:e-cleared",
+			"done:a3",
+		]);
+		expect(handledNotifications(shown, cleared(NOW - 1), null, NOW)).toEqual([]);
 	});
 });

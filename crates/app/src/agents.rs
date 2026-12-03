@@ -7,8 +7,10 @@
 //! the app reads them back from the devices instead of keeping a copy.
 //! The defaults a new permission starts with are the app's own setting.
 
-use maxhq_protocol::agents::{AccessKey, Actor, Limits, Permission, DEPTH};
-use maxhq_protocol::ids::{DeviceId, IdempotencyKey, PermissionId};
+use maxhq_protocol::agents::{
+    AccessKey, Actor, ControlUntil, Limits, Permission, PickTarget, DEPTH,
+};
+use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId};
 use maxhq_protocol::link::LinkState;
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::state::Entity;
@@ -169,6 +171,85 @@ impl<C: Connector> App<C> {
         Ok(outcome)
     }
 
+    /// Gives `holder` control of `target` with a pill, before the message
+    /// the pill is in goes. The holder's device keeps it first, on the
+    /// holder's grant or on one of its own, then the target's device keeps
+    /// it on its copy of that grant. When the target's device can't, the
+    /// holder's gives it back and this fails. The outcome is the holder's
+    /// device's: the permission that holds it, or a refusal in words.
+    pub async fn grant_control(
+        &self,
+        (holder, holder_device): (AgentId, DeviceId),
+        (target, target_device): (AgentId, DeviceId),
+        until: ControlUntil,
+        message: Option<IdempotencyKey>,
+    ) -> Result<ActionOutcome, CommandError> {
+        let grant = |permission: Option<PermissionId>| {
+            move |key| ClientMessage::GrantControl {
+                key,
+                holder,
+                holder_device,
+                target,
+                target_device,
+                until,
+                message,
+                permission,
+            }
+        };
+        let outcome = self.ask_one(holder_device, grant(None)).await?;
+        let ActionOutcome::Permissions { permissions } = &outcome else {
+            return Ok(outcome);
+        };
+        let Some(held) = permissions.first().map(|permission| permission.id) else {
+            return Ok(outcome);
+        };
+        if target_device == holder_device {
+            return Ok(outcome);
+        }
+        let there = self.ask_one(target_device, grant(Some(held))).await;
+        let why = match there {
+            Ok(ActionOutcome::Permissions { .. }) => return Ok(outcome),
+            Ok(other) => {
+                let name = self.view.read(|merge| device_name(merge, target_device));
+                format!("{name}: {}", lookup_failed(other))
+            }
+            Err(error) => error.to_string(),
+        };
+        let back = |key| ClientMessage::TakeBackControl {
+            key,
+            holder,
+            target,
+        };
+        if let Err(error) = self.ask_one(holder_device, back).await {
+            tracing::error!(%error, "couldn't take back control the target's device refused");
+        }
+        Err(CommandError::Failed { message: why })
+    }
+
+    /// Takes back the control `holder` has of `target` through pills, on
+    /// the holder's device and then on the target's. The holder's device
+    /// decides: the target's drops its copy once the holder's next call
+    /// reaches it, so a target's device that's away doesn't fail this.
+    pub async fn take_back_control(
+        &self,
+        (holder, holder_device): (AgentId, DeviceId),
+        (target, target_device): (AgentId, DeviceId),
+    ) -> Result<ActionOutcome, CommandError> {
+        let back = |key| ClientMessage::TakeBackControl {
+            key,
+            holder,
+            target,
+        };
+        let outcome = self.ask_one(holder_device, back).await?;
+        if outcome != ActionOutcome::Done || target_device == holder_device {
+            return Ok(outcome);
+        }
+        if let Err(error) = self.ask_one(target_device, back).await {
+            tracing::info!(%error, "the target's device drops the control on the next call");
+        }
+        Ok(outcome)
+    }
+
     /// What a new permission starts with: what you saved, or no limits
     /// and [`DEPTH`] levels.
     pub fn agent_defaults(&self) -> Result<AgentDefaults, CommandError> {
@@ -320,6 +401,18 @@ impl<C: Connector> App<C> {
         results
     }
 
+    /// Sends an action to one device under a fresh key, once its `maxd` is
+    /// new enough, and gives its result.
+    async fn ask_one(
+        &self,
+        device: DeviceId,
+        action: impl Fn(IdempotencyKey) -> ClientMessage,
+    ) -> Result<ActionOutcome, CommandError> {
+        let mut results = self.ask_each(&[device], action).await;
+        let (_, result) = results.remove(0);
+        result
+    }
+
     /// Done when every device is, and otherwise a failure that says why
     /// for each device that isn't.
     fn settle(
@@ -347,10 +440,18 @@ impl<C: Connector> App<C> {
     }
 }
 
-/// The devices that hold a permission: its home, then each it names.
+/// The devices that hold a permission: its home, then each it names, then
+/// each that runs an agent it picks, which checks a call with its copy.
 fn holders(permission: &Permission) -> Vec<DeviceId> {
+    let picked = permission
+        .picks
+        .iter()
+        .filter_map(|pick| match pick.target {
+            PickTarget::Agent { device, .. } => Some(device),
+            PickTarget::Project { .. } => None,
+        });
     let mut devices = vec![permission.home];
-    for &device in &permission.devices {
+    for device in permission.devices.iter().copied().chain(picked) {
         if !devices.contains(&device) {
             devices.push(device);
         }
@@ -449,6 +550,9 @@ mod tests {
             limits: Limits::default(),
             test_kinds: Vec::new(),
             leave_container: LeaveContainer::Ask,
+            reach: None,
+            picks: Vec::new(),
+            starts: true,
         }
     }
 

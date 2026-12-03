@@ -7,14 +7,22 @@
 //! new turns until memory frees up. On Linux it caps all agents together,
 //! and it stops one process when you ask. It never stops a running turn,
 //! and never a process on its own.
+//!
+//! The dispatcher may tighten limits at once, and loosen them back to what
+//! you last set. Anything looser asks you first, so the manager keeps what
+//! you set apart from what the dispatcher changed since.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 use std::time::Duration;
 
+use maxhq_core::inbox;
+use maxhq_core::tools::admin::{self, AgentRoom};
+use maxhq_protocol::dispatch::{AdminAction, PlanStep};
 use maxhq_protocol::ids::{AgentId, IdempotencyKey};
-use maxhq_protocol::limits::{AgentUsage, DeviceLimits, MemoryWait};
+use maxhq_protocol::limits::{AgentLimits, AgentUsage, DeviceLimits, MemoryWait, RunawayKind};
 use maxhq_protocol::message::{ActionOutcome, SendMode};
-use maxhq_protocol::model::PauseReason;
+use maxhq_protocol::model::{DeviceSettingChange, InboxChange, PauseReason};
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::timeline::{
     Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem,
@@ -42,6 +50,10 @@ const ITS_CLI: &str = "That's the agent's CLI. Stop the agent instead.";
 /// What a client is told for Start now when nothing waits.
 const NOT_WAITING: &str = "That agent isn't waiting for memory.";
 
+/// A runaway cleared from the bell: its agent, its kind, and its process's
+/// ID and start.
+type Cleared = (AgentId, RunawayKind, u32, u64);
+
 /// A message that waits in line for memory.
 pub(super) struct Waiting {
     /// The queued item that shows it in the timeline.
@@ -63,6 +75,14 @@ pub(super) struct Memory {
     line: Line<Waiting>,
     /// The processes you let run, by ID and start, which raise no runaway.
     silenced: HashSet<(u32, u64)>,
+    /// The runaways someone cleared from the bell, while they last.
+    cleared: HashSet<Cleared>,
+    /// Each agent's limits as you last set them, while the dispatcher has
+    /// changed them since.
+    own: HashMap<AgentId, AgentRoom>,
+    /// The device's agent limits as you last set them, while the
+    /// dispatcher has changed them since.
+    own_device: Option<AgentLimits>,
     /// Each agent's usage as clients were last sent it.
     shown: HashMap<AgentId, AgentUsage>,
     /// The Linux caps on all agents together.
@@ -137,6 +157,21 @@ impl Manager {
             .err();
         let live: HashSet<(u32, u64)> = pids.into_iter().collect();
         self.memory.silenced.retain(|key| live.contains(key));
+        let open: HashSet<Cleared> = reading
+            .agents
+            .iter()
+            .flat_map(|(lead, usage)| {
+                usage.runaways.iter().map(|runaway| {
+                    let process = &runaway.process;
+                    (*lead, runaway.kind, process.pid, process.start)
+                })
+            })
+            .collect();
+        self.memory.cleared.retain(|key| open.contains(key));
+        let hub = &self.hub;
+        self.memory
+            .own
+            .retain(|agent, _| hub.reported(*agent).is_some());
         self.memory.reading = Some(reading);
         self.move_line();
         self.show_usage();
@@ -421,6 +456,104 @@ impl Manager {
         ActionOutcome::Done
     }
 
+    /// Clears a runaway from the bell on every device, while it lasts. One
+    /// that's already over needs no clear, so that's done too.
+    pub(super) fn clear_runaway(
+        &mut self,
+        agent: AgentId,
+        kind: RunawayKind,
+        pid: u32,
+        start: u64,
+    ) -> ActionOutcome {
+        let lead = self.lead_of(agent);
+        if !self.held.contains_key(&lead) {
+            return ActionOutcome::UnknownAgent;
+        }
+        if self.memory.cleared.insert((lead, kind, pid, start)) {
+            self.show_usage();
+        }
+        ActionOutcome::Done
+    }
+
+    /// Whether a dispatcher's change lets agents use more memory or CPU
+    /// than you last set, so it asks you first. On another device, where
+    /// this one can't see what you set, each change that may loosen a
+    /// limit asks.
+    pub(super) fn loosens(&self, step: &PlanStep) -> bool {
+        let PlanStep::Admin { device, action } = step else {
+            return false;
+        };
+        let here = *device == self.device;
+        match action {
+            AdminAction::SetInbox { agent, change } if here => {
+                let now = self.hub.inbox(*agent);
+                let next = inbox::apply(&now, change, self.clock.wall());
+                let own = self
+                    .memory
+                    .own
+                    .get(agent)
+                    .copied()
+                    .unwrap_or_else(|| AgentRoom::of(&now));
+                AgentRoom::of(&next).looser_than(&own)
+            }
+            AdminAction::SetInbox { change, .. } => matches!(
+                change,
+                InboxChange::MemoryLimit { .. }
+                    | InboxChange::KeepLoaded { on: true }
+                    | InboxChange::FullSpeed { on: true }
+                    | InboxChange::Restore { .. }
+            ),
+            AdminAction::ChangeSettings { changes } => changes.iter().any(|change| match change {
+                DeviceSettingChange::AgentLimits { value } if here => {
+                    let own = self
+                        .memory
+                        .own_device
+                        .clone()
+                        .unwrap_or_else(|| self.device_settings().agent_limits);
+                    admin::looser_limits(value, &own)
+                }
+                DeviceSettingChange::AgentLimits { .. } => true,
+                _ => false,
+            }),
+            _ => false,
+        }
+    }
+
+    /// Notes who last changed `agent`'s limits, from what they were
+    /// `before` the request under `key`. One the dispatcher made at once
+    /// keeps what you set, and one you made or confirmed becomes it.
+    pub(super) fn note_room(&mut self, key: IdempotencyKey, agent: AgentId, before: AgentRoom) {
+        let now = AgentRoom::of(&self.hub.inbox(agent));
+        if now == before {
+            return;
+        }
+        if self.dispatcher_made(key) {
+            let own = *self.memory.own.entry(agent).or_insert(before);
+            if own == now {
+                self.memory.own.remove(&agent);
+            }
+        } else {
+            self.memory.own.remove(&agent);
+        }
+    }
+
+    /// Notes who last changed the device's agent limits, as
+    /// [`Self::note_room`] does for an agent's.
+    pub(super) fn note_device_limits(&mut self, key: IdempotencyKey, before: AgentLimits) {
+        let now = self.device_settings().agent_limits;
+        if now == before {
+            return;
+        }
+        if self.dispatcher_made(key) {
+            let own = self.memory.own_device.get_or_insert(before);
+            if *own == now {
+                self.memory.own_device = None;
+            }
+        } else {
+            self.memory.own_device = None;
+        }
+    }
+
     /// Sends each agent's usage, and the device's memory, that moved far
     /// enough since clients last had it.
     fn show_usage(&mut self) {
@@ -438,6 +571,11 @@ impl Manager {
                     let process = &runaway.process;
                     !memory.silenced.contains(&(process.pid, process.start))
                 });
+                for runaway in &mut usage.runaways {
+                    let process = &runaway.process;
+                    let key = (*lead, runaway.kind, process.pid, process.start);
+                    runaway.cleared = memory.cleared.contains(&key);
+                }
                 (*lead, usage)
             })
             .collect();
@@ -453,6 +591,7 @@ impl Manager {
         let mut device = reading.device.clone();
         device.waiting = u32::try_from(memory.line.len()).unwrap_or(u32::MAX);
         device.caps_unavailable.clone_from(&memory.caps_unavailable);
+        device.cores = cores();
         let leads: HashSet<AgentId> = next.keys().chain(memory.shown.keys()).copied().collect();
         for lead in leads {
             let usage = next.remove(&lead);
@@ -483,4 +622,13 @@ impl Manager {
             value: Entity::Device(device),
         }]);
     }
+}
+
+/// How many cores the device gives `maxd`, read once.
+fn cores() -> u32 {
+    static CORES: OnceLock<u32> = OnceLock::new();
+    *CORES.get_or_init(|| {
+        std::thread::available_parallelism()
+            .map_or(0, |n| u32::try_from(n.get()).unwrap_or(u32::MAX))
+    })
 }

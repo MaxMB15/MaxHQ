@@ -81,6 +81,7 @@ pub fn initial(home: &Home, hub: &Hub) -> Account {
         login: LoginKind::ConfigDir,
         origin: None,
         model_server: None,
+        reset_notice: None,
     }
 }
 

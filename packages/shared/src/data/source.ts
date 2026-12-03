@@ -27,6 +27,7 @@ import type {
 	CloneState,
 	CommandRule,
 	CommandError,
+	ControlUntil,
 	CopiedProject,
 	CopyTarget,
 	CredentialId,
@@ -41,6 +42,7 @@ import type {
 	FunnelState,
 	GitIdentity,
 	HookAddress,
+	IdempotencyKey,
 	IgnoredFile,
 	IgnoredFiles,
 	InboxChange,
@@ -72,6 +74,7 @@ import type {
 	PortId,
 	ProcessList,
 	ProcessSignal,
+	RunawayKind,
 	ProjectId,
 	ProjectSettings,
 	ProposalAction,
@@ -481,20 +484,28 @@ export type DataSource = HelperCalls & {
 		answer: AttentionAnswer,
 		refs?: readonly InlineRef[]
 	) => Promise<ActionResult>;
-	/** Readies files or folders on a device to send, one result for each path. */
-	readonly stageAttachments: (device: DeviceId, paths: string[]) => Promise<ActionResult[]>;
+	/**
+	 * Readies files or folders on a device to send, one result for each path.
+	 * `agent` is who they're for, so a picture fits its vendor's limits.
+	 */
+	readonly stageAttachments: (
+		device: DeviceId,
+		paths: string[],
+		agent?: AgentId | null
+	) => Promise<ActionResult[]>;
 	/**
 	 * Readies files or folders the `@` menu found in an agent's folder, by
 	 * the paths `findPaths` gave, one result for each. They stage on the
 	 * agent's device from the folder the search looked in.
 	 */
 	readonly stageFound: (agent: AgentId, paths: string[]) => Promise<ActionResult[]>;
-	/** Readies pasted bytes to send to an agent on a device. */
+	/** Readies pasted bytes to send to an agent on a device, as for `stageAttachments`. */
 	readonly stagePasted: (
 		device: DeviceId,
 		name: string,
 		mime: string,
-		bytes: Uint8Array
+		bytes: Uint8Array,
+		agent?: AgentId | null
 	) => Promise<ActionResult>;
 	/** Changes a device's settings. */
 	readonly setDeviceSettings: (settings: DeviceSettings) => Promise<ActionResult>;
@@ -753,6 +764,23 @@ export type DataSource = HelperCalls & {
 	readonly letProcessRun: (agent: AgentId, pid: number, start: number) => Promise<ActionResult>;
 	/** Sends an agent's messages that wait for memory now, ahead of the memory line. */
 	readonly startNow: (agent: AgentId) => Promise<ActionResult>;
+	/**
+	 * Restarts an idle agent's CLI in place, on the same conversation, to
+	 * free what it holds. Its device refuses while a turn runs and when no
+	 * CLI runs. Since RESTART_CLI_SINCE.
+	 */
+	readonly restartCli: (agent: AgentId) => Promise<ActionResult>;
+	/**
+	 * Clears a runaway from the bell on every device for as long as it
+	 * lasts, named by its kind and its process's pid and start. Since
+	 * CLEAR_RUNAWAY_SINCE.
+	 */
+	readonly clearRunaway: (
+		agent: AgentId,
+		kind: RunawayKind,
+		pid: number,
+		start: number
+	) => Promise<ActionResult>;
 	/** One version of a note from a device's copy, its head when `version` is null. */
 	readonly readNote: (
 		device: DeviceId,
@@ -840,6 +868,28 @@ export type DataSource = HelperCalls & {
 	 * started keep running.
 	 */
 	readonly revokePermission: (permission: PermissionId) => Promise<ActionResult>;
+	/**
+	 * Lets `holder` control `target`, from a Control pill the user just
+	 * confirmed. Call it before the message that carries the pill, with that
+	 * message's key. The holder's device keeps the grant; when the target runs
+	 * on another device, that device gets a copy too, and a refusal there
+	 * takes the grant back.
+	 */
+	readonly grantControl: (
+		holder: AgentId,
+		holderDevice: DeviceId,
+		target: AgentId,
+		targetDevice: DeviceId,
+		until: ControlUntil,
+		message: IdempotencyKey | null
+	) => Promise<ActionResult>;
+	/** Ends a control pill's grant, from the header chip's Take back control. */
+	readonly takeBackControl: (
+		holder: AgentId,
+		holderDevice: DeviceId,
+		target: AgentId,
+		targetDevice: DeviceId
+	) => Promise<ActionResult>;
 	/**
 	 * Makes an access key on a device, with `permission` and the new key as
 	 * its holder, and writes the permission to the other devices it names.

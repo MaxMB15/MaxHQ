@@ -33,6 +33,7 @@ import { watchShown } from "@/layout/shown";
 import { watchDockBadge } from "@/native/dock-badge";
 import { watchPageLinks } from "@/native/page-links";
 import { watchPortPrompts } from "@/ports/prompts-prefs";
+import { watchLinger } from "@/settings/linger-prefs";
 import { noticesOf } from "@/sidebar/notices";
 import { loadShelves, watchShelves } from "@/sidebar/open-shelves";
 import { watchPrefs } from "@/sidebar/prefs";
@@ -108,6 +109,8 @@ export const ServicesProvider = ({
 	useEffect(() => watchTypingPrefs(services), [services]);
 
 	useEffect(() => watchPortPrompts(services), [services]);
+
+	useEffect(() => watchLinger(), []);
 
 	const nativeSpelling = useComposerNative().hasNativeSpelling();
 	useEffect(() => watchDocumentTyping(services, nativeSpelling), [services, nativeSpelling]);

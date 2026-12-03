@@ -4,8 +4,9 @@
 // The card over the composer for a process of the agent that runs away:
 // one that grew big while memory is short, one that kept more than four
 // cores busy for minutes, or one still busy after the turn ended. It names
-// the process and asks. Stop ends it after the window's confirmation, Let
-// it run stops the warning for that process's life. Nothing stops on its
+// the process and asks. Stop, the one word both apps use, ends it after
+// the window's confirmation, Let it run stops the warning for that
+// process's life. Nothing stops on its
 // own. What `maxd` says back when it refuses shows on the card.
 
 import { Activity } from "lucide-react";
@@ -76,13 +77,14 @@ const Card = ({
 			<button
 				type="button"
 				disabled={busy}
+				aria-label={stopQuestion(agent.title, process).action}
 				onClick={() => act(() => confirmAndStop(services, agent, process))}
 				className={cn(
 					BUTTON,
 					"bg-primary text-primary-foreground shadow-lit hover:bg-primary/90"
 				)}
 			>
-				{stopQuestion(agent.title, process).action}
+				{translate("Stop")}
 			</button>
 			<button
 				type="button"

@@ -37,6 +37,7 @@ export type Part =
 	| "effort"
 	| "inbox"
 	| "limits"
+	| "resetNotice"
 	| "placement"
 	| "idle"
 	| "memory"
@@ -49,7 +50,8 @@ export type Part =
 	| "awake"
 	| "library"
 	| "network"
-	| "tokens";
+	| "tokens"
+	| "pictures";
 
 export type DeviceSave = {
 	/** The settings as the page shows them, with what you just picked. */
@@ -100,7 +102,7 @@ export type CardProps = SectionProps & {
 /** Whether a row stays off: the reason it can't change, or the Mac's switch. */
 export const isOff = (why: string | null, lets: boolean): boolean => why !== null || !lets;
 
-/** A picker with its line under it, and a warning or a note when there is one. */
+/** A picker with its line under it when it has one, and a warning or a note when there is one. */
 export const PickRow = ({
 	label,
 	sub,
@@ -112,7 +114,7 @@ export const PickRow = ({
 	onPick,
 }: {
 	label: string;
-	sub: string;
+	sub: string | null;
 	warn?: string | null;
 	value: string;
 	options: readonly Option[];
@@ -122,7 +124,7 @@ export const PickRow = ({
 }) => (
 	<CardBody>
 		<Picker label={label} value={value} options={options} onChange={onPick} disabled={off} />
-		<Text style={styles.sub}>{sub}</Text>
+		{sub ? <Text style={styles.sub}>{sub}</Text> : null}
 		{warn ? <Text style={styles.warn}>{warn}</Text> : null}
 		<NoteLine note={note ?? null} />
 	</CardBody>

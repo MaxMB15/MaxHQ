@@ -804,10 +804,11 @@ describe("attachments", () => {
 		expect(screen.queryByText("Drop to attach")).not.toBeInTheDocument();
 
 		act(() => drop().onDrop(["/Users/max/shot.png", "/Users/max/main.rs"], { x: 0, y: 0 }));
-		expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, [
-			"/Users/max/shot.png",
-			"/Users/max/main.rs",
-		]);
+		expect(source.stageAttachments).toHaveBeenCalledWith(
+			DEVICE,
+			["/Users/max/shot.png", "/Users/max/main.rs"],
+			AGENT
+		);
 		await waitFor(() =>
 			expect(pillsIn(textbox)).toEqual([
 				"Image 1, shot.png, getting ready",
@@ -858,8 +859,18 @@ describe("attachments", () => {
 		fireEvent.keyDown(textbox, { key: "u", metaKey: true });
 		await waitFor(() => expect(pillsIn(textbox)).toHaveLength(2));
 
-		expect(source.stageAttachments).toHaveBeenNthCalledWith(1, DEVICE, ["/Users/max/spec.pdf"]);
-		expect(source.stageAttachments).toHaveBeenNthCalledWith(2, DEVICE, ["/Users/max/src/"]);
+		expect(source.stageAttachments).toHaveBeenNthCalledWith(
+			1,
+			DEVICE,
+			["/Users/max/spec.pdf"],
+			AGENT
+		);
+		expect(source.stageAttachments).toHaveBeenNthCalledWith(
+			2,
+			DEVICE,
+			["/Users/max/src/"],
+			AGENT
+		);
 		await waitFor(() =>
 			expect(pillsIn(textbox)).toEqual([
 				expect.stringContaining("spec.pdf"),
@@ -941,7 +952,7 @@ describe("attachments", () => {
 		act(() => drop().onHover?.(true));
 		expect(screen.getByText("Drop to attach")).toBeInTheDocument();
 		act(() => drop().onDrop(["/Users/max/main.rs"], { x: 0, y: 0 }));
-		expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, ["/Users/max/main.rs"]);
+		expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, ["/Users/max/main.rs"], AGENT);
 	});
 
 	it("waits for a drop target that hasn't mounted yet", async () => {
@@ -1049,7 +1060,8 @@ describe("attachments", () => {
 				DEVICE,
 				"notes.txt",
 				"text/plain",
-				expect.any(Uint8Array)
+				expect.any(Uint8Array),
+				AGENT
 			)
 		);
 	});
@@ -1071,7 +1083,11 @@ describe("attachments", () => {
 		});
 
 		await waitFor(() =>
-			expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, ["/Users/max/report.pdf"])
+			expect(source.stageAttachments).toHaveBeenCalledWith(
+				DEVICE,
+				["/Users/max/report.pdf"],
+				AGENT
+			)
 		);
 		expect(textIn(textbox)).toBe(`${MARK} `);
 		expect(pillsIn(textbox)).toEqual([expect.stringContaining("report.pdf")]);
@@ -1090,7 +1106,8 @@ describe("attachments", () => {
 				DEVICE,
 				"pasted-image.png",
 				"image/png",
-				new Uint8Array([137, 80, 78, 71])
+				new Uint8Array([137, 80, 78, 71]),
+				AGENT
 			)
 		);
 		expect(
@@ -1117,7 +1134,8 @@ describe("attachments", () => {
 				DEVICE,
 				"IMG_1070.jpeg",
 				"image/jpeg",
-				jpeg
+				jpeg,
+				AGENT
 			)
 		);
 		expect(source.stageAttachments).not.toHaveBeenCalled();
@@ -1140,7 +1158,8 @@ describe("attachments", () => {
 				DEVICE,
 				"pasted-image.jpg",
 				"image/jpeg",
-				expect.any(Uint8Array)
+				expect.any(Uint8Array),
+				AGENT
 			)
 		);
 	});
@@ -1157,7 +1176,8 @@ describe("attachments", () => {
 				DEVICE,
 				"notes.txt",
 				"text/plain",
-				new TextEncoder().encode("hello")
+				new TextEncoder().encode("hello"),
+				AGENT
 			)
 		);
 	});
@@ -1174,7 +1194,8 @@ describe("attachments", () => {
 				DEVICE,
 				"pasted-text.txt",
 				"text/plain",
-				expect.any(Uint8Array)
+				expect.any(Uint8Array),
+				AGENT
 			)
 		);
 		expect(textIn(textbox)).toBe(`${MARK} `);

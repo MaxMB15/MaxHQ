@@ -306,11 +306,14 @@ impl<C: Connector> App<C> {
 /// Readies a file or folder you handed over on a device, for an agent
 /// there to read. A remote device that takes files gets a copy in its
 /// staging area. This machine reads it where it is, and so does a device
-/// that doesn't take files, as before there were transfers.
+/// that doesn't take files, as before there were transfers. A picture
+/// read in place is fitted to `agent`'s vendor's limits there, and a copy
+/// when it's sent.
 pub async fn stage_path<C: Connector>(
     devices: &Devices<C>,
     device: DeviceId,
     path: String,
+    agent: Option<AgentId>,
 ) -> Result<ActionOutcome, CommandError> {
     let remote = !devices.is_local(device);
     if remote
@@ -323,7 +326,9 @@ pub async fn stage_path<C: Connector>(
             .upload(device, UploadTarget::Device, PathBuf::from(path), quiet)
             .await
     } else {
-        devices.stage(device, AttachmentSource::Path { path }).await
+        devices
+            .stage(device, AttachmentSource::Path { path }, agent)
+            .await
     }
 }
 
@@ -344,7 +349,7 @@ pub async fn attach_from_agent<C: Connector>(
     let path = copied.path().to_owned();
     match target {
         Some(target) => devices.upload(device, target, path, on_progress).await,
-        None => stage_path(devices, device, path.to_string_lossy().into_owned()).await,
+        None => stage_path(devices, device, path.to_string_lossy().into_owned(), None).await,
     }
 }
 
@@ -613,6 +618,7 @@ mod tests {
             &h.devices,
             nl_device,
             "/Users/max/notes.txt".into(),
+            None,
         ))
         .unwrap();
         assert_eq!(
@@ -625,7 +631,13 @@ mod tests {
         );
 
         // This machine takes files too, and still reads the path itself.
-        block_on(stage_path(&h.devices, mac, "/Users/max/notes.txt".into())).unwrap();
+        block_on(stage_path(
+            &h.devices,
+            mac,
+            "/Users/max/notes.txt".into(),
+            None,
+        ))
+        .unwrap();
         let calls = h.fake.calls();
         assert!(uploads(&calls).is_empty());
         assert!(matches!(
@@ -640,6 +652,7 @@ mod tests {
             &h.devices,
             nl_device,
             "/Users/max/notes.txt".into(),
+            None,
         ))
         .unwrap();
         let calls = h.fake.calls();
@@ -762,6 +775,92 @@ mod tests {
             .filter(|(_, call)| matches!(call, Call::Cancel(_)))
             .count();
         assert_eq!(cancels, 2);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_heic_photo_reaches_a_linux_device_as_a_jpeg_and_a_mac_as_it_is() {
+        use crate::heic::tests::{heic_photo, Scratch};
+        // The bytes the calls uploaded: the link, the name, the type and
+        // the bytes.
+        fn sent_bytes(calls: &[(LinkId, Call)]) -> Vec<(LinkId, String, String, Vec<u8>)> {
+            calls
+                .iter()
+                .filter_map(|(link, call)| match call {
+                    Call::UploadBytes(_, name, mime, bytes) => {
+                        Some((*link, name.clone(), mime.clone(), bytes.clone()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+        let Some(heic) = heic_photo(320, 200) else {
+            eprintln!("skipped: this Mac can't write HEIC");
+            return;
+        };
+        let (h, local, nl) = two_devices();
+        let (mac, linux) = (DeviceId::derive("mac"), DeviceId::derive("nl"));
+        for (link, device, os) in [(local.id, "mac", "macos"), (nl.id, "nl", "linux")] {
+            let value = crate::hidden::tests::device(device, os);
+            h.report(link, LinkEvent::Changed(vec![Change::Upsert { value }]));
+        }
+        let dir = Scratch::new();
+        let path = dir.0.join("IMG_0001.HEIC");
+        std::fs::write(&path, &heic).unwrap();
+        let agent = UploadTarget::Agent {
+            agent: AgentId::derive("b"),
+        };
+        let quiet = || -> OnProgress { Arc::new(|_| {}) };
+        let is_jpeg = |sent: &[(LinkId, String, String, Vec<u8>)], name: &str| {
+            let [(link, sent_name, mime, bytes)] = sent else {
+                panic!("one upload, not {}", sent.len());
+            };
+            assert_eq!(
+                (*link, sent_name.as_str(), mime.as_str()),
+                (nl.id, name, "image/jpeg")
+            );
+            assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+        };
+
+        // A file and a paste each reach the Linux device as JPEGs.
+        block_on(
+            h.devices
+                .upload(linux, agent.clone(), path.clone(), quiet()),
+        )
+        .unwrap();
+        let calls = h.fake.calls();
+        assert!(uploads(&calls).is_empty());
+        is_jpeg(&sent_bytes(&calls), "IMG_0001.jpg");
+        let pasted = h.devices.upload_bytes(
+            linux,
+            agent.clone(),
+            "Pasted.heic".into(),
+            "image/heic".into(),
+            heic.clone(),
+            quiet(),
+        );
+        block_on(pasted).unwrap();
+        is_jpeg(&sent_bytes(&h.fake.calls()), "Pasted.jpg");
+
+        // The Mac's own `maxd` reads HEIC, so the photo goes as it is.
+        block_on(
+            h.devices
+                .upload(mac, UploadTarget::Device, path.clone(), quiet()),
+        )
+        .unwrap();
+        assert_eq!(
+            uploads(&h.fake.calls()),
+            [(local.id, UploadTarget::Device, path.clone())]
+        );
+
+        // With the switch off, the Linux device gets the HEIC.
+        crate::heic::set_enabled(&h.devices.registry(), false).unwrap();
+        block_on(
+            h.devices
+                .upload(linux, agent.clone(), path.clone(), quiet()),
+        )
+        .unwrap();
+        assert_eq!(uploads(&h.fake.calls()), [(nl.id, agent, path)]);
     }
 
     #[test]

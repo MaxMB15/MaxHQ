@@ -15,9 +15,13 @@
 
 use std::time::{Duration, Instant};
 
-use maxhq_core::agents::{self as rules, mode_name, mode_title, runnable, Ask, NOT_ALLOWED};
+use maxhq_core::agents::{
+    self as rules, mode_name, mode_title, runnable, Ask, Target, NOT_ALLOWED,
+};
 use maxhq_core::tools::agents::{Move, WAIT};
-use maxhq_protocol::agents::{AgentMoveStep, Departure, MoveCheck, MoveTo, Permission};
+use maxhq_protocol::agents::{
+    AccessLevel, AgentMoveStep, Departure, MoveCheck, MoveTo, Permission,
+};
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer};
 use maxhq_protocol::ids::{AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, PermissionId};
 use maxhq_protocol::message::ActionOutcome;
@@ -102,6 +106,8 @@ pub(super) struct Looked {
     permission: PermissionId,
     feed: AgentId,
     agent: AgentId,
+    /// The agent as the reach check sees it.
+    target: Target,
     from: DeviceId,
     to: MoveTo,
     /// Whether the agent can leave, as its device says.
@@ -115,12 +121,15 @@ pub(super) struct Looked {
 impl Manager {
     /// Runs a tool's move: asks both devices, then asks you on a card.
     /// The call answers with the new agent once the move ran, or why not.
+    /// `target` is the agent as the reach check saw it, or none for one
+    /// outside the caller's tree.
     pub(super) fn move_tool(
         &mut self,
         reply: Reply,
         caller: Calling,
         permission: &Permission,
         asked: Move,
+        target: Option<Target>,
     ) {
         let Move {
             request_id,
@@ -130,12 +139,13 @@ impl Manager {
             user_words: words,
         } = asked;
         let from = device.unwrap_or(self.device);
+        let target = target.unwrap_or_else(|| Target::agent(agent));
         let key = request_key(caller.actor, &request_id);
         let then = Then::Moved { device: to.device };
         if self.repeat(key) {
             return self.join(key, reply, then);
         }
-        let feed = match self.may_ask_move(caller, permission, agent, from, &to) {
+        let feed = match self.may_ask_move(caller, permission, target, from, &to) {
             Ok(feed) => feed,
             Err(reason) => return self.reply_now(reply, Err(reason)),
         };
@@ -156,6 +166,7 @@ impl Manager {
                 permission,
                 feed,
                 agent,
+                target,
                 from,
                 to,
                 look,
@@ -171,7 +182,7 @@ impl Manager {
         &self,
         caller: Calling,
         permission: &Permission,
-        agent: AgentId,
+        target: Target,
         from: DeviceId,
         to: &MoveTo,
     ) -> Result<AgentId, String> {
@@ -182,10 +193,17 @@ impl Manager {
             return Err(ALREADY_THERE.into());
         }
         let now = self.clock.wall();
-        for device in [from, to.device] {
-            rules::check(Some(permission), caller.rules(), &Ask::Act { device }, now)
+        // Control of the agent where it runs, and the device it goes to.
+        let leaves = Ask::Act {
+            device: from,
+            level: AccessLevel::Control,
+            targets: &[target],
+        };
+        for ask in [leaves, Ask::on(to.device)] {
+            rules::check(Some(permission), caller.rules(), &ask, now)
                 .map_err(|refusal| refusal.to_string())?;
         }
+        let agent = target.agent;
         if from == self.device && caller.agent.is_some_and(|me| self.lead_of(me) == agent) {
             return Err(ITSELF.into());
         }
@@ -202,6 +220,7 @@ impl Manager {
             permission,
             feed,
             agent,
+            target,
             from,
             to,
             look,
@@ -228,13 +247,11 @@ impl Manager {
             mode: None,
             counts: None,
         };
-        let cap =
-            match rules::check_move(&permission, caller.rules(), from, start, self.clock.wall()) {
-                Ok(cap) => cap,
-                Err(refusal) => {
-                    return self.finish(key, Outcome::Action(refused(refusal.to_string())))
-                }
-            };
+        let now = self.clock.wall();
+        let cap = match rules::check_move(&permission, caller.rules(), from, target, start, now) {
+            Ok(cap) => cap,
+            Err(refusal) => return self.finish(key, Outcome::Action(refused(refusal.to_string()))),
+        };
         let Some(modes) = self.card_modes(caller, words.as_deref(), &departure, &check, cap) else {
             return self.finish(key, Outcome::Action(refused(ABOVE_CALLER)));
         };
@@ -314,7 +331,7 @@ impl Manager {
 
     /// The name you gave a device in the link book, or this device's own,
     /// rather than the one a device reports for itself.
-    fn booked_name(&self, device: DeviceId) -> String {
+    pub(super) fn booked_name(&self, device: DeviceId) -> String {
         let name = if device == self.device {
             self.hub.device().name.clone()
         } else {
@@ -475,6 +492,7 @@ fn move_question(departure: &Departure, check: &MoveCheck, shown: &Shown) -> (St
         rows: Vec::new(),
         remember: None,
         edit: None,
+        reach: None,
     };
     let choice = |label: String, description: String| QuestionOption {
         label,

@@ -290,6 +290,11 @@ pub enum HostToGuest {
         agent: Option<AgentId>,
         /// Every file, folder and link, folders before what's in them.
         entries: Vec<ManifestEntry>,
+        /// What a picture that lands is fitted to before the agent sees it,
+        /// or none to keep it as it came. A guest from before
+        /// [`crate::message::PICTURE_SETTINGS_SINCE`] keeps every one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fit: Option<crate::pictures::PictureTarget>,
     },
     /// Gives up on an upload, and removes what landed.
     UploadCancel {
@@ -713,6 +718,13 @@ pub enum GuestToHost {
         /// landed, beside it, when it did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        /// What fitting a picture that landed did to it, when it was
+        /// saved again, which also renames it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fitted: Option<crate::timeline::PictureFit>,
+        /// How many bytes a picture saved again holds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bytes: Option<u64>,
     },
     /// Credit for an upload, which the host passes on to the client.
     TransferCredit {
@@ -1607,6 +1619,10 @@ mod tests {
                     transfer: transfer(),
                     agent: Some(agent()),
                     entries: entries(),
+                    fit: Some(crate::pictures::PictureTarget {
+                        long_edge: 2000,
+                        bytes: 3_750_000,
+                    }),
                 },
             ),
             (
@@ -2060,6 +2076,11 @@ mod tests {
                     paths: vec!["/var/lib/maxhq/attachments/a/shot.png".into()],
                     thumbnail: Some("data:image/png;base64,iVBORw0KGgo=".into()),
                     text: None,
+                    fitted: Some(crate::timeline::PictureFit {
+                        from: Some("HEIC".into()),
+                        long_edge: None,
+                    }),
+                    bytes: Some(1234),
                 },
             ),
             (
@@ -2255,6 +2276,8 @@ mod tests {
             paths: vec!["/var/lib/maxhq/attachments/a/notes.txt".into()],
             thumbnail: None,
             text: None,
+            fitted: None,
+            bytes: None,
         };
         let value = round_trip(&bare);
         assert!(value.get("thumbnail").is_none() && value.get("text").is_none());
@@ -2263,6 +2286,8 @@ mod tests {
             paths: vec!["/var/lib/maxhq/attachments/a/notes.docx".into()],
             thumbnail: None,
             text: Some("/var/lib/maxhq/attachments/a/notes.docx.txt".into()),
+            fitted: None,
+            bytes: None,
         };
         assert_eq!(
             round_trip(&doc)["text"],

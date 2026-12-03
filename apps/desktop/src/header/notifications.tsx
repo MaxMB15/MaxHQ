@@ -9,8 +9,10 @@
 // does for every notification. Mark all as read, Clear and each Now row's
 // Dismiss take the rows out of Now, waiting and failed agents too, while
 // each agent keeps its card. Now also lists each process an agent let run
-// away, newest first, and the bell counts those rows, though the Dock
-// doesn't: they go the same way, on this Mac only.
+// away, newest first, and the bell and the Dock count those rows too: they
+// go the same way, and on every device, as `maxd` keeps their clears. A
+// notice about an account, as before a banked reset expires, opens Accounts
+// in Settings.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
@@ -172,7 +174,7 @@ export const NotificationBell = () => {
 	const { page, failed } = useStore(log.store);
 	const [open, setOpen] = useState(false);
 
-	const runaways = useRunawayRows(view, now);
+	const runaways = useRunawayRows(view, now, services.source);
 	const notices = useMemo(() => nowRows(view, now, counts), [view, now, counts]);
 	const current = useMemo(() => [...runaways.rows, ...notices], [runaways.rows, notices]);
 	const earlier = useMemo(
@@ -187,6 +189,10 @@ export const NotificationBell = () => {
 	};
 	const openRow = (row: InboxRow) => {
 		setOpen(false);
+		if (row.agent === null) {
+			openSettings(services, { kind: "page", at: "accounts" });
+			return;
+		}
 		openAgent(services, row.agent);
 		const agent = view.tables.agent.get(row.agent);
 		if (agent?.activity.state === "needs_input")

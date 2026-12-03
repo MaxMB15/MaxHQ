@@ -47,8 +47,8 @@ export const NOTICE_PAGE = 20;
 export type InboxRow = {
 	/** Tells rows apart, for a key. */
 	readonly key: string;
-	/** The agent it's about. */
-	readonly agent: AgentId;
+	/** The agent it's about, or null for a notice about an account. */
+	readonly agent: AgentId | null;
 	/** The agent's title. */
 	readonly title: string;
 	/** Its project, or its device when it has none. */
@@ -84,6 +84,7 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	finished: () => t("Finished its turn"),
 	limit: () => t("Hit a usage limit"),
 	resumed: () => t("Waited for the usage limit to reset"),
+	reset_expiring: () => t("A banked Codex reset expires soon"),
 };
 
 /**
@@ -169,7 +170,7 @@ export const bellCount = (rows: readonly InboxRow[], prefs: BadgePrefs): number 
 const stillWanted = (view: ViewState, items: readonly BadgeItem[]) => {
 	const live = new Map(items.map((item) => [item.agent.id, item]));
 	return (notice: Notice): boolean => {
-		const item = live.get(notice.agent);
+		const item = notice.agent === null ? undefined : live.get(notice.agent);
 		return (
 			item !== undefined &&
 			notice.at >= item.since &&
@@ -211,7 +212,7 @@ export const earlierRows = (
 			unread: notice.read_at === null,
 			dismissible: false,
 			stays: waits(notice) ? t("Still waiting on you in the agent") : undefined,
-			gone: !view.tables.agent.has(notice.agent),
+			gone: notice.agent !== null && !view.tables.agent.has(notice.agent),
 		}));
 };
 
@@ -274,16 +275,16 @@ export const createNoticeLog = (
 	// A finished agent counts until you see it; one that waits on you or
 	// failed is cleared on its device up to when it began to count, so what
 	// it wants next counts again. The view hears either at once.
-	const leave = async (row: InboxRow) => {
-		if (!row.dismissible) return;
-		if (row.reason === "finished") {
-			void calls.markSeen(row.agent);
+	const leave = async ({ agent, dismissible, reason, at }: InboxRow) => {
+		if (!dismissible || agent === null) return;
+		if (reason === "finished") {
+			void calls.markSeen(agent);
 			return;
 		}
 		const failure = await attempt(async () => {
-			const [result] = await calls.setInbox([row.agent], {
+			const [result] = await calls.setInbox([agent], {
 				change: "clear",
-				through: row.at,
+				through: at,
 			});
 			if (!result) throw new Error(t("It didn't go through."));
 			return result;
@@ -316,6 +317,7 @@ export const createNoticeLog = (
 			await Promise.all([...rows.map(leave), settle(calls.clearNotices())]);
 		},
 		dismiss: async (row) => {
+			if (row.agent === null) return;
 			readUntil(now(), row.agent);
 			await Promise.all([leave(row), settle(calls.readNotices(row.agent))]);
 		},

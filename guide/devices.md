@@ -221,6 +221,14 @@ Usage limits, in the New agents card, decides whether agents stopped by a usage 
 
 Both switches let agents continue after the limit. To change it for one agent, use its menu in the sidebar. Cursor agents always wait for you, since Cursor doesn't say when a limit resets.
 
+## Banked resets: a notice before one expires
+<!-- id: devices/reset-notice -->
+<!-- covers: settings/device/new-agents -->
+
+Banked resets, in the New agents card, sets when the device tells you that a banked Codex reset of one of its accounts is about to expire. Notice before one expires picks Off, 1 hour, 1 day or 3 days before. It's 1 day by default.
+
+The device's maxd sends the notice, so it comes while the app is closed: a row in the bell, a notification on the computer and a push to the phones that take usage limit pushes. Each reset gets one notice, even after a restart. The bell row opens Accounts in Settings, and the push opens Usage on the phone. To spend a reset, see [Getting started](getting-started.md).
+
 ## Placement: where unplaced agents run
 <!-- id: devices/placement -->
 <!-- covers: settings/device/new-agents -->
@@ -241,6 +249,7 @@ Set Prefer on a strong server so agents land there first, and leave a laptop on 
 The Resources card on a device's tab keeps agents from holding memory they don't use.
 
 - Idle agents, Stop idle CLIs after: maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message. Pick Never, 15 or 30 minutes, or 1, 2, 4 or 8 hours. It's 1 hour by default.
+- An agent you're watching doesn't count as idle: one in a pane of the MaxHQ window you're using, or in front on a phone with the app open. A pane in a hidden window or one you've left for another app, or a phone in the background, doesn't keep the CLI running. Its conversation stays open.
 - Memory, Recent items kept in memory per agent: maxd keeps this many of each agent's newest items in memory, and the rest on disk until you scroll back. It's 256 by default.
 - History kept per agent: past this size, an agent's oldest items leave its timeline on this device. They stay in the agent's own history. It's 256 MB by default.
 

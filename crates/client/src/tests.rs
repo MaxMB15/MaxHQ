@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use maxhq_protocol::frame::{self, Frame, FrameDecoder};
-use maxhq_protocol::ids::{AgentId, BootId, DeviceId, InstanceId, NetworkId};
+use maxhq_protocol::ids::{AgentId, BootId, DeviceId, IdempotencyKey, InstanceId, NetworkId};
 use maxhq_protocol::link::{ConnectStep, NetworkKind, NetworkState};
 use maxhq_protocol::message::{Capabilities, ServerHello};
 use maxhq_protocol::state::{Delta, Entity, EntityKey, Seq, Snapshot};
@@ -44,6 +44,32 @@ mod terminals;
 mod transfers;
 #[cfg(feature = "ws")]
 mod ws;
+
+/// A folder of its own for one test, removed when it drops.
+pub(crate) struct TempDir(PathBuf);
+
+impl TempDir {
+    pub(crate) fn new() -> Self {
+        let path =
+            std::env::temp_dir().join(format!("maxhq-client-{}", IdempotencyKey::generate()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(std::fs::canonicalize(path).unwrap())
+    }
+
+    pub(crate) fn join(&self, path: &str) -> PathBuf {
+        self.0.join(path)
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// Timings short enough for tests. Retries come quickly, and any drop
 /// counts as a drop.

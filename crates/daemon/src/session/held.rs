@@ -666,6 +666,10 @@ pub struct Viewer {
     pub tx: mpsc::Sender<ServerMessage>,
     /// The timelines it has open, with the page size it asked for.
     pub open: HashMap<AgentId, usize>,
+    /// The agents whose timelines someone looks at, once the client says.
+    /// Until then every timeline it has open counts, as an older client's
+    /// always does.
+    pub watching: Option<HashSet<AgentId>>,
     /// What the client is owed, while it's behind.
     pub behind: Option<Behind>,
 }
@@ -693,8 +697,19 @@ impl Viewer {
             phone,
             tx,
             open: HashMap::new(),
+            watching: None,
             behind: None,
         }
+    }
+
+    /// Whether someone looks at `agent`'s timeline here: the client has it
+    /// open, and says it shows it, when it says what it shows.
+    pub fn watches(&self, agent: &AgentId) -> bool {
+        self.open.contains_key(agent)
+            && self
+                .watching
+                .as_ref()
+                .is_none_or(|watching| watching.contains(agent))
     }
 
     /// Whether it comes from a phone whose switch is off, so it can't put

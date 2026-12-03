@@ -340,7 +340,7 @@ export const createStaging = (
 							return undefined;
 						}
 						return source
-							.stagePasted(device, picked.name, picked.mime, bytes)
+							.stagePasted(device, picked.name, picked.mime, bytes, agent)
 							.then((result) => settle(target, result));
 					})
 					.catch((error: unknown) => fail(target, error));

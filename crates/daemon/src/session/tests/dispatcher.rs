@@ -11,11 +11,13 @@ use maxhq_protocol::agents::{
 };
 use maxhq_protocol::dispatch::{AdminAction, Dispatcher, PlanOutcome, PlanStep, PlanTarget};
 use maxhq_protocol::ids::{PermissionId, ProjectId, WorkspaceId};
+use maxhq_protocol::limits::{AgentLimits, MemoryLimit, MemoryMode};
 use maxhq_protocol::local_models::LocalModelSettings;
-use maxhq_protocol::model::{DeviceSettingChange, Project};
+use maxhq_protocol::model::{DeviceSettingChange, InboxChange, Project};
 use maxhq_protocol::tasks::{FilterTest, TaskTarget, Trigger};
 use serde_json::{json, Value};
 
+use super::super::dispatcher_admin::LOOSENS;
 use super::moves::devbox;
 use super::*;
 use crate::pulls::source::fake::FakePulls;
@@ -377,6 +379,160 @@ async fn a_risky_change_or_one_the_user_did_not_ask_for_waits_in_the_plan() {
         }
     );
     eventually("the agent is gone", || !h.agents_now().contains(&agent)).await;
+}
+
+#[tokio::test]
+async fn the_dispatcher_tightens_an_agents_limits_at_once_and_asks_to_loosen_past_yours() {
+    let mut h = Harness::with_dispatcher().await;
+    let (agent, _) = h.start_claude(None).await;
+    let mine = |gib| InboxChange::MemoryLimit {
+        limit: MemoryLimit::Gib { gib },
+    };
+    let set = mine(8);
+    let outcome = h
+        .act(|key| ClientMessage::SetInbox {
+            key,
+            agent,
+            change: set,
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let (dispatcher, session) = h.dispatch("Keep my agent small").await;
+    let limit = |gib: Value| json!({"action": "set_memory_limit", "agent": agent.to_string(), "gib": gib, "asked": true});
+    let limit_now = |h: &Harness| h.inbox(agent).memory_limit;
+
+    // Tighter runs at once, and so does going back to what you set.
+    for (key, gib) in [("l1", 2), ("l2", 8), ("l3", 4)] {
+        let answer = h
+            .call(session, dispatcher, key, "manage_agent", limit(json!(gib)))
+            .await;
+        assert_eq!(answer, Ok(UNDOABLE.into()), "{gib} GiB");
+        assert_eq!(limit_now(&h), MemoryLimit::Gib { gib });
+    }
+
+    // Past what you set waits for you, naming the risk.
+    let switch = |action: &str| json!({"action": action, "agent": agent.to_string(), "on": true, "asked": true});
+    for (key, call) in [
+        ("l4", limit(json!(0))),
+        ("l5", limit(Value::Null)),
+        ("l6", switch("keep_loaded")),
+        ("l7", switch("full_speed")),
+    ] {
+        let answer = h.call(session, dispatcher, key, "manage_agent", call).await;
+        assert_eq!(answer, Ok(ASKS_FIRST.into()), "{key}");
+    }
+    let inbox = h.inbox(agent);
+    assert_eq!(
+        (inbox.memory_limit, inbox.keep_loaded, inbox.full_speed),
+        (MemoryLimit::Gib { gib: 4 }, false, false)
+    );
+    let plan = h.dispatcher().plan.expect("the plan");
+    assert_eq!(plan.items.len(), 4);
+    for item in &plan.items {
+        assert_eq!(item.reason, LOOSENS);
+    }
+
+    // What you set yourself becomes what it can go back to.
+    let set = mine(2);
+    let outcome = h
+        .act(|key| ClientMessage::SetInbox {
+            key,
+            agent,
+            change: set,
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let answer = h
+        .call(session, dispatcher, "l8", "manage_agent", limit(json!(4)))
+        .await;
+    assert_eq!(answer, Ok(ASKS_FIRST.into()));
+    assert_eq!(limit_now(&h), MemoryLimit::Gib { gib: 2 });
+}
+
+#[tokio::test]
+async fn the_dispatcher_asks_before_loosening_the_devices_agent_limits_past_yours() {
+    let mut h = Harness::with_dispatcher().await;
+    let yours = h.settings_now().agent_limits;
+    let (dispatcher, session) = h.dispatch("Hold my agents back").await;
+    let limits = |memory_mode: &str, cap: Value, cores: Value| {
+        json!({"action": "settings", "changes": [{"field": "agent_limits", "value":
+            {"memory_mode": memory_mode, "memory_cap_gib": cap, "cores": cores}}], "asked": true})
+    };
+    let firm = AgentLimits {
+        memory_mode: MemoryMode::Firm,
+        memory_cap_gib: Some(16),
+        cores: Some(4),
+    };
+
+    let answer = h
+        .call(
+            session,
+            dispatcher,
+            "d1",
+            "manage_device",
+            limits("firm", json!(16), json!(4)),
+        )
+        .await;
+    assert_eq!(answer, Ok(UNDOABLE.into()));
+    assert_eq!(h.settings_now().agent_limits, firm);
+    let answer = h
+        .call(
+            session,
+            dispatcher,
+            "d2",
+            "manage_device",
+            limits("gentle", Value::Null, Value::Null),
+        )
+        .await;
+    assert_eq!(answer, Ok(UNDOABLE.into()), "back to yours");
+    assert_eq!(h.settings_now().agent_limits, yours);
+
+    let answer = h
+        .call(
+            session,
+            dispatcher,
+            "d3",
+            "manage_device",
+            limits("off", Value::Null, Value::Null),
+        )
+        .await;
+    assert_eq!(answer, Ok(ASKS_FIRST.into()));
+    assert_eq!(h.settings_now().agent_limits, yours);
+    let plan = h.dispatcher().plan.expect("the plan");
+    assert_eq!(plan.items[0].reason, LOOSENS);
+
+    // Once you confirm it, it's yours to go back to.
+    let outcome = h
+        .act(|key| ClientMessage::ConfirmPlan { key, plan: plan.id })
+        .await;
+    assert_eq!(
+        outcome,
+        ActionOutcome::PlanRan {
+            results: vec![PlanOutcome::Done]
+        }
+    );
+    assert_eq!(h.settings_now().agent_limits.memory_mode, MemoryMode::Off);
+    let answer = h
+        .call(
+            session,
+            dispatcher,
+            "d4",
+            "manage_device",
+            limits("firm", json!(16), json!(4)),
+        )
+        .await;
+    assert_eq!(answer, Ok(UNDOABLE.into()));
+    let answer = h
+        .call(
+            session,
+            dispatcher,
+            "d5",
+            "manage_device",
+            limits("off", Value::Null, Value::Null),
+        )
+        .await;
+    assert_eq!(answer, Ok(UNDOABLE.into()));
+    assert_eq!(h.settings_now().agent_limits.memory_mode, MemoryMode::Off);
 }
 
 #[tokio::test]
@@ -774,6 +930,7 @@ async fn the_pills_in_a_request_reach_the_first_message_the_plan_writes() {
         vendor: Vendor::Claude,
         device: h.host.id,
         excerpt: None,
+        level: Default::default(),
     };
     let refs = vec![pill.clone()];
     let dispatcher = started(
@@ -823,6 +980,7 @@ async fn the_pills_in_a_request_reach_the_first_message_the_plan_writes() {
         vendor: Vendor::Claude,
         device: h.host.id,
         excerpt: None,
+        level: Default::default(),
     };
     let asked = h.prompt(dispatcher, "Which agent?");
     h.ask(session, &asked).await;
@@ -921,6 +1079,9 @@ async fn only_the_app_confirms_a_plan_and_dismiss_drops_it() {
         limits: Limits::default(),
         test_kinds: Vec::new(),
         leave_container: LeaveContainer::Ask,
+        reach: None,
+        picks: Vec::new(),
+        starts: true,
     };
     let minted = h
         .act(|key| ClientMessage::MintKey {

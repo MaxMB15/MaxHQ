@@ -362,6 +362,7 @@ fn codex_account(h: &mut Harness, name: &str, fake: &FakeHome) -> AccountId {
         login: LoginKind::ConfigDir,
         origin: None,
         model_server: None,
+        reset_notice: None,
     }));
     id
 }

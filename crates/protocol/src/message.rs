@@ -11,8 +11,8 @@ use specta::Type;
 
 use crate::acp::{AcpAgent, AcpEnvValue};
 use crate::agents::{
-    AccessKey, AgentOrigin, ClientRole, Departure, McpCommand, MoveCheck, MoveTo, PeerBook,
-    PeerRequest, Permission, ToolAnswer, ToolCall, ToolImage,
+    AccessKey, AgentOrigin, ClientRole, ControlUntil, Departure, McpCommand, MoveCheck, MoveTo,
+    PeerBook, PeerRequest, Permission, ToolAnswer, ToolCall, ToolImage,
 };
 use crate::attention::{AnswerOutcome, AttentionAnswer};
 use crate::context::InlineRef;
@@ -28,6 +28,7 @@ use crate::ids::{
     SkillProposalId, SkillSourceId, StreamId, TaskId, TerminalId, TestHostId, TransferId,
     WorkspaceId,
 };
+use crate::limits::RunawayKind;
 use crate::local_models::{ModelAction, ServerFlavor, ServerModel, ServerProbe};
 use crate::model::{
     CommandRule, DeviceSettingChange, DeviceSettings, EditKind, InboxChange, PermissionMode,
@@ -494,13 +495,19 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// Where the attachment comes from.
         source: AttachmentSource,
+        /// The agent it's for, whose vendor's limits a picture is fitted
+        /// to. Left out, it meets the limits for any other agent, as it
+        /// does on a `maxd` from before [`PICTURE_SETTINGS_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<AgentId>,
     },
     /// Changes the device's settings.
     SetDeviceSettings {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
         /// The settings to keep.
-        settings: DeviceSettings,
+        // Boxed: by far the largest message, and a rare one.
+        settings: Box<DeviceSettings>,
     },
     /// Changes some of the device's settings and leaves the rest as it has
     /// them. An older `maxd` doesn't read it, so a client sends a
@@ -543,6 +550,17 @@ pub enum ClientMessage {
     CloseTimeline {
         /// The agent whose timeline to stop sending.
         agent: AgentId,
+    },
+    /// Says which of the timelines this client has open someone looks at:
+    /// shown in a focused window on a desktop, or on screen with the app in
+    /// front on a phone. Each one replaces the last. Idle release counts
+    /// only these as watched, so a timeline open in a hidden view keeps
+    /// coming but no longer keeps its agent's CLI running. A client that
+    /// never sends it watches every timeline it opens. Since
+    /// [`WATCHING_SINCE`].
+    Watching {
+        /// The agents whose timelines someone looks at.
+        agents: Vec<AgentId>,
     },
     /// Makes a container workspace. The outcome is
     /// [`ActionOutcome::Created`], and the workspace shows its progress.
@@ -896,6 +914,33 @@ pub enum ClientMessage {
         /// The agent whose turn waits.
         agent: AgentId,
     },
+    /// Restarts an agent's CLI in place: `maxd` ends it and starts it again
+    /// on the same session, so it frees what the CLI built up and goes on
+    /// with no Resume. Refused with why while a turn runs, while it waits
+    /// on you, or when no CLI runs. Since [`RESTART_CLI_SINCE`].
+    RestartCli {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent.
+        agent: AgentId,
+    },
+    /// Clears a runaway from the bell and the badge on every device. `maxd`
+    /// keeps the clear while the runaway lasts and sends it as
+    /// [`crate::limits::Runaway::cleared`]; a new runaway shows again.
+    /// Since [`CLEAR_RUNAWAY_SINCE`].
+    ClearRunaway {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent it's put down to.
+        agent: AgentId,
+        /// What made it a runaway.
+        kind: RunawayKind,
+        /// The process, from [`crate::limits::UsageProcess::pid`].
+        pid: u32,
+        /// When it started.
+        #[specta(type = specta_typescript::Number)]
+        start: u64,
+    },
     /// Reads one version of a project note from the device's copy, its
     /// head when `version` is none. The outcome is
     /// [`ActionOutcome::NoteRead`]. A resend reads again.
@@ -1168,6 +1213,48 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// The permission.
         permission: Box<Permission>,
+    },
+    /// Lets one agent control another, as a pill at control in a message
+    /// you send gives it: message, interrupt, stop and move it. Send it to
+    /// the holder's device first, which keeps it on the holder's own
+    /// permission, or makes one that reaches only its own agents and
+    /// starts none. Then, when the target runs on another device, send it
+    /// there with `permission` from the first answer. Only the app may
+    /// send it, never an agent, a task or a key, and a phone only with its
+    /// switch on. The outcome is [`ActionOutcome::Permissions`] with the
+    /// permission that holds it. Since [`AGENT_ACCESS_SINCE`].
+    GrantControl {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent that may control.
+        holder: AgentId,
+        /// The device the holder runs on.
+        holder_device: DeviceId,
+        /// The agent it may control.
+        target: AgentId,
+        /// The device the target runs on.
+        target_device: DeviceId,
+        /// When it ends on its own.
+        #[serde(default)]
+        until: ControlUntil,
+        /// The send the pill is in, by its key.
+        #[serde(default)]
+        message: Option<IdempotencyKey>,
+        /// The holder's permission, as the holder's device answered, when
+        /// this goes to the target's device.
+        #[serde(default)]
+        permission: Option<PermissionId>,
+    },
+    /// Takes back control one agent holds over another through a pill. Send
+    /// it to both agents' devices. The outcome is
+    /// [`ActionOutcome::Done`]. Since [`AGENT_ACCESS_SINCE`].
+    TakeBackControl {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent that may control.
+        holder: AgentId,
+        /// The agent it may control.
+        target: AgentId,
     },
     /// Removes a permission. The agents it started keep running, but
     /// nothing can drive them through it.
@@ -2416,6 +2503,9 @@ impl ClientMessage {
             Self::StopProcess { .. } | Self::LetProcessRun { .. } | Self::StartNow { .. } => {
                 AGENT_LIMITS_SINCE
             }
+            Self::Watching { .. } => WATCHING_SINCE,
+            Self::RestartCli { .. } => RESTART_CLI_SINCE,
+            Self::ClearRunaway { .. } => CLEAR_RUNAWAY_SINCE,
             Self::UpdateDeviceSettings { changes, .. } => changes
                 .iter()
                 .map(DeviceSettingChange::since)
@@ -2503,6 +2593,13 @@ impl ClientMessage {
             Self::ModelAction { .. } => LOCAL_MODELS_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
+            Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
+            // An older `maxd` would drop the reach and reach every agent.
+            Self::GrantPermission { permission, .. } | Self::MintKey { permission, .. }
+                if permission.uses_reach() =>
+            {
+                AGENT_ACCESS_SINCE
+            }
             _ => OLDEST_PROTOCOL_VERSION,
         }
     }
@@ -2563,6 +2660,8 @@ impl ClientMessage {
             | Self::StopProcess { key, .. }
             | Self::LetProcessRun { key, .. }
             | Self::StartNow { key, .. }
+            | Self::RestartCli { key, .. }
+            | Self::ClearRunaway { key, .. }
             | Self::ReadNote { key, .. }
             | Self::SaveNote { key, .. }
             | Self::NoteHistory { key, .. }
@@ -2586,6 +2685,8 @@ impl ClientMessage {
             | Self::AuthKey { key, .. }
             | Self::CallTool { key, .. }
             | Self::GrantPermission { key, .. }
+            | Self::GrantControl { key, .. }
+            | Self::TakeBackControl { key, .. }
             | Self::RevokePermission { key, .. }
             | Self::ListPermissions { key }
             | Self::MintKey { key, .. }
@@ -2706,6 +2807,7 @@ impl ClientMessage {
             | Self::OpenTimeline { .. }
             | Self::LoadOlder { .. }
             | Self::CloseTimeline { .. }
+            | Self::Watching { .. }
             | Self::OpenWorkflow { .. }
             | Self::CloseWorkflow { .. }
             | Self::UploadCancel { .. }
@@ -2830,6 +2932,16 @@ pub struct ProcessUse {
     /// Its most memory, in bytes.
     #[specta(type = specta_typescript::Number)]
     pub rss_max: u64,
+    /// When it started, as [`crate::limits::UsageProcess::start`] gives it,
+    /// so a row can stop it. None when it couldn't be read, or from a
+    /// `maxd` before [`CLEAR_RUNAWAY_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<specta_typescript::Number>)]
+    pub start: Option<u64>,
+    /// Whether it's the holder `maxd` keeps an agent's CLI in, which ends
+    /// with its agent rather than on its own. Since [`CLEAR_RUNAWAY_SINCE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holder: bool,
 }
 
 impl Eq for ProcessUse {}
@@ -3206,6 +3318,14 @@ pub const RESET_CREDITS_SINCE: u32 = 58;
 /// one sends no dates, so the app shows only the count. Since protocol 72.
 pub const RESET_EXPIRY_SINCE: u32 = 72;
 
+/// The protocol version whose `maxd` first sends a notice before a banked
+/// Codex reset expires, as [`crate::model::DeviceSettingChange::ResetNoticeHours`]
+/// sets, shows it in [`crate::model::Account::reset_notice`], and logs it
+/// as a [`crate::notices::NoticeKind::ResetExpiring`] notice with no agent.
+/// An older one sends none. A client from before it gets no such notices
+/// from the log. Since protocol 80.
+pub const RESET_NOTICE_SINCE: u32 = 80;
+
 /// The protocol version whose `maxd` first answers the queries a program
 /// sends its terminal, such as where the cursor is, and says how the
 /// program reads input: [`crate::terminal::Terminal`]'s `reads_keys`,
@@ -3288,6 +3408,42 @@ pub const WSL_EDITORS_SINCE: u32 = 69;
 /// and [`ClientMessage::StartNow`]. An older one sends no usage and
 /// refuses the rest, so the app hides them. Since protocol 77.
 pub const AGENT_LIMITS_SINCE: u32 = 77;
+
+/// The protocol version whose `maxd` first takes [`ClientMessage::Watching`]
+/// and counts only the timelines a client says someone looks at as watched
+/// when it stops idle CLIs. An older one keeps the CLI of every agent a
+/// client has open, so the app doesn't send it there. Since protocol 78.
+pub const WATCHING_SINCE: u32 = 78;
+
+/// The protocol version whose `maxd` first takes
+/// [`ClientMessage::RestartCli`]. An older one refuses it, so the app ends
+/// the CLI with Stop instead. Since protocol 79.
+pub const RESTART_CLI_SINCE: u32 = 79;
+
+/// The protocol version whose `maxd` first keeps a runaway's clear,
+/// [`ClientMessage::ClearRunaway`] and [`crate::limits::Runaway::cleared`],
+/// and sends the device's cores and each Load row's start and holder mark.
+/// An older one sends none of them, so the app keeps a runaway in the bell
+/// until it ends. Since protocol 79.
+pub const CLEAR_RUNAWAY_SINCE: u32 = 79;
+
+/// The protocol version whose `maxd` first keeps how pictures are fitted,
+/// [`DeviceSettingChange::Pictures`], fits each to the limits of the
+/// agent's vendor, named on [`ClientMessage::StageAttachment`], and fits
+/// a container's pictures too. An older one fits every picture to one
+/// target and refuses the change, so the app hides the settings. Since
+/// protocol 81.
+pub const PICTURE_SETTINGS_SINCE: u32 = 81;
+
+/// The protocol version whose `maxd` first keeps a reach on each
+/// permission, [`crate::agents::Permission::reach`], with its picks and its
+/// start switch, asks you when an agent calls past its reach, reads a
+/// pill's [`crate::agents::AccessLevel`], publishes
+/// [`crate::agents::AgentControls`] and takes
+/// [`ClientMessage::GrantControl`] and [`ClientMessage::TakeBackControl`].
+/// An older one reaches every agent on a permission's devices, so the app
+/// sends it no grant that uses reach. Since protocol 82.
+pub const AGENT_ACCESS_SINCE: u32 = 82;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -4511,6 +4667,18 @@ mod tests {
     }
 
     #[test]
+    fn watching_goes_only_to_a_maxd_that_reads_it() {
+        let watching = ClientMessage::Watching {
+            agents: vec![agent()],
+        };
+        assert_eq!(watching.since(), WATCHING_SINCE);
+        assert!(!watching.reaches(Some(WATCHING_SINCE - 1)));
+        assert!(watching.action_key().is_none());
+        assert_eq!(WATCHING_SINCE, 78);
+        const { assert!(WATCHING_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
     fn show_anyway_goes_only_to_a_maxd_that_reads_it() {
         let fetch = |anyway| ClientMessage::FetchBegin {
             key: key(),
@@ -4816,6 +4984,7 @@ mod tests {
                     source: AttachmentSource::Path {
                         path: "/Users/max/shot.png".into(),
                     },
+                    agent: Some(agent()),
                 },
             ),
             (
@@ -4827,6 +4996,7 @@ mod tests {
                         mime: "image/png".into(),
                         data: "iVBORw0KGgo=".into(),
                     },
+                    agent: None,
                 },
             ),
             (
@@ -4837,6 +5007,7 @@ mod tests {
                         agent: agent(),
                         path: "src/main.rs".into(),
                     },
+                    agent: None,
                 },
             ),
             (
@@ -4862,7 +5033,7 @@ mod tests {
                 "set_device_settings",
                 ClientMessage::SetDeviceSettings {
                     key: key(),
-                    settings: DeviceSettings {
+                    settings: Box::new(DeviceSettings {
                         device: "0199a7c2-0000-7000-8000-000000000007".parse().unwrap(),
                         default_permission: PermissionMode::Auto,
                         workspace_network: Some("bridge0".into()),
@@ -4887,12 +5058,14 @@ mod tests {
                         shell_integration: true,
                         windows_shell: Default::default(),
                         agent_limits: Default::default(),
+                        pictures: Default::default(),
                         read_other_agents: true,
                         dispatcher_acts: true,
                         chat_gap_minutes: 30,
+                        reset_notice_hours: 24,
                         local_models: Default::default(),
                         claude_artifacts: true,
-                    },
+                    }),
                 },
             ),
             (
@@ -4915,6 +5088,12 @@ mod tests {
             (
                 "close_timeline",
                 ClientMessage::CloseTimeline { agent: agent() },
+            ),
+            (
+                "watching",
+                ClientMessage::Watching {
+                    agents: vec![agent()],
+                },
             ),
         ];
         for (tag, message) in messages {
@@ -6152,9 +6331,11 @@ mod tests {
             shell_integration: true,
             windows_shell: Default::default(),
             agent_limits: Default::default(),
+            pictures: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
+            reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
         };
@@ -7014,6 +7195,7 @@ mod tests {
             vendor: Vendor::Claude,
             device: DeviceId::derive("mac"),
             excerpt: None,
+            level: Default::default(),
         };
         let answer = |refs: Vec<InlineRef>| ClientMessage::Answer {
             idempotency_key: key(),
@@ -7066,6 +7248,57 @@ mod tests {
                 since: Some(Seq(12))
             }
         );
+    }
+
+    #[test]
+    fn control_from_a_pill_reaches_only_a_maxd_that_keeps_it() {
+        let grant = ClientMessage::GrantControl {
+            key: key(),
+            holder: agent(),
+            holder_device: DeviceId::derive("mac"),
+            target: "0199a7c2-0000-7000-8000-000000000002".parse().unwrap(),
+            target_device: DeviceId::derive("server"),
+            until: ControlUntil::ReplyEnds,
+            message: Some(key()),
+            permission: None,
+        };
+        let json = round_trip(&grant);
+        assert_eq!(json["type"], "grant_control");
+        assert_eq!(json["until"], "reply_ends");
+        let take = ClientMessage::TakeBackControl {
+            key: key(),
+            holder: agent(),
+            target: agent(),
+        };
+        assert_eq!(round_trip(&take)["type"], "take_back_control");
+        for message in [&grant, &take] {
+            assert_eq!(message.since(), AGENT_ACCESS_SINCE);
+            assert!(!message.reaches(Some(AGENT_ACCESS_SINCE - 1)));
+            assert!(message.reaches(Some(AGENT_ACCESS_SINCE)));
+            assert_eq!(message.action_key(), Some(key()));
+        }
+        assert_eq!(AGENT_ACCESS_SINCE, 82);
+        // A bare one, as an app might send, ends when you take it back.
+        let bare: ClientMessage = serde_json::from_value(json!({
+            "type": "grant_control",
+            "key": key(),
+            "holder": agent(),
+            "holder_device": DeviceId::derive("mac"),
+            "target": agent(),
+            "target_device": DeviceId::derive("mac"),
+        }))
+        .expect("a bare grant reads");
+        let ClientMessage::GrantControl {
+            until,
+            message,
+            permission,
+            ..
+        } = bare
+        else {
+            panic!("{bare:?}");
+        };
+        assert_eq!(until, ControlUntil::Revoked);
+        assert_eq!((message, permission), (None, None));
     }
 
     #[test]

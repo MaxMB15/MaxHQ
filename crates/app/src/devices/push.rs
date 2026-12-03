@@ -5,7 +5,9 @@
 //! the kinds it wants, and gives them to every device it links to, again
 //! each time a link comes back. While the app is open it says which agent
 //! it shows, every [`PRESENCE_EVERY`], so no device pushes about that
-//! agent. Going to the background clears it at once.
+//! agent. Going to the background clears it at once. What's in front
+//! while the app is open, the agent and the dispatcher's conversation, is
+//! also what the phone watches (see `watching.rs`).
 
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -43,6 +45,9 @@ struct State {
     foreground: bool,
     /// The agent the app shows, open or not.
     agent: Option<AgentId>,
+    /// The dispatcher's conversation, while its sheet is open on the
+    /// screen in front.
+    dispatcher: Option<AgentId>,
     /// What presence last went out as.
     sent: Option<AgentId>,
     /// Whether the presence loop runs.
@@ -53,6 +58,15 @@ impl State {
     /// The agent presence should name now.
     fn shown(&self) -> Option<AgentId> {
         self.agent.filter(|_| self.foreground)
+    }
+
+    /// The agents the phone watches now: what's in front while the app is
+    /// open, and nothing in the background.
+    fn watched(&self) -> Vec<AgentId> {
+        if !self.foreground {
+            return Vec::new();
+        }
+        self.agent.into_iter().chain(self.dispatcher).collect()
     }
 }
 
@@ -70,6 +84,14 @@ impl<C: Connector> Devices<C> {
     /// Says which agent the app shows, if any.
     pub fn show_agent(&self, agent: Option<AgentId>) {
         self.core.set_presence(|state| state.agent = agent, true);
+        self.watch_phone();
+    }
+
+    /// Says which agent's conversation the dispatcher's sheet shows on the
+    /// screen in front, if any. It counts as watched, not for presence.
+    pub fn show_dispatcher(&self, agent: Option<AgentId>) {
+        lock(&self.core.push.state).dispatcher = agent;
+        self.watch_phone();
     }
 
     /// Says whether the app is open. Closing it clears presence on every
@@ -79,9 +101,21 @@ impl<C: Connector> Devices<C> {
         // links go.
         self.core
             .set_presence(|state| state.foreground = open, open);
-        if !open {
+        if open {
+            self.watch_phone();
+        } else {
             self.core.send_presence(None).await;
+            let watched = lock(&self.core.push.state).watched();
+            if self.core.keep_watching(watched) {
+                self.core.send_watching(None).await;
+            }
         }
+    }
+
+    /// Tells the devices what the phone watches, from what's in front.
+    fn watch_phone(&self) {
+        let watched = lock(&self.core.push.state).watched();
+        self.set_watching(watched);
     }
 }
 
@@ -203,7 +237,7 @@ async fn presence_loop<L: LinkControl>(core: Weak<Core<L>>, changed: Arc<Notify>
 }
 
 /// Whether the device on link `id` reads `action`, from its last hello.
-fn reads(merge: &Merge, id: LinkId, action: &ClientMessage) -> bool {
+pub(super) fn reads(merge: &Merge, id: LinkId, action: &ClientMessage) -> bool {
     matches!(
         merge.store().get(&EntityKey::DeviceLink(id)),
         Some(Entity::DeviceLink(link)) if action.reaches(link.protocol)
@@ -428,8 +462,12 @@ mod tests {
 
         // Open, it goes at once and again on the timer.
         block_on(h.devices.set_foreground(true));
+        // The devices also hear what the phone watches, which counts apart.
         wait_until("presence never repeated", || {
-            h.fake.record().calls.len() >= 3
+            let record = h.fake.record();
+            let presence =
+                |(_, call): &&(_, Call)| matches!(call, Call::Send(ClientMessage::Presence { .. }));
+            record.calls.iter().filter(presence).count() >= 3
         });
         let seen = presences(&h);
         assert!(seen.len() >= 3);

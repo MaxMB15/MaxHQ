@@ -49,6 +49,7 @@ import { runName } from "../workflow/select";
 import { mockCliLogins } from "./mock-cli-login";
 import { dispatcherEntities, mockDispatcher } from "./mock-dispatcher";
 import {
+	type LimitCalls,
 	MOCK_MEMORY_MESSAGE,
 	MOCK_WAITING_AGENT,
 	mockLimitCalls,
@@ -247,6 +248,7 @@ const SETTINGS: Entity[] = [
 		claude_artifacts: true,
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
+		reset_notice_hours: 24,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",
@@ -278,6 +280,7 @@ const SETTINGS: Entity[] = [
 		claude_artifacts: true,
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
+		reset_notice_hours: 24,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",
@@ -497,7 +500,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			});
 		}
 	);
-	const limitCalls: Pick<DataSource, "stopProcess" | "letProcessRun" | "startNow"> = {
+	const limitCalls: LimitCalls = {
 		...limits,
 		startNow: async (agent) => {
 			const result = await limits.startNow(agent);

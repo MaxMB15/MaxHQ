@@ -14,7 +14,8 @@
 //! An upload into this device lands in `attachments/incoming/<transfer>`
 //! and moves to `attachments/staged/<id>` once every file's hash checks
 //! out, as M2's staging does. One into a container goes to its guest,
-//! which does the same in the container. [`Transfers`] is also the
+//! which does the same in the container. Either way a picture is fitted
+//! to what the agent it's for takes, as [`Places::pictures`] says. [`Transfers`] is also the
 //! session manager's [`AgentFiles`](crate::session::holders::AgentFiles),
 //! which moves staged attachments into a container before a prompt goes
 //! out.
@@ -50,7 +51,7 @@ use maxhq_protocol::message::{
 use maxhq_protocol::model::WorkspaceLocation;
 use maxhq_protocol::skills::TreeHash;
 use maxhq_protocol::state::{Entity, EntityKey};
-use maxhq_protocol::timeline::{AttachmentKind, AttachmentRef};
+use maxhq_protocol::timeline::{AttachmentKind, AttachmentRef, PictureFit};
 use maxhq_protocol::ServerMessage;
 use maxhq_transfer::manifest::{self, Kind};
 use maxhq_transfer::{Failure, Room, DEVICE_QUOTA};
@@ -63,8 +64,9 @@ use crate::drive::{Place, PlaceHost};
 use crate::guestlink::wire::SendError;
 use crate::guestlink::{self, GuestFiles, GuestSender};
 use crate::hub::Hub;
+use crate::picture::Target;
 use crate::posix_path;
-use crate::session::attach::{Attachments, STALE_AFTER};
+use crate::session::attach::{mime_for, Attachments, StageError, STALE_AFTER};
 use crate::session::clock::BoxFuture;
 use crate::thumbnail;
 use registry::{Chunk, Inbox, Peer, Registry};
@@ -123,6 +125,9 @@ pub trait Places: Send + Sync + 'static {
     /// Whose holders run a workspace's agents, and the workspace's folder
     /// there, or `None` for a workspace this device doesn't have.
     fn workspace(&self, workspace: WorkspaceId) -> Option<(PlaceHost, PathBuf)>;
+    /// What a picture for `agent` is fitted to, or `None` with fitting
+    /// off. One for an agent not started yet meets the shared limits.
+    fn pictures(&self, agent: Option<AgentId>) -> Option<Target>;
 }
 
 /// Places read from the hub. An agent's folder is its workspace's, and
@@ -183,6 +188,10 @@ impl Places for HubPlaces {
                 (PlaceHost::Guest { workspace }, PathBuf::from(path))
             }
         })
+    }
+
+    fn pictures(&self, agent: Option<AgentId>) -> Option<Target> {
+        crate::session::pictures::target(&self.hub, agent)
     }
 }
 
@@ -373,6 +382,10 @@ struct GuestStored {
     thumbnail: Option<String>,
     /// Where a document's text was saved.
     text: Option<String>,
+    /// What fitting a picture did to it, when it was saved again.
+    fitted: Option<PictureFit>,
+    /// How many bytes that picture holds now.
+    bytes: Option<u64>,
 }
 
 /// How a transfer ended, which a resend is answered with again.
@@ -408,7 +421,12 @@ impl End {
 /// What a begin turned into, once the target was looked up.
 enum Plan {
     /// An upload into this device's staging folder.
-    Stage(UploadSource),
+    Stage {
+        /// Where the files come from.
+        source: UploadSource,
+        /// What a picture is fitted to.
+        fit: Option<Target>,
+    },
     /// An upload into this device's skill store.
     Tree {
         /// The tree it must hash to.
@@ -427,6 +445,8 @@ enum Plan {
         agent: Option<AgentId>,
         /// Where the files come from.
         source: UploadSource,
+        /// What the guest fits a picture to.
+        fit: Option<Target>,
     },
     /// A download from this device.
     Fetch {
@@ -648,24 +668,11 @@ impl Transfers {
         target: UploadTarget,
         source: UploadSource,
     ) -> Result<(Plan, Vec<Peer>), Box<End>> {
-        let place = match target {
-            UploadTarget::Device => PlaceHost::Local,
-            UploadTarget::Workspace { workspace } => self.checkout(workspace)?.0,
+        let (place, agent) = match target {
+            UploadTarget::Device => (PlaceHost::Local, None),
+            UploadTarget::Workspace { workspace } => (self.checkout(workspace)?.0, None),
             UploadTarget::Agent { agent } => match self.shared.places.agent(agent) {
-                Some(place) => match place.host {
-                    PlaceHost::Local => PlaceHost::Local,
-                    PlaceHost::Guest { workspace } => {
-                        let link = self.guest(workspace)?;
-                        return Ok((
-                            Plan::Relay {
-                                link,
-                                agent: Some(agent),
-                                source,
-                            },
-                            vec![Peer::Client, Peer::Guest(workspace)],
-                        ));
-                    }
-                },
+                Some(place) => (place.host, Some(agent)),
                 None => return Err(Box::new(no_agent())),
             },
             UploadTarget::SkillStore { tree } => {
@@ -691,15 +698,17 @@ impl Transfers {
                 return Ok((plan, vec![Peer::Client]));
             }
         };
+        let fit = self.shared.places.pictures(agent);
         match place {
-            PlaceHost::Local => Ok((Plan::Stage(source), vec![Peer::Client])),
+            PlaceHost::Local => Ok((Plan::Stage { source, fit }, vec![Peer::Client])),
             PlaceHost::Guest { workspace } => {
                 let link = self.guest(workspace)?;
                 Ok((
                     Plan::Relay {
                         link,
-                        agent: None,
+                        agent,
                         source,
+                        fit,
                     },
                     vec![Peer::Client, Peer::Guest(workspace)],
                 ))
@@ -865,12 +874,16 @@ impl Transfers {
                 paths,
                 thumbnail,
                 text,
+                fitted,
+                bytes,
             } => (
                 transfer,
                 FromGuest::Stored(GuestStored {
                     paths,
                     thumbnail,
                     text,
+                    fitted,
+                    bytes,
                 }),
             ),
             GuestToHost::TransferCredit {
@@ -1079,7 +1092,7 @@ impl Task {
     async fn run(mut self, plan: Result<Plan, End>) {
         let end = match plan {
             Err(end) => Some(end),
-            Ok(Plan::Stage(source)) => upload::stage(&mut self, source).await,
+            Ok(Plan::Stage { source, fit }) => upload::stage(&mut self, source, fit).await,
             Ok(Plan::Tree {
                 tree,
                 store,
@@ -1089,7 +1102,8 @@ impl Task {
                 link,
                 agent,
                 source,
-            }) => upload::relay(&mut self, link, agent, source).await,
+                fit,
+            }) => upload::relay(&mut self, link, agent, source, fit).await,
             Ok(Plan::Fetch {
                 place,
                 path,
@@ -1283,7 +1297,11 @@ fn guest_attachment(
         .into_iter()
         .next()
         .ok_or_else(|| bad("the upload has nothing in it"))?;
-    let name = top.path();
+    // A picture saved again was renamed for its new format.
+    let name = match &stored.fitted {
+        Some(_) => path.rsplit('/').next().unwrap_or(path).to_owned(),
+        None => top.path(),
+    };
     let total = manifest::Layout::of(entries).total();
     let (kind, mime) = match top.kind {
         Kind::Dir => (AttachmentKind::Folder, None),
@@ -1306,24 +1324,42 @@ fn guest_attachment(
         id: AttachmentId(transfer.0),
         name,
         kind,
-        bytes: total,
+        bytes: stored
+            .bytes
+            .filter(|_| stored.fitted.is_some())
+            .unwrap_or(total),
         mime: mime.map(str::to_owned),
         path: path.clone(),
         thumbnail,
-        fitted: None,
+        fitted: stored.fitted.clone(),
     };
     Ok((attachment, text))
 }
 
-/// The MIME type staging gives a file with this name, as M2's does.
-fn mime_for(name: &str) -> Option<&'static str> {
-    let ext = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "pdf" => "application/pdf",
-        _ => return None,
-    })
+/// Readies what landed in staging as `id`, fitting a picture to `target`.
+pub(super) fn ready(
+    store: &Attachments,
+    id: AttachmentId,
+    target: Option<Target>,
+) -> Result<AttachmentRef, Failure> {
+    store
+        .landed(id, target)
+        .ok_or_else(|| {
+            Failure::new(
+                ErrorCode::Internal,
+                None,
+                "the copy landed but can't be found in staging",
+            )
+        })?
+        .map_err(stage_failed)
+}
+
+/// Why a file couldn't be readied. A picture this device can't convert is
+/// refused with the reason, so its card says what to do.
+pub(crate) fn stage_failed(err: StageError) -> Failure {
+    let code = match err {
+        StageError::Picture(_) => ErrorCode::NotAllowed,
+        _ => ErrorCode::Internal,
+    };
+    Failure::new(code, None, err.to_string())
 }

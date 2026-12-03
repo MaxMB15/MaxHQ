@@ -101,6 +101,7 @@ impl Words {
                 rows: Vec::new(),
                 remember: None,
                 edit: None,
+                reach: None,
             }),
         }
     }

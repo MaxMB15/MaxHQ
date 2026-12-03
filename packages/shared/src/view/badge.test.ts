@@ -114,6 +114,30 @@ describe("the badge count", () => {
 		const view = viewOf([done, { ...crashed, workspace: "w2" }], ["p2"]);
 		expect(badgeCount(view, NOW, DEFAULT_BADGE_PREFS)).toBe(1);
 	});
+
+	it("counts each runaway nobody cleared, like the bell's rows", () => {
+		const runaway = (pid: number, cleared: boolean) => ({
+			kind: "memory" as const,
+			process: { name: "node", pid, start: pid, cpu: null, memory: 0 },
+			since: NOW - MIN,
+			cpu: null,
+			cleared,
+		});
+		const view = viewOf([
+			done,
+			{
+				...idle,
+				usage: {
+					memory: 0,
+					cli: 0,
+					cpu: null,
+					runaways: [runaway(7, false), runaway(8, true), runaway(9, false)],
+				},
+			},
+		]);
+		expect(badgeCount(view, NOW, DEFAULT_BADGE_PREFS)).toBe(3);
+		expect(badgeCount(view, NOW, { ...DEFAULT_BADGE_PREFS, show: false })).toBe(0);
+	});
 });
 
 describe("the badge settings", () => {

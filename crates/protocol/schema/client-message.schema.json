@@ -513,6 +513,17 @@
       "description": "Readies a file or folder to send. The outcome names it for\n[`UserInput::attachments`].",
       "type": "object",
       "properties": {
+        "agent": {
+          "description": "The agent it's for, whose vendor's limits a picture is fitted\nto. Left out, it meets the limits for any other agent, as it\ndoes on a `maxd` from before [`PICTURE_SETTINGS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
           "$ref": "#/$defs/IdempotencyKey"
@@ -681,6 +692,27 @@
       "required": [
         "type",
         "agent"
+      ]
+    },
+    {
+      "description": "Says which of the timelines this client has open someone looks at:\nshown in a focused window on a desktop, or on screen with the app in\nfront on a phone. Each one replaces the last. Idle release counts\nonly these as watched, so a timeline open in a hidden view keeps\ncoming but no longer keeps its agent's CLI running. A client that\nnever sends it watches every timeline it opens. Since\n[`WATCHING_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agents": {
+          "description": "The agents whose timelines someone looks at.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "watching"
+        }
+      },
+      "required": [
+        "type",
+        "agents"
       ]
     },
     {
@@ -1630,6 +1662,71 @@
       ]
     },
     {
+      "description": "Restarts an agent's CLI in place: `maxd` ends it and starts it again\non the same session, so it frees what the CLI built up and goes on\nwith no Resume. Refused with why while a turn runs, while it waits\non you, or when no CLI runs. Since [`RESTART_CLI_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "restart_cli"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent"
+      ]
+    },
+    {
+      "description": "Clears a runaway from the bell and the badge on every device. `maxd`\nkeeps the clear while the runaway lasts and sends it as\n[`crate::limits::Runaway::cleared`]; a new runaway shows again.\nSince [`CLEAR_RUNAWAY_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent it's put down to.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "kind": {
+          "description": "What made it a runaway.",
+          "$ref": "#/$defs/RunawayKind"
+        },
+        "pid": {
+          "description": "The process, from [`crate::limits::UsageProcess::pid`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "description": "When it started.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "clear_runaway"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "kind",
+        "pid",
+        "start"
+      ]
+    },
+    {
       "description": "Reads one version of a project note from the device's copy, its\nhead when `version` is none. The outcome is\n[`ActionOutcome::NoteRead`]. A resend reads again.",
       "type": "object",
       "properties": {
@@ -2316,6 +2413,101 @@
         "type",
         "key",
         "permission"
+      ]
+    },
+    {
+      "description": "Lets one agent control another, as a pill at control in a message\nyou send gives it: message, interrupt, stop and move it. Send it to\nthe holder's device first, which keeps it on the holder's own\npermission, or makes one that reaches only its own agents and\nstarts none. Then, when the target runs on another device, send it\nthere with `permission` from the first answer. Only the app may\nsend it, never an agent, a task or a key, and a phone only with its\nswitch on. The outcome is [`ActionOutcome::Permissions`] with the\npermission that holds it. Since [`AGENT_ACCESS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "holder": {
+          "description": "The agent that may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "holder_device": {
+          "description": "The device the holder runs on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "message": {
+          "description": "The send the pill is in, by its key.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "permission": {
+          "description": "The holder's permission, as the holder's device answered, when\nthis goes to the target's device.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target": {
+          "description": "The agent it may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "target_device": {
+          "description": "The device the target runs on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "type": {
+          "type": "string",
+          "const": "grant_control"
+        },
+        "until": {
+          "description": "When it ends on its own.",
+          "$ref": "#/$defs/ControlUntil",
+          "default": "revoked"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "holder",
+        "holder_device",
+        "target",
+        "target_device"
+      ]
+    },
+    {
+      "description": "Takes back control one agent holds over another through a pill. Send\nit to both agents' devices. The outcome is\n[`ActionOutcome::Done`]. Since [`AGENT_ACCESS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "holder": {
+          "description": "The agent that may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "target": {
+          "description": "The agent it may control.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "type": {
+          "type": "string",
+          "const": "take_back_control"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "holder",
+        "target"
       ]
     },
     {
@@ -5554,6 +5746,21 @@
         "command"
       ]
     },
+    "AccessLevel": {
+      "description": "How much a permission may do with an agent it reaches.",
+      "oneOf": [
+        {
+          "description": "Read its replies, list it and wait on it.",
+          "type": "string",
+          "const": "read"
+        },
+        {
+          "description": "Also message, interrupt, stop and move it.",
+          "type": "string",
+          "const": "control"
+        }
+      ]
+    },
     "AccountId": {
       "description": "A vendor login on a device.",
       "type": "string",
@@ -8262,6 +8469,21 @@
         "memory"
       ]
     },
+    "ControlUntil": {
+      "description": "When control given with a pill ends.",
+      "oneOf": [
+        {
+          "description": "When you take it back, or either agent is archived or deleted.",
+          "type": "string",
+          "const": "revoked"
+        },
+        {
+          "description": "When the holder's current reply ends, stopped or not.",
+          "type": "string",
+          "const": "reply_ends"
+        }
+      ]
+    },
     "CredentialId": {
       "description": "A login or key a device holds.",
       "type": "string",
@@ -8975,6 +9197,27 @@
           ]
         },
         {
+          "description": "See [`DeviceSettings::reset_notice_hours`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "reset_notice_hours"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
           "description": "See [`DeviceSettings::local_models`].",
           "type": "object",
           "properties": {
@@ -9021,6 +9264,24 @@
             "value": {
               "description": "What it becomes.",
               "$ref": "#/$defs/AgentLimits"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::pictures`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "pictures"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/PictureSettings"
             }
           },
           "required": [
@@ -9155,6 +9416,10 @@
             "port": 7466
           }
         },
+        "pictures": {
+          "description": "Whether pictures are fitted to what agents take, and each vendor's\nlong edge and size cap. A `maxd` from before\n[`crate::message::PICTURE_SETTINGS_SINCE`] leaves it out, which\nreads as the defaults: fitting on, at each vendor's own limits.",
+          "$ref": "#/$defs/PictureSettings"
+        },
         "placement": {
           "description": "How readily new agents go to this device when you don't pick one.",
           "$ref": "#/$defs/Placement",
@@ -9164,6 +9429,14 @@
           "description": "Whether agents on this device may list and read other agents, here\nand on linked devices, without a permission. Starting, messaging,\nstopping and moving agents still need one. Off, an agent reads only\nagents you attached or quoted, unless its permission reaches them.\nA `maxd` from before [`crate::message::READ_RIGHTS_SINCE`] leaves\nit out and lets agents read only what they're allowed.",
           "type": "boolean",
           "default": true
+        },
+        "reset_notice_hours": {
+          "description": "How many hours before a banked Codex reset expires this device's\n`maxd` sends a notice, or 0 for none. A `maxd` from before\n[`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 24,
+          "maximum": 65535,
+          "minimum": 0
         },
         "shell_integration": {
           "description": "Whether terminals this device opens give zsh, bash and fish hooks\nthat mark each prompt and command, so MaxHQ can tell commands\napart. Off starts shells as their own startup files say. It applies\nto shells opened after it changes. A `maxd` from before\n[`crate::message::SHELL_MARKS_SINCE`] leaves it out and adds no\nhooks.",
@@ -10624,6 +10897,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "level": {
+              "description": "What the pill gives the agent it's sent to: read, or control\ngranted when you sent it. A pill from before control, from an\nolder app or from anything but your own send reads as\n[`AccessLevel::Read`]. Since\n[`crate::message::AGENT_ACCESS_SINCE`].",
+              "$ref": "#/$defs/AccessLevel"
             },
             "title": {
               "description": "Its title when picked.",
@@ -12185,8 +12462,15 @@
       "type": "object",
       "properties": {
         "agent": {
-          "description": "The agent it was about, which may be gone since.",
-          "$ref": "#/$defs/AgentId"
+          "description": "The agent it was about, which may be gone since, or none for a\nnotice about an account, which only a client from\n[`crate::message::RESET_NOTICE_SINCE`] gets.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentId"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "at": {
           "description": "When it was raised.",
@@ -12232,14 +12516,13 @@
           ]
         },
         "title": {
-          "description": "The agent's title then.",
+          "description": "The agent's title then, or the account's name.",
           "type": "string"
         }
       },
       "required": [
         "id",
         "device",
-        "agent",
         "kind",
         "title",
         "at"
@@ -12344,6 +12627,11 @@
           "description": "The usage limit reset and the agent went on.",
           "type": "string",
           "const": "resumed"
+        },
+        {
+          "description": "A banked Codex reset expires soon. It's about an account, so the\nnotice has no agent. Since [`crate::message::RESET_NOTICE_SINCE`].",
+          "type": "string",
+          "const": "reset_expiring"
         }
       ]
     },
@@ -12458,6 +12746,13 @@
         "permission": {
           "description": "The permission it calls under.",
           "$ref": "#/$defs/PermissionId"
+        },
+        "pills": {
+          "description": "The agents on the asked device that the caller's pills still give\nit control of, as its home keeps them. The asked device drops the\ncaller's other pills from its copies first, so control that ended\nat home ends there too. A `maxd` from before\n[`crate::message::AGENT_ACCESS_SINCE`] sends none and holds none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
         }
       },
       "required": [
@@ -12864,6 +13159,13 @@
             "usage_cap_percent": null
           }
         },
+        "picks": {
+          "description": "The agents and projects you picked, each at a level. Those you\npicked in Settings count when [`Self::reach`] is [`Reach::Picked`];\ncontrol you gave with a pill counts whatever the reach. Since\n[`crate::message::AGENT_ACCESS_SINCE`]; an older one has none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pick"
+          }
+        },
         "places": {
           "description": "The workspaces and folders it may start agents in, or none for any.\nA folder allows every folder inside it.",
           "type": [
@@ -12873,6 +13175,22 @@
           "items": {
             "$ref": "#/$defs/AgentPlace"
           }
+        },
+        "reach": {
+          "description": "Which agents it may read and control past the ones it starts. One\nsaved before reach, or sent by an older app, has none and reaches\nevery agent on its devices, as [`Reach::All`] does. Since\n[`crate::message::AGENT_ACCESS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reach"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "starts": {
+          "description": "Whether it may start agents. One saved before this may, as it\nalways could. Since [`crate::message::AGENT_ACCESS_SINCE`].",
+          "type": "boolean",
+          "default": true
         },
         "test_kinds": {
           "description": "The kinds of test host it may lease on its devices. None unless you\npick them, apart from starting agents.",
@@ -13070,6 +13388,81 @@
       "type": "string",
       "format": "uuid"
     },
+    "Pick": {
+      "description": "One agent or project a permission reaches, at a level.",
+      "type": "object",
+      "properties": {
+        "level": {
+          "description": "What the holder may do with it.",
+          "$ref": "#/$defs/AccessLevel",
+          "default": "read"
+        },
+        "pill": {
+          "description": "Set when you gave control with a pill in a message rather than in\nSettings. It counts whatever the permission's reach.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PillGrant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "description": "The agent or project.",
+          "$ref": "#/$defs/PickTarget"
+        }
+      },
+      "required": [
+        "target"
+      ]
+    },
+    "PickTarget": {
+      "description": "What a [`Pick`] reaches.",
+      "oneOf": [
+        {
+          "description": "One agent. A deleted agent drops off every list.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "device": {
+              "description": "The device it runs on.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "type": {
+              "type": "string",
+              "const": "agent"
+            }
+          },
+          "required": [
+            "type",
+            "agent",
+            "device"
+          ]
+        },
+        {
+          "description": "Every lead agent in a project, those added later too. It stays\nuntil you remove it.",
+          "type": "object",
+          "properties": {
+            "project": {
+              "description": "The project.",
+              "$ref": "#/$defs/ProjectId"
+            },
+            "type": {
+              "type": "string",
+              "const": "project"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ]
+        }
+      ]
+    },
     "PictureFit": {
       "description": "How a picture changed to fit what agents take: converted from a format\nthey can't read, shrunk to a long edge they take, or saved again smaller\nwhen neither is set.",
       "type": "object",
@@ -13091,6 +13484,94 @@
           "minimum": 0
         }
       }
+    },
+    "PictureLimit": {
+      "description": "One vendor's limits as the settings change them. Each left unset takes\nthe vendor's default.",
+      "type": "object",
+      "properties": {
+        "long_edge": {
+          "description": "The longest edge a picture goes at, in pixels.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "size_kb": {
+          "description": "The most a picture goes as, in kilobytes of 1000 bytes.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
+    },
+    "PictureSettings": {
+      "description": "The device's choices for fitting pictures, kept in\n[`crate::model::DeviceSettings::pictures`].",
+      "type": "object",
+      "properties": {
+        "claude": {
+          "description": "Claude Code's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "codex": {
+          "description": "Codex's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "cursor": {
+          "description": "Cursor's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "fit": {
+          "description": "Whether pictures are fitted at all. Off sends each one as it came,\nand an agent may refuse a large one.",
+          "type": "boolean",
+          "default": true
+        },
+        "local": {
+          "description": "The limits of a model server you run.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "open_router": {
+          "description": "A hosted model server's limits.",
+          "$ref": "#/$defs/PictureLimit"
+        },
+        "other": {
+          "description": "The limits for any other agent.",
+          "$ref": "#/$defs/PictureLimit"
+        }
+      }
+    },
+    "PillGrant": {
+      "description": "Control you gave with a pill in a message.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When you gave it.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "message": {
+          "description": "The send the pill was in, by its key.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "until": {
+          "description": "When it ends on its own.",
+          "$ref": "#/$defs/ControlUntil",
+          "default": "revoked"
+        }
+      },
+      "required": [
+        "at"
+      ]
     },
     "Pin": {
       "description": "A pinned agent's place among the pins.",
@@ -13339,6 +13820,10 @@
           "type": "number",
           "format": "float"
         },
+        "holder": {
+          "description": "Whether it's the holder `maxd` keeps an agent's CLI in, which ends\nwith its agent rather than on its own. Since [`CLEAR_RUNAWAY_SINCE`].",
+          "type": "boolean"
+        },
         "pid": {
           "description": "Its process ID.",
           "type": "integer",
@@ -13354,6 +13839,15 @@
         "rss_now": {
           "description": "Its memory in the latest sample, in bytes.",
           "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "start": {
+          "description": "When it started, as [`crate::limits::UsageProcess::start`] gives it,\nso a row can stop it. None when it couldn't be read, or from a\n`maxd` before [`CLEAR_RUNAWAY_SINCE`].",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint64",
           "minimum": 0
         },
@@ -14084,7 +14578,7 @@
           "const": "finished"
         },
         {
-          "description": "An agent hit a usage limit.",
+          "description": "An agent hit a usage limit, or one of its processes ran away with\nmemory or CPU.",
           "type": "string",
           "const": "limit"
         }
@@ -14189,6 +14683,26 @@
           "description": "Anything else.",
           "type": "string",
           "const": "other"
+        }
+      ]
+    },
+    "Reach": {
+      "description": "How far a permission reaches past the agents it starts. Every reach\ncovers those, and the agents they start.",
+      "oneOf": [
+        {
+          "description": "Only the agents it starts. New grants start here.",
+          "type": "string",
+          "const": "own"
+        },
+        {
+          "description": "Also the agents and projects in its picks, each at its level.",
+          "type": "string",
+          "const": "picked"
+        },
+        {
+          "description": "Every agent on its devices, at control.",
+          "type": "string",
+          "const": "all"
         }
       ]
     },
@@ -14425,6 +14939,26 @@
       "required": [
         "at",
         "outcome"
+      ]
+    },
+    "RunawayKind": {
+      "description": "What made an agent a runaway.",
+      "oneOf": [
+        {
+          "description": "Its tree uses more than a quarter of the device's memory while\nmemory is short.",
+          "type": "string",
+          "const": "memory"
+        },
+        {
+          "description": "It used more than 4 cores for 5 minutes.",
+          "type": "string",
+          "const": "cpu"
+        },
+        {
+          "description": "A process it started runs after its turn ended, above half a core\nfor 5 minutes.",
+          "type": "string",
+          "const": "leftover"
+        }
       ]
     },
     "Secret": {

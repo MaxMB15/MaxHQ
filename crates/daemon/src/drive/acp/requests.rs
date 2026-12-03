@@ -530,6 +530,7 @@ impl AcpSession {
                 settings: words.remembered.to_owned(),
             }),
             edit: Some(kind),
+            reach: None,
         };
         let option = |label: &str| QuestionOption {
             label: label.to_owned(),

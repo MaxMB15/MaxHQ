@@ -21,6 +21,7 @@ pub mod lock;
 pub mod memory;
 pub mod net;
 pub mod path;
+pub mod picture;
 pub mod power;
 pub mod proc;
 pub mod rt;

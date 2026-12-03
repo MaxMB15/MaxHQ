@@ -3,18 +3,21 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AGENT_LIMITS_SINCE, type UsageProcess } from "../bindings";
-import type { ActionResult, ProcessesResult } from "../data/source";
+import { AGENT_LIMITS_SINCE, type Agent, type ProcessUse, type UsageProcess } from "../bindings";
+import type { ActionResult } from "../data/source";
 import { setLanguageChoice } from "../i18n";
-import { agent, agentProcess, device, entities, link, workspace } from "../test/build";
+import { agent, device, entities, link, workspace } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
 import {
 	canStopProcess,
-	findProcess,
+	clearRunawaysFor,
+	commandName,
 	hasAgentLimits,
 	letProcessRunFor,
+	loadStop,
 	processDetail,
+	queuedText,
 	restartCli,
 	restartCliFor,
 	startNowFor,
@@ -22,7 +25,7 @@ import {
 	stopQuestion,
 	waitsForMemory,
 } from "./actions";
-import { GIB } from "./usage";
+import { GIB, type OpenRunaway } from "./usage";
 
 const proc = (over: Partial<UsageProcess> & { pid: number }): UsageProcess => ({
 	name: "node",
@@ -189,44 +192,155 @@ describe("letProcessRunFor and startNowFor", () => {
 	});
 });
 
-describe("findProcess", () => {
-	const listed = (processes: ReturnType<typeof agentProcess>[]) =>
-		vi.fn(async (): Promise<ProcessesResult> => ({
-			status: "ok",
-			data: { status: "listed", processes },
-		}));
+describe("queuedText", () => {
+	it("says what a queued message waits for", () => {
+		expect(queuedText({ id: "maxhq-memory-1f2e" })).toBe("Waits for memory");
+		expect(queuedText({ id: "queued-1" })).toBe("Queued, sends when this turn ends");
+	});
+});
 
-	it("takes the process from the agent's usage first", async () => {
-		const listProcesses = listed([]);
-		const held = agent({
-			id: "a",
-			usage: { memory: 0, cli: 0, cpu: null, top: [proc({ pid: 3, name: "vite" })] },
-		});
-		await expect(findProcess({ listProcesses }, held, 3)).resolves.toMatchObject({
-			name: "vite",
-			start: 30,
-		});
-		expect(listProcesses).not.toHaveBeenCalled();
+describe("commandName", () => {
+	it("names a command by its program", () => {
+		expect(commandName("/usr/local/bin/node server.js --port 3000")).toBe("node");
+		expect(commandName("vitest run")).toBe("vitest");
+		expect(commandName("C:\\Tools\\cargo.exe build")).toBe("cargo.exe");
+		expect(commandName("  ")).toBe("  ");
+	});
+});
+
+describe("loadStop", () => {
+	const held: Partial<Agent> = {
+		workspace: "w-new",
+		control: "held",
+		pid: 100,
+		usage: {
+			memory: 0,
+			cli: 0,
+			cpu: null,
+			top: [
+				proc({ pid: 101, name: "claude", cli: true }),
+				proc({ pid: 300, name: "vite", start: 3000, after_turn: true }),
+			],
+		},
+	};
+	const load = applySnapshot({
+		seq: 1,
+		entities: entities({
+			devices: [device({ id: "dev-new" }), device({ id: "dev-old" })],
+			links: [
+				link({ id: "new", protocol: AGENT_LIMITS_SINCE }),
+				link({ id: "old", protocol: AGENT_LIMITS_SINCE - 1 }),
+			],
+			workspaces: [
+				workspace({ id: "w-new", device: "dev-new" }),
+				workspace({ id: "w-old", device: "dev-old" }),
+			],
+			agents: [
+				agent({ id: "a", ...held }),
+				agent({ id: "watched", workspace: "w-new" }),
+				agent({ id: "older", ...held, workspace: "w-old" }),
+			],
+		}),
+	});
+	const row = (over: Partial<ProcessUse>): ProcessUse => ({
+		pid: 200,
+		agent: "a",
+		workspace: null,
+		command: "/opt/bin/vitest run",
+		cpu_now: 0,
+		cpu_avg: 0,
+		cpu_max: 0,
+		rss_now: 0,
+		rss_max: 0,
+		start: 2000,
+		holder: false,
+		...over,
 	});
 
-	it("looks it up in the agent's processes, CLI included", async () => {
-		const listProcesses = listed([
-			agentProcess({ pid: 100, start: 7, name: "claude", cli: true }),
-			agentProcess({ pid: 101, start: 8, name: "cargo" }),
-		]);
-		await expect(findProcess({ listProcesses }, agent({ id: "a" }), 100)).resolves.toEqual({
-			name: "claude",
-			pid: 100,
-			start: 7,
-			cli: true,
+	it("stops an agent's tool by its program, pid and start", () => {
+		const stop = loadStop(load, row({}));
+		expect(stop?.agent.id).toBe("a");
+		expect(stop?.process).toEqual({ name: "vitest", pid: 200, start: 2000 });
+	});
+
+	it("says a process outlived the turn when the agent's reading says so", () => {
+		expect(loadStop(load, row({ pid: 300, start: 3000, command: "vite" }))?.process).toEqual({
+			name: "vite",
+			pid: 300,
+			start: 3000,
+			after_turn: true,
 		});
-		await expect(findProcess({ listProcesses }, agent({ id: "a" }), 101)).resolves.toEqual({
-			name: "cargo",
-			pid: 101,
-			start: 8,
-			cli: false,
-		});
-		await expect(findProcess({ listProcesses }, agent({ id: "a" }), 999)).resolves.toBeNull();
+		// The same pid started again is another process.
+		expect(
+			loadStop(load, row({ pid: 300, start: 3100, command: "vite" }))?.process.after_turn
+		).toBeUndefined();
+	});
+
+	it("leaves out the CLI, the holder and rows it can't name", () => {
+		expect(loadStop(load, row({ pid: 100 }))).toBeNull();
+		expect(loadStop(load, row({ pid: 101 }))).toBeNull();
+		expect(loadStop(load, row({ holder: true }))).toBeNull();
+		expect(loadStop(load, row({ start: null }))).toBeNull();
+		expect(loadStop(load, row({ start: undefined }))).toBeNull();
+	});
+
+	it("leaves out rows of no agent, a gone one or one without limits", () => {
+		expect(loadStop(load, row({ agent: null }))).toBeNull();
+		expect(loadStop(load, row({ agent: "gone" }))).toBeNull();
+		expect(loadStop(load, row({ agent: "watched" }))).toBeNull();
+		expect(loadStop(load, row({ agent: "older" }))).toBeNull();
+	});
+});
+
+describe("clearRunawaysFor", () => {
+	const open = (agentId: string, pid: number): OpenRunaway => ({
+		key: `${agentId}:memory:${pid}:${pid * 10}`,
+		agent: agentId,
+		runaway: {
+			kind: "memory",
+			process: proc({ pid }),
+			since: 0,
+			cpu: null,
+		},
+	});
+
+	it("clears each runaway by its kind, pid and start", async () => {
+		const clearRunaway = vi.fn(async () => DONE);
+		await expect(
+			clearRunawaysFor({ clearRunaway }, [open("a", 1), open("b", 2)])
+		).resolves.toBeNull();
+		expect(clearRunaway).toHaveBeenCalledWith("a", "memory", 1, 10);
+		expect(clearRunaway).toHaveBeenCalledWith("b", "memory", 2, 20);
+	});
+
+	it("says why one didn't clear", async () => {
+		await expect(
+			clearRunawaysFor(
+				{
+					clearRunaway: async (agentId) =>
+						agentId === "b"
+							? { status: "ok", data: { status: "unknown_agent" } }
+							: DONE,
+				},
+				[open("a", 1), open("b", 2)]
+			)
+		).resolves.toBe("MaxHQ no longer knows this agent.");
+		await expect(
+			clearRunawaysFor(
+				{
+					clearRunaway: async () => {
+						throw new Error("");
+					},
+				},
+				[open("a", 1)]
+			)
+		).resolves.toBe("Couldn't reach it. Try again.");
+	});
+
+	it("does nothing for none", async () => {
+		const clearRunaway = vi.fn(async () => DONE);
+		await expect(clearRunawaysFor({ clearRunaway }, [])).resolves.toBeNull();
+		expect(clearRunaway).not.toHaveBeenCalled();
 	});
 });
 
@@ -254,14 +368,28 @@ describe("restartCli", () => {
 });
 
 describe("restartCliFor", () => {
-	it("ends the agent's CLI and names what failed", async () => {
-		const stopAgent = vi.fn(async () => DONE);
-		await expect(restartCliFor({ stopAgent }, "a")).resolves.toBeNull();
-		expect(stopAgent).toHaveBeenCalledWith("a");
+	it("restarts the agent's CLI in place and names what failed", async () => {
+		const restartCli = vi.fn(async () => DONE);
+		await expect(restartCliFor({ restartCli }, "a")).resolves.toBeNull();
+		expect(restartCli).toHaveBeenCalledWith("a");
 		await expect(
 			restartCliFor(
 				{
-					stopAgent: async () => ({
+					restartCli: async () => ({
+						status: "ok",
+						data: {
+							status: "refused",
+							reason: "Not while a turn runs. Try again once it ends.",
+						},
+					}),
+				},
+				"a"
+			)
+		).resolves.toBe("Couldn't restart its CLI. Not while a turn runs. Try again once it ends.");
+		await expect(
+			restartCliFor(
+				{
+					restartCli: async () => ({
 						status: "error",
 						error: { kind: "not_connected", device: "dev-mac" },
 					}),
@@ -272,7 +400,7 @@ describe("restartCliFor", () => {
 		await expect(
 			restartCliFor(
 				{
-					stopAgent: async () => {
+					restartCli: async () => {
 						throw new Error("socket closed");
 					},
 				},

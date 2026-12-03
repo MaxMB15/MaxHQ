@@ -12,10 +12,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::agents::AccessLevel;
 use crate::attention::{AttentionAnswer, AttentionOption};
 use crate::context::InlineRef;
 use crate::ids::{AccountId, AgentId, AttachmentId, AttentionId, ClientId, DeviceId, TerminalId};
-use crate::model::{EditKind, Vendor};
+use crate::model::{EditKind, PermissionMode, Vendor};
 use crate::state::Seq;
 use crate::terminal::{FreshReason, SessionBlock, TerminalStatus};
 use crate::time::Timestamp;
@@ -652,6 +653,80 @@ pub struct Consent {
     )]
     #[specta(type = Option<EditKind>)]
     pub edit: Option<EditKind>,
+    /// What an agent asks to reach past its grant, when that's what the
+    /// card asks, so a client can word the card in your language. An older
+    /// peer leaving it out, or one this build can't read, reads as none,
+    /// and the card shows the text above. Since
+    /// [`crate::message::AGENT_ACCESS_SINCE`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tolerant::or_none"
+    )]
+    #[specta(type = Option<ReachAsk>)]
+    pub reach: Option<ReachAsk>,
+}
+
+/// An agent asking to reach one its grant doesn't cover.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ReachAsk {
+    /// The agent asking, as it's shown.
+    pub caller: String,
+    /// The agent it wants to reach.
+    pub agent: AgentId,
+    /// That agent, as it's shown.
+    pub target: String,
+    /// What the call would do.
+    pub act: ReachAct,
+    /// The level the call needs.
+    pub level: AccessLevel,
+    /// The mode the target runs in, when it's known.
+    pub mode: Option<PermissionMode>,
+    /// The device the target runs on, as it's shown.
+    pub device: String,
+    /// Whether that device is another one than the caller's.
+    pub elsewhere: bool,
+    /// When you last pinned the target in a message to the caller, and at
+    /// what level, or none when you never named it.
+    pub named: Option<ReachNamed>,
+    /// The agent whose output the caller read last, when it read one, so
+    /// the card can say where the idea may come from.
+    pub read_last: Option<String>,
+    /// The message the call would send, when it sends one.
+    pub message: Option<String>,
+    /// Whether the caller's grant reaches agents you picked, besides the
+    /// ones it starts.
+    #[serde(default)]
+    pub picked: bool,
+    /// What the caller may already do with the agent: read it but not
+    /// control it, or none.
+    #[serde(default)]
+    pub has: Option<AccessLevel>,
+}
+
+/// What a call past an agent's grant would do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReachAct {
+    /// Reads its output or waits for it.
+    Read,
+    /// Sends it a message.
+    Message,
+    /// Interrupts its turn.
+    Interrupt,
+    /// Stops it.
+    Stop,
+    /// Moves it to another device or container.
+    Move,
+}
+
+/// When you named an agent to another, with a pill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ReachNamed {
+    /// When the message was sent.
+    pub at: Timestamp,
+    /// The level the pill gave.
+    pub level: AccessLevel,
 }
 
 /// One labelled detail on a consent card, such as `Container: web`.
@@ -1451,6 +1526,7 @@ mod tests {
             rows: Vec::new(),
             remember: None,
             edit: None,
+            reach: None,
         };
         assert!(serde_json::to_value(&plain).unwrap().get("edit").is_none());
     }

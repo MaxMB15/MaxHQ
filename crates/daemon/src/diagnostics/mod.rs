@@ -196,6 +196,7 @@ impl Monitor {
             summarize(
                 &samples,
                 |pid| kept.owner(pid),
+                maxhq_os::proc::started,
                 window_secs,
                 bucket_secs,
                 now,
@@ -370,9 +371,12 @@ fn finite(value: f32) -> f32 {
 }
 
 /// Buckets and the busiest processes from `samples`, oldest first.
+/// `started` gives a process's start in the device's own units, which
+/// names it to a stop, for those still in the latest sample.
 fn summarize(
     samples: &[Sample],
     owner_of: impl Fn(u32) -> Option<Owner>,
+    started: impl Fn(u32) -> Option<u64>,
     window_secs: u32,
     bucket_secs: u32,
     now_ms: u64,
@@ -408,6 +412,7 @@ fn summarize(
         rss_max: u64,
         cpu_now: f32,
         rss_now: u64,
+        latest: bool,
     }
     let mut seen: HashMap<(u32, u64), Seen> = HashMap::new();
     let latest = samples.last().map(|sample| sample.sampled_at_ms);
@@ -442,6 +447,7 @@ fn summarize(
                     rss_max: 0,
                     cpu_now: 0.0,
                     rss_now: 0,
+                    latest: false,
                 });
             entry.cpu_sum += process.cpu_percent;
             entry.cpu_max = entry.cpu_max.max(process.cpu_percent);
@@ -450,6 +456,7 @@ fn summarize(
             if is_latest {
                 entry.cpu_now = process.cpu_percent;
                 entry.rss_now = process.resident_bytes;
+                entry.latest = true;
             }
         }
     }
@@ -460,11 +467,11 @@ fn summarize(
         bucket.max_cpu = finite(bucket.max_cpu);
     }
 
-    let mut top: Vec<ProcessUse> = seen
+    let mut top: Vec<(ProcessUse, bool)> = seen
         .into_values()
         .map(|seen| {
             let owner = owner_of(seen.root);
-            ProcessUse {
+            let process = ProcessUse {
                 agent: owner.map(|owner| owner.agent),
                 workspace: owner.map(|owner| owner.workspace),
                 pid: seen.pid,
@@ -474,16 +481,28 @@ fn summarize(
                 cpu_max: finite(seen.cpu_max),
                 rss_now: seen.rss_now,
                 rss_max: seen.rss_max,
-            }
+                start: None,
+                holder: seen.pid == seen.root && owner.is_some(),
+            };
+            (process, seen.latest)
         })
         .collect();
-    top.sort_by(|a, b| {
+    top.sort_by(|(a, _), (b, _)| {
         b.cpu_avg
             .total_cmp(&a.cpu_avg)
             .then(b.rss_max.cmp(&a.rss_max))
             .then(a.pid.cmp(&b.pid))
     });
     top.truncate(TOP);
+    let top = top
+        .into_iter()
+        .map(|(mut process, latest)| {
+            if latest {
+                process.start = started(process.pid);
+            }
+            process
+        })
+        .collect();
     (buckets, top)
 }
 
@@ -541,7 +560,14 @@ mod tests {
             ),
         ];
 
-        let (buckets, top) = summarize(&samples, |pid| owners.get(&pid).copied(), 60, 10, now);
+        let (buckets, top) = summarize(
+            &samples,
+            |pid| owners.get(&pid).copied(),
+            |_| None,
+            60,
+            10,
+            now,
+        );
 
         assert_eq!(buckets.len(), 6);
         assert_eq!(buckets[0].started_at, Timestamp(0));
@@ -566,6 +592,52 @@ mod tests {
         assert_eq!(busiest.command.chars().count(), COMMAND_CHARS);
         assert_eq!(top[1].pid, maxd);
         assert_eq!(top[1].agent, None);
+    }
+
+    #[test]
+    fn a_row_names_its_start_and_marks_the_holder() {
+        let maxd = 100;
+        let holder = 200;
+        let owner = Owner {
+            agent: AgentId::generate(),
+            workspace: WorkspaceId::generate(),
+        };
+        let owners = HashMap::from([(holder, owner)]);
+        let samples = vec![
+            sample(
+                50_000,
+                vec![
+                    process(maxd, maxd, 1.0, 10),
+                    process(holder, holder, 2.0, 10),
+                    process(202, holder, 90.0, 10),
+                ],
+            ),
+            sample(
+                55_000,
+                vec![
+                    process(maxd, maxd, 1.0, 10),
+                    process(holder, holder, 2.0, 10),
+                    process(201, holder, 30.0, 10),
+                ],
+            ),
+        ];
+        let started = |pid: u32| Some(u64::from(pid) * 10);
+        let (_, top) = summarize(
+            &samples,
+            |pid| owners.get(&pid).copied(),
+            started,
+            60,
+            10,
+            60_000,
+        );
+        let row = |pid: u32| top.iter().find(|row| row.pid == pid).unwrap();
+
+        assert_eq!(row(201).start, Some(2_010));
+        assert_eq!(row(202).start, None, "it ended before the latest sample");
+        assert!(row(holder).holder);
+        assert_eq!(row(holder).agent, Some(owner.agent));
+        assert!(!row(201).holder);
+        assert!(!row(maxd).holder, "maxd is no agent's holder");
     }
 
     #[test]
@@ -606,10 +678,10 @@ mod tests {
 
     #[test]
     fn a_read_keeps_to_the_bucket_limits() {
-        let (buckets, top) = summarize(&[], |_| None, 3_600, 1, 3_600_000);
+        let (buckets, top) = summarize(&[], |_| None, |_| None, 3_600, 1, 3_600_000);
         assert_eq!(buckets.len(), 720);
         assert!(top.is_empty());
-        let (buckets, _) = summarize(&[], |_| None, 7_200, 60, 7_200_000);
+        let (buckets, _) = summarize(&[], |_| None, |_| None, 7_200, 60, 7_200_000);
         assert_eq!(buckets.len(), 60);
     }
 
@@ -619,7 +691,7 @@ mod tests {
             1_000,
             vec![process(1, 1, f32::NAN, 0), process(2, 1, f32::INFINITY, 0)],
         )];
-        let (buckets, top) = summarize(&samples, |_| None, 60, 60, 2_000);
+        let (buckets, top) = summarize(&samples, |_| None, |_| None, 60, 60, 2_000);
         for bucket in &buckets {
             assert!(bucket.avg_cpu.is_finite() && bucket.max_cpu.is_finite());
         }
@@ -635,7 +707,14 @@ mod tests {
     #[test]
     fn only_the_ten_busiest_are_given() {
         let processes = (1..=15).map(|pid| process(pid, 1, pid as f32, 0)).collect();
-        let (_, top) = summarize(&[sample(1_000, processes)], |_| None, 60, 60, 2_000);
+        let (_, top) = summarize(
+            &[sample(1_000, processes)],
+            |_| None,
+            |_| None,
+            60,
+            60,
+            2_000,
+        );
         let pids: Vec<u32> = top.iter().map(|p| p.pid).collect();
         assert_eq!(pids, (6..=15).rev().collect::<Vec<_>>());
     }

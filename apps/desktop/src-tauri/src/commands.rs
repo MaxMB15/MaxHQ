@@ -28,6 +28,8 @@ use specta::datatype::DataType;
 use tauri::ipc::{Channel, JavaScriptChannelId};
 use tauri::{AppHandle, Manager, State, Webview};
 
+use crate::native::NativeError;
+
 /// Answers one request from this window with a response of its kind.
 #[tauri::command]
 #[specta::specta]
@@ -190,6 +192,22 @@ pub async fn upload_pasted(
 ) -> Result<ActionOutcome, CommandError> {
     app.upload_pasted(device, target, name, mime, data, reporter(progress))
         .await
+}
+
+/// Whether HEIC photos upload as JPEGs to a device whose `maxd` can't read
+/// them, or nothing off a Mac, where no photo converts and Settings leaves
+/// the switch out.
+#[tauri::command]
+#[specta::specta]
+pub fn heic_to_jpeg(app: State<'_, App>) -> Option<bool> {
+    cfg!(target_os = "macos").then(|| maxhq_app::heic::enabled(&app.devices().registry()))
+}
+
+/// Turns that on or off. It lasts across restarts.
+#[tauri::command]
+#[specta::specta]
+pub fn set_heic_to_jpeg(app: State<'_, App>, on: bool) -> Result<(), NativeError> {
+    maxhq_app::heic::set_enabled(&app.devices().registry(), on).map_err(NativeError::failed)
 }
 
 /// Updates `devices`, or every device when it's empty, to the `maxd` this

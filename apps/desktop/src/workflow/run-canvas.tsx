@@ -40,11 +40,13 @@ import type {
 } from "@maxhq/shared/bindings";
 import { formatDuration } from "@maxhq/shared/status/format";
 import {
+	arrowHead,
 	type CanvasEdge,
 	type CanvasLayout,
 	CARD,
 	dashOffsets,
 	type GroupBox,
+	labelRoom,
 	type LoopRoute,
 	loopRoutes,
 	pathThrough,
@@ -78,7 +80,8 @@ const useActions = (): CanvasActions => {
 };
 
 type CardNode = Node<{ shape: NodeShape }, "card">;
-type GroupNode = Node<{ group: GroupBox }, "group">;
+// A group's box, and how wide its label may run before an edge crosses it.
+type GroupNode = Node<{ group: GroupBox; room: number }, "group">;
 
 /**
  * One node's card. It renders again only when its own state changes. React
@@ -178,8 +181,8 @@ const Card = memo(({ data: { shape } }: NodeProps<CardNode>) => {
 });
 Card.displayName = "Card";
 
-/** A group's box: its name and how many of its members are done. */
-const Group = memo(({ data: { group } }: NodeProps<GroupNode>) => {
+/** A group's box: its name and how many of its members are done, cut short before an edge. */
+const Group = memo(({ data: { group, room } }: NodeProps<GroupNode>) => {
 	const { t } = useI18n();
 
 	const { run } = useActions();
@@ -198,10 +201,17 @@ const Group = memo(({ data: { group } }: NodeProps<GroupNode>) => {
 			className="rounded-xl border border-dashed border-track bg-secondary/30"
 			style={{ width: group.width, height: group.height }}
 		>
-			<span className="flex h-7 items-center gap-1.5 px-3 text-[11px] text-muted-foreground">
-				<span className="font-semibold text-secondary-foreground">{group.label}</span>
-				<span className="tabular-nums">
-					{formatNumber(done)}/{formatNumber(group.members.length)}
+			<span className="flex h-7 items-center px-3 text-[11px] text-muted-foreground">
+				<span
+					className="flex min-w-0 items-center gap-1.5 overflow-hidden"
+					style={{ maxWidth: room }}
+				>
+					<span className="truncate font-semibold text-secondary-foreground">
+						{group.label}
+					</span>
+					<span className="shrink-0 tabular-nums">
+						{formatNumber(done)}/{formatNumber(group.members.length)}
+					</span>
 				</span>
 			</span>
 		</div>
@@ -255,7 +265,6 @@ const Loop = ({ route }: { route: LoopRoute }) => {
 
 	const tone = LOOP_TONE[route.tone];
 	const { loop, label, badge } = route;
-	const end = route.points.at(-1)!;
 	return (
 		<g className={tone.stroke}>
 			<path
@@ -264,12 +273,7 @@ const Loop = ({ route }: { route: LoopRoute }) => {
 				strokeWidth={1.4}
 				strokeDasharray={route.possible ? "2 3" : undefined}
 			/>
-			<path
-				d={`M ${end.x + 5} ${end.y - 3} L ${end.x} ${end.y} L ${end.x + 5} ${end.y + 3}`}
-				fill="none"
-				strokeWidth={1.4}
-				strokeLinecap="round"
-			/>
+			<path d={arrowHead(route.points)} fill="none" strokeWidth={1.4} strokeLinecap="round" />
 			<g transform={`translate(${label.x} ${label.y})`}>
 				<rect
 					x={-badge.width / 2}
@@ -350,7 +354,7 @@ const nodesOf = (shape: RunShape, layout: CanvasLayout): Node[] => [
 		position: { x: group.x, y: group.y },
 		width: group.width,
 		height: group.height,
-		data: { group },
+		data: { group, room: labelRoom(group, layout.edges) },
 		zIndex: 0,
 	})),
 	...shape.nodes.flatMap((node): CardNode[] => {

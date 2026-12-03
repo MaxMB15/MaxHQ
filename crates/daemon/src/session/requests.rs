@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use maxhq_core::agents::needs_switch;
+use maxhq_core::tools::admin::AgentRoom;
 use maxhq_core::{context, names, pill_text};
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionKind};
 use maxhq_protocol::context::InlineRef;
@@ -37,12 +38,13 @@ use super::held::{
 };
 use super::idem::{Outcome, Seen};
 use super::loading::Later;
-use super::places;
+use super::reach::read_only;
 use super::reads::{ReadKind, Reader, Source, Subagent};
 use super::revive::{AgentSpawn, Cli};
 use super::timeline::MAX_PAGE;
 use super::vendors::{full_access_relaunches, speaks_acp, takes_effort};
 use super::{is_queued, refused, Input, Manager};
+use super::{pictures, places};
 use crate::drive::{acp, claude, Action, Message, Place, PlaceHost, Staged};
 use crate::hub::{Command, Hub};
 use crate::recipe;
@@ -82,6 +84,10 @@ const STILL_CLONING: &str = "this folder is still being cloned";
 
 /// How many sub-agents deep a lead's session is looked for.
 const MAX_NESTING: usize = 16;
+
+/// The most agents a client's [`ClientMessage::Watching`] may name, far
+/// more than any screen shows.
+const MAX_WATCHING: usize = 1024;
 
 /// What a client is told when it acts on an agent whose container can't be
 /// reached.
@@ -158,6 +164,10 @@ impl Manager {
                 self.close_timeline(conn, *agent);
                 return;
             }
+            ClientMessage::Watching { agents } => {
+                self.watching(conn, agents);
+                return;
+            }
             ClientMessage::FindPaths { key, agent, query } => {
                 self.find_paths(conn, *key, *agent, query.clone());
                 return;
@@ -212,6 +222,8 @@ impl Manager {
             | ClientMessage::GrantPermission { .. }
             | ClientMessage::RevokePermission { .. }
             | ClientMessage::ListPermissions { .. }
+            | ClientMessage::GrantControl { .. }
+            | ClientMessage::TakeBackControl { .. }
             | ClientMessage::MintKey { .. }
             | ClientMessage::ListKeys { .. } => return self.agent_message(conn, message),
             ClientMessage::SaveTask { .. }
@@ -252,7 +264,9 @@ impl Manager {
             | ClientMessage::UnlinkPull { key, .. }
             | ClientMessage::StopProcess { key, .. }
             | ClientMessage::LetProcessRun { key, .. }
-            | ClientMessage::StartNow { key, .. } => *key,
+            | ClientMessage::StartNow { key, .. }
+            | ClientMessage::RestartCli { key, .. }
+            | ClientMessage::ClearRunaway { key, .. } => *key,
             // The connection handles the rest itself.
             ClientMessage::Hello(_)
             | ClientMessage::Sync { .. }
@@ -410,13 +424,32 @@ impl Manager {
             }
         }
         // A message a person sent seals its agent's session cards once it
-        // goes; one from an agent's tools doesn't.
+        // goes; one from an agent's tools doesn't. Only a person's own
+        // message or start gives an agent control with a pill, too.
+        let person = self.clients.get(&conn).is_some_and(|viewer| viewer.person);
         if let ClientMessage::SendInput { input, .. } = &message
-            && self.clients.get(&conn).is_some_and(|viewer| viewer.person)
+            && person
         {
             self.yours.insert(key);
             self.owner_words
                 .sent(key, &input.text, self.held_back(conn));
+        }
+        if matches!(message, ClientMessage::StartAgent { .. }) && person {
+            self.yours.insert(key);
+        }
+        // A phone whose switch is off can't give control, nor can a
+        // connection signed in with a key, so their pills read at read.
+        let mut message = message;
+        if !self.person_app(conn) || self.held_back(conn) {
+            match &mut message {
+                ClientMessage::SendInput { input, .. } => read_only(&mut input.refs),
+                ClientMessage::StartAgent { spec, .. } => {
+                    if let Some(first) = &mut spec.first {
+                        read_only(&mut first.refs);
+                    }
+                }
+                _ => {}
+            }
         }
         if let Some(outcome) = self.action(key, message) {
             self.finish(key, Outcome::Action(outcome));
@@ -500,7 +533,12 @@ impl Manager {
             }
             ClientMessage::DeleteAgent { agent, .. } => self.route(key, agent, Ask::Delete),
             ClientMessage::RenameAgent { agent, title, .. } => Some(self.rename(agent, &title)),
-            ClientMessage::SetInbox { agent, change, .. } => Some(self.set_inbox(agent, &change)),
+            ClientMessage::SetInbox { agent, change, .. } => {
+                let before = AgentRoom::of(&self.hub.inbox(agent));
+                let outcome = self.set_inbox(agent, &change);
+                self.note_room(key, agent, before);
+                Some(outcome)
+            }
             ClientMessage::SetProjectHidden {
                 device,
                 project,
@@ -521,14 +559,24 @@ impl Manager {
             } => Some(self.remove_allowed_edit(device, project, kind)),
             ClientMessage::ContinueHere { agent, .. } => self.continue_here(key, agent),
             ClientMessage::TakeOver { agent, mode, .. } => self.take_over(key, agent, mode),
-            ClientMessage::StageAttachment { source, .. } => {
-                self.stage(key, source);
+            ClientMessage::StageAttachment { source, agent, .. } => {
+                self.stage(key, source, agent);
                 None
             }
-            ClientMessage::SetDeviceSettings { settings, .. } => Some(self.settings(settings)),
+            ClientMessage::SetDeviceSettings { settings, .. } => {
+                let before = self.device_settings().agent_limits;
+                let outcome = self.settings(*settings);
+                self.note_device_limits(key, before);
+                Some(outcome)
+            }
             ClientMessage::UpdateDeviceSettings {
                 device, changes, ..
-            } => Some(self.update_settings(device, changes)),
+            } => {
+                let before = self.device_settings().agent_limits;
+                let outcome = self.update_settings(device, changes);
+                self.note_device_limits(key, before);
+                Some(outcome)
+            }
             ClientMessage::WindDown { window_secs, .. } => self.wind_down(key, window_secs),
             ClientMessage::PullsDue { repo, .. } => Some(self.pulls_due(&repo)),
             ClientMessage::LinkPull { agent, number, .. } => Some(self.link_by_you(agent, number)),
@@ -545,6 +593,14 @@ impl Manager {
                 agent, pid, start, ..
             } => Some(self.let_process_run(agent, pid, start)),
             ClientMessage::StartNow { agent, .. } => Some(self.start_now(agent)),
+            ClientMessage::RestartCli { agent, .. } => Some(self.restart_cli(agent)),
+            ClientMessage::ClearRunaway {
+                agent,
+                kind,
+                pid,
+                start,
+                ..
+            } => Some(self.clear_runaway(agent, kind, pid, start)),
             _ => None,
         }
     }
@@ -595,6 +651,8 @@ impl Manager {
                 self.answer_task_card(conn, key, event, &answer, by)
             } else if self.is_move_card(event) {
                 self.answer_move_card(conn, key, event, &answer, by)
+            } else if self.is_reach_card(event) {
+                self.answer_reach_card(conn, key, event, &answer, by)
             } else if self.needs_switch_answer(conn, agent, event, &answer) {
                 AnswerOutcome::UnknownEvent
             } else if open.ours {
@@ -662,8 +720,13 @@ impl Manager {
     /// Codex agent exists once the app-server makes its thread. A folder is
     /// looked up off the loop first, since that reads its checkout.
     fn start_agent(&mut self, key: IdempotencyKey, mut spec: AgentSpec) -> Option<ActionOutcome> {
+        let yours = self.yours.contains(&key);
         if let Some(first) = &mut spec.first {
             self.keep_shared(&mut first.refs);
+            // A pill at control gives control only in your own start.
+            if !yours {
+                read_only(&mut first.refs);
+            }
         }
         if let Err(reason) = self.account_dir(&spec) {
             return Some(refused(reason));
@@ -1377,6 +1440,9 @@ impl Manager {
         self.keep_shared(&mut message.refs);
         if self.yours.remove(&key) {
             self.seal_cards(lead, &message.refs, true);
+        } else {
+            // A pill at control gives control only in your own message.
+            read_only(&mut message.refs);
         }
         if self.waits_for_memory(lead, mode) {
             self.line_up(key, lead, message);
@@ -1718,6 +1784,8 @@ impl Manager {
             return;
         };
         viewer.open.insert(agent, limit);
+        // Opened since the last look, so its events stay till the next.
+        self.idle.unopened.remove(&agent);
         if !self.timelines.contains_key(&agent) && !self.held.contains_key(&self.lead_of(agent)) {
             match lead {
                 Some(lead) if self.hub.get(&EntityKey::Agent(agent)).is_none() => {
@@ -1865,6 +1933,17 @@ impl Manager {
         self.drop_unwatched([agent]);
     }
 
+    /// Notes which of a client's open timelines someone looks at, for idle
+    /// release. A view coming back counts again at the next look, and its
+    /// agent's idle time starts over then. A CLI already let go starts again
+    /// at the next message, as when a timeline opens, so a glance costs
+    /// nothing.
+    fn watching(&mut self, conn: u64, agents: &[AgentId]) {
+        if let Some(viewer) = self.clients.get_mut(&conn) {
+            viewer.watching = Some(agents.iter().take(MAX_WATCHING).copied().collect());
+        }
+    }
+
     /// A client's connection ended.
     pub(super) fn gone_client(&mut self, conn: u64) {
         if let Some(viewer) = self.clients.remove(&conn) {
@@ -1896,16 +1975,20 @@ impl Manager {
     }
 
     /// Stages an attachment off the loop, since it may copy a large file.
-    fn stage(&self, key: IdempotencyKey, source: AttachmentSource) {
-        if let AttachmentSource::Found { agent, path } = source {
-            return self.stage_found(key, agent, path);
+    /// A picture is fitted for `agent`, the one it's for, or for the agent
+    /// whose folder it's found in when the client names none.
+    fn stage(&self, key: IdempotencyKey, source: AttachmentSource, agent: Option<AgentId>) {
+        if let AttachmentSource::Found { agent: from, path } = source {
+            let target = pictures::target(&self.hub, Some(agent.unwrap_or(from)));
+            return self.stage_found(key, from, path, target);
         }
+        let target = pictures::target(&self.hub, agent);
         let attachments = self.attachments.clone();
         let tx = self.tx.clone();
         let id = AttachmentId::generate();
         tokio::task::spawn_blocking(move || {
             let result = attachments
-                .stage(id, &source)
+                .stage(id, &source, target)
                 .map_err(|err| err.to_string());
             let _ = tx.send(Input::Staged { key, result });
         });
@@ -1916,7 +1999,13 @@ impl Manager {
     /// as one a pasted message names. The path can't leave those folders or
     /// follow a link out of them. A container agent's file comes out of its
     /// container, as one its send tool sends does.
-    fn stage_found(&self, key: IdempotencyKey, agent: AgentId, path: String) {
+    fn stage_found(
+        &self,
+        key: IdempotencyKey,
+        agent: AgentId,
+        path: String,
+        target: Option<crate::picture::Target>,
+    ) {
         let tx = self.tx.clone();
         let place = match self.found_place(agent) {
             Ok(place) => place,
@@ -1938,12 +2027,12 @@ impl Manager {
                         .map_err(|failure| format!("{path}: {}", failure.message))?;
                     let path = found.to_string_lossy().into_owned();
                     attachments
-                        .stage(id, &AttachmentSource::Path { path })
+                        .stage(id, &AttachmentSource::Path { path }, target)
                         .map_err(|err| err.to_string())
                 })
                 .await
                 .unwrap_or_else(|err| Err(format!("the copy stopped: {err}"))),
-                PlaceHost::Guest { .. } => files.stage_found(&place, id, &path).await,
+                PlaceHost::Guest { .. } => files.stage_found(&place, id, &path, target).await,
             };
             let _ = tx.send(Input::Staged { key, result });
         });

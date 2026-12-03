@@ -181,6 +181,18 @@ export const ACTIONS: Case[] = [
 		{ kind: "let_process_run", agent: "agent-1", pid: 4242, start: 1_700_000 },
 	],
 	["startNow", (s) => s.startNow("agent-1"), { kind: "start_now", agent: "agent-1" }],
+	["restartCli", (s) => s.restartCli("agent-1"), { kind: "restart_cli", agent: "agent-1" }],
+	[
+		"clearRunaway",
+		(s) => s.clearRunaway("agent-1", "leftover", 4242, 1_700_000),
+		{
+			kind: "clear_runaway",
+			agent: "agent-1",
+			runaway: "leftover",
+			pid: 4242,
+			start: 1_700_000,
+		},
+	],
 	["deleteAgent", (s) => s.deleteAgent("agent-1"), { kind: "delete_agent", agent: "agent-1" }],
 	[
 		"moveAgent",
@@ -338,6 +350,30 @@ export const ACTIONS: Case[] = [
 		"revokePermission",
 		(s) => s.revokePermission("permission-1"),
 		{ kind: "revoke_permission", permission: "permission-1" },
+	],
+	[
+		"grantControl",
+		(s) => s.grantControl("agent-1", "device-1", "agent-2", "device-2", "reply_ends", "key-1"),
+		{
+			kind: "grant_control",
+			holder: "agent-1",
+			holder_device: "device-1",
+			target: "agent-2",
+			target_device: "device-2",
+			until: "reply_ends",
+			message: "key-1",
+		},
+	],
+	[
+		"takeBackControl",
+		(s) => s.takeBackControl("agent-1", "device-1", "agent-2", "device-2"),
+		{
+			kind: "take_back_control",
+			holder: "agent-1",
+			holder_device: "device-1",
+			target: "agent-2",
+			target_device: "device-2",
+		},
 	],
 	[
 		"mintKey",

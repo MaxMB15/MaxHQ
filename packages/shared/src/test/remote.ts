@@ -83,6 +83,8 @@ type RemoteCalls = Pick<
 	| "stopProcess"
 	| "letProcessRun"
 	| "startNow"
+	| "restartCli"
+	| "clearRunaway"
 	| "readNote"
 	| "saveNote"
 	| "noteHistory"
@@ -102,6 +104,8 @@ type RemoteCalls = Pick<
 	| "listPermissions"
 	| "grantPermission"
 	| "revokePermission"
+	| "grantControl"
+	| "takeBackControl"
 	| "mintKey"
 	| "listKeys"
 	| "listDeviceLinks"
@@ -211,6 +215,8 @@ export const remoteCalls = (): RemoteCalls => ({
 	stopProcess: done,
 	letProcessRun: done,
 	startNow: done,
+	restartCli: done,
+	clearRunaway: done,
 	readNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	saveNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	noteHistory: async () => ({ status: "ok", data: [] }),
@@ -233,6 +239,8 @@ export const remoteCalls = (): RemoteCalls => ({
 	listPermissions: async () => ({ status: "ok", data: [] }),
 	grantPermission: done,
 	revokePermission: done,
+	grantControl: done,
+	takeBackControl: done,
 	mintKey: async (_device, _name, permission) => ({
 		status: "ok",
 		data: {

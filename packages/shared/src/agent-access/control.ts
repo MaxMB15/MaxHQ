@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+// What a Control pill gives, for the confirm before a message that carries
+// one and for the chips that show it afterwards. The confirm names the
+// target's mode and device and whether the grant reaches another device;
+// the views word those facts. The control grants themselves arrive as each
+// device's `agent_controls`.
+
+import { t } from "../i18n";
+import { agentDevice } from "../agent-view/move-agent";
+import { deviceName } from "../view/select";
+
+import type { AgentId, ControlGrant, DeviceId, PermissionMode } from "../bindings";
+import type { ViewState } from "../view/replica";
+
+/** What the confirm for a Control pill should name. */
+export type ControlFacts = {
+	/** The mode the target runs in, or null while it's unknown. */
+	readonly mode: PermissionMode | null;
+	/** The device the target runs on, or null while the view lacks its folder. */
+	readonly device: DeviceId | null;
+	/** That device's name, or null with it. */
+	readonly deviceName: string | null;
+	/** The device the holder runs on, or null while the view lacks its folder. */
+	readonly holderDevice: DeviceId | null;
+	/** Whether the two run on different devices, so the grant reaches another one. */
+	readonly crossesDevices: boolean;
+};
+
+/** The mode an agent runs in: what its CLI reports, or what you asked for. */
+const modeOf = (view: ViewState, agent: AgentId): PermissionMode | null => {
+	const permission = view.tables.agent.get(agent)?.permission ?? null;
+	return permission?.effective ?? permission?.requested ?? null;
+};
+
+/** What the confirm should name before `holder` gets control of `target`. */
+export const controlFacts = (view: ViewState, holder: AgentId, target: AgentId): ControlFacts => {
+	const where = (agent: AgentId): DeviceId | null => {
+		const found = view.tables.agent.get(agent);
+		return found ? agentDevice(view, found) : null;
+	};
+	const device = where(target);
+	const holderDevice = where(holder);
+	return {
+		mode: modeOf(view, target),
+		device,
+		deviceName: device === null ? null : deviceName(view, device),
+		holderDevice,
+		crossesDevices: device !== null && holderDevice !== null && device !== holderDevice,
+	};
+};
+
+/** The risk a Control pill carries, in a sentence, for its confirm. */
+export const controlRisk = (holder: string, target: string): string =>
+	t(
+		"{{holder}} can then message, stop and move {{target}}, and {{target}} may run in a broader mode or on another device.",
+		{ holder, target }
+	);
+
+/**
+ * The control grants the view holds, from every device's list. A grant on
+ * two devices shows once, as the holder's device keeps it.
+ */
+export const controlGrants = (view: ViewState): readonly ControlGrant[] => {
+	const seen = new Set<string>();
+	const grants: ControlGrant[] = [];
+	for (const controls of view.tables.agent_controls.values()) {
+		for (const grant of controls.grants) {
+			const id = `${grant.holder}>${grant.target}`;
+			if (seen.has(id)) continue;
+			seen.add(id);
+			grants.push(grant);
+		}
+	}
+	return grants;
+};
+
+/** The grants that give `holder` control of other agents. */
+export const controlsHeldBy = (view: ViewState, holder: AgentId): readonly ControlGrant[] =>
+	controlGrants(view).filter((grant) => grant.holder === holder);
+
+/** The grants that give other agents control of `target`. */
+export const controlsOver = (view: ViewState, target: AgentId): readonly ControlGrant[] =>
+	controlGrants(view).filter((grant) => grant.target === target);
+
+/** maxd's refusals of a control grant, in the reader's language. */
+const REFUSALS: Record<string, () => string> = {
+	"Only you can let one agent control another, from MaxHQ itself.": () =>
+		t("Only you can let one agent control another, from MaxHQ itself."),
+	"An agent already controls itself.": () => t("An agent already controls itself."),
+	"MaxHQ's dispatcher doesn't take control of agents this way.": () =>
+		t("MaxHQ's dispatcher doesn't take control of agents this way."),
+	"That permission belongs to another agent.": () =>
+		t("That permission belongs to another agent."),
+	"Send this to the holder's device first.": () => t("Send this to the holder's device first."),
+	"Neither agent runs on this device.": () => t("Neither agent runs on this device."),
+	"That agent is MaxHQ's dispatcher, which only the user talks to.": () =>
+		t("That agent is MaxHQ's dispatcher, which only the user talks to."),
+};
+
+/** A refused control grant's reason, in the reader's language when it's one maxd words. */
+export const shownControlRefusal = (reason: string): string => REFUSALS[reason]?.() ?? reason;
