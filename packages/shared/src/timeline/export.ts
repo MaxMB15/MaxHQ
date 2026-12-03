@@ -13,6 +13,7 @@ import type { AttachmentId, TimelineItem } from "../bindings";
 import type { ToolNames } from "../agent-view/agent-tools";
 import { handoffKinds, handoffLine } from "../agent-view/format";
 import { inlineCode, toolLines } from "../agent-view/tool-line";
+import { fileNameText } from "../lib/file-name";
 import { excerptIds } from "../pills/draft";
 import { sentPieces, sentText } from "../pills/sent";
 import { sentence } from "../status/format";
@@ -165,9 +166,6 @@ export const conversationMarkdown = (
 /** The most of a title an export's file name keeps, in characters. */
 const NAME_TITLE_CHARS = 80;
 
-/** Characters a file name can't hold on one system or another. */
-const NOT_IN_NAMES = '/\\:*?"<>|';
-
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
 
 /**
@@ -177,16 +175,7 @@ const twoDigits = (value: number): string => String(value).padStart(2, "0");
  * left reads "Conversation".
  */
 export const exportFileName = (title: string | undefined, at: Date): string => {
-	const safe = [...(title ?? "")]
-		.map((char) =>
-			char < " " || char === "\u007f" || NOT_IN_NAMES.includes(char) ? " " : char
-		)
-		.join("");
-	// A leading dot would hide the file.
-	const words = [...oneLine(safe).replace(/^[.\s]+/, "")]
-		.slice(0, NAME_TITLE_CHARS)
-		.join("")
-		.trim();
+	const words = fileNameText(title ?? "", NAME_TITLE_CHARS);
 	const day = `${at.getFullYear()}-${twoDigits(at.getMonth() + 1)}-${twoDigits(at.getDate())}`;
 	return `${words || "Conversation"} ${day}.md`;
 };

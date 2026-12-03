@@ -5,10 +5,20 @@
 // zooms around the pointer, a plain scroll or a drag pans while the
 // picture is bigger than its frame, and a double click goes between fitted
 // and the picture's own pixels. + and - zoom, 0 fits and 1 shows actual
-// size. A small control in the corner does the same. The picture moves by
-// one CSS transform written straight to it, so a pinch renders nothing.
+// size. A small control in the corner does the same, and saves or copies
+// the picture. The picture moves by one CSS transform written straight to
+// it, so a pinch renders nothing.
 
-import { Scan, ZoomIn, ZoomOut } from "lucide-react";
+import {
+	Check,
+	CircleAlert,
+	Copy,
+	Download,
+	type LucideIcon,
+	Scan,
+	ZoomIn,
+	ZoomOut,
+} from "lucide-react";
 import {
 	type KeyboardEvent as ReactKeyboardEvent,
 	type PointerEvent as ReactPointerEvent,
@@ -36,8 +46,11 @@ import {
 	ZOOM_STEP,
 	zoomAt,
 } from "@maxhq/shared/agent-view/zoom";
+import { useOutcome } from "@maxhq/shared/lib/outcome";
+import { inApp } from "@/native/platform";
 
 import type { FileDrag } from "./file-drag";
+import { copyImageFrom, saveImageFrom } from "./save-image";
 
 // Safari's pinch, which WebKit sends instead of a wheel with Control held.
 type GestureEvent = Event & {
@@ -52,12 +65,50 @@ const CONTROL_BUTTON =
 // How far a press may move and still count as a click.
 const CLICK_SLOP = 3;
 
+// A control that does something that may fail, and says for a moment how
+// it went.
+const OutcomeButton = ({
+	icon: Icon,
+	label,
+	done,
+	failed,
+	act,
+}: {
+	icon: LucideIcon;
+	label: string;
+	done: string;
+	failed: string;
+	act: () => Promise<unknown>;
+}) => {
+	const [outcome, run] = useOutcome(failed);
+	const said = outcome.state === "done" ? done : outcome.state === "failed" ? failed : label;
+	const Shown =
+		outcome.state === "done" ? Check : outcome.state === "failed" ? CircleAlert : Icon;
+	return (
+		<>
+			<button
+				type="button"
+				aria-label={said}
+				title={said}
+				onClick={() => run(act)}
+				className={CONTROL_BUTTON}
+			>
+				<Shown aria-hidden size={14} strokeWidth={2} />
+			</button>
+			<span role="status" className="sr-only">
+				{outcome.state === "idle" ? "" : said}
+			</span>
+		</>
+	);
+};
+
 /**
- * A picture that fills `className`'s frame, fitted at first. `keys` says
- * where its keys come from: the whole window, for a viewer over it, or the
- * frame once it has focus. A click on the frame around the picture calls
- * `onBackground`. `drag` lets the picture drag out as its file while it
- * fits, since a drag pans once it's bigger.
+ * A picture that fills `className`'s frame, fitted at first. `alt` names
+ * it, and it saves under that name. `keys` says where its keys come from:
+ * the whole window, for a viewer over it, or the frame once it has focus.
+ * A click on the frame around the picture calls `onBackground`. `drag`
+ * lets the picture drag out as its file while it fits, since a drag pans
+ * once it's bigger.
  */
 export const ZoomPicture = ({
 	src,
@@ -347,6 +398,24 @@ export const ZoomPicture = ({
 					>
 						<Scan aria-hidden size={14} strokeWidth={2} />
 					</button>
+					<span aria-hidden className="mx-0.5 h-4 w-px bg-media-foreground/25" />
+					{/* Outside the app there's no save dialog. */}
+					{inApp() ? (
+						<OutcomeButton
+							icon={Download}
+							label={translate("Save image…")}
+							done={translate("Saved")}
+							failed={translate("Couldn't save")}
+							act={() => saveImageFrom(src, alt)}
+						/>
+					) : null}
+					<OutcomeButton
+						icon={Copy}
+						label={translate("Copy image")}
+						done={translate("Copied")}
+						failed={translate("Couldn't copy")}
+						act={() => copyImageFrom(src, alt)}
+					/>
 				</div>
 			) : null}
 		</div>

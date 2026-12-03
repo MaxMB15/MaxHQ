@@ -7,7 +7,7 @@
 
 import { t } from "@maxhq/shared/i18n";
 
-import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
+import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 
 import type { NativeError } from "@maxhq/shared/bindings";
 
@@ -53,17 +53,28 @@ export const unwrap = async <T>(result: Promise<Settled<T>>): Promise<T> => {
 };
 
 /**
+ * A command the generated bindings can't describe, such as one that takes
+ * a raw body. A `NativeError` it rejects with comes as a `NativeFailure`.
+ */
+export const invokeNative = async <T>(
+	command: string,
+	args?: InvokeArgs,
+	options?: InvokeOptions
+): Promise<T> => {
+	try {
+		return await invoke<T>(command, args, options);
+	} catch (error) {
+		throw isNativeError(error) ? new NativeFailure(error) : error;
+	}
+};
+
+/**
  * Bytes from a command that answers with a raw body. The IPC hands those
  * over as an `ArrayBuffer`, or as a plain array of numbers when it falls
  * back to messages.
  */
 export const invokeBytes = async (command: string, args?: InvokeArgs): Promise<Uint8Array> => {
-	let body: unknown;
-	try {
-		body = await invoke<unknown>(command, args);
-	} catch (error) {
-		throw isNativeError(error) ? new NativeFailure(error) : error;
-	}
+	const body = await invokeNative<unknown>(command, args);
 	if (Array.isArray(body)) return Uint8Array.from(body as number[]);
 	if (ArrayBuffer.isView(body))
 		return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);

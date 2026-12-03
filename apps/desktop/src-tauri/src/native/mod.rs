@@ -54,7 +54,7 @@ use maxhq_app::offered::{NotOffered, Offered};
 use maxhq_app::App;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::ipc::{Invoke, Response};
+use tauri::ipc::{Invoke, InvokeBody, Request, Response};
 use tauri::{AppHandle, DragDropEvent, Manager, Runtime, State, Webview, Window, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use thiserror::Error;
@@ -379,17 +379,74 @@ pub async fn save_export(
     name: String,
     folder: Option<String>,
 ) -> Result<Option<SavedExport>, NativeError> {
-    let (send, answer) = tokio::sync::oneshot::channel();
     // A visual saves as a web page, and everything else as Markdown.
     let (kind, extension) = if name.ends_with(".html") {
         ("Web page", "html")
     } else {
         ("Markdown", "md")
     };
+    let Some(path) = ask_where(&window, name, folder, kind, extension).await? else {
+        return Ok(None);
+    };
+    blocking(move || write_export(&path, text.as_bytes()))
+        .await?
+        .map(Some)
+}
+
+/// The header that names a picture to save. A header holds only ASCII, so
+/// the name in it is percent-encoded.
+const NAME_HEADER: &str = "maxhq-name";
+
+/// Asks where to save a picture in the system save dialog, suggesting the
+/// name in the `maxhq-name` header, and writes the request's bytes there.
+/// Resolves with the file written, or none if you cancel. As with an
+/// export, only the file you chose in the dialog is ever written.
+///
+/// It takes raw bytes, which the generated bindings can't describe, so
+/// `src/native/files.ts` wraps it by hand.
+#[tauri::command]
+async fn save_image(
+    window: Window,
+    request: Request<'_>,
+) -> Result<Option<SavedExport>, NativeError> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(NativeError::failed("a picture must come as raw bytes"));
+    };
+    let bytes = bytes.clone();
+    let name = request
+        .headers()
+        .get(NAME_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(percent_decoded)
+        .ok_or_else(|| NativeError::failed("a picture needs its name in maxhq-name"))?;
+    let extension = Path::new(&name)
+        .extension()
+        .map(|extension| extension.to_string_lossy().into_owned())
+        .ok_or_else(|| NativeError::failed("a picture's name needs an extension"))?;
+    let kind = format!("{} image", extension.to_uppercase());
+    let Some(path) = ask_where(&window, name, None, &kind, &extension).await? else {
+        return Ok(None);
+    };
+    blocking(move || write_export(&path, &bytes))
+        .await?
+        .map(Some)
+}
+
+/// Asks where to save a file in the system save dialog, suggesting `name`
+/// in `folder` and offering files of `kind`, which end in `extension`.
+/// Resolves with the path chosen, or none if you cancel.
+async fn ask_where(
+    window: &Window,
+    name: String,
+    folder: Option<String>,
+    kind: &str,
+    extension: &str,
+) -> Result<Option<PathBuf>, NativeError> {
+    let (send, answer) = tokio::sync::oneshot::channel();
     let dialog = window
         .dialog()
         .file()
-        .set_parent(&window)
+        .set_parent(window)
         .set_file_name(name)
         .add_filter(kind, &[extension]);
     let dialog = match folder {
@@ -402,19 +459,36 @@ pub async fn save_export(
     let chosen = answer
         .await
         .map_err(|_| NativeError::failed("the save dialog closed without an answer"))?;
-    let Some(chosen) = chosen else {
-        return Ok(None);
-    };
-    let path = chosen.into_path().map_err(NativeError::failed)?;
-    blocking(move || write_export(&path, &text))
-        .await?
-        .map(Some)
+    chosen
+        .map(|chosen| chosen.into_path().map_err(NativeError::failed))
+        .transpose()
 }
 
-/// Writes an export's text to `path`, replacing what was there, which the
-/// save dialog already asked about.
-fn write_export(path: &Path, text: &str) -> Result<SavedExport, NativeError> {
-    std::fs::write(path, text).map_err(NativeError::failed)?;
+/// `text` with each `%XX` turned back into its byte, as `encodeURIComponent`
+/// wrote it, or none when that isn't UTF-8 or a `%` has no two hex digits.
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte != b'%' {
+            bytes.push(byte);
+            rest = tail;
+            continue;
+        }
+        let (hex, tail) = tail.split_at_checked(2)?;
+        if !hex.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        bytes.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+        rest = tail;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// Writes an export's or a picture's bytes to `path`, replacing what was
+/// there, which the save dialog already asked about.
+fn write_export(path: &Path, contents: &[u8]) -> Result<SavedExport, NativeError> {
+    std::fs::write(path, contents).map_err(NativeError::failed)?;
     Ok(SavedExport {
         name: path
             .file_name()
@@ -500,8 +574,8 @@ async fn thumbnail(
     Ok(Response::new(png.unwrap_or_default()))
 }
 
-/// The commands that answer with raw bytes, by name.
-const RAW_COMMANDS: [&str; 2] = ["read_clipboard_image", "thumbnail"];
+/// The commands that answer with or take raw bytes, by name.
+const RAW_COMMANDS: [&str; 3] = ["read_clipboard_image", "thumbnail", "save_image"];
 
 /// Combines the generated handler with the commands that answer with raw
 /// bytes and the terminal ones, which the generated bindings can't list.
@@ -525,6 +599,7 @@ fn raw_handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         read_clipboard_image,
         thumbnail,
+        save_image,
         terminal_stream::terminal_attach,
         terminal_stream::terminal_detach,
         terminal_stream::terminal_input,
@@ -568,12 +643,26 @@ mod tests {
         let path = dir.join("Fix the login 2026-11-08.md");
         std::fs::write(&path, "an older export").unwrap();
 
-        let saved = write_export(&path, "# Fix the login\n").unwrap();
+        let saved = write_export(&path, b"# Fix the login\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# Fix the login\n");
         assert_eq!(saved.name, "Fix the login 2026-11-08.md");
         assert_eq!(saved.folder, Some(dir.to_string_lossy().into_owned()));
-        assert!(write_export(&dir.join("gone").join("x.md"), "text").is_err());
+        assert!(write_export(&dir.join("gone").join("x.md"), b"text").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_picture_name_comes_back_from_its_header() {
+        assert_eq!(percent_decoded("screen.png").as_deref(), Some("screen.png"));
+        assert_eq!(
+            percent_decoded("caf%C3%A9%20%2F%20menu.jpg").as_deref(),
+            Some("café / menu.jpg")
+        );
+        assert_eq!(percent_decoded("100%25.png").as_deref(), Some("100%.png"));
+        assert_eq!(percent_decoded("bad%2.png"), None);
+        assert_eq!(percent_decoded("bad%+1.png"), None);
+        assert_eq!(percent_decoded("cut%"), None);
+        assert_eq!(percent_decoded("%FF.png"), None);
     }
 
     #[test]

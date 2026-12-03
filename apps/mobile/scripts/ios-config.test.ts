@@ -20,6 +20,12 @@ const local = { teamId: "ABCDE12345", bundleId: "com.example.maxhq" };
 const infoPlist = {
 	NSLocalNetworkUsageDescription: "MaxHQ reaches your Mac and other devices on your network.",
 	NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+	UISupportedInterfaceOrientations: [
+		"UIInterfaceOrientationPortrait",
+		"UIInterfaceOrientationPortraitUpsideDown",
+		"UIInterfaceOrientationLandscapeLeft",
+		"UIInterfaceOrientationLandscapeRight",
+	],
 };
 
 describe("parseIosLocal", () => {
@@ -151,6 +157,13 @@ describe("iosConfig", () => {
 				NSAllowsLocalNetworking: true,
 			});
 		}
+	});
+
+	it("lets the screen turn sideways, so the picture viewer can follow the device", () => {
+		const turns = iosConfig("production", null, false).infoPlist
+			.UISupportedInterfaceOrientations;
+		expect(turns).toContain("UIInterfaceOrientationLandscapeLeft");
+		expect(turns).toContain("UIInterfaceOrientationLandscapeRight");
 	});
 
 	it("uses the local file on the simulator too when it's there", () => {

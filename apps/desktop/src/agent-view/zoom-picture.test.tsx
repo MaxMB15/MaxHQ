@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ZoomPicture } from "./zoom-picture";
 
+const saving = vi.hoisted(() => ({ saveImageFrom: vi.fn(), copyImageFrom: vi.fn() }));
+vi.mock("./save-image", () => saving);
+
 // A frame 800 by 600 and a picture 3200 by 1200, which fits at 25%.
 beforeEach(() => {
 	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
@@ -96,5 +99,41 @@ describe("a picture that zooms", () => {
 		expect(level()).toBe("25%");
 		fireEvent.keyDown(frame, { key: "1" });
 		expect(level()).toBe("100%");
+	});
+});
+
+describe("saving and copying the picture", () => {
+	const app = globalThis as { isTauri?: boolean };
+
+	afterEach(() => {
+		delete app.isTauri;
+	});
+
+	it("copies anywhere, and saves only in the app, which has a save dialog", () => {
+		show();
+		expect(screen.getByRole("button", { name: "Copy image" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Save image…" })).toBeNull();
+	});
+
+	it("saves under the picture's name, and says so for a moment", async () => {
+		app.isTauri = true;
+		saving.saveImageFrom.mockResolvedValue(true);
+		show();
+		fireEvent.click(screen.getByRole("button", { name: "Save image…" }));
+		expect(saving.saveImageFrom).toHaveBeenCalledWith("data:image/png;x", "shot.png");
+		expect(await screen.findByRole("button", { name: "Saved" })).toBeTruthy();
+	});
+
+	it("says nothing when you cancel, and says a copy failed", async () => {
+		app.isTauri = true;
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		saving.saveImageFrom.mockResolvedValue(false);
+		saving.copyImageFrom.mockRejectedValue(new Error("Not allowed"));
+		show();
+		fireEvent.click(screen.getByRole("button", { name: "Save image…" }));
+		fireEvent.click(screen.getByRole("button", { name: "Copy image" }));
+		expect(await screen.findByRole("button", { name: "Couldn't copy" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Save image…" })).toBeTruthy();
+		expect(warn).toHaveBeenCalled();
 	});
 });

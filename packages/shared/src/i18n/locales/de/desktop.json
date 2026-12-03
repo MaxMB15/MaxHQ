@@ -1474,5 +1474,8 @@
 	"Start a fresh session each run": "Bei jedem Lauf eine neue Sitzung starten",
 	"Each run starts the agent on a new session in the same place, once its turn is over. The timeline keeps what came before.": "Jeder Lauf startet den Agent in einer neuen Sitzung am selben Ort, sobald seine Runde vorbei ist. Die Zeitleiste behält, was davor war.",
 	"Search models": "Modelle suchen",
-	"No models match": "Keine passenden Modelle"
+	"No models match": "Keine passenden Modelle",
+	"Save image…": "Bild speichern…",
+	"Copy image": "Bild kopieren",
+	"The picture couldn't be drawn.": "Das Bild konnte nicht gezeichnet werden."
 }
