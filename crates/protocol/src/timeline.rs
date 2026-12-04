@@ -710,6 +710,12 @@ pub struct AccessAsk {
     /// allowed kinds don't list.
     #[serde(default)]
     pub outside: bool,
+    /// The agent that started the caller, as it's shown, when one did. The
+    /// caller acts under that agent's grant, so a time limit or Always
+    /// changes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub started_by: Option<String>,
 }
 
 /// What an agent asks for on an [`AccessAsk`] card.

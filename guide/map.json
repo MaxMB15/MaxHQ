@@ -1361,7 +1361,7 @@
     },
     {
       "agents": false,
-      "description": "Lets an agent start, message and stop other agents on its own device, or takes that back.",
+      "description": "Lets an agent start, message and stop other agents on its own device, and sets whether it may lease test devices, or takes that back.",
       "dispatcher": true,
       "id": "tool/manage_permission",
       "link": "maxhq://settings/dispatcher",

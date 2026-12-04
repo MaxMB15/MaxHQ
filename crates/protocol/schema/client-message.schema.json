@@ -2393,7 +2393,7 @@
       ]
     },
     {
-      "description": "Stores a permission, or replaces the one with its ID. The counts of\nwhat it started so far stay.",
+      "description": "Stores a permission, or replaces the one with its ID. The counts of\nwhat it started so far stay, and so do the rights given for a time:\n`maxd` gives those from cards and ignores the permission's own.",
       "type": "object",
       "properties": {
         "key": {
@@ -2403,6 +2403,13 @@
         "permission": {
           "description": "The permission.",
           "$ref": "#/$defs/Permission"
+        },
+        "removed": {
+          "description": "The rights given for a time that you removed, as you saw them.\n`maxd` drops each that still matches exactly, and keeps every\nother, such as one a card gave or extended since. Since\n[`ACCESS_ASK_SINCE`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimedRight"
+          }
         },
         "type": {
           "type": "string",
@@ -13276,7 +13283,7 @@
           ]
         },
         "timed": {
-          "description": "What you allowed for a time from a card, each until its end. `maxd`\ndrops each once it ends. Since [`crate::message::ACCESS_ASK_SINCE`].",
+          "description": "What you allowed for a time from a card, each until its end. `maxd`\ndrops each once it ends, and keeps its own on\n[`crate::message::ClientMessage::GrantPermission`], which removes\nthem by name. Since [`crate::message::ACCESS_ASK_SINCE`].",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TimedRight"

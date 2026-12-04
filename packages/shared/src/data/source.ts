@@ -99,6 +99,7 @@ import type {
 	TaskDelivery,
 	TaskId,
 	TestHostId,
+	TimedRight,
 	TimelineFind,
 	TimelineUpdate,
 	Timestamp,
@@ -861,8 +862,14 @@ export type DataSource = HelperCalls & {
 	/**
 	 * Writes a permission to its home device and to every device it names,
 	 * replacing the one with its ID. Devices it no longer names drop it.
+	 * Each device keeps the rights it gave for a time from a card, but those
+	 * in `removed`, as the sheet showed them; the permission's own `timed`
+	 * is ignored.
 	 */
-	readonly grantPermission: (permission: Permission) => Promise<ActionResult>;
+	readonly grantPermission: (
+		permission: Permission,
+		removed?: readonly TimedRight[]
+	) => Promise<ActionResult>;
 	/**
 	 * Removes a permission from every device that holds it. The agents it
 	 * started keep running.

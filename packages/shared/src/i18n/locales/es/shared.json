@@ -1988,5 +1988,16 @@
 	"Only when it has nothing left to wait for": "Solo cuando ya no le queda nada que esperar",
 	"Left running": "Dejado en marcha",
 	"Counted as left running: the agent is Done · serving when its turn ends.": "Se cuenta como Dejado en marcha: el agente queda Terminado · sirviendo al acabar su turno.",
-	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Se cuenta como espera: no hay Terminado hasta que acaben. Un servidor de desarrollo que olvidó marcar lo deja Esperando."
+	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Se cuenta como espera: no hay Terminado hasta que acaben. Un servidor de desarrollo que olvidó marcar lo deja Esperando.",
+	"Test devices": "Dispositivos de prueba",
+	"Allowed for a time": "Permitido por un tiempo",
+	"Started by": "Iniciado por",
+	"It runs under the Agent access it was started with, which doesn't list the {{kind}}.": "Funciona con el acceso del agente con el que se inició, que no incluye {{kind}}.",
+	"It runs under the Agent access it was started with, which asks you before each lease.": "Funciona con el acceso del agente con el que se inició, que te pregunta antes de cada alquiler.",
+	"It runs under the Agent access it was started with, which lets it start agents, but not this one.": "Funciona con el acceso del agente con el que se inició, que le deja iniciar agentes, pero no este.",
+	"It runs under the Agent access it was started with, which doesn't let it start agents.": "Funciona con el acceso del agente con el que se inició, que no le deja iniciar agentes.",
+	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "Un límite de tiempo o Siempre cambia el acceso del agente con el que se inició, para cada agente que funciona con él.",
+	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Se guarda en el acceso del agente con el que se inició, en Dispositivos de prueba. Cámbialo allí.",
+	"Adds {{what}} to the start rules of the Agent access it was started with.": "Añade {{what}} a las reglas de inicio del acceso del agente con el que se inició.",
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Activa Iniciar agentes en el acceso del agente con el que se inició, para {{what}}."
 }

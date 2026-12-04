@@ -1418,7 +1418,6 @@
 	"Open {{name}}'s access": "Ouvrir l'accès de {{name}}",
 	"Agents allowed to run or reach agents": "Agents autorisés à lancer ou atteindre des agents",
 	"Give access from the agent's menu": "Donnez l'accès depuis le menu de l'agent",
-	"Test devices": "Appareils de test",
 	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "Un appareil de test, le lancement d'un agent ou l'accès à un agent que son accès ne couvre pas. Me demander est le choix par défaut.",
 	"Finished, updates and limits": "Terminé, mises à jour et limites",
 	"Agent status": "Statut des agents",

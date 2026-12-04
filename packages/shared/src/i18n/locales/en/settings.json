@@ -1413,7 +1413,6 @@
 	"Open {{name}}'s access": "Open {{name}}'s access",
 	"Agents allowed to run or reach agents": "Agents allowed to run or reach agents",
 	"Give access from the agent's menu": "Give access from the agent's menu",
-	"Test devices": "Test devices",
 	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.",
 	"Finished, updates and limits": "Finished, updates and limits",
 	"Agent status": "Agent status",

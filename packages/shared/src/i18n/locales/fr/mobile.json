@@ -634,8 +634,6 @@
 	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Son appareil envoie l'invite à un agent lors de l'exécution de la tâche, que l'ordinateur soit allumé ou non.",
 	"On the PC.": "Sur le PC.",
 	"On the computer.": "Sur l'ordinateur.",
-	"Test devices": "Appareils de test",
-	"Allowed for a time": "Autorisé pour une durée",
 	"None of its devices host it.": "Aucun de ses appareils ne l'héberge.",
 	"{{limits}}. {{after}}": "{{limits}}. {{after}}",
 	"Ask me by default": "Me demander par défaut",

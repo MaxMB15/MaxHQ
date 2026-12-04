@@ -408,7 +408,11 @@ impl Manager {
                 self.key_call(conn, key, call);
                 return;
             }
-            ClientMessage::GrantPermission { permission, .. } => self.granted(*permission),
+            ClientMessage::GrantPermission {
+                permission,
+                removed,
+                ..
+            } => self.granted(*permission, &removed),
             ClientMessage::GrantControl {
                 holder,
                 holder_device,
@@ -1343,7 +1347,11 @@ impl Manager {
         // A start you let go once, or one the caller may ask you about,
         // takes the device's first account when its grant names none.
         let once = self.agent_tools.start_once.contains(&key);
-        let asker = self.access_asker(caller, permission);
+        // A start deeper than its grant goes stays refused, since a card's
+        // answer doesn't change the depth.
+        let asker = self
+            .access_asker(caller, permission)
+            .filter(|_| caller.level < permission.depth.max(1));
         let open =
             once || asker.is_some() || rules::starts_for_a_time(permission, self.device, now);
         let account = match (start.account)

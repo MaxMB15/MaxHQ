@@ -1548,8 +1548,6 @@
 	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} ejecuta un maxd más antiguo, así que esta etiqueta solo puede leer.",
 	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._windows": "Las habilidades propias de Cursor en %USERPROFILE%\\.cursor no se leen, por lo que no aparecen aquí.",
 	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Las habilidades propias de Cursor en ~/.cursor no se leen, por lo que no aparecen aquí.",
-	"Test devices": "Dispositivos de prueba",
-	"Allowed for a time": "Permitido por un tiempo",
 	"None of its devices host it.": "Ninguno de sus dispositivos lo aloja.",
 	"It leases the kinds you tick, from the devices that host them.": "Alquila los tipos que marques, en los dispositivos que los alojan.",
 	"It asks you again once the time is up.": "Cuando se acabe el tiempo, te vuelve a preguntar.",

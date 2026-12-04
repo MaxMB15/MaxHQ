@@ -468,6 +468,13 @@
           "type": "boolean",
           "default": false
         },
+        "started_by": {
+          "description": "The agent that started the caller, as it's shown, when one did. The\ncaller acts under that agent's grant, so a time limit or Always\nchanges it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "want": {
           "description": "What it wants.",
           "$ref": "#/$defs/AccessWant"
@@ -3004,6 +3011,18 @@
               "items": {
                 "$ref": "#/$defs/DeviceId"
               }
+            },
+            "test_kinds": {
+              "description": "The kinds it leases without asking, with `tests` at\n[`TestDevices::Allowed`].",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TestKind"
+              }
+            },
+            "tests": {
+              "description": "Whether it may lease test devices. One sent before this asks.\nSince [`crate::message::ACCESS_ASK_SINCE`].",
+              "$ref": "#/$defs/TestDevices",
+              "default": "ask"
             }
           },
           "required": [
@@ -14830,7 +14849,7 @@
           ]
         },
         "timed": {
-          "description": "What you allowed for a time from a card, each until its end. `maxd`\ndrops each once it ends. Since [`crate::message::ACCESS_ASK_SINCE`].",
+          "description": "What you allowed for a time from a card, each until its end. `maxd`\ndrops each once it ends, and keeps its own on\n[`crate::message::ClientMessage::GrantPermission`], which removes\nthem by name. Since [`crate::message::ACCESS_ASK_SINCE`].",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TimedRight"

@@ -429,7 +429,12 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	linkClaimDetails: (link) => ask({ kind: "link_claim_details", link }),
 	listSetupHosts: async () => orThrow(await ask({ kind: "list_setup_hosts" })),
 	listPermissions: (device) => ask({ kind: "list_permissions", device }),
-	grantPermission: (permission) => ask({ kind: "grant_permission", permission }),
+	grantPermission: (permission, removed = []) =>
+		ask(
+			removed.length > 0
+				? { kind: "grant_permission", permission, removed: [...removed] }
+				: { kind: "grant_permission", permission }
+		),
 	revokePermission: (permission) => ask({ kind: "revoke_permission", permission }),
 	grantControl: (holder, holderDevice, target, targetDevice, until, message) =>
 		ask({

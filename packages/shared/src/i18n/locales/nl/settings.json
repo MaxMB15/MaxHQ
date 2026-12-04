@@ -1413,7 +1413,6 @@
 	"Open {{name}}'s access": "Toegang van {{name}} openen",
 	"Agents allowed to run or reach agents": "Agents die agents mogen starten of bereiken",
 	"Give access from the agent's menu": "Geef toegang via het menu van de agent",
-	"Test devices": "Testapparaten",
 	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "Een testapparaat, een agent starten, of een agent bereiken die zijn toegang niet dekt. Vraag het mij is de standaard.",
 	"Finished, updates and limits": "Afgerond, updates en limieten",
 	"Agent status": "Agentstatus",

@@ -46,6 +46,7 @@ import {
 	reachDraft,
 	reacherLine,
 	reachWord,
+	removedTimed,
 	revokeLine,
 	setPick,
 	startsSummary,
@@ -327,6 +328,9 @@ const Form = ({
 		)
 	);
 	const [reach, setReach] = useState(() => reachDraft(held));
+	// The rights given for a time as the sheet loaded them, which a save
+	// names when you removed them.
+	const [loaded] = useState(() => held?.timed ?? []);
 	const [rules, setRules] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -380,7 +384,8 @@ const Form = ({
 			return;
 		}
 		const permission = takes ? withReach(parsed.ok, reach) : parsed.ok;
-		void act(t("save it"), () => source.grantPermission(permission));
+		const removed = takes ? removedTimed(loaded, reach.timed) : [];
+		void act(t("save it"), () => source.grantPermission(permission, removed));
 	};
 
 	const fields = (expiry: boolean) => (

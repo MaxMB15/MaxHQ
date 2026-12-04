@@ -613,8 +613,6 @@
 	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Das Gerät sendet den Prompt beim Ausführen der Aufgabe an einen Agenten, auch wenn der Computer ausgeschaltet ist.",
 	"On the PC.": "Auf dem PC.",
 	"On the computer.": "Auf dem Computer.",
-	"Test devices": "Testgeräte",
-	"Allowed for a time": "Auf Zeit erlaubt",
 	"None of its devices host it.": "Keines seiner Geräte stellt es bereit.",
 	"{{limits}}. {{after}}": "{{limits}}. {{after}}",
 	"Ask me by default": "Standardmäßig Mich fragen",

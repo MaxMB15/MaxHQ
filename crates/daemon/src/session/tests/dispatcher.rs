@@ -7,10 +7,11 @@
 
 use maxhq_core::tools::Tool;
 use maxhq_protocol::agents::{
-    Actor, LeaveContainer, Limits, PeerBook, PeerEntry, Permission, DEPTH,
+    Actor, LeaveContainer, Limits, PeerBook, PeerEntry, Permission, TestDevices, DEPTH,
 };
 use maxhq_protocol::dispatch::{AdminAction, Dispatcher, PlanOutcome, PlanStep, PlanTarget};
 use maxhq_protocol::ids::{PermissionId, ProjectId, WorkspaceId};
+use maxhq_protocol::leases::TestKind;
 use maxhq_protocol::limits::{AgentLimits, MemoryLimit, MemoryMode};
 use maxhq_protocol::local_models::LocalModelSettings;
 use maxhq_protocol::model::{DeviceSettingChange, InboxChange, Project};
@@ -1176,4 +1177,59 @@ async fn the_dispatcher_stays_on_claude_or_codex() {
 
     assert!(reason(&outcome).contains("Claude or Codex"), "{outcome:?}");
     assert_eq!(h.agent(agent).vendor, Vendor::Claude);
+}
+
+#[tokio::test]
+async fn a_grant_the_dispatcher_writes_says_how_it_leases_test_devices() {
+    let mut h = Harness::with_dispatcher().await;
+    let (asks, _) = h.start_claude(None).await;
+    let (leases, _) = h.start_claude(None).await;
+    let (dispatcher, session) = h.dispatch("Let them run agents").await;
+    let grant = |agent: AgentId, extra: Value| {
+        let mut call = json!({"action": "grant", "agent": agent.to_string(), "asked": true});
+        for (name, value) in extra.as_object().into_iter().flatten() {
+            call[name] = value.clone();
+        }
+        call
+    };
+    let answer = h
+        .call(
+            session,
+            dispatcher,
+            "g1",
+            "manage_permission",
+            grant(asks, json!({})),
+        )
+        .await;
+    assert_eq!(answer, Ok(ASKS_FIRST.into()));
+    let answer = h
+        .call(
+            session,
+            dispatcher,
+            "g2",
+            "manage_permission",
+            grant(leases, json!({"tests": "allowed", "test_kinds": ["linux"]})),
+        )
+        .await;
+    assert_eq!(answer, Ok(ASKS_FIRST.into()));
+    let plan = h.dispatcher().plan.expect("the plan");
+    let outcome = h
+        .act(|key| ClientMessage::ConfirmPlan { key, plan: plan.id })
+        .await;
+    assert_eq!(
+        outcome,
+        ActionOutcome::PlanRan {
+            results: vec![PlanOutcome::Done, PlanOutcome::Done]
+        }
+    );
+    let kept = |agent: AgentId| {
+        h.kept_grant(PermissionId::derive(&format!("dispatcher-grant:{agent}")))
+            .expect("the grant")
+    };
+    let asking = kept(asks);
+    assert_eq!(asking.tests, Some(TestDevices::Ask), "it says Ask");
+    assert!(asking.test_kinds.is_empty());
+    let leasing = kept(leases);
+    assert_eq!(leasing.tests, Some(TestDevices::Allowed));
+    assert_eq!(leasing.test_kinds, [TestKind::Linux]);
 }

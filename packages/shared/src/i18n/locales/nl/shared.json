@@ -1931,5 +1931,16 @@
 	"Only when it has nothing left to wait for": "Alleen als het nergens meer op wacht",
 	"Left running": "Blijft draaien",
 	"Counted as left running: the agent is Done · serving when its turn ends.": "Telt als Blijft draaien: de agent staat op Klaar · serveert als zijn beurt eindigt.",
-	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Telt als wachten: geen Klaar tot ze stoppen. Een devserver die het vergat te markeren, houdt het op Wacht."
+	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Telt als wachten: geen Klaar tot ze stoppen. Een devserver die het vergat te markeren, houdt het op Wacht.",
+	"Test devices": "Testapparaten",
+	"Allowed for a time": "Tijdelijk toegestaan",
+	"Started by": "Gestart door",
+	"It runs under the Agent access it was started with, which doesn't list the {{kind}}.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die noemt de {{kind}} niet.",
+	"It runs under the Agent access it was started with, which asks you before each lease.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die vraagt het je voor elke reservering.",
+	"It runs under the Agent access it was started with, which lets it start agents, but not this one.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die laat hem agents starten, maar deze niet.",
+	"It runs under the Agent access it was started with, which doesn't let it start agents.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die laat hem geen agents starten.",
+	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "Een tijdslimiet of Altijd wijzigt de agenttoegang waarmee hij is gestart, voor elke agent die eronder werkt.",
+	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Opgeslagen in de agenttoegang waarmee hij is gestart, onder Testapparaten. Wijzig het daar.",
+	"Adds {{what}} to the start rules of the Agent access it was started with.": "Voegt {{what}} toe aan de startregels van de agenttoegang waarmee hij is gestart.",
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Zet Agents starten aan in de agenttoegang waarmee hij is gestart, voor {{what}}."
 }

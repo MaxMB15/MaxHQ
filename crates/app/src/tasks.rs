@@ -81,7 +81,9 @@ impl<C: Connector> App<C> {
                 });
             }
             if runs_elsewhere(&task, device)
-                && let Err(error) = self.grant_permission(permission_for(&task, device)).await
+                && let Err(error) = self
+                    .grant_permission(permission_for(&task, device), Vec::new())
+                    .await
             {
                 // The outcome may hold a webhook URL that shows only once, so
                 // the save still goes back. Saving again sends it again.

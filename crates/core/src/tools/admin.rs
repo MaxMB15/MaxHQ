@@ -8,8 +8,10 @@
 
 use std::time::Duration;
 
+use maxhq_protocol::agents::TestDevices;
 use maxhq_protocol::dispatch::{AdminAction, PlanStep, PlanTarget, ProjectSettingChange};
 use maxhq_protocol::ids::{AgentId, DeviceId};
+use maxhq_protocol::leases::TestKind;
 use maxhq_protocol::limits::{AgentLimits, MemoryLimit, MemoryMode, MEMORY_LIMITS_GIB};
 use maxhq_protocol::local_models::LocalModelSettings;
 use maxhq_protocol::message::{SendMode, ToolTarget};
@@ -614,8 +616,8 @@ pub(super) fn description(tool: Tool) -> &'static str {
              your own switch stay with the user."
         }
         Tool::ManagePermission => {
-            "Lets an agent start, message and stop other agents on its own device, or takes \
-             that back."
+            "Lets an agent start, message and stop other agents on its own device, and sets \
+             whether it may lease test devices, or takes that back."
         }
         _ => unreachable!("not an admin tool"),
     }
@@ -713,6 +715,8 @@ pub(super) fn input_schema(tool: Tool) -> Value {
             json!({
                 "agent": id("The agent's id, as list_agents gives it."),
                 "depth": {"type": "integer", "minimum": 1, "maximum": MAX_DEPTH, "description": format!("grant: how many levels of agents may run below it. {MAX_DEPTH} when left out.")},
+                "tests": {"type": "string", "enum": ["ask", "allowed", "off"], "description": "grant: whether it may lease test devices. ask, the default, asks the user before each lease; allowed leases the kinds in test_kinds without asking and asks for the rest; off refuses every lease."},
+                "test_kinds": {"type": "array", "items": {"type": "string", "enum": TestKind::ALL.map(TestKind::name)}, "description": "grant: the kinds of test device it leases without asking, with tests allowed."},
             }),
         ),
         _ => unreachable!("not an admin tool"),
@@ -854,11 +858,16 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
         Tool::ManagePermission => {
             let agent = id(&args, "agent")?.ok_or_else(|| required("agent"))?;
             match action.as_str() {
-                "grant" => AdminAction::GrantPermission {
-                    agent,
-                    devices: Vec::new(),
-                    depth: number(&args, "depth", 1, MAX_DEPTH)?.unwrap_or(MAX_DEPTH) as u8,
-                },
+                "grant" => {
+                    let (tests, test_kinds) = test_devices(&args)?;
+                    AdminAction::GrantPermission {
+                        agent,
+                        devices: Vec::new(),
+                        depth: number(&args, "depth", 1, MAX_DEPTH)?.unwrap_or(MAX_DEPTH) as u8,
+                        tests,
+                        test_kinds,
+                    }
+                }
                 "revoke" => AdminAction::RevokePermission { agent },
                 _ => return wrong(),
             }
@@ -870,6 +879,49 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
         action,
         named: given,
     }))
+}
+
+/// Whether a grant may lease test devices, and the kinds it leases without
+/// asking. It asks when `tests` is left out, and only `allowed` takes
+/// kinds.
+fn test_devices(args: &Map<String, Value>) -> Result<(TestDevices, Vec<TestKind>), String> {
+    let tests = match text(args, "tests")?.as_deref() {
+        None | Some("ask") => TestDevices::Ask,
+        Some("allowed") => TestDevices::Allowed,
+        Some("off") => TestDevices::Off,
+        Some(other) => {
+            return Err(format!(
+                "`tests` can't be {other:?}. It's ask, allowed or off."
+            ))
+        }
+    };
+    let mut kinds = Vec::new();
+    match args.get("test_kinds") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(names)) => {
+            for name in names {
+                let Value::String(name) = name else {
+                    return Err("Give each of `test_kinds` as a string.".into());
+                };
+                let kind = TestKind::named(&name.to_lowercase().replace([' ', '-'], "_"))
+                    .ok_or_else(|| {
+                        let all = TestKind::ALL.map(TestKind::name).join(", ");
+                        format!("`test_kinds` can't hold {name:?}. Each is one of {all}.")
+                    })?;
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
+            }
+        }
+        Some(_) => return Err("Give `test_kinds` as a list.".into()),
+    }
+    match (tests, kinds.is_empty()) {
+        (TestDevices::Allowed, true) => Err("Give `test_kinds` with `tests` allowed.".into()),
+        (TestDevices::Ask | TestDevices::Off, false) => {
+            Err("Give `test_kinds` only with `tests` allowed.".into())
+        }
+        _ => Ok((tests, kinds)),
+    }
 }
 
 /// The values `gib` takes: null, 0 and each limit Settings offers.
@@ -1106,9 +1158,54 @@ mod tests {
             AdminAction::GrantPermission {
                 agent,
                 devices: Vec::new(),
-                depth: 3
+                depth: 3,
+                tests: TestDevices::Ask,
+                test_kinds: Vec::new(),
             }
         );
+        assert_eq!(
+            parsed(
+                Tool::ManagePermission,
+                json!({"action": "grant", "agent": agent.to_string(), "tests": "allowed", "test_kinds": ["ios_simulator", "android emulator", "ios_simulator"]})
+            ),
+            AdminAction::GrantPermission {
+                agent,
+                devices: Vec::new(),
+                depth: 3,
+                tests: TestDevices::Allowed,
+                test_kinds: vec![TestKind::IosSimulator, TestKind::AndroidEmulator],
+            }
+        );
+        assert_eq!(
+            parsed(
+                Tool::ManagePermission,
+                json!({"action": "grant", "agent": agent.to_string(), "tests": "off"})
+            ),
+            AdminAction::GrantPermission {
+                agent,
+                devices: Vec::new(),
+                depth: 3,
+                tests: TestDevices::Off,
+                test_kinds: Vec::new(),
+            }
+        );
+        let grant = |extra: Value| {
+            let mut args = json!({"action": "grant", "agent": agent.to_string()});
+            for (name, value) in extra.as_object().unwrap() {
+                args[name] = value.clone();
+            }
+            parse(Tool::ManagePermission, &args).err()
+        };
+        assert_eq!(
+            grant(json!({"tests": "allowed"})).as_deref(),
+            Some("Give `test_kinds` with `tests` allowed.")
+        );
+        assert_eq!(
+            grant(json!({"test_kinds": ["ios_simulator"]})).as_deref(),
+            Some("Give `test_kinds` only with `tests` allowed.")
+        );
+        assert!(grant(json!({"tests": "sometimes"})).is_some());
+        assert!(grant(json!({"tests": "allowed", "test_kinds": ["toaster"]})).is_some());
     }
 
     #[test]
@@ -1366,6 +1463,8 @@ mod tests {
                     agent,
                     devices: Vec::new(),
                     depth: 3,
+                    tests: TestDevices::Ask,
+                    test_kinds: Vec::new(),
                 },
                 Risk::Confirm,
                 Risk::Confirm,

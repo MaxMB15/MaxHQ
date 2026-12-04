@@ -35,6 +35,7 @@ import {
 	reachLine,
 	reachOver,
 	reachWord,
+	removedTimed,
 	revokeLine,
 	startsLine,
 	startsSummary,
@@ -787,7 +788,7 @@ describe("test devices in a grant", () => {
 		expect(TEST_DEVICES.every((choice) => choice.hint.length > 0)).toBe(true);
 	});
 
-	it("reads and sends the mode and the timed rights with the reach", () => {
+	it("reads the timed rights and sends the mode with the reach, leaving the timed rights to maxd", () => {
 		const timed = [{ right: { type: "start" as const, device: "mac" }, until: NOW + DAY }];
 		const held = grant({
 			id: "g",
@@ -801,8 +802,23 @@ describe("test devices in a grant", () => {
 		const draft = reachDraft(held);
 		expect(draft).toMatchObject({ starts: false, tests: "allowed", timed });
 		const sent = withReach(held, { ...draft, tests: "off", timed: [] });
-		expect(sent).toMatchObject({ tests: "off", timed: [], test_kinds: ["linux"] });
-		expect(withReach(held, draft).timed).toEqual(timed);
+		expect(sent).toMatchObject({ tests: "off", test_kinds: ["linux"] });
+		expect(sent.timed).toEqual(timed);
+	});
+
+	it("names only the timed rights you removed, as the sheet loaded them", () => {
+		const start = { right: { type: "start" as const, device: "mac" }, until: NOW + DAY };
+		const linux = {
+			right: { type: "lease" as const, kind: "linux" as const, device: "mac" },
+			until: NOW + DAY,
+		};
+		// A card extended Linux while the sheet was open; it isn't removed.
+		expect(removedTimed([start, linux], [linux])).toEqual([start]);
+		expect(removedTimed([start, linux], dropTimed([start, linux], start.right))).toEqual([
+			start,
+		]);
+		expect(removedTimed([start, linux], [start, linux])).toEqual([]);
+		expect(removedTimed([], [])).toEqual([]);
 	});
 
 	it("keeps a grant made from a pick asking before each lease, and an old one's mode", () => {
@@ -810,11 +826,9 @@ describe("test devices in a grant", () => {
 		const made = { id: "fresh", defaults: DEFAULTS, now: NOW };
 		const planner = v.tables.agent.get("planner")!;
 		const notes = v.tables.agent.get("notes")!;
-		expect(grantWithPick(v, [], planner, notes, "read", made)).toMatchObject({
-			starts: false,
-			tests: "ask",
-			timed: [],
-		});
+		const fresh = grantWithPick(v, [], planner, notes, "read", made);
+		expect(fresh).toMatchObject({ starts: false, tests: "ask" });
+		expect(fresh?.timed ?? []).toEqual([]);
 		const held = grant({
 			id: "g",
 			holder: "planner",

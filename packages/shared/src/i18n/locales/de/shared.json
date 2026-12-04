@@ -1931,5 +1931,16 @@
 	"Only when it has nothing left to wait for": "Nur wenn er auf nichts mehr wartet",
 	"Left running": "Läuft weiter",
 	"Counted as left running: the agent is Done · serving when its turn ends.": "Zählt als Läuft weiter: Der Agent ist Fertig · stellt bereit, wenn seine Runde endet.",
-	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Zählt als Warten: kein Fertig, bis sie enden. Ein Dev-Server, den er nicht markiert hat, hält ihn auf Wartet."
+	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Zählt als Warten: kein Fertig, bis sie enden. Ein Dev-Server, den er nicht markiert hat, hält ihn auf Wartet.",
+	"Test devices": "Testgeräte",
+	"Allowed for a time": "Auf Zeit erlaubt",
+	"Started by": "Gestartet von",
+	"It runs under the Agent access it was started with, which doesn't list the {{kind}}.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der enthält {{kind}} nicht.",
+	"It runs under the Agent access it was started with, which asks you before each lease.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der fragt dich vor jeder Miete.",
+	"It runs under the Agent access it was started with, which lets it start agents, but not this one.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der erlaubt ihm, Agenten zu starten, aber nicht diesen.",
+	"It runs under the Agent access it was started with, which doesn't let it start agents.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der erlaubt ihm nicht, Agenten zu starten.",
+	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "Ein Zeitlimit oder Immer ändert den Agentenzugriff, mit dem er gestartet wurde, für jeden Agenten, der darunter läuft.",
+	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Wird im Agentenzugriff, mit dem er gestartet wurde, unter Testgeräte gespeichert. Dort änderst du es.",
+	"Adds {{what}} to the start rules of the Agent access it was started with.": "Fügt {{what}} zu den Startregeln des Agentenzugriffs hinzu, mit dem er gestartet wurde.",
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Schaltet Agenten starten im Agentenzugriff ein, mit dem er gestartet wurde, für {{what}}."
 }

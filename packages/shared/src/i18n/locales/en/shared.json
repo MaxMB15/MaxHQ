@@ -1931,5 +1931,16 @@
 	"Only when it has nothing left to wait for": "Only when it has nothing left to wait for",
 	"Left running": "Left running",
 	"Counted as left running: the agent is Done · serving when its turn ends.": "Counted as left running: the agent is Done · serving when its turn ends.",
-	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting."
+	"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.": "Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting.",
+	"Test devices": "Test devices",
+	"Allowed for a time": "Allowed for a time",
+	"Started by": "Started by",
+	"It runs under the Agent access it was started with, which doesn't list the {{kind}}.": "It runs under the Agent access it was started with, which doesn't list the {{kind}}.",
+	"It runs under the Agent access it was started with, which asks you before each lease.": "It runs under the Agent access it was started with, which asks you before each lease.",
+	"It runs under the Agent access it was started with, which lets it start agents, but not this one.": "It runs under the Agent access it was started with, which lets it start agents, but not this one.",
+	"It runs under the Agent access it was started with, which doesn't let it start agents.": "It runs under the Agent access it was started with, which doesn't let it start agents.",
+	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "A time limit or Always changes the Agent access it was started with, for every agent that runs under it.",
+	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Saved in the Agent access it was started with, under Test devices. Change it there.",
+	"Adds {{what}} to the start rules of the Agent access it was started with.": "Adds {{what}} to the start rules of the Agent access it was started with.",
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Turns on Start agents in the Agent access it was started with, for {{what}}."
 }
