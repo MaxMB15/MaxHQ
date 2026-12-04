@@ -408,6 +408,35 @@ async fn a_bad_hash_leaves_nothing_published() {
 }
 
 #[tokio::test]
+async fn going_back_a_version_keeps_the_newer_one_until_the_older_is_whole() {
+    let fixture = Fixture::start().await;
+    let temp = Temp::new();
+    let layout = host(&temp);
+    let tool = format!("{}/tool", layout.bin());
+    install(&layout, &release(&fixture, "23.0"), "23.0")
+        .await
+        .unwrap();
+
+    // A download that fails its check leaves the newer one in use.
+    let good = release(&fixture, "22.0");
+    let Source::Archive { files, .. } = &good.source else {
+        unreachable!()
+    };
+    let bad = archive_def(&files[0].url, Some("0".repeat(64)), files[0].size);
+    let err = install(&layout, &bad, "22.0").await.unwrap_err();
+    assert!(matches!(err, InstallError::Checksum { .. }), "{err:?}");
+    assert_eq!(current(&layout).as_deref(), Some("23.0"));
+    assert_eq!(run(&tool), "tool 23.0");
+    assert_eq!(names(&layout), ["23.0", "current", "links"]);
+
+    // Once the older one is whole it's current, with the newer beside it.
+    install(&layout, &good, "22.0").await.unwrap();
+    assert_eq!(current(&layout).as_deref(), Some("22.0"));
+    assert_eq!(run(&tool), "tool 22.0");
+    assert_eq!(names(&layout), ["22.0", "23.0", "current", "links"]);
+}
+
+#[tokio::test]
 async fn a_short_download_leaves_nothing_published() {
     let fixture = Fixture::start().await;
     let temp = Temp::new();
