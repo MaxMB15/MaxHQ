@@ -617,9 +617,9 @@ export function phoneKey(): string {
 
 /**
  * Tells the core which agent is on screen, so no device pushes about it
- * while the app is open. `json` is `{"agent":"<id>"}`, or
- * `{"agent":null}` off an agent's screen. Answers a reply with
- * `data: null`.
+ * while the app is open, and which agents count as watched. `json` is
+ * `{"agent":"<id>","dispatcher":"<id>"}`, with `null` for either one not
+ * on screen. Answers a reply with `data: null`.
  */
 export function presence(json: string): string {
 	const __rb: Uint8Array = uniffiCaller.rustCall(
@@ -1557,7 +1557,7 @@ function uniffiEnsureInitialized() {
 			"uniffi_maxhq_mobile_checksum_func_phone_key"
 		);
 	}
-	if (nativeModule().ubrn_uniffi_maxhq_mobile_checksum_func_presence() !== 62838) {
+	if (nativeModule().ubrn_uniffi_maxhq_mobile_checksum_func_presence() !== 36462) {
 		throw new UniffiInternalError.ApiChecksumMismatch(
 			"uniffi_maxhq_mobile_checksum_func_presence"
 		);

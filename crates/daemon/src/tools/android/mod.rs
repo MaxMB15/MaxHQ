@@ -20,6 +20,10 @@
 //! prompts one at a time, yes only to a licence whose ID and text you
 //! accepted, as [`Licences`] records. Any other licence makes the install
 //! wait, showing its text, until you accept it.
+//!
+//! The `sdkmanager` in command-line tools 23.0 and later asks nothing: it
+//! hands off to Google's Android CLI, which accepts the licences itself.
+//! MaxHQ pins 22.0, and won't run a later one if it finds it.
 
 mod licences;
 mod sdkmanager;
@@ -50,6 +54,10 @@ const JAVA_MIN: u32 = 17;
 
 /// The API level of the system image MaxHQ installs.
 const IMAGE_PLATFORM: &str = "android-36";
+
+/// Why MaxHQ won't run an `sdkmanager` that hands off to the Android CLI.
+const HANDS_OFF: &str = "This sdkmanager hands off to Google's Android CLI, which accepts the \
+                         SDK's licences without showing them to you, so MaxHQ won't run it.";
 
 /// How the Android SDK installs on this device.
 #[derive(Clone, Debug)]
@@ -237,16 +245,24 @@ pub async fn install(
         InstallError::Failed(format!("MaxHQ couldn't set up the SDK folder: {err}"))
     })?;
 
+    let program = format!(
+        "{root}/cmdline-tools/latest/bin/{}",
+        program_file("sdkmanager")
+    );
+    let launcher = std::fs::read(&program)
+        .map_err(|err| InstallError::Failed(format!("MaxHQ couldn't read sdkmanager: {err}")))?;
+    if !sdkmanager::asks_for_licences(&String::from_utf8_lossy(&launcher)) {
+        return Err(InstallError::Failed(HANDS_OFF.to_owned()));
+    }
+
     let run = |args: Vec<String>| {
         let accepted = record.read();
         let java = java.clone();
         let root = root.clone();
+        let program = program.clone();
         async move {
             sdkmanager::run(sdkmanager::Run {
-                program: format!(
-                    "{root}/cmdline-tools/latest/bin/{}",
-                    program_file("sdkmanager")
-                ),
+                program,
                 root,
                 java_home: java,
                 args,
