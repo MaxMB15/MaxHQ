@@ -9,12 +9,15 @@
 //! messages, interrupts, stops and moves.
 //!
 //! The holder of a grant whose call misses asks you on a card in its feed:
-//! Allow once lets the call go, Always adds the agent to the grant's picks
-//! at the level the call needs, and Deny refuses it. A card about an agent
-//! you never named in a message to the holder warns more, puts Deny first
-//! and offers nothing lasting. An agent the holder started reaches only its
-//! own tree and gets a plain refusal, as does a key or a task's run. Cards
-//! live in memory, as the container cards do.
+//! Allow once lets the call go, a time limit lets it reach the agent until
+//! the time you pick, Always adds the agent to the grant's picks at the
+//! level the call needs, and Deny refuses it. While the device asks, an
+//! agent without a grant asks too, and a time limit or Always gives it a
+//! grant that reaches only what you allowed. A card about an agent you
+//! never named in a message to the holder warns more, puts Deny first and
+//! offers nothing past this call. An agent the holder started reaches only
+//! its own tree and gets a plain refusal, as does a key or a task's run.
+//! Cards live in memory, as the container cards do.
 //!
 //! Control you give with a pill comes only from your own app, never from a
 //! tool, the dispatcher, a task, a webhook or a key. It's kept as a pick
@@ -30,7 +33,7 @@ use maxhq_core::tools::agents::WAIT;
 use maxhq_core::tools::Call;
 use maxhq_protocol::agents::{
     AccessLevel, Actor, AgentControls, ControlGrant, ControlUntil, Permission, Pick, PickTarget,
-    PillGrant, Reach,
+    PillGrant, Reach, Timed,
 };
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionKind, AttentionOption};
 use maxhq_protocol::context::InlineRef;
@@ -46,9 +49,9 @@ use maxhq_protocol::timeline::{
 };
 use tracing::warn;
 
+use super::access::{answer_label, card_answer, timed_options, until_after, Answer, MAX_MINUTES};
 use super::agent_tools::{Calling, ONLY_THE_USER};
 use super::consent::Pending;
-use super::folders::picked;
 use super::{refused, Manager};
 use crate::drive::codex::requests::visible;
 
@@ -131,7 +134,7 @@ pub(super) struct ReachAsking {
     item: TimelineItem,
     pending: Pending,
     /// The caller's lead.
-    lead: AgentId,
+    pub(super) lead: AgentId,
     /// The agent it asks to reach.
     target: AgentId,
     /// Where that agent runs.
@@ -140,17 +143,10 @@ pub(super) struct ReachAsking {
     level: AccessLevel,
     /// The Always option's label, when the card offers it.
     always: Option<String>,
-    /// The grant Always adds the agent to.
+    /// The grant Always adds the agent to: the caller's own, or the one
+    /// an agent without a grant gets.
     permission: PermissionId,
     pub(super) until: std::time::Instant,
-}
-
-/// An answer to a card.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Answer {
-    Once,
-    Always,
-    Deny,
 }
 
 impl Manager {
@@ -391,11 +387,13 @@ impl Manager {
             return self.reply_now(pending.reply, Err(reason));
         }
         let caller = pending.caller;
+        let stored = self.agent_tools.permissions.contains_key(&permission.id);
+        let asked = !stored && self.access_asker(caller, permission).is_some();
         let asks = refusal.asks()
             && permission.holder == caller.actor
             && !holds_only_pills(permission)
             && permission.id != rules::read_right_id()
-            && self.agent_tools.permissions.contains_key(&permission.id)
+            && (stored || asked)
             && (here || need.act == ReachAct::Move);
         let feed = caller
             .agent
@@ -404,13 +402,14 @@ impl Manager {
         let Some(lead) = feed else {
             return self.reply_now(pending.reply, Err(refusal.to_string()));
         };
-        if self.agent_tools.reach_asks.iter().any(|a| a.lead == lead) {
+        if self.asks_already(lead) {
             return self.reply_now(pending.reply, Err(ONE_AT_A_TIME.into()));
         }
         let message = match &pending.call {
             Call::SendAgent(message) => Some(quote(&visible(&message.text))),
             _ => None,
         };
+        let named = self.pinned(lead, agent);
         let ask = ReachAsk {
             caller: self.agent_title(lead),
             agent,
@@ -422,13 +421,15 @@ impl Manager {
             mode: self.mode_of(agent),
             device: self.booked_name(need.device),
             elsewhere: !here,
-            named: self.pinned(lead, agent),
+            named,
             read_last: (self.agent_tools.last_read.get(&lead))
                 .filter(|read| **read != agent)
                 .map(|read| self.agent_title(*read)),
             message,
             picked: permission.reach() == Reach::Picked,
             has,
+            timed: named.is_some(),
+            granted: stored,
         };
         let always = ask.named.is_some().then(|| always_label(&ask));
         let question = reach_question(&ask, always.as_deref(), &TimeZone::system());
@@ -464,8 +465,9 @@ impl Manager {
     /// Answers a card about an agent's reach. Only a person can, so an
     /// agent's tool route hears there's no such event, and an answer the
     /// card doesn't offer leaves it open. A notification's buttons send
-    /// Allow once or Deny. Always widens the grant for good, so a phone
-    /// whose switch is off can't pick it, as it can't give control.
+    /// Allow once, For 1 hour or Deny. Always widens the grant for good, so
+    /// a phone whose switch is off can't pick it, as it can't give control;
+    /// a time limit ends by itself, so it can.
     pub(super) fn answer_reach_card(
         &mut self,
         conn: u64,
@@ -482,40 +484,43 @@ impl Manager {
             return AnswerOutcome::UnknownEvent;
         };
         let always = self.agent_tools.reach_asks[index].always.clone();
-        let pick = match answer {
-            AttentionAnswer::Option { id } if id == ALLOW_ONCE_ID => Answer::Once,
-            AttentionAnswer::Option { id } if id == DENY_ID => Answer::Deny,
-            AttentionAnswer::Dismiss => Answer::Deny,
-            _ => match picked(answer, QUESTION) {
-                Some(ALLOW_ONCE) => Answer::Once,
-                Some(DENY) => Answer::Deny,
-                Some(pick) if always.as_deref() == Some(pick) => Answer::Always,
-                _ => return AnswerOutcome::UnknownEvent,
-            },
+        let Some(pick) = card_answer(answer, QUESTION, always.as_deref()) else {
+            return AnswerOutcome::UnknownEvent;
         };
         if pick == Answer::Always && self.held_back(conn) {
             return AnswerOutcome::UnknownEvent;
         }
         let asking = self.agent_tools.reach_asks.swap_remove(index);
         self.record_answer(event, key, by);
-        let label = match pick {
-            Answer::Once => ALLOW_ONCE.to_owned(),
-            Answer::Deny => DENY.to_owned(),
-            Answer::Always => always.unwrap_or_default(),
-        };
+        let label = answer_label(pick, always.as_deref().unwrap_or_default());
         self.close_timed_card(asking.event, asking.item, QUESTION, Some(vec![label]));
-        if pick == Answer::Deny {
-            self.drop_passes(Some(asking.lead));
-            self.reply_now(asking.pending.reply, Err(DENIED.into()));
-            return AnswerOutcome::Accepted;
-        }
-        if pick == Answer::Always {
-            self.keep_pick(
-                asking.permission,
-                asking.target,
-                asking.device,
-                asking.level,
-            );
+        let (permission, target, device, level) = (
+            asking.permission,
+            asking.target,
+            asking.device,
+            asking.level,
+        );
+        match pick {
+            Answer::Deny => {
+                self.drop_passes(Some(asking.lead));
+                self.reply_now(asking.pending.reply, Err(DENIED.into()));
+                return AnswerOutcome::Accepted;
+            }
+            Answer::Once => {}
+            Answer::For(minutes) => {
+                let mut kept = self.kept_grant(Some(permission), asking.lead);
+                let until = until_after(self.clock.wall(), minutes.min(MAX_MINUTES));
+                let right = Timed::Agent {
+                    agent: target,
+                    device,
+                    level,
+                };
+                rules::add_timed(&mut kept, right, until);
+                if let ActionOutcome::Refused { reason } = self.grant(kept) {
+                    warn!(%reason, %permission, "couldn't let the agent reach another for a time");
+                }
+            }
+            Answer::Always => self.keep_pick(permission, asking.lead, target, device, level),
         }
         self.agent_tools.passes.insert((asking.lead, asking.target));
         let Pending {
@@ -544,19 +549,19 @@ impl Manager {
     }
 
     /// Adds `agent` on `device` to a grant's picks at `level`, as Always
-    /// does. A grant that reaches only its own agents now reaches the ones
-    /// you picked too, so the picks it kept while they didn't count go,
-    /// and only the one you allowed counts.
+    /// does: the caller's own, or for `lead` without one, the one it gets.
+    /// A grant that reaches only its own agents now reaches the ones you
+    /// picked too, so the picks it kept while they didn't count go, and only
+    /// the one you allowed counts.
     fn keep_pick(
         &mut self,
         permission: PermissionId,
+        lead: AgentId,
         agent: AgentId,
         device: DeviceId,
         level: AccessLevel,
     ) {
-        let Some(mut kept) = self.agent_tools.permissions.get(&permission).cloned() else {
-            return;
-        };
+        let mut kept = self.kept_grant(Some(permission), lead);
         match kept.reach() {
             Reach::All => return,
             Reach::Own => {
@@ -726,9 +731,24 @@ impl Manager {
     /// Stores a permission the app sent. Pills come only with
     /// [`Self::grant_control`], so the copy keeps its own and takes none
     /// from the app. An app from before reach sends none, so the copy
-    /// keeps the reach, picks and start switch it can't show.
+    /// keeps the reach, picks and start switch it can't show; one from
+    /// before test devices had a mode keeps the rights you gave for a time,
+    /// and the mode while its kinds stay as they were. A right for a time
+    /// ends within the longest time limit.
     pub(super) fn granted(&mut self, mut permission: Permission) -> ActionOutcome {
         permission.picks.retain(|pick| pick.pill.is_none());
+        let latest = until_after(self.clock.wall(), MAX_MINUTES);
+        if let Some(old) = self.agent_tools.permissions.get(&permission.id)
+            && permission.tests.is_none()
+        {
+            if permission.test_kinds == old.test_kinds {
+                permission.tests = old.tests;
+            }
+            permission.timed.clone_from(&old.timed);
+        }
+        for kept in &mut permission.timed {
+            kept.until = Timestamp(kept.until.0.min(latest.0));
+        }
         if let Some(old) = self.agent_tools.permissions.get(&permission.id) {
             if !permission.uses_reach() && old.uses_reach() {
                 permission.reach = old.reach;
@@ -884,6 +904,7 @@ impl Manager {
         let entity = Entity::AgentControls(AgentControls {
             device: self.device,
             grants,
+            changed_at: self.agent_tools.changed_at,
         });
         if self
             .hub
@@ -1201,13 +1222,18 @@ pub(super) fn reach_question(ask: &ReachAsk, always: Option<&str>, zone: &TimeZo
             remember: None,
             edit: None,
             reach: Some(ask.clone()),
+            access: None,
         }),
     }
 }
 
-/// The buttons a notification can offer: Allow once and Deny, never
-/// Always, so a quick tap can't widen access for good.
+/// The buttons a notification can offer: for an agent you named, Allow
+/// once, For 1 hour and Deny; for one you didn't, Deny and Allow once.
+/// Never Always, so a quick tap can't widen access for good.
 fn card_options(named: bool) -> Vec<AttentionOption> {
+    if named {
+        return timed_options();
+    }
     let once = AttentionOption {
         id: ALLOW_ONCE_ID.to_owned(),
         label: ALLOW_ONCE.to_owned(),
@@ -1218,11 +1244,7 @@ fn card_options(named: bool) -> Vec<AttentionOption> {
         label: DENY.to_owned(),
         kind: Some("reject_once".to_owned()),
     };
-    if named {
-        vec![once, deny]
-    } else {
-        vec![deny, once]
-    }
+    vec![deny, once]
 }
 
 /// `at` as a time of day in `zone`, such as 10:42.

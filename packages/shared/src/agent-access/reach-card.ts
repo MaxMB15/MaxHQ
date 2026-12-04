@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The card an agent's call opens when it reaches past its grant, in the
-// reader's language. maxd words the question in English and sends the
-// facts as `consent.reach`; a client words the card from those facts, and
-// answers with the English labels maxd sent, which it matches on.
+// The card an agent's call opens when it reaches past its grant, or
+// reaches another agent without one, in the reader's language. maxd words
+// the question in English and sends the facts as `consent.reach`; a client
+// words the card from those facts, and answers with the English labels
+// maxd sent, which it matches on. A card that offers Always offers a time
+// limit too when maxd takes one, answered by its option ID.
 
 import { t } from "../i18n";
 import { MODE_LABEL } from "../settings/permission";
 import { formatClock } from "../status/format";
+import type { AnswerKind } from "./access-card";
 
 import type { PermissionMode, Question, ReachAsk } from "../bindings";
 
@@ -21,8 +24,13 @@ export const DENY = "Deny";
 
 /** One answer on the card. */
 export type ReachOption = {
-	/** The label to answer with, as maxd sent it. */
-	readonly answer: string;
+	/** Which answer it is. */
+	readonly kind: AnswerKind;
+	/**
+	 * The label to answer with, as maxd sent it, or null for Time limit,
+	 * which asks how long first and answers with `timeLimitAnswer`.
+	 */
+	readonly answer: string | null;
 	/** The label to show. */
 	readonly label: string;
 	/** What it does, in a line. */
@@ -50,7 +58,7 @@ export type ReachCard = {
 	readonly strong: boolean;
 	/** The details to judge it by, in order. */
 	readonly facts: readonly { readonly label: string; readonly value: string }[];
-	/** The answers, in the order maxd put them. */
+	/** The answers, in the order maxd put them, with Time limit after Allow once. */
 	readonly options: readonly ReachOption[];
 };
 
@@ -80,6 +88,11 @@ export const reachTitle = (ask: ReachAsk): string => {
 
 /** What the caller reaches now. */
 const opening = (ask: ReachAsk): string => {
+	if (!granted(ask)) {
+		return t("{{caller}} has no Agent access, so it asks you each time.", {
+			caller: ask.caller,
+		});
+	}
 	if (ask.has === "read" && ask.level === "control") {
 		return t("{{caller}} may read {{target}} but not control it.", {
 			caller: ask.caller,
@@ -230,10 +243,45 @@ export const reachSummary = (ask: ReachAsk): string => {
 	return t("{{title}}. {{risk}} Hold to answer.", { title: reachTitle(ask), risk: short() });
 };
 
+/** Whether the caller holds a grant. A maxd that doesn't say asked only those. */
+const granted = (ask: ReachAsk): boolean => ask.granted ?? true;
+
+/** The Time limit answer, which a card offering Always offers too when maxd takes one. */
+const timeOption = (ask: ReachAsk): ReachOption => ({
+	kind: "time",
+	answer: null,
+	label: t("Time limit"),
+	description:
+		ask.level === "control"
+			? t("Lets it message and control {{target}} until a time you pick.", {
+					target: ask.target,
+				})
+			: t("Lets it read {{target}} until a time you pick.", { target: ask.target }),
+	allows: true,
+	lasting: false,
+});
+
+/** What Always keeps, in a line. */
+const alwaysDescription = (ask: ReachAsk): string => {
+	if (!granted(ask)) {
+		return ask.level === "control"
+			? t("Gives it Agent access that controls only {{target}}. Change it there.", {
+					target: ask.target,
+				})
+			: t("Gives it Agent access that reads only {{target}}. Change it there.", {
+					target: ask.target,
+				});
+	}
+	return ask.level === "control"
+		? t("Adds it to what this agent may control, for good.")
+		: t("Adds it to what this agent may read, for good.");
+};
+
 /** One of the answers maxd offered, in the reader's language. */
 const optionOf = (ask: ReachAsk, answer: string): ReachOption => {
 	if (answer === ALLOW_ONCE) {
 		return {
+			kind: "once",
 			answer,
 			label: t("Allow once"),
 			description: t("Lets this call go, this once."),
@@ -243,6 +291,7 @@ const optionOf = (ask: ReachAsk, answer: string): ReachOption => {
 	}
 	if (answer === DENY) {
 		return {
+			kind: "deny",
 			answer,
 			label: t("Deny"),
 			description: t("Refuses this call."),
@@ -251,12 +300,10 @@ const optionOf = (ask: ReachAsk, answer: string): ReachOption => {
 		};
 	}
 	return {
+		kind: "always",
 		answer,
 		label: alwaysLabel(ask),
-		description:
-			ask.level === "control"
-				? t("Adds it to what this agent may control, for good.")
-				: t("Adds it to what this agent may read, for good."),
+		description: alwaysDescription(ask),
 		allows: true,
 		lasting: true,
 	};
@@ -265,8 +312,9 @@ const optionOf = (ask: ReachAsk, answer: string): ReachOption => {
 /**
  * The card for `ask`, with the answers maxd offered as `offered`, its
  * English labels. A card about an agent you named offers Allow once,
- * Always and Deny; one about an agent you never named puts Deny first and
- * offers nothing lasting, which maxd decides and this keeps.
+ * Always and Deny, and Time limit after Allow once when maxd takes one;
+ * one about an agent you never named puts Deny first and offers nothing
+ * lasting, which maxd decides and this keeps.
  */
 export const reachCard = (ask: ReachAsk, offered: readonly string[]): ReachCard => {
 	const facts = [
@@ -282,6 +330,10 @@ export const reachCard = (ask: ReachAsk, offered: readonly string[]): ReachCard 
 		named: reachNamedLine(ask),
 		strong: ask.named === null,
 		facts,
-		options: offered.map((answer) => optionOf(ask, answer)),
+		options: offered.flatMap((answer) => {
+			const option = optionOf(ask, answer);
+			const timed = ask.timed === true && offered.length > 2;
+			return option.kind === "once" && timed ? [option, timeOption(ask)] : [option];
+		}),
 	};
 };

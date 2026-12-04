@@ -182,6 +182,8 @@ impl Harness {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         })
         .await
     }

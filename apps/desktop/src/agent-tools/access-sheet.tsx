@@ -28,11 +28,13 @@ import type {
 	Permission,
 	PickTarget,
 	Reach,
+	Timestamp,
 } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { controlFailure, takeBackGrant } from "@maxhq/shared/agent-access/control";
 import {
 	dropPick,
+	dropTimed,
 	grantOf,
 	holderName,
 	levelWord,
@@ -44,9 +46,12 @@ import {
 	reachDraft,
 	reacherLine,
 	reachWord,
+	revokeLine,
 	setPick,
 	startsSummary,
 	takesAgentAccess,
+	takesTestDevices,
+	timedRows,
 	wideWarning,
 	withReach,
 } from "@maxhq/shared/agent-access/grant";
@@ -64,6 +69,7 @@ import {
 	useRefreshAgentTools,
 } from "./queries";
 import { ScopeFields } from "./scope-fields";
+import { SECTION_HEADING, TestDevicesSection } from "./test-devices";
 
 export { canAllow } from "@maxhq/shared/agent-tools/scope";
 
@@ -254,6 +260,44 @@ const AddPick = ({
 	);
 };
 
+/**
+ * The rights you gave a grant for a time from a card, each with its end and
+ * a Remove that takes it off once you save. Nothing while there are none.
+ */
+const TimedRights = ({
+	draft,
+	now,
+	onChange,
+}: {
+	draft: ReachDraft;
+	now: Timestamp;
+	onChange: (change: Partial<ReachDraft>) => void;
+}) => {
+	const { t } = useI18n();
+	const view = useView((s) => s.view);
+	const rows = timedRows(view, draft.timed, now);
+	if (rows.length === 0) return null;
+	return (
+		<section aria-label={t("Allowed for a time")} className="flex flex-col gap-1.5">
+			<Label>{t("Allowed for a time")}</Label>
+			<ul className="flex flex-col gap-1.5">
+				{rows.map((row) => (
+					<ReachRow key={row.key} title={row.title} detail={row.detail}>
+						<button
+							type="button"
+							aria-label={t("Remove {{name}}", { name: row.title })}
+							onClick={() => onChange({ timed: dropTimed(draft.timed, row.right) })}
+							className={SECONDARY}
+						>
+							{t("Remove")}
+						</button>
+					</ReachRow>
+				))}
+			</ul>
+		</section>
+	);
+};
+
 const TITLE = "text-[15px] font-[650] text-foreground-strong";
 const HINT = "text-[11.5px] text-muted-foreground";
 
@@ -288,11 +332,18 @@ const Form = ({
 	const [busy, setBusy] = useState(false);
 	const home = holder.home;
 	const takes = home !== null && takesAgentAccess(view, home);
+	const modes = home !== null && takesTestDevices(view, home);
 	const now = useNow(60_000);
+	// A grant that starts no agents needs no vendor, account or place.
 	const parsed =
 		home === null
 			? null
-			: permissionFrom(offeredOnly(view, draft), { id, holder: holder.actor, home }, now);
+			: permissionFrom(
+					offeredOnly(view, draft),
+					{ id, holder: holder.actor, home },
+					now,
+					!takes || reach.starts
+				);
 
 	const act = async (
 		what: string,
@@ -336,6 +387,7 @@ const Form = ({
 		<ScopeFields
 			draft={draft}
 			expiry={expiry}
+			tests={!takes}
 			onChange={(next) => {
 				setDraft(next);
 				setError(null);
@@ -350,9 +402,9 @@ const Form = ({
 					<ConfirmButton
 						label={t("Revoke")}
 						question={
-							takes
-								? t("It can't start or reach other agents after this.")
-								: t("It can't start agents after this.")
+							home === null
+								? t("It can't start agents after this.")
+								: revokeLine(view, home)
 						}
 						confirm={t("Revoke")}
 						disabled={busy}
@@ -420,6 +472,8 @@ const Form = ({
 					{[holder.name, holder.detail].filter(Boolean).join(" · ")}
 				</Dialog.Description>
 			</div>
+
+			<h3 className={SECTION_HEADING}>{t("Other agents")}</h3>
 
 			<section aria-label={t("Start agents")} className="flex flex-col gap-2">
 				<div className="flex items-start justify-between gap-3">
@@ -574,6 +628,21 @@ const Form = ({
 					/>
 				) : null}
 			</section>
+
+			<div className="border-t border-border" />
+
+			<TestDevicesSection
+				modes={modes}
+				draft={draft}
+				reach={reach}
+				onKinds={(testKinds) => {
+					setDraft({ ...draft, testKinds });
+					setError(null);
+				}}
+				onReach={editReach}
+			/>
+
+			<TimedRights draft={reach} now={now} onChange={editReach} />
 
 			<section aria-label={t("Expires after")} className="flex flex-col gap-1.5">
 				<Label>{t("Expires after")}</Label>

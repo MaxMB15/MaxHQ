@@ -13,8 +13,7 @@ import { StyleSheet, Text, View } from "react-native";
 import type { AttentionAnswer, Question, ReachAsk } from "@maxhq/shared/bindings";
 
 import { color, font, radius, size } from "../../theme";
-import { Button } from "../../ui/Button";
-import { NeedsSwitch } from "../phone/everything";
+import { AskButtons } from "./AskButtons";
 import { Facts } from "./ConsentBlock";
 import { reachShown } from "./reach";
 
@@ -47,25 +46,7 @@ export const ReachBlock = ({
 			) : null}
 			<Text style={card.strong ? styles.strong : styles.named}>{card.named}</Text>
 			<Facts facts={card.facts} />
-			<View style={styles.buttons}>
-				{buttons.map((button) => (
-					<Button
-						key={button.key}
-						label={button.label}
-						tone={button.tone}
-						hint={button.description}
-						grow={1}
-						disabled={busy}
-						onPress={() => onSubmit(button.answer)}
-					/>
-				))}
-			</View>
-			{held ? (
-				<View>
-					<Text style={styles.note}>{t("This phone can't give lasting access.")}</Text>
-					<NeedsSwitch />
-				</View>
-			) : null}
+			<AskButtons buttons={buttons} held={held} busy={busy} onSubmit={onSubmit} />
 		</View>
 	);
 };
@@ -86,6 +67,4 @@ const styles = StyleSheet.create({
 	message: { color: color.foreground, fontFamily: font.mono, fontSize: size.meta },
 	named: { color: color.secondaryForeground, fontSize: size.small },
 	strong: { color: color.errorText, fontSize: size.small, fontWeight: "600" },
-	buttons: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-	note: { color: color.connectingText, fontSize: size.small, fontWeight: "500" },
 });

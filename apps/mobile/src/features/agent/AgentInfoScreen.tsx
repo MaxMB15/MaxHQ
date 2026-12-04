@@ -17,6 +17,7 @@ import { useEffect } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useStore } from "zustand";
 
+import { accessChip } from "@maxhq/shared/agent-access/grant";
 import { canAllow, limitsLine } from "@maxhq/shared/agent-tools/scope";
 import { modelLabel, sessionIdName } from "@maxhq/shared/agent-view/controls";
 import { movedBanner } from "@maxhq/shared/agent-view/move-agent";
@@ -110,10 +111,13 @@ const ContextRow = ({ context }: { context: NonNullable<Agent["context"]> }) => 
 	);
 };
 
-/** Whether it may run agents: what it may run, with Revoke, or that the Mac allows it. */
+/**
+ * Its Agent access: what it may do, as the desktop's chip says it, and what
+ * it may run, with Revoke, or that the Mac allows it.
+ */
 const AllowedCard = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
-	const { source } = useServices();
+	const { source, view } = useServices();
 	const read = useStore(permissions, (s) => s.list !== null);
 	const held = useHeldPermission(agent);
 	const now = useNow(30_000);
@@ -121,7 +125,7 @@ const AllowedCard = ({ agent }: { agent: Agent }) => {
 		<Card>
 			<CardRow
 				first
-				label={t("Can run agents")}
+				label={held ? accessChip(held) : t("Agent access")}
 				note={
 					held
 						? limitsLine(held.limits, now)
@@ -135,7 +139,7 @@ const AllowedCard = ({ agent }: { agent: Agent }) => {
 						label={t("Revoke")}
 						tone="danger"
 						small
-						onPress={() => askRevoke(source, held)}
+						onPress={() => askRevoke(source, view.getState().view, held)}
 					/>
 				) : null}
 			</CardRow>

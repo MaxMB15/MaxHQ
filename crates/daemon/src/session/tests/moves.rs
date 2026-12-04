@@ -160,6 +160,8 @@ async fn allow_both(mac: &mut Harness, devbox: &mut Harness, lead: AgentId) {
         reach: None,
         picks: Vec::new(),
         starts: true,
+        tests: None,
+        timed: Vec::new(),
     };
     devbox.give(permission.clone()).await;
     mac.give(permission).await;

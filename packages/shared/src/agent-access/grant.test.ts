@@ -3,17 +3,29 @@
 
 import { describe, expect, it } from "vitest";
 
-import { AGENT_ACCESS_SINCE, type ControlGrant, type Entity, type Permission } from "../bindings";
+import {
+	ACCESS_ASK_SINCE,
+	AGENT_ACCESS_SINCE,
+	type ControlGrant,
+	type Entity,
+	type Permission,
+} from "../bindings";
+import { heldBy } from "../agent-tools/scope";
 import { NO_LIMITS } from "../data/source";
 import { agent, device, entities, link, NOW, project, workspace } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
 import {
+	accessChip,
 	activePicks,
+	dropTimed,
 	expiresLine,
+	grantOf,
 	grantRows,
 	grantWithPick,
 	holdsControl,
+	kindHosts,
+	leasesTestDevices,
 	pickChoices,
 	pickNote,
 	reachCandidates,
@@ -23,9 +35,15 @@ import {
 	reachLine,
 	reachOver,
 	reachWord,
+	revokeLine,
 	startsLine,
 	startsSummary,
 	takesAgentAccess,
+	takesTestDevices,
+	TEST_DEVICES,
+	testDevices,
+	testsLine,
+	timedRows,
 	wideBanner,
 	wideWarning,
 	withoutAgent,
@@ -51,7 +69,7 @@ const grant = (
 	holder: { kind: "agent", agent: over.holder },
 });
 
-const view = (extra: Entity[] = [], protocol = AGENT_ACCESS_SINCE) =>
+const view = (extra: Entity[] = [], protocol: number = AGENT_ACCESS_SINCE) =>
 	applySnapshot({
 		seq: 1,
 		entities: [
@@ -98,8 +116,14 @@ const view = (extra: Entity[] = [], protocol = AGENT_ACCESS_SINCE) =>
 const pill = { until: "revoked" as const, message: null, at: NOW - 5 * 60_000 };
 
 describe("reachDraft and withReach", () => {
-	it("starts a new grant at its own agents, allowed to start agents", () => {
-		expect(reachDraft(undefined)).toEqual({ reach: "own", picks: [], starts: true });
+	it("starts a new grant at its own agents, starting none and asking before each lease", () => {
+		expect(reachDraft(undefined)).toEqual({
+			reach: "own",
+			picks: [],
+			starts: false,
+			tests: "ask",
+			timed: [],
+		});
 	});
 
 	it("reads a grant saved before reach as All", () => {
@@ -118,18 +142,21 @@ describe("reachDraft and withReach", () => {
 				},
 			],
 		});
-		const own = withReach(held, { reach: "own", picks: [], starts: false });
+		const rest = { tests: "ask" as const, timed: [] };
+		const own = withReach(held, { reach: "own", picks: [], starts: false, ...rest });
 		expect(own).toMatchObject({ reach: "own", picks: [], starts: false });
 		const picked = withReach(held, {
 			reach: "picked",
 			picks: [{ target: { type: "project", project: "p-site" } }],
 			starts: true,
+			...rest,
 		});
 		expect(picked.picks).toEqual([
 			{ target: { type: "project", project: "p-site" }, level: "read" },
 		]);
 		expect(
-			withReach(held, { reach: "all", picks: picked.picks ?? [], starts: true }).picks
+			withReach(held, { reach: "all", picks: picked.picks ?? [], starts: true, ...rest })
+				.picks
 		).toEqual([]);
 	});
 });
@@ -723,5 +750,179 @@ describe("holdsControl on two devices", () => {
 		expect(
 			holdsControl(reachView(), [permission({ id: "p-planner" })], "planner", "gone")
 		).toBe(false);
+	});
+});
+
+describe("test devices in a grant", () => {
+	const hosting = (device: string, kinds: string[]): Entity =>
+		({
+			entity: "device_settings",
+			device,
+			default_permission: "auto",
+			workspace_network: null,
+			workspace_pool: null,
+			test_hosts: { kinds },
+		}) as Entity;
+
+	it("reads a grant saved without a mode as Allowed when it lists kinds, else Ask", () => {
+		expect(testDevices({ test_kinds: ["ios_simulator"] })).toBe("allowed");
+		expect(testDevices({})).toBe("ask");
+		expect(testDevices({ test_kinds: [] })).toBe("ask");
+		expect(testDevices({ tests: "off", test_kinds: ["linux"] })).toBe("off");
+		expect(testDevices({ tests: "ask", test_kinds: ["linux"] })).toBe("ask");
+	});
+
+	it("leases without asking only under Allowed with a kind", () => {
+		expect(leasesTestDevices({ tests: "allowed", test_kinds: ["linux"] })).toBe(true);
+		expect(leasesTestDevices({ tests: "allowed", test_kinds: [] })).toBe(false);
+		expect(leasesTestDevices({ tests: "ask", test_kinds: ["linux"] })).toBe(false);
+	});
+
+	it("offers Ask each time, Allowed and Off, each with a hint", () => {
+		expect(TEST_DEVICES.map((choice) => [choice.value, choice.label])).toEqual([
+			["ask", "Ask each time"],
+			["allowed", "Allowed"],
+			["off", "Off"],
+		]);
+		expect(TEST_DEVICES.every((choice) => choice.hint.length > 0)).toBe(true);
+	});
+
+	it("reads and sends the mode and the timed rights with the reach", () => {
+		const timed = [{ right: { type: "start" as const, device: "mac" }, until: NOW + DAY }];
+		const held = grant({
+			id: "g",
+			holder: "planner",
+			reach: "own",
+			starts: false,
+			tests: "allowed",
+			test_kinds: ["linux"],
+			timed,
+		});
+		const draft = reachDraft(held);
+		expect(draft).toMatchObject({ starts: false, tests: "allowed", timed });
+		const sent = withReach(held, { ...draft, tests: "off", timed: [] });
+		expect(sent).toMatchObject({ tests: "off", timed: [], test_kinds: ["linux"] });
+		expect(withReach(held, draft).timed).toEqual(timed);
+	});
+
+	it("keeps a grant made from a pick asking before each lease, and an old one's mode", () => {
+		const v = view();
+		const made = { id: "fresh", defaults: DEFAULTS, now: NOW };
+		const planner = v.tables.agent.get("planner")!;
+		const notes = v.tables.agent.get("notes")!;
+		expect(grantWithPick(v, [], planner, notes, "read", made)).toMatchObject({
+			starts: false,
+			tests: "ask",
+			timed: [],
+		});
+		const held = grant({
+			id: "g",
+			holder: "planner",
+			reach: "own",
+			starts: false,
+			test_kinds: ["macos"],
+		});
+		expect(grantWithPick(v, [held], planner, notes, "read", made)).toMatchObject({
+			tests: "allowed",
+			test_kinds: ["macos"],
+		});
+	});
+
+	it("words the chip for starts, test devices, both or neither", () => {
+		const base = { id: "g", holder: "planner", reach: "own" as const };
+		expect(accessChip(grant({ ...base, starts: true }))).toBe("Can run agents");
+		expect(
+			accessChip(grant({ ...base, starts: false, tests: "allowed", test_kinds: ["linux"] }))
+		).toBe("Can use test devices");
+		expect(
+			accessChip(grant({ ...base, starts: true, tests: "allowed", test_kinds: ["linux"] }))
+		).toBe("Can run agents · Test devices");
+		expect(accessChip(grant({ ...base, starts: false, tests: "ask" }))).toBe("Agent access");
+	});
+
+	it("lists the timed rights soonest end first, without ended ones, and drops one", () => {
+		const v = view();
+		const lease = { type: "lease" as const, kind: "ios_simulator" as const, device: "mac" };
+		const start = { type: "start" as const, device: "mac" };
+		const read = {
+			type: "agent" as const,
+			agent: "notes",
+			device: "mac",
+			level: "read" as const,
+		};
+		const control = { ...read, level: "control" as const };
+		const timed = [
+			{ right: start, until: NOW + 4 * 60 * 60_000 },
+			{ right: lease, until: NOW + 15 * 60_000 },
+			{ right: read, until: NOW - 1 },
+			{ right: control, until: NOW + DAY },
+		];
+		const rows = timedRows(v, timed, NOW);
+		expect(rows.map((row) => row.title)).toEqual([
+			"iOS Simulator leases on this Mac",
+			"Starting agents on this Mac",
+			"Message and control Release notes",
+		]);
+		expect(rows[0]?.detail).toMatch(/^Until /);
+		expect(new Set(rows.map((row) => row.key)).size).toBe(3);
+		expect(dropTimed(timed, start).map((kept) => kept.right)).toEqual([lease, read, control]);
+		expect(dropTimed(timed, read).map((kept) => kept.right)).toEqual([start, lease, control]);
+	});
+
+	it("names the grant's devices that host a kind", () => {
+		const v = view([hosting("mac", ["ios_simulator", "macos"]), hosting("box", ["linux"])]);
+		expect(kindHosts(v, ["mac", "box"], "ios_simulator")).toEqual(["this Mac"]);
+		expect(kindHosts(v, ["mac", "box"], "linux")).toEqual(["Devbox"]);
+		expect(kindHosts(v, ["mac"], "linux")).toEqual([]);
+	});
+
+	it("takes the mode from a maxd at ACCESS_ASK_SINCE on", () => {
+		expect(takesTestDevices(view([], ACCESS_ASK_SINCE), "mac")).toBe(true);
+		expect(takesTestDevices(view([], ACCESS_ASK_SINCE - 1), "mac")).toBe(false);
+	});
+
+	it("words what revoking takes away by what the device's maxd keeps", () => {
+		expect(revokeLine(view([], ACCESS_ASK_SINCE), "mac")).toBe(
+			"It can't start or reach other agents or use test devices after this without asking you."
+		);
+		expect(revokeLine(view([], AGENT_ACCESS_SINCE), "mac")).toBe(
+			"It can't start or reach other agents after this."
+		);
+		expect(revokeLine(view(), "box")).toBe("It can't start agents after this.");
+	});
+
+	it("says whether a grant leases test devices in the Settings table", () => {
+		const base = { id: "g", holder: "planner" };
+		expect(testsLine(grant(base))).toBe("Ask each time");
+		expect(testsLine(grant({ ...base, tests: "off" }))).toBe("Off");
+		expect(
+			testsLine(grant({ ...base, tests: "allowed", test_kinds: ["ios_simulator", "linux"] }))
+		).toBe("iOS Simulator and Linux");
+	});
+
+	it("finds the grant that gives more than pills before one holding only pills", () => {
+		const pills = grant({
+			id: "pills",
+			holder: "planner",
+			reach: "own",
+			starts: false,
+			picks: [
+				{
+					target: { type: "agent", agent: "notes", device: "mac" },
+					level: "control",
+					pill,
+				},
+			],
+		});
+		const asked = grant({
+			id: "asked",
+			holder: "planner",
+			reach: "own",
+			starts: false,
+			tests: "ask",
+		});
+		expect(grantOf([pills, asked], { kind: "agent", agent: "planner" })?.id).toBe("asked");
+		expect(heldBy([pills, asked], "planner")?.id).toBe("asked");
+		expect(heldBy([pills], "planner")?.id).toBe("pills");
 	});
 });

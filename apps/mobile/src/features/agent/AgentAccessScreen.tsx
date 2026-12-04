@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Max Boksem
 
 // An agent's access, from its More sheet: what its grant reaches, with a
-// banner while it reaches every agent on its devices, and who can reach
-// the agent. maxd takes reach, picks and Start agents only from the Mac,
-// so the phone shows them and says so; it revokes the grant and takes back
-// control given with a pill.
+// banner while it reaches every agent on its devices, its test devices and
+// what you allowed it for a time where the device's maxd keeps them, and
+// who can reach the agent. maxd takes reach, picks, Start agents and test
+// devices only from the Mac, so the phone shows them and says so; it
+// revokes the grant and takes back control given with a pill.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -13,6 +14,7 @@ import { useEffect, useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useStore } from "zustand";
 
+import { takesTestDevices } from "@maxhq/shared/agent-access/grant";
 import { canAllow } from "@maxhq/shared/agent-tools/scope";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -26,7 +28,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { CardBody } from "../devices/section";
 import { tc } from "../macs/wording";
-import { type AccessRow, heldAccess, reachedBy } from "./access";
+import { type AccessRow, heldAccess, heldTests, reachedBy } from "./access";
 import { askRevoke } from "./AgentMore";
 import { useTakeBack } from "./ControlChips";
 import { heldPermission, loadPermissions, permissions } from "./permissions";
@@ -94,6 +96,11 @@ const Access = ({
 		() => (held ? heldAccess(view, agent, held, now) : null),
 		[view, agent, held, now]
 	);
+	// A maxd from before the test devices mode keeps neither it nor timed rights.
+	const tests = useMemo(
+		() => (held && takesTestDevices(view, held.home) ? heldTests(view, held, now) : null),
+		[view, held, now]
+	);
 	const reached = useMemo(
 		() => (list ? reachedBy(view, list, agent, now) : null),
 		[view, list, agent, now]
@@ -148,11 +155,28 @@ const Access = ({
 										label={t("Revoke")}
 										tone="danger"
 										small
-										onPress={() => askRevoke(source, held)}
+										onPress={() => askRevoke(source, view, held)}
 									/>
 								</CardRow>
 							</>
 						)}
+					</Card>
+				) : null}
+				{allows && tests ? (
+					<Card title={t("Test devices")} note={tc("Change test devices on the Mac.")}>
+						<CardRow label={tests.mode} note={tests.hint} />
+						{tests.kinds.map((kind) => (
+							<CardRow key={kind.kind} label={kind.name} note={kind.hosts} />
+						))}
+					</Card>
+				) : null}
+				{allows && tests && tests.timed.length > 0 ? (
+					<Card title={t("Allowed for a time")} note={tc("Remove one early on the Mac.")}>
+						{tests.timed.map((row) => (
+							<CardRow key={row.key} label={row.title}>
+								<Text style={styles.value}>{row.detail}</Text>
+							</CardRow>
+						))}
 					</Card>
 				) : null}
 				<Card title={t("Who can reach this agent")}>

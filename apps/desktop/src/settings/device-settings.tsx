@@ -26,7 +26,7 @@ import { type KeyboardEvent, useState } from "react";
 import { type Services, useServices, useViewOf } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Switch } from "@/components/ui/switch";
-import type { DeviceId, PermissionMode } from "@maxhq/shared/bindings";
+import type { DeviceId, MissingAccess, PermissionMode } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import type { DeviceCardId } from "@maxhq/shared/guide/settings-link";
@@ -63,6 +63,11 @@ import {
 	settingsWhy,
 } from "@maxhq/shared/settings/device-settings";
 import { knowsClaudeArtifacts } from "@maxhq/shared/settings/claude-artifacts";
+import {
+	knowsMissingAccess,
+	MISSING_ACCESS,
+	missingAccessTitle,
+} from "@maxhq/shared/settings/missing-access";
 import {
 	filledAgentLimits,
 	idleUnderPressure,
@@ -122,6 +127,7 @@ type Part =
 	| "windows-shell"
 	| "reads"
 	| "artifacts"
+	| "access"
 	| "tokens"
 	| "pictures"
 	| AgentLimitsPart;
@@ -1080,13 +1086,57 @@ const ReadsRow = ({ device, name, view }: { device: DeviceId; name: string; view
 	);
 };
 
-/** The Other agents card's labels, for the settings search. */
-export const OTHER_AGENTS_TERMS: readonly string[] = ["Agents can read other agents"];
+/** A device's row for what its `maxd` does when an agent needs access it doesn't have. */
+const MissingAccessRow = ({
+	device,
+	name,
+	view,
+}: {
+	device: DeviceId;
+	name: string;
+	view: ViewState;
+}) => {
+	useI18n();
+	const now = useNow(5000);
+	const live = deviceLive(view, device, now);
+	const { shown, save, noteFor, why } = useDeviceFields(view, device, name, live);
+	return (
+		<Row title={<span className="selectable">{name}</span>} sub={why.access}>
+			<StatusNote note={noteFor("access")} />
+			<Picker
+				label={translate("{{value1}} on {{name}}", {
+					value1: missingAccessTitle(),
+					name,
+				})}
+				value={knowsMissingAccess(view, device) ? shown.missing_access : "refuse"}
+				options={MISSING_ACCESS}
+				wrapDetails
+				disabled={why.access !== null}
+				onChange={(value) =>
+					void save("access", { missing_access: value as MissingAccess })
+				}
+			/>
+		</Row>
+	);
+};
 
-/** The Other agents card: whether agents on each device read other agents. */
+/** The Other agents card's labels, for the settings search. */
+export const OTHER_AGENTS_TERMS: readonly string[] = [
+	"Agents can read other agents",
+	"When an agent needs access it doesn't have",
+	"Ask me",
+	"Refuse",
+];
+
+/**
+ * The Other agents card: whether agents on each device read other agents,
+ * and whether each device's `maxd` asks you when an agent needs access it
+ * doesn't have or refuses the call.
+ */
 export const OtherAgentsCard = () => {
 	useI18n();
 	const view = useViewOf(EVERY_DEVICE);
+	const devices = accountDevices(view);
 	return (
 		<Section title={translate("Other agents")} hint={translate("Reading on by default")}>
 			<Row
@@ -1104,8 +1154,17 @@ export const OtherAgentsCard = () => {
 					</>
 				}
 			/>
-			{accountDevices(view).map(({ device, name }) => (
+			{devices.map(({ device, name }) => (
 				<ReadsRow key={device} device={device} name={name} view={view} />
+			))}
+			<Row
+				title={missingAccessTitle()}
+				sub={translate(
+					"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default."
+				)}
+			/>
+			{devices.map(({ device, name }) => (
+				<MissingAccessRow key={device} device={device} name={name} view={view} />
 			))}
 		</Section>
 	);

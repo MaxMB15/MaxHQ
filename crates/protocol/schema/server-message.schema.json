@@ -447,6 +447,39 @@
     }
   ],
   "$defs": {
+    "AccessAsk": {
+      "description": "An agent asking for access its grant doesn't give, or asking without a\ngrant: a test device, or starting an agent.",
+      "type": "object",
+      "properties": {
+        "caller": {
+          "description": "The agent asking, as it's shown.",
+          "type": "string"
+        },
+        "device": {
+          "description": "The device it wants it on, as it's shown.",
+          "type": "string"
+        },
+        "granted": {
+          "description": "Whether the caller holds a grant. Without one, Always gives it a\ngrant that holds only what it asked for.",
+          "type": "boolean"
+        },
+        "outside": {
+          "description": "Whether its grant allows some of what it asks for, but not this:\na start outside its start rules, or a kind of test device its\nallowed kinds don't list.",
+          "type": "boolean",
+          "default": false
+        },
+        "want": {
+          "description": "What it wants.",
+          "$ref": "#/$defs/AccessWant"
+        }
+      },
+      "required": [
+        "caller",
+        "want",
+        "device",
+        "granted"
+      ]
+    },
     "AccessKey": {
       "description": "An access key a device made, which a tool outside MaxHQ signs in with.\nIt never holds the key itself.",
       "type": "object",
@@ -497,6 +530,54 @@
           "description": "Also message, interrupt, stop and move it.",
           "type": "string",
           "const": "control"
+        }
+      ]
+    },
+    "AccessWant": {
+      "description": "What an agent asks for on an [`AccessAsk`] card.",
+      "oneOf": [
+        {
+          "description": "A lease of a test device.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "The kind of test device.",
+              "$ref": "#/$defs/TestKind"
+            },
+            "type": {
+              "type": "string",
+              "const": "lease"
+            }
+          },
+          "required": [
+            "type",
+            "kind"
+          ]
+        },
+        {
+          "description": "Starting an agent.",
+          "type": "object",
+          "properties": {
+            "place": {
+              "description": "Where it would start, such as a folder, when it's known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "start"
+            },
+            "vendor": {
+              "description": "The agent's vendor.",
+              "$ref": "#/$defs/Vendor"
+            }
+          },
+          "required": [
+            "type",
+            "vendor"
+          ]
         }
       ]
     },
@@ -3222,6 +3303,17 @@
       "description": "The control grants a device holds for the agents it runs, one entity\nper device. The holder's device publishes a grant, and so does the\ntarget's when it runs on another one. Since\n[`crate::message::AGENT_ACCESS_SINCE`].",
       "type": "object",
       "properties": {
+        "changed_at": {
+          "description": "When a permission on the device last changed, by a card's answer,\na timed right ending or the app, so a client reads the permissions\nagain. Since [`crate::message::ACCESS_ASK_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "device": {
           "description": "The device.",
           "$ref": "#/$defs/DeviceId"
@@ -5319,6 +5411,17 @@
       "description": "What a card that asks for your consent lays out.",
       "type": "object",
       "properties": {
+        "access": {
+          "description": "What an agent asks for that its grant doesn't give, a test device\nor a start, when that's what the card asks, so a client can word\nthe card in your language and offer a time limit and Always. An\nolder peer leaving it out, or one this build can't read, reads as\nnone, and the card shows the text above with Allow once and Deny.\nSince [`crate::message::ACCESS_ASK_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccessAsk"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "changes": {
           "description": "What changed since you last allowed it, one line each, or none the\nfirst time.",
           "type": "array",
@@ -6961,6 +7064,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::missing_access`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "missing_access"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/MissingAccess"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -7080,6 +7201,10 @@
           "default": 256,
           "maximum": 65535,
           "minimum": 0
+        },
+        "missing_access": {
+          "description": "What happens when an agent here needs access its grant doesn't\ngive, or has no grant: a test device, starting an agent, or\nreaching another agent. A `maxd` from before\n[`crate::message::ACCESS_ASK_SINCE`] leaves it out, which reads as\n[`MissingAccess::Ask`].",
+          "$ref": "#/$defs/MissingAccess"
         },
         "network": {
           "description": "Whether phones reach this device over the network, and on which\nport.",
@@ -12296,6 +12421,21 @@
         }
       ]
     },
+    "MissingAccess": {
+      "description": "What `maxd` does when an agent needs access it doesn't have.",
+      "oneOf": [
+        {
+          "description": "Holds the call and asks you on a card in the agent's feed.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "Refuses the call without asking.",
+          "type": "string",
+          "const": "refuse"
+        }
+      ]
+    },
     "ModelCatalog": {
       "description": "The curated models a device offers.",
       "type": "object",
@@ -14592,6 +14732,24 @@
             "$ref": "#/$defs/TestKind"
           }
         },
+        "tests": {
+          "description": "Whether it may lease test devices: ask each time, the kinds in\n[`Self::test_kinds`], or never. One saved before this has none,\nwhich reads by its kinds: see [`Self::test_devices`]. Since\n[`crate::message::ACCESS_ASK_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestDevices"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timed": {
+          "description": "What you allowed for a time from a card, each until its end. `maxd`\ndrops each once it ends. Since [`crate::message::ACCESS_ASK_SINCE`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimedRight"
+          }
+        },
         "vendors": {
           "description": "The vendors it may start.",
           "type": "array",
@@ -16839,6 +16997,11 @@
           "description": "Whether that device is another one than the caller's.",
           "type": "boolean"
         },
+        "granted": {
+          "description": "Whether the caller holds a grant. Without one, Always gives it a\ngrant that reaches only this agent. A peer before\n[`crate::message::ACCESS_ASK_SINCE`] asked only agents with one.",
+          "type": "boolean",
+          "default": true
+        },
         "has": {
           "description": "What the caller may already do with the agent: read it but not\ncontrol it, or none.",
           "anyOf": [
@@ -16899,6 +17062,11 @@
         "target": {
           "description": "That agent, as it's shown.",
           "type": "string"
+        },
+        "timed": {
+          "description": "Whether the card takes a time limit, which a `maxd` before\n[`crate::message::ACCESS_ASK_SINCE`] doesn't. It's offered where\nAlways is.",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -19242,6 +19410,26 @@
         }
       ]
     },
+    "TestDevices": {
+      "description": "Whether a grant's holder may lease test devices.",
+      "oneOf": [
+        {
+          "description": "Each lease asks you on a card. New grants start here.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "It leases the kinds in [`Permission::test_kinds`] without asking;\nthe other kinds ask.",
+          "type": "string",
+          "const": "allowed"
+        },
+        {
+          "description": "Lease calls are refused without asking.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
     "TestHost": {
       "description": "One kind of test machine on one backend on one device, as that\ndevice's `maxd` publishes it for each kind it hosts.",
       "type": "object",
@@ -19592,6 +19780,98 @@
       "required": [
         "hour",
         "minute"
+      ]
+    },
+    "Timed": {
+      "description": "What a [`TimedRight`] allows.",
+      "oneOf": [
+        {
+          "description": "Leases of a kind of test device on a device.",
+          "type": "object",
+          "properties": {
+            "device": {
+              "description": "The device that hosts it.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "kind": {
+              "description": "The kind.",
+              "$ref": "#/$defs/TestKind"
+            },
+            "type": {
+              "type": "string",
+              "const": "lease"
+            }
+          },
+          "required": [
+            "type",
+            "kind",
+            "device"
+          ]
+        },
+        {
+          "description": "Starting agents on a device, within the grant's depth and limits.",
+          "type": "object",
+          "properties": {
+            "device": {
+              "description": "The device.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "type": {
+              "type": "string",
+              "const": "start"
+            }
+          },
+          "required": [
+            "type",
+            "device"
+          ]
+        },
+        {
+          "description": "Reaching an agent at a level.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "device": {
+              "description": "Where it runs.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "level": {
+              "description": "Read or control.",
+              "$ref": "#/$defs/AccessLevel"
+            },
+            "type": {
+              "type": "string",
+              "const": "agent"
+            }
+          },
+          "required": [
+            "type",
+            "agent",
+            "device",
+            "level"
+          ]
+        }
+      ]
+    },
+    "TimedRight": {
+      "description": "Something you allowed from a card until a time.",
+      "type": "object",
+      "properties": {
+        "right": {
+          "description": "What it allows.",
+          "$ref": "#/$defs/Timed"
+        },
+        "until": {
+          "description": "When it ends.",
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "right",
+        "until"
       ]
     },
     "TimelineEvent": {

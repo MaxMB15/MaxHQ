@@ -23,6 +23,7 @@ import {
 	type PushToken,
 	type Timestamp,
 } from "../bindings";
+import { FOR_HOUR_ID } from "../agent-access/time-limit";
 import { approvalChoices } from "../agent-view/answer";
 import type { ActionResult } from "../data/source";
 import { agentSynced } from "../status/reach";
@@ -263,14 +264,35 @@ export const isReachPush = (options: readonly AttentionOption[]): boolean =>
 	options.some((option) => option.id === ALLOW_ONCE_ACTION) &&
 	options.some((option) => option.id === DENY_ACTION);
 
+/**
+ * The category an access request's push sits in on the phone: a test
+ * device, starting an agent, or reaching an agent you named, with Allow
+ * once, For 1 hour and Deny. maxd sends it as a permission push; its three
+ * choices, by these IDs, are what mark it. Always never comes from a
+ * notification.
+ */
+export const ACCESS_CATEGORY = "agent-access";
+
+/** The For 1 hour button on an access request's push: a time limit of an hour. */
+export const FOR_HOUR_ACTION = FOR_HOUR_ID;
+
+/** Whether a push's choices are an access request's: Allow once, For 1 hour and Deny, by ID, and nothing else. */
+export const isAccessPush = (options: readonly AttentionOption[]): boolean =>
+	options.length === 3 &&
+	[ALLOW_ONCE_ACTION, FOR_HOUR_ACTION, DENY_ACTION].every((id) =>
+		options.some((option) => option.id === id)
+	);
+
 /** The answer a push's button gives among the request's choices, or null when none fits. */
 export const buttonAnswer = (
 	action: string,
 	options: readonly AttentionOption[]
 ): AttentionAnswer | null => {
 	if (action === DENY_ACTION) return denyAnswer(options);
-	if (action === ALLOW_ONCE_ACTION && isReachPush(options))
+	if (action === ALLOW_ONCE_ACTION && (isReachPush(options) || isAccessPush(options)))
 		return { type: "option", id: ALLOW_ONCE_ACTION };
+	if (action === FOR_HOUR_ACTION && isAccessPush(options))
+		return { type: "option", id: FOR_HOUR_ACTION };
 	return null;
 };
 
@@ -329,8 +351,9 @@ const NOT_YET: ActionResult = {
 };
 
 /**
- * Answers a push's request from its button, Deny or a reach request's
- * Allow once. The choices come with the push when the extension opened it,
+ * Answers a push's request from its button: Deny, a reach or access
+ * request's Allow once, or an access request's For 1 hour. The choices
+ * come with the push when the extension opened it,
  * or else from the view once it's in, so the answer waits for the view as
  * it waits for the link. A request the view holds with no choices is one
  * only its card may answer, so the phone says to open MaxHQ straight away.

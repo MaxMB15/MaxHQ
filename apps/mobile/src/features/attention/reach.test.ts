@@ -91,6 +91,33 @@ describe("reachShown", () => {
 		);
 	});
 
+	it("offers Time limit after Allow once when maxd takes one, which asks how long first", () => {
+		const timed = ask({ timed: true });
+		const labels = ["Allow once", ALWAYS, "Deny"];
+		const shown = reachShown(question(timed, labels), timed, true);
+		expect(shown.buttons.map((b) => [b.key, b.label, b.tone])).toEqual([
+			["Allow once", "Allow once", "primary"],
+			["time", "Time limit", "secondary"],
+			[ALWAYS, ALWAYS, "secondary"],
+			["Deny", "Deny", "danger"],
+		]);
+		expect(shown.buttons[1]?.answer).toBeNull();
+		expect(shown.buttons[1]?.description).toBe(
+			"Lets it message and control Release notes until a time you pick."
+		);
+		// A time limit ends on its own, so a phone without the switch keeps it.
+		const held = reachShown(question(timed, labels), timed, false);
+		expect(held.held).toBe(true);
+		expect(held.buttons.map((b) => b.label)).toEqual(["Allow once", "Time limit", "Deny"]);
+		// Nothing about an agent you never named lasts, and nothing is timed either.
+		const unnamed = ask({ named: null, timed: true });
+		expect(
+			reachShown(question(unnamed, ["Deny", "Allow once"]), unnamed, true).buttons.map(
+				(b) => b.label
+			)
+		).toEqual(["Deny", "Allow once"]);
+	});
+
 	it("titles the feed's card in the reader's words", () => {
 		const reach = ask({ act: "stop" });
 		const prompt = promptOfItem(

@@ -21,8 +21,10 @@ import {
 	DEFAULT_KINDS,
 	DENY_ACTION,
 	denyAnswer,
+	FOR_HOUR_ACTION,
 	denyFromButton,
 	handledNotifications,
+	isAccessPush,
 	isReachPush,
 	PUSH_KINDS,
 	pushEnvironment,
@@ -346,6 +348,54 @@ describe("a reach request's push", () => {
 		expect(await answerPushButton(ALLOW_ONCE_ACTION, other, inView, answer, 0, noWait)).toBe(
 			"unreached"
 		);
+	});
+});
+
+describe("an access request's push", () => {
+	const ACCESS = [
+		{ id: "allow_once", label: "Allow once", kind: "allow_once" },
+		{ id: "allow_for:60", label: "For 1 hour", kind: "allow_always" },
+		{ id: "deny", label: "Deny", kind: "reject_once" },
+	];
+	const DONE: ActionResult = { status: "ok", data: { status: "done" } };
+	const noWait = async () => undefined;
+
+	it("knows an access request by its three choices, never with Always", () => {
+		expect(FOR_HOUR_ACTION).toBe("allow_for:60");
+		expect(isAccessPush(ACCESS)).toBe(true);
+		expect(isAccessPush(CLAUDE)).toBe(false);
+		expect(isAccessPush([...ACCESS, { id: "always", label: "Always" }])).toBe(false);
+		expect(isAccessPush(ACCESS.slice(0, 2))).toBe(false);
+	});
+
+	it("allows once or for an hour only on an access request, and denies any", () => {
+		expect(buttonAnswer(ALLOW_ONCE_ACTION, ACCESS)).toEqual({
+			type: "option",
+			id: "allow_once",
+		});
+		expect(buttonAnswer(FOR_HOUR_ACTION, ACCESS)).toEqual({
+			type: "option",
+			id: "allow_for:60",
+		});
+		expect(buttonAnswer(DENY_ACTION, ACCESS)).toEqual({ type: "option", id: "deny" });
+		expect(buttonAnswer(FOR_HOUR_ACTION, CLAUDE)).toBeNull();
+		expect(
+			buttonAnswer(FOR_HOUR_ACTION, [
+				{ id: "allow_once", label: "Allow once", kind: "allow_once" },
+				{ id: "deny", label: "Deny", kind: "reject_once" },
+			])
+		).toBeNull();
+		expect(buttonAnswer("always", ACCESS)).toBeNull();
+	});
+
+	it("sends the hour from the button", async () => {
+		const sent: unknown[] = [];
+		const answer = async (...args: unknown[]) => (sent.push(args), DONE);
+		const target = { agent: AGENT, attention: ATTENTION, options: ACCESS };
+		expect(
+			await answerPushButton(FOR_HOUR_ACTION, target, () => undefined, answer, 0, noWait)
+		).toBe("sent");
+		expect(sent).toEqual([[ATTENTION, { type: "option", id: "allow_for:60" }]]);
 	});
 });
 

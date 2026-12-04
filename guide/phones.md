@@ -87,7 +87,7 @@ The phone's Notifications switches pick the kinds of push you get. Every kind is
 - Finished: a turn ended while you were away.
 - Limit: an agent waits for a usage limit to reset.
 
-None arrive for the agent on screen. A permission push has a Deny button that answers without opening the app, once the phone is unlocked. On Android before 12, Deny opens MaxHQ to answer. To allow, open the push and answer in the app. A push asking to let one agent reach another has Allow once beside Deny. Allow once lets that one call go and nothing lasts. To allow it for good, open the push and answer on its card. If the phone's system keeps them off, the row says so, with Open Settings.
+None arrive for the agent on screen. A permission push has a Deny button that answers without opening the app, once the phone is unlocked. On Android before 12, Deny opens MaxHQ to answer. To allow, open the push and answer in the app. A push asking to let one agent reach another, lease a test device or start an agent has Allow once, For 1 hour and Deny. Allow once lets that one call go and nothing lasts. For 1 hour allows that kind of call for an hour. For another time, or for good, open the push and answer on its card. A phone app from before these pushes shows only Deny on them until you install the new build. If the phone's system keeps them off, the row says so, with Open Settings.
 
 On Android, prompts can sound while Do Not Disturb is on. Under Sound through Do Not Disturb, Allow opens Android's list of apps with Do Not Disturb access, which Android needs first. The other kinds arrive quietly, as on an iPhone.
 
@@ -121,9 +121,14 @@ An agent you allowed to run agents reaches the agents it starts. What else it re
 - An agent's More has Agent access. What it can reach shows Starts agents, Reach and Expires, the agents and projects you picked, each at Read or Control, and Revoke its permission. Reach, picks and Start agents change only on the Mac, and the screen says so.
 - A grant at All on its devices shows a banner with what its agent can read, message and stop, and how many of those agents run in Full access. A grant made before you could narrow it reaches all, and the banner says so.
 - Who can reach this agent lists the other agents and keys that reach it, with their level and how: it started it, you picked it or its project, it reaches all on its devices, or you gave it control from your message. Take back ends control given from a message.
+- Test devices shows whether it leases test devices: Ask each time, Allowed or Off. Under Allowed it lists the kinds it leases and the devices that host each. Change test devices on your computer.
+- Allowed for a time lists what you allowed it from a card with a time limit, each with Until and the time it ends. Remove one early on your computer.
 - Settings, Agent tools lists each grant with Starts agents, Reaches and Expires, and a banner while grants still reach every agent on their devices.
+- A device's settings have an Agent access card with When an agent needs access it doesn't have: Ask me, the default, or Refuse.
 
-When an agent asks to read, message, interrupt, stop or move an agent it can't reach, its conversation shows a card that names both and says what could go wrong. If you named the other agent in your message, the card offers Allow once, Always let the agent read or control it, and Deny. If you didn't, it warns that the idea may come from text the agent read, puts Deny first and offers only Allow once besides. Always needs Let this phone do everything; without it the card leaves Always out and says "This phone can't give lasting access."
+When an agent asks to read, message, interrupt, stop or move an agent it can't reach, its conversation shows a card that names both and says what could go wrong. If you named the other agent in your message, the card offers Allow once, Time limit, Always let the agent read or control it, and Deny. If you didn't, it warns that the idea may come from text the agent read, puts Deny first and offers only Allow once besides. Time limit opens a sheet with 15 min, 1 h, 4 h and 1 day, or hours and minutes you type, and says when it ends. Always needs Let this phone do everything; without it the card leaves Always out and says "This phone can't give lasting access."
+
+An agent that wants a test device or a new agent its access doesn't allow shows an access request card with the same answers: Allow once, Time limit, Always and Deny. See [Permissions](permissions.md).
 
 An agent you mention with @ goes in as a pill at Read, so the agent you message can read it. At Control it can also message, stop or move that agent. A pill starts at Control when the words just before it ask for that, such as "take over @Reviewer". Tap the pill's level to switch it, and the pill keeps your choice.
 

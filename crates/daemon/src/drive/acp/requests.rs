@@ -531,6 +531,7 @@ impl AcpSession {
             }),
             edit: Some(kind),
             reach: None,
+            access: None,
         };
         let option = |label: &str| QuestionOption {
             label: label.to_owned(),

@@ -108,6 +108,8 @@ impl Harness {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         };
         self.give(permission).await
     }
@@ -514,6 +516,8 @@ async fn a_ticked_box_keeps_nothing_on_a_permission_an_agent_doesnt_hold() {
         reach: None,
         picks: Vec::new(),
         starts: true,
+        tests: None,
+        timed: Vec::new(),
     })
     .await;
     let origin = AgentOrigin {
@@ -860,7 +864,9 @@ async fn an_agent_with_no_permission_asks_before_it_reads_outside_and_keeps_noth
     assert_eq!(calls[0].1.permission, maxhq_core::agents::read_right_id());
     assert!(h.db.permissions().unwrap().is_empty(), "nothing was kept");
 
-    // Writes still need a permission, so they're refused before any card.
+    // Under Refuse, writes still need a permission, so they're refused
+    // before any card.
+    h.missing_access(MissingAccess::Refuse).await;
     let send = json!({"agent": on_host, "text": "hello"});
     let answer = h.call_in(session, lead, "send", "send_agent", send).await;
     assert_eq!(answer, Err(maxhq_core::agents::NOT_ALLOWED.to_owned()));

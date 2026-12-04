@@ -60,7 +60,7 @@ import { picksModel } from "@maxhq/shared/agent-view/controls";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { foldedAt, headerNeeds } from "@maxhq/shared/agent-view/header-fit";
 import { agentDevice, canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
-import { reachWord, startsAgents, takesAgentAccess } from "@maxhq/shared/agent-access/grant";
+import { accessChip, reachWord, takesAgentAccess } from "@maxhq/shared/agent-access/grant";
 import { AgentMenu } from "./header-menu";
 import { VendorIcon } from "./icons";
 import { MoveDialog } from "./move-dialog";
@@ -293,9 +293,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 						>
 							<Bot aria-hidden size={12} strokeWidth={2} />
 							<span className={folded.has("account") ? "sr-only" : undefined}>
-								{startsAgents(held)
-									? translate("Can run agents")
-									: translate("Agent access")}
+								{accessChip(held)}
 							</span>
 						</button>
 					) : null}

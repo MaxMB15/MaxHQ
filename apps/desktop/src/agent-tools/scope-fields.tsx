@@ -207,11 +207,14 @@ export const ScopeFields = ({
 	draft,
 	onChange,
 	expiry = true,
+	tests = true,
 }: {
 	draft: ScopeDraft;
 	onChange: (draft: ScopeDraft) => void;
 	/** Whether it offers an expiry, which the Agent access sheet sets on its own. */
 	expiry?: boolean;
+	/** Whether it offers the test hosts, which the Agent access sheet sets on its own. */
+	tests?: boolean;
 }) => {
 	const { t } = useI18n();
 
@@ -260,27 +263,34 @@ export const ScopeFields = ({
 				same={samePlace}
 				onChange={(places) => set({ places })}
 			/>
-			<div className="flex flex-col gap-1">
-				<Group title={t("Test hosts")}>
-					{TEST_KINDS.map((k) => (
-						<Tick
-							key={k}
-							label={kindLabel(k)}
-							checked={draft.testKinds.includes(k)}
-							onChange={(on) =>
-								set({
-									testKinds: toggle(draft.testKinds, k, on, (a, b) => a === b),
-								})
-							}
-						/>
-					))}
-				</Group>
-				<p className="text-[11.5px] text-muted-foreground">
-					{t(
-						"Leases come from the devices above that host the kind, for agents on them."
-					)}
-				</p>
-			</div>
+			{tests ? (
+				<div className="flex flex-col gap-1">
+					<Group title={t("Test hosts")}>
+						{TEST_KINDS.map((k) => (
+							<Tick
+								key={k}
+								label={kindLabel(k)}
+								checked={draft.testKinds.includes(k)}
+								onChange={(on) =>
+									set({
+										testKinds: toggle(
+											draft.testKinds,
+											k,
+											on,
+											(a, b) => a === b
+										),
+									})
+								}
+							/>
+						))}
+					</Group>
+					<p className="text-[11.5px] text-muted-foreground">
+						{t(
+							"Leases come from the devices above that host the kind, for agents on them."
+						)}
+					</p>
+				</div>
+			) : null}
 			<div className="flex flex-col gap-1.5">
 				<Label>{t(CONTAINERS)}</Label>
 				<div role="group" aria-label={t(CONTAINERS)} className="flex gap-1">

@@ -38,6 +38,8 @@ fn permission(holder: Actor, limits: Limits) -> Permission {
         reach: None,
         picks: Vec::new(),
         starts: true,
+        tests: None,
+        timed: Vec::new(),
     }
 }
 
@@ -174,7 +176,7 @@ impl Harness {
 }
 
 /// The agent a start's answer names, once it started or ended its wait.
-fn child_of(answer: &str) -> AgentId {
+pub(super) fn child_of(answer: &str) -> AgentId {
     let value: Value = serde_json::from_str(answer).expect("the answer is JSON");
     let id = value["agent"]
         .as_str()
@@ -186,6 +188,8 @@ fn child_of(answer: &str) -> AgentId {
 #[tokio::test]
 async fn without_a_permission_an_agent_reads_every_agent_but_runs_none() {
     let mut h = Harness::new();
+    // While the device refuses what an agent lacks, rather than asking.
+    h.missing_access(MissingAccess::Refuse).await;
     let (lead, session) = h.start_claude(Some("Plan it")).await;
     let (other, theirs) = h.start_claude(Some("Build it")).await;
     let listed: Value = serde_json::from_str(
@@ -1186,6 +1190,8 @@ fn leasing(lead: AgentId, kinds: Vec<TestKind>) -> Permission {
         reach: None,
         picks: Vec::new(),
         starts: true,
+        tests: None,
+        timed: Vec::new(),
         ..permission(Actor::Agent { agent: lead }, Limits::default())
     }
 }
@@ -1193,6 +1199,8 @@ fn leasing(lead: AgentId, kinds: Vec<TestKind>) -> Permission {
 #[tokio::test]
 async fn leasing_needs_the_kind_on_the_agent_permission() {
     let mut h = Harness::new();
+    // While the device refuses what an agent lacks, rather than asking.
+    h.missing_access(MissingAccess::Refuse).await;
     let (lead, session) = h.start_claude(Some("Test it")).await;
     let ios = json!({"kind": "ios_simulator"});
     let answer = h.call(session, lead, "o1", "lease_open", ios.clone()).await;
@@ -1201,7 +1209,7 @@ async fn leasing_needs_the_kind_on_the_agent_permission() {
     h.grant(Actor::Agent { agent: lead }, Limits::default())
         .await;
     let answer = h.call(session, lead, "o2", "lease_open", ios.clone()).await;
-    assert_eq!(answer, Err(maxhq_core::agents::NO_LEASES.to_owned()));
+    assert!(answer.is_err_and(|reason| reason.contains("allowed to lease")));
     assert!(h.fakes.leases.calls().is_empty());
 
     let given = h.give(leasing(lead, vec![TestKind::IosSimulator])).await;

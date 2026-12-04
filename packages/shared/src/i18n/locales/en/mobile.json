@@ -612,5 +612,17 @@
 	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Its device sends the prompt to an agent when the task runs, whether the PC is on or not.",
 	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Its device sends the prompt to an agent when the task runs, whether the computer is on or not.",
 	"On the PC.": "On the PC.",
-	"On the computer.": "On the computer."
+	"On the computer.": "On the computer.",
+	"Test devices": "Test devices",
+	"Allowed for a time": "Allowed for a time",
+	"None of its devices host it.": "None of its devices host it.",
+	"{{limits}}. {{after}}": "{{limits}}. {{after}}",
+	"Ask me by default": "Ask me by default",
+	"For 1 hour": "For 1 hour",
+	"Change test devices on the Mac.": "Change test devices on the Mac.",
+	"Change test devices on the Mac._windows": "Change test devices on the PC.",
+	"Change test devices on the Mac._linux": "Change test devices on the computer.",
+	"Remove one early on the Mac.": "Remove one early on the Mac.",
+	"Remove one early on the Mac._windows": "Remove one early on the PC.",
+	"Remove one early on the Mac._linux": "Remove one early on the computer."
 }
