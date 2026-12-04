@@ -40,6 +40,8 @@ const TONE: Record<DotTone, string> = {
 	error: "var(--status-error)",
 	off: "var(--status-off)",
 	muted: "var(--muted-foreground)",
+	strong: "var(--foreground-strong)",
+	primary: "var(--primary)",
 };
 
 const faint = (tone: DotTone, percent: number) =>
@@ -140,21 +142,24 @@ const Mark = ({
 				backgroundColor: tone,
 				boxShadow: `0 0 0 2px ${SURFACE}, 0 0 0 3.5px ${tone}`,
 			});
-		case "orbit":
+		case "wait":
 			return dot(
 				"",
 				undefined,
-				<>
-					<span
-						className="absolute inset-0 animate-orbit rounded-full border-[1.5px] border-dashed"
-						style={{ borderColor: tone }}
-					/>
-					<span
-						className="size-1 rounded-full"
-						style={{ backgroundColor: TONE[shape.dot] }}
-					/>
-				</>
+				<span
+					className="absolute inset-0 animate-waiting rounded-full border-[1.8px]"
+					style={{
+						borderColor: "var(--input)",
+						borderTopColor: tone,
+						borderRightColor: tone,
+					}}
+				/>
 			);
+		case "glow":
+			return dot("scale-[0.8]", {
+				backgroundColor: tone,
+				boxShadow: `0 0 0 3px ${faint(shape.tone, 28)}`,
+			});
 		case "glyph":
 			return dot("text-background", { backgroundColor: tone }, <Glyph glyph={shape.glyph} />);
 		case "half":

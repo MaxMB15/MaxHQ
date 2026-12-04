@@ -1325,7 +1325,11 @@ impl Manager {
             }
             Ask::Interrupt if parked => return Some(refused("the agent isn't running")),
             Ask::Interrupt | Ask::Cancel(_) if unreachable => return Some(refused(UNREACHABLE)),
-            Ask::Interrupt => Action::Interrupt { key, agent: lead },
+            Ask::Interrupt => {
+                // Stop ends what it waits on with its turn.
+                self.children_stopped(lead);
+                Action::Interrupt { key, agent: lead }
+            }
             Ask::Cancel(item) if parked => return Some(self.cancel_parked(lead, &item)),
             Ask::Cancel(item) => Action::CancelQueued {
                 key,

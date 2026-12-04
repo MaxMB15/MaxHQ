@@ -497,6 +497,7 @@ impl Manager {
     pub(super) fn agent_moved(&mut self, agent: AgentId, from: Option<&Activity>, to: &Activity) {
         self.task_agent_moved(agent, to);
         let woken = from.is_some_and(|from| rules::wakes(from, to));
+        let moved = (from, to);
         let (from, to) = (from.map(rules::turn), rules::turn(to));
         for wait in &mut self.agent_tools.waits {
             for (waited, seen) in &mut wait.agents {
@@ -508,6 +509,7 @@ impl Manager {
         if woken {
             self.wake_caller(agent, to);
         }
+        self.child_moved(agent, moved.0, moved.1);
         // Control you gave until the reply ends goes once a turn ends.
         if from == Some(Turn::Working) && to.is_settled() {
             self.reply_ended(agent);
@@ -979,7 +981,9 @@ impl Manager {
             | Call::SearchGuide(_)
             | Call::ReadGuide(_)
             | Call::Admin(_)
-            | Call::Chat(_) => {
+            | Call::Chat(_)
+            | Call::WaitOn(_)
+            | Call::PostUpdate(_) => {
                 self.reply_now(reply, Err(NOT_ALLOWED.into()));
             }
             Call::ScheduleTask(asked) => {
@@ -1773,6 +1777,7 @@ impl Manager {
             },
         };
         if here {
+            self.reply_sent(parent);
             return self.send_own(parent, wake_message(&wake));
         }
         // The caller is on another device, which gets the wake over its
@@ -1799,6 +1804,7 @@ impl Manager {
         if !allowed || !self.held.contains_key(&wake.parent) {
             return Err(NOT_ALLOWED.into());
         }
+        self.reply_sent(wake.parent);
         self.send_own(wake.parent, wake_message(&wake));
         Ok(())
     }
@@ -2087,7 +2093,12 @@ impl Manager {
                 Ok(ToolResult::Text(answer) | ToolResult::Mixed { text: answer, .. }) => {
                     self.run_sent(task, &id, &answer)
                 }
-                Ok(ToolResult::Sent(_) | ToolResult::Opened(_) | ToolResult::Visual(_)) => {}
+                Ok(
+                    ToolResult::Sent(_)
+                    | ToolResult::Opened(_)
+                    | ToolResult::Visual(_)
+                    | ToolResult::Posted(_),
+                ) => {}
                 Err(reason) => self.run_failed(task, &id, reason),
             },
         }
@@ -2281,6 +2292,11 @@ fn tool_answer(result: Result<ToolResult, String>) -> ToolAnswer {
         // copy.
         Ok(ToolResult::Visual(visual)) => ToolAnswer {
             text: maxhq_core::tools::sent_text(std::slice::from_ref(&visual.attachment)),
+            failed: false,
+            images: Vec::new(),
+        },
+        Ok(ToolResult::Posted(posted)) => ToolAnswer {
+            text: maxhq_core::tools::status::posted_text(&posted.attachments),
             failed: false,
             images: Vec::new(),
         },

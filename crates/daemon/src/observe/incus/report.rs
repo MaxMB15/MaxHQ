@@ -182,6 +182,7 @@ pub fn report(
         moved: None,
         local: None,
         usage: None,
+        update: None,
     };
     Some(Report {
         project,

@@ -71,6 +71,11 @@ pub fn visual_id(call: &str) -> ItemId {
     ItemId(format!("claude:{call}:visual"))
 }
 
+/// The item for the update a call to MaxHQ's update tool posted.
+pub fn update_id(call: &str) -> ItemId {
+    ItemId(format!("claude:{call}:update"))
+}
+
 /// The turn a prompt starts.
 pub fn turn_id(prompt: &str) -> TurnId {
     TurnId(format!("claude:{prompt}"))
@@ -765,6 +770,16 @@ impl Convo {
         self.shown(call, visual_id(call), body, at);
     }
 
+    /// Shows the update a call to MaxHQ's update tool posted, once, beside
+    /// the call on its owner's timeline.
+    pub fn posted(&mut self, call: &str, posted: ours::status::Posted, at: Timestamp) {
+        let body = ItemBody::AgentUpdate {
+            message: posted.message,
+            attachments: posted.attachments,
+        };
+        self.shown(call, update_id(call), body, at);
+    }
+
     /// Puts what one of MaxHQ's tools showed, once, on the timeline of the
     /// call's owner.
     fn shown(&mut self, call: &str, id: ItemId, body: ItemBody, at: Timestamp) {
@@ -945,6 +960,16 @@ impl Convo {
             && let Some(visual) = ours::parse_visual(&said)
         {
             self.visual(call, visual, at);
+        }
+        // And an update, from its message and the files its answer names.
+        if !failed
+            && !cut
+            && ours::Tool::from_claude(&name) == Some(ours::Tool::PostUpdate)
+            && let Some(message) = text(&input, "message")
+            && let Some(mut posted) = ours::status::parse_posted(message, &said)
+        {
+            crate::sidecar::add_previews(&mut posted.attachments);
+            self.posted(call, posted, at);
         }
         self.answered(call, &check, &said, line, at);
         // Nothing reads an ended call's input again, and it can be long.

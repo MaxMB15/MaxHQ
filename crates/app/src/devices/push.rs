@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use maxhq_protocol::ids::{AgentId, IdempotencyKey, LinkId};
 use maxhq_protocol::link::LinkState;
-use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::phones::PushToken;
+use maxhq_protocol::message::{ActionOutcome, STATUSES_SINCE};
+use maxhq_protocol::phones::{PushKind, PushToken};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::ClientMessage;
 use tokio::sync::Notify;
@@ -179,9 +179,17 @@ impl<L: LinkControl> Core<L> {
     /// as needing an update from its protocol.
     fn give_token(&self, id: LinkId) {
         let token = lock(&self.push.state).token.clone();
-        let (Some(push), Some(link)) = (token, self.link(id)) else {
+        let (Some(mut push), Some(link)) = (token, self.link(id)) else {
             return;
         };
+        // A `maxd` from before updates refuses a token that asks for them.
+        if self
+            .view
+            .read(|merge| protocol(merge, id))
+            .is_some_and(|speaks| speaks < STATUSES_SINCE)
+        {
+            push.kinds.retain(|kind| *kind != PushKind::Update);
+        }
         let action = ClientMessage::SetPushToken {
             key: IdempotencyKey::generate(),
             push,
@@ -242,6 +250,14 @@ pub(super) fn reads(merge: &Merge, id: LinkId, action: &ClientMessage) -> bool {
         merge.store().get(&EntityKey::DeviceLink(id)),
         Some(Entity::DeviceLink(link)) if action.reaches(link.protocol)
     )
+}
+
+/// The protocol link `id`'s device spoke at its last hello, if known.
+fn protocol(merge: &Merge, id: LinkId) -> Option<u32> {
+    match merge.store().get(&EntityKey::DeviceLink(id)) {
+        Some(Entity::DeviceLink(link)) => link.protocol,
+        _ => None,
+    }
 }
 
 /// Whether link `id` is up to a device that takes phones, from its last
@@ -387,6 +403,36 @@ mod tests {
         let given = sent(&h);
         assert_eq!(given.len(), 1);
         assert_eq!((given[0].0, kinds_of(&given[0].1)), (a.id, Some(kinds)));
+    }
+
+    #[test]
+    fn a_maxd_from_before_updates_gets_the_token_without_them() {
+        use maxhq_protocol::message::STATUSES_SINCE;
+
+        let registry = Registry::in_memory().unwrap();
+        let old = registry.add("dev@devbox").unwrap();
+        let new = registry.add("dev@ws-alpha").unwrap();
+        let h = harness(registry, None);
+        for spec in [&old, &new] {
+            h.fake.record().up.insert(spec.id);
+        }
+        report_at(&h, &old, connected(), true, Some(STATUSES_SINCE - 1));
+        report_at(&h, &new, connected(), true, Some(STATUSES_SINCE));
+        h.devices
+            .set_push_token(token(vec![PushKind::Finished, PushKind::Update]));
+        wait_until("the token never went", || h.fake.record().calls.len() == 2);
+        let mut given: Vec<_> = sent(&h)
+            .into_iter()
+            .map(|(id, message)| (id == old.id, kinds_of(&message)))
+            .collect();
+        given.sort_by_key(|(old, _)| *old);
+        assert_eq!(
+            given,
+            [
+                (false, Some(vec![PushKind::Finished, PushKind::Update])),
+                (true, Some(vec![PushKind::Finished])),
+            ]
+        );
     }
 
     #[test]

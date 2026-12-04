@@ -75,7 +75,14 @@ export const Chevron = ({ closed, size = 10 }: { closed?: boolean; size?: number
 	);
 };
 
-const STRONG = new Set(["busy", "busy_in_subagents", "needs_input", "done_unread"]);
+const STRONG = new Set([
+	"busy",
+	"busy_in_subagents",
+	"waiting",
+	"update",
+	"needs_input",
+	"done_unread",
+]);
 
 /** Whether a row shows as the one you're looking at. A lead does while you look at one of its sub-agents. */
 export const useLookingAt = (): ((agent: Agent) => boolean) => {
@@ -330,6 +337,14 @@ const Row = ({
 						className="shrink-0 text-[11px] text-status-connecting-text tabular-nums"
 					>
 						{loadingText(loading.percent)}
+					</span>
+				) : meta.kind === "update" ? (
+					// An update you haven't seen, its message on hover.
+					<span
+						title={meta.message}
+						className="shrink-0 text-[11px] font-medium text-primary"
+					>
+						{meta.text}
 					</span>
 				) : meta.kind === "asleep" ? (
 					<span className="shrink-0 text-[11px] text-subtle-foreground">{meta.text}</span>

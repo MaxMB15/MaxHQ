@@ -22,6 +22,7 @@ mod prompts;
 mod release;
 mod seed;
 mod tasks;
+mod waiting;
 mod waits;
 
 use std::collections::{HashMap, HashSet};
@@ -31,7 +32,7 @@ use maxhq_protocol::ids::{AgentId, AttentionId};
 use maxhq_protocol::model::{
     Activity, Agent, AgentLink, AgentPermission, ContextUsage, Control, PermissionMode, Vendor,
 };
-use maxhq_protocol::processes::AgentRunning;
+use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, NoticeLevel};
 use serde_json::Value;
@@ -130,6 +131,18 @@ pub struct ClaudeSession {
     tasks: HashMap<String, Task>,
     /// Whether the CLI's last snapshot of its background tasks listed any.
     background: bool,
+    /// The background tasks the agent marked with `wait_on`, by the CLI's
+    /// task ID.
+    marked: HashSet<String>,
+    /// Whether the background tasks it didn't mark keep it Waiting too, as
+    /// the device's setting says.
+    unmarked_waits: bool,
+    /// What it waited on last, which shows a moment after the wait ends.
+    waited: Option<AgentWait>,
+    /// Until when [`Self::waited`] shows, once nothing is left to wait on.
+    linger_until: Option<Timestamp>,
+    /// Whether you stopped it since its last turn, which ends its waits.
+    unwaited: bool,
     /// The last line read, by the holder's sequence number.
     last_seq: Option<u64>,
     /// The sequence number of the line that started the running turn.
@@ -188,6 +201,11 @@ impl ClaudeSession {
             subs: HashMap::new(),
             tasks: HashMap::new(),
             background: false,
+            marked: HashSet::new(),
+            unmarked_waits: false,
+            waited: None,
+            linger_until: None,
+            unwaited: false,
             last_seq: None,
             turn_from: None,
             seed: true,
@@ -232,6 +250,11 @@ impl ClaudeSession {
     /// Notes that a turn runs, from the line read last if it's the first
     /// to say so.
     fn turn_runs(&mut self) {
+        if !self.busy {
+            // Stopping the agent ended what its last turn waited on, not
+            // what this one starts.
+            self.unwaited = false;
+        }
         self.busy = true;
         if self.turn_from.is_none() {
             self.turn_from = self.last_seq;
@@ -769,10 +792,12 @@ impl ClaudeSession {
             }
         } else if self.last_seq.is_none() && !self.exited {
             Activity::Starting
-        } else if !self.subs.is_empty() {
+        } else if self.working() && !self.subs.is_empty() {
             Activity::BusyInSubagents
         } else if self.working() {
             Activity::Busy
+        } else if let Some(on) = self.waits_on() {
+            Activity::Waiting { on }
         } else if let (Some(warm_until), false) = (self.warm_until(), self.exited) {
             Activity::IdleCacheWarm { warm_until }
         } else {
@@ -806,13 +831,11 @@ impl ClaudeSession {
             taking_over: false,
             asleep: false,
             effort: None,
-            running: self.waits_on().map(|waiting| AgentRunning {
-                waiting: Some(waiting),
-                ..AgentRunning::default()
-            }),
+            running: None,
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }
     }
 
@@ -828,6 +851,7 @@ impl ClaudeSession {
 
     /// Sends every agent that changed and the next time to wake.
     fn settle(&mut self, fx: &mut Effects) {
+        self.linger();
         let mut agents = vec![self.lead_agent()];
         let mut subs: Vec<&Sub> = self.subs.values().collect();
         subs.sort_by_key(|sub| (sub.started_at, sub.agent));
@@ -842,6 +866,7 @@ impl ClaudeSession {
         let next = [
             self.limited(),
             (!self.working()).then(|| self.warm_until()).flatten(),
+            self.wait_changes(),
         ]
         .into_iter()
         .flatten()
@@ -857,6 +882,7 @@ impl ClaudeSession {
         for (_, task) in std::mem::take(&mut self.tasks) {
             self.drop_progress(&task);
         }
+        self.marked.clear();
         // Held messages and the open wait close below, with the rest.
         self.held.clear();
         self.wait = None;
@@ -1017,6 +1043,10 @@ impl Driver for ClaudeSession {
 
     fn keep_items(&mut self, items: usize) {
         self.convo.keep = items;
+    }
+
+    fn unmarked_waits(&mut self, waits: bool) {
+        self.unmarked_waits = waits;
     }
 }
 

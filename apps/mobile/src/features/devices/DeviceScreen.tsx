@@ -17,7 +17,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 
 import type { Agent, DeviceId, Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { ACTIVITY_LABEL, agentLook } from "@maxhq/shared/status/activity";
+import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import type { Check, CheckState } from "@maxhq/shared/status/card";
 import { deviceConnection, linkChecks } from "@maxhq/shared/status/connection";
 import {
@@ -306,7 +306,7 @@ const AgentLine = memo(function AgentLine({
 	const state = settled
 		? t("Settled {{value1}}", { value1: formatWhen(settled.at, now) })
 		: live
-			? ACTIVITY_LABEL[look]
+			? agentStatusText(agent, now)
 			: t("Last seen {{value1}}", { value1: formatWhen(agent.last_activity_at, now) });
 	return (
 		<View style={[!first && styles.divider]}>

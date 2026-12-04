@@ -149,6 +149,15 @@ impl CodexServer {
                 self.show(id, body, &running, fx);
                 (said, Vec::new(), true)
             }
+            Ok(ToolResult::Posted(posted)) => {
+                let said = tools::status::posted_text(&posted.attachments);
+                let body = ItemBody::AgentUpdate {
+                    message: posted.message,
+                    attachments: posted.attachments,
+                };
+                self.show(items::update_id(&done.key), body, &running, fx);
+                (said, Vec::new(), true)
+            }
             Ok(ToolResult::Text(text)) => (text, Vec::new(), true),
             Ok(ToolResult::Mixed { text, images }) => (text, images, true),
             Err(reason) => (reason, Vec::new(), false),

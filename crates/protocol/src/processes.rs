@@ -83,15 +83,30 @@ pub struct AgentRunning {
     /// A short name for each of the oldest few, such as `pnpm dev`.
     pub names: Vec<String>,
     /// Set while the agent waits on something that wakes it, so it acts
-    /// again by itself.
+    /// again by itself. From [`crate::message::STATUSES_SINCE`] `maxd`
+    /// says so in [`crate::model::Activity::Waiting`] instead, and sets
+    /// this only for an older client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<AgentWait>,
+    /// The TCP ports those jobs listen on, lowest first, such as a dev
+    /// server's 5173. A `maxd` from before
+    /// [`crate::message::STATUSES_SINCE`] leaves them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
 }
 
-/// What an idle agent waits on, which wakes it by itself.
+/// What an agent waits on, which wakes it by itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentWait {
+    /// Its own sub-agents, or agents it started through MaxHQ that wake it
+    /// when they reply, which still work. Only in
+    /// [`crate::model::Activity::Waiting`], since
+    /// [`crate::message::STATUSES_SINCE`].
+    Agents {
+        /// How many.
+        count: u32,
+    },
     /// A background command or monitor the CLI watches. The agent goes on
     /// when it ends.
     Task {
@@ -103,4 +118,13 @@ pub enum AgentWait {
         /// When it's due.
         at: Timestamp,
     },
+}
+
+impl AgentWait {
+    /// Whether a client from before [`crate::message::STATUSES_SINCE`]
+    /// reads it in [`AgentRunning::waiting`].
+    #[must_use]
+    pub fn old_clients_read(&self) -> bool {
+        !matches!(self, Self::Agents { .. })
+    }
 }

@@ -95,7 +95,7 @@ describe("the Dock badge", () => {
 		expect(counts).toEqual([undefined, 1, 2, 1, undefined]);
 		expect(JSON.parse(localStorage.getItem(BADGE_KEY)!)).toMatchObject({
 			show: false,
-			counts: ["waiting", "finished"],
+			counts: ["waiting", "finished", "update"],
 		});
 		expect(screen.getByRole("switch", { name: "Badge: Finished" })).toHaveAttribute(
 			"data-disabled"

@@ -591,7 +591,9 @@ impl Manager {
             Activity::WaitingForLimitReset { resets_at } => *resets_at,
             _ => None,
         };
-        held.agent = agent;
+        let was = std::mem::replace(&mut held.agent, agent);
+        let now = held.agent.activity.clone();
+        self.lead_reported(id, &was.activity, &now);
         self.mark_dirty(id);
         self.publish(id);
     }

@@ -32,7 +32,12 @@ export const conversationItems = (
 		.map((id) => items.get(id))
 		.filter((i): i is TimelineItem => i !== undefined && inConversation(i));
 
-const WORKING = new Set<Agent["activity"]["state"]>(["starting", "busy", "busy_in_subagents"]);
+const WORKING = new Set<Agent["activity"]["state"]>([
+	"starting",
+	"busy",
+	"busy_in_subagents",
+	"waiting",
+]);
 
 /** Whether the dispatcher is working on what you asked. */
 export const isWorking = (agent: Agent): boolean => WORKING.has(agent.activity.state);

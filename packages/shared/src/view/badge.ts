@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 // The number on the app's icon: the agents that need you, as you choose
-// what counts. An agent counts once, for the first reason that fits it,
+// what counts, and those with an update you haven't opened. An agent that
+// waits on its own work never counts. An agent counts once, for the first
+// reason that fits it,
 // while it's in the inbox: not settled, not snoozed, not cleared from the
 // bell since it began to count and not in a hidden project. Only lead
 // agents count, as only they alert, since a sub-agent's prompt shows on its
@@ -22,10 +24,10 @@ import { hiddenProjects } from "./select";
 import type { ViewStore } from "./store";
 
 /** Why an agent counts on the badge. */
-export type BadgeReason = "waiting" | "finished" | "failed";
+export type BadgeReason = "waiting" | "finished" | "update" | "failed";
 
 /** The reasons, in the order settings shows them. */
-export const BADGE_REASONS: readonly BadgeReason[] = ["waiting", "finished", "failed"];
+export const BADGE_REASONS: readonly BadgeReason[] = ["waiting", "finished", "update", "failed"];
 
 /** What settings says of each reason. */
 export const BADGE_REASON_TEXT: Record<
@@ -46,6 +48,14 @@ export const BADGE_REASON_TEXT: Record<
 		},
 		get detail() {
 			return t("A turn ended and you haven't opened it");
+		},
+	},
+	update: {
+		get label() {
+			return t("Updates");
+		},
+		get detail() {
+			return t("An agent asks you to look while it keeps working");
 		},
 	},
 	failed: {
@@ -70,7 +80,8 @@ export type BadgePrefs = {
 export const DEFAULT_BADGE_PREFS: BadgePrefs = { show: true, counts: BADGE_REASONS };
 
 // Bump when the saved shape changes, so old settings read as the defaults.
-const VERSION = 1;
+// Version 1 knew no updates, which count for it as they do by default.
+const VERSION = 2;
 
 /** The settings as kept, with a version. */
 export const writeBadgePrefs = (prefs: BadgePrefs): string =>
@@ -87,11 +98,16 @@ export const readBadgePrefs = (raw: string | null): BadgePrefs => {
 	}
 	if (typeof saved !== "object" || saved === null) return DEFAULT_BADGE_PREFS;
 	const { version, show, counts } = saved as Record<string, unknown>;
-	if (version !== VERSION) return DEFAULT_BADGE_PREFS;
+	if (version !== VERSION && version !== 1) return DEFAULT_BADGE_PREFS;
+	const known: readonly unknown[] | null = Array.isArray(counts)
+		? version === 1
+			? [...counts, "update"]
+			: counts
+		: null;
 	return {
 		show: typeof show === "boolean" ? show : DEFAULT_BADGE_PREFS.show,
-		counts: Array.isArray(counts)
-			? BADGE_REASONS.filter((reason) => counts.includes(reason))
+		counts: known
+			? BADGE_REASONS.filter((reason) => known.includes(reason))
 			: DEFAULT_BADGE_PREFS.counts,
 	};
 };
@@ -103,7 +119,10 @@ export const switchReason = (
 	on: boolean
 ): BadgeReason[] => BADGE_REASONS.filter((each) => (each === reason ? on : counts.includes(each)));
 
-/** Why the agent would count, before the settings and its inbox have a say. */
+/**
+ * Why the agent would count, before the settings and its inbox have a say.
+ * An update counts only when nothing else does, until you open the agent.
+ */
 export const badgeReason = (view: ViewState, agent: Agent): BadgeReason | null => {
 	const { activity } = agent;
 	switch (activity.state) {
@@ -116,16 +135,18 @@ export const badgeReason = (view: ViewState, agent: Agent): BadgeReason | null =
 		case "error":
 			return "failed";
 		default:
-			return null;
+			return agent.update ? "update" : null;
 	}
 };
 
 /**
- * When the agent began to count: its prompt's time, or its last activity.
- * Both are on its device's clock, which a clear compares with.
+ * When the agent began to count: its prompt's time, its update's, or its
+ * last activity. All are on its device's clock, which a clear compares
+ * with.
  */
-const badgeSince = (view: ViewState, agent: Agent): Timestamp => {
+const badgeSince = (view: ViewState, agent: Agent, reason: BadgeReason): Timestamp => {
 	const { activity } = agent;
+	if (reason === "update" && agent.update) return agent.update.at;
 	const asked =
 		activity.state === "needs_input"
 			? view.tables.attention.get(activity.attention)?.created_at
@@ -165,7 +186,7 @@ export const wantingItems = (
 		if (inbox.settled !== null || isSnoozed(inbox, now)) continue;
 		const project = view.tables.workspace.get(agent.workspace)?.project;
 		if (project && hidden.has(project)) continue;
-		const since = badgeSince(view, agent);
+		const since = badgeSince(view, agent, reason);
 		items.push({ agent, reason, since, cleared: isCleared(inbox, since) });
 	}
 	return items.sort((a, b) => b.since - a.since || a.agent.id.localeCompare(b.agent.id));

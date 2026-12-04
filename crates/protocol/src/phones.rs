@@ -174,6 +174,20 @@ pub enum PushKind {
     /// An agent hit a usage limit, or one of its processes ran away with
     /// memory or CPU.
     Limit,
+    /// An agent posted an update while it keeps working. A phone from
+    /// before [`crate::message::STATUSES_SINCE`] never lists it, and a
+    /// `maxd` from before refuses a token that does.
+    Update,
+}
+
+impl Phone {
+    /// Shapes the phone for a client speaking `protocol`, which can't read
+    /// a newer push kind: an older one would drop the whole phone.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol < crate::message::STATUSES_SINCE {
+            self.push.retain(|kind| *kind != PushKind::Update);
+        }
+    }
 }
 
 #[cfg(test)]

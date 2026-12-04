@@ -22,6 +22,8 @@ import {
 
 import { color, tint } from "../theme";
 
+import { useReduceMotion } from "./motion";
+
 const TONE: Record<DotTone, string> = {
 	busy: color.busy,
 	ready: color.ready,
@@ -31,19 +33,24 @@ const TONE: Record<DotTone, string> = {
 	error: color.error,
 	off: color.off,
 	muted: color.mutedForeground,
+	strong: color.foregroundStrong,
+	primary: color.primary,
 };
 
 /**
  * A ring turning with a bright arc on a faint track, at the desktop's speeds.
  * Each keeps its own loop, as the desktop's CSS does. A value shared between
  * spinners stops for good once the last of them leaves the screen, which
- * froze every spinner after it.
+ * froze every spinner after it. It stands still while the phone is set to
+ * reduce motion, as each shape reads the same standing still.
  */
 export const Spinner = ({
 	tone = color.busy,
 	size = 12,
 	width = 2,
 	track = 0.25,
+	trackColor,
+	half = false,
 	slow = false,
 }: {
 	tone?: string;
@@ -51,14 +58,20 @@ export const Spinner = ({
 	width?: number;
 	/** How strong the track is against the arc. */
 	track?: number;
+	/** The track's own color, in place of the faint tone. */
+	trackColor?: string;
+	/** Draws the arc over the top and right half, for waiting. */
+	half?: boolean;
 	/** Turns slower, for a thing starting up. */
 	slow?: boolean;
 }) => {
 	const turn = useAnimatedValue(0);
+	const still = useReduceMotion();
 	const duration = slow ? 1400 : 900;
 	useEffect(() => {
 		// A native loop runs from where the value stands, so each turn starts at the top.
 		turn.setValue(0);
+		if (still) return;
 		const loop = Animated.loop(
 			Animated.timing(turn, {
 				toValue: 1,
@@ -69,7 +82,7 @@ export const Spinner = ({
 		);
 		loop.start();
 		return () => loop.stop();
-	}, [turn, duration]);
+	}, [turn, duration, still]);
 	const rotate = useMemo(
 		() => turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }),
 		[turn]
@@ -81,8 +94,9 @@ export const Spinner = ({
 				height: size,
 				borderRadius: size / 2,
 				borderWidth: width,
-				borderColor: tint(tone, track),
+				borderColor: trackColor ?? tint(tone, track),
 				borderTopColor: tone,
+				...(half ? { borderRightColor: tone } : null),
 				transform: [{ rotate }],
 			}}
 		/>
@@ -228,18 +242,32 @@ const Mark = ({
 						{inner(tone)}
 					</View>
 				);
-			case "orbit":
+			case "wait":
 				return (
-					<View
-						style={[
-							box,
-							styles.center,
-							{ borderWidth: ring, borderColor: tone, borderStyle: "dashed" },
-						]}
-					>
-						{inner(TONE[shape.dot])}
+					<Spinner
+						tone={tone}
+						size={size}
+						width={size >= 10 ? 1.8 : 1.5}
+						trackColor={color.input}
+						half
+						slow
+					/>
+				);
+			case "glow": {
+				const glow = Math.max(2, Math.round(size * 0.25));
+				return (
+					<View style={[box, styles.center, { backgroundColor: tint(tone, 0.28) }]}>
+						<View
+							style={{
+								width: size - glow,
+								height: size - glow,
+								borderRadius: (size - glow) / 2,
+								backgroundColor: tone,
+							}}
+						/>
 					</View>
 				);
+			}
 			case "glyph":
 				return (
 					<View style={[box, { backgroundColor: tone }]}>

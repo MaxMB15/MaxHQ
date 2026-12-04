@@ -50,7 +50,7 @@ import { movedTo } from "@maxhq/shared/agent-view/outside";
 import type { Agent, AgentId, AttentionId } from "@maxhq/shared/bindings";
 import { useShownLately } from "@maxhq/shared/data/shown-lately";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { ACTIVITY_LABEL, agentLook } from "@maxhq/shared/status/activity";
+import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import { formatClock } from "@maxhq/shared/status/format";
 import { agentKindName } from "@maxhq/shared/status/agent-kind";
 import { type FeedRow, feedIndexOf, rowsSince } from "@maxhq/shared/timeline/output";
@@ -236,9 +236,10 @@ const AgentBody = ({
 	const project = workspace?.project
 		? view.tables.project.get(workspace.project)?.name
 		: undefined;
-	const look = agentLook(agent, useNow(10_000));
+	const statusNow = useNow(10_000);
+	const look = agentLook(agent, statusNow);
 	const place = [
-		ACTIVITY_LABEL[look],
+		agentStatusText(agent, statusNow),
 		t("{{vendor}} on {{device}}", {
 			vendor: agentKindName(agent, view.tables.account, view.tables.model_server),
 			device,

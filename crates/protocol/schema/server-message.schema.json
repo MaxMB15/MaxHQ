@@ -2450,6 +2450,24 @@
           ]
         },
         {
+          "description": "Its turn ended, but it carries on by itself once what it waits on\nis over: its sub-agents, agents it started, a command or monitor it\nmarked, or a wakeup. It never counts as done, and nothing alerts.\nSince [`crate::message::STATUSES_SINCE`]; an older client gets\n[`Activity::Idle`] instead, as [`Agent::for_protocol`] shapes it.",
+          "type": "object",
+          "properties": {
+            "on": {
+              "description": "What it waits on.",
+              "$ref": "#/$defs/AgentWait"
+            },
+            "state": {
+              "type": "string",
+              "const": "waiting"
+            }
+          },
+          "required": [
+            "state",
+            "on"
+          ]
+        },
+        {
           "description": "Hit a usage limit, and continues when it resets.",
           "type": "object",
           "properties": {
@@ -3242,6 +3260,17 @@
           "description": "A short name, from the CLI or from the first prompt.",
           "type": "string"
         },
+        "update": {
+          "description": "The newest update the agent posted that you haven't seen, while it\nworks or waits. Opening the agent clears it. Unset for sub-agents,\nand from a `maxd` from before [`crate::message::STATUSES_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpdateMark"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "usage": {
           "description": "What the agent's processes use of its device's memory and CPU.\nUnset while none runs, for sub-agents, and from a `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`].",
           "anyOf": [
@@ -3789,8 +3818,18 @@
             "type": "string"
           }
         },
+        "ports": {
+          "description": "The TCP ports those jobs listen on, lowest first, such as a dev\nserver's 5173. A `maxd` from before\n[`crate::message::STATUSES_SINCE`] leaves them out.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          }
+        },
         "waiting": {
-          "description": "Set while the agent waits on something that wakes it, so it acts\nagain by itself.",
+          "description": "Set while the agent waits on something that wakes it, so it acts\nagain by itself. From [`crate::message::STATUSES_SINCE`] `maxd`\nsays so in [`crate::model::Activity::Waiting`] instead, and sets\nthis only for an older client.",
           "anyOf": [
             {
               "$ref": "#/$defs/AgentWait"
@@ -3952,8 +3991,28 @@
       ]
     },
     "AgentWait": {
-      "description": "What an idle agent waits on, which wakes it by itself.",
+      "description": "What an agent waits on, which wakes it by itself.",
       "oneOf": [
+        {
+          "description": "Its own sub-agents, or agents it started through MaxHQ that wake it\nwhen they reply, which still work. Only in\n[`crate::model::Activity::Waiting`], since\n[`crate::message::STATUSES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "count": {
+              "description": "How many.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "agents"
+            }
+          },
+          "required": [
+            "kind",
+            "count"
+          ]
+        },
         {
           "description": "A background command or monitor the CLI watches. The agent goes on\nwhen it ends.",
           "type": "object",
@@ -7082,6 +7141,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::unmarked_work`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "unmarked_work"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/UnmarkedWork"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -7272,6 +7349,10 @@
           "items": {
             "$ref": "#/$defs/Tool"
           }
+        },
+        "unmarked_work": {
+          "description": "What a background command or monitor an agent left running without\nmarking it with `wait_on` counts as when its turn ends. A `maxd`\nfrom before [`crate::message::STATUSES_SINCE`] leaves it out, which\nreads as [`UnmarkedWork::LeftRunning`].",
+          "$ref": "#/$defs/UnmarkedWork"
         },
         "windows_shell": {
           "description": "The shell a Windows device's `maxd` starts for `!` commands and the\nterminal drawer. Other systems ignore it and start your login shell.\nA `maxd` from before [`crate::message::WINDOWS_SHELL_SINCE`] leaves\nit out, which reads as [`WindowsShell::Auto`].",
@@ -14028,6 +14109,11 @@
           "description": "A banked Codex reset expires soon. It's about an account, so the\nnotice has no agent. Since [`crate::message::RESET_NOTICE_SINCE`].",
           "type": "string",
           "const": "reset_expiring"
+        },
+        {
+          "description": "The agent posted an update while it keeps working, which the\nsummary holds. Since [`crate::message::STATUSES_SINCE`]; an older\nclient gets none from the log.",
+          "type": "string",
+          "const": "update"
         }
       ]
     },
@@ -16775,6 +16861,11 @@
           "description": "An agent hit a usage limit, or one of its processes ran away with\nmemory or CPU.",
           "type": "string",
           "const": "limit"
+        },
+        {
+          "description": "An agent posted an update while it keeps working. A phone from\nbefore [`crate::message::STATUSES_SINCE`] never lists it, and a\n`maxd` from before refuses a token that does.",
+          "type": "string",
+          "const": "update"
         }
       ]
     },
@@ -20888,6 +20979,31 @@
           ]
         },
         {
+          "description": "An update the agent posted with MaxHQ's post_update tool while it\nkeeps working: a short message and the files it sent with it. A\nvisual it sent comes as an [`ItemBody::AgentVisual`] of its own. An\nolder app shows it as an item it doesn't know. Since\n[`crate::message::STATUSES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "attachments": {
+              "description": "The files, or none.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AttachmentRef"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "agent_update"
+            },
+            "message": {
+              "description": "What it says.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ]
+        },
+        {
           "description": "A change the dispatcher made without asking, as a card on its own\ntimeline. Since protocol 52.",
           "type": "object",
           "properties": {
@@ -21880,6 +21996,21 @@
       "description": "One turn, as the CLI numbers it.",
       "type": "string"
     },
+    "UnmarkedWork": {
+      "description": "What a background command or monitor an agent didn't mark with\n`wait_on` counts as once its turn ends.",
+      "oneOf": [
+        {
+          "description": "Left running for you, like a dev server: the agent is done, and\nsays what still runs.",
+          "type": "string",
+          "const": "left_running"
+        },
+        {
+          "description": "Waited on: the agent isn't done until it ends.",
+          "type": "string",
+          "const": "waiting"
+        }
+      ]
+    },
     "UnsavedSummary": {
       "description": "A container workspace's unsaved work, summed over its checkouts.",
       "type": "object",
@@ -21912,6 +22043,24 @@
         "commits",
         "no_upstream",
         "read_at"
+      ]
+    },
+    "UpdateMark": {
+      "description": "An update an agent posted with `post_update`, which marks its row until\nyou open it.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it posted it.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "message": {
+          "description": "What it said, in a line.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "at"
       ]
     },
     "Usage": {

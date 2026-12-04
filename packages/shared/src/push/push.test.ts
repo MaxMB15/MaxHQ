@@ -33,6 +33,7 @@ import {
 	pushUpdateNote,
 	readKinds,
 	setDenyOpensApp,
+	writeKinds,
 	switchKind,
 	takesPushes,
 	targetPayload,
@@ -53,20 +54,37 @@ const CODEX = [
 
 describe("kinds", () => {
 	it("starts with every kind on and keeps settings order", () => {
-		expect(readKinds(null)).toEqual(["needs_input", "error", "finished", "limit"]);
+		expect(readKinds(null)).toEqual(["needs_input", "error", "finished", "update", "limit"]);
 		const off = switchKind(DEFAULT_KINDS, "error", false);
-		expect(off).toEqual(["needs_input", "finished", "limit"]);
+		expect(off).toEqual(["needs_input", "finished", "update", "limit"]);
 		expect(switchKind(off, "error", true)).toEqual(DEFAULT_KINDS);
+		expect(readKinds(writeKinds(["limit", "needs_input"]))).toEqual(["needs_input", "limit"]);
+		expect(readKinds(writeKinds([]))).toEqual([]);
+	});
+
+	it("turns Updates on for kinds kept before there were updates", () => {
 		expect(readKinds(JSON.stringify(["limit", "needs_input", "nonsense"]))).toEqual([
 			"needs_input",
+			"update",
 			"limit",
 		]);
-		expect(readKinds("[]")).toEqual([]);
+		expect(readKinds("[]")).toEqual(["update"]);
+		// Kept since, with Updates off, it stays off.
+		const kept = writeKinds(switchKind(DEFAULT_KINDS, "update", false));
+		expect(readKinds(kept)).toEqual(["needs_input", "error", "finished", "limit"]);
+	});
+
+	it("says Finished waits until there's nothing left to wait for", () => {
+		const detail = (kind: string) => PUSH_KINDS.find((each) => each.kind === kind)?.detail;
+		expect(detail("finished")).toBe("Only when it has nothing left to wait for");
+		expect(PUSH_KINDS.find((each) => each.kind === "update")?.label).toBe("Updates");
+		expect(detail("update")).toBe("An agent asks you to look while it keeps working");
 	});
 
 	it("falls back to every kind when what was kept doesn't read", () => {
 		expect(readKinds("{")).toEqual(DEFAULT_KINDS);
 		expect(readKinds('"needs_input"')).toEqual(DEFAULT_KINDS);
+		expect(readKinds('{"kinds":["error"]}')).toEqual(DEFAULT_KINDS);
 	});
 
 	it("says what Deny does on the phone's system", () => {
@@ -465,6 +483,13 @@ describe("handledNotifications", () => {
 							id: "a5",
 							activity: { state: "waiting_for_limit_reset", resets_at: null },
 						}),
+						// Its update was seen, and the next one wasn't.
+						agent({ id: "a6", activity: { state: "busy" }, update: null }),
+						agent({
+							id: "a7",
+							activity: { state: "busy" },
+							update: { message: "iOS passes", at: NOW - MIN },
+						}),
 					],
 					workspaces: [workspace({ id: "w1" })],
 					links: [
@@ -486,10 +511,13 @@ describe("handledNotifications", () => {
 			note("done:a3", "a3", null),
 			note("done:a4", "a4", null),
 			note("limit:a5", "a5", null),
+			note("update:a6", "a6", null),
+			note("update:a7", "a7", null),
 		];
 		expect(handledNotifications(shown, cleared(NOW - SYNC_GRACE_MS), null, NOW)).toEqual([
 			"needs-input:e-cleared",
 			"done:a3",
+			"update:a6",
 		]);
 		expect(handledNotifications(shown, cleared(NOW - 1), null, NOW)).toEqual([]);
 	});

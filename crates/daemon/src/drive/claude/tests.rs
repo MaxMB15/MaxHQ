@@ -16,6 +16,7 @@ mod prompts;
 mod release;
 mod replay;
 mod turns;
+mod waiting;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;

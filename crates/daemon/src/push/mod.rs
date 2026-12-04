@@ -11,6 +11,9 @@
 //! - **Reminder:** a prompt still open [`REMIND`] after its push goes
 //!   again, once, in place of the first, so it sounds again.
 //! - **Switches:** each phone's token says which kinds it wants.
+//! - **Quiet updates:** an update that takes the place of one pushed
+//!   within [`maxhq_core::notify::UPDATE_QUIET`] goes passive, so the
+//!   phone shows it without alerting again.
 //! - **Runaways:** a process that runs away with an agent's memory or CPU
 //!   pushes once, not time-sensitive, under the limit switch. One cleared
 //!   inside the hold goes nowhere.
@@ -314,6 +317,7 @@ impl Push {
             thread: about,
             prompt: None,
             permission: false,
+            quiet: false,
             collapse: notification.id.clone(),
         };
         let hub = &self.inner.hub;
@@ -369,7 +373,7 @@ impl Push {
             let via = match (token.service, &apns, &firebase) {
                 (PushService::Apns, Some(key), _) => Via::Apns {
                     key: key.clone(),
-                    payload: payload(&pushed.thread, pushed.prompt, pushed.permission, &sealed),
+                    payload: payload(pushed, &sealed),
                     collapse,
                 },
                 (PushService::Fcm, _, Some(key)) => Via::Fcm {
@@ -406,6 +410,8 @@ struct Pushed {
     thread: String,
     prompt: Option<AttentionId>,
     permission: bool,
+    /// Whether it takes the place of one that alerted, without alerting.
+    quiet: bool,
     collapse: String,
 }
 
@@ -453,7 +459,8 @@ impl Outgoing {
 
 /// What the notifier said, for [`Watch`] to take.
 enum Said {
-    Alert(Notification, Alert),
+    /// An alert, and whether it takes the place of one quietly.
+    Alert(Notification, Alert, bool),
     Remove(Vec<String>),
 }
 
@@ -481,7 +488,11 @@ impl NotificationSender for Collect {
     // The kind is worked out again when the push goes, from the prompt as
     // it is then.
     fn alert(&self, notification: &Notification, alert: Alert, _: PushKind) {
-        self.push(Said::Alert(notification.clone(), alert));
+        self.push(Said::Alert(notification.clone(), alert, false));
+    }
+
+    fn replace(&self, notification: &Notification, alert: Alert, _: PushKind) {
+        self.push(Said::Alert(notification.clone(), alert, true));
     }
 
     fn remove(&self, ids: &[String]) {
@@ -511,6 +522,8 @@ struct Held {
     due: Instant,
     /// For a reminder, the phones the first push went to.
     reminder: Option<Vec<PhoneId>>,
+    /// Whether it takes the place of one that alerted, without alerting.
+    quiet: bool,
 }
 
 /// The rules, run on a copy of the hub's state.
@@ -622,6 +635,7 @@ impl Watch {
                 about: About::Runaway(agent.id, key),
                 due,
                 reminder: None,
+                quiet: false,
             });
         }
     }
@@ -630,7 +644,12 @@ impl Watch {
     fn take(&mut self) {
         for said in self.said.take() {
             match said {
-                Said::Alert(notification, alert) => {
+                Said::Alert(notification, alert, quiet) => {
+                    // One still held hasn't alerted yet, so the newer one
+                    // alerts in its place.
+                    let pending = self.held.iter().any(|held| {
+                        held.notification.id == notification.id && held.reminder.is_none()
+                    });
                     self.held
                         .retain(|held| held.notification.id != notification.id);
                     self.held.push(Held {
@@ -638,6 +657,7 @@ impl Watch {
                         about: About::Alert(alert),
                         due: self.push.inner.clock.now() + HOLD,
                         reminder: None,
+                        quiet: quiet && !pending,
                     });
                 }
                 Said::Remove(ids) => self
@@ -725,6 +745,7 @@ impl Watch {
             permission: attention.is_some_and(|event| {
                 event.kind == AttentionKind::Permission && !event.options.is_empty()
             }),
+            quiet: held.quiet,
             collapse: notification.id.clone(),
         };
         let skip = |phone| {
@@ -856,13 +877,24 @@ fn options(event: &AttentionEvent) -> Vec<AttentionOption> {
 
 /// The push APNs carries. Only the placeholder text is in the clear. A
 /// prompt sounds and breaks through Focus, as time-sensitive, and goes to
-/// the top of the summary.
-fn payload(thread: &str, prompt: Option<AttentionId>, permission: bool, sealed: &str) -> String {
+/// the top of the summary. A quiet one only takes its place in the list.
+fn payload(pushed: &Pushed, sealed: &str) -> String {
+    let Pushed {
+        thread,
+        prompt,
+        permission,
+        quiet,
+        ..
+    } = pushed;
+    let (prompt, permission) = (*prompt, *permission);
     let mut aps = json!({
         "alert": { "title": TITLE, "body": BODY },
         "mutable-content": 1,
         "thread-id": thread,
     });
+    if *quiet {
+        aps["interruption-level"] = json!("passive");
+    }
     if prompt.is_some() {
         aps["sound"] = json!("default");
         aps["interruption-level"] = json!("time-sensitive");

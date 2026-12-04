@@ -11,7 +11,7 @@
 //! reconnect. A call still running is left to finish, and one that ended
 //! while no one held the pipe runs again and shows on the same item.
 
-use maxhq_core::tools::{self, agents, Mcp, Tool};
+use maxhq_core::tools::{self, agents, Call, Mcp, Tool};
 use serde_json::{json, Value};
 
 use super::{ClaudeSession, Ours};
@@ -78,6 +78,21 @@ impl ClaudeSession {
         let offered = self.place.tools_for(&self.login);
         match tools::mcp(message, env!("CARGO_PKG_VERSION"), offered) {
             Mcp::Answer(answer) => {
+                let line = wire::success(id, json!({"mcp_response": answer}));
+                self.mcp_reply(id, line, fx);
+            }
+            // The driver sees the CLI's background tasks, so it answers a
+            // wait on one itself.
+            Mcp::Run {
+                id: rpc,
+                call,
+                tool_use_id: _,
+            } if matches!(*call, Call::WaitOn(_)) => {
+                let Call::WaitOn(wait) = *call else {
+                    return;
+                };
+                let (said, failed) = self.wait_on(&wait);
+                let answer = tools::mcp_answer(&rpc, &said, &[], failed);
                 let line = wire::success(id, json!({"mcp_response": answer}));
                 self.mcp_reply(id, line, fx);
             }
@@ -156,6 +171,13 @@ impl ClaudeSession {
                 let call = running.tool_use_id.as_deref().unwrap_or(&done.key);
                 let said = tools::visual_text(&convo::visual_id(call), &visual);
                 self.convo.visual(call, visual, at);
+                self.touch(at);
+                (said, Vec::new(), false)
+            }
+            Ok(ToolResult::Posted(posted)) => {
+                let said = tools::status::posted_text(&posted.attachments);
+                let call = running.tool_use_id.as_deref().unwrap_or(&done.key);
+                self.convo.posted(call, posted, at);
                 self.touch(at);
                 (said, Vec::new(), false)
             }

@@ -119,6 +119,15 @@ export const conversationMarkdown = (
 				if (block) agentSays(block);
 				break;
 			}
+			case "agent_update": {
+				const files = item.attachments ?? [];
+				const sent =
+					files.length > 0 ? `Sent: ${files.map((file) => file.name).join(", ")}` : "";
+				const said = item.message.trim() ? `**Update:** ${item.message.trim()}` : "";
+				const block = [said, sent].filter(Boolean).join("\n\n");
+				if (block) agentSays(block);
+				break;
+			}
 			case "plan":
 				if (item.markdown.trim()) agentSays(`**Plan**\n\n${item.markdown.trim()}`);
 				break;

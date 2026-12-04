@@ -32,11 +32,16 @@ describe("dot shapes", () => {
 		expect(new Set(ready.map((s) => s.kind)).size).toBe(ready.length);
 	});
 
-	it("draws done with work still going on apart from done and from busy", () => {
-		expect(ACTIVITY_DOT.idle_running.kind).toBe("orbit");
-		expect(ACTIVITY_DOT.idle_waiting.kind).toBe("orbit");
-		for (const look of ["idle", "done_unread", "busy", "needs_input"] as const) {
-			expect(ACTIVITY_DOT[look].kind).not.toBe("orbit");
+	it("draws waiting as its own turning ring, apart from busy and from done", () => {
+		expect(ACTIVITY_DOT.waiting).toEqual({ kind: "wait", tone: "strong" });
+		for (const look of ["idle", "done_unread", "busy", "starting", "needs_input"] as const) {
+			expect(ACTIVITY_DOT[look].kind).not.toBe("wait");
 		}
+	});
+
+	it("marks an update in the accent color, apart from every state", () => {
+		expect(ACTIVITY_DOT.update).toEqual({ kind: "glow", tone: "primary" });
+		const others = Object.entries(ACTIVITY_DOT).filter(([look]) => look !== "update");
+		for (const [, shape] of others) expect(shape.tone).not.toBe("primary");
 	});
 });

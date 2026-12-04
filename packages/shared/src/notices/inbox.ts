@@ -6,8 +6,9 @@
 // badge as the Dock's does. Earlier is the notification log the
 // devices keep, newest first, a page at a time, less the notices about
 // what an agent in Now still wants, which Now shows. Mark all as read,
-// Clear and each row's Dismiss take Now rows out: a finished agent is
-// marked seen, and one that waits on you or failed is cleared on its
+// Clear and each row's Dismiss take Now rows out: a finished agent, or one
+// with an update, is marked seen, and one that waits on you or failed is
+// cleared on its
 // device, so every screen and badge agrees. The agent keeps its card, and
 // whatever it wants next counts again. Opening an agent marks its notices
 // read through the source, wherever it opens.
@@ -85,6 +86,7 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	limit: () => t("Hit a usage limit"),
 	resumed: () => t("Waited for the usage limit to reset"),
 	reset_expiring: () => t("A banked Codex reset expires soon"),
+	update: () => t("Posted an update"),
 };
 
 /**
@@ -93,6 +95,7 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
  */
 const noticeKindOf = (view: ViewState, { agent, reason }: BadgeItem): NoticeKind | null => {
 	if (reason === "finished") return "finished";
+	if (reason === "update") return "update";
 	if (agent.activity.state === "error") return null;
 	const kind = attentionOf(view, agent)?.kind;
 	return kind === "permission" || kind === "question" || kind === "error" ? kind : "input";
@@ -101,6 +104,8 @@ const noticeKindOf = (view: ViewState, { agent, reason }: BadgeItem): NoticeKind
 /** What a Now row says it wants, in the words its activity card uses. */
 const nowText = (view: ViewState, item: BadgeItem): string => {
 	if (item.reason === "finished") return t("Done, not opened yet");
+	if (item.reason === "update" && item.agent.update)
+		return t("Update: {{message}}", { message: item.agent.update.message });
 	const kind = noticeKindOf(view, item);
 	return kind ? NOTICE_TEXT[kind]() : t("Stopped with an error");
 };
@@ -113,6 +118,7 @@ const STAYS: Record<BadgeReason, (() => string) | null> = {
 	waiting: () => t("Stays until you answer it"),
 	failed: () => t("Stays until it runs again"),
 	finished: null,
+	update: null,
 };
 
 /**
@@ -123,6 +129,10 @@ export const takesClear = (view: ViewState, device: DeviceId): boolean => {
 	const protocol = linkForDevice(view, device)?.protocol ?? null;
 	return protocol !== null && protocol >= INBOX_CLEAR_SINCE;
 };
+
+/** Whether marking the agent seen takes it out of Now, as for a finished turn or an update. */
+const seenClears = (reason: BadgeReason | undefined): boolean =>
+	reason === "finished" || reason === "update";
 
 /** The agent's project, or its device. */
 const placeOf = (view: ViewState, project: string | null | undefined, device: string) =>
@@ -139,7 +149,7 @@ export const nowRows = (
 		const workspace = view.tables.workspace.get(agent.workspace);
 		const project = workspace?.project ? view.tables.project.get(workspace.project) : undefined;
 		const device = workspace?.device ?? "";
-		const dismissible = item.reason === "finished" || takesClear(view, device);
+		const dismissible = seenClears(item.reason) || takesClear(view, device);
 		return {
 			key: `now-${agent.id}`,
 			agent: agent.id,
@@ -272,12 +282,13 @@ export const createNoticeLog = (
 			store.setState({ failed: describe(result.error) });
 		}
 	};
-	// A finished agent counts until you see it; one that waits on you or
-	// failed is cleared on its device up to when it began to count, so what
-	// it wants next counts again. The view hears either at once.
+	// A finished agent, or one with an update, counts until you see it; one
+	// that waits on you or failed is cleared on its device up to when it
+	// began to count, so what it wants next counts again. The view hears
+	// either at once.
 	const leave = async ({ agent, dismissible, reason, at }: InboxRow) => {
 		if (!dismissible || agent === null) return;
-		if (reason === "finished") {
+		if (seenClears(reason)) {
 			void calls.markSeen(agent);
 			return;
 		}

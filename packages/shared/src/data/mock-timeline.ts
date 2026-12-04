@@ -669,6 +669,11 @@ const usagePopover = (now: Timestamp): TimelineItem[] => {
 	});
 	s.add(run("pnpm test:desktop -- src/header", TEST_OUTPUT), { took: 7100 });
 	s.add({
+		kind: "agent_update",
+		message: "The header tests pass. **Next:** the weekly row.",
+		attachments: [],
+	});
+	s.add({
 		kind: "error",
 		message: "The API is overloaded. Claude retries in 8 s, attempt 2 of 10.",
 		retrying: true,
@@ -996,6 +1001,11 @@ const hdrToneMapping = (now: Timestamp): TimelineItem[] => {
 	);
 	s.add(run("scp devbox:/srv/media/samples/hdr10-sample.mkv tests/fixtures/", SCP_OUTPUT), {
 		took: 10_400,
+	});
+	s.add({
+		kind: "agent_update",
+		message: "The HDR sample is in place. The plugin tests run next.",
+		attachments: [],
 	});
 	s.add({
 		kind: "error",
@@ -1780,6 +1790,7 @@ const findBlocks = (item: TimelineItem): string[] => {
 			return [...lines(item.description), ...lines(item.result)];
 		case "error":
 		case "notice":
+		case "agent_update":
 			return lines(item.message);
 		default:
 			return [];

@@ -39,6 +39,7 @@ import { useView } from "../../services";
 import { color, radius, size } from "../../theme";
 import { Check, CircleAlert, Copy, File, FileText, Folder, ImageIcon } from "../../ui/glyphs";
 import { opensInBrowser, withCaret } from "../../ui/markdown";
+import { ActivityDot } from "../../ui/Dot";
 import { MarkdownText } from "../../ui/MarkdownText";
 import { useReduceMotion } from "../../ui/motion";
 import { PictureThumbs, showPicture } from "../../ui/Picture";
@@ -180,6 +181,24 @@ export const AgentAttachments = ({ item }: { item: ItemOf<"agent_attachments"> }
 	);
 };
 
+/** An update the agent posted while it keeps working, with any files it sent. */
+export const AgentUpdate = ({ item }: { item: ItemOf<"agent_update"> }) => {
+	const { t } = useI18n();
+	const at = item.completed_at ?? item.started_at;
+	const files = item.attachments ?? [];
+	return (
+		<View style={styles.update} testID="agent-update">
+			<View style={styles.updateTop}>
+				<ActivityDot look="update" decorative surface={color.card} />
+				<Text style={styles.updateLabel}>{t("Update", { context: "post" })}</Text>
+				{at !== null ? <Text style={styles.time}>{formatClock(at)}</Text> : null}
+			</View>
+			{item.message ? <MarkdownText text={item.message} /> : null}
+			{files.length > 0 ? <Attachments files={files} /> : null}
+		</View>
+	);
+};
+
 // "Writing", fading in and out, until the first words arrive.
 const Writing = () => {
 	const { t } = useI18n();
@@ -275,6 +294,22 @@ const styles = StyleSheet.create({
 	timeMine: { paddingRight: 4 },
 	timeTheirs: { paddingLeft: 4 },
 	chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+	update: {
+		alignSelf: "flex-start",
+		maxWidth: "78%",
+		minWidth: 0,
+		gap: 6,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
+		borderRadius: radius.md,
+		borderWidth: 1,
+		borderColor: color.border,
+		borderLeftWidth: 3,
+		borderLeftColor: color.primary,
+		backgroundColor: color.card,
+	},
+	updateTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+	updateLabel: { color: color.foregroundStrong, fontSize: size.pill, fontWeight: "600" },
 	chip: {
 		height: 40,
 		maxWidth: 260,

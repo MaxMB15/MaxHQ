@@ -217,6 +217,7 @@ impl ClaudeSession {
     /// Ends a task, on its item and, for a sub-agent, its agent. A command
     /// still in the foreground waits for its result instead.
     fn task_ended(&mut self, task: &str, status: ItemStatus, summary: Option<&str>, at: Timestamp) {
+        self.marked.remove(task);
         let Some(task) = self.tasks.remove(task) else {
             return;
         };
@@ -309,6 +310,7 @@ impl ClaudeSession {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }
     }
 }

@@ -270,6 +270,20 @@ fn gather(items: impl IntoIterator<Item = impl Borrow<TimelineItem>>, whole: boo
                 let sent = format!("Sent files: {}", names.join(", "));
                 Some((Role::Reply, [text.trim(), &sent].join("\n\n")))
             }
+            ItemBody::AgentUpdate {
+                message,
+                attachments,
+            } => {
+                let mut text = format!("Update: {}", message.trim());
+                if !attachments.is_empty() {
+                    let names: Vec<String> = attachments
+                        .iter()
+                        .map(|file| clean_name(&file.name).into_owned())
+                        .collect();
+                    text.push_str(&format!("\n\nSent files: {}", names.join(", ")));
+                }
+                Some((Role::Reply, text))
+            }
             body => {
                 let lines = steps_of(body, item.status);
                 if steps.is_empty() && !lines.is_empty() {
@@ -598,6 +612,7 @@ fn steps_of(body: &ItemBody, status: ItemStatus) -> Vec<String> {
         | ItemBody::AssistantMessage { .. }
         | ItemBody::Plan { .. }
         | ItemBody::AgentAttachments { .. }
+        | ItemBody::AgentUpdate { .. }
         | ItemBody::Reasoning { .. }
         | ItemBody::TurnSummary { .. }
         | ItemBody::Notice { .. }

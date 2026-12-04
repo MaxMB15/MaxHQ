@@ -49,6 +49,7 @@ use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{
     Activity, Agent, AgentLink, AgentPermission, ContextUsage, Control, ModelChoice, Usage, Vendor,
 };
+use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
     ItemBody, ItemId, ItemStatus, TextField, TimelineEvent, TimelineItem,
@@ -842,11 +843,14 @@ impl CodexServer {
         None
     }
 
-    /// Whether any sub-agent of `id` has a turn running.
-    fn child_busy(&self, id: &str) -> bool {
-        self.threads
+    /// How many sub-agents of `id` have a turn running.
+    fn child_busy(&self, id: &str) -> u32 {
+        let busy = self
+            .threads
             .values()
-            .any(|thread| thread.parent.as_deref() == Some(id) && thread.busy())
+            .filter(|thread| thread.parent.as_deref() == Some(id) && thread.busy())
+            .count();
+        u32::try_from(busy).unwrap_or(u32::MAX)
     }
 
     /// The agent a thread shows as, or `None` until it has a place.
@@ -865,6 +869,7 @@ impl CodexServer {
             .filter(|(_, prompt)| prompt.thread == thread.id)
             .min_by_key(|(event, prompt)| (prompt.event.created_at, **event))
             .map(|(event, _)| *event);
+        let children = self.child_busy(id);
         let activity = if let Some(attention) = waiting {
             Activity::NeedsInput { attention }
         } else if let Some(resets_at) = thread.limited {
@@ -875,10 +880,15 @@ impl CodexServer {
             }
         } else if thread.resuming {
             Activity::Starting
-        } else if self.child_busy(id) {
+        } else if thread.busy() && children > 0 {
             Activity::BusyInSubagents
         } else if thread.busy() {
             Activity::Busy
+        } else if children > 0 {
+            // Its turn ended with its children still at work.
+            Activity::Waiting {
+                on: AgentWait::Agents { count: children },
+            }
         } else if let (Some(ended), false) = (thread.ended_at, thread.cold) {
             Activity::IdleCacheWarm {
                 warm_until: ended.after(CACHE_WARM),
@@ -922,6 +932,7 @@ impl CodexServer {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         })
     }
 

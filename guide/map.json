@@ -109,6 +109,7 @@
         "Needs input",
         "Error",
         "Finished",
+        "Updates",
         "Limit",
         "Sounds",
         "Prompts",
@@ -125,6 +126,7 @@
         "Show the badge",
         "Waiting on you",
         "Finished",
+        "Updates",
         "Failed or stopped with an error"
       ],
       "title": "Badge"
@@ -545,7 +547,9 @@
       "link": "maxhq://device/{device}/inbox",
       "terms": [
         "Auto-settle after",
-        "Snooze at the limit"
+        "Snooze at the limit",
+        "Agent status",
+        "Background commands it didn't mark"
       ],
       "title": "Inbox"
     },
@@ -1273,6 +1277,24 @@
       "link": "maxhq://settings/permissions",
       "name": "edit_note",
       "title": "Edit a note"
+    },
+    {
+      "agents": true,
+      "description": "Keep your turn from counting as finished while a background command or monitor you started runs, because you'll carry on when it ends, such as tests or a build.",
+      "dispatcher": false,
+      "id": "tool/wait_on",
+      "link": "maxhq://settings/permissions",
+      "name": "wait_on",
+      "title": "Wait on a background command"
+    },
+    {
+      "agents": true,
+      "description": "Tell the user something they should look at while you keep working, such as a milestone or a result to check.",
+      "dispatcher": false,
+      "id": "tool/post_update",
+      "link": "maxhq://settings/permissions",
+      "name": "post_update",
+      "title": "Post an update"
     },
     {
       "agents": false,

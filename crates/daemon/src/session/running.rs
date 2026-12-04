@@ -7,13 +7,12 @@
 //! guest for one in a container, and answers the connection that asked.
 //! A sub-agent shares its lead's holder, so it lists the lead's tree.
 //! Each lead also shows what it started that still runs, as the port poll
-//! last found it, with what its driver says it waits on.
+//! last found it.
 
 use std::sync::PoisonError;
 
 use maxhq_protocol::ids::{AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::model::Agent;
 use maxhq_protocol::processes::{AgentRunning, ProcessList, ProcessSignal};
 
 use super::lookups::NO_AGENT;
@@ -24,19 +23,12 @@ use crate::ports::{processes, Holding, Jobs};
 const NOT_RUNNING: &str = "That agent isn't running, so it has no processes to stop.";
 
 impl Manager {
-    /// What the agent started that still runs, from the port poll, with
-    /// what its driver says it waits on.
-    pub(super) fn running(
-        &self,
-        agent: &Agent,
-        session: Option<SessionId>,
-    ) -> Option<AgentRunning> {
-        let mut running = session
+    /// What the agent started that still runs, from the port poll.
+    pub(super) fn running(&self, session: Option<SessionId>) -> Option<AgentRunning> {
+        session
             .and_then(|session| self.jobs_running.get(&session))
+            .filter(|running| **running != AgentRunning::default())
             .cloned()
-            .unwrap_or_default();
-        running.waiting = agent.running.as_ref().and_then(|was| was.waiting.clone());
-        (running != AgentRunning::default()).then_some(running)
     }
 
     /// Publishes the leads whose holders' jobs changed.
