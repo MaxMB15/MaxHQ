@@ -7,6 +7,7 @@ import type { AttachmentRef } from "../bindings";
 import { timelineItem } from "../timeline/build";
 
 import {
+	atQueueEnd,
 	type BusySend,
 	busySendOf,
 	nowMode,
@@ -46,6 +47,15 @@ describe("queuedLook", () => {
 	it("reads the text and counts the files you added", () => {
 		const message = queued("a", 1, "Look at this", [file("f1", "meter.png")]);
 		expect(queuedLook(message)).toEqual({ text: "Look at this", files: 1 });
+	});
+});
+
+describe("atQueueEnd", () => {
+	it("holds at the end within a few pixels, and not once scrolled up", () => {
+		expect(atQueueEnd(1000, 300, 700)).toBe(true);
+		expect(atQueueEnd(1000, 300, 694)).toBe(true);
+		expect(atQueueEnd(1000, 300, 600)).toBe(false);
+		expect(atQueueEnd(200, 300, 0)).toBe(true);
 	});
 });
 

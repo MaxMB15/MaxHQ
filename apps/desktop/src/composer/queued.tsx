@@ -5,17 +5,30 @@
 // composer. Each can still go into the turn now, or past the prompts that
 // wait on you, come back for editing, or be taken back. One that waits for
 // memory says its place in line, and the first of them can start now.
+//
+// However many wait, they never push the conversation or the box out of the
+// pane: a bubble shows six lines until Show more opens it, and the list
+// scrolls once it fills a third of the window, staying at the newest unless
+// you scrolled up.
 
 import { Clock, MemoryStick, Paperclip } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { plural } from "@maxhq/shared/status/format";
 
 import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { waitsForMemory } from "@maxhq/shared/agent-limits/actions";
 import { waitingText } from "@maxhq/shared/agent-limits/usage";
 import { SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
 import type { MemoryWait } from "@maxhq/shared/bindings";
-import { type QueuedMessage, nowMode, queuedLook } from "@maxhq/shared/composer/send";
+import {
+	QUEUED_SHARE,
+	type QueuedMessage,
+	atQueueEnd,
+	nowMode,
+	queuedLook,
+} from "@maxhq/shared/composer/send";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 /** How a waiting message can go at once, if it can. */
@@ -29,6 +42,42 @@ const NOW_BUTTON =
 
 /** What a message waiting for memory says, and whether it can start now. */
 type MemoryLine = { readonly text: string; readonly start: boolean };
+
+/** A waiting message's text: six lines (QUEUED_LINES) until you open it. */
+const QueuedText = ({ text }: { text: string }) => {
+	useI18n();
+	const ref = useRef<HTMLParagraphElement>(null);
+	const [open, setOpen] = useState(false);
+	const [long, setLong] = useState(false);
+	// Measured while shut, so Show more shows only when lines are hidden.
+	useLayoutEffect(() => {
+		const box = ref.current;
+		if (box === null || open) return;
+		const measure = () => setLong(box.scrollHeight > box.clientHeight + 1);
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const watch = new ResizeObserver(measure);
+		watch.observe(box);
+		return () => watch.disconnect();
+	}, [text, open]);
+	return (
+		<>
+			<p ref={ref} className={cn("break-words whitespace-pre-wrap", !open && "line-clamp-6")}>
+				{text}
+			</p>
+			{(open || long) && (
+				<button
+					type="button"
+					aria-expanded={open}
+					onClick={() => setOpen((was) => !was)}
+					className="mt-1 rounded-[4px] text-[11.5px] text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{open ? translate("Show less") : translate("Show more")}
+				</button>
+			)}
+		</>
+	);
+};
 
 /** One waiting message and what you can do with it. */
 const QueuedBubble = ({
@@ -55,8 +104,8 @@ const QueuedBubble = ({
 	const { text, files } = queuedLook(message);
 	return (
 		<li className="flex flex-col items-end gap-[5px]" aria-label={translate("Queued message")}>
-			<div className="max-w-[80%] rounded-xl border border-dashed border-scrollbar-thumb-hover px-3 py-[9px] text-[13px] leading-normal whitespace-pre-wrap text-secondary-foreground">
-				{text}
+			<div className="flex max-w-[80%] min-w-0 flex-col items-start rounded-xl border border-dashed border-scrollbar-thumb-hover px-3 py-[9px] text-[13px] leading-normal text-secondary-foreground">
+				<QueuedText text={text} />
 				{files > 0 && (
 					<span className="mt-1 flex items-center gap-1 text-[11.5px] text-muted-foreground">
 						<Paperclip aria-hidden className="size-[11px]" />
@@ -143,8 +192,25 @@ export const QueuedList = ({
 	// Before the device's reading catches up, a message in the line is next.
 	const text = waitingText(wait ?? { place: 1 });
 	const first = messages.find(waitsForMemory);
+	const list = useRef<HTMLUListElement>(null);
+	// Whether the list sits at its newest message, where a new one keeps it.
+	const atEnd = useRef(true);
+	useLayoutEffect(() => {
+		const box = list.current;
+		if (box === null) atEnd.current = true;
+		else if (atEnd.current) box.scrollTop = box.scrollHeight;
+	}, [messages.length]);
 	return messages.length === 0 ? null : (
-		<ul aria-label={translate("Queued messages")} className="mb-2.5 flex flex-col gap-2.5">
+		<ul
+			ref={list}
+			aria-label={translate("Queued messages")}
+			style={{ maxHeight: `${Math.round(QUEUED_SHARE * 100)}vh` }}
+			className="-mx-1 mb-2 flex flex-col gap-2.5 overflow-y-auto px-1 py-0.5"
+			onScroll={(event) => {
+				const box = event.currentTarget;
+				atEnd.current = atQueueEnd(box.scrollHeight, box.clientHeight, box.scrollTop);
+			}}
+		>
 			{messages.map((message) => (
 				<QueuedBubble
 					key={message.id}
