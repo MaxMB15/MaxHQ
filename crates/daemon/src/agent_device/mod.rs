@@ -50,6 +50,10 @@ const MAX_SCREENSHOT_BYTES: u64 = 32 * 1024 * 1024;
 /// The folder under a state folder that holds each session's files.
 const SESSIONS_DIR: &str = "sessions";
 
+/// Where agent-device looks for `ps` on Unix, in its order: the usual
+/// place, then NixOS's.
+const PS: &[&str] = &["/bin/ps", "/run/current-system/sw/bin/ps"];
+
 /// Only one install runs at a time in this process.
 static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -70,10 +74,10 @@ pub struct Config {
     /// A program and its words that every command runs under, such as
     /// `sandbox-exec` with a profile, or none.
     pub wrap: Vec<String>,
-    /// The `ps` agent-device runs, by this path, to mark an app's log
-    /// stream as its own, or none on Windows, where it asks PowerShell.
-    /// `maxd` only checks that it's there.
-    pub ps: Option<PathBuf>,
+    /// Where agent-device looks for the `ps` it runs to mark an app's log
+    /// stream as its own, running the first it can. None on Windows, where
+    /// it asks PowerShell. `maxd` only checks that one is there.
+    pub ps: Vec<PathBuf>,
 }
 
 impl Config {
@@ -87,7 +91,11 @@ impl Config {
             npm: PathBuf::from("npm"),
             env: Vec::new(),
             wrap: Vec::new(),
-            ps: (!cfg!(windows)).then(|| PathBuf::from("/bin/ps")),
+            ps: if cfg!(windows) {
+                Vec::new()
+            } else {
+                PS.iter().map(PathBuf::from).collect()
+            },
         }
     }
 }
@@ -140,6 +148,7 @@ impl AgentDevice {
     /// comes back.
     pub async fn start(&self) -> Result<Endpoint, String> {
         let entry = self.install().await?;
+        self.retire().await?;
         let args = ["devices".to_owned(), "--json".to_owned()];
         let start = async {
             process::run(
@@ -153,6 +162,22 @@ impl AgentDevice {
         daemon::ensure(&self.config.state, start).await
     }
 
+    /// Stops the daemon another release started for this host, if one
+    /// runs: the pinned release won't stop it, since it can't prove it
+    /// started it, and shouldn't drive it.
+    async fn retire(&self) -> Result<(), String> {
+        let Some(other) = daemon::other_release(&self.config.state, VERSION) else {
+            return Ok(());
+        };
+        daemon::retire(
+            &self.config.state,
+            &self.config.tools,
+            &other,
+            daemon::STOP_WAIT,
+        )
+        .await
+    }
+
     /// Runs one command the agent gave for `session` on `target`, once
     /// [`allow::check`] passes it. The answer's error is why it couldn't
     /// run; a command that ran and failed answers its output.
@@ -164,8 +189,10 @@ impl AgentDevice {
         timeout: Duration,
     ) -> Result<RunOutput, String> {
         allow::check(command)?;
+        let ps = &self.config.ps;
         if starts_log_stream(command)
-            && let Some(ps) = self.config.ps.as_ref().filter(|ps| !ps.exists())
+            && !ps.is_empty()
+            && !ps.iter().any(|path| maxhq_os::which::runnable(path))
         {
             return Err(no_ps(ps));
         }
@@ -273,8 +300,10 @@ impl AgentDevice {
         succeeded("close", &ran)
     }
 
-    /// Stops the daemon, if one runs. It's best effort.
+    /// Stops the daemon, if one runs, whichever release started it. It's
+    /// best effort.
     pub async fn stop(&self) {
+        let _ = self.retire().await;
         let Some(entry) = lock(&self.entry).clone() else {
             return;
         };
@@ -379,11 +408,16 @@ fn starts_log_stream(command: &[String]) -> bool {
             .is_some_and(|word| word == "start")
 }
 
-/// Why `logs start` can't run on a host without `ps` at `ps`.
-fn no_ps(ps: &Path) -> String {
+/// Why `logs start` can't run on a host with no `ps` it can run at any
+/// of `paths`.
+fn no_ps(paths: &[PathBuf]) -> String {
+    let paths = paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(" or ");
     format!(
-        "This host has no {}, which agent-device runs to stream an app's logs. On NixOS, \
-         services.maxd.android.enable links it; elsewhere, install procps.",
-        ps.display()
+        "This host has no ps at {paths}, which agent-device runs to stream an app's logs. \
+         Install procps so there's one."
     )
 }

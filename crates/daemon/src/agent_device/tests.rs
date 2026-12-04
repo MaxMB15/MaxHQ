@@ -247,6 +247,14 @@ fn the_allowlist_refuses_other_commands_and_flags() {
         "--session-lock",
         "--daemon-base-url",
         "--state-dir",
+        // A proxy backend picks or makes the device with these.
+        "--os",
+        "--image-tag=google_apis",
+        "--physical",
+        "--device-baseline",
+        "--device-mode",
+        "--pick",
+        "--public-origin",
     ] {
         let err = refused(&["snapshot", flag]);
         let name = flag.split('=').next().unwrap();
@@ -779,13 +787,14 @@ fn a_lease_has_a_session_of_its_own() {
     assert_eq!(session(lease), "mhq-00000000000000000000000000000000");
 }
 
-/// Runs `logs <words>` for a lease on a host whose `ps` is at `ps`.
+/// Runs `logs <words>` for a lease on a host where agent-device looks for
+/// `ps` at the paths `ps` gives.
 async fn logs_with_ps(
-    ps: impl FnOnce(&Path) -> PathBuf,
+    ps: impl FnOnce(&Path) -> Vec<PathBuf>,
     words: &[&str],
 ) -> (Fixture, Result<RunOutput, String>) {
     let mut fixture = Fixture::new(&[]).await;
-    fixture.config.ps = Some(ps(fixture.dir.path()));
+    fixture.config.ps = ps(fixture.dir.path());
     let mut command = args(&["logs"]);
     command.extend(args(words));
     let ran = fixture
@@ -800,28 +809,74 @@ fn ran_logs(fixture: &Fixture) -> bool {
     fixture.log().iter().any(|line| line.starts_with("logs "))
 }
 
+#[test]
+fn ps_is_looked_for_where_agent_device_looks() {
+    let config = Config::under(Path::new("/data"), "local");
+    assert_eq!(
+        config.ps,
+        [
+            PathBuf::from("/bin/ps"),
+            PathBuf::from("/run/current-system/sw/bin/ps")
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_log_stream_on_a_host_without_ps_is_refused_and_says_why() {
     for words in [&["start"][..], &["--json", "start"]] {
-        let (fixture, ran) = logs_with_ps(|dir| dir.join("no-ps"), words).await;
+        let (fixture, ran) =
+            logs_with_ps(|dir| vec![dir.join("no-ps"), dir.join("nor-here")], words).await;
         let err = ran.unwrap_err();
-        assert!(err.contains("/no-ps"), "{err}");
-        assert!(err.contains("services.maxd.android"), "{err}");
+        assert!(err.contains("/no-ps") && err.contains("/nor-here"), "{err}");
+        assert!(err.contains("procps"), "{err}");
         assert!(!ran_logs(&fixture), "{:?}", fixture.log());
     }
 }
 
 #[tokio::test]
+async fn a_ps_that_cant_run_counts_as_none() {
+    let (fixture, ran) = logs_with_ps(
+        |dir| {
+            let ps = dir.join("ps");
+            fs::write(&ps, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&ps, fs::Permissions::from_mode(0o644)).unwrap();
+            vec![ps, dir.join("bin")]
+        },
+        &["start"],
+    )
+    .await;
+    assert!(ran.unwrap_err().contains("procps"));
+    assert!(!ran_logs(&fixture), "{:?}", fixture.log());
+}
+
+#[tokio::test]
 async fn a_host_with_ps_streams_logs() {
-    let (fixture, ran) =
-        logs_with_ps(|dir| script(&dir.join("ps"), "#!/bin/sh\n"), &["start"]).await;
+    let (fixture, ran) = logs_with_ps(
+        |dir| vec![script(&dir.join("ps"), "#!/bin/sh\n")],
+        &["start"],
+    )
+    .await;
+    assert_eq!(ran.unwrap().exit_code, Some(0));
+    assert!(ran_logs(&fixture), "{:?}", fixture.log());
+}
+
+#[tokio::test]
+async fn a_host_with_ps_only_where_nixos_puts_it_streams_logs() {
+    let (fixture, ran) = logs_with_ps(
+        |dir| {
+            let nixos = dir.join("run/current-system/sw/bin/ps");
+            vec![dir.join("bin/ps"), script(&nixos, "#!/bin/sh\n")]
+        },
+        &["start"],
+    )
+    .await;
     assert_eq!(ran.unwrap().exit_code, Some(0));
     assert!(ran_logs(&fixture), "{:?}", fixture.log());
 }
 
 #[tokio::test]
 async fn other_log_commands_run_without_ps() {
-    let (fixture, ran) = logs_with_ps(|dir| dir.join("no-ps"), &["path"]).await;
+    let (fixture, ran) = logs_with_ps(|dir| vec![dir.join("no-ps")], &["path"]).await;
     assert_eq!(ran.unwrap().exit_code, Some(0));
     assert!(ran_logs(&fixture), "{:?}", fixture.log());
 }
@@ -829,7 +884,7 @@ async fn other_log_commands_run_without_ps() {
 #[tokio::test]
 async fn a_host_where_agent_device_needs_no_ps_streams_logs() {
     let mut fixture = Fixture::new(&[]).await;
-    fixture.config.ps = None;
+    fixture.config.ps = Vec::new();
     let ran = fixture
         .device()
         .run(
@@ -841,4 +896,145 @@ async fn a_host_where_agent_device_needs_no_ps_streams_logs() {
         .await;
     assert_eq!(ran.unwrap().exit_code, Some(0));
     assert!(ran_logs(&fixture), "{:?}", fixture.log());
+}
+
+/// A process whose command line runs agent-device `version`'s daemon from
+/// `tools`, as that release starts it, with `/bin/sh` running `script`
+/// in its place. A thread of its own waits for it, so it never lingers as
+/// a zombie, and answers how it ended.
+fn release_daemon(
+    tools: &Path,
+    version: &str,
+    script: &str,
+) -> (u32, std::thread::JoinHandle<std::process::ExitStatus>) {
+    let daemon = tools
+        .join("agent-device")
+        .join(version)
+        .join("node_modules/agent-device/dist/src/internal/daemon.js");
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", script])
+        .arg(daemon)
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    (pid, std::thread::spawn(move || child.wait().unwrap()))
+}
+
+/// Writes the daemon file `version`'s daemon writes, naming `pid` and
+/// the fixture's health server.
+fn release_file(fixture: &Fixture, version: &str, pid: u32) {
+    let port = &fixture
+        .config
+        .env
+        .iter()
+        .find(|(name, _)| name == "PORT")
+        .unwrap()
+        .1;
+    fs::create_dir_all(&fixture.config.state).unwrap();
+    fs::write(
+        fixture.config.state.join("daemon.json"),
+        format!(r#"{{"httpPort":{port},"token":"old","version":"{version}","pid":{pid}}}"#),
+    )
+    .unwrap();
+}
+
+/// The signal that ended the process `ended` waits for, once it ends, in
+/// 5 seconds.
+fn ending_signal(ended: std::thread::JoinHandle<std::process::ExitStatus>) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    for _ in 0..100 {
+        if ended.is_finished() {
+            return ended.join().unwrap().signal();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+fn token(endpoint: &Endpoint) -> String {
+    let text = fs::read_to_string(&endpoint.config).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&text).unwrap();
+    config["daemonAuthToken"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_daemon_another_release_started_is_stopped_before_the_pinned_one_starts() {
+    let fixture = Fixture::new(&[]).await;
+    let (pid, ended) = release_daemon(&fixture.config.tools, "0.21.31", "sleep 30; :");
+    release_file(&fixture, "0.21.31", pid);
+    let endpoint = fixture.device().start().await.unwrap();
+    assert_eq!(ending_signal(ended), Some(libc::SIGTERM));
+    assert_eq!(fixture.log(), ["devices --json"]);
+    assert_eq!(token(&endpoint), "secret");
+}
+
+#[tokio::test]
+async fn the_pinned_release_s_own_daemon_is_used() {
+    let fixture = Fixture::new(&[]).await;
+    let (pid, ended) = release_daemon(&fixture.config.tools, VERSION, "sleep 30; :");
+    release_file(&fixture, VERSION, pid);
+    let endpoint = fixture.device().start().await.unwrap();
+    assert_eq!(token(&endpoint), "old");
+    assert!(fixture.log().is_empty(), "{:?}", fixture.log());
+    assert!(!ended.is_finished(), "it still runs");
+    maxhq_os::proc::stop(pid, maxhq_os::proc::Stop::Hard).unwrap();
+}
+
+#[tokio::test]
+async fn a_process_that_took_an_old_daemon_s_id_is_left_alone() {
+    let fixture = Fixture::new(&[]).await;
+    let mut other = std::process::Command::new("/bin/sh")
+        .args(["-c", "sleep 30; :"])
+        .spawn()
+        .unwrap();
+    release_file(&fixture, "0.21.31", other.id());
+    let endpoint = fixture.device().start().await.unwrap();
+    assert!(other.try_wait().unwrap().is_none(), "it still runs");
+    assert_eq!(fixture.log(), ["devices --json"]);
+    assert_eq!(token(&endpoint), "secret");
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
+
+#[tokio::test]
+async fn an_old_daemon_that_won_t_end_is_ended() {
+    let fixture = Fixture::new(&[]).await;
+    let (pid, ended) = release_daemon(
+        &fixture.config.tools,
+        "0.21.31",
+        // Never for more than 30 seconds, should a failed run leave it.
+        "trap '' TERM; i=0; while [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done",
+    );
+    // Give the shell time to set its trap.
+    std::thread::sleep(Duration::from_millis(200));
+    release_file(&fixture, "0.21.31", pid);
+    let other = daemon::other_release(&fixture.config.state, VERSION).unwrap();
+    assert_eq!(
+        other,
+        daemon::OtherRelease {
+            version: "0.21.31".to_owned(),
+            pid
+        }
+    );
+    daemon::retire(
+        &fixture.config.state,
+        &fixture.config.tools,
+        &other,
+        Duration::from_millis(300),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ending_signal(ended), Some(libc::SIGKILL));
+    assert!(!fixture.config.state.join("daemon.json").exists());
+}
+
+#[tokio::test]
+async fn stopping_stops_a_daemon_another_release_started() {
+    let fixture = Fixture::new(&[]).await;
+    let device = fixture.device();
+    device.install().await.unwrap();
+    let (pid, ended) = release_daemon(&fixture.config.tools, "0.21.31", "sleep 30; :");
+    release_file(&fixture, "0.21.31", pid);
+    device.stop().await;
+    assert_eq!(ending_signal(ended), Some(libc::SIGTERM));
 }
