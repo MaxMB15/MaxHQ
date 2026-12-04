@@ -19,11 +19,12 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::{RunOutput, TestHostBackend, TestKind};
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
 use serde::Deserialize;
 
 use super::backend::{Built, LeaseTarget, TestBackend};
 use super::detect::{self, Ready};
+use super::sim_keys::{Keyboard, SimKeys, SimScreen};
 use crate::agent_device::allow::Platform;
 use crate::agent_device::{self, process, AgentDevice, Config, Target, VERSION};
 
@@ -258,6 +259,8 @@ pub struct MacHost {
     sandbox: bool,
     /// agent-device, made with the Node detection found.
     agent: tokio::sync::Mutex<Option<Arc<AgentDevice>>>,
+    /// Keys and turns.
+    screen: SimScreen,
 }
 
 impl MacHost {
@@ -267,12 +270,15 @@ impl MacHost {
     pub fn on_this_mac(data: &Path) -> Self {
         let find: Find =
             Arc::new(|| detect::ready(TestKind::IosSimulator, TestHostBackend::MacHost).boxed());
+        let places = Config::under(data, HOST);
+        let keyboard = Arc::new(SimKeys::under(&places.tools));
         Self::new(
             Arc::new(HostXcrun),
             find,
             data.join("test-hosts").join(HOST),
-            Config::under(data, HOST),
+            places,
             true,
+            keyboard,
         )
     }
 
@@ -282,6 +288,7 @@ impl MacHost {
         folder: PathBuf,
         places: Config,
         sandbox: bool,
+        keyboard: Arc<dyn Keyboard>,
     ) -> Self {
         Self {
             xcrun,
@@ -290,6 +297,7 @@ impl MacHost {
             places,
             sandbox,
             agent: tokio::sync::Mutex::new(None),
+            screen: SimScreen::new(keyboard),
         }
     }
 
@@ -374,9 +382,9 @@ impl MacHost {
     async fn end(&self, on: &LeaseTarget) -> Result<(), String> {
         let closed = match self.agent(false).await {
             Ok(agent) => {
-                agent
-                    .close(&target(on), &agent_device::session(on.lease))
-                    .await
+                let session = agent_device::session(on.lease);
+                self.screen.upright(&agent, &target(on), &session).await;
+                agent.close(&target(on), &session).await
             }
             Err(error) => Err(error),
         };
@@ -526,6 +534,32 @@ impl TestBackend for MacHost {
             let agent = self.agent(false).await?;
             let session = agent_device::session(on.lease);
             agent.screenshot(&target(on), &session).await
+        }
+        .boxed()
+    }
+
+    fn keys<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        keys: &'a [KeyPress],
+        repeat: u16,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        self.screen.keys(&on.target, keys, repeat, timeout).boxed()
+    }
+
+    fn rotate<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        to: Option<Orientation>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Orientation, String>> {
+        async move {
+            let agent = self.agent(false).await?;
+            let session = agent_device::session(on.lease);
+            self.screen
+                .rotate(&agent, &target(on), &session, to, timeout)
+                .await
         }
         .boxed()
     }

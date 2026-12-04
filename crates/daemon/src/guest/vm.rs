@@ -24,7 +24,7 @@ use maxhq_core::leases::MAX_OUTPUT_BYTES;
 use maxhq_hold::{Detach, Dirs, Holds};
 use maxhq_protocol::guest::{HostToGuest, Placement};
 use maxhq_protocol::ids::{AgentId, LeaseId, SessionId, StreamId, TransferId};
-use maxhq_protocol::leases::{RunOutput, TestKind};
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestKind};
 use maxhq_vm::{GUEST_PORT, GUEST_SHARE};
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, OnceCell};
@@ -36,6 +36,7 @@ use crate::agent_device::allow::Platform;
 use crate::agent_device::{self, AgentDevice, Config, Target};
 use crate::leases::mac_host::{self, HostXcrun, Xcrun as _, SIMULATOR_NAME};
 use crate::leases::mac_vm::{LeaseFile, LEASE_FILE, MAXD_FILE};
+use crate::leases::sim_keys::SimKeys;
 
 /// The guest's folder under the user's home.
 const DATA: &str = ".maxhq";
@@ -305,13 +306,14 @@ impl VmHost {
             npm: node.join("npm"),
             ..Config::under(&data, "vm")
         };
+        let keyboard = Arc::new(SimKeys::under(&config.tools));
         let agent = AgentDevice::new(config);
         agent.start().await?;
         let target = Target {
             platform: Platform::Ios,
             id: udid,
         };
-        Ok(Device::new(agent, target))
+        Ok(Device::new(agent, target, keyboard))
     }
 
     /// Runs `command` as this user in their home folder.
@@ -363,6 +365,38 @@ impl TestHost for VmHost {
             match self.kind() {
                 TestKind::IosSimulator => self.device().await?.run(lease, command, timeout).await,
                 _ => self.run_here(command, timeout).await,
+            }
+        })
+    }
+
+    fn keys(
+        &self,
+        lease: LeaseId,
+        keys: Vec<KeyPress>,
+        repeat: u16,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            match self.kind() {
+                TestKind::IosSimulator => {
+                    let device = self.device().await?;
+                    device.keys(lease, keys, repeat, timeout).await
+                }
+                _ => Err(crate::leases::input::NO_KEYS.to_owned()),
+            }
+        })
+    }
+
+    fn rotate(
+        &self,
+        lease: LeaseId,
+        to: Option<Orientation>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Orientation, String>> {
+        Box::pin(async move {
+            match self.kind() {
+                TestKind::IosSimulator => self.device().await?.rotate(lease, to, timeout).await,
+                _ => Err(crate::leases::input::NO_TURNS.to_owned()),
             }
         })
     }

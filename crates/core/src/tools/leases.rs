@@ -7,17 +7,26 @@
 
 use std::path::PathBuf;
 
-use maxhq_protocol::leases::{TestKind, LONGEST_LEASE_MINUTES};
+use maxhq_protocol::ids::LeaseId;
+use maxhq_protocol::leases::{KeyPress, Orientation, TestKind, LONGEST_LEASE_MINUTES};
 use serde_json::{json, Map, Value};
 
 use super::agents::{id, number, text};
 use super::{fields, Call, Tool};
 use crate::leases::{
-    LeaseCall, DEFAULT_RUN_SECONDS, DEFAULT_WAIT_SECONDS, MAX_RUN_SECONDS, MAX_WAIT_SECONDS,
+    LeaseCall, DEFAULT_RUN_SECONDS, DEFAULT_WAIT_SECONDS, MAX_KEYS, MAX_KEY_PRESSES,
+    MAX_KEY_REPEAT, MAX_RUN_SECONDS, MAX_WAIT_SECONDS,
 };
 
 /// The most arguments one `lease_run` command takes, with its subcommand.
 const MAX_ARGS: usize = 64;
+
+/// The keys `lease_run` names, as it lists them to agents.
+const KEY_NAMES: &str = "Backspace, Delete, Enter, Tab, Escape, Space, Up, Down, Left, Right, \
+                         Home, End, PageUp, PageDown, or a letter or digit";
+
+/// What `orientation` takes besides the four ways up.
+const CURRENT: &str = "current";
 
 /// A short title for each lease tool.
 pub(super) fn title(tool: Tool) -> &'static str {
@@ -54,7 +63,13 @@ pub(super) fn description(tool: Tool) -> &'static str {
              Simulator or emulator it's one agent-device command, such as [\"snapshot\", \"-i\"] \
              or [\"press\", \"@e3\"]: MaxHQ adds the flags that pick the machine, and refuses \
              commands it doesn't allow. On a Linux container it's one program and its \
-             arguments, run as the test user. Output past 64 KiB is cut."
+             arguments, run as the test user. Output past 64 KiB is cut. On a Simulator or \
+             emulator it can press keys or turn the screen instead: {\"keys\": [\"Backspace\"], \
+             \"repeat\": 5} deletes five characters, {\"keys\": [\"Cmd+A\", \"Backspace\"]} \
+             clears a field on iOS (Ctrl+A on Android, where keys with modifiers need Android \
+             13), {\"orientation\": \"landscape-left\"} turns the screen, and \"current\" says \
+             which way it is. Keys go to the focused field as a hardware keyboard's do, so iOS \
+             may hide its on-screen keyboard."
         }
         Tool::LeaseScreenshot => {
             "Takes a PNG of a leased machine's screen, scaled to at most 1280 pixels on its \
@@ -74,6 +89,11 @@ pub(super) fn description(tool: Tool) -> &'static str {
 pub(super) fn input_schema(tool: Tool) -> Value {
     let lease =
         json!({"type": "string", "minLength": 1, "description": "The lease id lease_open gave."});
+    let ways: Vec<&str> = Orientation::ALL
+        .map(Orientation::name)
+        .into_iter()
+        .chain([CURRENT])
+        .collect();
     let (properties, required) = match tool {
         Tool::ListTestHosts => (json!({}), json!([])),
         Tool::LeaseOpen => (
@@ -106,7 +126,29 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                     "items": {"type": "string"},
                     "minItems": 1,
                     "maxItems": MAX_ARGS,
-                    "description": "The command and its arguments, one per item.",
+                    "description": "The command and its arguments, one per item. Give this, `keys` or `orientation`.",
+                },
+                "keys": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": MAX_KEYS,
+                    "description": format!(
+                        "Keys to press in order on a Simulator or emulator, such as [\"Cmd+Z\"] or \
+                         [\"Shift+Left\", \"Shift+Left\", \"Delete\"]. A key is {KEY_NAMES}, after \
+                         any of Ctrl+, Alt+, Shift+ and Cmd+."
+                    ),
+                },
+                "repeat": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_KEY_REPEAT,
+                    "description": format!("How many times over to press `keys`, 1 when left out, and at most {MAX_KEY_PRESSES} presses in all."),
+                },
+                "orientation": {
+                    "type": "string",
+                    "enum": ways,
+                    "description": "Turns a Simulator's or emulator's screen this way, or with \"current\" says which way it is.",
                 },
                 "timeout_seconds": {
                     "type": "integer",
@@ -115,7 +157,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                     "description": format!("How long it may run, {DEFAULT_RUN_SECONDS} when left out."),
                 },
             }),
-            json!(["lease", "command"]),
+            json!(["lease"]),
         ),
         Tool::LeaseScreenshot | Tool::LeaseClose => (json!({"lease": lease}), json!(["lease"])),
         Tool::LeaseInstall => (
@@ -152,12 +194,7 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
             wait_seconds: number(args, "wait_seconds", 0, MAX_WAIT_SECONDS.into())?
                 .map_or(DEFAULT_WAIT_SECONDS, |seconds| seconds as u16),
         },
-        Tool::LeaseRun => LeaseCall::Run {
-            lease: lease()?,
-            command: command(args)?,
-            timeout_seconds: number(args, "timeout_seconds", 1, MAX_RUN_SECONDS.into())?
-                .map_or(DEFAULT_RUN_SECONDS, |seconds| seconds as u32),
-        },
+        Tool::LeaseRun => run(args, lease()?)?,
         Tool::LeaseScreenshot => LeaseCall::Screenshot { lease: lease()? },
         Tool::LeaseInstall => LeaseCall::Install {
             lease: lease()?,
@@ -174,6 +211,90 @@ fn kind(args: &Map<String, Value>) -> Result<TestKind, String> {
     TestKind::named(&named.to_lowercase().replace([' ', '-'], "_")).ok_or_else(|| {
         let kinds = TestKind::ALL.map(TestKind::name).join(", ");
         format!("`kind` can't be {named:?}. It's one of {kinds}.")
+    })
+}
+
+/// What `lease_run` does: runs a command, presses keys or turns the
+/// screen, whichever one it's given.
+fn run(args: &Map<String, Value>, lease: LeaseId) -> Result<LeaseCall, String> {
+    let given = |name: &str| !matches!(args.get(name), None | Some(Value::Null));
+    let timeout_seconds = number(args, "timeout_seconds", 1, MAX_RUN_SECONDS.into())?
+        .map_or(DEFAULT_RUN_SECONDS, |seconds| seconds as u32);
+    let asked = ["command", "keys", "orientation"]
+        .into_iter()
+        .filter(|name| given(name))
+        .count();
+    if asked > 1 {
+        return Err("Give one of `command`, `keys` and `orientation`, not more.".to_owned());
+    }
+    if given("repeat") && !given("keys") {
+        return Err("`repeat` goes with `keys`.".to_owned());
+    }
+    if given("keys") {
+        let keys = keys(args)?;
+        let repeat = number(args, "repeat", 1, MAX_KEY_REPEAT.into())?.map_or(1, |n| n as u16);
+        let presses = keys.len() * usize::from(repeat);
+        if presses > MAX_KEY_PRESSES {
+            return Err(format!(
+                "That's {presses} presses, and one call takes at most {MAX_KEY_PRESSES}."
+            ));
+        }
+        return Ok(LeaseCall::Keys {
+            lease,
+            keys,
+            repeat,
+            timeout_seconds,
+        });
+    }
+    if given("orientation") {
+        return Ok(LeaseCall::Rotate {
+            lease,
+            to: orientation(args)?,
+            timeout_seconds,
+        });
+    }
+    if !given("command") {
+        return Err("Give a `command`, `keys` or an `orientation`.".to_owned());
+    }
+    Ok(LeaseCall::Run {
+        lease,
+        command: command(args)?,
+        timeout_seconds,
+    })
+}
+
+/// The keys `lease_run` presses, each read as `Cmd+Z` is.
+fn keys(args: &Map<String, Value>) -> Result<Vec<KeyPress>, String> {
+    let Some(Value::Array(keys)) = args.get("keys") else {
+        return Err("Give `keys` as a list, such as [\"Cmd+A\", \"Backspace\"].".to_owned());
+    };
+    if keys.is_empty() || keys.len() > MAX_KEYS {
+        return Err(format!("`keys` takes 1 to {MAX_KEYS} keys."));
+    }
+    keys.iter()
+        .map(|key| {
+            let Value::String(text) = key else {
+                return Err("Each of `keys` must be text, such as \"Cmd+Z\".".to_owned());
+            };
+            KeyPress::parse(text.trim()).ok_or_else(|| {
+                format!(
+                    "{text:?} isn't a key. A key is {KEY_NAMES}, after any of Ctrl+, Alt+, \
+                     Shift+ and Cmd+, such as \"Shift+Left\"."
+                )
+            })
+        })
+        .collect()
+}
+
+/// The way `lease_run` turns the screen, none to say which way it is.
+fn orientation(args: &Map<String, Value>) -> Result<Option<Orientation>, String> {
+    let named = text(args, "orientation")?.ok_or("Give an `orientation`.")?;
+    if named.eq_ignore_ascii_case(CURRENT) {
+        return Ok(None);
+    }
+    Orientation::named(&named).map(Some).ok_or_else(|| {
+        let ways = Orientation::ALL.map(Orientation::name).join(", ");
+        format!("`orientation` can't be {named:?}. It's one of {ways} or {CURRENT}.")
     })
 }
 
@@ -197,7 +318,6 @@ fn command(args: &Map<String, Value>) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maxhq_protocol::ids::LeaseId;
 
     fn lease() -> LeaseId {
         LeaseId::derive("lease")
@@ -250,6 +370,113 @@ mod tests {
         );
         assert!(refused(json!({"lease": "nope", "command": ["a"]})).contains("valid id"));
         assert!(refused(json!({"command": ["a"]})).contains("`lease`"));
+    }
+
+    #[test]
+    fn a_run_presses_keys_with_modifiers_and_a_repeat() {
+        let id = lease().to_string();
+        let press = |text: &str| KeyPress::parse(text).unwrap();
+        assert_eq!(
+            Tool::LeaseRun.parse(&json!({"lease": id, "keys": ["Backspace"], "repeat": 5})),
+            Ok(Call::Lease(LeaseCall::Keys {
+                lease: lease(),
+                keys: vec![press("Backspace")],
+                repeat: 5,
+                timeout_seconds: DEFAULT_RUN_SECONDS,
+            }))
+        );
+        assert_eq!(
+            Tool::LeaseRun.parse(&json!({
+                "lease": id,
+                "keys": ["cmd+a", " Backspace ", "Shift+Left", "Ctrl+Z"],
+                "timeout_seconds": 30,
+            })),
+            Ok(Call::Lease(LeaseCall::Keys {
+                lease: lease(),
+                keys: vec![
+                    press("Cmd+A"),
+                    press("Backspace"),
+                    press("Shift+Left"),
+                    press("Ctrl+Z")
+                ],
+                repeat: 1,
+                timeout_seconds: 30,
+            }))
+        );
+        let refused = |arguments: Value| Tool::LeaseRun.parse(&arguments).expect_err("refused");
+        assert!(refused(json!({"lease": id, "keys": "Backspace"})).contains("as a list"));
+        assert!(refused(json!({"lease": id, "keys": []})).contains("1 to 64"));
+        assert!(refused(json!({"lease": id, "keys": vec!["a"; MAX_KEYS + 1]})).contains("1 to 64"));
+        assert!(refused(json!({"lease": id, "keys": [8]})).contains("must be text"));
+        let unknown = refused(json!({"lease": id, "keys": ["Hyper+Q"]}));
+        assert!(unknown.contains("\"Hyper+Q\" isn't a key") && unknown.contains("PageDown"));
+        assert!(refused(json!({"lease": id, "keys": ["a"], "repeat": 0})).contains("`repeat`"));
+        assert!(refused(json!({"lease": id, "keys": ["a"], "repeat": 501})).contains("`repeat`"));
+        assert!(
+            refused(json!({"lease": id, "keys": ["a", "b"], "repeat": 300}))
+                .contains("600 presses")
+        );
+        assert!(refused(json!({"lease": id, "command": ["a"], "repeat": 2})).contains("`keys`"));
+    }
+
+    #[test]
+    fn a_run_turns_the_screen_or_says_which_way_it_is() {
+        let id = lease().to_string();
+        for (named, to) in [
+            ("landscape-left", Some(Orientation::LandscapeLeft)),
+            ("Landscape_Right", Some(Orientation::LandscapeRight)),
+            ("portrait", Some(Orientation::Portrait)),
+            (
+                "portrait-upside-down",
+                Some(Orientation::PortraitUpsideDown),
+            ),
+            ("current", None),
+            ("Current", None),
+        ] {
+            assert_eq!(
+                Tool::LeaseRun.parse(&json!({"lease": id, "orientation": named})),
+                Ok(Call::Lease(LeaseCall::Rotate {
+                    lease: lease(),
+                    to,
+                    timeout_seconds: DEFAULT_RUN_SECONDS,
+                })),
+                "{named}"
+            );
+        }
+        let refused = |arguments: Value| Tool::LeaseRun.parse(&arguments).expect_err("refused");
+        let sideways = refused(json!({"lease": id, "orientation": "sideways"}));
+        assert!(sideways.contains("landscape-left") && sideways.contains("current"));
+        assert!(refused(json!({"lease": id, "orientation": 90})).contains("text"));
+    }
+
+    #[test]
+    fn a_run_does_one_thing() {
+        let id = lease().to_string();
+        let refused = |arguments: Value| Tool::LeaseRun.parse(&arguments).expect_err("refused");
+        let none = refused(json!({"lease": id}));
+        assert!(
+            none.contains("`command`") && none.contains("`keys`"),
+            "{none}"
+        );
+        assert!(refused(json!({"lease": id, "command": null})).contains("`orientation`"));
+        for both in [
+            json!({"lease": id, "command": ["a"], "keys": ["Tab"]}),
+            json!({"lease": id, "keys": ["Tab"], "orientation": "portrait"}),
+            json!({"lease": id, "command": ["a"], "orientation": "current"}),
+        ] {
+            assert!(refused(both).contains("not more"));
+        }
+        let schema = input_schema(Tool::LeaseRun);
+        assert_eq!(schema["required"], json!(["lease"]));
+        for name in ["command", "keys", "repeat", "orientation"] {
+            assert!(schema["properties"][name].is_object(), "{name}");
+        }
+        assert_eq!(
+            schema["properties"]["orientation"]["enum"][4],
+            json!("current")
+        );
+        let said = description(Tool::LeaseRun);
+        assert!(said.contains("\"keys\"") && said.contains("\"orientation\""));
     }
 
     #[test]

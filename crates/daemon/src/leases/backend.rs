@@ -10,8 +10,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use futures::FutureExt;
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::{RunOutput, TestHostBackend, TestKind, VmSize};
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind, VmSize};
+
+use super::input::{NO_KEYS, NO_TURNS};
 
 /// What a build made.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -59,6 +62,32 @@ pub trait TestBackend: Send + Sync + 'static {
         command: &'a [String],
         timeout: Duration,
     ) -> BoxFuture<'a, Result<RunOutput, String>>;
+
+    /// Presses `keys` in order, `repeat` times over, on the machine, as a
+    /// hardware keyboard does. Only a Simulator or emulator presses keys.
+    fn keys<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        keys: &'a [KeyPress],
+        repeat: u16,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        let _ = (on, keys, repeat, timeout);
+        async { Err(NO_KEYS.to_owned()) }.boxed()
+    }
+
+    /// Turns the machine's screen `to` a way and answers the way it is
+    /// then, or with no `to` only answers it. Only a Simulator or emulator
+    /// turns.
+    fn rotate<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        to: Option<Orientation>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Orientation, String>> {
+        let _ = (on, to, timeout);
+        async { Err(NO_TURNS.to_owned()) }.boxed()
+    }
 
     /// A PNG of the machine's screen, at any size.
     fn screenshot<'a>(&'a self, on: &'a LeaseTarget) -> BoxFuture<'a, Result<Vec<u8>, String>>;

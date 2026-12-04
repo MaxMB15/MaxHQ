@@ -25,6 +25,8 @@ devices)
 screenshot) printf 'PNG' > "$2";;
 close) if [ -n "$GONE" ]; then echo "SESSION_NOT_FOUND: no session" >&2; exit 1; fi;;
 install) if [ -n "$BAD_APP" ]; then echo "not an app" >&2; exit 1; fi;;
+orientation)
+  if [ -n "$STUCK" ]; then echo "iOS runner observed portrait after requesting $2" >&2; exit 1; fi;;
 snapshot)
   echo "cwd=$(pwd)"
   echo "base=${AGENT_DEVICE_DAEMON_BASE_URL:-none}"
@@ -609,6 +611,42 @@ async fn an_apps_file_name_cant_read_as_a_flag() {
     let log = fixture.log();
     let installs = log.iter().filter(|line| line.starts_with("install"));
     assert_eq!(installs.count(), 1, "{log:?}");
+}
+
+#[tokio::test]
+async fn orientation_turns_the_screen_by_agent_devices_name() {
+    let fixture = Fixture::new(&[]).await;
+    fixture
+        .device()
+        .orientation(
+            &ios(),
+            "a",
+            Orientation::LandscapeLeft,
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap();
+    let line = fixture.log().pop().unwrap();
+    assert!(
+        line.starts_with("orientation landscape-left --platform ios"),
+        "{line}"
+    );
+    let stuck = Fixture::new(&[("STUCK", "1")]).await;
+    let err = stuck
+        .device()
+        .orientation(
+            &ios(),
+            "a",
+            Orientation::LandscapeRight,
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        "agent-device's orientation failed: iOS runner observed portrait after requesting \
+         landscape-right"
+    );
 }
 
 #[test]

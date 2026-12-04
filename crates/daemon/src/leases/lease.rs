@@ -21,13 +21,22 @@ use maxhq_protocol::message::ActionOutcome;
 
 use super::backend::{LeaseTarget, TestBackend};
 use super::store::{Held, State, TestHosts, Touched};
-use super::text::{host_line, kind_label, not_ready, quick_start, run_output};
+use super::text::{
+    host_line, keys_command, kind_label, not_ready, pressed, quick_start, rotate_command,
+    run_output, turned,
+};
 use super::{LeaseAnswer, LeaseCaller, Leases};
 use crate::drive::ToolResult;
 use crate::thumbnail;
 
 /// A lease that starts on a backend once the edit that granted it ends.
 pub(super) type Start = (LeaseId, Arc<dyn TestBackend>);
+
+/// How long one key press or turn may take, from the seconds the agent
+/// gave, at most [`MAX_RUN_SECONDS`].
+fn run_timeout(seconds: u32) -> Duration {
+    Duration::from_secs(u64::from(seconds.clamp(1, MAX_RUN_SECONDS)))
+}
 
 impl State {
     /// Starts ending a lease. A waiting one ends at once, a starting one
@@ -531,6 +540,45 @@ impl TestHosts {
                     }),
                 );
                 Ok(ToolResult::Text(run_output(&output?, seconds)))
+            }
+            LeaseCall::Keys {
+                lease,
+                keys,
+                repeat,
+                timeout_seconds,
+            } => {
+                let (on, backend) = self.using(&caller, lease)?;
+                let timeout = run_timeout(timeout_seconds);
+                let at = self.0.clock.wall();
+                let done = backend.keys(&on, &keys, repeat, timeout).await;
+                self.done(
+                    lease,
+                    Some(LeaseCommand {
+                        at,
+                        command: keys_command(&keys, repeat),
+                        exit_code: done.is_ok().then_some(0),
+                    }),
+                );
+                done.map(|()| ToolResult::Text(pressed(&keys, repeat)))
+            }
+            LeaseCall::Rotate {
+                lease,
+                to,
+                timeout_seconds,
+            } => {
+                let (on, backend) = self.using(&caller, lease)?;
+                let timeout = run_timeout(timeout_seconds);
+                let at = self.0.clock.wall();
+                let now = backend.rotate(&on, to, timeout).await;
+                self.done(
+                    lease,
+                    Some(LeaseCommand {
+                        at,
+                        command: rotate_command(to),
+                        exit_code: now.is_ok().then_some(0),
+                    }),
+                );
+                now.map(|now| ToolResult::Text(turned(to, now)))
             }
             LeaseCall::Screenshot { lease } => {
                 let (on, backend) = self.using(&caller, lease)?;

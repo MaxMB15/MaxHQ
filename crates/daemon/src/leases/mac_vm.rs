@@ -26,7 +26,7 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 use maxhq_protocol::guest::GuestToHost;
 use maxhq_protocol::ids::{LeaseId, WorkspaceId};
-use maxhq_protocol::leases::{RunOutput, TestHostBackend, TestKind, VmSize};
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind, VmSize};
 use maxhq_transfer::beneath::Dir;
 use maxhq_vm::{bundle, Event, Op, Request, Shape, Share, GUEST_SHARE};
 use serde::{Deserialize, Serialize};
@@ -451,6 +451,33 @@ impl TestBackend for MacVm {
         async move {
             let guest = self.guest(on.lease)?;
             via_guest::run(&guest, on.lease, command, timeout).await
+        }
+        .boxed()
+    }
+
+    fn keys<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        keys: &'a [KeyPress],
+        repeat: u16,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        async move {
+            let guest = self.guest(on.lease)?;
+            via_guest::keys(&guest, on.lease, keys, repeat, timeout).await
+        }
+        .boxed()
+    }
+
+    fn rotate<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        to: Option<Orientation>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Orientation, String>> {
+        async move {
+            let guest = self.guest(on.lease)?;
+            via_guest::rotate(&guest, on.lease, to, timeout).await
         }
         .boxed()
     }

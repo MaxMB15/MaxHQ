@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use maxhq_core::leases::{MAX_OUTPUT_BYTES, MAX_RUN_SECONDS};
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::RunOutput;
+use maxhq_protocol::leases::{Orientation, RunOutput};
 
 pub use allow::{Target, VERSION};
 pub use daemon::Endpoint;
@@ -206,6 +206,23 @@ impl AgentDevice {
             });
         let _ = std::fs::remove_file(&file);
         read
+    }
+
+    /// Turns `target`'s screen to `to` in `session`. agent-device checks
+    /// the Simulator turned, so Ok means the screen is that way now.
+    pub async fn orientation(
+        &self,
+        target: &Target,
+        session: &str,
+        to: Orientation,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        let command = ["orientation".to_owned(), to.name().to_owned()];
+        let timeout = timeout.min(Duration::from_secs(MAX_RUN_SECONDS.into()));
+        let ran = self
+            .run_unchecked(target, session, &command, timeout)
+            .await?;
+        succeeded("orientation", &ran)
     }
 
     /// Ends `session` on `target`, which quits the app it opened and lets

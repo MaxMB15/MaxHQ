@@ -13,7 +13,8 @@ use maxhq_core::leases::LeaseCall;
 use maxhq_protocol::agents::{Actor, PeerBook, PeerEntry};
 use maxhq_protocol::ids::{AgentId, LeaseId, PermissionId, TestHostId, WorkspaceId};
 use maxhq_protocol::leases::{
-    host_id, LeaseEnd, LeaseState, TestHost, TestHostBackend, TestHostState, TestKind, TestLease,
+    host_id, KeyPress, LeaseEnd, LeaseState, Orientation, TestHost, TestHostBackend, TestHostState,
+    TestKind, TestLease,
 };
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{Activity, Agent, AgentLink, Control, Inbox, Vendor};
@@ -406,6 +407,132 @@ async fn calls_keep_a_lease_from_going_idle() {
     fx.advance(MINUTE).await;
 
     assert_eq!(fx.ended(lease).await, LeaseEnd::Idle);
+}
+
+fn presses(texts: &[&str]) -> Vec<KeyPress> {
+    texts
+        .iter()
+        .map(|text| KeyPress::parse(text).expect("a key"))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_emulator_lease_presses_keys_and_turns() {
+    let host = Arc::new(FakeBackend::new(
+        TestKind::AndroidEmulator,
+        TestHostBackend::HostEmulator,
+    ));
+    let fx = fixture(&[&host], &[TestKind::AndroidEmulator]);
+    fx.built(&host).await;
+    let me = caller("me");
+    text(fx.store.run(me, open(TestKind::AndroidEmulator, 0)).await);
+    let lease = fx.lease_of(&me).id;
+
+    let pressed = text(
+        fx.store
+            .run(
+                me,
+                LeaseCall::Keys {
+                    lease,
+                    keys: presses(&["Ctrl+A", "Backspace"]),
+                    repeat: 2,
+                    timeout_seconds: 30,
+                },
+            )
+            .await,
+    );
+    assert_eq!(pressed, "Pressed Ctrl+A, Backspace, 2 times over.");
+    let turned = text(
+        fx.store
+            .run(
+                me,
+                LeaseCall::Rotate {
+                    lease,
+                    to: Some(Orientation::LandscapeLeft),
+                    timeout_seconds: 30,
+                },
+            )
+            .await,
+    );
+    assert_eq!(turned, "Turned the screen to landscape-left.");
+    let now = text(
+        fx.store
+            .run(
+                me,
+                LeaseCall::Rotate {
+                    lease,
+                    to: None,
+                    timeout_seconds: 30,
+                },
+            )
+            .await,
+    );
+    assert_eq!(now, "The screen is landscape-left.");
+
+    let target = format!("fake-{lease}");
+    let log = host.log();
+    assert!(
+        log.contains(&format!("keys {target} Ctrl+A Backspace x2")),
+        "{log:?}"
+    );
+    assert!(log.contains(&format!("rotate {target} landscape-left")));
+    assert!(log.contains(&format!("rotate {target} current")));
+    let recent: Vec<Vec<String>> = fx
+        .lease(lease)
+        .expect("the lease")
+        .recent
+        .into_iter()
+        .map(|command| command.command)
+        .collect();
+    assert_eq!(
+        recent,
+        [
+            vec!["keys", "Ctrl+A", "Backspace", "--repeat", "2"],
+            vec!["orientation", "landscape-left"],
+            vec!["orientation", "current"],
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_linux_lease_has_no_keys_or_screen_to_turn() {
+    let host = linux();
+    let fx = fixture(&[&host], &[TestKind::Linux]);
+    fx.built(&host).await;
+    let me = caller("me");
+    text(fx.store.run(me, open(TestKind::Linux, 0)).await);
+    let lease = fx.lease_of(&me).id;
+
+    let keys = fx
+        .store
+        .run(
+            me,
+            LeaseCall::Keys {
+                lease,
+                keys: presses(&["Enter"]),
+                repeat: 1,
+                timeout_seconds: 30,
+            },
+        )
+        .await;
+    assert_eq!(keys.unwrap_err(), super::input::NO_KEYS);
+    let turn = fx
+        .store
+        .run(
+            me,
+            LeaseCall::Rotate {
+                lease,
+                to: None,
+                timeout_seconds: 30,
+            },
+        )
+        .await;
+    assert_eq!(turn.unwrap_err(), super::input::NO_TURNS);
+
+    let recent = fx.lease(lease).expect("the lease").recent;
+    assert_eq!(recent.len(), 2);
+    assert_eq!(recent[0].command, ["keys", "Enter"]);
+    assert_eq!(recent[0].exit_code, None);
 }
 
 #[tokio::test]
