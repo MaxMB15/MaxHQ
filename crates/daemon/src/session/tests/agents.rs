@@ -1389,6 +1389,38 @@ async fn an_install_reads_the_app_from_the_agent_folder() {
 }
 
 #[tokio::test]
+async fn a_pairing_reads_its_maxd_from_the_agent_folder_or_takes_the_hosts() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Test it")).await;
+    h.give(leasing(lead, vec![TestKind::IosSimulator])).await;
+    let lease = LeaseId::derive("lease").to_string();
+    let own = json!({"lease": lease});
+    let answer = h.call(session, lead, "p1", "lease_pair", own).await;
+    assert_eq!(answer, Ok("leased".to_owned()));
+
+    fs::create_dir_all(h.folder.join("target/debug")).unwrap();
+    fs::write(h.folder.join("target/debug/maxd"), b"a build").unwrap();
+    let built = json!({"lease": lease, "maxd": "target/debug/maxd"});
+    let answer = h.call(session, lead, "p2", "lease_pair", built).await;
+    assert_eq!(answer, Ok("leased".to_owned()));
+    let calls = h.fakes.leases.calls();
+    assert!(matches!(&calls[0].1, LeaseCall::Pair { maxd: None, .. }));
+    let LeaseCall::Pair {
+        maxd: Some(maxd), ..
+    } = &calls[1].1
+    else {
+        panic!("a pairing with a build");
+    };
+    let folder = h.folder.canonicalize().unwrap();
+    assert_eq!(maxd, &folder.join("target/debug/maxd"));
+
+    let outside = json!({"lease": lease, "maxd": crate::testing::absolute("/etc/hosts")});
+    let refused = h.call(session, lead, "p3", "lease_pair", outside).await;
+    assert!(refused.unwrap_err().contains("outside"));
+    assert_eq!(h.fakes.leases.calls().len(), 2, "a refused path stays here");
+}
+
+#[tokio::test]
 async fn another_device_cant_lease_here() {
     let mut h = Harness::new();
     let caller = AgentId::derive("caller");

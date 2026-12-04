@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+	buildLocal,
 	iosConfig,
 	iosLocalFromEnv,
 	MISSING_LOCAL,
@@ -84,6 +85,17 @@ describe("readIosLocal", () => {
 			expect(readIosLocal(dir)).toBeNull();
 			writeFileSync(join(dir, "ios.local.json"), JSON.stringify(local));
 			expect(readIosLocal(dir)).toEqual(local);
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+	});
+
+	it("is left out of a test build for a leased Simulator", () => {
+		const dir = mkdtempSync(join(tmpdir(), "maxhq-ios-"));
+		try {
+			writeFileSync(join(dir, "ios.local.json"), JSON.stringify(local));
+			expect(buildLocal(dir, {})).toEqual(local);
+			expect(buildLocal(dir, { MAXHQ_IOS_TEST_BUILD: "1" })).toBeNull();
 		} finally {
 			rmSync(dir, { recursive: true });
 		}

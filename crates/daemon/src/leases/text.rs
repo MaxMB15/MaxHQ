@@ -5,6 +5,7 @@
 //! what a command printed and how to drive a machine.
 
 use maxhq_core::leases::MAX_OUTPUT_BYTES;
+use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{
     KeyPress, LeaseEnd, LeaseState, Orientation, RunOutput, TestHost, TestHostBackend,
     TestHostState, TestKind, TestLease,
@@ -143,6 +144,18 @@ pub fn rotate_command(to: Option<Orientation>) -> Vec<String> {
         "orientation".to_owned(),
         to.map_or("current", Orientation::name).to_owned(),
     ]
+}
+
+/// What `lease_pair` says once the lease's test MaxHQ listens, with its
+/// pairing code.
+pub fn paired(lease: LeaseId, code: &str) -> String {
+    format!(
+        "A test MaxHQ runs beside lease {lease}, empty and on loopback only. Its pairing code \
+         is:\n{code}\n\
+         Open it on the Simulator with lease_run [\"open\", \"{code}\"] while the app is \
+         installed, or paste it under Scan, Or paste the code. lease_pair again starts a fresh \
+         one, and lease_close stops it."
+    )
 }
 
 /// How to drive a ready lease's machine.

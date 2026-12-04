@@ -27,13 +27,14 @@ use futures::FutureExt;
 use maxhq_protocol::guest::GuestToHost;
 use maxhq_protocol::ids::{LeaseId, WorkspaceId};
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind, VmSize};
+use maxhq_protocol::Secret;
 use maxhq_transfer::beneath::Dir;
 use maxhq_vm::{bundle, Event, Op, Request, Shape, Share, GUEST_SHARE};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::oneshot;
 
-use super::backend::{Built, LeaseTarget, TestBackend};
+use super::backend::{Built, LeaseTarget, TestBackend, NO_PAIR};
 use super::detect::{self, Ready};
 use super::mac_host::copy_app;
 use super::via_guest::{self, Guest};
@@ -372,12 +373,23 @@ impl MacVm {
     }
 
     async fn put(&self, on: &LeaseTarget, source: &Path) -> Result<String, String> {
+        let guest = self.guest(on.lease)?;
+        let (path, name) = self.upload(on, source).await?;
+        via_guest::install(&guest, on.lease, path).await?;
+        Ok(match self.kind {
+            TestKind::IosSimulator => format!("Installed {name} on the Simulator."),
+            _ => format!("Copied {name} into the test user's home folder."),
+        })
+    }
+
+    /// Copies `source` into the lease's shared folder, and answers where
+    /// the guest finds it and its name.
+    async fn upload(&self, on: &LeaseTarget, source: &Path) -> Result<(String, String), String> {
         let name = source
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| format!("{} has no name to install it by.", source.display()))?
             .to_owned();
-        let guest = self.guest(on.lease)?;
         let clone = self.clones().join(on.lease.to_string());
         let stage = clone.join(STAGE);
         let n = self.uploads.fetch_add(1, Ordering::Relaxed).to_string();
@@ -390,11 +402,24 @@ impl MacVm {
         remove(&staged)?;
         // The guest is a Mac, so its path has `/` whatever this device uses.
         let path = format!("{GUEST_SHARE}/{UPLOADS}/{}/{name}", placed?);
-        via_guest::install(&guest, on.lease, path).await?;
-        Ok(match self.kind {
-            TestKind::IosSimulator => format!("Installed {name} on the Simulator."),
-            _ => format!("Copied {name} into the test user's home folder."),
-        })
+        Ok((path, name))
+    }
+
+    /// Pairs the app on `on`'s Simulator with a test `maxd` in the VM,
+    /// `maxd` or the guest's own.
+    async fn pair_test(&self, on: &LeaseTarget, maxd: Option<PathBuf>) -> Result<Secret, String> {
+        if self.kind != TestKind::IosSimulator {
+            return Err(NO_PAIR.to_owned());
+        }
+        let guest = self.guest(on.lease)?;
+        let program = match maxd {
+            Some(maxd) => {
+                macos_build(&maxd)?;
+                Some(self.upload(on, &maxd).await?.0)
+            }
+            None => None,
+        };
+        via_guest::pair(&guest, on.lease, program, PAIR_WAIT).await
     }
 
     /// The base's size, and the agent-device it drives with.
@@ -498,6 +523,14 @@ impl TestBackend for MacVm {
         async move { self.put(on, &source).await }.boxed()
     }
 
+    fn pair<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        maxd: Option<PathBuf>,
+    ) -> BoxFuture<'a, Result<Secret, String>> {
+        self.pair_test(on, maxd).boxed()
+    }
+
     fn close<'a>(&'a self, on: &'a LeaseTarget) -> BoxFuture<'a, Result<(), String>> {
         async move {
             // The clone goes whatever the guest said.
@@ -545,6 +578,27 @@ struct Linked<'a> {
 impl Guest for Linked<'_> {
     fn ask(&self, wait: Duration, make: MakeRequest) -> BoxFuture<'_, Result<GuestToHost, String>> {
         self.links.ask(self.workspace, wait, make)
+    }
+}
+
+/// How long a test `maxd` in the VM may take to listen.
+const PAIR_WAIT: Duration = Duration::from_secs(120);
+
+/// Refuses `maxd` unless it's a Mach-O program, one build or several, the
+/// one kind a macOS VM runs.
+fn macos_build(maxd: &Path) -> Result<(), String> {
+    use std::io::Read as _;
+    let mut magic = [0u8; 4];
+    std::fs::File::open(maxd)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .map_err(|err| format!("couldn't read {}: {err}", maxd.display()))?;
+    match magic {
+        // A 64-bit Mach-O, as an Apple machine stores it, or a universal one.
+        [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe] => Ok(()),
+        _ => Err(format!(
+            "{} isn't a macOS build of maxd, the kind the VM runs. Build one for macOS, or leave out maxd to use the test host's own.",
+            maxd.display()
+        )),
     }
 }
 

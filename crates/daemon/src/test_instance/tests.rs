@@ -162,3 +162,177 @@ async fn a_listener_that_cant_listen_writes_no_code() {
     assert!(err.contains("in use"), "{err}");
     assert!(!temp.path().join(CODE_FILE).exists());
 }
+
+/// A stand-in for `maxd` that writes `code` as the pairing code once
+/// started as a test instance, after `delay`, then waits to be stopped,
+/// or does `instead` when it's given.
+#[cfg(unix)]
+fn fake_maxd(dir: &Path, instead: Option<&str>) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let body = instead.unwrap_or(
+        r#"[ "$1 $2" = "run --test-instance" ] || exit 3
+[ -z "$MAXD_SOCKET" ] || exit 4
+echo "starting in $MAXD_DATA as $HOME" >&2
+mkdir -p "$MAXD_DATA" && ls -A "$MAXD_DATA" >&2
+echo $$ > "$MAXD_DATA/pid"
+printf 'maxhq:fake-code' > "$MAXD_DATA/pair-code"
+exec sleep 30"#,
+    );
+    let program = dir.join("fake-maxd");
+    fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+#[cfg(unix)]
+fn command(program: &Path, home: &Path) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    command
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .env(paths::SOCKET_ENV, "/tmp/the-devices-own.sock");
+    command
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_started_instance_answers_its_code_and_stopping_clears_it_away() {
+    let temp = TempDir::new();
+    let data = temp.path().join("test");
+    let log = temp.path().join("test-maxd.log");
+    // Whatever the folder held from before goes first.
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("maxd.db"), "an older instance's").unwrap();
+    let program = fake_maxd(temp.path(), None);
+
+    let (started, code) = start(command(&program, temp.path()), &data, &log, WAIT)
+        .await
+        .unwrap();
+    assert_eq!(code.expose(), "maxhq:fake-code");
+    assert!(!data.join("maxd.db").exists());
+    let logged = fs::read_to_string(&log).unwrap();
+    assert!(
+        logged.starts_with(&format!(
+            "starting in {} as {}",
+            data.display(),
+            temp.path().display()
+        )),
+        "{logged}"
+    );
+    let pid: i32 = fs::read_to_string(data.join("pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+
+    started.stop().await;
+    assert!(!data.exists());
+    assert!(!alive(pid), "the instance still runs");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn dropping_an_instance_stops_it_too() {
+    let temp = TempDir::new();
+    let data = temp.path().join("test");
+    let program = fake_maxd(temp.path(), None);
+    let log = temp.path().join("log");
+    let (started, _) = start(command(&program, temp.path()), &data, &log, WAIT)
+        .await
+        .unwrap();
+    let pid: i32 = fs::read_to_string(data.join("pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    drop(started);
+    for _ in 0..100 {
+        if !alive(pid) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!alive(pid), "the instance still runs");
+    assert!(!data.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn one_that_stops_before_it_listens_says_why() {
+    let temp = TempDir::new();
+    let data = temp.path().join("test");
+    let log = temp.path().join("log");
+    let program = fake_maxd(
+        temp.path(),
+        Some("echo \"Port 7466 is in use on this device.\" >&2; exit 1"),
+    );
+    let err = start(command(&program, temp.path()), &data, &log, WAIT)
+        .await
+        .err()
+        .unwrap();
+    assert!(err.contains("stopped before it listened"), "{err}");
+    assert!(err.contains("Port 7466 is in use"), "{err}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn one_that_never_listens_is_stopped_at_the_timeout() {
+    let temp = TempDir::new();
+    let data = temp.path().join("test");
+    let log = temp.path().join("log");
+    let program = fake_maxd(
+        temp.path(),
+        Some("mkdir -p \"$MAXD_DATA\"; echo $$ > \"$MAXD_DATA/pid\"; exec sleep 30"),
+    );
+    let err = start(
+        command(&program, temp.path()),
+        &data,
+        &log,
+        Duration::from_millis(500),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(err.contains("didn't listen within"), "{err}");
+    assert!(!data.exists(), "the folder stays behind");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_isnt_there_says_so() {
+    let temp = TempDir::new();
+    let err = start(
+        command(&temp.path().join("missing"), temp.path()),
+        &temp.path().join("test"),
+        &temp.path().join("log"),
+        WAIT,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(err.starts_with("couldn't start the test MaxHQ"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_uploaded_maxd_is_copied_in_runnable() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = TempDir::new();
+    let upload = temp.path().join("upload");
+    fs::write(&upload, "a build").unwrap();
+    fs::set_permissions(&upload, fs::Permissions::from_mode(0o644)).unwrap();
+    let to = temp.path().join("home").join("test-maxd");
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    fs::write(&to, "the build before").unwrap();
+    take_program(&upload, &to).unwrap();
+    assert_eq!(fs::read_to_string(&to).unwrap(), "a build");
+    let mode = fs::metadata(&to).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755);
+    assert!(take_program(&temp.path().join("missing"), &to).is_err());
+}
+
+#[cfg(unix)]
+fn alive(pid: i32) -> bool {
+    maxhq_os::proc::alive(pid as u32)
+}

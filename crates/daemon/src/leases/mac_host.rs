@@ -31,6 +31,9 @@ use crate::agent_device::{self, process, AgentDevice, Config, Target, VERSION};
 /// The name of the Simulator `maxd` creates.
 pub const SIMULATOR_NAME: &str = "MaxHQ test";
 
+/// Why this Mac's own Simulator pairs with no test `maxd`.
+pub const NO_PAIR_HERE: &str = "Pairing the app with a test MaxHQ needs the macOS VM, where the test maxd stays inside the lease. Turn off Use this Mac's own Simulator in the Mac's Settings, under Test machines, so iOS Simulator leases run in the VM.";
+
 /// What this host is called under `maxd`'s data folder.
 const HOST: &str = "mac-host";
 
@@ -572,6 +575,14 @@ impl TestBackend for MacHost {
         source: PathBuf,
     ) -> BoxFuture<'a, Result<String, String>> {
         async move { self.put(on, &source).await }.boxed()
+    }
+
+    fn pair<'a>(
+        &'a self,
+        _on: &'a LeaseTarget,
+        _maxd: Option<PathBuf>,
+    ) -> BoxFuture<'a, Result<maxhq_protocol::Secret, String>> {
+        async { Err(NO_PAIR_HERE.to_owned()) }.boxed()
     }
 
     fn close<'a>(&'a self, on: &'a LeaseTarget) -> BoxFuture<'a, Result<(), String>> {

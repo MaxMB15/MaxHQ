@@ -12,9 +12,10 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
+use maxhq_protocol::Secret;
 use tokio::sync::watch;
 
-use super::backend::{Built, LeaseTarget, TestBackend};
+use super::backend::{Built, LeaseTarget, TestBackend, NO_PAIR};
 use super::input::{NO_KEYS, NO_TURNS};
 
 /// What the fake answers, and what it was asked.
@@ -197,6 +198,21 @@ impl TestBackend for FakeBackend {
         Box::pin(async move {
             self.note(format!("install {} {}", on.target, source.display()));
             Ok(format!("Installed {}.", source.display()))
+        })
+    }
+
+    fn pair<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        maxd: Option<PathBuf>,
+    ) -> BoxFuture<'a, Result<Secret, String>> {
+        Box::pin(async move {
+            if (self.kind, self.backend) != (TestKind::IosSimulator, TestHostBackend::MacVm) {
+                return Err(NO_PAIR.to_owned());
+            }
+            let maxd = maxd.map_or("its own".into(), |maxd| maxd.display().to_string());
+            self.note(format!("pair {} {maxd}", on.target));
+            Ok(Secret::new("maxhq:fake-pair".to_owned()))
         })
     }
 

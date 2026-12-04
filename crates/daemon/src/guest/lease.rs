@@ -18,9 +18,11 @@ use maxhq_protocol::agents::ToolImage;
 use maxhq_protocol::guest::{GuestToHost, HostToGuest, MAX_MESSAGE_LEN};
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput};
+use maxhq_protocol::Secret;
 
 use crate::agent_device::allow::Platform;
 use crate::agent_device::{self, AgentDevice, Target};
+use crate::leases::backend::NO_PAIR;
 use crate::leases::input::{NO_KEYS, NO_TURNS};
 use crate::leases::sim_keys::{Keyboard, SimScreen};
 
@@ -56,6 +58,18 @@ pub(crate) trait TestHost: Send + Sync + 'static {
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<Orientation, String>> {
         Box::pin(async { Err(NO_TURNS.to_owned()) })
+    }
+    /// Starts a throwaway test `maxd` for `lease`, `program` or this
+    /// guest's own, and answers its pairing code once it listens, within
+    /// `timeout`. One the lease started before stops first. A host with no
+    /// Simulator to pair refuses.
+    fn pair(
+        &self,
+        _lease: LeaseId,
+        _program: Option<PathBuf>,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<Secret, String>> {
+        Box::pin(async { Err(NO_PAIR.to_owned()) })
     }
     /// A PNG of the screen `lease` drives.
     fn screenshot(&self, lease: LeaseId) -> BoxFuture<'_, Result<Vec<u8>, String>>;
@@ -111,6 +125,19 @@ pub(crate) async fn answer(
                 None => Err(refused()),
             };
             GuestToHost::LeaseTurned { req, result }
+        }
+        HostToGuest::LeasePair {
+            req,
+            lease,
+            program,
+            timeout_seconds,
+        } => {
+            let timeout = Duration::from_secs(timeout_seconds.min(MAX_RUN_SECONDS).into());
+            let result = match host {
+                Some(host) => host.pair(lease, program.map(PathBuf::from), timeout).await,
+                None => Err(refused()),
+            };
+            GuestToHost::LeasePaired { req, result }
         }
         HostToGuest::LeaseScreenshot { req, lease } => {
             let result = match host {
@@ -496,6 +523,26 @@ mod tests {
         let host: Arc<dyn TestHost> = Arc::new(Linux::here(dir.path().to_owned()));
         assert_eq!(answer(Some(&host), keys).await, pressed(Err(NO_KEYS)));
         assert_eq!(answer(Some(&host), rotate).await, turned(Err(NO_TURNS)));
+    }
+
+    #[tokio::test]
+    async fn only_a_vm_pairs_a_test_phone() {
+        let pair = HostToGuest::LeasePair {
+            req: 6,
+            lease: LeaseId::derive("lease"),
+            program: None,
+            timeout_seconds: 10,
+        };
+        let paired = |result: &str| {
+            Some(GuestToHost::LeasePaired {
+                req: 6,
+                result: Err(result.to_owned()),
+            })
+        };
+        assert_eq!(answer(None, pair.clone()).await, paired(NOT_A_TEST_HOST));
+        let dir = TempDir::new();
+        let host: Arc<dyn TestHost> = Arc::new(Linux::here(dir.path().to_owned()));
+        assert_eq!(answer(Some(&host), pair).await, paired(NO_PAIR));
     }
 
     /// A keyboard that logs what it's asked to press.

@@ -11,6 +11,7 @@ use futures::future::BoxFuture;
 use maxhq_protocol::guest::{GuestToHost, HostToGuest};
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput};
+use maxhq_protocol::Secret;
 
 use crate::transfer::MakeRequest;
 
@@ -122,6 +123,27 @@ pub(super) async fn install<G: Guest + ?Sized>(
     let make = Box::new(move |req| HostToGuest::LeaseInstall { req, lease, path });
     match guest.ask(ANSWER_WAIT, make).await? {
         GuestToHost::LeaseDone { result, .. } => result,
+        _ => Err(WRONG.to_owned()),
+    }
+}
+
+/// Starts a test `maxd` for `lease`, the upload the guest finds at
+/// `program` or the guest's own, and answers its pairing code.
+pub(super) async fn pair<G: Guest + ?Sized>(
+    guest: &G,
+    lease: LeaseId,
+    program: Option<String>,
+    timeout: Duration,
+) -> Result<Secret, String> {
+    let timeout_seconds = seconds(timeout);
+    let make = Box::new(move |req| HostToGuest::LeasePair {
+        req,
+        lease,
+        program,
+        timeout_seconds,
+    });
+    match guest.ask(timeout + RUN_SLACK, make).await? {
+        GuestToHost::LeasePaired { result, .. } => result,
         _ => Err(WRONG.to_owned()),
     }
 }

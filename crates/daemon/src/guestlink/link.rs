@@ -460,6 +460,7 @@ impl Link {
             | GuestToHost::LeaseScreen { req, .. }
             | GuestToHost::LeaseDone { req, .. }
             | GuestToHost::LeaseTurned { req, .. }
+            | GuestToHost::LeasePaired { req, .. }
             | GuestToHost::SkillLinksDone { req, .. }
             | GuestToHost::SkillProposalsRead { req, .. }
             | GuestToHost::FolderTrustRead { req, .. }

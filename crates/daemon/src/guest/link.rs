@@ -566,6 +566,7 @@ impl Relay {
             | HostToGuest::LeaseInstall { .. }
             | HostToGuest::LeaseKeys { .. }
             | HostToGuest::LeaseRotate { .. }
+            | HostToGuest::LeasePair { .. }
             | HostToGuest::LeaseClose { .. }) => self.lease(message),
             message @ HostToGuest::SkillLinks { .. } => self.skill_links(message),
             HostToGuest::SkillProposals {

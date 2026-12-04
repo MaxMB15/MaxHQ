@@ -70,6 +70,11 @@ pub(super) const NO_CONN: u64 = u64::MAX;
 const NO_INSTALL_PLACE: &str =
     "lease_install reads the app from an agent's working folder, and you have none.";
 
+/// What `lease_pair` with a `maxd` of its own answers a caller that isn't an
+/// agent.
+const NO_PAIR_PLACE: &str = "lease_pair reads maxd from an agent's working folder, and you \
+     have none. Leave out maxd to use the test host's own.";
+
 /// What a connection that hasn't signed in reads.
 const SIGN_IN: &str = "Sign in with an access key first.";
 
@@ -1083,11 +1088,16 @@ impl Manager {
             }
         }
         let place = match &call {
-            LeaseCall::Install { .. } => match caller.agent.map(|agent| self.found_place(agent)) {
-                Some(Ok(place)) => Some(place),
-                Some(Err(reason)) => return self.reply_now(reply, Err(reason)),
-                None => return self.reply_now(reply, Err(NO_INSTALL_PLACE.into())),
-            },
+            LeaseCall::Install { .. } | LeaseCall::Pair { maxd: Some(_), .. } => {
+                match caller.agent.map(|agent| self.found_place(agent)) {
+                    Some(Ok(place)) => Some(place),
+                    Some(Err(reason)) => return self.reply_now(reply, Err(reason)),
+                    None if matches!(call, LeaseCall::Pair { .. }) => {
+                        return self.reply_now(reply, Err(NO_PAIR_PLACE.into()));
+                    }
+                    None => return self.reply_now(reply, Err(NO_INSTALL_PLACE.into())),
+                }
+            }
             _ => None,
         };
         let by = LeaseCaller {
@@ -1105,6 +1115,19 @@ impl Manager {
                         Err(reason) => Err(reason),
                     }
                 }
+                (
+                    LeaseCall::Pair {
+                        lease,
+                        maxd: Some(maxd),
+                    },
+                    Some(place),
+                ) => match install_source(&*files, &place, &maxd).await {
+                    Ok(maxd) => {
+                        let maxd = Some(maxd);
+                        leases.run(by, LeaseCall::Pair { lease, maxd }).await
+                    }
+                    Err(reason) => Err(reason),
+                },
                 (call, _) => leases.run(by, call).await,
             };
             let later = Later::Answer {

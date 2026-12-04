@@ -15,6 +15,8 @@
 //!
 //! Once it listens it begins a pairing and writes its code to
 //! [`CODE_FILE`] in the folder, which the lease reads and hands the agent.
+//!
+//! [`start`] runs one, as a macOS VM's guest does for `lease_pair`.
 
 use std::ffi::OsString;
 use std::fs;
@@ -232,6 +234,132 @@ fn write_private(path: &Path, text: &str) -> io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     written
+}
+
+/// How often [`start`] looks for the code.
+#[cfg(unix)]
+const POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The most of a stopped instance's log an error quotes.
+#[cfg(unix)]
+const LOG_TAIL: u64 = 2048;
+
+/// A test instance [`start`] ran. Stopping or dropping it ends it and
+/// clears its folder away.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct Started {
+    child: tokio::process::Child,
+    data: PathBuf,
+}
+
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl Started {
+    /// Ends the instance, waits for it to go, and clears its folder away.
+    pub async fn stop(mut self) {
+        let _ = self.child.kill().await;
+        let _ = fs::remove_dir_all(&self.data);
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self.child.start_kill();
+        let _ = fs::remove_dir_all(&self.data);
+    }
+}
+
+/// Runs `command`, a `maxd`, as a test instance in `data`, cleared first,
+/// with its log in `log`, and answers its pairing code once it listens,
+/// within `timeout`. One that stops first or doesn't listen in time gives
+/// the end of its log.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub async fn start(
+    mut command: tokio::process::Command,
+    data: &Path,
+    log: &Path,
+    timeout: std::time::Duration,
+) -> Result<(Started, maxhq_protocol::Secret), String> {
+    match fs::remove_dir_all(data) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(format!("couldn't clear {}: {err}", data.display())),
+    }
+    let logged = fs::File::create(log)
+        .map_err(|err| format!("couldn't make the test MaxHQ's log: {err}"))?;
+    command
+        .args(["run", FLAG])
+        .env(paths::DATA_ENV, data)
+        .env_remove(paths::SOCKET_ENV)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(logged)
+        .kill_on_drop(true);
+    let child = maxhq_os::proc::retry_busy(|| std::future::ready(command.spawn()))
+        .await
+        .map_err(|err| format!("couldn't start the test MaxHQ: {err}"))?;
+    let mut started = Started {
+        child,
+        data: data.to_owned(),
+    };
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if let Ok(code) = fs::read_to_string(data.join(CODE_FILE)) {
+            return Ok((started, maxhq_protocol::Secret::new(code)));
+        }
+        if let Ok(Some(status)) = started.child.try_wait() {
+            return Err(format!(
+                "The test MaxHQ stopped before it listened ({status}).{}",
+                tail(log)
+            ));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            started.stop().await;
+            return Err(format!(
+                "The test MaxHQ didn't listen within {} s.{}",
+                timeout.as_secs(),
+                tail(log)
+            ));
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// The end of the log at `path`, on a line of its own, or nothing.
+#[cfg(unix)]
+fn tail(path: &Path) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = fs::File::open(path) else {
+        return String::new();
+    };
+    let length = file.metadata().map_or(0, |meta| meta.len());
+    let _ = file.seek(SeekFrom::Start(length.saturating_sub(LOG_TAIL)));
+    let mut bytes = Vec::new();
+    let _ = file.read_to_end(&mut bytes);
+    let text = String::from_utf8_lossy(&bytes);
+    match text.trim() {
+        "" => String::new(),
+        text => format!("\n{text}"),
+    }
+}
+
+/// Copies an uploaded `maxd` from `from` to `to`, runnable, through a new
+/// file, so a build that ran from `to` before is never written over.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn take_program(from: &Path, to: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let next = to.with_extension("next");
+    let copied = fs::copy(from, &next)
+        .and_then(|_| fs::set_permissions(&next, fs::Permissions::from_mode(0o755)))
+        .and_then(|()| fs::rename(&next, to));
+    if copied.is_err() {
+        let _ = fs::remove_file(&next);
+    }
+    copied.map_err(|err| format!("couldn't take the uploaded maxd: {err}"))
 }
 
 #[cfg(test)]

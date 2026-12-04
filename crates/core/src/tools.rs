@@ -143,6 +143,8 @@ pub enum Tool {
     LeaseScreenshot,
     /// Installs an app on a leased machine.
     LeaseInstall,
+    /// Pairs the app on a leased Simulator with a throwaway test `maxd`.
+    LeasePair,
     /// Ends a lease.
     LeaseClose,
     /// Lists the project's notes.
@@ -185,7 +187,7 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in the order the CLI lists them.
-    pub const ALL: [Tool; 30] = [
+    pub const ALL: [Tool; 31] = [
         Tool::SendAttachments,
         Tool::OpenFile,
         Tool::ShowVisual,
@@ -211,6 +213,7 @@ impl Tool {
         Tool::LeaseRun,
         Tool::LeaseScreenshot,
         Tool::LeaseInstall,
+        Tool::LeasePair,
         Tool::LeaseClose,
         Tool::ListNotes,
         Tool::ReadNote,
@@ -244,12 +247,13 @@ impl Tool {
     ];
 
     /// The lease tools.
-    pub const LEASES: [Tool; 6] = [
+    pub const LEASES: [Tool; 7] = [
         Tool::ListTestHosts,
         Tool::LeaseOpen,
         Tool::LeaseRun,
         Tool::LeaseScreenshot,
         Tool::LeaseInstall,
+        Tool::LeasePair,
         Tool::LeaseClose,
     ];
 
@@ -459,6 +463,7 @@ impl Tool {
             Tool::LeaseRun => "lease_run",
             Tool::LeaseScreenshot => "lease_screenshot",
             Tool::LeaseInstall => "lease_install",
+            Tool::LeasePair => "lease_pair",
             Tool::LeaseClose => "lease_close",
             Tool::ListNotes => "list_notes",
             Tool::ReadNote => "read_note",
@@ -901,6 +906,7 @@ impl Call {
                 }
                 LeaseCall::Screenshot { .. } => Tool::LeaseScreenshot,
                 LeaseCall::Install { .. } => Tool::LeaseInstall,
+                LeaseCall::Pair { .. } => Tool::LeasePair,
                 LeaseCall::Close { .. } => Tool::LeaseClose,
             },
             Call::Note(call) => match call {
@@ -1748,6 +1754,7 @@ mod tests {
             Tool::LeaseOpen,
             Tool::LeaseRun,
             Tool::LeaseInstall,
+            Tool::LeasePair,
             Tool::CreateNote,
             Tool::EditNote,
         ];

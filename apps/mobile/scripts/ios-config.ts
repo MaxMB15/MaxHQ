@@ -20,6 +20,12 @@ export const FALLBACK_BUNDLE_ID = "com.example.maxhq";
 // missing local file means a simulator build, which needs no signing.
 export const DEVICE_ENV = "MAXHQ_IOS_DEVICE";
 
+// `pnpm mobile:sim-app` sets this for the build a leased Simulator runs,
+// which leaves the local file out: the example bundle ID, no team and no
+// entitlements, so it never shares a Keychain or an app group with the
+// real app.
+export const TEST_BUILD_ENV = "MAXHQ_IOS_TEST_BUILD";
+
 export const MISSING_LOCAL = `Add ${LOCAL_FILE} with your Team ID and bundle ID before building for a device.`;
 
 const TEAM_ID = /^[A-Z0-9]{10}$/;
@@ -74,6 +80,12 @@ export const readIosLocal = (appDir: string): IosLocal | null => {
 	const file = join(appDir, "ios.local.json");
 	return existsSync(file) ? parseIosLocal(readFileSync(file, "utf8")) : null;
 };
+
+// The local file a build uses: none for a test build.
+export const buildLocal = (
+	appDir: string,
+	env: Record<string, string | undefined>
+): IosLocal | null => (env[TEST_BUILD_ENV] === "1" ? null : readIosLocal(appDir));
 
 export type IosConfig = {
 	name: string;

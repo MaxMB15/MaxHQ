@@ -13,8 +13,13 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind, VmSize};
+use maxhq_protocol::Secret;
 
 use super::input::{NO_KEYS, NO_TURNS};
+
+/// What a backend that can't pair the app with a test `maxd` answers.
+pub const NO_PAIR: &str =
+    "Only an iOS Simulator lease in the macOS VM pairs the app with a test MaxHQ.";
 
 /// What a build made.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -87,6 +92,20 @@ pub trait TestBackend: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Orientation, String>> {
         let _ = (on, to, timeout);
         async { Err(NO_TURNS.to_owned()) }.boxed()
+    }
+
+    /// Starts a throwaway test `maxd` beside the machine, `maxd` or the
+    /// host's own, for the app on its Simulator to pair with, and answers
+    /// the pairing code. One the lease started before stops first, and the
+    /// lease's close stops it. Only a Simulator on the VM test host pairs,
+    /// where the test `maxd` stays inside the lease.
+    fn pair<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        maxd: Option<PathBuf>,
+    ) -> BoxFuture<'a, Result<Secret, String>> {
+        let _ = (on, maxd);
+        async { Err(NO_PAIR.to_owned()) }.boxed()
     }
 
     /// A PNG of the machine's screen, at any size.

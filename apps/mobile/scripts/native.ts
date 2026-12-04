@@ -7,7 +7,7 @@
 // scripts/mobile.ts runs them; scripts/android.ts holds the rest of
 // Android's.
 
-import { iosConfig, type IosLocal } from "./ios-config.ts";
+import { iosConfig, TEST_BUILD_ENV, type IosLocal } from "./ios-config.ts";
 
 export type Step = {
 	cmd: string;
@@ -186,6 +186,46 @@ export const devBuildSteps = (
 			phone,
 			`${DEV_DERIVED_DATA}/Build/Products/Debug-iphoneos/${name}.app`
 		),
+	};
+};
+
+// Where the Simulator build for a lease goes, outside ios/ as the dev
+// build's does.
+export const SIM_DERIVED_DATA = ".expo/sim";
+
+/**
+ * A Simulator build of the production app for a leased Simulator: Release,
+ * so its JavaScript is inside and no Metro is needed, signed to run locally
+ * and never with the local file's IDs. `app` is the .app to install, from
+ * the app's folder.
+ */
+export const simAppSteps = (): { steps: Step[]; app: string } => {
+	const env = { ...expoEnv("production", false), [TEST_BUILD_ENV]: "1" };
+	const name = projectName(iosConfig("production", null, false).name);
+	return {
+		steps: [
+			expo(["prebuild", "--clean", "--platform", "ios"], env),
+			{
+				cmd: "xcodebuild",
+				args: [
+					"-workspace",
+					`ios/${name}.xcworkspace`,
+					"-scheme",
+					name,
+					"-configuration",
+					"Release",
+					"-destination",
+					"generic/platform=iOS Simulator",
+					"-derivedDataPath",
+					SIM_DERIVED_DATA,
+					"CODE_SIGN_IDENTITY=-",
+					"build",
+				],
+				env: { ...env, RCT_NO_LAUNCH_PACKAGER: "true" },
+				cwd: "app",
+			},
+		],
+		app: `${SIM_DERIVED_DATA}/Build/Products/Release-iphonesimulator/${name}.app`,
 	};
 };
 

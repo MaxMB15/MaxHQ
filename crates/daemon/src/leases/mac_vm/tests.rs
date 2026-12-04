@@ -189,6 +189,19 @@ impl Links for FakeLinks {
                     result: Ok(to.unwrap_or(Orientation::LandscapeLeft)),
                 }
             }
+            HostToGuest::LeasePair {
+                req,
+                program,
+                timeout_seconds,
+                ..
+            } => {
+                let program = program.unwrap_or_else(|| "its own".into());
+                note(&self.log, format!("pair {program} {timeout_seconds}s"));
+                GuestToHost::LeasePaired {
+                    req,
+                    result: Ok(maxhq_protocol::Secret::new("maxhq:fake-code".into())),
+                }
+            }
             HostToGuest::LeaseClose { req, .. } => {
                 note(&self.log, "close".into());
                 GuestToHost::LeaseDone {
@@ -435,6 +448,76 @@ async fn an_upload_goes_through_the_shared_folder() {
     s.ios.reset().await.unwrap();
     assert!(!clone.exists());
     assert_eq!(s.calls(), ["down", "stop"]);
+}
+
+#[tokio::test]
+async fn a_simulator_lease_pairs_with_the_guests_own_maxd_or_an_uploaded_one() {
+    let s = setup();
+    s.base();
+    let on = target("lease");
+    s.ios.start(on.lease).await.unwrap();
+    s.calls();
+    let paired = s.ios.pair(&on, None).await.unwrap();
+    assert_eq!(paired.expose(), "maxhq:fake-code");
+    let wait = PAIR_WAIT.as_secs();
+    assert_eq!(s.calls(), [format!("pair its own {wait}s")]);
+
+    // An agent's own build goes through the shared folder first.
+    let maxd = s.folder.parent().unwrap().join("built").join("maxd");
+    std::fs::create_dir_all(maxd.parent().unwrap()).unwrap();
+    std::fs::write(&maxd, [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]).unwrap();
+    s.ios.pair(&on, Some(maxd)).await.unwrap();
+    assert_eq!(
+        s.calls(),
+        [format!("pair {GUEST_SHARE}/{UPLOADS}/0/maxd {wait}s")]
+    );
+    let clone = s
+        .folder
+        .join(LEASES)
+        .join("ios_simulator")
+        .join(on.lease.to_string());
+    assert!(clone
+        .join(SHARE)
+        .join(UPLOADS)
+        .join("0")
+        .join("maxd")
+        .is_file());
+    s.ios.reset().await.unwrap();
+}
+
+#[tokio::test]
+async fn only_a_macos_maxd_goes_to_the_vm() {
+    let s = setup();
+    s.base();
+    let on = target("lease");
+    s.ios.start(on.lease).await.unwrap();
+    s.calls();
+    let root = s.folder.parent().unwrap().to_owned();
+    let linux = root.join("maxd-linux");
+    std::fs::write(&linux, b"\x7fELF\x02\x01\x01\0").unwrap();
+    let err = s.ios.pair(&on, Some(linux)).await.unwrap_err();
+    assert!(err.contains("isn't a macOS build of maxd"), "{err}");
+    let missing = s.ios.pair(&on, Some(root.join("missing"))).await;
+    assert!(missing.unwrap_err().starts_with("couldn't read"));
+    // A universal build is a macOS one.
+    let universal = root.join("maxd-universal");
+    std::fs::write(&universal, [0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]).unwrap();
+    s.ios.pair(&on, Some(universal)).await.unwrap();
+    // Nothing went to the guest for the ones refused.
+    assert_eq!(s.calls().len(), 1);
+    s.ios.reset().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_macos_lease_has_no_simulator_to_pair() {
+    let s = setup();
+    s.base();
+    let on = target("lease");
+    s.macos.start(on.lease).await.unwrap();
+    s.calls();
+    assert_eq!(s.macos.pair(&on, None).await.unwrap_err(), NO_PAIR);
+    assert_eq!(s.calls(), Vec::<String>::new());
+    s.macos.reset().await.unwrap();
 }
 
 /// What's in `folder`, by name.
