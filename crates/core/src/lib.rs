@@ -32,6 +32,7 @@ pub mod mask;
 pub mod names;
 pub mod notes;
 pub mod notify;
+pub mod pair_code;
 pub mod paths;
 pub mod pill_text;
 pub mod prove;

@@ -97,6 +97,9 @@ struct Inner {
     clock: Arc<dyn Clock>,
     /// The most pairings that wait at once, [`PAIRS_MAX`] but in tests.
     pairs_max: usize,
+    /// Whether the first phone let in may do everything, as on a
+    /// throwaway test instance, which holds nothing of anyone's.
+    first_everything: bool,
     state: Mutex<State>,
     /// Each phone removed, so its connections close.
     removed: broadcast::Sender<PhoneId>,
@@ -178,12 +181,23 @@ impl Phones {
             keys,
             clock,
             pairs_max: PAIRS_MAX,
+            first_everything: false,
             state: Mutex::new(State {
                 phones,
                 pairs: HashMap::new(),
             }),
             removed: broadcast::channel(16).0,
         }))
+    }
+
+    /// Lets the first phone that pairs do everything, for `maxd run
+    /// --test-instance`. Call it on a store [`Phones::open`] just made.
+    #[must_use]
+    pub fn first_gets_everything(mut self) -> Self {
+        Arc::get_mut(&mut self.0)
+            .expect("a store no one else holds yet")
+            .first_everything = true;
+        self
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -407,6 +421,10 @@ impl Phones {
         }
         let mut state = self.lock();
         let before = state.phones.get(&phone).cloned();
+        let everything = match &before {
+            Some(before) => before.phone.everything,
+            None => self.0.first_everything && state.phones.is_empty() && self.first_switch(phone),
+        };
         let kept = Kept {
             phone: Phone {
                 id: phone,
@@ -422,7 +440,7 @@ impl Phones {
                     .map(|b| b.phone.push.clone())
                     .unwrap_or_default(),
                 service: before.as_ref().and_then(|b| b.phone.service),
-                everything: before.as_ref().is_some_and(|b| b.phone.everything),
+                everything,
             },
             book,
             mac,
@@ -474,6 +492,21 @@ impl Phones {
         drop(state);
         self.0.hub.apply(entities(&changed, me));
         ActionOutcome::Done
+    }
+
+    /// Turns the switch on for a test instance's first phone, and says
+    /// whether the database kept it.
+    fn first_switch(&self, phone: PhoneId) -> bool {
+        match self.0.db.set_phone_everything(phone, true) {
+            Ok(()) => {
+                info!(%phone, "the test instance's first phone may do everything");
+                true
+            }
+            Err(err) => {
+                warn!(%phone, "couldn't let the first phone do everything: {err}");
+                false
+            }
+        }
     }
 
     /// Answers `SetPhoneEverything`, for a phone this device lets in.

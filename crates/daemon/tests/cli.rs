@@ -689,6 +689,127 @@ fn proxy_without_maxd_says_where_it_looked() {
     );
 }
 
+/// `maxd run --test-instance` in `world`, keeping everything in `data`.
+fn test_instance(world: &World, data: &Path) -> Command {
+    let mut command = world.maxd(&["run", "--test-instance"]);
+    command.env_remove("MAXD_SOCKET").env("MAXD_DATA", data);
+    command
+}
+
+#[test]
+fn a_test_instance_starts_only_in_a_folder_of_its_own() {
+    let world = World::new();
+    let refused = |command: &mut Command, says: &str| {
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        let message = stderr(&output);
+        assert!(message.contains(says), "{message}");
+    };
+    // None named.
+    refused(
+        world
+            .maxd(&["run", "--test-instance"])
+            .env_remove("MAXD_SOCKET")
+            .env_remove("MAXD_DATA"),
+        "MAXD_DATA",
+    );
+    // One that holds anything, such as a device's own data.
+    let used = world.0.join("used");
+    fs::create_dir(&used).unwrap();
+    fs::write(used.join("maxd.db"), "").unwrap();
+    refused(&mut test_instance(&world, &used), "isn't empty");
+    // A socket somewhere else, which could be the device's own maxd's.
+    let fresh = world.0.join("t");
+    refused(
+        test_instance(&world, &fresh).env("MAXD_SOCKET", world.socket()),
+        "MAXD_SOCKET",
+    );
+    // Nothing was made on the way.
+    assert!(!fresh.exists());
+    assert!(!world.socket().exists());
+    assert!(!data_dir(&world).exists());
+}
+
+#[test]
+fn a_phone_pairs_with_a_test_instance_over_loopback_and_may_do_everything() {
+    use maxhq_app::phone::book_link;
+    use maxhq_app::request::{Request, Response};
+    use maxhq_core::pair_code::PairCode;
+    use maxhq_mobile::{Core, KeyStore, MemoryStore};
+    use std::os::unix::fs::PermissionsExt;
+
+    let world = World::new();
+    let data = world.0.join("t");
+    let _maxd = Running(
+        test_instance(&world, &data)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("maxd runs"),
+    );
+
+    // Once it listens it writes a code only its owner can read, for
+    // loopback alone, with no SSH route.
+    let file = data.join("pair-code");
+    wait_for("the pairing code", || file.exists());
+    let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    let text = fs::read_to_string(&file).unwrap();
+    let code = PairCode::decode(&text).unwrap();
+    assert!(code.routes.is_empty());
+    assert_eq!(
+        code.network.as_ref().unwrap().hosts,
+        vec!["127.0.0.1".to_owned()]
+    );
+
+    // Its socket is in its folder, and it names itself as a test.
+    let mut client = Client::connect(&data.join("maxd.sock"));
+    let hello = client.hello();
+    let device = client.device(&hello);
+    assert_eq!(device.id, code.device);
+    assert_eq!(device.name, "Test MaxHQ");
+
+    // The phone's core pairs with the code, and its link opens as the
+    // phone.
+    let store: Arc<dyn KeyStore> = Arc::new(MemoryStore::default());
+    let phone_dir = world.0.join("phone");
+    let core = Core::open(&phone_dir, &phone_dir.join("cache"), store).unwrap();
+    let book = futures::executor::block_on(core.pair(&text, "iPhone")).unwrap();
+    assert_eq!(book.device, device.id);
+    let phone = core.key().phone;
+    let link = book_link(device.id);
+    let view_has = |wanted: &dyn Fn(&Entity) -> bool| {
+        let Ok(Response::ViewSnapshot(snapshot)) =
+            futures::executor::block_on(core.request(Request::ViewSnapshot))
+        else {
+            panic!("expected the view");
+        };
+        snapshot.entities.iter().any(wanted)
+    };
+    wait_for("the phone's link", || {
+        view_has(&|entity| {
+            matches!(entity, Entity::DeviceLink(each)
+                if each.id == link && matches!(each.state, LinkState::Connected { .. }))
+        })
+    });
+    // The first phone may do everything, and the phone sees that.
+    wait_for("the phone's everything switch", || {
+        view_has(
+            &|entity| matches!(entity, Entity::Phone(each) if each.id == phone && each.everything),
+        )
+    });
+
+    // It let the phone in through its own folder, never the home folder's.
+    let keys = fs::read_to_string(data.join("authorized_keys")).unwrap();
+    assert_eq!(
+        keys.lines().filter(|line| !line.trim().is_empty()).count(),
+        1
+    );
+    assert!(!world.0.join("home/.ssh").exists());
+    assert!(!data_dir(&world).exists());
+    drop(core);
+}
+
 #[test]
 fn hold_without_one_folder_prints_its_usage() {
     let world = World::new();

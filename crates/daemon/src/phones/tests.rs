@@ -521,3 +521,29 @@ fn a_database_from_before_the_switch_opens_with_every_phone_off() {
     assert!(!again.everything(phone));
     assert!(!published_everything(&hub, phone));
 }
+
+#[test]
+fn a_test_instance_gives_its_first_phone_everything() {
+    let temp = TempDir::new();
+    let hub = hub_for("devbox");
+    let clock = Arc::new(FakeClock::new());
+    let h = Harness {
+        phones: open(&temp, &hub, &clock).first_gets_everything(),
+        temp,
+        hub,
+        clock,
+    };
+    let first = h.paired(1);
+    assert!(h.phones.everything(first));
+    assert!(published_everything(&h.hub, first));
+    // The database keeps it, as the switch does.
+    assert!(open(&h.temp, &hub_for("devbox"), &h.clock).everything(first));
+
+    // Only the first.
+    let second = h.paired(2);
+    assert!(!h.phones.everything(second));
+
+    // A device's own maxd never does it.
+    let plain = Harness::new();
+    assert!(!plain.phones.everything(plain.paired(1)));
+}

@@ -3534,10 +3534,12 @@ dependencies = [
  "serde_norway",
  "sha2 0.10.9",
  "similar",
+ "ssh-key",
  "thiserror 2.0.21",
  "toml 1.1.8+spec-1.1.0",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
