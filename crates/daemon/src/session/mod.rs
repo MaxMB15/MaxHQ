@@ -12,6 +12,7 @@
 //! staging attachments also run off that task and post their results back.
 //! Clients reach it through [`Sessions`].
 
+mod access;
 mod agent_limits;
 mod agent_tools;
 pub mod attach;
@@ -1160,6 +1161,7 @@ impl Manager {
             .chain(self.next_poll)
             .chain(self.inbox_deadline())
             .chain(self.agent_tools.deadline())
+            .chain(self.right_deadline())
             .chain(self.moves.deadline())
             .chain(self.task_deadline())
             .chain(self.idle.deadline())

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -162,5 +162,17 @@ describe("the reach card", () => {
 		const answer = show(question(ask(), [ALLOW_ONCE, ALWAYS, DENY]));
 		fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
 		expect(answer).toHaveBeenCalledWith("att-access", sent(ALLOW_ONCE));
+	});
+
+	it("asks how long for Time limit, and answers with the minutes", async () => {
+		const answer = show(question(ask({ timed: true }), [ALLOW_ONCE, ALWAYS, DENY]));
+		expect(buttons()).toEqual(["Allow once", "Time limit", ALWAYS, "Deny"]);
+		fireEvent.click(screen.getByRole("button", { name: "Time limit" }));
+		const dialog = within(await screen.findByRole("dialog", { name: "Time limit" }));
+		expect(answer).not.toHaveBeenCalled();
+		fireEvent.click(dialog.getByRole("button", { name: "4 h" }));
+		fireEvent.click(dialog.getByRole("button", { name: "Allow for 4 h" }));
+		expect(answer).toHaveBeenCalledWith("att-access", { type: "option", id: "allow_for:240" });
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 });

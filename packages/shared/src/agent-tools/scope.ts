@@ -179,17 +179,23 @@ export const LEAVE_CONTAINER: readonly Choice<LeaveContainer>[] = [
 	},
 ];
 
-/** The permission a form says, for `holder`, counted on `home`. */
+/**
+ * The permission a form says, for `holder`, counted on `home`. A grant that
+ * doesn't start agents, as `starts` false says, needs no vendor, account or
+ * place, since only starts use them.
+ */
 export const permissionFrom = (
 	draft: ScopeDraft,
 	who: { readonly id: string; readonly holder: Actor; readonly home: DeviceId },
-	now: Timestamp
+	now: Timestamp,
+	starts = true
 ): Parsed<Permission> => {
 	if (draft.devices.length === 0) return { error: t("Pick at least one device.") };
-	if (draft.vendors.length === 0) return { error: t("Pick at least one vendor.") };
-	if (draft.accounts?.length === 0)
+	if (starts && draft.vendors.length === 0) return { error: t("Pick at least one vendor.") };
+	if (starts && draft.accounts?.length === 0)
 		return { error: t("Pick at least one account, or allow any.") };
-	if (draft.places?.length === 0) return { error: t("Pick at least one place, or allow any.") };
+	if (starts && draft.places?.length === 0)
+		return { error: t("Pick at least one place, or allow any.") };
 	const depth = depthFrom(draft.depth);
 	if ("error" in depth) return depth;
 	const limits = limitsFrom(draft.limits, now);
@@ -219,12 +225,32 @@ export const permissionFrom = (
 export const canAllow = (agent: Pick<Agent, "control" | "parent">): boolean =>
 	agent.control === "held" && agent.parent === null;
 
+/**
+ * Whether a grant gives nothing past the control pills gave: it reaches
+ * only its own agents, starts and leases nothing, and every pick is a
+ * pill. maxd treats its holder as one without a grant, as this does.
+ */
+export const holdsOnlyPills = (permission: Permission): boolean =>
+	(permission.reach ?? "all") === "own" &&
+	permission.starts === false &&
+	(permission.test_kinds ?? []).length === 0 &&
+	(permission.tests ?? null) === null &&
+	(permission.timed ?? []).length === 0 &&
+	(permission.picks ?? []).every((pick) => !!pick.pill);
+
+/**
+ * The grant a holder calls under among `permissions`, as maxd picks it:
+ * one that gives more than pills before one that holds only pills.
+ */
+export const firstGrant = (permissions: readonly Permission[]): Permission | undefined =>
+	permissions.find((p) => !holdsOnlyPills(p)) ?? permissions[0];
+
 /** The permission an agent holds, if it holds one. */
 export const heldBy = (
 	permissions: readonly Permission[],
 	agent: AgentId
 ): Permission | undefined =>
-	permissions.find((p) => p.holder.kind === "agent" && p.holder.agent === agent);
+	firstGrant(permissions.filter((p) => p.holder.kind === "agent" && p.holder.agent === agent));
 
 /** Whether one place is the same as another. */
 export const samePlace = (a: AgentPlace, b: AgentPlace): boolean =>

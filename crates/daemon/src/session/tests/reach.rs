@@ -16,6 +16,7 @@ use maxhq_protocol::Secret;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::session::access::FOR_HOUR_ID;
 use crate::session::reach::{ALLOW_ONCE, ALLOW_ONCE_ID, DENY, DENY_ID, QUESTION};
 
 /// What a grant of control reads from anything but your own app.
@@ -45,6 +46,8 @@ fn reaching(holder: AgentId, reach: Option<Reach>, picks: Vec<Pick>) -> Permissi
         reach,
         picks,
         starts: true,
+        tests: None,
+        timed: Vec::new(),
     }
 }
 
@@ -114,7 +117,7 @@ fn picking(label: &str) -> AttentionAnswer {
 impl Harness {
     /// `agent` calls `tool` with `arguments` and doesn't wait for its
     /// answer.
-    async fn call_later(
+    pub(super) async fn call_later(
         &self,
         session: SessionId,
         agent: AgentId,
@@ -131,7 +134,7 @@ impl Harness {
 
     /// You sent `lead` a message that pins `target` at `level`, as its
     /// driver reports it.
-    async fn pin_for(
+    pub(super) async fn pin_for(
         &self,
         session: SessionId,
         lead: AgentId,
@@ -155,7 +158,7 @@ impl Harness {
     }
 
     /// The cards about an agent's reach open now.
-    fn reach_asks(&self) -> Vec<AttentionEvent> {
+    pub(super) fn reach_asks(&self) -> Vec<AttentionEvent> {
         self.hub
             .snapshot()
             .entities
@@ -175,7 +178,7 @@ impl Harness {
     }
 
     /// Waits for the one reach card there should be.
-    async fn reach_ask(&self) -> AttentionEvent {
+    pub(super) async fn reach_ask(&self) -> AttentionEvent {
         eventually("a reach card", || !self.reach_asks().is_empty()).await;
         let cards = self.reach_asks();
         assert_eq!(cards.len(), 1, "{cards:#?}");
@@ -183,7 +186,7 @@ impl Harness {
     }
 
     /// The question on the open reach card in `lead`'s feed.
-    async fn reach_card_question(&mut self, lead: AgentId) -> Question {
+    pub(super) async fn reach_card_question(&mut self, lead: AgentId) -> Question {
         let mut update = self.open(lead, None, 200).await;
         let items = loop {
             match update {
@@ -209,7 +212,7 @@ impl Harness {
     }
 
     /// A grant as this device keeps it.
-    fn kept_grant(&self, id: PermissionId) -> Option<Permission> {
+    pub(super) fn kept_grant(&self, id: PermissionId) -> Option<Permission> {
         (self.db.permissions().unwrap().into_iter())
             .find(|(permission, _)| permission.id == id)
             .map(|(permission, _)| permission)
@@ -261,6 +264,8 @@ fn reach_of(listed: &[(String, String)], agent: AgentId) -> &str {
 #[tokio::test]
 async fn only_your_own_app_gives_control_and_taking_it_back_ends_it() {
     let mut h = Harness::new();
+    // While the device refuses what an agent lacks, rather than asking.
+    h.missing_access(MissingAccess::Refuse).await;
     let (lead, session) = h.start_claude(Some("Plan it")).await;
     let (other, theirs) = h.start_claude(Some("Build it")).await;
 
@@ -363,6 +368,8 @@ async fn only_your_own_app_gives_control_and_taking_it_back_ends_it() {
 #[tokio::test]
 async fn control_until_the_reply_ends_goes_once_a_turn_after_its_message_ends() {
     let mut h = Harness::new();
+    // While the device refuses what an agent lacks, rather than asking.
+    h.missing_access(MissingAccess::Refuse).await;
     let (lead, session) = h.start_claude(Some("Plan it")).await;
     let (other, _) = h.start_claude(Some("Build it")).await;
     let message = IdempotencyKey::generate();
@@ -489,7 +496,7 @@ async fn an_agent_you_named_offers_always_which_adds_it_to_the_picks() {
     let ids: Vec<&str> = card.options.iter().map(|o| o.id.as_str()).collect();
     assert_eq!(
         ids,
-        [ALLOW_ONCE_ID, DENY_ID],
+        [ALLOW_ONCE_ID, FOR_HOUR_ID, DENY_ID],
         "the notification never offers Always"
     );
     let question = h.reach_card_question(lead).await;

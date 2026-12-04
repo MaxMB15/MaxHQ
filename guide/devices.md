@@ -197,6 +197,8 @@ With Agents can read other agents on, any agent on the device can list your agen
 - An agent in a container still asks before it reads outside the container.
 - An agent on a linked device that reads here follows this device's switch.
 
+When an agent needs access it doesn't have, further down the card with its own row for each device, sets what happens when an agent wants a test device, a new agent or an agent its access doesn't cover. Ask me, the default, shows a card in its feed for you to answer. Refuse refuses the call without asking. See [Permissions](permissions.md).
+
 A device whose maxd is too old for the switch says so on its row. Update it first.
 
 ## Inbox: settle idle agents and snooze at a limit

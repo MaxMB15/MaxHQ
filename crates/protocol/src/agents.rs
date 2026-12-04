@@ -101,10 +101,70 @@ pub struct Permission {
     /// always could. Since [`crate::message::AGENT_ACCESS_SINCE`].
     #[serde(default = "starts_by_default")]
     pub starts: bool,
+    /// Whether it may lease test devices: ask each time, the kinds in
+    /// [`Self::test_kinds`], or never. One saved before this has none,
+    /// which reads by its kinds: see [`Self::test_devices`]. Since
+    /// [`crate::message::ACCESS_ASK_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub tests: Option<TestDevices>,
+    /// What you allowed for a time from a card, each until its end. `maxd`
+    /// drops each once it ends. Since [`crate::message::ACCESS_ASK_SINCE`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timed: Vec<TimedRight>,
 }
 
 fn starts_by_default() -> bool {
     true
+}
+
+/// Whether a grant's holder may lease test devices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TestDevices {
+    /// Each lease asks you on a card. New grants start here.
+    Ask,
+    /// It leases the kinds in [`Permission::test_kinds`] without asking;
+    /// the other kinds ask.
+    Allowed,
+    /// Lease calls are refused without asking.
+    Off,
+}
+
+/// Something you allowed from a card until a time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct TimedRight {
+    /// What it allows.
+    pub right: Timed,
+    /// When it ends.
+    pub until: Timestamp,
+}
+
+/// What a [`TimedRight`] allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Timed {
+    /// Leases of a kind of test device on a device.
+    Lease {
+        /// The kind.
+        kind: TestKind,
+        /// The device that hosts it.
+        device: DeviceId,
+    },
+    /// Starting agents on a device, within the grant's depth and limits.
+    Start {
+        /// The device.
+        device: DeviceId,
+    },
+    /// Reaching an agent at a level.
+    Agent {
+        /// The agent.
+        agent: AgentId,
+        /// Where it runs.
+        device: DeviceId,
+        /// Read or control.
+        level: AccessLevel,
+    },
 }
 
 impl Permission {
@@ -121,6 +181,25 @@ impl Permission {
     #[must_use]
     pub fn uses_reach(&self) -> bool {
         self.reach.is_some() || !self.picks.is_empty() || !self.starts
+    }
+
+    /// Whether it may lease test devices, reading none as
+    /// [`TestDevices::Allowed`] when it has kinds and as
+    /// [`TestDevices::Ask`] when it has none.
+    #[must_use]
+    pub fn test_devices(&self) -> TestDevices {
+        self.tests.unwrap_or(if self.test_kinds.is_empty() {
+            TestDevices::Ask
+        } else {
+            TestDevices::Allowed
+        })
+    }
+
+    /// The rights it holds for a time that haven't ended by `now`.
+    pub fn timed_at(&self, now: Timestamp) -> impl Iterator<Item = &Timed> {
+        (self.timed.iter())
+            .filter(move |timed| timed.until.0 > now.0)
+            .map(|timed| &timed.right)
     }
 }
 
@@ -253,6 +332,12 @@ pub struct AgentControls {
     pub device: DeviceId,
     /// Its grants, oldest first.
     pub grants: Vec<ControlGrant>,
+    /// When a permission on the device last changed, by a card's answer,
+    /// a timed right ending or the app, so a client reads the permissions
+    /// again. Since [`crate::message::ACCESS_ASK_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub changed_at: Option<Timestamp>,
 }
 
 /// Whether an agent in a container may reach agents outside it. Those run
@@ -797,8 +882,18 @@ mod tests {
                 },
             ],
             starts: false,
+            tests: Some(TestDevices::Allowed),
+            timed: vec![TimedRight {
+                right: Timed::Lease {
+                    kind: TestKind::AndroidEmulator,
+                    device: DeviceId::derive("d"),
+                },
+                until: Timestamp(5),
+            }],
         };
         let mut json = serde_json::to_value(&permission).expect("it serializes");
+        assert_eq!(json["tests"], "allowed");
+        assert_eq!(json["timed"][0]["right"]["type"], "lease");
         assert_eq!(json["holder"]["kind"], "agent");
         assert_eq!(json["test_kinds"], serde_json::json!(["ios_simulator"]));
         assert_eq!(json["reach"], "picked");
@@ -810,11 +905,26 @@ mod tests {
         // One from before test hosts leases nothing, one from before
         // containers asked asks, and one from before reach reaches every
         // agent and starts them.
-        for field in ["test_kinds", "leave_container", "reach", "picks", "starts"] {
+        for field in [
+            "test_kinds",
+            "leave_container",
+            "reach",
+            "picks",
+            "starts",
+            "tests",
+            "timed",
+        ] {
             json.as_object_mut().unwrap().remove(field);
         }
         let old: Permission = serde_json::from_value(json).expect("an old one reads");
         assert!(old.test_kinds.is_empty());
+        assert_eq!(old.test_devices(), TestDevices::Ask);
+        assert!(old.timed.is_empty());
+        let kinds = Permission {
+            test_kinds: vec![TestKind::IosSimulator],
+            ..old.clone()
+        };
+        assert_eq!(kinds.test_devices(), TestDevices::Allowed);
         assert_eq!(old.leave_container, LeaveContainer::Ask);
         assert_eq!(old.reach, None);
         assert_eq!(old.reach(), Reach::All);
@@ -825,6 +935,20 @@ mod tests {
         let json = serde_json::to_value(&old).unwrap();
         assert!(json.get("reach").is_none());
         assert!(json.get("picks").is_none());
+        assert!(json.get("tests").is_none());
+        assert!(json.get("timed").is_none());
+        let timed = TimedRight {
+            right: Timed::Start {
+                device: DeviceId::derive("d"),
+            },
+            until: Timestamp(10),
+        };
+        let holds = Permission {
+            timed: vec![timed],
+            ..old
+        };
+        assert_eq!(holds.timed_at(Timestamp(9)).count(), 1);
+        assert_eq!(holds.timed_at(Timestamp(10)).count(), 0);
     }
 
     #[test]

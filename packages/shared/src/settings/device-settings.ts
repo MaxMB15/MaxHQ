@@ -25,6 +25,7 @@ import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
 import { DEFAULT_SETTLE_DAYS, keepsInboxes } from "./inbox";
 import { continuesAtLimit } from "./limits";
 import { DEFAULT_HISTORY_MIB, DEFAULT_MEMORY_ITEMS, keepsMemoryLimits } from "./memory";
+import { knowsMissingAccess } from "./missing-access";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
@@ -69,6 +70,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		windows_shell: kept?.windows_shell ?? "auto",
 		agent_limits: agentLimitsOf(view, device),
 		pictures: filledPictures(kept?.pictures),
+		missing_access: kept?.missing_access ?? "ask",
 	};
 };
 
@@ -97,6 +99,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.agent_limits.cores === b.agent_limits.cores &&
 	samePictures(filledPictures(a.pictures), filledPictures(b.pictures)) &&
 	a.read_other_agents === b.read_other_agents &&
+	a.missing_access === b.missing_access &&
 	a.claude_artifacts === b.claude_artifacts &&
 	a.dispatcher_acts === b.dispatcher_acts &&
 	a.chat_gap_minutes === b.chat_gap_minutes &&
@@ -254,6 +257,8 @@ export type SettingsWhy = {
 	readonly agentLimits: string | null;
 	/** How pictures are fitted for agents. */
 	readonly pictures: string | null;
+	/** What happens when an agent needs access it doesn't have. */
+	readonly access: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -295,5 +300,6 @@ export const settingsWhy = (
 		local: tooOld(runsLocalModels(view, device), true),
 		agentLimits: tooOld(keepsAgentLimits(view, device), true),
 		pictures: tooOld(keepsPictureSettings(view, device), true),
+		access: tooOld(knowsMissingAccess(view, device), false),
 	};
 };

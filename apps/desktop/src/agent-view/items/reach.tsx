@@ -4,22 +4,25 @@
 // The card an agent's call opens when it reaches past its grant, built on
 // the consent card: what it wants to do to which agent, what that agent
 // could then do, the message it would send, and whether you named that
-// agent to it. When you did, it offers Allow once, Always and Deny. When
-// you never did, it warns harder, puts Deny first and offers nothing
-// lasting, which maxd decides and the card keeps.
+// agent to it. When you did, it offers Allow once, Always and Deny, and
+// Time limit when maxd takes one, which asks how long first. When you never
+// did, it warns harder, puts Deny first and offers nothing lasting, which
+// maxd decides and the card keeps.
 
 import { Pin, ShieldAlert, TriangleAlert } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 import type { AttentionAnswer, Question, ReachAsk } from "@maxhq/shared/bindings";
 import { useSend } from "@maxhq/shared/agent-view/answer";
 import { consentAnswer } from "@maxhq/shared/agent-view/consent";
 import { rowName, useRow } from "@maxhq/shared/agent-view/context";
-import { reachCard } from "@maxhq/shared/agent-access/reach-card";
+import { reachCard, type ReachOption } from "@maxhq/shared/agent-access/reach-card";
+import { timeLimitAnswer } from "@maxhq/shared/agent-access/time-limit";
 import { ConsentFacts } from "@/components/consent-facts";
 import { cn } from "@/lib/utils";
 
 import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
+import { TimeLimitDialog } from "./time-limit-dialog";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -47,9 +50,14 @@ export const ReachCard = ({
 		[answer, item.attention]
 	);
 	const [state, submit] = useSend(send);
+	const [timing, setTiming] = useState(false);
 	const busy = state.state === "sending";
 	const [primary, ...others] = card.options;
-	const pick = (answer: string) => submit(consentAnswer(question, answer, false));
+	// Time limit has no label to answer with: it asks how long first.
+	const pick = (option: ReachOption) => {
+		if (option.answer === null) setTiming(true);
+		else submit(consentAnswer(question, option.answer, false));
+	};
 	const Named = card.strong ? TriangleAlert : Pin;
 
 	return (
@@ -87,23 +95,31 @@ export const ReachCard = ({
 						busy={busy}
 						disabled={busy}
 						title={primary.description}
-						onClick={() => pick(primary.answer)}
+						onClick={() => pick(primary)}
 					>
 						{primary.label}
 					</PrimaryButton>
 				) : null}
 				{others.map((option) => (
 					<SecondaryButton
-						key={option.answer}
+						key={option.answer ?? option.kind}
 						disabled={busy}
 						title={option.description}
-						onClick={() => pick(option.answer)}
+						onClick={() => pick(option)}
 					>
 						{option.label}
 					</SecondaryButton>
 				))}
 			</div>
 			<SendNote state={state} name={name} />
+			<TimeLimitDialog
+				open={timing}
+				onOpenChange={setTiming}
+				onConfirm={(minutes) => {
+					setTiming(false);
+					submit(timeLimitAnswer(minutes));
+				}}
+			/>
 		</WaitingCard>
 	);
 };

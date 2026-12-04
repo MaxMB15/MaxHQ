@@ -1082,6 +1082,8 @@ async fn only_the_app_confirms_a_plan_and_dismiss_drops_it() {
         reach: None,
         picks: Vec::new(),
         starts: true,
+        tests: None,
+        timed: Vec::new(),
     };
     let minted = h
         .act(|key| ClientMessage::MintKey {

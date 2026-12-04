@@ -4,11 +4,13 @@
 // What an access grant reaches, as the Agent access sheet edits it and the
 // views word it: the agents it starts, the agents and projects you picked,
 // or every agent on its devices, apart from whether it may start agents at
-// all. "Who can reach this agent" reads the same grants from the target's
-// side. maxd decides each call; this only words and edits what it keeps,
-// the same on the desktop and the phone.
+// all, and whether it leases test devices. "Who can reach this agent" reads
+// the same grants from the target's side. maxd decides each call; this
+// only words and edits what it keeps, the same on the desktop and the
+// phone.
 
 import {
+	ACCESS_ASK_SINCE,
 	AGENT_ACCESS_SINCE,
 	type AccessLevel,
 	type Actor,
@@ -22,14 +24,26 @@ import {
 	type PickTarget,
 	type ProjectId,
 	type Reach,
+	type TestDevices,
+	type TestKind,
+	type Timed,
+	type TimedRight,
 	type Timestamp,
 } from "../bindings";
 import { formatList, t } from "../i18n";
 import { agentDevice } from "../agent-view/move-agent";
-import { canAllow, heldBy, limitsLine, permissionFrom, scopeDraft } from "../agent-tools/scope";
+import {
+	canAllow,
+	firstGrant,
+	heldBy,
+	limitsLine,
+	permissionFrom,
+	scopeDraft,
+} from "../agent-tools/scope";
 import { MODE_LABEL } from "../settings/permission";
 import { formatWhen, listInWords, plural } from "../status/format";
 import { VENDOR_NAME } from "../status/usage";
+import { kindLabel, testHostSettingsOf } from "../test-hosts/hosts";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, dispatcherHomes, linkForDevice, sameActor } from "../view/select";
 
@@ -42,6 +56,81 @@ export const takesAgentAccess = (view: ViewState, device: DeviceId): boolean => 
 	const protocol = linkForDevice(view, device)?.protocol ?? null;
 	return protocol !== null && protocol >= AGENT_ACCESS_SINCE;
 };
+
+/**
+ * Whether `device`'s maxd keeps a grant's test devices mode and the rights
+ * you gave for a time, and asks for access an agent doesn't have.
+ */
+export const takesTestDevices = (view: ViewState, device: DeviceId): boolean => {
+	const protocol = linkForDevice(view, device)?.protocol ?? null;
+	return protocol !== null && protocol >= ACCESS_ASK_SINCE;
+};
+
+/**
+ * Whether a grant leases test devices: asking each time, the kinds it
+ * lists without asking, or never. One saved without a mode leases the kinds
+ * it lists, or asks when it lists none.
+ */
+export const testDevices = (permission: Pick<Permission, "tests" | "test_kinds">): TestDevices =>
+	permission.tests ?? ((permission.test_kinds?.length ?? 0) > 0 ? "allowed" : "ask");
+
+/** Whether a grant leases some kind of test device without asking. */
+export const leasesTestDevices = (permission: Pick<Permission, "tests" | "test_kinds">): boolean =>
+	testDevices(permission) === "allowed" && (permission.test_kinds?.length ?? 0) > 0;
+
+/** One test devices mode, as the sheet offers it. */
+export type TestDevicesChoice = {
+	readonly value: TestDevices;
+	readonly label: string;
+	/** What it does, in a line under the choices. */
+	readonly hint: string;
+};
+
+/** The test devices modes, in the sheet's order. */
+export const TEST_DEVICES: readonly TestDevicesChoice[] = [
+	{
+		value: "ask",
+		get label() {
+			return t("Ask each time");
+		},
+		get hint() {
+			return t(
+				"It asks you before each lease. You allow it once, for a time you pick, or always."
+			);
+		},
+	},
+	{
+		value: "allowed",
+		get label() {
+			return t("Allowed");
+		},
+		get hint() {
+			return t("It leases these kinds without asking. Kinds you leave out still ask.");
+		},
+	},
+	{
+		value: "off",
+		get label() {
+			return t("Off");
+		},
+		get hint() {
+			return t("Lease calls are refused without asking.");
+		},
+	},
+];
+
+/**
+ * The names of the devices among `devices` that host `kind`, as their test
+ * host settings say. A lease comes from one of them.
+ */
+export const kindHosts = (
+	view: ViewState,
+	devices: readonly DeviceId[],
+	kind: TestKind
+): string[] =>
+	devices
+		.filter((device) => testHostSettingsOf(view, device).kinds.includes(kind))
+		.map((device) => deviceName(view, device));
 
 /** What a grant reaches. One saved before reach reaches every agent on its devices. */
 export const grantReach = (permission: Pick<Permission, "reach">): Reach =>
@@ -80,27 +169,41 @@ export const pillPicks = (permission: Permission): ReachPick[] =>
 export const activePicks = (permission: Permission): ReachPick[] =>
 	grantReach(permission) === "picked" ? (permission.picks ?? []) : pillPicks(permission);
 
-/** The sheet's part of a grant: its reach, the picks it shows, and the start switch. */
+/**
+ * The sheet's part of a grant: its reach, the picks it shows, the start
+ * switch, the test devices mode and the rights you gave for a time. The
+ * kinds it leases stay with the rest of its scope.
+ */
 export type ReachDraft = {
 	readonly reach: Reach;
 	readonly picks: readonly ReachPick[];
 	readonly starts: boolean;
+	readonly tests: TestDevices;
+	readonly timed: readonly TimedRight[];
 };
 
-/** The sheet's reach for a grant, or for a new one: its own agents, starting allowed. */
+/**
+ * The sheet's reach for a grant, or for a new one: its own agents, no
+ * starts, and asking before each lease. Turning on one never turns on the
+ * other.
+ */
 export const reachDraft = (permission: Permission | undefined): ReachDraft =>
 	permission
 		? {
 				reach: grantReach(permission),
 				picks: sheetPicks(permission),
 				starts: startsAgents(permission),
+				tests: testDevices(permission),
+				timed: permission.timed ?? [],
 			}
-		: { reach: "own", picks: [], starts: true };
+		: { reach: "own", picks: [], starts: false, tests: "ask", timed: [] };
 
 /**
  * `permission` with the sheet's reach. It always names the reach, since a
  * grant sent without one keeps its old reach. The picks go only under
- * Picked, and never the pills', which maxd keeps itself.
+ * Picked, and never the pills', which maxd keeps itself. It always sends
+ * the timed rights with the mode, since maxd keeps what a grant with a mode
+ * sends: a right you removed is gone.
  */
 export const withReach = (permission: Permission, draft: ReachDraft): Permission => ({
 	...permission,
@@ -110,7 +213,104 @@ export const withReach = (permission: Permission, draft: ReachDraft): Permission
 			? draft.picks.map((pick) => ({ target: pick.target, level: pickLevel(pick) }))
 			: [],
 	starts: draft.starts,
+	tests: draft.tests,
+	timed: [...draft.timed],
 });
+
+/** Whether two rights given for a time are the same right. */
+export const sameTimed = (a: Timed, b: Timed): boolean => {
+	switch (a.type) {
+		case "lease":
+			return b.type === "lease" && a.kind === b.kind && a.device === b.device;
+		case "start":
+			return b.type === "start" && a.device === b.device;
+		case "agent":
+			return (
+				b.type === "agent" &&
+				a.agent === b.agent &&
+				a.device === b.device &&
+				a.level === b.level
+			);
+	}
+};
+
+/** `timed` without `right`, as a row's Remove takes it off. */
+export const dropTimed = (timed: readonly TimedRight[], right: Timed): TimedRight[] =>
+	timed.filter((kept) => !sameTimed(kept.right, right));
+
+/** A right given for a time, as the sheet lists it. */
+export type TimedRow = {
+	/** Tells rows apart. */
+	readonly key: string;
+	readonly right: Timed;
+	/** What it allows, such as "iOS Simulator leases on Mac". */
+	readonly title: string;
+	/** When it ends, such as "Until 15:42". */
+	readonly detail: string;
+};
+
+/** What a right given for a time allows, in a few words. */
+export const timedTitle = (view: ViewState, right: Timed): string => {
+	switch (right.type) {
+		case "lease":
+			return t("{{kind}} leases on {{device}}", {
+				kind: kindLabel(right.kind),
+				device: deviceName(view, right.device),
+			});
+		case "start":
+			return t("Starting agents on {{device}}", { device: deviceName(view, right.device) });
+		case "agent":
+			return right.level === "control"
+				? t("Message and control {{agent}}", { agent: agentName(view, right.agent) })
+				: t("Read {{agent}}", { agent: agentName(view, right.agent) });
+	}
+};
+
+const timedKey = (right: Timed): string =>
+	right.type === "lease"
+		? `lease-${right.kind}-${right.device}`
+		: right.type === "start"
+			? `start-${right.device}`
+			: `agent-${right.agent}-${right.level}`;
+
+/** The rights given for a time that haven't ended by `now`, soonest end first. */
+export const timedRows = (
+	view: ViewState,
+	timed: readonly TimedRight[],
+	now: Timestamp
+): TimedRow[] =>
+	timed
+		.filter((kept) => kept.until > now)
+		.sort((a, b) => a.until - b.until)
+		.map((kept) => ({
+			key: timedKey(kept.right),
+			right: kept.right,
+			title: timedTitle(view, kept.right),
+			detail: t("Until {{time}}", { time: formatWhen(kept.until, now) }),
+		}));
+
+/**
+ * The chip by an agent's name for its grant: whether it starts agents,
+ * leases test devices without asking, both, or neither.
+ */
+export const accessChip = (permission: Permission): string => {
+	const starts = startsAgents(permission);
+	const tests = leasesTestDevices(permission);
+	if (starts && tests) return t("Can run agents · Test devices");
+	if (starts) return t("Can run agents");
+	if (tests) return t("Can use test devices");
+	return t("Agent access");
+};
+
+/** What revoking a grant held on `device` takes away, as the confirm asks. */
+export const revokeLine = (view: ViewState, device: DeviceId): string => {
+	if (!takesAgentAccess(view, device)) return t("It can't start agents after this.");
+	if (!takesTestDevices(view, device))
+		return t("It can't start or reach other agents after this.");
+	return t(
+		"It can't start or reach other agents or use test devices after this without asking you."
+	);
+};
 
 /** `picks` with `target` at `level`, added at the end when it's new. */
 export const setPick = (
@@ -453,6 +653,23 @@ export const reachLine = (view: ViewState, permission: Permission): string => {
 export const startsLine = (view: ViewState, permission: Permission): string =>
 	startsAgents(permission) ? devicesLine(view, permission) : t("No");
 
+/**
+ * Whether a grant leases test devices, in a few words for the Settings
+ * table: "Ask each time", the kinds it leases without asking, or "Off".
+ */
+export const testsLine = (permission: Permission): string => {
+	switch (testDevices(permission)) {
+		case "ask":
+			return t("Ask each time");
+		case "off":
+			return t("Off");
+		case "allowed": {
+			const kinds = permission.test_kinds ?? [];
+			return kinds.length > 0 ? formatList(kinds.map(kindLabel)) : t("None");
+		}
+	}
+};
+
 /** When a grant ends, in days from now, or "Never". */
 export const expiresLine = (permission: Permission, now: Timestamp): string => {
 	const at = permission.limits?.expires_at ?? null;
@@ -484,11 +701,14 @@ export type Reacher = {
 const actorKey = (actor: Actor): string =>
 	actor.kind === "agent" ? actor.agent : actor.kind === "key" ? actor.key : actor.task;
 
-/** The grant `holder` holds, if it holds one. */
+/**
+ * The grant `holder` holds, if it holds one: one that gives more than the
+ * control pills gave before one that holds only those, as maxd picks.
+ */
 export const grantOf = (
 	permissions: readonly Permission[],
 	holder: Actor
-): Permission | undefined => permissions.find((p) => sameActor(p.holder, holder));
+): Permission | undefined => firstGrant(permissions.filter((p) => sameActor(p.holder, holder)));
 
 /**
  * The order a grant's picks of one agent go in, the first giving its row:
@@ -579,7 +799,23 @@ export const reachersOf = (
 					: project !== null && each.target.project === project
 			)
 			.sort((a, b) => pickOrder(a) - pickOrder(b));
-		if (!pick) continue;
+		if (!pick) {
+			const [timed] = (permission.timed ?? [])
+				.filter(
+					(kept) =>
+						kept.until > now &&
+						kept.right.type === "agent" &&
+						kept.right.agent === target.id
+				)
+				.sort((a, b) => b.until - a.until);
+			if (timed?.right.type === "agent")
+				row(
+					timed.right.level,
+					t("until {{time}}", { time: formatWhen(timed.until, now) }),
+					"narrow"
+				);
+			continue;
+		}
 		if (pick.pill)
 			row(
 				pickLevel(pick),
@@ -647,18 +883,23 @@ export const grantWithPick = (
 	if (grant) {
 		const kept = grantReach(grant) === "picked" ? sheetPicks(grant) : [];
 		return withReach(grant, {
+			...reachDraft(grant),
 			reach: "picked",
 			picks: setPick(kept, pick, level),
-			starts: startsAgents(grant),
 		});
 	}
 	const fresh = permissionFrom(
 		scopeDraft(undefined, made.defaults, [home], made.now),
 		{ id: made.id, holder: { kind: "agent", agent: holder.id }, home },
-		made.now
+		made.now,
+		false
 	);
 	return "ok" in fresh
-		? withReach(fresh.ok, { reach: "picked", picks: [{ target: pick, level }], starts: false })
+		? withReach(fresh.ok, {
+				...reachDraft(undefined),
+				reach: "picked",
+				picks: [{ target: pick, level }],
+			})
 		: null;
 };
 
@@ -705,6 +946,8 @@ export type GrantRow = {
 	readonly starts: string;
 	/** What it reaches, in a few words. */
 	readonly reaches: string;
+	/** Whether it leases test devices, in a few words. */
+	readonly tests: string;
 	/** When it ends, or "Never". */
 	readonly expires: string;
 };
@@ -745,6 +988,7 @@ export const grantRows = (
 			name: holderName(view, permission.holder, keys),
 			starts: startsLine(view, permission),
 			reaches: reachLine(view, permission),
+			tests: testsLine(permission),
 			expires: expiresLine(permission, now),
 		}))
 		.sort(

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Deny from a notification's button, or a reach request's Allow once,
-// answered in place through the same first-answer-wins path as the card. With the app in the background, the
+// Deny from a notification's button, or a request's Allow once or For 1
+// hour, answered in place through the same first-answer-wins path as the card. With the app in the background, the
 // links come back up for the answer and go again after. One whose answer
 // can't reach the device leaves a note to open MaxHQ instead.
 //

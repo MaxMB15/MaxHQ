@@ -146,6 +146,8 @@ mod tests {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         };
         db.put_permission(&permission).unwrap();
         db.set_started(permission.id, 3).unwrap();
@@ -182,6 +184,8 @@ mod tests {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         };
         let mut record = serde_json::to_value(&permission).unwrap();
         record.as_object_mut().unwrap().remove("leave_container");

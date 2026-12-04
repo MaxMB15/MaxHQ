@@ -623,6 +623,7 @@ async fn a_terminal_runs_the_shell_the_device_picks() {
             windows_shell: WindowsShell::Pwsh,
             agent_limits: Default::default(),
             pictures: Default::default(),
+            missing_access: Default::default(),
             ..settings
         }),
     }]);

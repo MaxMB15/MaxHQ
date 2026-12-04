@@ -12,10 +12,12 @@ import { t } from "@maxhq/shared/i18n";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+import { revokeLine } from "@maxhq/shared/agent-access/grant";
 import { failureOf } from "@maxhq/shared/agent-view/answer";
 import { canAllow, heldBy, limitsLine } from "@maxhq/shared/agent-tools/scope";
 import type { Agent, Permission, PermissionId, Timestamp } from "@maxhq/shared/bindings";
 import type { ActionResult, PermissionsResult } from "@maxhq/shared/data/source";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 /** What the permissions need from the source. */
 export type PermissionSource = {
@@ -55,14 +57,19 @@ export const heldPermission = (
 export const useHeldPermission = (agent: Agent): Permission | undefined =>
 	useStore(permissions, (s) => heldPermission(s.list, agent));
 
-/** What Revoke asks first: what it may run now, and that it stops. */
+/**
+ * What Revoke asks first: what it may run now, and what it loses, by what
+ * the maxd that keeps the grant keeps.
+ */
 export const revokeQuestion = (
+	view: ViewState,
 	held: Permission,
 	now: Timestamp
 ): { readonly title: string; readonly detail: string } => ({
 	title: t("Revoke its permission?"),
-	detail: t("{{limits}}. It can't start agents after this.", {
+	detail: t("{{limits}}. {{after}}", {
 		limits: limitsLine(held.limits, now),
+		after: revokeLine(view, held.home),
 	}),
 });
 

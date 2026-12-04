@@ -304,6 +304,7 @@ export const GRANTS_TERMS: readonly string[] = [
 	"Who",
 	"Starts agents",
 	"Reaches",
+	"Test devices",
 	"Expires",
 ];
 
@@ -363,6 +364,9 @@ const GrantsTable = ({ rows, keys }: { rows: readonly GrantRow[]; keys: readonly
 							{translate("Reaches")}
 						</th>
 						<th scope="col" className={HEAD}>
+							{translate("Test devices")}
+						</th>
+						<th scope="col" className={HEAD}>
 							{translate("Expires")}
 						</th>
 					</tr>
@@ -385,6 +389,7 @@ const GrantsTable = ({ rows, keys }: { rows: readonly GrantRow[]; keys: readonly
 							</th>
 							<td className={CELL}>{row.starts}</td>
 							<td className={CELL}>{row.reaches}</td>
+							<td className={CELL}>{row.tests}</td>
 							<td className={cn(CELL, "whitespace-nowrap")}>{row.expires}</td>
 						</tr>
 					))}

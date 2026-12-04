@@ -3445,6 +3445,17 @@ pub const PICTURE_SETTINGS_SINCE: u32 = 81;
 /// sends it no grant that uses reach. Since protocol 82.
 pub const AGENT_ACCESS_SINCE: u32 = 82;
 
+/// The protocol version whose `maxd` first keeps a test-devices mode and
+/// timed rights on each permission, [`crate::agents::Permission::tests`]
+/// and [`crate::agents::Permission::timed`], saves a grant with Start
+/// agents off, asks you on a card when an agent wants a test device, to
+/// start an agent or to reach one without a grant, takes Time limit and
+/// Always answers on those cards, and keeps
+/// [`DeviceSettingChange::MissingAccess`]. An older one treats a grant's
+/// test kinds as allowed and needs Start agents on, so the app shows the
+/// test-devices section read-only. Since protocol 84.
+pub const ACCESS_ASK_SINCE: u32 = 84;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5059,6 +5070,7 @@ mod tests {
                         windows_shell: Default::default(),
                         agent_limits: Default::default(),
                         pictures: Default::default(),
+                        missing_access: Default::default(),
                         read_other_agents: true,
                         dispatcher_acts: true,
                         chat_gap_minutes: 30,
@@ -6332,6 +6344,7 @@ mod tests {
             windows_shell: Default::default(),
             agent_limits: Default::default(),
             pictures: Default::default(),
+            missing_access: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,

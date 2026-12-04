@@ -105,6 +105,22 @@ class PushNoteTest {
   }
 
   @Test
+  fun anAccessRequestGetsForOneHourBetweenAllowOnceAndDeny() {
+    fun opened(vararg ids: String) =
+      JSONObject().put("options", JSONArray(ids.map { JSONObject().put("id", it).put("label", it) }))
+    assertEquals("agent-access", PushNote.categoryOf("permission", opened("allow_once", "allow_for:60", "deny")))
+    assertEquals("agent-access", PushNote.categoryOf("permission", opened("deny", "allow_for:60", "allow_once")))
+    assertEquals("agent-reach", PushNote.categoryOf("permission", opened("allow_once", "deny")))
+    assertEquals(
+      "permission",
+      PushNote.categoryOf("permission", opened("allow_once", "allow_for:60", "deny", "always")),
+    )
+    assertEquals("permission", PushNote.categoryOf("permission", opened("allow_once", "allow_for:30", "deny")))
+    assertEquals("permission", PushNote.categoryOf("permission", opened("allow_once", "always", "deny")))
+    assertNull(PushNote.categoryOf(null, opened("allow_once", "allow_for:60", "deny")))
+  }
+
+  @Test
   fun aMessageKeepsOnlyWhatTheIphoneKeeps() {
     val message =
       PushNote.message(

@@ -569,6 +569,8 @@ async fn a_device_that_takes_no_ssh_holds_a_link_to_its_permissions_home() {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         })
         .unwrap();
     laptop.peers.sweep();

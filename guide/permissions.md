@@ -124,15 +124,17 @@ An agent can start, message and stop other agents once you allow it. Open its he
 
 Reading other agents needs no permission while the Other agents card in Settings › Permissions allows it for the device, as it does by default. See [Devices and links](devices.md).
 
-1. Turn on Start agents to let it start agents. Off, it reaches agents but doesn't start any.
+1. Turn on Start agents to let it start agents. Off, as a new permission starts, it reaches agents and asks you before each start.
 2. Click Change start rules to tick the Devices, Vendors, Accounts and Places it may use. Any account and Anywhere leave them open.
-3. Under Test hosts, tick the kinds it may lease: iOS Simulator, Android emulator, Linux or macOS VM.
+3. Under Test devices, pick Ask each time, Allowed or Off. Ask each time, where a new permission starts, asks you before each lease. Allowed leases the kinds you tick without asking: iOS Simulator, Android emulator, Linux or macOS VM, each with the devices that host it. Kinds you leave out still ask. Off refuses every lease.
 4. Set Containers to Ask, Always allow or Never.
 5. Set Depth and the limits: Agents started, Agents at once and Usage cap.
 6. Pick what it reaches under Agents it can reach, and how long it lasts under Expires after.
 7. Click Save.
 
-The agent then shows in the Grants card in Settings › Permissions, under Agents allowed to run or reach agents. Its row says Who holds it, whether it Starts agents, what it Reaches and when it Expires. Click the row to open its sheet again, where Revoke takes the permission back.
+Allowed for a time lists what you allowed it from a card with a time limit, each with when it ends, such as Until 15:42. Each one ends by itself then. Remove takes one away when you click Save.
+
+The agent then shows in the Grants card in Settings › Permissions, under Agents allowed to run or reach agents. Its row says Who holds it, whether it Starts agents, what it Reaches, its Test devices and when it Expires. Click the row to open its sheet again, where Revoke takes the permission back. The chip by the agent's name says Can run agents, Can use test devices, or both.
 
 ## Choose which agents an agent can reach
 <!-- id: permissions/reach -->
@@ -162,10 +164,24 @@ Open an agent's header ⋯ menu and pick Who can reach this agent. The count bes
 
 An access request card shows when an agent wants to read, message, stop or move an agent its permission doesn't reach. It names both agents, the target's device and mode, and what the call could do, such as A message can make it change files.
 
-- When you named that agent to it, the card says so: You pinned Release notes in your message, with Control. It offers Allow once, Always and Deny. Always adds the agent to the permission's picks, at Can read or Can control, for good.
+- When you named that agent to it, the card says so: You pinned Release notes in your message, with Control. It offers Allow once, Time limit, Always and Deny. Time limit lets it read or control that agent until a time you pick. Always adds the agent to the permission's picks, at Can read or Can control, for good.
 - When you never named that agent, the idea may come from text the agent read, such as a web page or a file. The card warns so, puts Deny first and offers no Always. Allow once lets only that call go.
 
-Deny refuses the call, and the agent hears that you said no.
+Deny refuses the call, and the agent hears that you said no. An agent without Agent access asks the same way, while When an agent needs access it doesn't have is on Ask me. Always or a time limit then gives it Agent access that reaches only that agent.
+
+## Answer a request for a test device or a new agent
+<!-- id: permissions/access-card -->
+
+An access request card shows when an agent wants to lease a test device or start an agent and its Agent access doesn't allow it, or it has none. The call waits up to 10 minutes for your answer, and no answer refuses it. The card says what the agent wants, why it asks and what could go wrong, with the agent, the test device or vendor and place, and the device.
+
+- Allow once lets that one call go. Nothing lasts.
+- Time limit opens a dialog. Pick 15 min, 1 h, 4 h or 1 day, or type hours and minutes, from 1 minute to 30 days. Ends at says when it stops, and Allow for 1 h follows your pick. Until then that kind of lease, or starting agents on that device, goes without asking, and it shows under Allowed for a time in its Agent access.
+- Always saves it in its Agent access: the kind under Test devices, or the vendor, account and place in its start rules. An agent without Agent access gets one that allows only what it asked.
+- Deny refuses the call, and the agent reads that you said no.
+
+An agent waits for one answer at a time. Only an agent you started asks, through its own feed, and a sub-agent inside it asks through it. Agents that other agents started, the Dispatcher, scheduled tasks and access keys don't ask: their calls are refused as before.
+
+When an agent needs access it doesn't have, in Settings › Permissions, sets this for each device. Ask me, the default, shows these cards. Refuse refuses the call without asking. An agent with Agent access still asks before it reaches an agent its access doesn't cover. Off, under a grant's Test devices, refuses leases either way.
 
 ## Set the default limits for agents that run agents
 <!-- id: permissions/defaults -->

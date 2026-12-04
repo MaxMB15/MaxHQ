@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Entity, FCM_SINCE, PICTURE_SETTINGS_SINCE, type Tool } from "../bindings";
+import { ACCESS_ASK_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
 import { device, entities, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -41,7 +41,7 @@ const view = applySnapshot({
 			links: [
 				link({
 					id: "new",
-					protocol: PICTURE_SETTINGS_SINCE,
+					protocol: ACCESS_ASK_SINCE,
 					capabilities: {
 						transfers: true,
 						tunnels: true,
@@ -55,6 +55,19 @@ const view = applySnapshot({
 		}),
 		NEW_SETTINGS,
 	],
+});
+
+describe("missing access", () => {
+	it("reads as Ask me until the device says Refuse, and tells them apart", () => {
+		const fields = deviceSettingsOf(view, "dev-new");
+		expect(fields.missing_access).toBe("ask");
+		expect(sameDeviceFields(fields, { ...fields, missing_access: "refuse" })).toBe(false);
+		const refusing = applySnapshot({
+			seq: 1,
+			entities: [{ ...NEW_SETTINGS, missing_access: "refuse" } as Entity],
+		});
+		expect(deviceSettingsOf(refusing, "dev-new").missing_access).toBe("refuse");
+	});
 });
 
 describe("sameDeviceFields", () => {
@@ -183,6 +196,7 @@ describe("settingsWhy", () => {
 			local: offline,
 			agentLimits: offline,
 			pictures: offline,
+			access: offline,
 		});
 	});
 
@@ -202,6 +216,7 @@ describe("settingsWhy", () => {
 			local: null,
 			agentLimits: null,
 			pictures: null,
+			access: null,
 		});
 	});
 
@@ -220,6 +235,7 @@ describe("settingsWhy", () => {
 		expect(why.local).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.agentLimits).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.pictures).toBe("oldbox's maxd is too old for these. Update it first.");
+		expect(why.access).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.tokens).toBe(
 			"oldbox's maxd is too old for this, and takes setup-tokens. Update it first."
 		);

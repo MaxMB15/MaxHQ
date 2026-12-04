@@ -102,6 +102,7 @@ impl Words {
                 remember: None,
                 edit: None,
                 reach: None,
+                access: None,
             }),
         }
     }

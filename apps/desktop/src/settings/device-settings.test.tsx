@@ -8,6 +8,7 @@ import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import type { DataSource } from "@maxhq/shared/data/source";
 import {
+	ACCESS_ASK_SINCE,
 	AGENT_LIMITS_SINCE,
 	type Entity,
 	FCM_SINCE,
@@ -167,6 +168,7 @@ describe("device settings", () => {
 			claude_setup_token: false,
 			shell_integration: true,
 			read_other_agents: true,
+			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
@@ -204,6 +206,7 @@ describe("device settings", () => {
 			claude_setup_token: false,
 			shell_integration: true,
 			read_other_agents: true,
+			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
@@ -265,6 +268,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
@@ -341,6 +345,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
@@ -383,6 +388,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
@@ -439,6 +445,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
@@ -506,6 +513,7 @@ describe("device settings", () => {
 			claude_setup_token: false,
 			shell_integration: true,
 			read_other_agents: true,
+			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
@@ -1347,6 +1355,50 @@ describe("other agents", () => {
 		expect(
 			within(await card()).getByText("devbox's maxd is too old for this. Update it first.")
 		).toBeInTheDocument();
+	});
+
+	const missing = async (name: string) =>
+		within(await card()).getByRole("combobox", {
+			name: new RegExp(`^When an agent needs access it doesn't have on ${name},`),
+		});
+
+	it("asks you by default when an agent needs access it doesn't have", async () => {
+		await renderDevice("link-mac");
+		expect(await missing("Mac")).toHaveTextContent("Ask me");
+		expect(await missing("devbox")).toHaveTextContent("Ask me");
+		expect(
+			within(await card()).getByText(
+				"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default."
+			)
+		).toBeInTheDocument();
+	});
+
+	it("saves Refuse, keeping the other settings", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		await choose(await missing("Mac"), "Refuse");
+
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-mac",
+				missing_access: "refuse",
+				read_other_agents: true,
+				default_permission: "auto",
+			})
+		);
+		expect(await within(await card()).findByText("Saved")).toBeInTheDocument();
+		expect(await missing("Mac")).toHaveTextContent("Refuse");
+	});
+
+	it("shows Refuse and can't change on a maxd from before the cards", async () => {
+		await renderDevice("link-devbox", "connected", devboxAs("linux", ACCESS_ASK_SINCE - 1));
+		const picker = await missing("devbox");
+		expect(picker).toHaveTextContent("Refuse");
+		expect(picker).toBeDisabled();
+		expect(
+			within(await card()).getByText("devbox's maxd is too old for this. Update it first.")
+		).toBeInTheDocument();
+		expect(await missing("Mac")).toBeEnabled();
 	});
 });
 

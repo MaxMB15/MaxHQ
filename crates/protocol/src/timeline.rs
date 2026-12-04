@@ -665,6 +665,57 @@ pub struct Consent {
     )]
     #[specta(type = Option<ReachAsk>)]
     pub reach: Option<ReachAsk>,
+    /// What an agent asks for that its grant doesn't give, a test device
+    /// or a start, when that's what the card asks, so a client can word
+    /// the card in your language and offer a time limit and Always. An
+    /// older peer leaving it out, or one this build can't read, reads as
+    /// none, and the card shows the text above with Allow once and Deny.
+    /// Since [`crate::message::ACCESS_ASK_SINCE`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tolerant::or_none"
+    )]
+    #[specta(type = Option<AccessAsk>)]
+    pub access: Option<AccessAsk>,
+}
+
+/// An agent asking for access its grant doesn't give, or asking without a
+/// grant: a test device, or starting an agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AccessAsk {
+    /// The agent asking, as it's shown.
+    pub caller: String,
+    /// What it wants.
+    pub want: AccessWant,
+    /// The device it wants it on, as it's shown.
+    pub device: String,
+    /// Whether the caller holds a grant. Without one, Always gives it a
+    /// grant that holds only what it asked for.
+    pub granted: bool,
+    /// Whether its grant allows some of what it asks for, but not this:
+    /// a start outside its start rules, or a kind of test device its
+    /// allowed kinds don't list.
+    #[serde(default)]
+    pub outside: bool,
+}
+
+/// What an agent asks for on an [`AccessAsk`] card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AccessWant {
+    /// A lease of a test device.
+    Lease {
+        /// The kind of test device.
+        kind: crate::leases::TestKind,
+    },
+    /// Starting an agent.
+    Start {
+        /// The agent's vendor.
+        vendor: Vendor,
+        /// Where it would start, such as a folder, when it's known.
+        place: Option<String>,
+    },
 }
 
 /// An agent asking to reach one its grant doesn't cover.
@@ -702,6 +753,20 @@ pub struct ReachAsk {
     /// control it, or none.
     #[serde(default)]
     pub has: Option<AccessLevel>,
+    /// Whether the card takes a time limit, which a `maxd` before
+    /// [`crate::message::ACCESS_ASK_SINCE`] doesn't. It's offered where
+    /// Always is.
+    #[serde(default)]
+    pub timed: bool,
+    /// Whether the caller holds a grant. Without one, Always gives it a
+    /// grant that reaches only this agent. A peer before
+    /// [`crate::message::ACCESS_ASK_SINCE`] asked only agents with one.
+    #[serde(default = "granted_by_default")]
+    pub granted: bool,
+}
+
+fn granted_by_default() -> bool {
+    true
 }
 
 /// What a call past an agent's grant would do.
@@ -1527,6 +1592,7 @@ mod tests {
             remember: None,
             edit: None,
             reach: None,
+            access: None,
         };
         assert!(serde_json::to_value(&plain).unwrap().get("edit").is_none());
     }

@@ -17,7 +17,8 @@ use std::fmt;
 use std::path::{Component, Path};
 
 use maxhq_protocol::agents::{
-    AccessLevel, Actor, LeaveContainer, Limits, Permission, Pick, PickTarget, Reach,
+    AccessLevel, Actor, LeaveContainer, Limits, Permission, Pick, PickTarget, Reach, TestDevices,
+    Timed, TimedRight,
 };
 use maxhq_protocol::ids::{
     AccountId, AgentId, DeviceId, PermissionId, ProjectId, TaskId, WorkspaceId,
@@ -214,7 +215,14 @@ impl Target {
 /// the picks and the pills; an agent it started reaches its own tree, and
 /// every agent only while the reach is [`Reach::All`], as before reach.
 /// A pick on an agent doesn't cover the agents that one starts.
-pub fn reach_of(permission: &Permission, caller: Caller, target: &Target) -> Option<AccessLevel> {
+/// Reach you allowed from a card for a time counts for the holder until
+/// it ends, whatever the reach.
+pub fn reach_of(
+    permission: &Permission,
+    caller: Caller,
+    target: &Target,
+    now: Timestamp,
+) -> Option<AccessLevel> {
     if target.own {
         return Some(AccessLevel::Control);
     }
@@ -222,13 +230,38 @@ pub fn reach_of(permission: &Permission, caller: Caller, target: &Target) -> Opt
     if reach == Reach::All {
         return Some(AccessLevel::Control);
     }
-    active_picks(permission, caller)
+    let picked = active_picks(permission, caller)
         .filter(|pick| match pick.target {
             PickTarget::Agent { agent, .. } => agent == target.agent,
             PickTarget::Project { project } => target.project == Some(project),
         })
         .map(|pick| pick.level)
-        .max()
+        .max();
+    let timed = timed_agents(permission, caller, now)
+        .filter(|(agent, _, _)| *agent == target.agent)
+        .map(|(_, _, level)| level)
+        .max();
+    picked.max(timed)
+}
+
+/// The agents you let the holder reach for a time, with their devices and
+/// levels: none below the holder, and none once they've ended.
+fn timed_agents(
+    permission: &Permission,
+    caller: Caller,
+    now: Timestamp,
+) -> impl Iterator<Item = (AgentId, DeviceId, AccessLevel)> + '_ {
+    permission
+        .timed_at(now)
+        .filter(move |_| caller.level == 0)
+        .filter_map(|right| match *right {
+            Timed::Agent {
+                agent,
+                device,
+                level,
+            } => Some((agent, device, level)),
+            _ => None,
+        })
 }
 
 /// The picks that count for `caller`: none below the holder, and for the
@@ -248,6 +281,7 @@ fn picked_there(
     caller: Caller,
     device: DeviceId,
     targets: &[Target],
+    now: Timestamp,
 ) -> bool {
     !targets.is_empty()
         && targets.iter().all(|target| {
@@ -257,7 +291,8 @@ fn picked_there(
                         agent: target.agent,
                         device,
                     }
-            })
+            }) || timed_agents(permission, caller, now)
+                .any(|(agent, on, _)| agent == target.agent && on == device)
         })
 }
 
@@ -344,8 +379,11 @@ pub enum Refusal {
     },
     /// It may lease no test machines.
     NoLeases,
-    /// It may lease test machines, but not of this kind.
+    /// It may lease test machines, but not of this kind, or its grant
+    /// asks you before each lease.
     TestKind(TestKind),
+    /// Its grant turns test devices off.
+    LeasesOff,
     /// It runs in a container, the call reaches outside it, and its
     /// permission says never.
     LeavesContainer,
@@ -428,6 +466,9 @@ impl fmt::Display for Refusal {
                  this agent.",
                 kind.name()
             ),
+            Refusal::LeasesOff => {
+                f.write_str("The user turned off test devices for you, so you can't lease them.")
+            }
             Refusal::LeavesContainer => f.write_str(
                 "You run in a container, and your permission doesn't let you reach outside it. \
                  You can start and reach agents only in that container. Ask the user to allow \
@@ -520,12 +561,20 @@ pub fn check(
     if limits.expires_at.is_some_and(|at| at <= now) {
         return Err(Refusal::Expired);
     }
+    let opened;
+    let permission = match ask {
+        Ask::Start(start) if starts_for_a_time(permission, start.device, now) => {
+            opened = start_opened(permission, start);
+            &opened
+        }
+        _ => permission,
+    };
     let device = match ask {
         Ask::Act { device, .. } => *device,
         Ask::Start(start) => start.device,
     };
     let picked = match ask {
-        Ask::Act { targets, .. } => picked_there(permission, caller, device, targets),
+        Ask::Act { targets, .. } => picked_there(permission, caller, device, targets, now),
         Ask::Start(_) => false,
     };
     if !permission.devices.contains(&device) && !picked {
@@ -534,7 +583,7 @@ pub fn check(
     let start = match ask {
         Ask::Act { level, targets, .. } => {
             for target in *targets {
-                let has = reach_of(permission, caller, target);
+                let has = reach_of(permission, caller, target, now);
                 if has < Some(*level) {
                     return Err(Refusal::OutOfReach {
                         agent: target.agent,
@@ -639,27 +688,128 @@ pub fn check_move(
 
 /// Checks one lease tool call under a permission, on the device that runs
 /// it. `kind` is the kind the call leases or acts on, or none for a call
-/// that names no kind, such as a list, which any kind allows. Leasing is
-/// its own permission, apart from running agents.
+/// that names no kind, such as a list, which passes unless test devices
+/// are off. Leasing is its own permission, apart from running agents: a
+/// kind passes when the grant allows it, or while you allowed it there for
+/// a time, and asks you otherwise, which [`Refusal::TestKind`] tells the
+/// device to do.
 pub fn check_lease(
     permission: Option<&Permission>,
     device: DeviceId,
     kind: Option<TestKind>,
     now: Timestamp,
 ) -> Result<(), Refusal> {
-    let Some(permission) = permission.filter(|permission| !permission.test_kinds.is_empty()) else {
+    let Some(permission) = permission else {
         return Err(Refusal::NoLeases);
     };
     if permission.limits.expires_at.is_some_and(|at| at <= now) {
         return Err(Refusal::Expired);
     }
+    let mode = permission.test_devices();
+    if mode == TestDevices::Off {
+        return Err(Refusal::LeasesOff);
+    }
+    let timed = permission.timed_at(now).any(|right| {
+        matches!(*right, Timed::Lease { kind: leased, device: on }
+            if on == device && kind.is_none_or(|kind| kind == leased))
+    });
+    if timed {
+        return Ok(());
+    }
     if !permission.devices.contains(&device) {
         return Err(Refusal::Device);
     }
     match kind {
-        Some(kind) if !permission.test_kinds.contains(&kind) => Err(Refusal::TestKind(kind)),
+        Some(kind) if mode != TestDevices::Allowed || !permission.test_kinds.contains(&kind) => {
+            Err(Refusal::TestKind(kind))
+        }
         _ => Ok(()),
     }
+}
+
+/// Whether you let a grant start agents on `device` for a time that
+/// hasn't ended.
+pub fn starts_for_a_time(permission: &Permission, device: DeviceId, now: Timestamp) -> bool {
+    permission
+        .timed_at(now)
+        .any(|right| *right == Timed::Start { device })
+}
+
+/// A grant as it stands while you let it start agents on a device for a
+/// time: any vendor, account and place there, within its depth of at least
+/// one and its limits.
+fn start_opened(permission: &Permission, start: &Start) -> Permission {
+    let mut opened = permission.clone();
+    opened.starts = true;
+    if !opened.vendors.contains(&start.vendor) {
+        opened.vendors.push(start.vendor);
+    }
+    opened.accounts = None;
+    opened.places = None;
+    if !opened.devices.contains(&start.device) {
+        opened.devices.push(start.device);
+    }
+    opened.depth = opened.depth.max(1);
+    opened
+}
+
+/// Widens a grant just enough to take `start` for good, as a card's Always
+/// does: Start agents on, for its vendor, account, place and device. A
+/// grant that didn't start agents starts only this vendor, account and
+/// place, whatever its start rules said while they were off.
+pub fn allow_start(permission: &mut Permission, start: &Start) {
+    if !permission.starts {
+        permission.starts = true;
+        permission.vendors = vec![start.vendor];
+        permission.accounts = Some(vec![start.account]);
+        permission.places = Some(vec![start.place.clone()]);
+    } else if !permission.vendors.contains(&start.vendor) {
+        permission.vendors.push(start.vendor);
+    }
+    if let Some(accounts) = &mut permission.accounts
+        && !accounts.contains(&start.account)
+    {
+        accounts.push(start.account);
+    }
+    if let Some(places) = &mut permission.places
+        && !places
+            .iter()
+            .any(|allowed| place_allows(allowed, start.place, start.workspace))
+    {
+        places.push(start.place.clone());
+    }
+    if !permission.devices.contains(&start.device) {
+        permission.devices.push(start.device);
+    }
+    permission.depth = permission.depth.max(1);
+}
+
+/// Lets a grant lease `kind` without asking, as a card's Always does. A
+/// grant that asked before each lease, or had test devices off, now leases
+/// only this kind without asking.
+pub fn allow_lease(permission: &mut Permission, kind: TestKind) {
+    if permission.test_devices() != TestDevices::Allowed {
+        permission.tests = Some(TestDevices::Allowed);
+        permission.test_kinds = vec![kind];
+    } else if !permission.test_kinds.contains(&kind) {
+        permission.test_kinds.push(kind);
+    }
+}
+
+/// Keeps `right` on a grant until `until`, or until the later end it
+/// already had.
+pub fn add_timed(permission: &mut Permission, right: Timed, until: Timestamp) {
+    match permission.timed.iter_mut().find(|kept| kept.right == right) {
+        Some(kept) => kept.until = Timestamp(kept.until.0.max(until.0)),
+        None => permission.timed.push(TimedRight { right, until }),
+    }
+}
+
+/// Drops the timed rights that ended by `now`, and says whether any did.
+pub fn drop_ended(permission: &mut Permission, now: Timestamp) -> bool {
+    let before = permission.timed.len();
+    permission.timed.retain(|kept| kept.until.0 > now.0);
+    permission.timed.len() != before
 }
 
 /// Whether an allowed place takes the one a start asks for. A folder takes
@@ -783,6 +933,8 @@ pub fn task_permission(task: &Task, home: DeviceId) -> Permission {
         reach: None,
         picks: Vec::new(),
         starts: true,
+        tests: Some(TestDevices::Off),
+        timed: Vec::new(),
     }
 }
 
@@ -822,6 +974,8 @@ pub fn read_right(
         reach: None,
         picks: Vec::new(),
         starts: false,
+        tests: Some(TestDevices::Off),
+        timed: Vec::new(),
     }
 }
 
@@ -851,6 +1005,8 @@ pub fn pill_right(holder: AgentId, home: DeviceId) -> Permission {
         reach: Some(Reach::Own),
         picks: Vec::new(),
         starts: false,
+        tests: None,
+        timed: Vec::new(),
     }
 }
 
@@ -863,7 +1019,39 @@ pub fn holds_only_pills(permission: &Permission) -> bool {
     permission.reach() == Reach::Own
         && !permission.starts
         && permission.test_kinds.is_empty()
+        && permission.tests.is_none()
+        && permission.timed.is_empty()
         && permission.picks.iter().all(|pick| pick.pill.is_some())
+}
+
+/// The ID of the grant a card's Always or Time limit gives an agent that
+/// had none. Every device derives the same one.
+pub fn asked_right_id(holder: AgentId) -> PermissionId {
+    PermissionId::derive(&format!("asked:{holder}"))
+}
+
+/// The grant an agent without one asks under, and the one a card's Always
+/// or Time limit keeps for it with what you allowed: on `home`, reaching
+/// only its own agents, starting none, and asking before each lease.
+pub fn asked_right(holder: AgentId, home: DeviceId) -> Permission {
+    Permission {
+        id: asked_right_id(holder),
+        holder: Actor::Agent { agent: holder },
+        home,
+        devices: vec![home],
+        vendors: Vec::new(),
+        accounts: Some(Vec::new()),
+        places: Some(Vec::new()),
+        depth: 1,
+        limits: Limits::default(),
+        test_kinds: Vec::new(),
+        leave_container: LeaveContainer::default(),
+        reach: Some(Reach::Own),
+        picks: Vec::new(),
+        starts: false,
+        tests: Some(TestDevices::Ask),
+        timed: Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -900,6 +1088,8 @@ mod tests {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         }
     }
 
@@ -973,7 +1163,7 @@ mod tests {
         );
         assert_eq!(
             check_lease(Some(&right), here(), None, NOW),
-            Err(Refusal::NoLeases)
+            Err(Refusal::LeasesOff)
         );
         // A caller in a container asks before it reads outside it.
         assert_eq!(
@@ -1187,7 +1377,7 @@ mod tests {
         picked.picks.push(pill_pick(other.agent));
         assert_eq!(acts(&picked, holder(), AccessLevel::Control, other), Ok(()));
         assert_eq!(
-            reach_of(&picked, holder(), &other),
+            reach_of(&picked, holder(), &other, NOW),
             Some(AccessLevel::Control)
         );
         // Each target of a wait must pass.
@@ -1307,11 +1497,16 @@ mod tests {
         // The higher of two picks wins.
         picked.picks.push(read_pick(outside.agent));
         assert_eq!(
-            reach_of(&picked, holder(), &outside),
+            reach_of(&picked, holder(), &outside, NOW),
             Some(AccessLevel::Control)
         );
         assert_eq!(
-            reach_of(&picked, holder(), &Target::agent(AgentId::derive("none"))),
+            reach_of(
+                &picked,
+                holder(),
+                &Target::agent(AgentId::derive("none")),
+                NOW
+            ),
             None
         );
     }
@@ -1754,10 +1949,10 @@ mod tests {
     #[test]
     fn leasing_needs_its_own_permission_for_the_kind() {
         let ios = Some(TestKind::IosSimulator);
-        // Allowed to run agents is not allowed to lease.
+        // Allowed to run agents is not allowed to lease: it asks.
         assert_eq!(
-            check_lease(Some(&permission()), here(), None, NOW),
-            Err(Refusal::NoLeases)
+            check_lease(Some(&permission()), here(), ios, NOW),
+            Err(Refusal::TestKind(TestKind::IosSimulator))
         );
         assert_eq!(check_lease(None, here(), ios, NOW), Err(Refusal::NoLeases));
 
@@ -1876,5 +2071,173 @@ mod tests {
         assert!(Refusal::LeavesContainer
             .to_string()
             .contains("reach outside it"));
+    }
+
+    #[test]
+    fn test_devices_ask_allow_or_refuse_and_timed_leases_pass_until_they_end() {
+        let ios = TestKind::IosSimulator;
+        let mut grant = permission();
+        // Saved without a mode: kinds read as Allowed, none as Ask.
+        assert_eq!(grant.test_devices(), TestDevices::Ask);
+        assert_eq!(
+            check_lease(Some(&grant), here(), Some(ios), NOW),
+            Err(Refusal::TestKind(ios))
+        );
+        // A list names no kind and passes while the grant asks.
+        assert_eq!(check_lease(Some(&grant), here(), None, NOW), Ok(()));
+        grant.test_kinds = vec![ios];
+        assert_eq!(grant.test_devices(), TestDevices::Allowed);
+        assert_eq!(check_lease(Some(&grant), here(), Some(ios), NOW), Ok(()));
+        // Ask ignores the kinds it keeps.
+        grant.tests = Some(TestDevices::Ask);
+        assert_eq!(
+            check_lease(Some(&grant), here(), Some(ios), NOW),
+            Err(Refusal::TestKind(ios))
+        );
+        grant.tests = Some(TestDevices::Off);
+        assert_eq!(
+            check_lease(Some(&grant), here(), None, NOW),
+            Err(Refusal::LeasesOff)
+        );
+
+        // A timed lease passes on its device until it ends, even off the
+        // grant's devices, but never while test devices are off.
+        let there = DeviceId::derive("there");
+        grant.tests = Some(TestDevices::Ask);
+        add_timed(
+            &mut grant,
+            Timed::Lease {
+                kind: ios,
+                device: there,
+            },
+            Timestamp(NOW.0 + 60_000),
+        );
+        assert_eq!(check_lease(Some(&grant), there, Some(ios), NOW), Ok(()));
+        assert_eq!(
+            check_lease(Some(&grant), there, Some(TestKind::Linux), NOW),
+            Err(Refusal::Device)
+        );
+        let later = Timestamp(NOW.0 + 60_000);
+        assert_eq!(
+            check_lease(Some(&grant), there, Some(ios), later),
+            Err(Refusal::Device)
+        );
+        // A later end keeps the later one; an earlier one doesn't shorten it.
+        add_timed(
+            &mut grant,
+            Timed::Lease {
+                kind: ios,
+                device: there,
+            },
+            NOW,
+        );
+        assert_eq!(grant.timed.len(), 1);
+        assert_eq!(grant.timed[0].until, later);
+        assert!(!drop_ended(&mut grant, NOW));
+        assert!(drop_ended(&mut grant, later));
+        assert!(grant.timed.is_empty());
+    }
+
+    #[test]
+    fn always_widens_a_grant_just_enough() {
+        let ios = TestKind::IosSimulator;
+        let mut grant = asked_right(AgentId::derive("lead"), here());
+        assert!(!holds_only_pills(&grant));
+        allow_lease(&mut grant, ios);
+        assert_eq!(grant.tests, Some(TestDevices::Allowed));
+        assert_eq!(grant.test_kinds, [ios]);
+        allow_lease(&mut grant, TestKind::Linux);
+        assert_eq!(grant.test_kinds, [ios, TestKind::Linux]);
+
+        // A grant without starts starts only this vendor, account and place.
+        let place = folder("/tmp/example/app");
+        assert_eq!(
+            checked(&grant, holder(), start(&place)),
+            Err(Refusal::NoStarts)
+        );
+        allow_start(&mut grant, &start(&place));
+        assert!(grant.starts);
+        assert_eq!(grant.vendors, [Vendor::Codex]);
+        assert_eq!(grant.accounts, Some(vec![account()]));
+        assert_eq!(grant.places, Some(vec![place.clone()]));
+        assert_eq!(checked(&grant, holder(), start(&place)), Ok(()));
+        let elsewhere = folder("/tmp/other");
+        assert_eq!(
+            checked(&grant, holder(), start(&elsewhere)),
+            Err(Refusal::Place)
+        );
+        // A place inside one it has adds nothing.
+        let inside = folder("/tmp/example/app/sub");
+        allow_start(&mut grant, &start(&inside));
+        assert_eq!(grant.places, Some(vec![place.clone()]));
+
+        // Start rules that allowed any account and place while starts was
+        // off don't come back with it.
+        let mut off = Permission {
+            accounts: None,
+            places: None,
+            vendors: vec![Vendor::Claude, Vendor::Codex],
+            ..asked_right(AgentId::derive("other"), here())
+        };
+        allow_start(&mut off, &start(&place));
+        assert_eq!(off.vendors, [Vendor::Codex]);
+        assert_eq!(off.accounts, Some(vec![account()]));
+        assert_eq!(off.places, Some(vec![place]));
+    }
+
+    #[test]
+    fn a_timed_start_opens_starts_on_its_device_within_depth_and_limits() {
+        let mut grant = asked_right(AgentId::derive("lead"), here());
+        let place = folder("/tmp/example");
+        let until = Timestamp(NOW.0 + 60_000);
+        add_timed(&mut grant, Timed::Start { device: here() }, until);
+        assert_eq!(checked(&grant, holder(), start(&place)), Ok(()));
+        let deeper = Caller {
+            level: 1,
+            ..holder()
+        };
+        assert_eq!(checked(&grant, deeper, start(&place)), Err(Refusal::Depth));
+        grant.limits.max_started = Some(0);
+        assert_eq!(
+            checked(&grant, holder(), start(&place)),
+            Err(Refusal::Started(0))
+        );
+        grant.limits.max_started = None;
+        let ended = check(Some(&grant), holder(), &Ask::Start(start(&place)), until);
+        assert_eq!(ended, Err(Refusal::NoStarts));
+    }
+
+    #[test]
+    fn a_timed_agent_right_reaches_it_for_the_holder_only() {
+        let lead = AgentId::derive("lead");
+        let other = AgentId::derive("other");
+        let there = DeviceId::derive("there");
+        let mut grant = asked_right(lead, here());
+        add_timed(
+            &mut grant,
+            Timed::Agent {
+                agent: other,
+                device: there,
+                level: AccessLevel::Control,
+            },
+            Timestamp(NOW.0 + 60_000),
+        );
+        let targets = [Target::agent(other)];
+        let ask = Ask::Act {
+            device: there,
+            level: AccessLevel::Control,
+            targets: &targets,
+        };
+        assert_eq!(check(Some(&grant), holder(), &ask, NOW), Ok(None));
+        let below = Caller {
+            level: 1,
+            ..holder()
+        };
+        assert_eq!(check(Some(&grant), below, &ask, NOW), Err(Refusal::Device));
+        let later = Timestamp(NOW.0 + 60_000);
+        assert_eq!(
+            check(Some(&grant), holder(), &ask, later),
+            Err(Refusal::Device)
+        );
     }
 }

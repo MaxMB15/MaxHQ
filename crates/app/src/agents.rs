@@ -553,6 +553,8 @@ mod tests {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         }
     }
 

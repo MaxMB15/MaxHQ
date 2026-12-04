@@ -1547,5 +1547,12 @@
 	"Control, asked for when you send. Click for Read.": "Contrôle, demandé à l'envoi. Cliquez pour Lecture.",
 	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} exécute un maxd plus ancien, cette pastille ne peut donc que lire.",
 	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._windows": "Les compétences propres à Cursor dans %USERPROFILE%\\.cursor ne sont pas lues et ne s'affichent donc pas ici.",
-	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Les compétences propres à Cursor dans ~/.cursor ne sont pas lues et ne s'affichent donc pas ici."
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Les compétences propres à Cursor dans ~/.cursor ne sont pas lues et ne s'affichent donc pas ici.",
+	"Test devices": "Appareils de test",
+	"Allowed for a time": "Autorisé pour une durée",
+	"None of its devices host it.": "Aucun de ses appareils ne l'héberge.",
+	"It leases the kinds you tick, from the devices that host them.": "Il loue les types que vous cochez, sur les appareils qui les hébergent.",
+	"It asks you again once the time is up.": "Une fois le temps écoulé, il vous redemande.",
+	"{{what}}. It asks you again once the time is up.": "{{what}}. Une fois le temps écoulé, il vous redemande.",
+	"Quick picks": "Choix rapides"
 }

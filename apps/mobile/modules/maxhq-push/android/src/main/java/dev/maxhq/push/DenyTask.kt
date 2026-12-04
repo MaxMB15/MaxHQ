@@ -46,7 +46,7 @@ class DenyTask : HeadlessJsTaskService() {
         Intent(context, DenyTask::class.java).apply {
           putExtra("id", request.identifier)
           putExtra("data", request.content.body?.toString() ?: "{}")
-          // Deny, or a reach request's Allow once.
+          // Deny, Allow once, or an access request's For 1 hour.
           putExtra("action", response.actionIdentifier)
         }
       return try {
