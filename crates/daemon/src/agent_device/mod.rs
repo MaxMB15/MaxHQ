@@ -70,6 +70,10 @@ pub struct Config {
     /// A program and its words that every command runs under, such as
     /// `sandbox-exec` with a profile, or none.
     pub wrap: Vec<String>,
+    /// The `ps` agent-device runs, by this path, to mark an app's log
+    /// stream as its own, or none on Windows, where it asks PowerShell.
+    /// `maxd` only checks that it's there.
+    pub ps: Option<PathBuf>,
 }
 
 impl Config {
@@ -83,6 +87,7 @@ impl Config {
             npm: PathBuf::from("npm"),
             env: Vec::new(),
             wrap: Vec::new(),
+            ps: (!cfg!(windows)).then(|| PathBuf::from("/bin/ps")),
         }
     }
 }
@@ -159,6 +164,11 @@ impl AgentDevice {
         timeout: Duration,
     ) -> Result<RunOutput, String> {
         allow::check(command)?;
+        if starts_log_stream(command)
+            && let Some(ps) = self.config.ps.as_ref().filter(|ps| !ps.exists())
+        {
+            return Err(no_ps(ps));
+        }
         let timeout = timeout.min(Duration::from_secs(MAX_RUN_SECONDS.into()));
         self.run_unchecked(target, session, command, timeout).await
     }
@@ -358,4 +368,22 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether `command` is `logs start`, which runs `ps` to mark the stream.
+fn starts_log_stream(command: &[String]) -> bool {
+    command.first().is_some_and(|word| word == "logs")
+        && command[1..]
+            .iter()
+            .find(|word| !word.starts_with('-'))
+            .is_some_and(|word| word == "start")
+}
+
+/// Why `logs start` can't run on a host without `ps` at `ps`.
+fn no_ps(ps: &Path) -> String {
+    format!(
+        "This host has no {}, which agent-device runs to stream an app's logs. On NixOS, \
+         services.maxd.android.enable links it; elsewhere, install procps.",
+        ps.display()
+    )
 }

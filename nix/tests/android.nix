@@ -2,11 +2,12 @@
 # Copyright (c) 2026 Max Boksem
 
 # Boots a NixOS VM with services.maxd.android on and checks what maxd's
-# unit gets: Node and a JDK first on PATH, JAVA_HOME, the kvm group, and
-# the emulator's libraries through nix-ld. A stand-in maxd records what it
-# sees, so the test builds no Rust. A program built the way Google's
-# emulator is, with the usual loader, no RPATH and the same libraries,
-# stands in for the emulator. The VM has no network and no SDK.
+# unit gets: Node and a JDK first on PATH, JAVA_HOME, the kvm group, the
+# emulator's libraries through nix-ld, and /bin/ps. A stand-in maxd
+# records what it sees, so the test builds no Rust. A program built the
+# way Google's emulator is, with the usual loader, no RPATH and the same
+# libraries, stands in for the emulator. The VM has no network and no
+# SDK.
 { lib, ... }:
 
 let
@@ -129,5 +130,12 @@ in
 
       with subtest("the user is in the kvm group"):
           machine.succeed("id -nG dev | tr ' ' '\\n' | grep -qx kvm")
+
+      with subtest("/bin/ps reads a process's start time and command line"):
+          # agent-device runs it by that path, as the user, to mark a log
+          # stream as its own.
+          for field in ["lstart", "command"]:
+              out = machine.succeed(f"runuser -u dev -- /bin/ps -p 1 -o {field}=")
+              assert out.strip(), field
     '';
 }

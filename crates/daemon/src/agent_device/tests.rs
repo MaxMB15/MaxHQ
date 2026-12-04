@@ -778,3 +778,67 @@ fn a_lease_has_a_session_of_its_own() {
     let lease = maxhq_protocol::ids::LeaseId(uuid::Uuid::nil());
     assert_eq!(session(lease), "mhq-00000000000000000000000000000000");
 }
+
+/// Runs `logs <words>` for a lease on a host whose `ps` is at `ps`.
+async fn logs_with_ps(
+    ps: impl FnOnce(&Path) -> PathBuf,
+    words: &[&str],
+) -> (Fixture, Result<RunOutput, String>) {
+    let mut fixture = Fixture::new(&[]).await;
+    fixture.config.ps = Some(ps(fixture.dir.path()));
+    let mut command = args(&["logs"]);
+    command.extend(args(words));
+    let ran = fixture
+        .device()
+        .run(&ios(), "a", &command, Duration::from_secs(5))
+        .await;
+    (fixture, ran)
+}
+
+/// Whether the fake ran a `logs` command.
+fn ran_logs(fixture: &Fixture) -> bool {
+    fixture.log().iter().any(|line| line.starts_with("logs "))
+}
+
+#[tokio::test]
+async fn a_log_stream_on_a_host_without_ps_is_refused_and_says_why() {
+    for words in [&["start"][..], &["--json", "start"]] {
+        let (fixture, ran) = logs_with_ps(|dir| dir.join("no-ps"), words).await;
+        let err = ran.unwrap_err();
+        assert!(err.contains("/no-ps"), "{err}");
+        assert!(err.contains("services.maxd.android"), "{err}");
+        assert!(!ran_logs(&fixture), "{:?}", fixture.log());
+    }
+}
+
+#[tokio::test]
+async fn a_host_with_ps_streams_logs() {
+    let (fixture, ran) =
+        logs_with_ps(|dir| script(&dir.join("ps"), "#!/bin/sh\n"), &["start"]).await;
+    assert_eq!(ran.unwrap().exit_code, Some(0));
+    assert!(ran_logs(&fixture), "{:?}", fixture.log());
+}
+
+#[tokio::test]
+async fn other_log_commands_run_without_ps() {
+    let (fixture, ran) = logs_with_ps(|dir| dir.join("no-ps"), &["path"]).await;
+    assert_eq!(ran.unwrap().exit_code, Some(0));
+    assert!(ran_logs(&fixture), "{:?}", fixture.log());
+}
+
+#[tokio::test]
+async fn a_host_where_agent_device_needs_no_ps_streams_logs() {
+    let mut fixture = Fixture::new(&[]).await;
+    fixture.config.ps = None;
+    let ran = fixture
+        .device()
+        .run(
+            &ios(),
+            "a",
+            &args(&["logs", "start"]),
+            Duration::from_secs(5),
+        )
+        .await;
+    assert_eq!(ran.unwrap().exit_code, Some(0));
+    assert!(ran_logs(&fixture), "{:?}", fixture.log());
+}

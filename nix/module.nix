@@ -20,7 +20,8 @@
 # emulator test machine. The SDK stays where MaxHQ's installer or Android
 # Studio puts it, and maxd finds it there. This module adds what NixOS
 # lacks for it: a JDK and Node on maxd's PATH, JAVA_HOME, the kvm group,
-# and the libraries Google's prebuilt emulator loads, through nix-ld.
+# the libraries Google's prebuilt emulator loads, through nix-ld, and the
+# /bin/ps agent-device runs.
 { config, lib, pkgs, ... }:
 
 let
@@ -145,9 +146,10 @@ in
       enable = lib.mkEnableOption ''
         the Android emulator test machine on this host. maxd's unit gets a
         JDK and Node ahead of the user's own on its PATH, and JAVA_HOME. The
-        user joins the kvm group, and the emulator's libraries join nix-ld's.
-        The SDK isn't part of it: MaxHQ installs it when you build the test
-        machine, or maxd finds Android Studio's in ~/Android/Sdk'';
+        user joins the kvm group, the emulator's libraries join nix-ld's,
+        and /bin/ps links to procps' ps. The SDK isn't part of it: MaxHQ
+        installs it when you build the test machine, or maxd finds Android
+        Studio's in ~/Android/Sdk'';
 
       jdk = lib.mkPackageOption pkgs "JDK" {
         default = [ "jdk21_headless" ];
@@ -386,6 +388,13 @@ in
       # systemd leaves /dev/kvm open to everyone unless a host tightens it,
       # and the group covers a host that does.
       users.users.${cfg.user}.extraGroups = [ "kvm" ];
+
+      # agent-device (0.21.31) reads its log stream's start time and
+      # command line with /bin/ps, a path it hardcodes, to mark the stream
+      # as its own. NixOS has only /bin/sh there, so without this every
+      # lease's `logs start` fails.
+      systemd.tmpfiles.settings."10-maxd-android"."/bin/ps"."L+".argument =
+        "${pkgs.procps}/bin/ps";
 
       # Ahead of the user's own, since maxd takes the first node on PATH
       # and needs a new enough one.
