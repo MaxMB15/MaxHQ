@@ -155,7 +155,16 @@ const JDK_BUILDS: [(&str, &str, &str, u64); 4] = [
 
 /// The Android SDK command-line tools MaxHQ installs, as Google numbers
 /// the package.
-pub const ANDROID_TOOLS_VERSION: &str = "23.0";
+///
+/// 22.0 is the last release whose `sdkmanager` is Google's Java tool,
+/// which shows each licence and waits for an answer. From 23.0 on,
+/// `sdkmanager` is a shell script that hands every command to Google's
+/// Android CLI, which accepts the licences without showing them, downloads
+/// itself (about 340 MB) into `~/.android`, updates itself and sends usage
+/// metrics. MaxHQ won't run that `sdkmanager` (see
+/// [`android::install`](super::android::install)), so moving past 22.0
+/// needs another way to show the licences and record your answers first.
+pub const ANDROID_TOOLS_VERSION: &str = "22.0";
 const ANDROID_TOOLS_RELEASE: &str = "https://dl.google.com/android/repository";
 /// Google's builds of [`ANDROID_TOOLS_VERSION`]: target, file, SHA-256,
 /// size. Google lists a SHA-1 in its repository and the SHA-256 on its
@@ -163,27 +172,27 @@ const ANDROID_TOOLS_RELEASE: &str = "https://dl.google.com/android/repository";
 const ANDROID_TOOLS_BUILDS: [(&str, &str, &str, u64); 4] = [
     (
         "aarch64-apple-darwin",
-        "commandlinetools-mac_arm64-16111833_latest.zip",
-        "58da8f215781cc0208743e88b65ae259780c55e7eb40e50373d377cf369232d6",
-        155_384_151,
+        "commandlinetools-mac_arm64-15859902_latest.zip",
+        "835b62a26162b229b441d1f6d4680383815a270809eb33522c0d480fa5002c4e",
+        156_083_281,
     ),
     (
         "x86_64-apple-darwin",
-        "commandlinetools-mac_x86_64-16111833_latest.zip",
-        "7e601c04e7173754b3d051a87bb4c3a8243c65a9d7bfa9356ed6499fb8953fa3",
-        155_582_504,
+        "commandlinetools-mac_x86_64-15859902_latest.zip",
+        "c5a6378ab5cf7e0d5701921405115befff13e9ff7417fb588389338f8bd050f3",
+        156_281_494,
     ),
     (
         "x86_64-unknown-linux-musl",
-        "commandlinetools-linux-16111833_latest.zip",
-        "0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8",
-        181_052_239,
+        "commandlinetools-linux-15859902_latest.zip",
+        "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583",
+        181_833_628,
     ),
     (
         "x86_64-pc-windows-msvc",
-        "commandlinetools-win-16111833_latest.zip",
-        "e5885e2e59038c0778a85fc19f01de7ce7c567c105553f7617b936b1e0e87b2b",
-        154_957_218,
+        "commandlinetools-win-15859902_latest.zip",
+        "90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a",
+        155_655_386,
     ),
 ];
 
