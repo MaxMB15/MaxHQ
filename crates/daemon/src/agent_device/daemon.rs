@@ -10,6 +10,11 @@
 // 100 ms; `daemon stop --state-dir` in 10 seconds; and the config file of
 // `daemonBaseUrl`, `daemonAuthToken` and `stateDir`, mode 0600, written
 // only when it changes.
+//
+// Stopping a daemon another release started follows agent-device's own
+// advice for one it won't stop: end the process `daemon.json` names. The
+// check that the process is still that release's daemon, and the SIGTERM,
+// wait and SIGKILL, are ours.
 
 //! agent-device's HTTP daemon for one test host: starting it, checking it
 //! and stopping it.
@@ -19,7 +24,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use maxhq_os::proc::{self, Stop};
 use serde::{Deserialize, Serialize};
+
+use super::install;
 
 /// The file the daemon writes once it listens, in its state folder.
 pub const DAEMON_FILE: &str = "daemon.json";
@@ -47,12 +55,28 @@ pub const STRIPPED: &[&str] = &[
     "AGENT_DEVICE_CONFIG",
 ];
 
+/// The script a release's daemon runs, under its install.
+const DAEMON_SCRIPT: &str = "daemon.js";
+
 /// What the daemon writes to [`DAEMON_FILE`].
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DaemonFile {
     http_port: u16,
     token: String,
+    /// The release that started it.
+    version: Option<String>,
+    /// Its process.
+    pid: Option<u32>,
+}
+
+/// A daemon a release other than the pinned one started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OtherRelease {
+    /// The release, such as `0.21.31`.
+    pub version: String,
+    /// The daemon's process.
+    pub pid: u32,
 }
 
 /// What [`CONFIG_FILE`] holds.
@@ -171,4 +195,81 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     written
+}
+
+/// The daemon `state`'s daemon file names, when a release other than
+/// `pinned` started it.
+pub fn other_release(state: &Path, pinned: &str) -> Option<OtherRelease> {
+    let text = fs::read_to_string(state.join(DAEMON_FILE)).ok()?;
+    let file: DaemonFile = serde_json::from_str(&text).ok()?;
+    let version = file
+        .version
+        .filter(|version| version != pinned && install::is_version(version))?;
+    Some(OtherRelease {
+        version,
+        pid: file.pid?,
+    })
+}
+
+/// Stops `other`, the daemon `state`'s daemon file names, which runs from
+/// its release's install under `tools`. It's asked to end, and ended if
+/// it's still there after `wait`. A process is stopped only while it's
+/// still that daemon, so one that took its ID since is left alone. Then
+/// the file goes, since another process may have its port. The answer is
+/// why it's still running.
+pub async fn retire(
+    state: &Path,
+    tools: &Path,
+    other: &OtherRelease,
+    wait: Duration,
+) -> Result<(), String> {
+    let pid = other.pid;
+    let marker = format!(
+        "{}{}",
+        install::Paths::of(tools, &other.version).dir.display(),
+        std::path::MAIN_SEPARATOR
+    );
+    if let Some(start) = proc::started(pid) {
+        for how in [Stop::GENTLEST, Stop::Hard] {
+            if !is_daemon(pid, start, &marker).await {
+                break;
+            }
+            if let Err(err) = proc::stop(pid, how)
+                && is_daemon(pid, start, &marker).await
+            {
+                return Err(format!(
+                    "Couldn't stop agent-device {}'s daemon, process {pid}: {err}",
+                    other.version
+                ));
+            }
+            let deadline = Instant::now() + wait;
+            while Instant::now() < deadline && is_daemon(pid, start, &marker).await {
+                tokio::time::sleep(READY_POLL).await;
+            }
+        }
+        if is_daemon(pid, start, &marker).await {
+            return Err(format!(
+                "agent-device {}'s daemon, process {pid}, didn't stop, so MaxHQ can't start \
+                 its own. Stop that process, then try again.",
+                other.version
+            ));
+        }
+    }
+    // Only if it still names that daemon: another call may have started
+    // the pinned one since.
+    if other_release(state, "").as_ref() == Some(other) {
+        let _ = fs::remove_file(state.join(DAEMON_FILE));
+    }
+    Ok(())
+}
+
+/// Whether `pid` is still the process that started at `start`, running a
+/// daemon script from the install `marker` names.
+async fn is_daemon(pid: u32, start: u64, marker: &str) -> bool {
+    proc::started(pid) == Some(start)
+        && proc::cmdline(pid)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|line| line.contains(marker) && line.contains(DAEMON_SCRIPT))
 }

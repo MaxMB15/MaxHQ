@@ -11,7 +11,7 @@
 
 /// The agent-device release `maxd` installs and drives. Its flags and
 /// subcommands below match this release, so a bump checks them too.
-pub const VERSION: &str = "0.21.31";
+pub const VERSION: &str = "0.21.46";
 
 /// The subcommands a lease may run. Anything else, such as `connect`,
 /// `daemon`, `auth` or a subcommand a later release adds, is refused until
@@ -63,7 +63,16 @@ const REFUSED_FLAGS: &[&str] = &[
     "--out",
     "--artifacts-dir",
     "--report-junit",
+    // Gone in 0.21.46, and still refused if it comes back.
     "--github-actions-artifact",
+    // A proxy backend picks or makes the device with these, since 0.21.46.
+    "--os",
+    "--image-tag",
+    "--physical",
+    "--device-baseline",
+    "--device-mode",
+    "--pick",
+    "--public-origin",
 ];
 
 /// Starts of flag names the agent can't pass, for the families above.

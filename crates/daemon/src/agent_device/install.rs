@@ -130,7 +130,7 @@ async fn stage(staging: &Path, npm: &Path, version: &str, paths: &Paths) -> Resu
 
 /// Whether `name` reads as a version, such as `0.21.31` or
 /// `0.19.0-canary-20261023`.
-fn is_version(name: &str) -> bool {
+pub fn is_version(name: &str) -> bool {
     let (core, pre) = match name.split_once('-') {
         Some((core, pre)) => (core, Some(pre)),
         None => (name, None),

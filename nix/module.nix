@@ -389,10 +389,11 @@ in
       # and the group covers a host that does.
       users.users.${cfg.user}.extraGroups = [ "kvm" ];
 
-      # agent-device (0.21.31) reads its log stream's start time and
-      # command line with /bin/ps, a path it hardcodes, to mark the stream
-      # as its own. NixOS has only /bin/sh there, so without this every
-      # lease's `logs start` fails.
+      # agent-device reads its log stream's start time and command line
+      # with ps to mark the stream as its own. Up to 0.21.33 it looked only
+      # at /bin/ps, where NixOS has nothing; later releases also look at
+      # /run/current-system/sw/bin/ps. The link keeps `logs start` working
+      # on a system without procps in its packages, and with an older pin.
       systemd.tmpfiles.settings."10-maxd-android"."/bin/ps"."L+".argument =
         "${pkgs.procps}/bin/ps";
 
