@@ -72,8 +72,10 @@ const MAX_SIMCTL_OUTPUT: usize = 4 * 1024 * 1024;
 /// `/bin/ps` runs outside the profile. It's setuid, and macOS refuses to
 /// start a setuid program inside a sandbox, but agent-device's `logs`
 /// marks the log stream it starts as its own with `/bin/ps -p <pid> -o
-/// lstart=` and refuses to stream without that mark. `ps` only reads the
-/// process list, which you can read anyway.
+/// lstart=` and refuses to stream without that mark. Outside the profile
+/// `ps` runs as root, so it can also read root's processes. Only
+/// agent-device can start it: a lease has no shell, and runs only the
+/// agent-device subcommands on the allowlist.
 ///
 /// `sandbox-exec` fills the parameters in: `HOME`, `STATE`, `TOOLS` and
 /// `NODE`, each a real path.
