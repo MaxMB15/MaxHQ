@@ -564,6 +564,14 @@ jobs:
       - name: Build the debug APK
         run: pnpm --filter ./apps/mobile mobile:android:apk --dev
 
+      # That build wrote the phone's TypeScript bindings again with ubrn, so
+      # a diff means the committed copy no longer matches the core: run
+      # `pnpm mobile:core` and commit what it writes. The C++ beside them is
+      # left out, since the runner has clang-format and reformats it, and the
+      # committed copy comes from a Mac without it.
+      - name: Check the committed phone bindings are current
+        run: git diff --exit-code -- apps/mobile/modules/maxhq-core/src/generated
+
       # The module's JNI_OnLoad hands the key store to the core, and the
       # core's own symbols stay inside the library, as its CMake build asks.
       - name: Check the APK carries the core for both ABIs
