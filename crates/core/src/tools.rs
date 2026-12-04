@@ -925,7 +925,9 @@ impl Call {
             Call::Lease(call) => match call {
                 LeaseCall::ListTestHosts => Tool::ListTestHosts,
                 LeaseCall::Open { .. } => Tool::LeaseOpen,
-                LeaseCall::Run { .. } => Tool::LeaseRun,
+                LeaseCall::Run { .. } | LeaseCall::Keys { .. } | LeaseCall::Rotate { .. } => {
+                    Tool::LeaseRun
+                }
                 LeaseCall::Screenshot { .. } => Tool::LeaseScreenshot,
                 LeaseCall::Install { .. } => Tool::LeaseInstall,
                 LeaseCall::Close { .. } => Tool::LeaseClose,

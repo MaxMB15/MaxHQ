@@ -21,11 +21,15 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::{RunOutput, TestHostBackend, TestKind};
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
 use tracing::warn;
 
 use super::backend::{Built, LeaseTarget, TestBackend};
 use super::detect::{self, AndroidSdk, Ready};
+use super::input::{
+    android_shell, android_turn, any_modified, orientation_from_dumpsys, too_old,
+    KEYCOMBINATION_API,
+};
 use crate::agent_device::{self, allow::Platform, AgentDevice, Config, Target};
 use crate::session::clock::Clock;
 
@@ -63,6 +67,12 @@ const ADB_WAIT: Duration = Duration::from_secs(15);
 
 /// How long saving the snapshot may take.
 const SAVE_WAIT: Duration = Duration::from_secs(2 * 60);
+
+/// How long a turn waits for the screen to follow.
+const TURN_WAIT: Duration = Duration::from_secs(10);
+
+/// How often a turn looks at which way the screen is.
+const TURN_POLL: Duration = Duration::from_millis(500);
 
 /// One SDK program to run, with the environment it runs in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -635,6 +645,34 @@ impl<A: Android> Emulator<A> {
             .then(|| "The emulator's clean snapshot is gone, so build the host again.".to_owned())
     }
 
+    /// Which way the emulator `serial`'s screen is, as `dumpsys display`
+    /// says, none if it doesn't say.
+    async fn orientation(
+        &self,
+        setup: &Setup,
+        serial: &str,
+        wait: Duration,
+    ) -> Result<Option<Orientation>, String> {
+        let dump = self
+            .adb(setup, &["-s", serial, "shell", "dumpsys", "display"], wait)
+            .await?;
+        Ok(orientation_from_dumpsys(&dump))
+    }
+
+    /// The Android API the emulator `serial` runs.
+    async fn api(&self, setup: &Setup, serial: &str) -> Result<u32, String> {
+        let said = self
+            .adb(
+                setup,
+                &["-s", serial, "shell", "getprop", "ro.build.version.sdk"],
+                ADB_WAIT,
+            )
+            .await?;
+        said.trim()
+            .parse()
+            .map_err(|_| format!("The emulator didn't say which Android it runs: {said}"))
+    }
+
     /// The setup and the target for a lease.
     async fn target(&self, on: &LeaseTarget) -> Result<(Setup, Target, String), String> {
         let setup = self.setup().await?;
@@ -698,6 +736,70 @@ impl<A: Android> TestBackend for Emulator<A> {
         async move {
             let (setup, target, session) = self.target(on).await?;
             setup.drive.screenshot(&target, &session).await
+        }
+        .boxed()
+    }
+
+    fn keys<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        keys: &'a [KeyPress],
+        repeat: u16,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        async move {
+            let line = android_shell(keys, repeat)?;
+            let setup = self.setup().await?;
+            let serial = on.target.as_str();
+            if any_modified(keys) {
+                let api = self.api(&setup, serial).await?;
+                if api < KEYCOMBINATION_API {
+                    return Err(too_old(api));
+                }
+            }
+            self.adb(&setup, &["-s", serial, "shell", &line], timeout)
+                .await
+                .map(drop)
+        }
+        .boxed()
+    }
+
+    fn rotate<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        to: Option<Orientation>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Orientation, String>> {
+        async move {
+            let setup = self.setup().await?;
+            let serial = on.target.as_str();
+            let Some(to) = to else {
+                return self
+                    .orientation(&setup, serial, timeout)
+                    .await?
+                    .ok_or_else(|| "The emulator didn't say which way its screen is.".to_owned());
+            };
+            self.adb(&setup, &["-s", serial, "shell", &android_turn(to)], timeout)
+                .await?;
+            // The screen turns a moment after the setting changes, and an
+            // app that fixes its orientation turns it back.
+            let deadline = self.clock.now() + timeout.min(TURN_WAIT);
+            loop {
+                let now = match self.orientation(&setup, serial, ADB_WAIT).await? {
+                    Some(now) if now != to => now,
+                    // It turned, or it doesn't say, so the setting stands.
+                    _ => return Ok(to),
+                };
+                if self.clock.now() >= deadline {
+                    return Err(format!(
+                        "The emulator didn't turn to {}: the screen stays {}, so the app on \
+                         screen may fix its orientation.",
+                        to.name(),
+                        now.name()
+                    ));
+                }
+                self.clock.sleep_until(self.clock.now() + TURN_POLL).await;
+            }
         }
         .boxed()
     }

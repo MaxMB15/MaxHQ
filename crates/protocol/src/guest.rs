@@ -35,7 +35,7 @@ use crate::frame::{DecodeError, Frame, FrameDecoder, MAX_FRAME_LEN};
 use crate::ids::{
     AgentId, BootId, DeviceId, LeaseId, SessionId, StreamId, TransferId, WorkspaceId,
 };
-use crate::leases::RunOutput;
+use crate::leases::{KeyPress, Orientation, RunOutput};
 use crate::message::{ErrorCode, IgnoredFile, ManifestEntry, PlaceFailure, TunnelEnd};
 use crate::model::{BindAddress, PortProcess, Vendor};
 use crate::processes::{AgentProcess, ProcessSignal};
@@ -47,7 +47,7 @@ use crate::timeline::TimelineItem;
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 11;
+pub const GUEST_PROTOCOL_VERSION: u32 = 12;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -418,6 +418,34 @@ pub enum HostToGuest {
         req: u64,
         /// The lease.
         lease: LeaseId,
+    },
+    /// Presses keys for a lease, since guest protocol
+    /// [`LEASE_KEYS_SINCE`]. The guest answers with
+    /// [`GuestToHost::LeaseDone`].
+    LeaseKeys {
+        /// Matches the answer.
+        req: u64,
+        /// The lease.
+        lease: LeaseId,
+        /// The presses, in order.
+        keys: Vec<KeyPress>,
+        /// How many times over to press them all.
+        repeat: u16,
+        /// How long the presses may take.
+        timeout_seconds: u32,
+    },
+    /// Turns a lease's screen, or with no `to` reads which way it is,
+    /// since guest protocol [`LEASE_KEYS_SINCE`]. The guest answers with
+    /// [`GuestToHost::LeaseTurned`].
+    LeaseRotate {
+        /// Matches the answer.
+        req: u64,
+        /// The lease.
+        lease: LeaseId,
+        /// Which way to turn it, none to read it.
+        to: Option<Orientation>,
+        /// How long the turn may take.
+        timeout_seconds: u32,
     },
     /// Links a checkout's skills to the host's read-only skills mount. The
     /// guest answers with [`GuestToHost::SkillLinksDone`].
@@ -804,13 +832,20 @@ pub enum GuestToHost {
         /// The image, or why not.
         result: Result<ToolImage, String>,
     },
-    /// What came of a [`HostToGuest::LeaseInstall`] or
-    /// [`HostToGuest::LeaseClose`].
+    /// What came of a [`HostToGuest::LeaseInstall`],
+    /// [`HostToGuest::LeaseClose`] or [`HostToGuest::LeaseKeys`].
     LeaseDone {
         /// The request's `req`.
         req: u64,
         /// Done, or why not.
         result: Result<(), String>,
+    },
+    /// Which way a [`HostToGuest::LeaseRotate`] left the screen.
+    LeaseTurned {
+        /// The request's `req`.
+        req: u64,
+        /// The way it is now, or why it couldn't turn or tell.
+        result: Result<Orientation, String>,
     },
     /// A workflow run the guest follows, whole, each time it changes. The
     /// host diffs it for clients.
@@ -912,10 +947,15 @@ impl HostToGuest {
     pub fn since(&self) -> u32 {
         match self {
             Self::ListProcesses { .. } | Self::SignalProcess { .. } => 10,
+            Self::LeaseKeys { .. } | Self::LeaseRotate { .. } => LEASE_KEYS_SINCE,
             _ => 0,
         }
     }
 }
+
+/// The first guest protocol that presses keys and turns screens for a
+/// lease.
+pub const LEASE_KEYS_SINCE: u32 = 12;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -1442,6 +1482,34 @@ mod tests {
     }
 
     #[test]
+    fn lease_keys_and_turns_need_guest_protocol_12() {
+        let lease = LeaseId::derive("lease");
+        let keys = HostToGuest::LeaseKeys {
+            req: 1,
+            lease,
+            keys: vec![KeyPress::parse("Backspace").unwrap()],
+            repeat: 1,
+            timeout_seconds: 60,
+        };
+        let rotate = HostToGuest::LeaseRotate {
+            req: 1,
+            lease,
+            to: None,
+            timeout_seconds: 60,
+        };
+        assert_eq!(keys.since(), 12);
+        assert_eq!(rotate.since(), 12);
+        const { assert!(LEASE_KEYS_SINCE <= GUEST_PROTOCOL_VERSION) };
+        let run = HostToGuest::LeaseRun {
+            req: 1,
+            lease,
+            command: vec!["snapshot".into()],
+            timeout_seconds: 60,
+        };
+        assert_eq!(run.since(), 0);
+    }
+
+    #[test]
     fn host_messages_survive_a_round_trip() {
         let messages = [
             (
@@ -1736,6 +1804,28 @@ mod tests {
                 HostToGuest::LeaseClose {
                     req: 15,
                     lease: LeaseId::derive("lease"),
+                },
+            ),
+            (
+                "lease_keys",
+                HostToGuest::LeaseKeys {
+                    req: 15,
+                    lease: LeaseId::derive("lease"),
+                    keys: vec![
+                        KeyPress::parse("Cmd+A").unwrap(),
+                        KeyPress::parse("Backspace").unwrap(),
+                    ],
+                    repeat: 2,
+                    timeout_seconds: 60,
+                },
+            ),
+            (
+                "lease_rotate",
+                HostToGuest::LeaseRotate {
+                    req: 15,
+                    lease: LeaseId::derive("lease"),
+                    to: Some(Orientation::LandscapeLeft),
+                    timeout_seconds: 60,
                 },
             ),
             (
@@ -2167,6 +2257,13 @@ mod tests {
                 GuestToHost::LeaseDone {
                     req: 14,
                     result: Err("not a test host".into()),
+                },
+            ),
+            (
+                "lease_turned",
+                GuestToHost::LeaseTurned {
+                    req: 14,
+                    result: Ok(Orientation::PortraitUpsideDown),
                 },
             ),
             (

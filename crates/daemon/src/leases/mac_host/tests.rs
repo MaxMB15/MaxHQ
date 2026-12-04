@@ -90,11 +90,30 @@ impl Xcrun for FakeXcrun {
     }
 }
 
+/// A keyboard that logs what it's asked to press.
+#[derive(Default)]
+struct FakeKeyboard {
+    pressed: Mutex<Vec<String>>,
+}
+
+impl Keyboard for FakeKeyboard {
+    fn press<'a>(
+        &'a self,
+        udid: &'a str,
+        events: &'a [String],
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        held(&self.pressed).push(format!("{udid} {}", events.join(" ")));
+        async { Ok(()) }.boxed()
+    }
+}
+
 /// A Mac host on a fake `xcrun` and a fake agent-device, which detection
 /// finds ready unless `setup` says what's missing.
 struct Mac {
     fixture: Fixture,
     xcrun: Arc<FakeXcrun>,
+    keyboard: Arc<FakeKeyboard>,
     host: MacHost,
 }
 
@@ -121,16 +140,19 @@ impl Mac {
             async move { found }.boxed()
         });
         let xcrun = Arc::new(FakeXcrun::default());
+        let keyboard = Arc::new(FakeKeyboard::default());
         let host = MacHost::new(
             xcrun.clone(),
             find,
             fixture.dir.path().join("host"),
             fixture.config.clone(),
             false,
+            keyboard.clone(),
         );
         Self {
             fixture,
             xcrun,
+            keyboard,
             host,
         }
     }
@@ -194,6 +216,54 @@ fn the_profile_closes_the_home_folder_but_what_agent_device_needs() {
         assert!(!SEATBELT_PROFILE.contains(private), "{private}");
     }
     assert!(!SEATBELT_PROFILE.contains("(deny default)"));
+    // Only `/bin/ps` leaves the sandbox, and only to run.
+    let unsandboxed: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|line| line.contains("no-sandbox"))
+        .collect();
+    assert_eq!(
+        unsandboxed,
+        [r#"(allow process-exec (literal "/bin/ps") (with no-sandbox))"#]
+    );
+}
+
+/// agent-device's `logs` marks the log stream it starts with what
+/// `/bin/ps` says about it, and `ps` is setuid, which a sandbox can't
+/// start. The real profile lets it run, and still closes the home folder.
+#[cfg(target_os = "macos")]
+#[test]
+fn ps_runs_in_the_profile() {
+    let fixture = TempDir::new();
+    let home = fs::canonicalize(fixture.path()).unwrap();
+    fs::write(home.join("secret"), "closed").unwrap();
+    let state = home.join("state");
+    fs::create_dir(&state).unwrap();
+    let sandboxed = |program: &str, args: &[&str]| {
+        let words = seatbelt(&[
+            ("HOME", &home),
+            ("STATE", &state),
+            ("TOOLS", &state),
+            ("NODE", &state),
+        ]);
+        std::process::Command::new(&words[0])
+            .args(&words[1..])
+            .arg(program)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let pid = std::process::id().to_string();
+    let ps = sandboxed("/bin/ps", &["-p", &pid, "-o", "lstart="]);
+    assert!(
+        ps.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ps.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&ps.stdout).trim().is_empty());
+    let secret = home.join("secret");
+    let cat = sandboxed("/bin/cat", &[secret.to_str().unwrap()]);
+    assert!(!cat.status.success());
 }
 
 #[test]
@@ -363,6 +433,83 @@ async fn closing_ends_the_session_then_erases_the_simulator() {
         .starts_with("close --platform ios --udid NEW-1"));
     let log = mac.xcrun.log();
     assert_eq!(log[log.len() - 2..], ["shutdown NEW-1", "erase NEW-1"]);
+}
+
+fn presses(texts: &[&str]) -> Vec<KeyPress> {
+    texts
+        .iter()
+        .map(|text| KeyPress::parse(text).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn keys_go_to_the_simulator_as_hid_events() {
+    let mac = Mac::new(None).await;
+    let on = mac.leased().await;
+    let wait = Duration::from_secs(30);
+    mac.host
+        .keys(&on, &presses(&["Cmd+A", "Backspace"]), 1, wait)
+        .await
+        .unwrap();
+    mac.host
+        .keys(&on, &presses(&["Left"]), 2, wait)
+        .await
+        .unwrap();
+    assert_eq!(
+        *held(&mac.keyboard.pressed),
+        ["NEW-1 de3 d4 u4 ue3 d2a u2a", "NEW-1 d50 u50 d50 u50"]
+    );
+    let hash = KeyPress {
+        cmd: true,
+        ..KeyPress::plain(maxhq_protocol::leases::Key::Char('#'))
+    };
+    let refused = mac.host.keys(&on, &[hash], 1, wait).await;
+    // A character with no key never reaches the Simulator.
+    assert!(refused.is_err());
+    assert_eq!(held(&mac.keyboard.pressed).len(), 2);
+}
+
+#[tokio::test]
+async fn a_turn_goes_through_agent_device_and_the_lease_remembers_it() {
+    let mac = Mac::new(None).await;
+    let on = mac.leased().await;
+    let wait = Duration::from_secs(30);
+    assert_eq!(
+        mac.host.rotate(&on, None, wait).await,
+        Ok(Orientation::Portrait)
+    );
+    assert_eq!(
+        mac.host
+            .rotate(&on, Some(Orientation::LandscapeRight), wait)
+            .await,
+        Ok(Orientation::LandscapeRight)
+    );
+    let turned = mac.fixture.log().pop().unwrap();
+    assert!(
+        turned.starts_with("orientation landscape-right --platform ios --udid NEW-1"),
+        "{turned}"
+    );
+    assert_eq!(
+        mac.host.rotate(&on, None, wait).await,
+        Ok(Orientation::LandscapeRight)
+    );
+
+    // The lease's end turns the screen upright before the session ends.
+    mac.host.close(&on).await.unwrap();
+    let log = mac.fixture.log();
+    assert!(
+        log[log.len() - 2].starts_with("orientation portrait --platform ios"),
+        "{log:?}"
+    );
+    assert!(log[log.len() - 1].starts_with("close --platform ios"));
+    let again = LeaseTarget {
+        lease: on.lease,
+        target: on.target.clone(),
+    };
+    assert_eq!(
+        mac.host.rotate(&again, None, wait).await,
+        Ok(Orientation::Portrait)
+    );
 }
 
 #[tokio::test]

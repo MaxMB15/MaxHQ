@@ -559,6 +559,59 @@ describe("queued messages", () => {
 		expect(bubbles()[0]).toHaveTextContent("Queued, sends when this turn ends");
 	});
 
+	// An agent's reports piled up while it waited on a question once pushed
+	// the question and the box out of the pane.
+	it("keeps the list to a third of the window, scrolling, and stays at the newest", async () => {
+		const many = Array.from({ length: 12 }, (_, at) =>
+			queuedMessage(`q${at}`, `Report ${at}`, at + 1)
+		);
+		const spies = [
+			vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(2000),
+			vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300),
+		];
+		try {
+			renderComposer({ agent: busy, queued: many });
+			await findTextbox();
+			const list = screen.getByRole("list", { name: "Queued messages" });
+			expect(list).toHaveClass("overflow-y-auto");
+			expect(list.style.maxHeight).toBe("33vh");
+			expect(list.scrollTop).toBe(2000);
+			expect(bubbles()).toHaveLength(12);
+		} finally {
+			spies.forEach((spy) => spy.mockRestore());
+		}
+	});
+
+	it("shows six lines of a long message until Show more opens it", async () => {
+		const long = Array.from({ length: 40 }, (_, at) => `Line ${at + 1}`).join("\n");
+		const spies = [
+			vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(800),
+			vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120),
+		];
+		try {
+			renderComposer({ agent: busy, queued: [queuedMessage("q1", long, 4)] });
+			await findTextbox();
+			const text = screen.getByText(/^Line 1\s+Line 2/);
+			expect(text).toHaveClass("line-clamp-6");
+
+			fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+			expect(text).not.toHaveClass("line-clamp-6");
+			const less = screen.getByRole("button", { name: "Show less" });
+			expect(less).toHaveAttribute("aria-expanded", "true");
+
+			fireEvent.click(less);
+			expect(text).toHaveClass("line-clamp-6");
+		} finally {
+			spies.forEach((spy) => spy.mockRestore());
+		}
+	});
+
+	it("offers no Show more when the whole message shows", async () => {
+		renderComposer({ agent: busy, queued });
+		await findTextbox();
+		expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+	});
+
 	it("takes a message back for editing, attachments and all", async () => {
 		const { source } = renderComposer({ agent: busy, queued });
 		const textbox = await findTextbox();

@@ -4,6 +4,10 @@
 //! Runs `sdkmanager` and answers its prompts one at a time: yes to its
 //! offer to show the licences, yes to a licence only when the record holds
 //! its ID and the SHA-256 of the text it shows, and no to anything else.
+//!
+//! Only Google's Java `sdkmanager` asks, which command-line tools 22.0 and
+//! earlier ship. [`asks_for_licences`] tells it from the one in 23.0 and
+//! later, which hands off to the Android CLI and asks nothing.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -22,12 +26,36 @@ const TAIL: usize = 400;
 /// How much output since the last answer is kept to read a question from.
 const SINCE: usize = 1 << 20;
 
+/// The class Google's Java `sdkmanager` runs, which its launchers name:
+/// the shell script and the Windows batch file alike.
+const JAVA_TOOL: &str = "com.android.sdklib.tool.sdkmanager.SdkManagerCli";
+
+/// Whether the `sdkmanager` launcher whose text is `launcher` runs Google's
+/// Java tool, which shows each licence and waits for an answer. The one in
+/// command-line tools 23.0 and later runs the Android CLI instead, which
+/// says `--licenses` is no longer needed and accepts every licence an
+/// install needs without showing it.
+pub fn asks_for_licences(launcher: &str) -> bool {
+    launcher.contains(JAVA_TOOL)
+}
+
+/// The folder in the SDK's folder `root` that `sdkmanager` keeps its own
+/// files in, such as its cache of Google's package lists, as
+/// `ANDROID_USER_HOME`. They'd go in `~/.android` otherwise, where removing
+/// the SDK wouldn't take them.
+pub fn user_home(root: &str) -> String {
+    format!("{root}/.maxhq-user")
+}
+
 /// One run.
 pub struct Run<'a> {
     /// `sdkmanager` itself.
     pub program: String,
     /// The SDK's folder.
     pub root: String,
+    /// The folder it keeps its own files in, as [`user_home`] names it
+    /// for the SDK's folder.
+    pub user_home: String,
     /// The Java it runs on.
     pub java_home: PathBuf,
     /// What it's asked to do, after `--sdk_root`.
@@ -46,6 +74,8 @@ pub struct Ran {
     /// The licences it showed that the record doesn't hold, which were
     /// answered no.
     pub declined: Vec<PendingLicence>,
+    /// How many licences it showed, accepted or not.
+    pub shown: usize,
     /// Whether it exited 0.
     pub success: bool,
     /// The end of what it printed, for a failure to quote.
@@ -74,7 +104,11 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
         .args(&run.args)
         .env("JAVA_HOME", &run.java_home)
         .env("ANDROID_HOME", &run.root)
+        .env("ANDROID_USER_HOME", &run.user_home)
+        // Older names for these, which could point somewhere else.
         .env_remove("ANDROID_SDK_ROOT")
+        .env_remove("ANDROID_SDK_HOME")
+        .env_remove("ANDROID_PREFS_ROOT")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -94,6 +128,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
     });
 
     let mut declined = Vec::new();
+    let mut shown = 0;
     let mut tail = String::new();
     let talk = async {
         // What it printed since the last answer.
@@ -126,6 +161,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
             let yes = match prompt {
                 Prompt::Review => true,
                 Prompt::Licence(licence) => {
+                    shown += 1;
                     let yes = holds(&run.accepted, &licence.id, &licence.text_sha256);
                     if !yes && !declined.contains(&licence) {
                         declined.push(licence);
@@ -148,6 +184,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
     keep_tail(&mut tail, &errors);
     Ok(Ran {
         declined,
+        shown,
         success: status.success(),
         tail: tail.split_whitespace().collect::<Vec<_>>().join(" "),
     })
@@ -196,6 +233,10 @@ fn licence(text: &str) -> Option<PendingLicence> {
     let lines: Vec<&str> = text
         .split('\n')
         .map(|line| line.trim_end_matches('\r'))
+        // What a terminal shows of a line a progress bar wrote over: an
+        // install prints `License <id>:` straight after its last
+        // `... Computing updates...\r`.
+        .map(|line| line.rsplit('\r').next().unwrap_or(line))
         .collect();
     let (at, id) = lines
         .iter()
@@ -286,5 +327,145 @@ mod tests {
         keep_tail(&mut tail, "end");
         assert_eq!(tail.len(), TAIL);
         assert!(tail.ends_with("end"));
+    }
+
+    // What command-line tools 22.0 and 24.0 printed and shipped, captured
+    // on a Mac in December 2026. Licence texts are cut to their first and
+    // last lines; the rest is as printed.
+
+    /// 22.0's `sdkmanager --licenses` up to its first question.
+    const REVIEW_22: &str = "8 of 8 SDK package licenses not accepted.\n\
+        Review licenses that have not been accepted (y/N)? ";
+
+    /// 22.0's first licence, after the answer to [`REVIEW_22`].
+    const FIRST_22: &str = "1/8: License android-googletv-license:\n\
+        ---------------------------------------\n\
+        Terms and Conditions\n\
+        \n\
+        This is the Google TV Add-on for the Android Software Development Kit License Agreement.\n\
+        \n\
+        \n\
+        August 15, 2011\n\
+        ---------------------------------------\n\
+        Accept? (y/N): ";
+
+    /// 22.0's second licence, after the answer to [`FIRST_22`]: it starts
+    /// on a fresh line.
+    const SECOND_22: &str = "\n2/8: License android-googlexr-license:\n\
+        ---------------------------------------\n\
+        To get started with the Android XR Emulator System Image SDK, you must agree to the \
+        following terms and conditions.\n\
+        ---------------------------------------\n\
+        Accept? (y/N): ";
+
+    /// 22.0's last words once every licence is answered no.
+    const DONE_22: &str = "8 licenses not accepted\n\n";
+
+    /// 22.0's `sdkmanager --install platform-tools` up to its question,
+    /// when the licence wasn't accepted yet: the progress bar and the
+    /// licence share a line, split by a carriage return. Answered no, it
+    /// skips the package and still exits 0.
+    const INSTALL_ASKS_22: &str =
+        "[=                                      ] 3% Fetch remote repository...         \r\
+        [===                                    ] 10% Computing updates...              \r\
+        License android-sdk-license:\n\
+        ---------------------------------------\n\
+        Terms and Conditions\n\
+        \n\
+        This is the Android Software Development Kit License Agreement\n\
+        \n\
+        \n\
+        January 16, 2019\n\
+        ---------------------------------------\n\
+        Accept? (y/N): ";
+
+    /// The line 22.0's `sdkmanager` (and 21.0's) runs Java with.
+    const LAUNCHER_22: &str = r#"eval set -- $DEFAULT_JVM_OPTS $JAVA_OPTS $SDKMANAGER_OPTS -classpath "\"$CLASSPATH\"" com.android.sdklib.tool.sdkmanager.SdkManagerCli "$APP_ARGS""#;
+
+    /// The same line in 22.0's `sdkmanager.bat`.
+    const LAUNCHER_22_WINDOWS: &str = r#""%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %SDKMANAGER_OPTS%  -classpath "%CLASSPATH%" com.android.sdklib.tool.sdkmanager.SdkManagerCli %CMD_LINE_ARGS%"#;
+
+    /// How 24.0's `sdkmanager` (and 23.0's) runs anything, and what it
+    /// does with `--licenses`.
+    const LAUNCHER_24: &str = r#"run_android_cli() {
+  if [ -n "$ANDROID_CLI_BIN" ]; then
+    LEGACY_SDKMANAGER=1 "$ANDROID_CLI_BIN" --sdk="$SDK_ROOT" sdk "$@"
+    return $?
+  fi
+  LEGACY_SDKMANAGER=1 "$SCRIPT_DIR/android" --sdk="$SDK_ROOT" sdk "$@"
+  return $?
+}
+    --licenses)
+      echo "Warning: The --licenses option is no longer needed." >&2
+      LICENSES_CONFIGURED="true"
+      ;;
+"#;
+
+    /// What 24.0's `sdkmanager --licenses` printed, all of it on stderr,
+    /// before it exited 0.
+    const LICENCES_24: &str = "WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. \
+        Android CLI will be used instead.\n\
+        The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' \
+        is the replacement for 'sdkmanager'.\n\
+        To learn more about the Android CLI and how to use it, see the documentation \
+        (https://d.android.com/tools/agents/android-cli)\n\
+        \n\
+        Tip: For the best experience using Android CLI with agents, we strongly recommend \
+        running android init to install the necessary skills and resources.\n\
+        \n\
+        Warning: The --licenses option is no longer needed.\n";
+
+    /// What 24.0's `sdkmanager --install platform-tools` printed on
+    /// stdout, having accepted the licence without asking.
+    const INSTALL_24: &str =
+        "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip...\n\
+        Unzipping platform-tools......\n";
+
+    #[test]
+    fn the_java_tool_s_questions_read_as_22_0_prints_them() {
+        assert_eq!(prompt(REVIEW_22), Some(Prompt::Review));
+        for (shown, id, first, last) in [
+            (
+                FIRST_22,
+                "android-googletv-license",
+                "Terms and Conditions",
+                "August 15, 2011",
+            ),
+            (
+                SECOND_22,
+                "android-googlexr-license",
+                "To get started",
+                "terms and conditions.",
+            ),
+            (
+                INSTALL_ASKS_22,
+                "android-sdk-license",
+                "Terms and Conditions",
+                "January 16, 2019",
+            ),
+        ] {
+            let Some(Prompt::Licence(licence)) = prompt(shown) else {
+                panic!("no licence in {shown}");
+            };
+            assert_eq!(licence.id, id);
+            assert!(licence.text.starts_with(first), "{}", licence.text);
+            assert!(licence.text.ends_with(last), "{}", licence.text);
+            assert!(!licence.text.contains("---"), "{}", licence.text);
+            assert!(!licence.text.contains('\r'), "{}", licence.text);
+        }
+        assert_eq!(prompt(DONE_22), None);
+    }
+
+    #[test]
+    fn only_google_s_java_sdkmanager_asks_for_licences() {
+        assert!(asks_for_licences(LAUNCHER_22));
+        assert!(asks_for_licences(LAUNCHER_22_WINDOWS));
+        assert!(!asks_for_licences(LAUNCHER_24));
+        assert!(!asks_for_licences(""));
+        // 24.0 asks nothing, so there's nothing to answer and nothing to
+        // read a licence from.
+        assert_eq!(prompt(LICENCES_24), None);
+        assert_eq!(prompt(INSTALL_24), None);
+        assert_eq!(percent(INSTALL_24), None);
     }
 }

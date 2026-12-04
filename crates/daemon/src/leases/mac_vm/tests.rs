@@ -163,6 +163,32 @@ impl Links for FakeLinks {
                     result: Ok(()),
                 }
             }
+            HostToGuest::LeaseKeys {
+                req,
+                keys,
+                repeat,
+                timeout_seconds,
+                ..
+            } => {
+                let keys: Vec<_> = keys.iter().map(ToString::to_string).collect();
+                let keys = keys.join(" ");
+                note(
+                    &self.log,
+                    format!("keys {keys} x{repeat} {timeout_seconds}s"),
+                );
+                GuestToHost::LeaseDone {
+                    req,
+                    result: Ok(()),
+                }
+            }
+            HostToGuest::LeaseRotate { req, to, .. } => {
+                let name = to.map_or("current", Orientation::name);
+                note(&self.log, format!("rotate {name}"));
+                GuestToHost::LeaseTurned {
+                    req,
+                    result: Ok(to.unwrap_or(Orientation::LandscapeLeft)),
+                }
+            }
             HostToGuest::LeaseClose { req, .. } => {
                 note(&self.log, "close".into());
                 GuestToHost::LeaseDone {
@@ -322,6 +348,39 @@ async fn a_lease_resumes_a_clone_of_the_base_and_deletes_it_at_the_end() {
     let gone = s.macos.run(&on, &command, Duration::from_secs(5)).await;
     assert_eq!(gone.unwrap_err(), "That lease's VM isn't running.");
     assert!(s.folder.join(BASE).join(bundle::STATE).exists());
+}
+
+#[tokio::test]
+async fn keys_and_turns_go_to_the_vms_guest() {
+    let s = setup();
+    s.base();
+    let on = target("keys");
+    s.ios.start(on.lease).await.unwrap();
+    s.calls();
+    let wait = Duration::from_secs(20);
+    let keys = [
+        KeyPress::parse("Cmd+Z").unwrap(),
+        KeyPress::parse("Backspace").unwrap(),
+    ];
+    s.ios.keys(&on, &keys, 3, wait).await.unwrap();
+    let turned = s
+        .ios
+        .rotate(&on, Some(Orientation::PortraitUpsideDown), wait)
+        .await;
+    assert_eq!(turned, Ok(Orientation::PortraitUpsideDown));
+    let now = s.ios.rotate(&on, None, wait).await;
+    assert_eq!(now, Ok(Orientation::LandscapeLeft));
+    assert_eq!(
+        s.calls(),
+        [
+            "keys Cmd+Z Backspace x3 20s",
+            "rotate portrait-upside-down",
+            "rotate current"
+        ]
+    );
+    s.ios.close(&on).await.unwrap();
+    let gone = s.ios.keys(&on, &keys, 1, wait).await;
+    assert_eq!(gone.unwrap_err(), "That lease's VM isn't running.");
 }
 
 #[tokio::test]

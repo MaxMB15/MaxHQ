@@ -17,9 +17,12 @@ use maxhq_hold::RunAs;
 use maxhq_protocol::agents::ToolImage;
 use maxhq_protocol::guest::{GuestToHost, HostToGuest, MAX_MESSAGE_LEN};
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::RunOutput;
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput};
 
+use crate::agent_device::allow::Platform;
 use crate::agent_device::{self, AgentDevice, Target};
+use crate::leases::input::{NO_KEYS, NO_TURNS};
+use crate::leases::sim_keys::{Keyboard, SimScreen};
 
 /// What a guest that isn't a test host answers.
 pub(crate) const NOT_A_TEST_HOST: &str = "This machine isn't a test host.";
@@ -33,6 +36,27 @@ pub(crate) trait TestHost: Send + Sync + 'static {
         command: Vec<String>,
         timeout: Duration,
     ) -> BoxFuture<'_, Result<RunOutput, String>>;
+    /// Presses `keys`, `repeat` times over, for `lease`, within
+    /// `timeout`. A host with no keyboard refuses.
+    fn keys(
+        &self,
+        _lease: LeaseId,
+        _keys: Vec<KeyPress>,
+        _repeat: u16,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Err(NO_KEYS.to_owned()) })
+    }
+    /// Turns `lease`'s screen to `to`, or says which way it is when `to`
+    /// is none. A host with no screen to turn refuses.
+    fn rotate(
+        &self,
+        _lease: LeaseId,
+        _to: Option<Orientation>,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<Orientation, String>> {
+        Box::pin(async { Err(NO_TURNS.to_owned()) })
+    }
     /// A PNG of the screen `lease` drives.
     fn screenshot(&self, lease: LeaseId) -> BoxFuture<'_, Result<Vec<u8>, String>>;
     /// Installs the upload at `path` for `lease`.
@@ -60,6 +84,33 @@ pub(crate) async fn answer(
                 None => Err(refused()),
             };
             GuestToHost::LeaseRan { req, result }
+        }
+        HostToGuest::LeaseKeys {
+            req,
+            lease,
+            keys,
+            repeat,
+            timeout_seconds,
+        } => {
+            let timeout = Duration::from_secs(timeout_seconds.min(MAX_RUN_SECONDS).into());
+            let result = match host {
+                Some(host) => host.keys(lease, keys, repeat, timeout).await,
+                None => Err(refused()),
+            };
+            GuestToHost::LeaseDone { req, result }
+        }
+        HostToGuest::LeaseRotate {
+            req,
+            lease,
+            to,
+            timeout_seconds,
+        } => {
+            let timeout = Duration::from_secs(timeout_seconds.min(MAX_RUN_SECONDS).into());
+            let result = match host {
+                Some(host) => host.rotate(lease, to, timeout).await,
+                None => Err(refused()),
+            };
+            GuestToHost::LeaseTurned { req, result }
         }
         HostToGuest::LeaseScreenshot { req, lease } => {
             let result = match host {
@@ -112,13 +163,25 @@ fn encoded(png: &[u8]) -> Result<ToolImage, String> {
 pub(crate) struct Device {
     agent: AgentDevice,
     target: Target,
+    screen: SimScreen,
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl Device {
-    /// Leases drive `target` with `agent`.
-    pub(crate) fn new(agent: AgentDevice, target: Target) -> Self {
-        Self { agent, target }
+    /// Leases drive `target` with `agent`, and a Simulator's keys go
+    /// through `keyboard`.
+    pub(crate) fn new(agent: AgentDevice, target: Target, keyboard: Arc<dyn Keyboard>) -> Self {
+        Self {
+            agent,
+            target,
+            screen: SimScreen::new(keyboard),
+        }
+    }
+
+    /// Whether the target is a Simulator, the one kind this presses keys
+    /// and turns for.
+    fn simulator(&self) -> bool {
+        self.target.platform == Platform::Ios
     }
 }
 
@@ -133,6 +196,40 @@ impl TestHost for Device {
             let session = agent_device::session(lease);
             self.agent
                 .run(&self.target, &session, &command, timeout)
+                .await
+        })
+    }
+
+    fn keys(
+        &self,
+        _lease: LeaseId,
+        keys: Vec<KeyPress>,
+        repeat: u16,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            if !self.simulator() {
+                return Err(NO_KEYS.to_owned());
+            }
+            self.screen
+                .keys(&self.target.id, &keys, repeat, timeout)
+                .await
+        })
+    }
+
+    fn rotate(
+        &self,
+        lease: LeaseId,
+        to: Option<Orientation>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Orientation, String>> {
+        Box::pin(async move {
+            if !self.simulator() {
+                return Err(NO_TURNS.to_owned());
+            }
+            let session = agent_device::session(lease);
+            self.screen
+                .rotate(&self.agent, &self.target, &session, to, timeout)
                 .await
         })
     }
@@ -154,6 +251,9 @@ impl TestHost for Device {
     fn close(&self, lease: LeaseId) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let session = agent_device::session(lease);
+            self.screen
+                .upright(&self.agent, &self.target, &session)
+                .await;
             self.agent.close(&self.target, &session).await
         })
     }
@@ -353,6 +453,115 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(home.join("tool.bin")).unwrap(),
             "bytes"
+        );
+    }
+
+    #[tokio::test]
+    async fn keys_and_turns_need_a_simulator_or_emulator() {
+        let lease = LeaseId::derive("lease");
+        let keys = HostToGuest::LeaseKeys {
+            req: 4,
+            lease,
+            keys: vec![KeyPress::parse("Enter").unwrap()],
+            repeat: 1,
+            timeout_seconds: 10,
+        };
+        let rotate = HostToGuest::LeaseRotate {
+            req: 5,
+            lease,
+            to: Some(Orientation::LandscapeLeft),
+            timeout_seconds: 10,
+        };
+        let pressed = |result: Result<(), &str>| {
+            Some(GuestToHost::LeaseDone {
+                req: 4,
+                result: result.map_err(str::to_owned),
+            })
+        };
+        let turned = |result: Result<Orientation, &str>| {
+            Some(GuestToHost::LeaseTurned {
+                req: 5,
+                result: result.map_err(str::to_owned),
+            })
+        };
+        assert_eq!(
+            answer(None, keys.clone()).await,
+            pressed(Err(NOT_A_TEST_HOST))
+        );
+        assert_eq!(
+            answer(None, rotate.clone()).await,
+            turned(Err(NOT_A_TEST_HOST))
+        );
+        let dir = TempDir::new();
+        let host: Arc<dyn TestHost> = Arc::new(Linux::here(dir.path().to_owned()));
+        assert_eq!(answer(Some(&host), keys).await, pressed(Err(NO_KEYS)));
+        assert_eq!(answer(Some(&host), rotate).await, turned(Err(NO_TURNS)));
+    }
+
+    /// A keyboard that logs what it's asked to press.
+    #[derive(Default)]
+    struct FakeKeyboard {
+        pressed: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Keyboard for FakeKeyboard {
+        fn press<'a>(
+            &'a self,
+            udid: &'a str,
+            events: &'a [String],
+            _timeout: Duration,
+        ) -> BoxFuture<'a, Result<(), String>> {
+            let line = format!("{udid} {}", events.join(" "));
+            self.pressed.lock().unwrap().push(line);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_vms_simulator_presses_keys_turns_and_turns_back_at_the_end() {
+        let fixture = crate::agent_device::tests::Fixture::new(&[]).await;
+        let keyboard = Arc::new(FakeKeyboard::default());
+        let target = Target {
+            platform: Platform::Ios,
+            id: "SIM-1".to_owned(),
+        };
+        let device = Device::new(
+            AgentDevice::new(fixture.config.clone()),
+            target,
+            keyboard.clone(),
+        );
+        let host: Arc<dyn TestHost> = Arc::new(device);
+        let lease = LeaseId::derive("lease");
+        let wait = Duration::from_secs(10);
+        let backspace = vec![KeyPress::parse("Backspace").unwrap()];
+        host.keys(lease, backspace, 3, wait).await.unwrap();
+        assert_eq!(
+            *keyboard.pressed.lock().unwrap(),
+            ["SIM-1 d2a u2a d2a u2a d2a u2a"]
+        );
+        let left = Some(Orientation::LandscapeLeft);
+        assert_eq!(
+            host.rotate(lease, left, wait).await,
+            Ok(Orientation::LandscapeLeft)
+        );
+        assert_eq!(
+            host.rotate(lease, None, wait).await,
+            Ok(Orientation::LandscapeLeft)
+        );
+        host.close(lease).await.unwrap();
+        let log = fixture.log();
+        let turns: Vec<_> = log
+            .iter()
+            .filter(|line| line.starts_with("orientation ") || line.starts_with("close "))
+            .map(|line| line.split(" --").next().unwrap())
+            .collect();
+        assert_eq!(
+            turns,
+            [
+                "orientation landscape-left",
+                "orientation portrait",
+                "close"
+            ]
         );
     }
 

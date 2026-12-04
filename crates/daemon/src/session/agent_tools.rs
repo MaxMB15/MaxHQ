@@ -55,7 +55,7 @@ use super::idem::{Outcome, Seen};
 use super::lookups::Take;
 use super::reach::reach_word;
 use super::vendors::speaks_acp;
-use super::{refused, Input, Manager};
+use super::{is_queued, refused, Input, Manager};
 use crate::agents::{self, AgentKey, KeyRecord, PeerCalls};
 use crate::db::Db;
 use crate::drive::{self, Place, PlaceHost, ToolDone, ToolResult};
@@ -140,6 +140,10 @@ pub(super) struct AgentTools {
     /// When a permission here last changed, which clients read the
     /// permissions again on.
     pub(super) changed_at: Option<Timestamp>,
+    /// The text of the last note queued for each caller here about each
+    /// agent it started, as the caller and the agent. Kept in memory, so
+    /// after a restart one note may come twice.
+    pub(super) woken: HashMap<(AgentId, AgentId), String>,
 }
 
 impl AgentTools {
@@ -179,6 +183,7 @@ impl AgentTools {
             lease_once: HashSet::new(),
             start_once: HashSet::new(),
             changed_at: None,
+            woken: HashMap::new(),
         }
     }
 
@@ -1786,7 +1791,7 @@ impl Manager {
         };
         if here {
             self.reply_sent(parent);
-            return self.send_own(parent, wake_message(&wake));
+            return self.queue_wake(&wake);
         }
         // The caller is on another device, which gets the wake over its
         // link. A lost one is only a missed nudge: read_agent still works.
@@ -1813,8 +1818,34 @@ impl Manager {
             return Err(NOT_ALLOWED.into());
         }
         self.reply_sent(wake.parent);
-        self.send_own(wake.parent, wake_message(&wake));
+        self.queue_wake(&wake);
         Ok(())
+    }
+
+    /// Queues a wake for its caller here. A note about the same agent
+    /// still waiting in the caller's queue makes way for it, so the caller
+    /// keeps one note per agent, the latest. The old note's text holds a
+    /// tag nobody else knows, so only that note matches it. One already
+    /// delivered or removed is left alone.
+    fn queue_wake(&mut self, wake: &PeerWake) {
+        let message = wake_message(wake);
+        let pair = (wake.parent, wake.agent);
+        if let Some(text) = self.agent_tools.woken.remove(&pair) {
+            let waiting = self.timelines.get(&wake.parent).and_then(|timeline| {
+                timeline
+                    .kept()
+                    .find(|item| {
+                        is_queued(item)
+                            && matches!(&item.body, ItemBody::UserMessage { text: queued, .. } if *queued == text)
+                    })
+                    .map(|item| item.id.clone())
+            });
+            if let Some(item) = waiting {
+                self.cancel_own(wake.parent, item);
+            }
+        }
+        self.agent_tools.woken.insert(pair, message.text.clone());
+        self.send_own(wake.parent, message);
     }
 
     /// The agent as it stands now: held, or as the hub has it.

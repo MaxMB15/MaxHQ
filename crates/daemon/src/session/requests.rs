@@ -1208,6 +1208,18 @@ impl Manager {
         ));
     }
 
+    /// Takes back a queued message on MaxHQ's own behalf, as Remove does.
+    pub(super) fn cancel_own(&mut self, lead: AgentId, item: ItemId) {
+        let key = internal_key();
+        self.internal.insert(key, Internal::Plain);
+        if let Some(outcome) = self.route(key, lead, Ask::Cancel(item)) {
+            self.internal.remove(&key);
+            if outcome != ActionOutcome::Done {
+                tracing::warn!(?outcome, %lead, "couldn't take back a queued message");
+            }
+        }
+    }
+
     /// Acts on a held agent. A stopped or paused agent comes back for a
     /// message, and settings changed while it's down apply when it does.
     fn route(&mut self, key: IdempotencyKey, agent: AgentId, ask: Ask) -> Option<ActionOutcome> {

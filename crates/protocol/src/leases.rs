@@ -336,6 +336,247 @@ pub struct RunOutput {
     pub timed_out: bool,
 }
 
+/// A key a lease presses. Letters and digits are the keys a US keyboard
+/// has for them, so `Char('z')` is the Z key, and Shift is its own flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    /// Deletes back, the Mac's delete key.
+    Backspace,
+    /// Deletes forward.
+    Delete,
+    /// Return.
+    Enter,
+    /// Tab.
+    Tab,
+    /// Escape.
+    Escape,
+    /// The space bar.
+    Space,
+    /// The up arrow.
+    Up,
+    /// The down arrow.
+    Down,
+    /// The left arrow.
+    Left,
+    /// The right arrow.
+    Right,
+    /// Home.
+    Home,
+    /// End.
+    End,
+    /// Page Up.
+    PageUp,
+    /// Page Down.
+    PageDown,
+    /// A letter `a` to `z` or a digit `0` to `9`, in lower case.
+    Char(char),
+}
+
+impl Key {
+    /// The named keys, each with its name.
+    const NAMED: [(Key, &'static str); 14] = [
+        (Key::Backspace, "Backspace"),
+        (Key::Delete, "Delete"),
+        (Key::Enter, "Enter"),
+        (Key::Tab, "Tab"),
+        (Key::Escape, "Escape"),
+        (Key::Space, "Space"),
+        (Key::Up, "Up"),
+        (Key::Down, "Down"),
+        (Key::Left, "Left"),
+        (Key::Right, "Right"),
+        (Key::Home, "Home"),
+        (Key::End, "End"),
+        (Key::PageUp, "PageUp"),
+        (Key::PageDown, "PageDown"),
+    ];
+
+    /// Other names agents use for them, after [`squash`].
+    const ALIASES: [(&'static str, Key); 15] = [
+        ("del", Key::Delete),
+        ("forwarddelete", Key::Delete),
+        ("return", Key::Enter),
+        ("esc", Key::Escape),
+        ("arrowup", Key::Up),
+        ("uparrow", Key::Up),
+        ("arrowdown", Key::Down),
+        ("downarrow", Key::Down),
+        ("arrowleft", Key::Left),
+        ("leftarrow", Key::Left),
+        ("arrowright", Key::Right),
+        ("rightarrow", Key::Right),
+        ("pgup", Key::PageUp),
+        ("pgdn", Key::PageDown),
+        ("pgdown", Key::PageDown),
+    ];
+
+    /// The key with this name or alias, or this one letter or digit, in
+    /// any case and with or without spaces, `_` or `-`.
+    pub fn named(name: &str) -> Option<Key> {
+        let name = squash(name);
+        let mut chars = name.chars();
+        if let (Some(only), None) = (chars.next(), chars.next()) {
+            return only.is_ascii_alphanumeric().then_some(Key::Char(only));
+        }
+        Key::NAMED
+            .into_iter()
+            .find(|(_, known)| known.eq_ignore_ascii_case(&name))
+            .map(|(key, _)| key)
+            .or_else(|| {
+                Key::ALIASES
+                    .into_iter()
+                    .find(|(alias, _)| *alias == name)
+                    .map(|(_, key)| key)
+            })
+    }
+}
+
+impl std::fmt::Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Key::Char(c) => write!(f, "{}", c.to_ascii_uppercase()),
+            key => {
+                let (_, name) = Key::NAMED
+                    .into_iter()
+                    .find(|(named, _)| named == key)
+                    .expect("every key but Char is named");
+                f.write_str(name)
+            }
+        }
+    }
+}
+
+/// One key pressed with the modifiers held for it, such as Cmd+Z.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct KeyPress {
+    /// The key.
+    pub key: Key,
+    /// Whether Ctrl is held.
+    #[serde(default)]
+    pub ctrl: bool,
+    /// Whether Alt, the Mac's Option, is held.
+    #[serde(default)]
+    pub alt: bool,
+    /// Whether Shift is held.
+    #[serde(default)]
+    pub shift: bool,
+    /// Whether Cmd is held, Meta on Android.
+    #[serde(default)]
+    pub cmd: bool,
+}
+
+impl KeyPress {
+    /// The key alone.
+    pub fn plain(key: Key) -> KeyPress {
+        KeyPress {
+            key,
+            ctrl: false,
+            alt: false,
+            shift: false,
+            cmd: false,
+        }
+    }
+
+    /// Whether a modifier is held.
+    pub fn modified(&self) -> bool {
+        self.ctrl || self.alt || self.shift || self.cmd
+    }
+
+    /// A press as agents write it: modifiers, then the key, joined by `+`,
+    /// such as `Cmd+Z`, `ctrl+a` or `Shift+Left`. Ctrl is also `Control`,
+    /// Alt `Option`, and Cmd `Command` or `Meta`.
+    pub fn parse(text: &str) -> Option<KeyPress> {
+        let mut parts = text.split('+').collect::<Vec<_>>();
+        let mut press = KeyPress::plain(Key::named(parts.pop()?)?);
+        for part in parts {
+            let held = match squash(part).as_str() {
+                "ctrl" | "control" => &mut press.ctrl,
+                "alt" | "option" | "opt" => &mut press.alt,
+                "shift" => &mut press.shift,
+                "cmd" | "command" | "meta" => &mut press.cmd,
+                _ => return None,
+            };
+            *held = true;
+        }
+        Some(press)
+    }
+}
+
+impl std::fmt::Display for KeyPress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let held = [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+            (self.cmd, "Cmd+"),
+        ];
+        for (on, name) in held {
+            if on {
+                f.write_str(name)?;
+            }
+        }
+        write!(f, "{}", self.key)
+    }
+}
+
+/// A name in lower case without spaces, `_` or `-`.
+fn squash(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(c, ' ' | '_' | '-'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Which way up a lease's screen is. The names are agent-device's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Orientation {
+    /// Upright.
+    Portrait,
+    /// Upside down.
+    PortraitUpsideDown,
+    /// Turned a quarter to the left, so the top of the screen is on the
+    /// left.
+    LandscapeLeft,
+    /// Turned a quarter to the right, so the top of the screen is on the
+    /// right.
+    LandscapeRight,
+}
+
+impl Orientation {
+    /// Every orientation.
+    pub const ALL: [Orientation; 4] = [
+        Orientation::Portrait,
+        Orientation::PortraitUpsideDown,
+        Orientation::LandscapeLeft,
+        Orientation::LandscapeRight,
+    ];
+
+    /// Its name in the lease tools, such as `landscape-left`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Orientation::Portrait => "portrait",
+            Orientation::PortraitUpsideDown => "portrait-upside-down",
+            Orientation::LandscapeLeft => "landscape-left",
+            Orientation::LandscapeRight => "landscape-right",
+        }
+    }
+
+    /// The orientation with this name, or with `left`, `right` or
+    /// `upside-down`, in any case and with `_` for `-`.
+    pub fn named(name: &str) -> Option<Orientation> {
+        let name = name.trim().to_ascii_lowercase().replace('_', "-");
+        match name.as_str() {
+            "left" => return Some(Orientation::LandscapeLeft),
+            "right" => return Some(Orientation::LandscapeRight),
+            "upside-down" => return Some(Orientation::PortraitUpsideDown),
+            _ => {}
+        }
+        Orientation::ALL.into_iter().find(|o| o.name() == name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,5 +672,92 @@ mod tests {
             serde_json::to_value(LeaseEnd::EndedByYou).unwrap(),
             json!("ended_by_you")
         );
+    }
+
+    #[test]
+    fn every_key_reads_back_from_its_name() {
+        let mut keys: Vec<Key> = Key::NAMED.iter().map(|(key, _)| *key).collect();
+        keys.extend(('a'..='z').chain('0'..='9').map(Key::Char));
+        for key in keys {
+            assert_eq!(Key::named(&key.to_string()), Some(key), "{key}");
+            let press = KeyPress {
+                ctrl: true,
+                alt: true,
+                shift: true,
+                cmd: true,
+                ..KeyPress::plain(key)
+            };
+            assert_eq!(KeyPress::parse(&press.to_string()), Some(press));
+            let back: KeyPress =
+                serde_json::from_value(serde_json::to_value(press).unwrap()).unwrap();
+            assert_eq!(back, press);
+        }
+    }
+
+    #[test]
+    fn presses_read_the_way_agents_write_them() {
+        let cmd_z = KeyPress {
+            cmd: true,
+            ..KeyPress::plain(Key::Char('z'))
+        };
+        for text in ["Cmd+Z", "cmd+z", "Command+Z", "Meta+z", " CMD + Z "] {
+            assert_eq!(KeyPress::parse(text.trim()), Some(cmd_z), "{text}");
+        }
+        assert_eq!(
+            KeyPress::parse("Ctrl+Shift+Left"),
+            Some(KeyPress {
+                ctrl: true,
+                shift: true,
+                ..KeyPress::plain(Key::Left)
+            })
+        );
+        assert_eq!(
+            KeyPress::parse("Option+Backspace"),
+            Some(KeyPress {
+                alt: true,
+                ..KeyPress::plain(Key::Backspace)
+            })
+        );
+        let aliases = [
+            ("Return", Key::Enter),
+            ("esc", Key::Escape),
+            ("ArrowUp", Key::Up),
+            ("down_arrow", Key::Down),
+            ("Forward Delete", Key::Delete),
+            ("page-down", Key::PageDown),
+            ("PgUp", Key::PageUp),
+            ("del", Key::Delete),
+        ];
+        for (name, key) in aliases {
+            assert_eq!(Key::named(name), Some(key), "{name}");
+        }
+        for wrong in ["", "+", "Ctrl+", "Hyper+A", "!", "é", "F13", "A+B", "Shift"] {
+            assert_eq!(KeyPress::parse(wrong), None, "{wrong}");
+        }
+        assert_eq!(cmd_z.to_string(), "Cmd+Z");
+        assert!(!KeyPress::plain(Key::Tab).modified());
+        assert!(cmd_z.modified());
+    }
+
+    #[test]
+    fn orientations_have_agent_devices_names() {
+        for to in Orientation::ALL {
+            assert_eq!(serde_json::to_value(to).unwrap(), json!(to.name()));
+            assert_eq!(Orientation::named(to.name()), Some(to));
+        }
+        assert_eq!(
+            Orientation::named(" Landscape_Left "),
+            Some(Orientation::LandscapeLeft)
+        );
+        assert_eq!(
+            Orientation::named("right"),
+            Some(Orientation::LandscapeRight)
+        );
+        assert_eq!(
+            Orientation::named("upside-down"),
+            Some(Orientation::PortraitUpsideDown)
+        );
+        assert_eq!(Orientation::named("sideways"), None);
+        assert_eq!(Orientation::named("current"), None);
     }
 }

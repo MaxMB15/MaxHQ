@@ -394,6 +394,124 @@ async fn a_finished_turn_wakes_the_starter_once() {
     assert!(h.wakes(session)[2].contains("stopped"));
 }
 
+/// The caller's CLI shows `items` as it has them: waiting in its queue,
+/// or delivered.
+async fn caller_has(h: &Harness, session: SessionId, lead: AgentId, items: Vec<TimelineItem>) {
+    let say = Say {
+        timeline: items.into_iter().map(|item| upsert(lead, item)).collect(),
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+    tokio::time::sleep(QUIET).await;
+}
+
+/// `child` works a turn and ends it.
+async fn turn(h: &Harness, holder: SessionId, child: AgentId) {
+    h.moves(holder, child, Activity::Busy).await;
+    h.moves(holder, child, Activity::Idle).await;
+}
+
+#[tokio::test]
+async fn a_newer_turn_note_takes_the_place_of_one_still_queued() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Plan it")).await;
+    h.moves(session, lead, Activity::Idle).await;
+    h.grant(Actor::Agent { agent: lead }, Limits::default())
+        .await;
+    let (child, holder) = h.start_child(session, lead, "s1", json!({})).await;
+    turn(&h, holder, child).await;
+    eventually("the first note", || h.wakes(session).len() == 1).await;
+    let first = h.wakes(session)[0].clone();
+
+    // The caller is busy, so the note waits in its queue, with your own
+    // message and a note in the same words another agent sent.
+    let mimic = format!(
+        "[MaxHQ] Agent <agent-title-000000>Child</agent-title-000000> \
+         (Claude on Mac) finished its turn. Read it with read_agent, id {child}."
+    );
+    caller_has(
+        &h,
+        session,
+        lead,
+        vec![
+            queued(lead, "yours", "Hold on, one more thing"),
+            queued(lead, "note-1", &first),
+            queued(lead, "sent", &mimic),
+        ],
+    )
+    .await;
+    turn(&h, holder, child).await;
+    eventually("the second note", || h.wakes(session).len() == 2).await;
+    h.logged("cancel note-1").await;
+    let log = h.vendors.log();
+    let cancel = log.iter().position(|entry| entry == "cancel note-1");
+    let second = log
+        .iter()
+        .rposition(|entry| entry.starts_with("send [MaxHQ]"));
+    assert!(
+        cancel < second,
+        "the old note goes before the new one: {log:?}"
+    );
+    assert_eq!(h.count("cancel "), 1, "nothing else is taken back: {log:?}");
+}
+
+#[tokio::test]
+async fn notes_about_different_agents_both_stay() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Plan it")).await;
+    h.moves(session, lead, Activity::Idle).await;
+    h.grant(Actor::Agent { agent: lead }, Limits::default())
+        .await;
+    let (a, a_holder) = h.start_child(session, lead, "s1", json!({})).await;
+    let (b, b_holder) = h.start_child(session, lead, "s2", json!({})).await;
+    turn(&h, a_holder, a).await;
+    eventually("a's note", || h.wakes(session).len() == 1).await;
+    turn(&h, b_holder, b).await;
+    eventually("b's note", || h.wakes(session).len() == 2).await;
+    let notes = h.wakes(session);
+    assert!(notes[0].contains(&a.to_string()) && notes[1].contains(&b.to_string()));
+    caller_has(
+        &h,
+        session,
+        lead,
+        vec![
+            queued(lead, "note-a", &notes[0]),
+            queued(lead, "note-b", &notes[1]),
+        ],
+    )
+    .await;
+    turn(&h, b_holder, b).await;
+    eventually("b's newer note", || h.wakes(session).len() == 3).await;
+    h.logged("cancel note-b").await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.count("cancel "), 1, "a's note stays");
+}
+
+#[tokio::test]
+async fn a_note_already_delivered_is_left_alone() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Plan it")).await;
+    h.moves(session, lead, Activity::Idle).await;
+    h.grant(Actor::Agent { agent: lead }, Limits::default())
+        .await;
+    let (child, holder) = h.start_child(session, lead, "s1", json!({})).await;
+    turn(&h, holder, child).await;
+    eventually("the first note", || h.wakes(session).len() == 1).await;
+    let first = h.wakes(session)[0].clone();
+    caller_has(&h, session, lead, vec![queued(lead, "note-1", &first)]).await;
+    // The caller's turn ends and the note goes into its next one.
+    let mut delivered = queued(lead, "note-1", &first);
+    delivered.status = ItemStatus::Completed;
+    if let ItemBody::UserMessage { delivery, .. } = &mut delivered.body {
+        *delivery = Delivery::Sent;
+    }
+    caller_has(&h, session, lead, vec![delivered]).await;
+    turn(&h, holder, child).await;
+    eventually("the second note", || h.wakes(session).len() == 2).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.count("cancel "), 0, "nothing was waiting to take back");
+}
+
 #[tokio::test]
 async fn a_wait_ends_on_done_needs_input_stopped_or_its_timeout() {
     let mut h = Harness::new();

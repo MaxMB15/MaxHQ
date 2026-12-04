@@ -157,6 +157,23 @@ export type QueuedLook = {
 	readonly files: number;
 };
 
+/** How many lines a waiting message shows until you open it. */
+export const QUEUED_LINES = 6;
+
+/**
+ * How much of the window the waiting messages take at most before they
+ * scroll, so however many wait, the conversation and the box stay in sight.
+ */
+export const QUEUED_SHARE = 1 / 3;
+
+/**
+ * Whether a scrolled list of waiting messages shows its end, where a new
+ * message keeps it: `height` is all of it, `shown` what fits and `top` how
+ * far it's scrolled.
+ */
+export const atQueueEnd = (height: number, shown: number, top: number): boolean =>
+	height - shown - top <= 8;
+
 /** How a waiting message reads in its bubble. */
 export const queuedLook = (message: QueuedMessage): QueuedLook => {
 	// An agent's excerpt goes along as an attachment, but you didn't add it.
