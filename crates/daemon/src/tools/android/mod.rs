@@ -23,7 +23,17 @@
 //!
 //! The `sdkmanager` in command-line tools 23.0 and later asks nothing: it
 //! hands off to Google's Android CLI, which accepts the licences itself.
-//! MaxHQ pins 22.0, and won't run a later one if it finds it.
+//! MaxHQ pins 22.0. Where it installed 23.0 or later before, the next
+//! install puts 22.0 in its place, and the installer keeps the old folder
+//! until the new one is whole. Command-line tools MaxHQ didn't install,
+//! left as a folder in the SDK's `cmdline-tools/latest`, are never
+//! deleted: one that hands off is refused, and one that asks is run.
+//!
+//! The SDK's `licenses` folder can hold licences nobody showed you, such
+//! as those the Android CLI accepted. So `sdkmanager` first reads every
+//! licence in a folder of its own where none is accepted, and each text
+//! your record doesn't hold waits for you, before anything installs. The
+//! SDK's own `licenses` folder is left as it is.
 
 mod licences;
 mod sdkmanager;
@@ -58,6 +68,10 @@ const IMAGE_PLATFORM: &str = "android-36";
 /// Why MaxHQ won't run an `sdkmanager` that hands off to the Android CLI.
 const HANDS_OFF: &str = "This sdkmanager hands off to Google's Android CLI, which accepts the \
                          SDK's licences without showing them to you, so MaxHQ won't run it.";
+
+/// The first command-line tools whose `sdkmanager` hands off to the
+/// Android CLI.
+const HANDS_OFF_FROM: u32 = 23;
 
 /// How the Android SDK installs on this device.
 #[derive(Clone, Debug)]
@@ -235,35 +249,57 @@ pub async fn install(
             PathBuf::from(jdk_home(layout))
         }
     };
-    say("Installing the Android command-line tools".to_owned());
+    let dir = layout.dir(&SDK);
+    match installed_tools(&dir) {
+        // The installer downloads the pinned version into a folder of its
+        // own and only then makes it current, so the old one stays in use
+        // if the download fails, and stays beside the new one after.
+        Some(old) if hands_off(&old) => {
+            tracing::info!(
+                from = %old,
+                to = defs::ANDROID_TOOLS_VERSION,
+                "replacing the Android command-line tools MaxHQ installed, whose sdkmanager \
+                 hands off to the Android CLI"
+            );
+            say(format!(
+                "Replacing the Android command-line tools {old} with {}",
+                defs::ANDROID_TOOLS_VERSION
+            ));
+        }
+        _ => say("Installing the Android command-line tools".to_owned()),
+    }
     let def = defs::plan(&SDK, false).ok_or(InstallError::NotBuilt)?;
     installer
         .ensure(&def, defs::pin(&SDK, false), &ToolPlace::Host)
         .await?;
     let root = sdk_root(layout);
-    link_tools(&root, &layout.dir(&SDK)).map_err(|err| {
+    let ours = link_tools(&root, &dir).map_err(|err| {
         InstallError::Failed(format!("MaxHQ couldn't set up the SDK folder: {err}"))
     })?;
 
-    let program = format!(
-        "{root}/cmdline-tools/latest/bin/{}",
-        program_file("sdkmanager")
-    );
+    let latest = format!("{root}/cmdline-tools/latest");
+    let program = format!("{latest}/bin/{}", program_file("sdkmanager"));
     let launcher = std::fs::read(&program)
         .map_err(|err| InstallError::Failed(format!("MaxHQ couldn't read sdkmanager: {err}")))?;
     if !sdkmanager::asks_for_licences(&String::from_utf8_lossy(&launcher)) {
-        return Err(InstallError::Failed(HANDS_OFF.to_owned()));
+        return Err(InstallError::Failed(if ours {
+            HANDS_OFF.to_owned()
+        } else {
+            not_ours(&latest)
+        }));
     }
 
-    let run = |args: Vec<String>| {
+    let user_home = sdkmanager::user_home(&root);
+    let run = |root: String, args: Vec<String>| {
         let accepted = record.read();
         let java = java.clone();
-        let root = root.clone();
         let program = program.clone();
+        let user_home = user_home.clone();
         async move {
             sdkmanager::run(sdkmanager::Run {
                 program,
                 root,
+                user_home,
                 java_home: java,
                 args,
                 accepted,
@@ -274,14 +310,31 @@ pub async fn install(
         }
     };
     say("Reading the Android SDK's licences".to_owned());
-    let ran = run(vec!["--licenses".to_owned()]).await?;
+    // On an SDK folder of its own, where it shows every licence.
+    let review = format!("{user_home}/licence-review");
+    let _ = std::fs::remove_dir_all(&review);
+    std::fs::create_dir_all(&review).map_err(|err| {
+        InstallError::Failed(format!("MaxHQ couldn't set up the SDK folder: {err}"))
+    })?;
+    let ran = run(review.clone(), vec!["--licenses".to_owned()]).await;
+    let _ = std::fs::remove_dir_all(&review);
+    let ran = ran?;
     if !ran.declined.is_empty() {
         return Ok(Some(ran.declined));
+    }
+    // A fresh folder always has licences to show. None means sdkmanager
+    // didn't get Google's package lists, and the install would go by
+    // the SDK's licenses folder alone.
+    if ran.shown == 0 {
+        return Err(InstallError::Failed(format!(
+            "sdkmanager didn't show the Android SDK's licences: {}",
+            ran.tail
+        )));
     }
     say("Installing the emulator and a system image".to_owned());
     let mut args = vec!["--install".to_owned()];
     args.extend(packages(&layout.target));
-    let ran = run(args).await?;
+    let ran = run(root.clone(), args).await?;
     if !ran.declined.is_empty() {
         return Ok(Some(ran.declined));
     }
@@ -302,21 +355,53 @@ pub async fn install(
     Ok(None)
 }
 
+/// The version of the command-line tools MaxHQ installed in `dir`, as the
+/// installer's record of the current one says, if it installed any.
+fn installed_tools(dir: &str) -> Option<String> {
+    let record = std::fs::read_to_string(format!("{dir}/current/.install-complete")).ok()?;
+    record
+        .lines()
+        .find_map(|line| line.strip_prefix("version "))
+        .map(|version| version.trim().to_owned())
+}
+
+/// Whether the command-line tools of `version` hand off to the Android
+/// CLI.
+fn hands_off(version: &str) -> bool {
+    version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= HANDS_OFF_FROM)
+}
+
+/// Why MaxHQ won't run the command-line tools in `latest`, a folder it
+/// didn't put there, and how to fix it.
+fn not_ours(latest: &str) -> String {
+    format!(
+        "{HANDS_OFF} MaxHQ didn't install the command-line tools in {latest}. To fix it, \
+         move that folder out of the SDK and install the Android SDK again: MaxHQ then \
+         puts its own command-line tools {} there.",
+        defs::ANDROID_TOOLS_VERSION
+    )
+}
+
 /// Points the SDK's `cmdline-tools/latest` at the installer's current
-/// command-line tools, in `dir`.
-fn link_tools(root: &str, dir: &str) -> std::io::Result<()> {
+/// command-line tools, in `dir`, and answers whether it did. A folder
+/// there, not a link, is someone else's, such as tools Android Studio's
+/// SDK Manager put there, and stays as it is.
+fn link_tools(root: &str, dir: &str) -> std::io::Result<bool> {
     let tools = Path::new(root).join("cmdline-tools");
     std::fs::create_dir_all(&tools)?;
     let latest = tools.join("latest");
     let target = PathBuf::from(format!("{dir}/current"));
-    if maxhq_os::link::resolve(&latest).ok().as_ref() == Some(&target) {
-        return Ok(());
+    match maxhq_os::link::resolve(&latest) {
+        Ok(found) if found == target => return Ok(true),
+        Err(_) if latest.is_dir() => return Ok(false),
+        _ => {}
     }
-    // A folder an earlier install left there, not a link, goes first.
-    if latest.is_dir() && maxhq_os::link::resolve(&latest).is_err() {
-        std::fs::remove_dir_all(&latest)?;
-    }
-    maxhq_os::link::point(&latest, &target)
+    maxhq_os::link::point(&latest, &target)?;
+    Ok(true)
 }
 
 /// The first of [`Sdk::javas`] new enough for the command-line tools, or

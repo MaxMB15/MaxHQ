@@ -53,6 +53,9 @@ pub struct Run<'a> {
     pub program: String,
     /// The SDK's folder.
     pub root: String,
+    /// The folder it keeps its own files in, as [`user_home`] names it
+    /// for the SDK's folder.
+    pub user_home: String,
     /// The Java it runs on.
     pub java_home: PathBuf,
     /// What it's asked to do, after `--sdk_root`.
@@ -71,6 +74,8 @@ pub struct Ran {
     /// The licences it showed that the record doesn't hold, which were
     /// answered no.
     pub declined: Vec<PendingLicence>,
+    /// How many licences it showed, accepted or not.
+    pub shown: usize,
     /// Whether it exited 0.
     pub success: bool,
     /// The end of what it printed, for a failure to quote.
@@ -99,7 +104,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
         .args(&run.args)
         .env("JAVA_HOME", &run.java_home)
         .env("ANDROID_HOME", &run.root)
-        .env("ANDROID_USER_HOME", user_home(&run.root))
+        .env("ANDROID_USER_HOME", &run.user_home)
         // Older names for these, which could point somewhere else.
         .env_remove("ANDROID_SDK_ROOT")
         .env_remove("ANDROID_SDK_HOME")
@@ -123,6 +128,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
     });
 
     let mut declined = Vec::new();
+    let mut shown = 0;
     let mut tail = String::new();
     let talk = async {
         // What it printed since the last answer.
@@ -155,6 +161,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
             let yes = match prompt {
                 Prompt::Review => true,
                 Prompt::Licence(licence) => {
+                    shown += 1;
                     let yes = holds(&run.accepted, &licence.id, &licence.text_sha256);
                     if !yes && !declined.contains(&licence) {
                         declined.push(licence);
@@ -177,6 +184,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
     keep_tail(&mut tail, &errors);
     Ok(Ran {
         declined,
+        shown,
         success: status.success(),
         tail: tail.split_whitespace().collect::<Vec<_>>().join(" "),
     })
