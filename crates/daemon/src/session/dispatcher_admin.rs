@@ -333,10 +333,14 @@ impl Manager {
                 agent,
                 devices,
                 depth,
+                tests,
+                test_kinds,
             } if devices.is_empty() => A::GrantPermission {
                 agent,
                 devices: vec![device],
                 depth,
+                tests,
+                test_kinds,
             },
             action => action,
         };
@@ -497,6 +501,8 @@ impl Manager {
                 agent,
                 devices,
                 depth,
+                tests,
+                test_kinds,
             } => ClientMessage::GrantPermission {
                 key,
                 permission: Box::new(Permission {
@@ -509,16 +515,17 @@ impl Manager {
                     places: None,
                     depth,
                     limits: Limits::default(),
-                    test_kinds: Vec::new(),
+                    test_kinds,
                     leave_container: LeaveContainer::default(),
                     // A new grant reaches only the agents it starts, until
                     // you pick more.
                     reach: Some(Reach::Own),
                     picks: Vec::new(),
                     starts: true,
-                    tests: None,
+                    tests: Some(tests),
                     timed: Vec::new(),
                 }),
+                removed: Vec::new(),
             },
             A::RevokePermission { agent } => match self.permission_of(agent) {
                 Some(permission) => ClientMessage::RevokePermission { key, permission },

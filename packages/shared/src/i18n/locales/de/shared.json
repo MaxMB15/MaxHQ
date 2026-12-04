@@ -1919,5 +1919,16 @@
 	"Ask me": "Mich fragen",
 	"The call waits for your answer on a card in the agent's feed, for up to 10 minutes.": "Der Aufruf wartet bis zu 10 Minuten auf deine Antwort, auf einer Karte im Verlauf des Agenten.",
 	"Refuse": "Ablehnen",
-	"The call fails without asking, as before. An agent with Agent access still asks before it reaches an agent its access doesn't cover.": "Der Aufruf schlägt ohne Nachfrage fehl, wie bisher. Ein Agent mit Agentenzugriff fragt weiterhin, bevor er einen Agenten erreicht, den sein Zugriff nicht abdeckt."
+	"The call fails without asking, as before. An agent with Agent access still asks before it reaches an agent its access doesn't cover.": "Der Aufruf schlägt ohne Nachfrage fehl, wie bisher. Ein Agent mit Agentenzugriff fragt weiterhin, bevor er einen Agenten erreicht, den sein Zugriff nicht abdeckt.",
+	"Test devices": "Testgeräte",
+	"Allowed for a time": "Auf Zeit erlaubt",
+	"Started by": "Gestartet von",
+	"It runs under the Agent access it was started with, which doesn't list the {{kind}}.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der enthält {{kind}} nicht.",
+	"It runs under the Agent access it was started with, which asks you before each lease.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der fragt dich vor jeder Miete.",
+	"It runs under the Agent access it was started with, which lets it start agents, but not this one.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der erlaubt ihm, Agenten zu starten, aber nicht diesen.",
+	"It runs under the Agent access it was started with, which doesn't let it start agents.": "Er läuft unter dem Agentenzugriff, mit dem er gestartet wurde, und der erlaubt ihm nicht, Agenten zu starten.",
+	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "Ein Zeitlimit oder Immer ändert den Agentenzugriff, mit dem er gestartet wurde, für jeden Agenten, der darunter läuft.",
+	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Wird im Agentenzugriff, mit dem er gestartet wurde, unter Testgeräte gespeichert. Dort änderst du es.",
+	"Adds {{what}} to the start rules of the Agent access it was started with.": "Fügt {{what}} zu den Startregeln des Agentenzugriffs hinzu, mit dem er gestartet wurde.",
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Schaltet Agenten starten im Agentenzugriff ein, mit dem er gestartet wurde, für {{what}}."
 }

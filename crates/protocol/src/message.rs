@@ -1207,12 +1207,20 @@ pub enum ClientMessage {
         call: ToolCall,
     },
     /// Stores a permission, or replaces the one with its ID. The counts of
-    /// what it started so far stay.
+    /// what it started so far stay, and so do the rights given for a time:
+    /// `maxd` gives those from cards and ignores the permission's own.
     GrantPermission {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
         /// The permission.
         permission: Box<Permission>,
+        /// The rights given for a time that you removed, as you saw them.
+        /// `maxd` drops each that still matches exactly, and keeps every
+        /// other, such as one a card gave or extended since. Since
+        /// [`ACCESS_ASK_SINCE`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[specta(optional)]
+        removed: Vec<crate::agents::TimedRight>,
     },
     /// Lets one agent control another, as a pill at control in a message
     /// you send gives it: message, interrupt, stop and move it. Send it to

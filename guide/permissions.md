@@ -132,7 +132,7 @@ Reading other agents needs no permission while the Other agents card in Settings
 6. Pick what it reaches under Agents it can reach, and how long it lasts under Expires after.
 7. Click Save.
 
-Allowed for a time lists what you allowed it from a card with a time limit, each with when it ends, such as Until 15:42. Each one ends by itself then. Remove takes one away when you click Save.
+Allowed for a time lists what you allowed it from a card with a time limit, each with when it ends, such as Until 15:42. Each one ends by itself then. Remove takes one away when you click Save. A right a card gives while the sheet is open stays when you save.
 
 The agent then shows in the Grants card in Settings › Permissions, under Agents allowed to run or reach agents. Its row says Who holds it, whether it Starts agents, what it Reaches, its Test devices and when it Expires. Click the row to open its sheet again, where Revoke takes the permission back. The chip by the agent's name says Can run agents, Can use test devices, or both.
 
@@ -179,7 +179,7 @@ An access request card shows when an agent wants to lease a test device or start
 - Always saves it in its Agent access: the kind under Test devices, or the vendor, account and place in its start rules. An agent without Agent access gets one that allows only what it asked.
 - Deny refuses the call, and the agent reads that you said no.
 
-An agent waits for one answer at a time. Only an agent you started asks, through its own feed, and a sub-agent inside it asks through it. Agents that other agents started, the Dispatcher, scheduled tasks and access keys don't ask: their calls are refused as before.
+An agent waits for one answer at a time. An agent asks through its own feed, and a sub-agent inside it asks through it. When another agent started it, the card names that agent, such as Started by Release checklist, and a time limit or Always changes the Agent access it was started with, for every agent that runs under it. A start deeper than that access's Depth is refused without asking. The Dispatcher, scheduled tasks and access keys don't ask: their calls are refused as before.
 
 When an agent needs access it doesn't have, in Settings › Permissions, sets this for each device. Ask me, the default, shows these cards. Refuse refuses the call without asking. An agent with Agent access still asks before it reaches an agent its access doesn't cover. Off, under a grant's Test devices, refuses leases either way.
 

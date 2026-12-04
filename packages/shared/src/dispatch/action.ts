@@ -16,6 +16,7 @@ import type {
 	ProjectSettingChange,
 	TimelineItem,
 } from "../bindings";
+import { testsLine } from "../agent-access/grant";
 import { VENDORS } from "../agent-tools/scope";
 import { t } from "../i18n";
 import { MODE_LABEL } from "../settings/permission";
@@ -233,7 +234,8 @@ export const settingLines = (action: AdminAction): string[] => {
 /**
  * How wide a planned grant is, line by line, such as "Devices: devbox", so
  * you see what you confirm. `maxd` makes the dispatcher's grant for every
- * vendor the forms offer, with any account and place and no limits.
+ * vendor the forms offer, with any account and place and no limits, and
+ * its test devices as the dispatcher set them, asking each time by default.
  */
 export const grantLines = (
 	view: ViewState,
@@ -256,6 +258,13 @@ export const grantLines = (
 					label: t("Depth"),
 					value: t("{{count, number}} levels of agents below it", {
 						count: action.depth,
+					}),
+				},
+				{
+					label: t("Test devices"),
+					value: testsLine({
+						tests: action.tests ?? "ask",
+						test_kinds: action.test_kinds ?? [],
 					}),
 				},
 				{ label: t("Limits"), value: t("No limits") },

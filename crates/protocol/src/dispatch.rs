@@ -9,8 +9,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::agents::MoveTo;
+use crate::agents::{MoveTo, TestDevices};
 use crate::ids::{AgentId, DeviceId, IdempotencyKey, ProjectId, TaskId, WorkspaceId};
+use crate::leases::TestKind;
 use crate::message::{AgentSpec, ToolTarget};
 use crate::model::{DeviceSettingChange, InboxChange, PermissionMode};
 use crate::tasks::{TaskTarget, Trigger};
@@ -229,6 +230,15 @@ pub enum AdminAction {
         devices: Vec<DeviceId>,
         /// How many levels of agents may run below it.
         depth: u8,
+        /// Whether it may lease test devices. One sent before this asks.
+        /// Since [`crate::message::ACCESS_ASK_SINCE`].
+        #[serde(default)]
+        tests: TestDevices,
+        /// The kinds it leases without asking, with `tests` at
+        /// [`TestDevices::Allowed`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[specta(optional)]
+        test_kinds: Vec<TestKind>,
     },
     /// Takes back what an agent was allowed to run.
     RevokePermission {

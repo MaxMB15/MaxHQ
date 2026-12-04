@@ -1976,5 +1976,16 @@
 	"Ask me": "Me demander",
 	"The call waits for your answer on a card in the agent's feed, for up to 10 minutes.": "L'appel attend ta réponse sur une carte dans le fil de l'agent, jusqu'à 10 minutes.",
 	"Refuse": "Refuser",
-	"The call fails without asking, as before. An agent with Agent access still asks before it reaches an agent its access doesn't cover.": "L'appel échoue sans demander, comme avant. Un agent doté d'un accès d'agent demande toujours avant d'atteindre un agent que son accès ne couvre pas."
+	"The call fails without asking, as before. An agent with Agent access still asks before it reaches an agent its access doesn't cover.": "L'appel échoue sans demander, comme avant. Un agent doté d'un accès d'agent demande toujours avant d'atteindre un agent que son accès ne couvre pas.",
+	"Test devices": "Appareils de test",
+	"Allowed for a time": "Autorisé pour une durée",
+	"Started by": "Lancé par",
+	"It runs under the Agent access it was started with, which doesn't list the {{kind}}.": "Il fonctionne sous l'accès d'agent avec lequel il a été lancé, qui ne mentionne pas {{kind}}.",
+	"It runs under the Agent access it was started with, which asks you before each lease.": "Il fonctionne sous l'accès d'agent avec lequel il a été lancé, qui te demande avant chaque location.",
+	"It runs under the Agent access it was started with, which lets it start agents, but not this one.": "Il fonctionne sous l'accès d'agent avec lequel il a été lancé, qui lui permet de lancer des agents, mais pas celui-ci.",
+	"It runs under the Agent access it was started with, which doesn't let it start agents.": "Il fonctionne sous l'accès d'agent avec lequel il a été lancé, qui ne lui permet pas de lancer des agents.",
+	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "Une limite de temps ou Toujours modifie l'accès d'agent avec lequel il a été lancé, pour chaque agent qui fonctionne sous cet accès.",
+	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Enregistré dans l'accès d'agent avec lequel il a été lancé, sous Appareils de test. Modifie-le là.",
+	"Adds {{what}} to the start rules of the Agent access it was started with.": "Ajoute {{what}} aux règles de lancement de l'accès d'agent avec lequel il a été lancé.",
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Active Lancer des agents dans l'accès d'agent avec lequel il a été lancé, pour {{what}}."
 }

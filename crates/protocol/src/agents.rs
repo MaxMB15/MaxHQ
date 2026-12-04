@@ -109,7 +109,9 @@ pub struct Permission {
     #[specta(optional)]
     pub tests: Option<TestDevices>,
     /// What you allowed for a time from a card, each until its end. `maxd`
-    /// drops each once it ends. Since [`crate::message::ACCESS_ASK_SINCE`].
+    /// drops each once it ends, and keeps its own on
+    /// [`crate::message::ClientMessage::GrantPermission`], which removes
+    /// them by name. Since [`crate::message::ACCESS_ASK_SINCE`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timed: Vec<TimedRight>,
 }
@@ -119,10 +121,11 @@ fn starts_by_default() -> bool {
 }
 
 /// Whether a grant's holder may lease test devices.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TestDevices {
     /// Each lease asks you on a card. New grants start here.
+    #[default]
     Ask,
     /// It leases the kinds in [`Permission::test_kinds`] without asking;
     /// the other kinds ask.

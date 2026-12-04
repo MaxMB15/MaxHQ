@@ -3,7 +3,8 @@
 
 //! Access an agent asks you for past its grant: a test device, starting an
 //! agent or reaching one, the answers on its card, the rights you give for
-//! a time, and the device setting that refuses instead of asking.
+//! a time and how a save of the grant keeps them, an agent another agent
+//! started, and the device setting that refuses instead of asking.
 
 use maxhq_core::agents::{asked_right_id, NOT_ALLOWED, NO_LEASES};
 use maxhq_protocol::agents::{
@@ -12,10 +13,12 @@ use maxhq_protocol::agents::{
 };
 use maxhq_protocol::ids::PermissionId;
 use maxhq_protocol::leases::TestKind;
+use maxhq_protocol::tasks::TaskTarget;
 use maxhq_protocol::timeline::{AccessAsk, AccessWant};
 use serde_json::{json, Value};
 
 use super::agents::child_of;
+use super::tasks::{hourly, task};
 use super::*;
 use crate::session::access::{ALWAYS_ID, FOR_HOUR_ID, QUESTION};
 use crate::session::reach::{ALLOW_ONCE_ID, DENY_ID};
@@ -553,18 +556,187 @@ async fn under_refuse_and_with_test_devices_off_nothing_asks() {
 }
 
 #[tokio::test]
-async fn an_agent_another_started_and_the_dispatcher_never_ask() {
-    let mut h = Harness::with_dispatcher().await;
-    let (lead, session) = h.start_claude(Some("Plan it")).await;
+async fn a_save_keeps_the_rights_a_card_gave_while_the_sheet_was_open() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Test it")).await;
     h.give(grant_for(lead)).await;
+    h.call_later(session, lead, "o1", "lease_open", lease("linux"))
+        .await;
+    let card = h.access_ask().await;
+    assert_eq!(
+        answer_with(&mut h.phone, card.id, option(FOR_HOUR_ID)).await,
+        AnswerOutcome::Accepted
+    );
+    assert_eq!(h.answer("o1").await, Ok("leased".to_owned()));
+
+    // The sheet opens on the grant with Linux for an hour.
+    let loaded = h.kept_grant(held()).expect("the grant");
+    let [linux] = &loaded.timed[..] else {
+        panic!("not one right: {:?}", loaded.timed);
+    };
+    let linux = linux.clone();
+
+    // While it's open, a card gives the iOS Simulator for 15 minutes.
+    h.call_later(session, lead, "o2", "lease_open", lease("ios_simulator"))
+        .await;
+    let card = h.access_ask().await;
+    assert_eq!(
+        answer_with(&mut h.phone, card.id, option("allow_for:15")).await,
+        AnswerOutcome::Accepted
+    );
+    assert_eq!(h.answer("o2").await, Ok("leased".to_owned()));
+    let simulator = TimedRight {
+        right: Timed::Lease {
+            kind: TestKind::IosSimulator,
+            device: h.host.id,
+        },
+        until: Timestamp(h.clock.wall().0 + 15 * 60 * 1000),
+    };
+
+    // A save that removes nothing keeps both, and the timed rights the
+    // grant itself carries count for nothing.
+    let sheet = Permission {
+        starts: false,
+        timed: Vec::new(),
+        ..loaded.clone()
+    };
+    h.give(sheet.clone()).await;
+    let kept = h.kept_grant(held()).unwrap();
+    assert!(!kept.starts, "the rest of the save holds");
+    assert_eq!(kept.timed, [linux.clone(), simulator.clone()]);
+
+    // Removing Linux in the sheet drops it, and only it.
+    let outcome = h
+        .act(|key| ClientMessage::GrantPermission {
+            key,
+            permission: Box::new(Permission {
+                timed: vec![simulator.clone()],
+                ..sheet
+            }),
+            removed: vec![linux.clone()],
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.kept_grant(held()).unwrap().timed, [simulator]);
+    let again = h
+        .call(session, lead, "o3", "lease_open", lease("ios_simulator"))
+        .await;
+    assert_eq!(again, Ok("leased".to_owned()));
+    h.call_later(session, lead, "o4", "lease_open", lease("linux"))
+        .await;
+    h.access_ask().await;
+}
+
+#[tokio::test]
+async fn an_agent_another_started_asks_in_its_own_feed_and_answers_change_the_grant_it_runs_under()
+{
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Release checklist")).await;
+    h.give(Permission {
+        starts: true,
+        ..grant_for(lead)
+    })
+    .await;
     let (child, holder) = h.start_child(session, lead, "s1", json!({})).await;
 
-    // The lead's grant asks before each lease, but an agent it started is
-    // refused plainly.
-    let refused = h
-        .call(holder, child, "o1", "lease_open", lease("linux"))
+    // Its lease asks in its own feed and names the agent that started it.
+    h.call_later(holder, child, "o1", "lease_open", lease("linux"))
         .await;
-    assert!(refused.is_err_and(|reason| reason.contains("allowed to lease")));
+    let card = h.access_ask().await;
+    assert_eq!(card.agent, child, "it asks in its own feed");
+    let ask = h.access_facts(child, card.id).await;
+    assert_eq!(ask.caller, h.agent(child).title);
+    assert_eq!(ask.started_by.as_deref(), Some("Release checklist"));
+    assert!(ask.granted && !ask.outside, "{ask:?}");
+
+    // A time limit goes on the grant it was started under, so the agent
+    // that started it leases Linux without asking too.
+    assert_eq!(
+        answer_with(&mut h.phone, card.id, option(FOR_HOUR_ID)).await,
+        AnswerOutcome::Accepted
+    );
+    assert_eq!(h.answer("o1").await, Ok("leased".to_owned()));
+    let kept = h.kept_grant(held()).unwrap();
+    assert_eq!(
+        kept.timed.iter().map(|kept| kept.right).collect::<Vec<_>>(),
+        [Timed::Lease {
+            kind: TestKind::Linux,
+            device: h.host.id
+        }]
+    );
+    let theirs = h
+        .call(session, lead, "o2", "lease_open", lease("linux"))
+        .await;
+    assert_eq!(theirs, Ok("leased".to_owned()));
+    assert!(h.access_asks().is_empty());
+
+    // With Start agents off it asks to start one, and Always turns it on
+    // in that grant.
+    h.give(Permission {
+        starts: false,
+        ..grant_for(lead)
+    })
+    .await;
+    h.call_later(holder, child, "s2", "start_agent", start(&h, "s2"))
+        .await;
+    let card = h.access_ask().await;
+    assert_eq!(card.agent, child);
+    let ask = h.access_facts(child, card.id).await;
+    assert_eq!(ask.started_by.as_deref(), Some("Release checklist"));
+    assert!(ask.granted && !ask.outside, "{ask:?}");
+    assert_eq!(
+        answer_with(&mut h.phone, card.id, option(ALWAYS_ID)).await,
+        AnswerOutcome::Accepted
+    );
+    let answer = h.answer("s2").await;
+    assert!(answer.is_ok(), "{answer:?}");
+    assert!(h.kept_grant(held()).unwrap().starts);
+    assert!(
+        h.kept_grant(asked_right_id(child)).is_none(),
+        "it gets no grant of its own"
+    );
+
+    // A start deeper than the grant goes is refused, since no answer
+    // changes the depth.
+    h.give(Permission {
+        depth: 1,
+        ..grant_for(lead)
+    })
+    .await;
+    let deeper = h
+        .call(holder, child, "s3", "start_agent", start(&h, "s3"))
+        .await;
+    assert!(deeper.is_err(), "{deeper:?}");
+    assert!(h.access_asks().is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_a_task_started_and_the_dispatcher_never_ask() {
+    let mut h = Harness::with_dispatcher().await;
+    let target = TaskTarget::New {
+        device: h.host.id,
+        spec: Box::new(h.spec(Vendor::Claude, None)),
+    };
+    let saved = h.save(task("Fresh", hourly(), target)).await;
+    // Its grant asks before each lease, as an agent's might.
+    h.give(Permission {
+        tests: Some(TestDevices::Ask),
+        ..maxhq_core::agents::task_permission(&saved, h.host.id)
+    })
+    .await;
+    assert_eq!(h.run_now(saved.id).await, ActionOutcome::Done);
+    let run = h
+        .run_where(saved.id, "the agent", |run| run.agent.is_some())
+        .await;
+    let agent = run.agent.unwrap();
+    let holder = h.holders.last();
+    let refused = h
+        .call(holder, agent, "o1", "lease_open", lease("linux"))
+        .await;
+    assert!(
+        refused.is_err_and(|reason| reason.contains("allowed to lease")),
+        "an agent a task started is refused plainly"
+    );
     assert!(h.access_asks().is_empty());
 
     // The dispatcher's calls never open a card either.

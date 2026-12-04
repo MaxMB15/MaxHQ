@@ -59,6 +59,8 @@ These wait in a plan for you to confirm, even when you asked for them:
 - a change you didn't ask for
 - more than five changes for one request
 
+A permission it writes says how the agent leases test devices: Ask each time, unless you asked for Allowed with the kinds, or Off. The plan shows it under **Test devices**.
+
 Sign-ins, network access, Cursor usage and the **Act directly** switch stay with you, and the dispatcher never touches access keys or tokens.
 
 It makes its changes with **Manage an agent**, **Manage a project**, **Manage a workspace**, **Manage a scheduled task**, **Manage a device** and **Manage what an agent may run**.

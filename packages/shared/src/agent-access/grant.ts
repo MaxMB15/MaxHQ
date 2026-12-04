@@ -201,9 +201,8 @@ export const reachDraft = (permission: Permission | undefined): ReachDraft =>
 /**
  * `permission` with the sheet's reach. It always names the reach, since a
  * grant sent without one keeps its old reach. The picks go only under
- * Picked, and never the pills', which maxd keeps itself. It always sends
- * the timed rights with the mode, since maxd keeps what a grant with a mode
- * sends: a right you removed is gone.
+ * Picked, and never the pills', which maxd keeps itself. The rights given
+ * for a time stay with maxd, which drops only those `removedTimed` names.
  */
 export const withReach = (permission: Permission, draft: ReachDraft): Permission => ({
 	...permission,
@@ -214,8 +213,18 @@ export const withReach = (permission: Permission, draft: ReachDraft): Permission
 			: [],
 	starts: draft.starts,
 	tests: draft.tests,
-	timed: [...draft.timed],
 });
+
+/**
+ * The rights given for a time that the sheet loaded and you removed, as it
+ * loaded them, for maxd to drop. Any right a card gave or extended since
+ * isn't among them, so it stays.
+ */
+export const removedTimed = (
+	loaded: readonly TimedRight[],
+	kept: readonly TimedRight[]
+): TimedRight[] =>
+	loaded.filter((right) => !kept.some((still) => sameTimed(still.right, right.right)));
 
 /** Whether two rights given for a time are the same right. */
 export const sameTimed = (a: Timed, b: Timed): boolean => {
@@ -657,7 +666,7 @@ export const startsLine = (view: ViewState, permission: Permission): string =>
  * Whether a grant leases test devices, in a few words for the Settings
  * table: "Ask each time", the kinds it leases without asking, or "Off".
  */
-export const testsLine = (permission: Permission): string => {
+export const testsLine = (permission: Pick<Permission, "tests" | "test_kinds">): string => {
 	switch (testDevices(permission)) {
 		case "ask":
 			return t("Ask each time");

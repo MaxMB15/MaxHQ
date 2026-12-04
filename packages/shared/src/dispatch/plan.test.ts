@@ -395,8 +395,37 @@ describe("a planned grant", () => {
 			{ label: "Accounts", value: "Any account" },
 			{ label: "Places", value: "Any folder or workspace" },
 			{ label: "Depth", value: "3 levels of agents below it" },
+			{ label: "Test devices", value: "Ask each time" },
 			{ label: "Limits", value: "No limits" },
 		]);
+	});
+
+	it("says which test devices it leases without asking", () => {
+		const step = (tests: "allowed" | "off"): Plan => ({
+			id: 11,
+			items: [
+				{
+					reason: "Lets it test the build",
+					step: {
+						type: "admin",
+						device: "dev-mac",
+						action: {
+							action: "grant_permission",
+							agent: "reviewer",
+							devices: ["dev-mac"],
+							depth: 1,
+							tests,
+							test_kinds:
+								tests === "allowed" ? ["ios_simulator", "android_emulator"] : [],
+						},
+					},
+				},
+			],
+		});
+		const tests = (plan: Plan) =>
+			itemLines(view, plan, 0).find((line) => line.label === "Test devices")?.value;
+		expect(tests(step("allowed"))).toBe("iOS Simulator and Android emulator");
+		expect(tests(step("off"))).toBe("Off");
 	});
 });
 

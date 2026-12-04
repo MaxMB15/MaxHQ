@@ -4147,6 +4147,7 @@ pub(crate) mod tests {
             ClientMessage::GrantPermission {
                 key: key("grant"),
                 permission: permission(),
+                removed: Vec::new(),
             },
             ClientMessage::SetGuestSshKey {
                 key: key("guest-key"),

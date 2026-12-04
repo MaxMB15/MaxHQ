@@ -1919,5 +1919,16 @@
 	"Ask me": "Vraag het mij",
 	"The call waits for your answer on a card in the agent's feed, for up to 10 minutes.": "De oproep wacht tot 10 minuten op je antwoord, op een kaart in de feed van de agent.",
 	"Refuse": "Weigeren",
-	"The call fails without asking, as before. An agent with Agent access still asks before it reaches an agent its access doesn't cover.": "De oproep mislukt zonder te vragen, zoals vroeger. Een agent met agenttoegang vraagt het nog steeds voordat hij een agent bereikt die zijn toegang niet dekt."
+	"The call fails without asking, as before. An agent with Agent access still asks before it reaches an agent its access doesn't cover.": "De oproep mislukt zonder te vragen, zoals vroeger. Een agent met agenttoegang vraagt het nog steeds voordat hij een agent bereikt die zijn toegang niet dekt.",
+	"Test devices": "Testapparaten",
+	"Allowed for a time": "Tijdelijk toegestaan",
+	"Started by": "Gestart door",
+	"It runs under the Agent access it was started with, which doesn't list the {{kind}}.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die noemt de {{kind}} niet.",
+	"It runs under the Agent access it was started with, which asks you before each lease.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die vraagt het je voor elke reservering.",
+	"It runs under the Agent access it was started with, which lets it start agents, but not this one.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die laat hem agents starten, maar deze niet.",
+	"It runs under the Agent access it was started with, which doesn't let it start agents.": "Hij werkt onder de agenttoegang waarmee hij is gestart, en die laat hem geen agents starten.",
+	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "Een tijdslimiet of Altijd wijzigt de agenttoegang waarmee hij is gestart, voor elke agent die eronder werkt.",
+	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Opgeslagen in de agenttoegang waarmee hij is gestart, onder Testapparaten. Wijzig het daar.",
+	"Adds {{what}} to the start rules of the Agent access it was started with.": "Voegt {{what}} toe aan de startregels van de agenttoegang waarmee hij is gestart.",
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Zet Agents starten aan in de agenttoegang waarmee hij is gestart, voor {{what}}."
 }

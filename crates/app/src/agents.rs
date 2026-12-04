@@ -8,7 +8,7 @@
 //! The defaults a new permission starts with are the app's own setting.
 
 use maxhq_protocol::agents::{
-    AccessKey, Actor, ControlUntil, Limits, Permission, PickTarget, DEPTH,
+    AccessKey, Actor, ControlUntil, Limits, Permission, PickTarget, TimedRight, DEPTH,
 };
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId};
 use maxhq_protocol::link::LinkState;
@@ -94,11 +94,13 @@ impl<C: Connector> App<C> {
 
     /// Writes a permission to its home and each device it names, and
     /// takes it off the other connected devices, for one that names fewer
-    /// than before. It's done once every device has it, and otherwise
-    /// fails with each device that didn't.
+    /// than before. Each device keeps the rights it gave for a time, but
+    /// those in `removed`. It's done once every device has it, and
+    /// otherwise fails with each device that didn't.
     pub async fn grant_permission(
         &self,
         permission: Permission,
+        removed: Vec<TimedRight>,
     ) -> Result<ActionOutcome, CommandError> {
         let to = holders(&permission);
         // A revoke still waiting would take the permission off again.
@@ -110,7 +112,7 @@ impl<C: Connector> App<C> {
             .into_iter()
             .filter(|device| !to.contains(device))
             .collect();
-        let mut results = self.grant_on(&to, &permission).await;
+        let mut results = self.grant_on(&to, &permission, &removed).await;
         results.extend(self.revoke_on(&others, permission.id).await);
         self.settle(results)
     }
@@ -160,7 +162,7 @@ impl<C: Connector> App<C> {
             .into_iter()
             .filter(|other| *other != device)
             .collect();
-        let results = self.grant_on(&others, &held).await;
+        let results = self.grant_on(&others, &held, &[]).await;
         if let Err(error) = self.settle(results) {
             return Err(CommandError::Failed {
                 message: format!(
@@ -330,15 +332,18 @@ impl<C: Connector> App<C> {
         Ok(found)
     }
 
-    /// Writes a permission to each device.
+    /// Writes a permission to each device, which drops the rights given
+    /// for a time in `removed`.
     async fn grant_on(
         &self,
         devices: &[DeviceId],
         permission: &Permission,
+        removed: &[TimedRight],
     ) -> Vec<(DeviceId, Result<ActionOutcome, CommandError>)> {
         let grant = |key| ClientMessage::GrantPermission {
             key,
             permission: Box::new(permission.clone()),
+            removed: removed.to_vec(),
         };
         self.ask_each(devices, grant).await
     }
@@ -588,7 +593,7 @@ mod tests {
         let (mac, nl) = (DeviceId::derive("mac"), DeviceId::derive("nl"));
         let both = permission("p", "mac", &["nl", "mac"]);
         assert_eq!(
-            block_on(app.grant_permission(both.clone())),
+            block_on(app.grant_permission(both.clone(), Vec::new())),
             Ok(ActionOutcome::Done)
         );
         let grants: Vec<_> = sent(&app, &fake)
@@ -601,7 +606,7 @@ mod tests {
         assert_eq!(grants, [(mac, both.clone()), (nl, both)]);
 
         let fewer = permission("p", "mac", &[]);
-        block_on(app.grant_permission(fewer)).unwrap();
+        block_on(app.grant_permission(fewer, Vec::new())).unwrap();
         let calls = sent(&app, &fake);
         assert!(matches!(
             calls.as_slice(),
@@ -634,7 +639,7 @@ mod tests {
                 reason: "couldn't store the permission: disk full".to_owned(),
             },
         ]);
-        let result = block_on(app.grant_permission(permission("p", "mac", &["nl"])));
+        let result = block_on(app.grant_permission(permission("p", "mac", &["nl"]), Vec::new()));
         assert_eq!(
             result,
             Err(CommandError::Failed {
@@ -755,7 +760,9 @@ mod tests {
 
         // Devbox is away, so the grant fails for it, but the revoke must
         // not take it off once it's back.
-        assert!(block_on(app.grant_permission(permission("p", "mac", &["nl"]))).is_err());
+        assert!(
+            block_on(app.grant_permission(permission("p", "mac", &["nl"]), Vec::new())).is_err()
+        );
         assert!(waiting(&app).is_empty());
         drop(fake.calls());
         devbox_up(&app, &fake, &link, true);

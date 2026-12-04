@@ -8,11 +8,14 @@
 //! limit lets calls like it go until the time you pick, Always keeps it in
 //! the grant, and Deny refuses it. An agent without a grant asks too, and
 //! a time limit or Always gives it a grant that holds only what you
-//! allowed. Under Refuse, the call is refused as before. An agent another
-//! agent started, a task, a key, a call from another device and the
-//! dispatcher never ask. Cards live in memory, as the reach cards do; the
-//! rights you gave for a time are kept on the grant with their end, and
-//! go once it passes.
+//! allowed. An agent another agent started asks in its own feed, naming
+//! the agent that started it, and a time limit or Always changes the grant
+//! it was started under, when that grant is kept on this device. Under
+//! Refuse, the call is refused as before. An agent a task or a key
+//! started, a task, a key, a call from another device and the dispatcher
+//! never ask. Cards live in memory, as the reach cards do; the rights you
+//! gave for a time are kept on the grant with their end, and go once it
+//! passes.
 
 use std::time::{Duration, Instant};
 
@@ -212,23 +215,34 @@ pub(super) fn timed_options() -> Vec<AttentionOption> {
 
 impl Manager {
     /// The lead agent that may ask you for access on a card: an agent here
-    /// at the top of its tree, not the dispatcher, calling from this
-    /// device, while the device asks.
+    /// at the top of its tree, or one another agent started, not the
+    /// dispatcher, calling from this device, while the device asks.
     fn asking_lead(&self, caller: Calling) -> Option<AgentId> {
-        if caller.level != 0
-            || caller.device.is_some()
+        if caller.device.is_some()
             || !matches!(caller.actor, Actor::Agent { .. })
             || !self.device_settings().missing_access.is_ask()
         {
             return None;
         }
         let lead = self.feed_of_actor(caller.actor)?;
-        (!self.is_dispatcher(lead)).then_some(lead)
+        let top = caller.level == 0 || self.starter(lead).is_some();
+        (top && !self.is_dispatcher(lead)).then_some(lead)
+    }
+
+    /// The agent that started `agent` with the agent tools, when an agent
+    /// did rather than a task or a key.
+    fn starter(&self, agent: AgentId) -> Option<AgentId> {
+        match self.held.get(&agent)?.origin?.by {
+            Actor::Agent { agent } => Some(agent),
+            _ => None,
+        }
     }
 
     /// The lead agent a call on `device` from a caller without a grant of
     /// its own asks you through, or none when it's refused as before: a
     /// lease, a start, or a message, read, wait or stop of an agent here.
+    /// Only an agent at the top of its tree calls without a grant; one
+    /// another agent started acts under the grant it was started under.
     pub(super) fn access_lead(
         &self,
         caller: Calling,
@@ -244,22 +258,27 @@ impl Manager {
                 | Call::WaitAgent(_)
                 | Call::ReadAgent(_)
         );
-        if !asks || device != self.device {
+        if !asks || device != self.device || caller.level != 0 {
             return None;
         }
         self.asking_lead(caller)
     }
 
     /// The lead agent a caller asks you through when `permission` doesn't
-    /// give what it calls for: its own grant, or the one it would get.
+    /// give what it calls for: its own grant, or the one it would get, or
+    /// for an agent another agent started, the grant it acts under when
+    /// that's kept here, where the card's answer changes it.
     pub(super) fn access_asker(&self, caller: Calling, permission: &Permission) -> Option<AgentId> {
         let lead = self.asking_lead(caller)?;
-        let own = permission.holder == caller.actor
-            && !holds_only_pills(permission)
-            && permission.id != rules::read_right_id();
+        let under = if caller.level == 0 {
+            permission.holder == caller.actor
+        } else {
+            caller.permission == Some(permission.id) && permission.home == self.device
+        };
+        let usable = !holds_only_pills(permission) && permission.id != rules::read_right_id();
         let kept = self.agent_tools.permissions.contains_key(&permission.id)
             || permission.id == rules::asked_right_id(lead);
-        (own && kept).then_some(lead)
+        (under && usable && kept).then_some(lead)
     }
 
     /// Whether `actor` holds the lease a call acts on.
@@ -302,12 +321,17 @@ impl Manager {
                 granted && permission.starts,
             ),
         };
+        let started_by = (pending.caller.level > 0)
+            .then(|| self.starter(lead))
+            .flatten()
+            .map(|starter| self.agent_title(starter));
         let ask = AccessAsk {
             caller: self.agent_title(lead),
             want: wants,
             device: self.booked_name(self.device),
             granted,
             outside,
+            started_by,
         };
         let question = access_question(&ask);
         let summary = access_summary(&ask);
@@ -557,6 +581,23 @@ pub(super) fn access_why(ask: &AccessAsk) -> String {
             ask.caller
         );
     }
+    if ask.started_by.is_some() {
+        let under = "It runs under the Agent access it was started with";
+        return match (&ask.want, ask.outside) {
+            (AccessWant::Lease { kind }, true) => {
+                format!("{under}, which doesn't list the {}.", kind_label(*kind))
+            }
+            (AccessWant::Lease { .. }, false) => {
+                format!("{under}, which asks you before each lease.")
+            }
+            (AccessWant::Start { .. }, true) => {
+                format!("{under}, which lets it start agents, but not this one.")
+            }
+            (AccessWant::Start { .. }, false) => {
+                format!("{under}, which doesn't let it start agents.")
+            }
+        };
+    }
     match (&ask.want, ask.outside) {
         (AccessWant::Lease { kind }, true) => {
             format!("Its Agent access doesn't list the {}.", kind_label(*kind))
@@ -591,6 +632,9 @@ pub(super) fn access_question(ask: &AccessAsk) -> Question {
     let risk = access_risk(ask);
     let mut text = format!("{risk}\n\n{}\n", access_why(ask));
     let mut facts = vec![("Agent", ask.caller.clone())];
+    if let Some(starter) = &ask.started_by {
+        facts.push(("Started by", starter.clone()));
+    }
     match &ask.want {
         AccessWant::Lease { kind } => facts.push(("Test device", kind_label(*kind).to_owned())),
         AccessWant::Start { vendor, place } => {
