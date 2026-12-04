@@ -380,7 +380,7 @@ Agents can tie themselves to pull requests and follow them, with no permission n
 
 ## Let an agent test on a leased machine
 <!-- id: agents-composer/tools-test-machines -->
-<!-- covers: tool/list_test_hosts tool/lease_open tool/lease_run tool/lease_screenshot tool/lease_install tool/lease_close -->
+<!-- covers: tool/list_test_hosts tool/lease_open tool/lease_run tool/lease_screenshot tool/lease_install tool/lease_pair tool/lease_close -->
 
 An agent can borrow a test machine, such as an iOS Simulator, an Android emulator, a Linux container or a macOS VM, once you allow the kinds it may lease.
 
@@ -388,6 +388,7 @@ An agent can borrow a test machine, such as an iOS Simulator, an Android emulato
 - **Lease a test machine** starts one for the agent.
 - **Run a command on a leased machine** and **Screenshot a leased machine** drive it. On a Simulator or emulator, the run tool also presses keys, such as Backspace ten times, Cmd+Z or Shift+Left, and turns the screen to portrait or landscape or says which way it is.
 - **Install an app on a leased machine** installs an .app or .ipa on a Simulator, an .apk on an emulator, or any file or folder on Linux, up to 4 GiB.
+- **Pair the app on a leased Simulator with a test MaxHQ** starts an empty MaxHQ next to an iOS Simulator in the macOS VM and gives the agent its pairing code. The agent can then test the MaxHQ app without reaching your own devices. That MaxHQ listens only inside the VM and stops when the lease ends. The Mac's own Simulator can't do this.
 - **End a lease** gives the machine back.
 
 ## Let an agent keep notes

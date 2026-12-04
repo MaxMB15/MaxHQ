@@ -10,6 +10,7 @@
 //! those.
 
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,11 @@ use directories::BaseDirs;
 /// Overrides the socket path, for tests and for running two `maxd`s side
 /// by side.
 pub const SOCKET_ENV: &str = "MAXD_SOCKET";
+
+/// Puts `maxd`'s data folder, and the folder for its sockets, here
+/// instead. `maxd run --test-instance` needs it, so a throwaway instance
+/// never shares the device's own folders.
+pub const DATA_ENV: &str = "MAXD_DATA";
 
 /// Says which part this process plays. `guest` makes it the guest service,
 /// and anything else, or nothing, makes it `maxd` on a device.
@@ -84,12 +90,15 @@ pub fn socket() -> Option<PathBuf> {
 /// the local folder rather than the roaming one, so a roaming profile
 /// never syncs the database, and a folder of its own, so deleting the data
 /// leaves the app the per-user setup installed beside it. In a guest it's
-/// [`GUEST_DATA_DIR`].
+/// [`GUEST_DATA_DIR`]. [`DATA_ENV`] overrides all of these.
 pub fn data_dir() -> Option<PathBuf> {
-    data_dir_for(Role::from_env())
+    data_dir_for(Role::from_env(), env::var_os(DATA_ENV))
 }
 
-fn data_dir_for(role: Role) -> Option<PathBuf> {
+fn data_dir_for(role: Role, set: Option<OsString>) -> Option<PathBuf> {
+    if let Some(dir) = set.filter(|dir| !dir.is_empty()) {
+        return Some(dir.into());
+    }
     if role == Role::Guest {
         return Some(GUEST_DATA_DIR.into());
     }
@@ -143,17 +152,21 @@ pub fn hold_runtime_dir() -> Option<PathBuf> {
 ///
 /// On macOS and Windows it's [`data_dir`], since there's nothing better.
 /// On Linux it's `$XDG_RUNTIME_DIR/maxhq`, or `/run/user/<uid>/maxhq`
-/// without the variable. In a guest it's [`GUEST_RUNTIME_DIR`].
+/// without the variable. In a guest it's [`GUEST_RUNTIME_DIR`]. With
+/// [`DATA_ENV`] set it's that folder, the same as [`data_dir`].
 pub fn runtime_dir() -> Option<PathBuf> {
-    runtime_dir_for(Role::from_env())
+    runtime_dir_for(Role::from_env(), env::var_os(DATA_ENV))
 }
 
-fn runtime_dir_for(role: Role) -> Option<PathBuf> {
+fn runtime_dir_for(role: Role, set: Option<OsString>) -> Option<PathBuf> {
+    if let Some(dir) = set.filter(|dir| !dir.is_empty()) {
+        return Some(dir.into());
+    }
     if role == Role::Guest {
         return Some(GUEST_RUNTIME_DIR.into());
     }
     if cfg!(any(target_os = "macos", windows)) {
-        return data_dir_for(role);
+        return data_dir_for(role, None);
     }
     if let Some(dir) = BaseDirs::new().and_then(|base| base.runtime_dir().map(PathBuf::from)) {
         return Some(dir.join("maxhq"));
@@ -572,13 +585,44 @@ mod tests {
 
     #[test]
     fn the_guest_uses_system_folders() {
-        assert_eq!(data_dir_for(Role::Guest), Some(GUEST_DATA_DIR.into()));
-        assert_eq!(runtime_dir_for(Role::Guest), Some(GUEST_RUNTIME_DIR.into()));
+        assert_eq!(data_dir_for(Role::Guest, None), Some(GUEST_DATA_DIR.into()));
+        assert_eq!(
+            runtime_dir_for(Role::Guest, None),
+            Some(GUEST_RUNTIME_DIR.into())
+        );
         let runtime = PathBuf::from(GUEST_RUNTIME_DIR);
         for socket in [GUEST_HOST_SOCKET, GUEST_AGENT_SOCKET] {
             assert_eq!(PathBuf::from(socket).parent(), Some(runtime.as_path()));
         }
-        assert_ne!(data_dir_for(Role::Device), data_dir_for(Role::Guest));
+        assert_ne!(
+            data_dir_for(Role::Device, None),
+            data_dir_for(Role::Guest, None)
+        );
+    }
+
+    #[test]
+    fn the_data_override_moves_the_data_and_the_sockets() {
+        let dir = OsString::from("/tmp/maxd-test");
+        for role in [Role::Device, Role::Guest] {
+            assert_eq!(
+                data_dir_for(role, Some(dir.clone())),
+                Some(dir.clone().into())
+            );
+            assert_eq!(
+                runtime_dir_for(role, Some(dir.clone())),
+                Some(dir.clone().into())
+            );
+        }
+        // An empty value is no override.
+        let empty = Some(OsString::new());
+        assert_eq!(
+            data_dir_for(Role::Device, empty.clone()),
+            data_dir_for(Role::Device, None)
+        );
+        assert_eq!(
+            runtime_dir_for(Role::Guest, empty),
+            Some(GUEST_RUNTIME_DIR.into())
+        );
     }
 
     #[test]

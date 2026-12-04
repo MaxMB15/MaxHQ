@@ -17,6 +17,7 @@
 		"mobile:testflight": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile.ts testflight",
 		"mobile:archive": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile.ts archive",
 		"mobile:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile.ts check",
+		"mobile:sim-app": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile.ts sim-app",
 		"mobile:android:core": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile.ts android-core",
 		"mobile:android:dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile.ts android-dev",
 		"mobile:android:apk": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile.ts android-apk",

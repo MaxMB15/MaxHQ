@@ -1235,6 +1235,15 @@
     },
     {
       "agents": true,
+      "description": "Starts a throwaway test MaxHQ beside a leased iOS Simulator, for testing the MaxHQ phone app's real screens, and answers a pairing code for the app.",
+      "dispatcher": false,
+      "id": "tool/lease_pair",
+      "link": "maxhq://settings/permissions",
+      "name": "lease_pair",
+      "title": "Pair the app on a leased Simulator with a test MaxHQ"
+    },
+    {
+      "agents": true,
       "description": "Ends one of your leases and frees the machine for the next caller.",
       "dispatcher": false,
       "id": "tool/lease_close",

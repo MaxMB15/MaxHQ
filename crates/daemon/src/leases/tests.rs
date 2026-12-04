@@ -722,6 +722,58 @@ async fn a_screenshot_fits_the_largest_edge_and_installs_reach_the_machine() {
 }
 
 #[tokio::test]
+async fn a_vm_simulator_lease_pairs_with_a_test_maxhq_and_others_say_why_not() {
+    let host = Arc::new(FakeBackend::new(
+        TestKind::IosSimulator,
+        TestHostBackend::MacVm,
+    ));
+    let fx = fixture(&[&host], &[TestKind::IosSimulator]);
+    fx.built(&host).await;
+    let me = caller("me");
+    text(fx.store.run(me, open(TestKind::IosSimulator, 0)).await);
+    let lease = fx.lease_of(&me).id;
+
+    let maxd = None;
+    let said = text(fx.store.run(me, LeaseCall::Pair { lease, maxd }).await);
+    assert!(said.contains("\nmaxhq:fake-pair\n"), "{said}");
+    assert!(
+        said.contains(r#"lease_run ["open", "maxhq:fake-pair"]"#),
+        "{said}"
+    );
+    // iOS asks before it hands the app the link, and the app's Pair screen
+    // waits for its button, as a real lease showed.
+    assert!(said.contains(r#"["alert", "accept"]"#), "{said}");
+    assert!(said.contains("press Pair"), "{said}");
+    assert!(said.contains("lease_close stops it"), "{said}");
+    let maxd = Some(PathBuf::from("/work/maxd"));
+    text(fx.store.run(me, LeaseCall::Pair { lease, maxd }).await);
+    let log = host.log();
+    assert!(
+        log.contains(&format!("pair fake-{lease} its own")),
+        "{log:?}"
+    );
+    assert!(
+        log.contains(&format!("pair fake-{lease} /work/maxd")),
+        "{log:?}"
+    );
+    // Only the holder pairs.
+    let maxd = None;
+    let other = fx
+        .store
+        .run(caller("other"), LeaseCall::Pair { lease, maxd });
+    assert!(other.await.is_err());
+
+    let linux = linux();
+    let fx = fixture(&[&linux], &[TestKind::Linux]);
+    fx.built(&linux).await;
+    text(fx.store.run(me, open(TestKind::Linux, 0)).await);
+    let lease = fx.lease_of(&me).id;
+    let maxd = None;
+    let refused = fx.store.run(me, LeaseCall::Pair { lease, maxd }).await;
+    assert_eq!(refused.err(), Some(super::backend::NO_PAIR.to_owned()));
+}
+
+#[tokio::test]
 async fn a_lease_closed_while_starting_ends_once_it_started() {
     let host = linux();
     let fx = fixture(&[&host], &[TestKind::Linux]);

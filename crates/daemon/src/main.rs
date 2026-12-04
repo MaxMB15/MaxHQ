@@ -38,6 +38,7 @@ use crate::hub::Hub;
 use crate::identity::IdentityError;
 use crate::server::BindError;
 use crate::service::{Action, Clis, ServiceError, Setup, System, SystemHolders, Uninstall};
+use crate::test_instance::Instance;
 
 mod acp_agents;
 mod acp_registry;
@@ -108,6 +109,7 @@ mod skills;
 mod sshkey;
 mod tasks;
 mod terminals;
+mod test_instance;
 mod thumbnail;
 mod tools;
 mod transfer;
@@ -132,6 +134,10 @@ const NOT_RUNNING: u8 = 3;
 /// What `maxd --help` prints.
 const USAGE: &str = "usage:
   maxd run                 watch the agents here and serve them on the socket
+  maxd run --test-instance
+                           run a throwaway maxd in MAXD_DATA, a new or empty
+                           folder, for a test phone to pair with on loopback;
+                           it writes the code to pair-code there
   maxd proxy               join stdin and stdout to the socket, for ssh
   maxd proxy --guest-ssh <workspace>
                            join stdin and stdout to a container's SSH, for
@@ -197,7 +203,8 @@ const USAGE: &str = "usage:
   maxd --build             print this binary's build
   maxd --version
 
-MAXD_SOCKET sets the socket path, and RUST_LOG how much maxd run logs.";
+MAXD_SOCKET sets the socket path, MAXD_DATA the data folder, and RUST_LOG
+how much maxd run logs.";
 
 /// Picks the subcommand.
 fn main() -> ExitCode {
@@ -234,7 +241,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        ["run"] => run(),
+        ["run"] => run(Instance::Service),
+        ["run", test_instance::FLAG] => run(Instance::Test),
         ["proxy"] => proxy(),
         ["proxy", "--peer", device] => match proxy::device(device) {
             Some(device) => proxy_as(&ClientMessage::Peer { device }),
@@ -412,14 +420,22 @@ enum RunError {
     /// endpoint served.
     #[error("couldn't listen for stop signals: {0}")]
     Signals(io::Error),
+    /// A test instance couldn't start as one.
+    #[error("{0}")]
+    TestInstance(String),
 }
 
 /// `maxd run`. Serves until SIGINT or SIGTERM, or on Windows a request to
-/// its stop endpoint, then removes the socket. On macOS it also stops once
-/// the app it came in has been deleted, and then uninstalls itself.
-fn run() -> ExitCode {
+/// its stop endpoint, then removes the socket. On macOS the device's own
+/// also stops once the app it came in has been deleted, and then uninstalls
+/// itself. `maxd run --test-instance` runs a throwaway one, as
+/// [`test_instance`] says.
+fn run(instance: Instance) -> ExitCode {
     init_logging();
-    rotate_log();
+    // A test instance logs to whoever started it, never the service's log.
+    if !instance.test() {
+        rotate_log();
+    }
     if let Err(err) = maxhq_os::proc::raise_open_files() {
         warn!(%err, "couldn't raise the limit on open files");
     }
@@ -434,7 +450,7 @@ fn run() -> ExitCode {
         Ok(runtime) => runtime,
         Err(err) => return fail(&RunError::Runtime(err)),
     };
-    let result = runtime.block_on(serve());
+    let result = runtime.block_on(serve(instance));
     runtime.shutdown_timeout(SHUTDOWN_WAIT);
     match result {
         Ok(Stopped::Asked) => ExitCode::SUCCESS,
@@ -519,7 +535,12 @@ fn private_data_dir(data: &Path) -> io::Result<()> {
     Ok(())
 }
 
-async fn serve() -> Result<Stopped, RunError> {
+async fn serve(instance: Instance) -> Result<Stopped, RunError> {
+    // A test instance keeps everything, its socket included, in a folder
+    // of its own, so it checks that folder before it takes the socket.
+    if instance.test() {
+        test_instance::data_dir().map_err(RunError::TestInstance)?;
+    }
     // Take the socket before anything else, so a second maxd stops here
     // and leaves the first one's files alone.
     let socket = paths::socket().ok_or(RunError::NoSocket)?;
@@ -539,7 +560,10 @@ async fn serve() -> Result<Stopped, RunError> {
         path: db_path,
         source,
     })?;
-    let device = identity::device(&data)?;
+    let mut device = identity::device(&data)?;
+    if instance.test() {
+        test_instance::NAME.clone_into(&mut device.name);
+    }
     info!(
         device = %device.id,
         name = %device.name,
@@ -552,6 +576,12 @@ async fn serve() -> Result<Stopped, RunError> {
     hub.remember_models(db.clone());
     hub.remember_deleted(&db);
     hub.remember_ended(db.clone());
+    if instance.test() {
+        let port = test_instance::free_port()
+            .map_err(|err| RunError::TestInstance(format!("couldn't find a free port: {err}")))?;
+        let settings = test_instance::settings(hub.device(), port);
+        test_instance::keep_settings(&hub, &db, settings).map_err(RunError::TestInstance)?;
+    }
 
     let secrets_path = data.join(secrets::DIR);
     let secrets = secrets::Secrets::open(secrets_path.clone(), hub.clone()).map_err(|source| {
@@ -561,12 +591,15 @@ async fn serve() -> Result<Stopped, RunError> {
         }
     })?;
     secrets::install(secrets.clone());
-    spawn_task("the GitHub App check", secrets.clone().run());
-    spawn_task(
-        "the Cursor API key check",
-        secrets.clone().check_cursor_key(),
-    );
-    start_push(&hub, &data);
+    // A test instance has no accounts to check and pushes to no phone.
+    if !instance.test() {
+        spawn_task("the GitHub App check", secrets.clone().run());
+        spawn_task(
+            "the Cursor API key check",
+            secrets.clone().check_cursor_key(),
+        );
+        start_push(&hub, &data);
+    }
     spawn_task(
         "the notification log",
         notices::watch(hub.clone(), db.clone()),
@@ -575,8 +608,25 @@ async fn serve() -> Result<Stopped, RunError> {
         "the reset notices",
         reset_notice::watch(hub.clone(), db.clone()),
     );
-    start_phones(&hub, &db, &data);
-    start_network_access(&hub, &db, &data, &socket);
+    let phones = start_phones(&hub, &db, &data, instance);
+    let addresses: netaccess::listener::Addresses = if instance.test() {
+        Arc::new(test_instance::loopback)
+    } else {
+        Arc::new(netaccess::addrs::private)
+    };
+    start_network_access(&hub, &db, &data, &socket, addresses);
+    if let (true, Some(phones)) = (instance.test(), phones) {
+        let (hub, data) = (hub.clone(), data.clone());
+        tokio::spawn(async move {
+            match test_instance::write_code_when_listening(hub, phones, data.clone()).await {
+                Ok(()) => info!(
+                    file = %data.join(test_instance::CODE_FILE).display(),
+                    "wrote the pairing code for a test phone"
+                ),
+                Err(err) => error!("can't pair a test phone: {err}"),
+            }
+        });
+    }
     let acp_store = acp_agents::AcpAgents::open(hub.clone(), db.clone(), secrets.clone());
     acp_agents::install(acp_store.clone());
     let skill_store = Arc::new(skills::store::SkillStore::under(&data));
@@ -600,28 +650,12 @@ async fn serve() -> Result<Stopped, RunError> {
     // the links exist.
     let lease_guests = later::Later::new();
     let runtime = paths::runtime_dir().unwrap_or_else(|| data.clone());
-    let mut test_backends: Vec<Arc<dyn leases::backend::TestBackend>> = vec![
-        #[cfg(target_os = "macos")]
-        Arc::new(leases::mac_host::MacHost::on_this_mac(&data)),
-        Arc::new(leases::emulator::Emulator::on_host(
-            data.clone(),
-            clock.clone(),
-        )),
-    ];
-    #[cfg(target_os = "macos")]
-    for vm in leases::mac_vm::MacVm::on_this_mac(
-        &data,
-        runtime.clone(),
-        Arc::new(lease_guests.clone()),
-        Arc::new(lease_guests.clone()),
-    ) {
-        test_backends.push(Arc::new(vm));
-    }
-    if cfg!(target_os = "linux") {
-        test_backends.push(Arc::new(leases::incus::IncusTest::wired(Arc::new(
-            lease_guests.clone(),
-        ))));
-    }
+    // A test instance is a test host's guest, and leases nothing itself.
+    let test_backends = if instance.test() {
+        Vec::new()
+    } else {
+        test_backends(&data, &runtime, &clock, &lease_guests)
+    };
     let test_hosts = leases::TestHosts::open(hub.clone(), db.clone(), clock, test_backends);
     leases::install(test_hosts.clone());
     spawn_task("the test hosts", test_hosts.watch());
@@ -658,7 +692,9 @@ async fn serve() -> Result<Stopped, RunError> {
     spawn_task("the port and tunnel links", linked.links.clone().run());
 
     let containers = cfg!(target_os = "linux").then(|| incus.clone());
-    let watched = std::env::var_os(NO_OBSERVERS_ENV).is_none();
+    // A test instance watches nothing on the machine: its agents, CLIs,
+    // usage and workspaces aren't the test's.
+    let watched = !instance.test() && std::env::var_os(NO_OBSERVERS_ENV).is_none();
     let monitor = watched
         .then(|| diagnostics::Monitor::start(hub.clone(), holds.clone(), containers.clone()));
     let agent_clis = watched
@@ -699,7 +735,9 @@ async fn serve() -> Result<Stopped, RunError> {
         clone::restore(hub.clone(), db.clone()),
     );
 
-    if std::env::var_os(NO_OBSERVERS_ENV).is_some() {
+    if instance.test() {
+        info!("a test instance watches nothing");
+    } else if !watched {
         info!("{NO_OBSERVERS_ENV} is set, so nothing is watched");
     } else {
         spawn_task("the workspace manager", workspace::run(workspaces.clone()));
@@ -733,7 +771,13 @@ async fn serve() -> Result<Stopped, RunError> {
         source,
     })?;
     let masters = paths::runtime_dir().map(|runtime| peer_masters(&runtime));
-    let peers = peers::Files::system().map(|files| {
+    // A test instance links to no other device.
+    let files = if instance.test() {
+        None
+    } else {
+        peers::Files::system()
+    };
+    let peers = files.map(|files| {
         let pins = maxhq_client::pinned::Pins::default();
         let client = maxhq_client::Client::peers(pins.clone(), masters);
         peers::Peers::new(
@@ -796,7 +840,7 @@ async fn serve() -> Result<Stopped, RunError> {
         funnel: reach.subscribe(),
         workflows: workflows.clone(),
         notes: notes.clone(),
-        dispatcher: session::dispatcher::wanted()
+        dispatcher: (!instance.test() && session::dispatcher::wanted())
             .then(|| session::dispatcher::home(&hub, &data))
             .flatten(),
         terminals,
@@ -871,7 +915,12 @@ async fn serve() -> Result<Stopped, RunError> {
         monitor.on_reading(move |reading| sessions.usage(reading));
     }
     fleet::install(fleet::Fleet {
-        layout: fleet::update::Layout::from_env(),
+        // A test instance never updates itself.
+        layout: if instance.test() {
+            None
+        } else {
+            fleet::update::Layout::from_env()
+        },
         attachments: data.join("attachments"),
         guest_binary: guestlink::guest_binary(),
         guests: Some(linked.guests.clone()),
@@ -903,7 +952,7 @@ async fn serve() -> Result<Stopped, RunError> {
             info!("restarting into an update");
             Stopped::Restart
         }
-        () = service::app_watch::app_deleted() => {
+        () = app_deleted(instance) => {
             info!("the app maxd came in was deleted, so maxd stops and uninstalls itself");
             Stopped::AppDeleted
         }
@@ -916,6 +965,49 @@ async fn serve() -> Result<Stopped, RunError> {
     // Dropping the listener removes the socket file.
     drop(listener);
     Ok(stopped)
+}
+
+/// Ends once the app the device's `maxd` came in has been deleted. A test
+/// instance runs from wherever it was put, so for it this never ends.
+async fn app_deleted(instance: Instance) {
+    if instance.test() {
+        std::future::pending().await
+    } else {
+        service::app_watch::app_deleted().await;
+    }
+}
+
+/// The machines this device leases out for tests.
+fn test_backends(
+    data: &Path,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] runtime: &Path,
+    clock: &Arc<dyn session::clock::Clock>,
+    lease_guests: &later::Later<std::sync::Weak<guestlink::Guests>>,
+) -> Vec<Arc<dyn leases::backend::TestBackend>> {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut backends: Vec<Arc<dyn leases::backend::TestBackend>> = vec![
+        #[cfg(target_os = "macos")]
+        Arc::new(leases::mac_host::MacHost::on_this_mac(data)),
+        Arc::new(leases::emulator::Emulator::on_host(
+            data.to_owned(),
+            clock.clone(),
+        )),
+    ];
+    #[cfg(target_os = "macos")]
+    for vm in leases::mac_vm::MacVm::on_this_mac(
+        data,
+        runtime.to_owned(),
+        Arc::new(lease_guests.clone()),
+        Arc::new(lease_guests.clone()),
+    ) {
+        backends.push(Arc::new(vm));
+    }
+    if cfg!(target_os = "linux") {
+        backends.push(Arc::new(leases::incus::IncusTest::wired(Arc::new(
+            lease_guests.clone(),
+        ))));
+    }
+    backends
 }
 
 /// Where the links' SSH masters go under `runtime`, once the folders a
@@ -1086,30 +1178,49 @@ fn start_push(hub: &Hub, data: &Path) {
 }
 
 /// Starts letting phones in. A device without a home folder, or that
-/// can't keep the phones, runs without them.
-fn start_phones(hub: &Hub, db: &Db, data: &Path) {
-    let Some(home) = maxhq_os::home::home_dir() else {
-        error!("can't pair phones: the home folder isn't known");
-        return;
+/// can't keep the phones, runs without them. A test instance lets them in
+/// through a file in its own folder, and its first phone may do everything.
+fn start_phones(hub: &Hub, db: &Db, data: &Path, instance: Instance) -> Option<phones::Phones> {
+    let keys = if instance.test() {
+        data.join(test_instance::KEYS_FILE)
+    } else {
+        let Some(home) = maxhq_os::home::home_dir() else {
+            error!("can't pair phones: the home folder isn't known");
+            return None;
+        };
+        maxhq_core::authorized_keys::file_here(&home)
     };
     let folder = match secrets::files::Folder::open(data.join(phones::DIR)) {
         Ok(folder) => folder,
         Err(err) => {
             error!("can't pair phones: {err}");
-            return;
+            return None;
         }
     };
-    phones::install(phones::Phones::open(
+    let phones = phones::Phones::open(
         hub.clone(),
         folder,
         db.clone(),
-        maxhq_core::authorized_keys::file_here(&home),
+        keys,
         Arc::new(session::clock::SystemClock),
-    ));
+    );
+    let phones = if instance.test() {
+        phones.first_gets_everything()
+    } else {
+        phones
+    };
+    phones::install(phones.clone());
+    Some(phones)
 }
 
 /// Network access, which listens while the device's switch is on.
-fn start_network_access(hub: &Hub, db: &Db, data: &Path, socket: &Path) {
+fn start_network_access(
+    hub: &Hub,
+    db: &Db,
+    data: &Path,
+    socket: &Path,
+    addresses: netaccess::listener::Addresses,
+) {
     let folder = match secrets::files::Folder::open(data.join(netaccess::DIR)) {
         Ok(folder) => folder,
         Err(err) => {
@@ -1130,7 +1241,7 @@ fn start_network_access(hub: &Hub, db: &Db, data: &Path, socket: &Path) {
             folder,
             socket: socket.to_owned(),
             caps: netaccess::listener::Caps::STANDARD,
-            addresses: Arc::new(netaccess::addrs::private),
+            addresses,
         }),
     );
 }

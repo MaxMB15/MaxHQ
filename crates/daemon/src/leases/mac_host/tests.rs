@@ -421,6 +421,22 @@ async fn an_install_copies_the_app_where_agent_device_may_read_it() {
 }
 
 #[tokio::test]
+async fn the_macs_own_simulator_pairs_with_no_test_maxd() {
+    // A test maxd here would run beside the device's own, as its user,
+    // with its files in reach.
+    let mac = Mac::new(None).await;
+    let on = mac.leased().await;
+    let calls = mac.fixture.log().len();
+    let refused = mac.host.pair(&on, None).await.unwrap_err();
+    assert_eq!(refused, NO_PAIR_HERE);
+    assert!(
+        refused.contains("Use this Mac's own Simulator"),
+        "{refused}"
+    );
+    assert_eq!(mac.fixture.log().len(), calls, "nothing ran");
+}
+
+#[tokio::test]
 async fn closing_ends_the_session_then_erases_the_simulator() {
     let mac = Mac::new(None).await;
     let on = mac.leased().await;

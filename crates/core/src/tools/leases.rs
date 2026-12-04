@@ -36,6 +36,7 @@ pub(super) fn title(tool: Tool) -> &'static str {
         Tool::LeaseRun => "Run a command on a leased machine",
         Tool::LeaseScreenshot => "Screenshot a leased machine",
         Tool::LeaseInstall => "Install an app on a leased machine",
+        Tool::LeasePair => "Pair the app on a leased Simulator with a test MaxHQ",
         Tool::LeaseClose => "End a lease",
         _ => unreachable!("not a lease tool"),
     }
@@ -79,6 +80,16 @@ pub(super) fn description(tool: Tool) -> &'static str {
             "Installs an app on a leased machine from your working folder: a .app folder or \
              .ipa for a Simulator, an .apk for an emulator, or any file or folder for a Linux \
              container, up to 4 GiB."
+        }
+        Tool::LeasePair => {
+            "Starts a throwaway test MaxHQ beside a leased iOS Simulator, for testing the MaxHQ \
+             phone app's real screens, and answers a pairing code for the app. The test maxd \
+             runs inside the macOS VM with no one's data, starts empty, and listens on the \
+             VM's loopback alone, so only the Simulator reaches it. Pair with lease_run \
+             [\"open\", <code>], or paste the code on the app's Scan screen. Calling it again \
+             starts a fresh one, and lease_close stops it. Give `maxd` to run your own macOS \
+             build of maxd from your working folder instead of the VM's own. Only an iOS \
+             Simulator lease in the macOS VM pairs."
         }
         Tool::LeaseClose => "Ends one of your leases and frees the machine for the next caller.",
         _ => unreachable!("not a lease tool"),
@@ -171,6 +182,17 @@ pub(super) fn input_schema(tool: Tool) -> Value {
             }),
             json!(["lease", "path"]),
         ),
+        Tool::LeasePair => (
+            json!({
+                "lease": lease,
+                "maxd": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A macOS maxd you built, absolute or relative to your working folder. The VM's own when left out.",
+                },
+            }),
+            json!(["lease"]),
+        ),
         _ => unreachable!("not a lease tool"),
     };
     json!({
@@ -199,6 +221,10 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
         Tool::LeaseInstall => LeaseCall::Install {
             lease: lease()?,
             source: PathBuf::from(text(args, "path")?.ok_or("Give a `path`.")?),
+        },
+        Tool::LeasePair => LeaseCall::Pair {
+            lease: lease()?,
+            maxd: text(args, "maxd")?.map(PathBuf::from),
         },
         Tool::LeaseClose => LeaseCall::Close { lease: lease()? },
         _ => unreachable!("not a lease tool"),
@@ -490,6 +516,27 @@ mod tests {
             }))
         );
         assert!(Tool::LeaseInstall.parse(&json!({"lease": id})).is_err());
+        assert_eq!(
+            Tool::LeasePair.parse(&json!({"lease": id})),
+            Ok(Call::Lease(LeaseCall::Pair {
+                lease: lease(),
+                maxd: None,
+            }))
+        );
+        assert_eq!(
+            Tool::LeasePair.parse(&json!({"lease": id, "maxd": "target/debug/maxd"})),
+            Ok(Call::Lease(LeaseCall::Pair {
+                lease: lease(),
+                maxd: Some(PathBuf::from("target/debug/maxd")),
+            }))
+        );
+        assert!(Tool::LeasePair
+            .parse(&json!({"lease": id, "maxd": 3}))
+            .is_err());
+        assert!(Tool::LeasePair.parse(&json!({})).is_err());
+        let schema = input_schema(Tool::LeasePair);
+        assert_eq!(schema["required"], json!(["lease"]));
+        assert!(schema["properties"]["maxd"].is_object());
         assert_eq!(
             Tool::LeaseScreenshot.parse(&json!({"lease": id})),
             Ok(Call::Lease(LeaseCall::Screenshot { lease: lease() }))

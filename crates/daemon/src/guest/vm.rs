@@ -25,9 +25,10 @@ use maxhq_hold::{Detach, Dirs, Holds};
 use maxhq_protocol::guest::{HostToGuest, Placement};
 use maxhq_protocol::ids::{AgentId, LeaseId, SessionId, StreamId, TransferId};
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestKind};
+use maxhq_protocol::Secret;
 use maxhq_vm::{GUEST_PORT, GUEST_SHARE};
 use tokio::net::UnixStream;
-use tokio::sync::{mpsc, OnceCell};
+use tokio::sync::{mpsc, Mutex, OnceCell};
 
 use super::lease::{self, Device, TestHost};
 use super::link::{self, Incoming};
@@ -37,6 +38,7 @@ use crate::agent_device::{self, AgentDevice, Config, Target};
 use crate::leases::mac_host::{self, HostXcrun, Xcrun as _, SIMULATOR_NAME};
 use crate::leases::mac_vm::{LeaseFile, LEASE_FILE, MAXD_FILE};
 use crate::leases::sim_keys::SimKeys;
+use crate::test_instance;
 
 /// The guest's folder under the user's home.
 const DATA: &str = ".maxhq";
@@ -46,6 +48,15 @@ const UDID_FILE: &str = "simulator";
 
 /// The `PATH` a macOS lease's programs get, with Node first.
 const PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// The test `maxd`'s data folder, in [`DATA`], kept short for its sockets.
+const TEST_DATA: &str = "test";
+
+/// Where an uploaded `maxd` for the test instance goes, in [`DATA`].
+const TEST_PROGRAM: &str = "test-maxd";
+
+/// The test `maxd`'s log, in [`DATA`].
+const TEST_LOG: &str = "test-maxd.log";
 
 /// How long a screenshot of the VM's screen may take.
 const SCREEN_WAIT: Duration = Duration::from_secs(30);
@@ -260,6 +271,8 @@ struct VmHost {
     share: PathBuf,
     /// The Simulator and its agent-device, made at the first iOS request.
     device: OnceCell<Device>,
+    /// The test `maxd` the lease paired the app with, if any.
+    paired: Mutex<Option<test_instance::Started>>,
 }
 
 impl VmHost {
@@ -268,6 +281,55 @@ impl VmHost {
             home,
             share,
             device: OnceCell::new(),
+            paired: Mutex::new(None),
+        }
+    }
+
+    /// Starts a test `maxd`, `program` or this guest's own, after stopping
+    /// the one before, and answers its pairing code.
+    async fn pair(&self, program: Option<PathBuf>, timeout: Duration) -> Result<Secret, String> {
+        let mut paired = self.paired.lock().await;
+        if let Some(before) = paired.take() {
+            before.stop().await;
+        }
+        let data = self.home.join(DATA);
+        std::fs::create_dir_all(&data)
+            .map_err(|err| format!("couldn't make {}: {err}", data.display()))?;
+        let program = match program {
+            Some(upload) => {
+                let to = data.join(TEST_PROGRAM);
+                test_instance::take_program(&upload, &to)?;
+                to
+            }
+            None => std::env::current_exe()
+                .map_err(|err| format!("couldn't find the VM's own maxd: {err}"))?,
+        };
+        let mut command = tokio::process::Command::new(&program);
+        command
+            .env_clear()
+            .env("HOME", &self.home)
+            .env("PATH", PATH)
+            .current_dir(&self.home);
+        for key in ["USER", "TMPDIR"] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+        let (started, code) = test_instance::start(
+            command,
+            &data.join(TEST_DATA),
+            &data.join(TEST_LOG),
+            timeout,
+        )
+        .await?;
+        *paired = Some(started);
+        Ok(code)
+    }
+
+    /// Stops the test `maxd`, if one runs.
+    async fn unpair(&self) {
+        if let Some(started) = self.paired.lock().await.take() {
+            started.stop().await;
         }
     }
 
@@ -401,6 +463,20 @@ impl TestHost for VmHost {
         })
     }
 
+    fn pair(
+        &self,
+        _lease: LeaseId,
+        program: Option<PathBuf>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Secret, String>> {
+        Box::pin(async move {
+            match self.kind() {
+                TestKind::IosSimulator => self.pair(program, timeout).await,
+                _ => Err(crate::leases::backend::NO_PAIR.to_owned()),
+            }
+        })
+    }
+
     fn screenshot(&self, lease: LeaseId) -> BoxFuture<'_, Result<Vec<u8>, String>> {
         Box::pin(async move {
             match self.kind() {
@@ -421,6 +497,7 @@ impl TestHost for VmHost {
 
     fn close(&self, lease: LeaseId) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
+            self.unpair().await;
             match self.kind() {
                 TestKind::IosSimulator => self.device().await?.close(lease).await,
                 _ => Ok(()),
@@ -538,6 +615,70 @@ mod tests {
             "bytes"
         );
         host.close(lease).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_simulator_lease_pairs_with_a_test_maxd_that_its_close_stops() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new();
+        let host = host(&dir, TestKind::IosSimulator);
+        let upload = dir.path().join("share").join("uploads").join("0");
+        std::fs::create_dir_all(&upload).unwrap();
+        let script = "#!/bin/sh\n[ \"$1 $2\" = \"run --test-instance\" ] || exit 3\n\
+            mkdir -p \"$MAXD_DATA\" && echo $$ > \"$MAXD_DATA/pid\" && \
+            printf \"maxhq:$HOME\" > \"$MAXD_DATA/pair-code\"\nexec sleep 30\n";
+        std::fs::write(upload.join("maxd"), script).unwrap();
+        std::fs::set_permissions(upload.join("maxd"), std::fs::Permissions::from_mode(0o644))
+            .unwrap();
+        let lease = LeaseId::derive("lease");
+        let wait = Duration::from_secs(10);
+
+        let code = TestHost::pair(&host, lease, Some(upload.join("maxd")), wait)
+            .await
+            .unwrap();
+        assert_eq!(code.expose(), format!("maxhq:{}", host.home.display()));
+        let data = host.home.join(DATA).join(TEST_DATA);
+        let pid = |data: &Path| -> u32 {
+            std::fs::read_to_string(data.join("pid"))
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        let first = pid(&data);
+        // Pairing again starts afresh.
+        TestHost::pair(&host, lease, Some(upload.join("maxd")), wait)
+            .await
+            .unwrap();
+        assert!(!maxhq_os::proc::alive(first));
+        let second = pid(&data);
+        assert_ne!(first, second);
+
+        // The lease's close stops it. A Simulator lease's close would reach
+        // this machine's Simulators, so the lease file names macOS by then,
+        // whose close stops it all the same.
+        let lease_file = LeaseFile {
+            kind: TestKind::Macos,
+            instance: "mhq-vm-test".into(),
+        };
+        let file = dir.path().join("share").join(LEASE_FILE);
+        std::fs::write(file, serde_json::to_vec(&lease_file).unwrap()).unwrap();
+        host.close(lease).await.unwrap();
+        assert!(!maxhq_os::proc::alive(second));
+        assert!(!data.exists());
+    }
+
+    #[tokio::test]
+    async fn a_macos_lease_has_nothing_to_pair() {
+        let dir = TempDir::new();
+        let host = host(&dir, TestKind::Macos);
+        let paired = TestHost::pair(
+            &host,
+            LeaseId::derive("lease"),
+            None,
+            Duration::from_secs(1),
+        );
+        assert_eq!(paired.await.unwrap_err(), crate::leases::backend::NO_PAIR);
     }
 
     #[test]

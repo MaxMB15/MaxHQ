@@ -47,7 +47,7 @@ use crate::timeline::TimelineItem;
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 12;
+pub const GUEST_PROTOCOL_VERSION: u32 = 13;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -445,6 +445,22 @@ pub enum HostToGuest {
         /// Which way to turn it, none to read it.
         to: Option<Orientation>,
         /// How long the turn may take.
+        timeout_seconds: u32,
+    },
+    /// Starts a throwaway test `maxd` for a lease, with no one's data and
+    /// listening on the guest's loopback alone, for the app on the lease's
+    /// Simulator to pair with, since guest protocol [`LEASE_PAIR_SINCE`].
+    /// One started for the lease before stops first, and the lease's close
+    /// stops it. The guest answers with [`GuestToHost::LeasePaired`].
+    LeasePair {
+        /// Matches the answer.
+        req: u64,
+        /// The lease.
+        lease: LeaseId,
+        /// Where a `maxd` the host uploaded landed, inside the guest, to
+        /// run instead of the guest's own.
+        program: Option<String>,
+        /// How long it may take to start listening.
         timeout_seconds: u32,
     },
     /// Links a checkout's skills to the host's read-only skills mount. The
@@ -847,6 +863,14 @@ pub enum GuestToHost {
         /// The way it is now, or why it couldn't turn or tell.
         result: Result<Orientation, String>,
     },
+    /// The pairing code of the test `maxd` a [`HostToGuest::LeasePair`]
+    /// started.
+    LeasePaired {
+        /// The request's `req`.
+        req: u64,
+        /// The code, or why there's none.
+        result: Result<Secret, String>,
+    },
     /// A workflow run the guest follows, whole, each time it changes. The
     /// host diffs it for clients.
     WorkflowSnapshot {
@@ -948,6 +972,7 @@ impl HostToGuest {
         match self {
             Self::ListProcesses { .. } | Self::SignalProcess { .. } => 10,
             Self::LeaseKeys { .. } | Self::LeaseRotate { .. } => LEASE_KEYS_SINCE,
+            Self::LeasePair { .. } => LEASE_PAIR_SINCE,
             _ => 0,
         }
     }
@@ -956,6 +981,9 @@ impl HostToGuest {
 /// The first guest protocol that presses keys and turns screens for a
 /// lease.
 pub const LEASE_KEYS_SINCE: u32 = 12;
+
+/// The first guest protocol that starts a test `maxd` for a lease.
+pub const LEASE_PAIR_SINCE: u32 = 13;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -1510,6 +1538,19 @@ mod tests {
     }
 
     #[test]
+    fn pairing_a_test_phone_needs_guest_protocol_13() {
+        let pair = HostToGuest::LeasePair {
+            req: 1,
+            lease: LeaseId::derive("lease"),
+            program: None,
+            timeout_seconds: 60,
+        };
+        assert_eq!(pair.since(), 13);
+        assert_eq!(LEASE_PAIR_SINCE, 13);
+        const { assert!(LEASE_PAIR_SINCE <= GUEST_PROTOCOL_VERSION) };
+    }
+
+    #[test]
     fn host_messages_survive_a_round_trip() {
         let messages = [
             (
@@ -1825,6 +1866,15 @@ mod tests {
                     req: 15,
                     lease: LeaseId::derive("lease"),
                     to: Some(Orientation::LandscapeLeft),
+                    timeout_seconds: 60,
+                },
+            ),
+            (
+                "lease_pair",
+                HostToGuest::LeasePair {
+                    req: 15,
+                    lease: LeaseId::derive("lease"),
+                    program: Some("/Volumes/My Shared Files/uploads/3/maxd".into()),
                     timeout_seconds: 60,
                 },
             ),
@@ -2264,6 +2314,13 @@ mod tests {
                 GuestToHost::LeaseTurned {
                     req: 14,
                     result: Ok(Orientation::PortraitUpsideDown),
+                },
+            ),
+            (
+                "lease_paired",
+                GuestToHost::LeasePaired {
+                    req: 14,
+                    result: Ok(Secret::new("maxhq:not-a-real-code".into())),
                 },
             ),
             (

@@ -22,7 +22,7 @@ use maxhq_protocol::message::ActionOutcome;
 use super::backend::{LeaseTarget, TestBackend};
 use super::store::{Held, State, TestHosts, Touched};
 use super::text::{
-    host_line, keys_command, kind_label, not_ready, pressed, quick_start, rotate_command,
+    host_line, keys_command, kind_label, not_ready, paired, pressed, quick_start, rotate_command,
     run_output, turned,
 };
 use super::{LeaseAnswer, LeaseCaller, Leases};
@@ -594,6 +594,12 @@ impl TestHosts {
                 let installed = backend.install(&on, source).await;
                 self.done(lease, None);
                 installed.map(ToolResult::Text)
+            }
+            LeaseCall::Pair { lease, maxd } => {
+                let (on, backend) = self.using(&caller, lease)?;
+                let code = backend.pair(&on, maxd).await;
+                self.done(lease, None);
+                code.map(|code| ToolResult::Text(paired(lease, code.expose())))
             }
             LeaseCall::Close { lease } => {
                 let ended = {

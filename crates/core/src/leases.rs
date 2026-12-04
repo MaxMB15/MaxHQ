@@ -105,6 +105,15 @@ pub enum LeaseCall {
         /// workspace or folder.
         source: PathBuf,
     },
+    /// `lease_pair`: starts a throwaway test `maxd` beside the lease's
+    /// Simulator for the app there to pair with, and answers its code.
+    Pair {
+        /// The lease.
+        lease: LeaseId,
+        /// A `maxd` build to run, resolved inside the caller's workspace or
+        /// folder, or none for the test host's own.
+        maxd: Option<PathBuf>,
+    },
     /// `lease_close`: ends the lease.
     Close {
         /// The lease.
@@ -122,6 +131,7 @@ impl LeaseCall {
             | LeaseCall::Rotate { lease, .. }
             | LeaseCall::Screenshot { lease }
             | LeaseCall::Install { lease, .. }
+            | LeaseCall::Pair { lease, .. }
             | LeaseCall::Close { lease } => Some(*lease),
         }
     }
@@ -145,6 +155,7 @@ mod tests {
             None
         );
         assert_eq!(LeaseCall::Screenshot { lease }.lease(), Some(lease));
+        assert_eq!(LeaseCall::Pair { lease, maxd: None }.lease(), Some(lease));
         assert_eq!(
             LeaseCall::Run {
                 lease,

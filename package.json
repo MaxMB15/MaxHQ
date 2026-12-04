@@ -17,6 +17,7 @@
 		"mobile:core": "pnpm --filter ./apps/mobile mobile:core",
 		"mobile:dev": "pnpm --filter ./apps/mobile mobile:dev",
 		"mobile:install": "pnpm --filter ./apps/mobile mobile:install",
+		"mobile:sim-app": "pnpm --filter ./apps/mobile mobile:sim-app",
 		"mobile:testflight": "pnpm --filter ./apps/mobile mobile:testflight",
 		"build": "pnpm --filter ./apps/desktop tauri build",
 		"tauri": "pnpm --filter ./apps/desktop tauri",

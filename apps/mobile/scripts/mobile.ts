@@ -15,6 +15,12 @@
 //                                     production app archived, signed ad hoc
 //                                     and installed on the paired iPhone
 //   check                             the fingerprint check on its own, for CI
+//   sim-app [--release]               the core, then the production app as
+//                                     a Simulator build with its JavaScript
+//                                     inside, for an agent's leased
+//                                     Simulator: lease_install takes it and
+//                                     lease_pair gives it a MaxHQ to pair
+//                                     with
 //   android-core [--release]          the Rust core for both Android ABIs
 //   android-dev [--rebuild]           the core, a new debug APK when the
 //                                     fingerprint changed, installed on the
@@ -122,6 +128,7 @@ import {
 	onlyPhone,
 	pipelineBuildNumber,
 	resolveBuildNumber,
+	simAppSteps,
 	testflightSteps,
 	type DevBuilds,
 	type ExportKind,
@@ -318,6 +325,17 @@ const install = () => {
 	if (!dryRun)
 		console.log(
 			"MaxHQ is on the phone and works without Metro. It's a new app, so pair it with your Mac once; the next mobile:install replaces it."
+		);
+};
+
+// The production app for a leased Simulator, which needs no Metro.
+const simApp = () => {
+	run(coreSteps(flags.includes("--release")));
+	const { steps, app } = simAppSteps();
+	run(steps);
+	if (!dryRun)
+		console.log(
+			`The Simulator build is apps/mobile/${app}. Install it on a leased Simulator with lease_install.`
 		);
 };
 
@@ -588,6 +606,8 @@ const main = async () => {
 			return install();
 		case "check":
 			return void (await check(false));
+		case "sim-app":
+			return simApp();
 		case "android-core":
 			setUpAndroid();
 			return run(coreSteps(flags.includes("--release"), "android"));
@@ -616,7 +636,7 @@ const main = async () => {
 			);
 		default:
 			fail(
-				"Usage: mobile.ts core|dev|testflight|install|check|build-number|archive|export|write-ids|android-core|android-dev|android-apk|android-aab|android-release|android-sign [--dry-run]"
+				"Usage: mobile.ts core|dev|testflight|install|check|sim-app|build-number|archive|export|write-ids|android-core|android-dev|android-apk|android-aab|android-release|android-sign [--dry-run]"
 			);
 	}
 };

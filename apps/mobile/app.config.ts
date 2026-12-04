@@ -14,7 +14,7 @@ import type { ExpoConfig } from "expo/config";
 
 import { repoVersion } from "../../scripts/release/version.mjs";
 import { googleServicesFile, withAndroidConfig } from "./scripts/android-config.ts";
-import { DEVICE_ENV, iosConfig, readIosLocal, resolveVariant } from "./scripts/ios-config.ts";
+import { buildLocal, DEVICE_ENV, iosConfig, resolveVariant } from "./scripts/ios-config.ts";
 import { BUILD_NUMBER_ENV, resolveBuildNumber } from "./scripts/native.ts";
 import { withAndroidPush } from "./scripts/push-android.ts";
 import { withPushExtension } from "./scripts/push-extension.ts";
@@ -22,7 +22,7 @@ import { releaseExtra } from "./scripts/release-config.ts";
 import nativeBuild from "./native-build.json";
 
 const variant = resolveVariant(process.env.APP_VARIANT);
-const ios = iosConfig(variant, readIosLocal(__dirname), process.env[DEVICE_ENV] === "1");
+const ios = iosConfig(variant, buildLocal(__dirname, process.env), process.env[DEVICE_ENV] === "1");
 
 const version = repoVersion();
 const buildNumber = String(resolveBuildNumber(nativeBuild, process.env[BUILD_NUMBER_ENV]));

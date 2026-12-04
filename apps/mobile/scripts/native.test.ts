@@ -30,6 +30,7 @@ import {
 	PIPELINE_BUILD_FLOOR,
 	pipelineBuildNumber,
 	resolveBuildNumber,
+	simAppSteps,
 	RUST_TARGETS,
 	testflightSteps,
 	type NativeBuild,
@@ -111,6 +112,37 @@ describe("devBuildSteps", () => {
 		expect(line(build[1]!)).toBe("expo run:ios --no-bundler");
 		expect(build[1]!.env).not.toHaveProperty("MAXHQ_IOS_DEVICE");
 		expect(install).toBeUndefined();
+	});
+});
+
+describe("simAppSteps", () => {
+	it("builds the production app for the Simulator with its JavaScript inside and no local IDs", () => {
+		const { steps, app } = simAppSteps();
+		const [prebuild, build] = steps;
+		expect(line(prebuild!)).toBe("expo prebuild --clean --platform ios");
+		expect(build!.cmd).toBe("xcodebuild");
+		expect(build!.args).toEqual(
+			expect.arrayContaining([
+				"ios/MaxHQ.xcworkspace",
+				"Release",
+				"generic/platform=iOS Simulator",
+				"CODE_SIGN_IDENTITY=-",
+			])
+		);
+		// The Rust cores have arm64 Simulator slices alone, as every leased
+		// Simulator runs on Apple silicon, so no x86_64 build is tried.
+		expect(build!.args).toContain("ARCHS=arm64");
+		expect(RUST_TARGETS.filter((target) => target.endsWith("-sim"))).toEqual([
+			"aarch64-apple-ios-sim",
+		]);
+		for (const step of steps) {
+			expect(step.env).toMatchObject({
+				APP_VARIANT: "production",
+				MAXHQ_IOS_TEST_BUILD: "1",
+			});
+			expect(step.env).not.toHaveProperty("MAXHQ_IOS_DEVICE");
+		}
+		expect(app).toBe(".expo/sim/Build/Products/Release-iphonesimulator/MaxHQ.app");
 	});
 });
 
