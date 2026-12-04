@@ -41,6 +41,9 @@ const CLOSE_WAIT: Duration = Duration::from_secs(15);
 /// How long `screenshot` may take.
 const SCREENSHOT_WAIT: Duration = Duration::from_secs(60);
 
+/// How long a bare `open`, which only claims the device, may take.
+const CLAIM_WAIT: Duration = Duration::from_secs(60);
+
 /// The largest screenshot read back, in bytes.
 const MAX_SCREENSHOT_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -188,12 +191,28 @@ impl AgentDevice {
     }
 
     /// A PNG of `target`'s screen, taken in `session`.
+    ///
+    /// agent-device takes one only in a session that owns the device, and
+    /// a lease starts without a session: the agent's first `open` makes
+    /// it. So a screenshot before that, or after the agent's `close`, finds
+    /// no session. Then a bare `open` claims the device, which is already
+    /// booted, without launching an app, and the screenshot runs once more.
     pub async fn screenshot(&self, target: &Target, session: &str) -> Result<Vec<u8>, String> {
         let name = format!("screen-{}.png", uuid::Uuid::now_v7().simple());
         let command = ["screenshot".to_owned(), name.clone()];
-        let ran = self
+        let mut ran = self
             .run_unchecked(target, session, &command, SCREENSHOT_WAIT)
             .await;
+        if ran.as_ref().is_ok_and(no_session) {
+            let claim = ["open".to_owned()];
+            let claimed = self
+                .run_unchecked(target, session, &claim, CLAIM_WAIT)
+                .await?;
+            succeeded("open", &claimed)?;
+            ran = self
+                .run_unchecked(target, session, &command, SCREENSHOT_WAIT)
+                .await;
+        }
         let file = self.session_dir(session).join(name);
         let read = ran
             .and_then(|ran| succeeded("screenshot", &ran))
@@ -238,7 +257,7 @@ impl AgentDevice {
         if ran.timed_out {
             return Err("agent-device's close didn't finish in time.".to_owned());
         }
-        if ran.exit_code == Some(0) || ran.stderr.contains("SESSION_NOT_FOUND") {
+        if ran.exit_code == Some(0) || no_session(&ran) {
             return Ok(());
         }
         succeeded("close", &ran)
@@ -324,6 +343,11 @@ fn succeeded(step: &str, ran: &RunOutput) -> Result<(), String> {
     }
     let line = process::last_line(ran).map_or(String::new(), |line| format!(": {line}"));
     Err(format!("agent-device's {step} failed{line}"))
+}
+
+/// Whether `ran` failed because its session doesn't exist.
+fn no_session(ran: &RunOutput) -> bool {
+    !ran.timed_out && ran.exit_code != Some(0) && ran.stderr.contains("SESSION_NOT_FOUND")
 }
 
 fn no_screenshot() -> String {
