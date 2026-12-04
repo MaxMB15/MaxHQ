@@ -613,8 +613,6 @@
 	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Het apparaat stuurt de prompt naar een agent wanneer de taak wordt uitgevoerd, ook als de computer uit staat.",
 	"On the PC.": "Op de pc.",
 	"On the computer.": "Op de computer.",
-	"Test devices": "Testapparaten",
-	"Allowed for a time": "Tijdelijk toegestaan",
 	"None of its devices host it.": "Geen van zijn apparaten biedt het aan.",
 	"{{limits}}. {{after}}": "{{limits}}. {{after}}",
 	"Ask me by default": "Standaard Vraag het mij",

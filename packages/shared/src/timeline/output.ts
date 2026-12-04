@@ -80,6 +80,8 @@ const lineOf = (item: TimelineItem): Omit<OutputLine, "id"> | null => {
 				speaker: "agent",
 				text: item.text || sentFilesLine(item.attachments.length),
 			};
+		case "agent_update":
+			return { speaker: "agent", text: t("Update: {{message}}", { message: item.message }) };
 		case "plan":
 			return { speaker: "agent", text: item.markdown };
 		case "subagent":

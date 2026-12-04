@@ -623,7 +623,6 @@
 	"The same kinds as on your phones": "The same kinds as on your phones",
 	"An alert that waits on you: needs input, or an error": "An alert that waits on you: needs input, or an error",
 	"Sound for prompts": "Sound for prompts",
-	"Finished, and limits": "Finished, and limits",
 	"Sound for other alerts": "Sound for other alerts",
 	"Pairing code": "Pairing code",
 	"Couldn't start pairing.": "Couldn't start pairing.",
@@ -1414,6 +1413,10 @@
 	"Open {{name}}'s access": "Open {{name}}'s access",
 	"Agents allowed to run or reach agents": "Agents allowed to run or reach agents",
 	"Give access from the agent's menu": "Give access from the agent's menu",
-	"Test devices": "Test devices",
-	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default."
+	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.",
+	"Finished, updates and limits": "Finished, updates and limits",
+	"Agent status": "Agent status",
+	"Agent status on {{name}}": "Agent status on {{name}}",
+	"Background commands it didn't mark": "Background commands it didn't mark",
+	"Left running by default": "Left running by default"
 }

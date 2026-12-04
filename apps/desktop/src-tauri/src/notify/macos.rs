@@ -26,17 +26,18 @@ use std::ptr::NonNull;
 use std::sync::Mutex;
 
 use block2::RcBlock;
-use maxhq_app::notify::{Notification, NotificationSender};
+use maxhq_app::notify::{Alert, Notification, NotificationSender};
 use maxhq_protocol::ids::AgentId;
+use maxhq_protocol::phones::PushKind;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
-    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSetting, UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
-    UNUserNotificationCenterDelegate,
+    UNNotificationInterruptionLevel, UNNotificationPresentationOptions, UNNotificationRequest,
+    UNNotificationResponse, UNNotificationSetting, UNNotificationSettings, UNNotificationSound,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use tokio::sync::oneshot;
 
@@ -248,31 +249,43 @@ pub fn open_settings() -> Result<(), NativeError> {
     ))
 }
 
+/// Puts `notification` in the center, in place of one with its ID. A
+/// quiet one goes to the list without a banner or a sound.
+fn post(notification: &Notification, quiet: bool) {
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(&notification.title));
+    if let Some(subtitle) = &notification.subtitle {
+        content.setSubtitle(&NSString::from_str(subtitle));
+    }
+    content.setBody(&NSString::from_str(&notification.body));
+    content.setThreadIdentifier(&NSString::from_str(&notification.agent.to_string()));
+    if quiet {
+        content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
+    } else if notification.sound {
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+    }
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+        &NSString::from_str(&notification.id),
+        &content,
+        None,
+    );
+    let id = notification.id.clone();
+    let posted = RcBlock::new(move |error: *mut NSError| {
+        if !error.is_null() {
+            tracing::warn!(id, "Notification Center refused a notification");
+        }
+    });
+    UNUserNotificationCenter::currentNotificationCenter()
+        .addNotificationRequest_withCompletionHandler(&request, Some(&posted));
+}
+
 impl NotificationSender for Center {
     fn deliver(&self, notification: &Notification) {
-        let content = UNMutableNotificationContent::new();
-        content.setTitle(&NSString::from_str(&notification.title));
-        if let Some(subtitle) = &notification.subtitle {
-            content.setSubtitle(&NSString::from_str(subtitle));
-        }
-        content.setBody(&NSString::from_str(&notification.body));
-        content.setThreadIdentifier(&NSString::from_str(&notification.agent.to_string()));
-        if notification.sound {
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
-        }
-        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-            &NSString::from_str(&notification.id),
-            &content,
-            None,
-        );
-        let id = notification.id.clone();
-        let posted = RcBlock::new(move |error: *mut NSError| {
-            if !error.is_null() {
-                tracing::warn!(id, "Notification Center refused a notification");
-            }
-        });
-        UNUserNotificationCenter::currentNotificationCenter()
-            .addNotificationRequest_withCompletionHandler(&request, Some(&posted));
+        post(notification, false);
+    }
+
+    fn replace(&self, notification: &Notification, _: Alert, _: PushKind) {
+        post(notification, true);
     }
 
     fn remove(&self, ids: &[String]) {

@@ -347,6 +347,18 @@ export const ACTIONS: Case[] = [
 		{ kind: "grant_permission", permission: PERMISSION },
 	],
 	[
+		"grantPermission",
+		(s) =>
+			s.grantPermission(PERMISSION, [
+				{ right: { type: "start", device: "device-1" }, until: 1_000 },
+			]),
+		{
+			kind: "grant_permission",
+			permission: PERMISSION,
+			removed: [{ right: { type: "start", device: "device-1" }, until: 1_000 }],
+		},
+	],
+	[
 		"revokePermission",
 		(s) => s.revokePermission("permission-1"),
 		{ kind: "revoke_permission", permission: "permission-1" },

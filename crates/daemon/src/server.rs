@@ -31,7 +31,7 @@ use maxhq_protocol::message::{
 use maxhq_protocol::model::PermissionMode;
 use maxhq_protocol::state::{Delta, Seq};
 use maxhq_protocol::terminal::TerminalKind;
-use maxhq_protocol::{ClientMessage, ProtocolRange, ServerMessage};
+use maxhq_protocol::{ClientMessage, ProtocolRange, ServerMessage, PROTOCOL_VERSION};
 use maxhq_wire::{Queue, Sender};
 use thiserror::Error;
 use tokio::io::AsyncReadExt;
@@ -2006,15 +2006,18 @@ impl Connection {
     async fn sync(&mut self, since: Option<Seq>) -> Result<(), ConnError> {
         let Subscription { start, deltas } = self.hub.subscribe(since);
         self.deltas = Some(deltas);
+        let protocol = self.speaks();
         match start {
-            Start::Snapshot(snapshot) => {
+            Start::Snapshot(mut snapshot) => {
                 self.sent = Some(snapshot.seq);
+                snapshot.for_protocol(protocol);
                 self.send(&ServerMessage::Snapshot(snapshot)).await
             }
             Start::Deltas(missing) => {
                 self.sent = since;
-                for delta in missing {
+                for mut delta in missing {
                     self.sent = Some(delta.seq);
+                    delta.for_protocol(protocol);
                     self.send(&ServerMessage::Delta(delta)).await?;
                 }
                 Ok(())
@@ -2022,14 +2025,21 @@ impl Connection {
         }
     }
 
+    /// The protocol the client agreed, which shapes the state it reads.
+    /// Sync comes only after hello, so it is always known there.
+    fn speaks(&self) -> u32 {
+        self.route.protocol().unwrap_or(PROTOCOL_VERSION)
+    }
+
     /// Sends a delta the client doesn't have yet.
     async fn forward(&mut self, delta: Result<Delta, RecvError>) -> Result<(), ConnError> {
         match delta {
-            Ok(delta) => {
+            Ok(mut delta) => {
                 if self.sent.is_some_and(|sent| delta.seq <= sent) {
                     return Ok(());
                 }
                 self.sent = Some(delta.seq);
+                delta.for_protocol(self.speaks());
                 self.send(&ServerMessage::Delta(delta)).await
             }
             Err(RecvError::Lagged(skipped)) => {
@@ -2223,6 +2233,7 @@ pub(crate) mod tests {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         })
     }
 
@@ -4147,6 +4158,7 @@ pub(crate) mod tests {
             ClientMessage::GrantPermission {
                 key: key("grant"),
                 permission: permission(),
+                removed: Vec::new(),
             },
             ClientMessage::SetGuestSshKey {
                 key: key("guest-key"),

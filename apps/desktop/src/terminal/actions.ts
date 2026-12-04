@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// What the drawer, its shortcut and the chat do with an agent's terminals:
-// open a tab, close one, asking first while something runs in it, start
-// an exited one again, show or hide the drawer, open it on the agent's
-// shell, paste into it, take a tab out as a pane and back, and add picked
-// output to a chat.
+// What the drawer, its shortcut, the composer's terminal button and the chat
+// do with an agent's terminals: open a tab, close one, asking first while
+// something runs in it, start an exited one again, show or hide the drawer,
+// open it on the agent's shell, paste into it, take a tab out as a pane and
+// back, and add picked output to a chat.
 
 import type { Services } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
@@ -220,6 +220,12 @@ export const restartTab = async (services: Services, terminal: TerminalEntity): 
 	registryOf(services)?.forget(terminal.id);
 };
 
+/** Opens the agent's drawer, and its active tab takes focus. */
+const openDrawer = (services: Services, agent: AgentId): void => {
+	setDrawer(services, agent, { open: true });
+	drawersOf(services).setState({ focusing: agent });
+};
+
 /**
  * Shows or hides the drawer of the agent you're on, for its shortcut. A
  * closed drawer opens and its active tab takes focus, an open one takes
@@ -237,9 +243,25 @@ export const toggleDrawer = (services: Services): boolean => {
 		setDrawer(services, agent, { open: false });
 		return true;
 	}
-	setDrawer(services, agent, { open: true });
-	store.setState({ focusing: agent });
+	openDrawer(services, agent);
 	return false;
+};
+
+/**
+ * Shows or hides the agent's drawer, for the terminal button in its
+ * composer. An open drawer hides. A closed one opens on the tab that asks
+ * for a password, when one does, else as its shortcut opens it.
+ */
+export const clickTerminalButton = (
+	services: Services,
+	agent: AgentId,
+	asking: TerminalId | null
+): void => {
+	if (drawerOf(drawersOf(services).getState(), agent).open)
+		return setDrawer(services, agent, { open: false });
+	if (!checkSupported(services, agent)) return;
+	if (asking !== null) return showInDrawer(services, agent, asking);
+	openDrawer(services, agent);
 };
 
 /** Opens the agent's drawer on this terminal's tab, or focuses its pane. */
@@ -267,11 +289,8 @@ export const openAgentShell = async (services: Services, agent: AgentId): Promis
 	const device = agentDevice(view, agent);
 	const record = view.tables.agent.get(agent);
 	const folder = record && view.tables.workspace.get(record.workspace)?.location.path;
-	if (!device || !folder || !supportsSessions(view, device) || opening.has(agent)) {
-		setDrawer(services, agent, { open: true });
-		drawersOf(services).setState({ focusing: agent });
-		return;
-	}
+	if (!device || !folder || !supportsSessions(view, device) || opening.has(agent))
+		return openDrawer(services, agent);
 	// The drawer opens once the shell is there, so it doesn't open a plain
 	// shell of its own meanwhile.
 	opening.add(agent);

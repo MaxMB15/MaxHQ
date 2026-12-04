@@ -33,7 +33,7 @@ use maxhq_core::tools::agents::WAIT;
 use maxhq_core::tools::Call;
 use maxhq_protocol::agents::{
     AccessLevel, Actor, AgentControls, ControlGrant, ControlUntil, Permission, Pick, PickTarget,
-    PillGrant, Reach, Timed,
+    PillGrant, Reach, Timed, TimedRight,
 };
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionKind, AttentionOption};
 use maxhq_protocol::context::InlineRef;
@@ -730,24 +730,29 @@ impl Manager {
 
     /// Stores a permission the app sent. Pills come only with
     /// [`Self::grant_control`], so the copy keeps its own and takes none
-    /// from the app. An app from before reach sends none, so the copy
-    /// keeps the reach, picks and start switch it can't show; one from
-    /// before test devices had a mode keeps the rights you gave for a time,
-    /// and the mode while its kinds stay as they were. A right for a time
-    /// ends within the longest time limit.
-    pub(super) fn granted(&mut self, mut permission: Permission) -> ActionOutcome {
+    /// from the app. Rights given for a time come only from cards, so the
+    /// copy keeps its own and drops only those in `removed` that still
+    /// match exactly: one a card gave or extended while the sheet was open
+    /// stays. An app from before reach sends none, so the copy keeps the
+    /// reach, picks and start switch it can't show; one from before test
+    /// devices had a mode keeps the mode while its kinds stay as they were.
+    pub(super) fn granted(
+        &mut self,
+        mut permission: Permission,
+        removed: &[TimedRight],
+    ) -> ActionOutcome {
         permission.picks.retain(|pick| pick.pill.is_none());
-        let latest = until_after(self.clock.wall(), MAX_MINUTES);
-        if let Some(old) = self.agent_tools.permissions.get(&permission.id)
-            && permission.tests.is_none()
-        {
-            if permission.test_kinds == old.test_kinds {
+        permission.timed.clear();
+        if let Some(old) = self.agent_tools.permissions.get(&permission.id) {
+            if permission.tests.is_none() && permission.test_kinds == old.test_kinds {
                 permission.tests = old.tests;
             }
-            permission.timed.clone_from(&old.timed);
-        }
-        for kept in &mut permission.timed {
-            kept.until = Timestamp(kept.until.0.min(latest.0));
+            permission.timed = old
+                .timed
+                .iter()
+                .filter(|kept| !removed.contains(kept))
+                .cloned()
+                .collect();
         }
         if let Some(old) = self.agent_tools.permissions.get(&permission.id) {
             if !permission.uses_reach() && old.uses_reach() {

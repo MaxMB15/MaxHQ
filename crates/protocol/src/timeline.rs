@@ -371,6 +371,18 @@ pub enum ItemBody {
         #[serde(default)]
         replaces: Option<ItemId>,
     },
+    /// An update the agent posted with MaxHQ's post_update tool while it
+    /// keeps working: a short message and the files it sent with it. A
+    /// visual it sent comes as an [`ItemBody::AgentVisual`] of its own. An
+    /// older app shows it as an item it doesn't know. Since
+    /// [`crate::message::STATUSES_SINCE`].
+    AgentUpdate {
+        /// What it says.
+        message: String,
+        /// The files, or none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AttachmentRef>,
+    },
     /// A change the dispatcher made without asking, as a card on its own
     /// timeline. Since protocol 52.
     DispatcherAction {
@@ -698,6 +710,12 @@ pub struct AccessAsk {
     /// allowed kinds don't list.
     #[serde(default)]
     pub outside: bool,
+    /// The agent that started the caller, as it's shown, when one did. The
+    /// caller acts under that agent's grant, so a time limit or Always
+    /// changes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub started_by: Option<String>,
 }
 
 /// What an agent asks for on an [`AccessAsk`] card.

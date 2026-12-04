@@ -32,6 +32,7 @@ const NEW_SETTINGS = {
 	read_other_agents: true,
 	claude_artifacts: true,
 	reset_notice_hours: 24,
+	unmarked_work: "left_running",
 } as Entity;
 
 const view = applySnapshot({
@@ -89,6 +90,7 @@ describe("sameDeviceFields", () => {
 		expect(sameDeviceFields(fields, { ...fields, codex_effort: "high" })).toBe(false);
 		expect(sameDeviceFields(fields, { ...fields, claude_artifacts: false })).toBe(false);
 		expect(sameDeviceFields(fields, { ...fields, windows_shell: "pwsh" })).toBe(false);
+		expect(sameDeviceFields(fields, { ...fields, unmarked_work: "waiting" })).toBe(false);
 		const pictures = { ...fields.pictures, fit: false };
 		expect(sameDeviceFields(fields, { ...fields, pictures })).toBe(false);
 		const limit = { ...fields.pictures, codex: { long_edge: 1024 } };
@@ -197,6 +199,7 @@ describe("settingsWhy", () => {
 			agentLimits: offline,
 			pictures: offline,
 			access: offline,
+			unmarked: offline,
 		});
 	});
 
@@ -217,6 +220,7 @@ describe("settingsWhy", () => {
 			agentLimits: null,
 			pictures: null,
 			access: null,
+			unmarked: null,
 		});
 	});
 
@@ -236,6 +240,7 @@ describe("settingsWhy", () => {
 		expect(why.agentLimits).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.pictures).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.access).toBe("oldbox's maxd is too old for this. Update it first.");
+		expect(why.unmarked).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.tokens).toBe(
 			"oldbox's maxd is too old for this, and takes setup-tokens. Update it first."
 		);

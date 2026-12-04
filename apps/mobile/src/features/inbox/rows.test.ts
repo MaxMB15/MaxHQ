@@ -9,7 +9,7 @@ import { DEFAULT_INBOX } from "@maxhq/shared/view/inbox";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 import type { RunChip } from "@maxhq/shared/workflow/select";
 
-import { loudRow, phoneRowMeta, rowSubtitle, spokenRowActions } from "./rows";
+import { loudRow, phoneRowMeta, rowStatus, rowSubtitle, spokenRowActions } from "./rows";
 
 describe("rowSubtitle", () => {
 	it("names the agent and its device, and a state its dot alone shows", () => {
@@ -18,12 +18,40 @@ describe("rowSubtitle", () => {
 			"Codex on devbox, cache warm"
 		);
 	});
+
+	it("puts first what a waiting agent waits on, what a done one serves, or its update", () => {
+		const subtitle = (over: Partial<Agent>) => {
+			const shown = agent({ id: "a", ...over });
+			return rowSubtitle("claude", "devbox", "idle", rowStatus(shown, NOW));
+		};
+		expect(subtitle({ activity: { state: "waiting", on: { kind: "agents", count: 2 } } })).toBe(
+			"Waiting on 2 agents · Claude on devbox"
+		);
+		expect(
+			subtitle({ activity: { state: "waiting", on: { kind: "task", name: "pnpm test" } } })
+		).toBe("Waiting on pnpm test · Claude on devbox");
+		expect(
+			subtitle({
+				activity: { state: "idle" },
+				running: { count: 1, names: ["npm run dev"], ports: [5173] },
+			})
+		).toBe("Done · serving :5173 · Claude on devbox");
+		expect(
+			subtitle({
+				activity: { state: "busy" },
+				update: { message: "iOS passes", at: NOW },
+			})
+		).toBe("Working · Update: iOS passes · Claude on devbox");
+		expect(subtitle({ activity: { state: "busy" } })).toBe("Claude on devbox");
+	});
 });
 
 describe("loudRow", () => {
 	it("brightens rows with news", () => {
 		expect(loudRow("needs_input")).toBe(true);
+		expect(loudRow("update")).toBe(true);
 		expect(loudRow("busy")).toBe(false);
+		expect(loudRow("waiting")).toBe(false);
 	});
 });
 
@@ -45,6 +73,12 @@ describe("phoneRowMeta", () => {
 	it("marks a quiet agent asleep once its idle CLI stopped", () => {
 		expect(metaOf({ asleep: true })).toEqual({ kind: "asleep", text: "Asleep" });
 		expect(metaOf({})).toEqual({ kind: "text", text: "4m" });
+	});
+
+	it("says Update for an update you haven't seen", () => {
+		expect(
+			metaOf({ activity: { state: "busy" }, update: { message: "iOS passes", at: NOW } })
+		).toEqual({ kind: "update", text: "Update", message: "iOS passes" });
 	});
 
 	it("says when a snoozed agent wakes before anything else", () => {

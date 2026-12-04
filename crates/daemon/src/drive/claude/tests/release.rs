@@ -3,8 +3,6 @@
 
 //! When an idle CLI may stop to free its memory.
 
-use maxhq_protocol::processes::AgentWait;
-
 use super::*;
 
 /// The recorded session after its last turn, before the CLI exits.
@@ -105,50 +103,6 @@ fn a_cron_job_keeps_the_cli_until_it_is_deleted() {
     run.feed(tool_use("toolu_d", "CronDelete", json!({"id": "c1"})));
     run.feed(tool_result("toolu_d", "Deleted c1", json!({})));
     assert!(run.driver.can_release(lead()));
-}
-
-#[test]
-fn an_idle_agent_says_it_waits_on_a_background_task_until_it_ends() {
-    let mut run = idle();
-    assert_eq!(run.lead().running, None);
-    let started = json!({"task_id": "b1", "tool_use_id": "toolu_bg", "description": "pnpm dev",
-        "task_type": "local_bash"});
-    run.feed(system("task_started", started));
-    let waiting = run
-        .lead()
-        .running
-        .as_ref()
-        .and_then(|running| running.waiting.clone());
-    assert_eq!(
-        waiting,
-        Some(AgentWait::Task {
-            name: "pnpm dev".into()
-        })
-    );
-    run.feed(system(
-        "task_notification",
-        json!({"task_id": "b1", "status": "completed", "summary": "Done"}),
-    ));
-    assert_eq!(run.lead().running, None);
-}
-
-#[test]
-fn an_idle_agent_says_when_its_wakeup_is_due() {
-    let mut run = idle();
-    let now = run.clock.load(Ordering::SeqCst);
-    let wake = json!({"delaySeconds": 600, "prompt": "check", "reason": "wait"});
-    run.feed(tool_use("toolu_w", "ScheduleWakeup", wake));
-    run.feed(tool_result("toolu_w", "Scheduled", json!({})));
-    let waiting = run
-        .lead()
-        .running
-        .as_ref()
-        .and_then(|running| running.waiting.clone());
-    // The clock moves a little with each line fed.
-    let Some(AgentWait::Wakeup { at }) = waiting else {
-        panic!("no wakeup: {waiting:?}");
-    };
-    assert!((now + 600_000..now + 601_000).contains(&at.0), "{at:?}");
 }
 
 #[test]

@@ -206,6 +206,20 @@ Right-click an agent, or click its **⋯**, for **Settle**, **Snooze**, **Pin**,
 
 Agents with no activity settle on their own after **Auto-settle after** days, set per device in its **Inbox** card. The switch **Auto-settle when idle** turns that off for one agent.
 
+## Read what an agent is doing
+<!-- id: agents-composer/status -->
+<!-- covers: settings/device/inbox tool/wait_on tool/post_update -->
+
+The dot by each agent and the line under its name say what it's doing, in the sidebar, the inbox, its header and on your phone.
+
+- **Working**: it's in a turn. When it posts an update while it works, the line adds it, as in **Working · Update: iOS passes**, and the update shows in the conversation as a card.
+- **Waiting**: its turn ended, but it waits on work of its own and goes on by itself when that ends. The line says what: **Waiting on 2 agents**, **Waiting on pnpm test**, or **Waiting · wakes at 14:20** for a wakeup it set. Its dot spins, unless your system asks for reduced motion. A waiting agent never counts on the badge, and Stop still stops it.
+- **Done · serving**: its turn ended and it left something running, such as a dev server. The line names the lowest port it serves, as in **Done · serving :5173**, or else what runs.
+
+Claude Code and Codex agents get two tools of their own for this, which need no permission. **Post an update** posts the update. **Wait on a background command** marks a command or monitor the agent started in the background, so it stays **Waiting** until that ends; only Claude Code has background commands to mark.
+
+An agent with an update counts on the bell and the badge until you open it, while **Updates** is picked under **Badge** in Settings. A command the agent runs in the background without marking it counts as left running. To have such commands keep it **Waiting**, set **Background commands it didn't mark** to **Waiting** under **Agent status** in the device's **Inbox** card.
+
 ## Snooze an agent
 <!-- id: agents-composer/snooze -->
 <!-- covers: settings/sidebar -->

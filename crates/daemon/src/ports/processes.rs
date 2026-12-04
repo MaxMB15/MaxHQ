@@ -170,8 +170,9 @@ const KEEPERS: [&str; 2] = ["caffeinate", "systemd-inhibit"];
 /// or none when nothing is. A job is a shell its CLI started, since each
 /// command runs in one, or a process whose parent left the tree, such as
 /// a server a command started with `&`. Each counts once with what runs
-/// under it. The CLI's other children, such as its MCP servers, aren't
-/// jobs, and neither is a tree that only keeps the machine awake.
+/// under it, and the ports its tree listens on count with it. The CLI's
+/// other children, such as its MCP servers, aren't jobs, and neither is a
+/// tree that only keeps the machine awake.
 pub fn running(processes: &[AgentProcess]) -> Option<AgentRunning> {
     let tree = Tree::new(processes);
     let roots: Vec<&AgentProcess> = processes
@@ -191,10 +192,14 @@ pub fn running(processes: &[AgentProcess]) -> Option<AgentRunning> {
         .take(MAX_JOB_NAMES)
         .map(|root| tree.job_name(root))
         .collect();
+    let mut ports: Vec<u16> = roots.iter().flat_map(|root| tree.ports(root)).collect();
+    ports.sort_unstable();
+    ports.dedup();
     Some(AgentRunning {
         count: u32::try_from(roots.len()).unwrap_or(u32::MAX),
         names,
         waiting: None,
+        ports,
     })
 }
 
@@ -275,6 +280,20 @@ impl<'a> Tree<'a> {
             left.extend(self.under(process.pid));
         }
         true
+    }
+
+    /// The ports the processes in `root`'s tree listen on.
+    fn ports(&self, root: &AgentProcess) -> Vec<u16> {
+        let mut seen = HashSet::new();
+        let mut ports = Vec::new();
+        let mut left = vec![root];
+        while let Some(process) = left.pop() {
+            if seen.insert(process.pid) {
+                ports.extend_from_slice(&process.ports);
+                left.extend(self.under(process.pid));
+            }
+        }
+        ports
     }
 
     /// The oldest process under `pid` whose tree does work.
@@ -499,6 +518,7 @@ mod tests {
                 count: 2,
                 names: vec!["pnpm dev".into(), "cargo watch -x test".into()],
                 waiting: None,
+                ports: Vec::new(),
             })
         );
     }
@@ -579,6 +599,7 @@ mod tests {
                 count: 2,
                 names: vec!["cargo build".into(), "make test".into()],
                 waiting: None,
+                ports: Vec::new(),
             })
         );
     }
@@ -597,6 +618,7 @@ mod tests {
                 count: 2,
                 names: vec!["pnpm dev".into(), "cargo test".into()],
                 waiting: None,
+                ports: Vec::new(),
             })
         );
     }

@@ -13,7 +13,7 @@ use maxhq_core::notify::{project_name, Alert, Notification, NotificationSender, 
 use maxhq_core::store::Store;
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
 use maxhq_protocol::ids::{AgentId, DeviceId};
-use maxhq_protocol::message::{ActionOutcome, RESET_NOTICE_SINCE};
+use maxhq_protocol::message::{ActionOutcome, RESET_NOTICE_SINCE, STATUSES_SINCE};
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
@@ -25,6 +25,10 @@ use tracing::warn;
 
 use crate::db::Db;
 use crate::hub::{Hub, Start};
+
+/// What a finished turn's notification says when it left nothing running,
+/// which the log's own words for the kind say already.
+const FINISHED: &str = "Finished.";
 
 /// The refusal for a log on another device.
 const OTHER_DEVICE: &str = "This device keeps only its own notifications.";
@@ -87,15 +91,26 @@ pub(crate) fn record(conn: &Connection, raised: &Raised) -> rusqlite::Result<()>
 }
 
 /// The newest `limit` notices, at most [`NOTICES_KEPT`], and how many the
-/// log holds. Those about an account only with `accounts`, as a client
-/// from before them can't read one. A row that doesn't read is skipped.
+/// log holds, for a client that speaks `protocol`. One from before notices
+/// about an account, or before updates, can't read one, so it gets none.
+/// A row that doesn't read is skipped.
 fn page(
     conn: &Connection,
     device: DeviceId,
     limit: u32,
-    accounts: bool,
+    protocol: u32,
 ) -> rusqlite::Result<NoticePage> {
-    let only = if accounts { "" } else { " WHERE agent != ''" };
+    let mut hidden = Vec::new();
+    if protocol < RESET_NOTICE_SINCE {
+        hidden.push("agent != ''");
+    }
+    if protocol < STATUSES_SINCE {
+        hidden.push("json_extract(record, '$.kind') IS NOT 'update'");
+    }
+    let only = match hidden.is_empty() {
+        true => String::new(),
+        false => format!(" WHERE {}", hidden.join(" AND ")),
+    };
     let (total, unread) = conn.query_row(
         &format!("SELECT COUNT(*), COUNT(*) - COUNT(read_at) FROM notices{only}"),
         [],
@@ -176,8 +191,9 @@ pub async fn answer(
     let run = move || {
         let conn = db.lock();
         match call {
-            NoticeCall::List { limit } => page(&conn, me, limit, protocol >= RESET_NOTICE_SINCE)
-                .map(|page| ActionOutcome::Notices { page }),
+            NoticeCall::List { limit } => {
+                page(&conn, me, limit, protocol).map(|page| ActionOutcome::Notices { page })
+            }
             NoticeCall::Read { agent } => {
                 read(&conn, agent, Timestamp::now()).map(|()| ActionOutcome::Done)
             }
@@ -203,12 +219,16 @@ pub async fn answer(
     }
 }
 
+/// An alert the notifier raised: about which agent, what kind, and what
+/// its notification said.
+type Said = (AgentId, Alert, PushKind, String);
+
 /// Collects the alerts the notifier raises.
 #[derive(Clone, Default)]
-struct Collect(Arc<Mutex<Vec<(AgentId, Alert, PushKind)>>>);
+struct Collect(Arc<Mutex<Vec<Said>>>);
 
 impl Collect {
-    fn take(&self) -> Vec<(AgentId, Alert, PushKind)> {
+    fn take(&self) -> Vec<Said> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
@@ -222,6 +242,7 @@ impl NotificationSender for Collect {
             notification.agent,
             alert,
             kind,
+            notification.body.clone(),
         ));
     }
 
@@ -280,7 +301,7 @@ impl Log {
         self.said
             .take()
             .into_iter()
-            .filter_map(|(agent, alert, kind)| {
+            .filter_map(|(agent, alert, kind, body)| {
                 let Some(Entity::Agent(agent)) = self.store.get(&EntityKey::Agent(agent)) else {
                     return None;
                 };
@@ -308,10 +329,21 @@ impl Log {
                     (Alert::Done, _, _) => NoticeKind::Finished,
                     (Alert::Limit, _, _) => NoticeKind::Limit,
                     (Alert::Resume, _, _) => NoticeKind::Resumed,
+                    (Alert::Update, _, _) => NoticeKind::Update,
                 };
-                let summary = prompt
-                    .map(|event| show_hidden(event.summary.trim()))
-                    .filter(|summary| !summary.is_empty());
+                // A prompt says what it asks, an update what it says, and
+                // a finished turn what it left running.
+                let summary = match (alert, prompt) {
+                    (_, Some(event)) => Some(event.summary.trim().to_owned()),
+                    (Alert::Update, _) => agent
+                        .update
+                        .as_ref()
+                        .map(|update| update.message.trim().to_owned()),
+                    (Alert::Done, _) => Some(body).filter(|body| body != FINISHED),
+                    _ => None,
+                }
+                .map(|summary| show_hidden(&summary))
+                .filter(|summary| !summary.is_empty());
                 Some(Raised {
                     agent: Some(agent.id),
                     at,

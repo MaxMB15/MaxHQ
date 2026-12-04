@@ -9,18 +9,20 @@
 
 /** A step the footer folds. */
 export type FooterStep =
-	"size" | "count" | "keys" | "speed" | "permission" | "effort" | "model" | "send";
+	"size" | "count" | "keys" | "terminal" | "speed" | "permission" | "effort" | "model" | "send";
 
 // The order they fold in. The attachments' size goes first, then their
 // count moves onto the paperclip, as the box above shows each file anyway.
-// The key hints go next, as you learn those once, then a local agent's speed
-// line keeps only its writing speed. The permission mode and
+// The key hints go next, as you learn those once, then the terminal button
+// keeps only its dot or its lock, and a local agent's speed line keeps only
+// its writing speed. The permission mode and
 // the effort fold to their icons, then the model gives up letters, as it
 // matters most, and the send buttons fold to their icons last.
 const STEPS: readonly FooterStep[] = [
 	"size",
 	"count",
 	"keys",
+	"terminal",
 	"speed",
 	"permission",
 	"effort",
@@ -37,6 +39,8 @@ export type FooterShows = {
 	readonly permission: boolean;
 	/** Whether it shows a local agent's speed line. */
 	readonly speed?: boolean;
+	/** Whether the terminal button shows words, such as the command a tab runs. */
+	readonly terminal?: boolean;
 };
 
 // The steps that fold something only when the footer shows it.
@@ -45,6 +49,7 @@ const SHOWN_BY: Partial<Record<FooterStep, keyof FooterShows>> = {
 	count: "attachments",
 	permission: "permission",
 	speed: "speed",
+	terminal: "terminal",
 	effort: "effort",
 };
 

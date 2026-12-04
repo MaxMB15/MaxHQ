@@ -100,6 +100,43 @@ describe("accessCard", () => {
 		);
 	});
 
+	it("names the agent that started it, and the grant it runs under", () => {
+		const child = { started_by: "Release checklist" };
+		const leasing = accessCard(lease(child));
+		expect(leasing.facts.map((f) => `${f.label}: ${f.value}`)).toEqual([
+			"Agent: Mobile build",
+			"Started by: Release checklist",
+			"Test device: iOS Simulator",
+			"Device: Mac",
+		]);
+		expect(leasing.why).toBe(
+			"It runs under the Agent access it was started with, which asks you before each lease."
+		);
+		expect(leasing.risk).toBe(
+			"Mobile build would lease the iOS Simulator on Mac. It runs what the agent sends it: apps it installs and commands it runs. A time limit or Always changes the Agent access it was started with, for every agent that runs under it."
+		);
+		expect(leasing.options.find((o) => o.kind === "always")?.description).toBe(
+			"Saved in the Agent access it was started with, under Test devices. Change it there."
+		);
+		expect(accessCard(lease({ ...child, outside: true })).why).toBe(
+			"It runs under the Agent access it was started with, which doesn't list the iOS Simulator."
+		);
+		const outside = accessCard(start({ ...child, granted: true, outside: true }));
+		expect(outside.why).toBe(
+			"It runs under the Agent access it was started with, which lets it start agents, but not this one."
+		);
+		expect(outside.options.find((o) => o.kind === "always")?.description).toBe(
+			"Adds Codex in ~/code/app on Mac to the start rules of the Agent access it was started with."
+		);
+		const off = accessCard(start({ ...child, granted: true }));
+		expect(off.why).toBe(
+			"It runs under the Agent access it was started with, which doesn't let it start agents."
+		);
+		expect(off.options.find((o) => o.kind === "always")?.description).toBe(
+			"Turns on Start agents in the Agent access it was started with, for Codex in ~/code/app on Mac."
+		);
+	});
+
 	it("gives a line for a notification or a list", () => {
 		expect(accessLine(lease())).toBe("Mobile build wants a test device: iOS Simulator on Mac");
 	});

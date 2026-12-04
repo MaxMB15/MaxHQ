@@ -32,6 +32,7 @@ export const turnOf = (activity: Activity): Turn => {
 	switch (activity.state) {
 		case "busy":
 		case "busy_in_subagents":
+		case "waiting":
 			return "busy";
 		case "needs_input":
 			return "prompt";

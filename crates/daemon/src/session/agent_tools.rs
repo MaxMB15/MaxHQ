@@ -133,10 +133,6 @@ pub(super) struct AgentTools {
     /// Calls waiting for you to let them reach an agent past their
     /// caller's reach. Kept in memory, as the other cards are.
     pub(super) reach_asks: Vec<super::reach::ReachAsking>,
-    /// The text of the last note queued for each caller here about each
-    /// agent it started, as the caller and the agent. Kept in memory, so
-    /// after a restart one note may come twice.
-    pub(super) woken: HashMap<(AgentId, AgentId), String>,
     /// Calls waiting for you to let an agent lease a test device or start
     /// an agent its grant doesn't allow. Kept in memory.
     pub(super) access_asks: Vec<super::access::AccessAsking>,
@@ -149,6 +145,10 @@ pub(super) struct AgentTools {
     /// When a permission here last changed, which clients read the
     /// permissions again on.
     pub(super) changed_at: Option<Timestamp>,
+    /// The text of the last note queued for each caller here about each
+    /// agent it started, as the caller and the agent. Kept in memory, so
+    /// after a restart one note may come twice.
+    pub(super) woken: HashMap<(AgentId, AgentId), String>,
 }
 
 impl AgentTools {
@@ -184,11 +184,11 @@ impl AgentTools {
             passes: HashSet::new(),
             last_read: HashMap::new(),
             reach_asks: Vec::new(),
-            woken: HashMap::new(),
             access_asks: Vec::new(),
             lease_once: HashSet::new(),
             start_once: HashSet::new(),
             changed_at: None,
+            woken: HashMap::new(),
         }
     }
 
@@ -418,7 +418,11 @@ impl Manager {
                 self.key_call(conn, key, call);
                 return;
             }
-            ClientMessage::GrantPermission { permission, .. } => self.granted(*permission),
+            ClientMessage::GrantPermission {
+                permission,
+                removed,
+                ..
+            } => self.granted(*permission, &removed),
             ClientMessage::GrantControl {
                 holder,
                 holder_device,
@@ -507,6 +511,7 @@ impl Manager {
     pub(super) fn agent_moved(&mut self, agent: AgentId, from: Option<&Activity>, to: &Activity) {
         self.task_agent_moved(agent, to);
         let woken = from.is_some_and(|from| rules::wakes(from, to));
+        let moved = (from, to);
         let (from, to) = (from.map(rules::turn), rules::turn(to));
         for wait in &mut self.agent_tools.waits {
             for (waited, seen) in &mut wait.agents {
@@ -518,6 +523,7 @@ impl Manager {
         if woken {
             self.wake_caller(agent, to);
         }
+        self.child_moved(agent, moved.0, moved.1);
         // Control you gave until the reply ends goes once a turn ends.
         if from == Some(Turn::Working) && to.is_settled() {
             self.reply_ended(agent);
@@ -989,7 +995,9 @@ impl Manager {
             | Call::SearchGuide(_)
             | Call::ReadGuide(_)
             | Call::Admin(_)
-            | Call::Chat(_) => {
+            | Call::Chat(_)
+            | Call::WaitOn(_)
+            | Call::PostUpdate(_) => {
                 self.reply_now(reply, Err(NOT_ALLOWED.into()));
             }
             Call::ScheduleTask(asked) => {
@@ -1367,7 +1375,11 @@ impl Manager {
         // A start you let go once, or one the caller may ask you about,
         // takes the device's first account when its grant names none.
         let once = self.agent_tools.start_once.contains(&key);
-        let asker = self.access_asker(caller, permission);
+        // A start deeper than its grant goes stays refused, since a card's
+        // answer doesn't change the depth.
+        let asker = self
+            .access_asker(caller, permission)
+            .filter(|_| caller.level < permission.depth.max(1));
         let open =
             once || asker.is_some() || rules::starts_for_a_time(permission, self.device, now);
         let account = match (start.account)
@@ -1801,6 +1813,7 @@ impl Manager {
             },
         };
         if here {
+            self.reply_sent(parent);
             return self.queue_wake(&wake);
         }
         // The caller is on another device, which gets the wake over its
@@ -1827,6 +1840,7 @@ impl Manager {
         if !allowed || !self.held.contains_key(&wake.parent) {
             return Err(NOT_ALLOWED.into());
         }
+        self.reply_sent(wake.parent);
         self.queue_wake(&wake);
         Ok(())
     }
@@ -2141,7 +2155,12 @@ impl Manager {
                 Ok(ToolResult::Text(answer) | ToolResult::Mixed { text: answer, .. }) => {
                     self.run_sent(task, &id, &answer)
                 }
-                Ok(ToolResult::Sent(_) | ToolResult::Opened(_) | ToolResult::Visual(_)) => {}
+                Ok(
+                    ToolResult::Sent(_)
+                    | ToolResult::Opened(_)
+                    | ToolResult::Visual(_)
+                    | ToolResult::Posted(_),
+                ) => {}
                 Err(reason) => self.run_failed(task, &id, reason),
             },
         }
@@ -2335,6 +2354,11 @@ fn tool_answer(result: Result<ToolResult, String>) -> ToolAnswer {
         // copy.
         Ok(ToolResult::Visual(visual)) => ToolAnswer {
             text: maxhq_core::tools::sent_text(std::slice::from_ref(&visual.attachment)),
+            failed: false,
+            images: Vec::new(),
+        },
+        Ok(ToolResult::Posted(posted)) => ToolAnswer {
+            text: maxhq_core::tools::status::posted_text(&posted.attachments),
             failed: false,
             images: Vec::new(),
         },

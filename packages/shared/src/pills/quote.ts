@@ -30,6 +30,7 @@ export const quoteSource = (
 	switch (body.kind) {
 		case "assistant_message":
 		case "agent_attachments":
+		case "agent_update":
 			return { source: "reply", from: null };
 		case "user_message":
 			return { source: "request", from: null };

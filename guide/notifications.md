@@ -40,7 +40,8 @@ The Alerts section of Settings › Notifications picks the kinds you get. They a
 
 - Needs input: an agent asks for a permission, an answer or a secret. It alerts at once, unless that agent's pane has focus.
 - Error: an agent stopped on an error.
-- Finished: a turn ended while you were away.
+- Finished: a turn ended while you were away, with nothing left for the agent to wait for.
+- Updates: an agent asks you to look while it keeps working.
 - Limit: an agent waits for a usage limit to reset.
 
 Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. Click one to open the agent's pane.
@@ -52,7 +53,7 @@ Finished and Limit alert only when no pane shows that agent. Each alert shows on
 Under Sounds in Settings › Notifications, Prompts plays a sound for alerts that wait on you, and Other alerts plays one for the rest.
 
 - Prompts covers Needs input and Error. It's on by default.
-- Other alerts covers Finished and Limit. It's off by default.
+- Other alerts covers Finished, Updates and Limit. It's off by default.
 
 Sounds follow the alert kinds you picked, so a kind that's off makes no sound either.
 
@@ -66,6 +67,7 @@ Pick what counts, for the bell and the icon alike:
 
 - Waiting on you: a permission, a question or a consent card.
 - Finished: a turn ended and you haven't opened it.
+- Updates: an agent asks you to look while it keeps working. It counts until you open the agent.
 - Failed or stopped with an error.
 
 macOS hides the Dock badge when notifications or badges for MaxHQ are off in System Settings, and the bell still counts. Windows and Linux show the count whatever the notification settings say. To work through the agents the badge counts, press ⌘J to open the next agent waiting on you.

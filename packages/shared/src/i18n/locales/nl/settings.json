@@ -623,7 +623,6 @@
 	"The same kinds as on your phones": "Dezelfde soorten als op je telefoons",
 	"An alert that waits on you: needs input, or an error": "Een melding die op je wacht: invoer nodig of een fout",
 	"Sound for prompts": "Geluid voor verzoeken",
-	"Finished, and limits": "Afgerond en limieten",
 	"Sound for other alerts": "Geluid voor overige waarschuwingen",
 	"Pairing code": "Koppelcode",
 	"Couldn't start pairing.": "Kon koppelen niet starten.",
@@ -1414,6 +1413,10 @@
 	"Open {{name}}'s access": "Toegang van {{name}} openen",
 	"Agents allowed to run or reach agents": "Agents die agents mogen starten of bereiken",
 	"Give access from the agent's menu": "Geef toegang via het menu van de agent",
-	"Test devices": "Testapparaten",
-	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "Een testapparaat, een agent starten, of een agent bereiken die zijn toegang niet dekt. Vraag het mij is de standaard."
+	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "Een testapparaat, een agent starten, of een agent bereiken die zijn toegang niet dekt. Vraag het mij is de standaard.",
+	"Finished, updates and limits": "Afgerond, updates en limieten",
+	"Agent status": "Agentstatus",
+	"Agent status on {{name}}": "Agentstatus op {{name}}",
+	"Background commands it didn't mark": "Achtergrondopdrachten die het niet markeerde",
+	"Left running by default": "Standaard Blijft draaien"
 }

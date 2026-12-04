@@ -9,7 +9,7 @@ use maxhq_core::attached::clean_name;
 use maxhq_core::excerpt;
 use maxhq_core::quote_span::Quote;
 use maxhq_core::tools::{
-    stretches, visual_name, Call, Open, Opened, Read, Send, Show, Target, Visual,
+    status, stretches, visual_name, Call, Open, Opened, Read, Send, Show, Target, Visual,
 };
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::ids::{AgentId, SessionId};
@@ -83,6 +83,18 @@ impl Manager {
                 };
                 self.read_agent(reply, Some(call.agent), read, false);
             }
+            Call::PostUpdate(update) => {
+                self.post_update(session, call.key, call.call_id, call.agent, update);
+            }
+            // A driver that sees its CLI's background commands answers
+            // these itself.
+            Call::WaitOn(_) => {
+                let done = ToolDone {
+                    key: call.key,
+                    result: Err(status::NO_BACKGROUND.to_owned()),
+                };
+                let _ = self.tx.send(Input::ToolDone { session, done });
+            }
             _ => self.agent_tool(session, call),
         }
     }
@@ -117,6 +129,50 @@ impl Manager {
                     .await
                     .map(ToolResult::Sent),
             };
+            let _ = tx.send(Input::ToolDone {
+                session,
+                done: ToolDone { key, result },
+            });
+        });
+    }
+
+    /// Copies the files an update names, marks the agent with the update
+    /// until you look at it, and shows its card on the timeline.
+    fn post_update(
+        &self,
+        session: SessionId,
+        key: String,
+        call_id: String,
+        agent: AgentId,
+        update: status::Update,
+    ) {
+        let tx = self.tx.clone();
+        // A sub-agent works in its lead's folders, and its update marks the
+        // lead, which is the row you see.
+        let lead = self.lead_of(agent);
+        let Some(place) = self.held.get(&lead).map(|held| self.place(held)) else {
+            let done = ToolDone {
+                key,
+                result: Err(UNKNOWN_AGENT.to_owned()),
+            };
+            let _ = tx.send(Input::ToolDone { session, done });
+            return;
+        };
+        let files = self.files.clone();
+        let hub = self.hub.clone();
+        tokio::spawn(async move {
+            let attachments = if update.paths.is_empty() {
+                Ok(Vec::new())
+            } else {
+                files.collect(&place, &call_id, update.paths).await
+            };
+            let result = attachments.map(|attachments| {
+                hub.post_update(lead, update.message.clone());
+                ToolResult::Posted(status::Posted {
+                    message: update.message,
+                    attachments,
+                })
+            });
             let _ = tx.send(Input::ToolDone {
                 session,
                 done: ToolDone { key, result },

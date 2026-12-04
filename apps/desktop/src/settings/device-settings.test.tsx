@@ -14,6 +14,7 @@ import {
 	FCM_SINCE,
 	type NetworkAccess,
 	PICTURE_SETTINGS_SINCE,
+	STATUSES_SINCE,
 	WINDOWS_SHELL_SINCE,
 } from "@maxhq/shared/bindings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
@@ -173,6 +174,7 @@ describe("device settings", () => {
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
+			unmarked_work: "left_running",
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -211,6 +213,7 @@ describe("device settings", () => {
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
+			unmarked_work: "left_running",
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -273,6 +276,7 @@ describe("device settings", () => {
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
+			unmarked_work: "left_running",
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -350,6 +354,7 @@ describe("device settings", () => {
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
+			unmarked_work: "left_running",
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -393,6 +398,7 @@ describe("device settings", () => {
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
+			unmarked_work: "left_running",
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -450,6 +456,7 @@ describe("device settings", () => {
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
+			unmarked_work: "left_running",
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -518,6 +525,7 @@ describe("device settings", () => {
 			dispatcher_acts: true,
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
+			unmarked_work: "left_running",
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -547,7 +555,9 @@ describe("device settings", () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		const section = await inbox("devbox");
 		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
-		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(2);
+		expect(within(section).getByRole("button", { name: "Waiting" })).toBeDisabled();
+		// Auto-settle, Snooze and the background commands each say so.
+		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(3);
 	});
 
 	it("turns Cursor usage on from the Mac", async () => {
@@ -1426,6 +1436,56 @@ describe("placement", () => {
 		expect(await within(region).findByText("Saved")).toBeInTheDocument();
 		expect(
 			within(region).getByRole("combobox", { name: "Placement, Prefer" })
+		).toBeInTheDocument();
+	});
+});
+
+describe("agent status", () => {
+	const status = (name: string) =>
+		screen.findByRole("region", { name: `Agent status on ${name}` });
+
+	it("counts unmarked commands as left running by default and saves Waiting", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const region = await status("Mac");
+		const group = within(region).getByRole("group", {
+			name: "Background commands it didn't mark",
+		});
+		const left = within(group).getByRole("button", { name: "Left running" });
+		const waiting = within(group).getByRole("button", { name: "Waiting" });
+		expect(left).toHaveAttribute("aria-pressed", "true");
+		expect(waiting).toHaveAttribute("aria-pressed", "false");
+		expect(
+			within(region).getByText(
+				"Counted as left running: the agent is Done · serving when its turn ends."
+			)
+		).toBeInTheDocument();
+
+		fireEvent.click(waiting);
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({ device: "dev-mac", unmarked_work: "waiting" })
+		);
+		expect(await within(region).findByText("Saved")).toBeInTheDocument();
+		expect(within(group).getByRole("button", { name: "Waiting" })).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+		expect(
+			within(region).getByText(
+				"Counted as waiting: no Done until they end. A dev server it forgot to mark keeps it Waiting."
+			)
+		).toBeInTheDocument();
+	});
+
+	it("can't change on a maxd from before the setting", async () => {
+		const before = devboxAs("linux", STATUSES_SINCE - 1);
+		await renderDevice("link-devbox", "connected", before);
+		const region = await status("devbox");
+		for (const button of within(region).getAllByRole("button")) {
+			expect(button).toBeDisabled();
+		}
+		expect(
+			within(region).getByText("devbox's maxd is too old for this. Update it first.")
 		).toBeInTheDocument();
 	});
 });

@@ -2,12 +2,20 @@
 // Copyright (c) 2026 Max Boksem
 
 // The line under an inbox row's title: which agent, where, and a word for
-// a state its dot alone shows. Also the words at the row's end, and the
+// a state its dot alone shows, or first what a waiting agent waits on, what
+// a done one serves or its update. Also the words at the row's end, and the
 // actions only VoiceOver offers on the row.
 
 import { t } from "@maxhq/shared/i18n";
 
-import { type ActivityLook, agentRowMeta, type RowMeta } from "@maxhq/shared/status/activity";
+import {
+	type ActivityLook,
+	agentLook,
+	agentRowMeta,
+	agentStatusText,
+	type RowMeta,
+} from "@maxhq/shared/status/activity";
+import { servingOf } from "@maxhq/shared/status/running";
 import type { Agent, Timestamp, Vendor } from "@maxhq/shared/bindings";
 import { VENDOR_NAME } from "@maxhq/shared/status/usage";
 import { inboxOf } from "@maxhq/shared/view/inbox";
@@ -25,17 +33,38 @@ const NOTE: Partial<Record<ActivityLook, string>> = {
 	not_accessible: "can't reach it",
 };
 
-/** Such as "Claude on devbox, done". */
-export const rowSubtitle = (vendor: Vendor, device: string, look: ActivityLook): string => {
+/**
+ * What the row says first for a state its dot can't tell alone, such as
+ * "Waiting on 2 agents", "Done · serving :5173" or "Working · Update: iOS
+ * passes", or null for the others.
+ */
+export const rowStatus = (agent: Agent, now: Timestamp): string | null => {
+	const look = agentLook(agent, now);
+	return look === "waiting" || look === "update" || servingOf(agent, now) !== null
+		? agentStatusText(agent, now)
+		: null;
+};
+
+/**
+ * Such as "Claude on devbox, done", or with a `status` from
+ * {@link rowStatus}, "Waiting on 2 agents · Claude on devbox".
+ */
+export const rowSubtitle = (
+	vendor: Vendor,
+	device: string,
+	look: ActivityLook,
+	status: string | null = null
+): string => {
+	const where = t("{{vendor}} on {{device}}", { vendor: VENDOR_NAME[vendor], device });
+	if (status) return `${status} · ${where}`;
 	const key = NOTE[look];
 	const note = key ? t(key) : undefined;
-	const where = t("{{vendor}} on {{device}}", { vendor: VENDOR_NAME[vendor], device });
 	return note ? `${where}, ${note}` : where;
 };
 
 /** Whether the row's title shows bright: it has news for you. */
 export const loudRow = (look: ActivityLook): boolean =>
-	look === "needs_input" || look === "done_unread" || look === "error";
+	look === "needs_input" || look === "done_unread" || look === "update" || look === "error";
 
 /**
  * The words at the row's end: when a snoozed agent wakes, or what the

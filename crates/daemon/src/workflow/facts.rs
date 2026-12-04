@@ -217,7 +217,11 @@ fn facts(agent: &Agent) -> AgentFacts {
 /// How an agent stands, in the engine's words.
 fn state(activity: &Activity) -> AgentState {
     match activity {
-        Activity::Starting | Activity::Busy | Activity::BusyInSubagents => AgentState::Busy,
+        // A waiting agent carries on by itself.
+        Activity::Starting
+        | Activity::Busy
+        | Activity::BusyInSubagents
+        | Activity::Waiting { .. } => AgentState::Busy,
         Activity::NeedsInput { .. } => AgentState::Waiting,
         Activity::DoneUnread
         | Activity::IdleCacheWarm { .. }
@@ -325,6 +329,7 @@ mod tests {
                 moved: None,
                 local: None,
                 usage: None,
+                update: None,
             }),
         }]);
         id

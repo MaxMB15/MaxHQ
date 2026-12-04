@@ -624,7 +624,6 @@
 	"The same kinds as on your phones": "Les mêmes types que sur vos téléphones",
 	"An alert that waits on you: needs input, or an error": "Une alerte qui vous attend : saisie requise ou erreur",
 	"Sound for prompts": "Son des demandes",
-	"Finished, and limits": "Terminé et limites",
 	"Sound for other alerts": "Son des autres alertes",
 	"Pairing code": "Code d'association",
 	"Couldn't start pairing.": "Impossible de démarrer l'association.",
@@ -1419,6 +1418,10 @@
 	"Open {{name}}'s access": "Ouvrir l'accès de {{name}}",
 	"Agents allowed to run or reach agents": "Agents autorisés à lancer ou atteindre des agents",
 	"Give access from the agent's menu": "Donnez l'accès depuis le menu de l'agent",
-	"Test devices": "Appareils de test",
-	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "Un appareil de test, le lancement d'un agent ou l'accès à un agent que son accès ne couvre pas. Me demander est le choix par défaut."
+	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "Un appareil de test, le lancement d'un agent ou l'accès à un agent que son accès ne couvre pas. Me demander est le choix par défaut.",
+	"Finished, updates and limits": "Terminé, mises à jour et limites",
+	"Agent status": "Statut des agents",
+	"Agent status on {{name}}": "Statut des agents sur {{name}}",
+	"Background commands it didn't mark": "Commandes en arrière-plan qu'il n'a pas marquées",
+	"Left running by default": "Laissé en marche par défaut"
 }

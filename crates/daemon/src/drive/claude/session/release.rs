@@ -6,9 +6,6 @@
 //! prompt, a sub-agent, a background command or monitor, a wakeup or cron
 //! job it set for itself, or a message still on its way.
 
-use maxhq_protocol::processes::AgentWait;
-use maxhq_protocol::time::Timestamp;
-
 use super::ClaudeSession;
 use crate::drive::claude::convo::ToolState;
 
@@ -53,32 +50,5 @@ impl ClaudeSession {
         let schedule = &self.convo.schedule;
         schedule.wakeups.iter().any(|&due| due > now)
             || (schedule.crons > 0 && schedule.last_cron + CRON_LIFETIME_MS > now)
-    }
-
-    /// What the idle agent waits on that wakes it: a background command or
-    /// monitor first, since it may end any moment, then its soonest wakeup.
-    pub(super) fn waits_on(&self) -> Option<AgentWait> {
-        if self.working() || self.exited {
-            return None;
-        }
-        let task = self
-            .tasks
-            .values()
-            .filter(|task| task.sub.is_none())
-            .map(|task| task.description.clone().unwrap_or_default())
-            .min();
-        if let Some(name) = task {
-            return Some(AgentWait::Task { name });
-        }
-        let now = self.now().0;
-        let due = self
-            .convo
-            .schedule
-            .wakeups
-            .iter()
-            .copied()
-            .filter(|&due| due > now)
-            .min()?;
-        Some(AgentWait::Wakeup { at: Timestamp(due) })
     }
 }

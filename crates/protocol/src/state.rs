@@ -38,6 +38,7 @@ use crate::skills::{ProjectSkills, SkillLibrary, SkillProposal};
 use crate::tasks::DeviceTasks;
 use crate::terminal::Terminal;
 use crate::workflow::WorkflowRun;
+use crate::PROTOCOL_VERSION;
 
 /// Numbers each version of the state. Each delta is one more than the last.
 ///
@@ -341,6 +342,40 @@ impl Entity {
             Self::ModelServer(server) => EntityKey::ModelServer(server.id),
             Self::LocalModels(models) => EntityKey::LocalModels(models.device),
             Self::AgentControls(controls) => EntityKey::AgentControls(controls.device),
+        }
+    }
+
+    /// Shapes the entity for a client speaking `protocol`, so a newer
+    /// variant inside it doesn't make that client drop the whole entity.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        match self {
+            Self::Agent(agent) => agent.for_protocol(protocol),
+            Self::Phone(phone) => phone.for_protocol(protocol),
+            _ => {}
+        }
+    }
+}
+
+impl Snapshot {
+    /// Shapes every entity for a client speaking `protocol`.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol < PROTOCOL_VERSION {
+            self.entities
+                .iter_mut()
+                .for_each(|entity| entity.for_protocol(protocol));
+        }
+    }
+}
+
+impl Delta {
+    /// Shapes every entity it upserts for a client speaking `protocol`.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol < PROTOCOL_VERSION {
+            for change in &mut self.changes {
+                if let Change::Upsert { value } = change {
+                    value.for_protocol(protocol);
+                }
+            }
         }
     }
 }
@@ -763,8 +798,130 @@ fn within(entities: usize, bytes: usize) -> Result<(), Overfull> {
 mod tests {
     use super::*;
     use crate::ids::BootId;
-    use crate::model::CommandRule;
+    use crate::message::{AGENT_ACCESS_SINCE, STATUSES_SINCE};
+    use crate::model::{Activity, CommandRule};
+    use crate::phones::PushKind;
+    use crate::processes::{AgentRunning, AgentWait};
+    use crate::time::Timestamp;
     use serde_json::json;
+
+    fn waiting(on: AgentWait) -> Agent {
+        let mut agent: Agent = serde_json::from_value(json!({
+            "id": crate::ids::AgentId::derive("a"),
+            "workspace": crate::ids::WorkspaceId::derive("w"),
+            "branch": null,
+            "parent": null,
+            "vendor": "claude",
+            "account": null,
+            "model": null,
+            "permission": null,
+            "session": null,
+            "vendor_session_id": null,
+            "control": "held",
+            "pid": null,
+            "link": { "state": "live" },
+            "title": "Port the app",
+            "activity": { "state": "idle" },
+            "context": null,
+            "started_at": 100,
+            "last_activity_at": 900,
+        }))
+        .unwrap();
+        agent.activity = Activity::Waiting { on };
+        agent
+    }
+
+    #[test]
+    fn a_client_before_statuses_sees_a_waiting_agent_idle() {
+        let task = AgentWait::Task {
+            name: "pnpm test".into(),
+        };
+        let agents = AgentWait::Agents { count: 2 };
+        let wakeup = AgentWait::Wakeup { at: Timestamp(5) };
+        let mut snapshot = Snapshot {
+            seq: Seq(1),
+            entities: vec![
+                Entity::Agent(waiting(task.clone())),
+                Entity::Agent(waiting(agents.clone())),
+            ],
+        };
+        // A client that reads it gets it as it is.
+        let same = snapshot.clone();
+        snapshot.for_protocol(STATUSES_SINCE);
+        assert_eq!(snapshot, same);
+        snapshot.for_protocol(AGENT_ACCESS_SINCE);
+        let [Entity::Agent(named), Entity::Agent(counted)] = &snapshot.entities[..] else {
+            panic!("{snapshot:?}");
+        };
+        assert_eq!(named.activity, Activity::Idle);
+        assert_eq!(
+            named
+                .running
+                .as_ref()
+                .and_then(|running| running.waiting.clone()),
+            Some(task)
+        );
+        // An older client has no word for agents, so it sees only idle.
+        assert_eq!(counted.activity, Activity::Idle);
+        assert_eq!(counted.running, None);
+        // What the older client reads is a plain idle agent.
+        let wire = serde_json::to_value(named).unwrap();
+        assert_eq!(wire["activity"], json!({ "state": "idle" }));
+        assert_eq!(
+            wire["running"]["waiting"],
+            json!({ "kind": "task", "name": "pnpm test" })
+        );
+
+        // A delta keeps the jobs it had, and adds the wakeup.
+        let mut agent = waiting(wakeup.clone());
+        agent.running = Some(AgentRunning {
+            count: 1,
+            names: vec!["pnpm dev".into()],
+            waiting: None,
+            ports: vec![5173],
+        });
+        let mut delta = Delta {
+            seq: Seq(2),
+            changes: vec![
+                Change::Upsert {
+                    value: Entity::Agent(agent),
+                },
+                Change::Remove {
+                    key: EntityKey::Device(device("devbox").id),
+                },
+            ],
+        };
+        delta.for_protocol(AGENT_ACCESS_SINCE);
+        let Change::Upsert {
+            value: Entity::Agent(agent),
+        } = &delta.changes[0]
+        else {
+            panic!("{delta:?}");
+        };
+        assert_eq!(agent.activity, Activity::Idle);
+        let running = agent.running.as_ref().unwrap();
+        assert_eq!((running.count, running.waiting.clone()), (1, Some(wakeup)));
+    }
+
+    #[test]
+    fn a_client_before_statuses_never_sees_the_updates_kind() {
+        let mut phone: crate::phones::Phone = serde_json::from_value(json!({
+            "id": crate::ids::PhoneId::derive("phone"),
+            "device": crate::ids::DeviceId::derive("devbox"),
+            "name": "iPhone",
+            "ssh_public": "ssh-ed25519 AAAAexample",
+            "push_public": "cHVzaA==",
+            "paired_at": 1,
+            "push": ["finished", "update"],
+        }))
+        .unwrap();
+        let mut entity = Entity::Phone(phone.clone());
+        entity.for_protocol(STATUSES_SINCE);
+        assert_eq!(entity, Entity::Phone(phone.clone()));
+        entity.for_protocol(AGENT_ACCESS_SINCE);
+        phone.push = vec![PushKind::Finished];
+        assert_eq!(entity, Entity::Phone(phone));
+    }
 
     fn device(name: &str) -> Device {
         Device {
@@ -1002,6 +1159,7 @@ mod tests {
             agent_limits: Default::default(),
             pictures: Default::default(),
             missing_access: Default::default(),
+            unmarked_work: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,

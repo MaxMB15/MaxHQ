@@ -61,6 +61,7 @@ mod access;
 mod agent_limits;
 mod agents;
 mod automated;
+mod children;
 mod container_reach;
 mod deletes;
 mod dispatcher;
@@ -85,6 +86,7 @@ mod reach;
 mod renames;
 mod restarts;
 mod running;
+mod status_tools;
 mod switch;
 mod take_over;
 mod tasks;
@@ -845,6 +847,7 @@ impl Harness {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }
     }
 
@@ -1010,6 +1013,7 @@ impl Harness {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2447,6 +2451,7 @@ async fn device_settings_are_stored_and_published() {
         reset_notice_hours: 24,
         local_models: Default::default(),
         claude_artifacts: true,
+        unmarked_work: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

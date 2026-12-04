@@ -16,6 +16,7 @@ import type {
 	PermissionId,
 	Timestamp,
 } from "../bindings";
+import { sameTimed } from "../agent-access/grant";
 import { DEVBOX, DEVBOX_CODEX, MAC } from "./mock-view";
 import {
 	AGENT_DEFAULTS,
@@ -176,8 +177,20 @@ export const mockAgents = (
 			status: "ok",
 			data: [...permissions.values()].filter((p) => device === null || names(p, device)),
 		}),
-		grantPermission: async (permission) => {
-			permissions.set(permission.id, permission);
+		// As maxd does, a grant keeps the rights given for a time but those
+		// removed. A new one keeps what it brings, so samples can hold some.
+		grantPermission: async (permission, removed = []) => {
+			const old = permissions.get(permission.id);
+			const timed = old
+				? (old.timed ?? []).filter(
+						(kept) =>
+							!removed.some(
+								(gone) =>
+									gone.until === kept.until && sameTimed(gone.right, kept.right)
+							)
+					)
+				: (permission.timed ?? []);
+			permissions.set(permission.id, { ...permission, timed });
 			return DONE;
 		},
 		revokePermission: async (permission) => {

@@ -7,7 +7,9 @@
 // sends the facts as `consent.access`; a client words the card from those
 // facts and offers Allow once, Time limit, Always and Deny, answered by
 // option ID. maxd keeps a time limit or Always in the agent's grant, and
-// gives an agent without one a grant holding only what it asked for.
+// gives an agent without one a grant holding only what it asked for. An
+// agent another agent started asks in its own feed and names that agent;
+// its answers change the grant it was started under.
 
 import { t } from "../i18n";
 import { kindLabel } from "../test-hosts/hosts";
@@ -86,16 +88,20 @@ export const accessWhat = (ask: AccessAsk): string => {
 /** What could go wrong if you allow it. */
 export const accessRisk = (ask: AccessAsk): string => {
 	const want = ask.want;
-	if (want.type === "lease") {
-		return t(
-			"{{caller}} would lease the {{kind}} on {{device}}. It runs what the agent sends it: apps it installs and commands it runs.",
-			{ caller: ask.caller, kind: kindLabel(want.kind), device: ask.device }
-		);
-	}
-	return t(
-		"A new {{vendor}} agent would work on its own with your account and use its usage. {{caller}} can control it and the agents it starts.",
-		{ vendor: VENDOR_NAME[want.vendor], caller: ask.caller }
-	);
+	const risk =
+		want.type === "lease"
+			? t(
+					"{{caller}} would lease the {{kind}} on {{device}}. It runs what the agent sends it: apps it installs and commands it runs.",
+					{ caller: ask.caller, kind: kindLabel(want.kind), device: ask.device }
+				)
+			: t(
+					"A new {{vendor}} agent would work on its own with your account and use its usage. {{caller}} can control it and the agents it starts.",
+					{ vendor: VENDOR_NAME[want.vendor], caller: ask.caller }
+				);
+	if (!ask.started_by) return risk;
+	return `${risk} ${t(
+		"A time limit or Always changes the Agent access it was started with, for every agent that runs under it."
+	)}`;
 };
 
 /** Why the agent asks. */
@@ -106,6 +112,25 @@ export const accessWhy = (ask: AccessAsk): string => {
 		});
 	}
 	const want = ask.want;
+	if (ask.started_by) {
+		if (want.type === "lease") {
+			return ask.outside
+				? t(
+						"It runs under the Agent access it was started with, which doesn't list the {{kind}}.",
+						{ kind: kindLabel(want.kind) }
+					)
+				: t(
+						"It runs under the Agent access it was started with, which asks you before each lease."
+					);
+		}
+		return ask.outside
+			? t(
+					"It runs under the Agent access it was started with, which lets it start agents, but not this one."
+				)
+			: t(
+					"It runs under the Agent access it was started with, which doesn't let it start agents."
+				);
+	}
 	if (want.type === "lease") {
 		return ask.outside
 			? t("Its Agent access doesn't list the {{kind}}.", { kind: kindLabel(want.kind) })
@@ -126,6 +151,20 @@ const DENIED = (): string => t("The call fails and the agent reads that you said
 const alwaysLine = (ask: AccessAsk): string => {
 	const want = ask.want;
 	const what = accessWhat(ask);
+	if (ask.started_by) {
+		if (want.type === "lease") {
+			return t(
+				"Saved in the Agent access it was started with, under Test devices. Change it there."
+			);
+		}
+		return ask.outside
+			? t("Adds {{what}} to the start rules of the Agent access it was started with.", {
+					what,
+				})
+			: t("Turns on Start agents in the Agent access it was started with, for {{what}}.", {
+					what,
+				});
+	}
 	if (want.type === "lease") {
 		return ask.granted
 			? t("Saved in its Agent access, under Test devices. Change it there.")
@@ -143,6 +182,7 @@ const alwaysLine = (ask: AccessAsk): string => {
 export const accessCard = (ask: AccessAsk): AccessCard => {
 	const want = ask.want;
 	const facts = [{ label: t("Agent"), value: ask.caller }];
+	if (ask.started_by) facts.push({ label: t("Started by"), value: ask.started_by });
 	if (want.type === "lease") {
 		facts.push({ label: t("Test device"), value: kindLabel(want.kind) });
 	} else {

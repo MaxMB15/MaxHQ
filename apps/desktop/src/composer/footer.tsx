@@ -6,7 +6,7 @@
 // `footerSteps` gives, and a control that gave some up keeps its full text
 // in its tooltip and its accessible name. This file draws the row, the
 // paperclip with the attachments' count, and the send buttons. The
-// pickers fold themselves.
+// pickers and the terminal button fold themselves.
 
 import {
 	type FooterShows,
@@ -35,7 +35,8 @@ import { useFold } from "@/lib/use-fold";
 import { cn } from "@/lib/utils";
 import { onMac } from "@/native/platform";
 
-const KEY = "text-[10.5px]";
+/** How a tooltip shows a key, such as ⌃`. */
+export const KEY = "text-[10.5px]";
 
 // Both keys take Command, or Control off a Mac, as the editor does.
 const ATTACH: Shortcut = { label: "U", code: "KeyU" };
@@ -54,10 +55,12 @@ const PRIMARY =
 const SECONDARY =
 	"border border-input bg-secondary text-foreground hover:bg-accent disabled:text-muted-foreground";
 
-const ICON_LOOK =
+/** How the row's icon buttons look, such as the paperclip and the terminal button. */
+export const ICON_LOOK =
 	"shrink-0 rounded-md text-secondary-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
-const ICON_BUTTON = `grid size-7 place-items-center ${ICON_LOOK}`;
+/** An icon button as square as the paperclip. */
+export const ICON_BUTTON = `grid size-7 place-items-center ${ICON_LOOK}`;
 
 /**
  * The footer's row, drawing `children` with the steps folded at its width.

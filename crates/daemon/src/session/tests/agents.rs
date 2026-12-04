@@ -56,6 +56,7 @@ impl Harness {
             .act(|key| ClientMessage::GrantPermission {
                 key,
                 permission: Box::new(given),
+                removed: Vec::new(),
             })
             .await;
         assert_eq!(outcome, ActionOutcome::Done);

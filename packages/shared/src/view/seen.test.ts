@@ -40,6 +40,20 @@ describe("lookAt", () => {
 		expect(markSeen.mock.calls).toEqual([["a"]]);
 	});
 
+	it("marks an agent with an update seen while it keeps working", () => {
+		const { looking, markSeen } = setup([
+			agent({
+				id: "a",
+				activity: { state: "busy" },
+				update: { message: "iOS passes", at: NOW },
+			}),
+			agent({ id: "b", activity: { state: "busy" } }),
+		]);
+		lookAt(looking, "a", false);
+		lookAt(looking, "b", false);
+		expect(markSeen.mock.calls).toEqual([["a"]]);
+	});
+
 	it("clears the Woke marker on the lead a sub-agent shows beside", () => {
 		const { looking, setInbox } = setup([woke("lead"), agent({ id: "sub", parent: "lead" })]);
 		lookAt(looking, "sub", false);

@@ -53,6 +53,11 @@ pub fn visual_id(call: &str) -> ItemId {
     ItemId(format!("codex:{call}:visual"))
 }
 
+/// The ID of the update a call to MaxHQ's update tool posted.
+pub fn update_id(call: &str) -> ItemId {
+    ItemId(format!("codex:{call}:update"))
+}
+
 /// The ID of a turn's closing summary.
 pub fn summary_id(turn: &str) -> ItemId {
     ItemId(format!("codex:turn:{turn}"))
@@ -332,10 +337,10 @@ pub fn turn(
     out
 }
 
-/// What a finished call to MaxHQ's send, open or show tool showed, read
-/// back from the call's own item. A send's result names where MaxHQ keeps
-/// each copy, an open's names the file, and a show's names its page. None for any other item, and for a
-/// call that failed.
+/// What a finished call to MaxHQ's send, open, show or update tool showed,
+/// read back from the call's own item. A send's or an update's result names
+/// where MaxHQ keeps each copy, an open's names the file, and a show's
+/// names its page. None for any other item, and for a call that failed.
 pub fn sent(
     agent: AgentId,
     turn: Option<&str>,
@@ -347,7 +352,7 @@ pub fn sent(
         &text(item, &["tool"])?,
     )?;
     if squash(&text(item, &["type"])?) != "dynamictoolcall"
-        || !tool.shows()
+        || !(tool.shows() || tool == Tool::PostUpdate)
         || field(item, &["success"]).and_then(Value::as_bool) != Some(true)
     {
         return None;
@@ -370,15 +375,20 @@ pub fn sent(
             replaces: shown.replaces,
         };
         (visual_id(&call), body)
+    } else if tool == Tool::PostUpdate {
+        let message = text(&arguments(item), &["message"])?;
+        let mut posted = tools::status::parse_posted(&message, &said)?;
+        sidecar::add_previews(&mut posted.attachments);
+        let body = ItemBody::AgentUpdate {
+            message: posted.message,
+            attachments: posted.attachments,
+        };
+        (update_id(&call), body)
     } else {
         let mut attachments = tools::parse_sent(&said)?;
         sidecar::add_previews(&mut attachments);
-        let arguments = match field(item, &["arguments"]) {
-            Some(Value::String(json)) => serde_json::from_str(json).unwrap_or(Value::Null),
-            Some(arguments) => arguments.clone(),
-            None => Value::Null,
-        };
-        let message = text(&arguments, &["message"]).filter(|message| !message.trim().is_empty());
+        let message =
+            text(&arguments(item), &["message"]).filter(|message| !message.trim().is_empty());
         let body = ItemBody::AgentAttachments {
             text: message.unwrap_or_default(),
             attachments,
@@ -396,6 +406,16 @@ pub fn sent(
         completed_at: at,
         body,
     })
+}
+
+/// A dynamic tool call's arguments, which come as JSON or as a string of
+/// it.
+fn arguments(item: &Value) -> Value {
+    match field(item, &["arguments"]) {
+        Some(Value::String(json)) => serde_json::from_str(json).unwrap_or(Value::Null),
+        Some(arguments) => arguments.clone(),
+        None => Value::Null,
+    }
 }
 
 /// The Codex IDs of the finished items in a `Turn` object from

@@ -473,8 +473,9 @@
 	   the two read apart even in grey. */
 	--animate-busy: mx-spin 0.9s linear infinite;
 	--animate-starting: mx-spin 1.4s linear infinite;
-	/* Done with work still going on: a slow, calm turn of a dashed ring. */
-	--animate-orbit: mx-spin 8s linear infinite;
+	/* Waiting on something that wakes the agent: a half ring turning at
+	   starting's pace, which reads apart by its shape. */
+	--animate-waiting: mx-spin 1.4s linear infinite;
 	--animate-needs-you: mx-pulse 1.6s ease-in-out infinite;
 	--animate-slide-in: mx-slide-in 160ms ease-out;
 	--animate-reveal-down: mx-reveal-down 180ms ease-out;

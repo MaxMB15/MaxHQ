@@ -103,7 +103,7 @@ import { openInboxSheet, openSelectionSheet } from "./InboxSheet";
 import { noticesOf, useNotices } from "./notices";
 import { useInboxPrefs } from "./prefs";
 import { openHiddenProjects, openProjectMenu } from "./ProjectMenu";
-import { loudRow, phoneRowMeta, rowSubtitle, spokenRowActions } from "./rows";
+import { loudRow, phoneRowMeta, rowStatus, rowSubtitle, spokenRowActions } from "./rows";
 import { pickSnooze } from "./SnoozeSheet";
 import { tc } from "../macs/wording";
 
@@ -773,7 +773,7 @@ const AgentRow = ({
 					{agent.title}
 				</Text>
 				<Text style={styles.sub} numberOfLines={1}>
-					{rowSubtitle(agent.vendor, place, look)}
+					{rowSubtitle(agent.vendor, place, look, rowStatus(agent, now))}
 				</Text>
 			</View>
 			{tag ? <MacTag name={tag} /> : null}
@@ -782,7 +782,13 @@ const AgentRow = ({
 			{meta.kind === "input" ? (
 				<Pill label={t("Input")} tone="ready" />
 			) : (
-				<Text style={[styles.meta, meta.kind === "asleep" && styles.asleep]}>
+				<Text
+					style={[
+						styles.meta,
+						meta.kind === "asleep" && styles.asleep,
+						meta.kind === "update" && styles.update,
+					]}
+				>
 					{meta.text}
 				</Text>
 			)}
@@ -1045,6 +1051,7 @@ const styles = StyleSheet.create({
 	sub: { color: color.mutedForeground, fontSize: size.meta },
 	meta: { color: color.mutedForeground, fontSize: size.meta },
 	asleep: { color: color.subtleForeground },
+	update: { color: color.primary, fontWeight: "600" },
 	note: { color: color.mutedForeground, fontSize: size.small, padding: 16 },
 	notice: {
 		position: "absolute",

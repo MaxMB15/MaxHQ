@@ -88,6 +88,8 @@ import { messageFragment } from "@maxhq/shared/pills/sent";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
 import { localSpeed } from "@maxhq/shared/local-models/running";
+import { runningLabel, terminalButton } from "@maxhq/shared/terminal/button";
+import { supportsTerminals, terminalsOf } from "@maxhq/shared/terminal/select";
 import { agentKind, agentKindName } from "@maxhq/shared/status/agent-kind";
 import { errorText } from "@maxhq/shared/timeline/store";
 import { draggedName } from "@maxhq/shared/ui/rows";
@@ -113,6 +115,7 @@ import { askForRequest } from "@/agent-view/request";
 import { useServices, useView } from "@/app/services";
 import { agreedSend, pickMode } from "@/settings/auto-consent";
 import { useTerminalActions } from "@/terminal";
+import { TerminalButton } from "@/terminal/button";
 
 import { agentDrops, draggedAgentsOf, draggedNoteOf } from "./agent-drop";
 import {
@@ -1381,11 +1384,18 @@ const ComposerBody = ({
 		: null;
 	// A local agent's speeds and context, live while its turn runs, then dimmed.
 	const speed = kind === "local" ? localSpeed(view, agent) : null;
+	// What the agent's terminal tabs do, where its device opens terminals.
+	const terminal = supportsTerminals(view, device)
+		? terminalButton(terminalsOf(view, agent.id))
+		: null;
 	// What the footer shows, so it measures itself again when that changes.
 	const footerContent = [
 		language,
 		attached?.summary,
 		speed?.text,
+		terminal?.type === "running"
+			? runningLabel(terminal.command, terminal.more)
+			: terminal?.type,
 		agent.model,
 		agent.effort,
 		agent.permission && runningMode(agent.permission),
@@ -1520,6 +1530,7 @@ const ComposerBody = ({
 							effort: effortShows,
 							permission: agent.permission !== null && agent.permission !== undefined,
 							speed: speed !== null,
+							terminal: terminal !== null && terminal.type !== "idle",
 						}}
 						content={footerContent}
 					>
@@ -1530,6 +1541,13 @@ const ComposerBody = ({
 									folded={folded}
 									onPick={() => void pick()}
 								/>
+								{terminal && (
+									<TerminalButton
+										agent={agent.id}
+										state={terminal}
+										folded={folded.has("terminal")}
+									/>
+								)}
 								<ModelPicker
 									kind={kind}
 									model={agent.model}

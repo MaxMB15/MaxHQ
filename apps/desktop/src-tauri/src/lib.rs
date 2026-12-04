@@ -239,6 +239,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "ACCESS_ASK_SINCE",
             maxhq_protocol::message::ACCESS_ASK_SINCE,
         )
+        .constant("STATUSES_SINCE", maxhq_protocol::message::STATUSES_SINCE)
 }
 
 /// The exporter settings for the generated file.

@@ -8,7 +8,7 @@ import type { ItemBody, TimelineItem } from "@maxhq/shared/bindings";
 import { TOOL_KINDS } from "@maxhq/shared/agent-view/format";
 import { ApprovalCard } from "./items/approval";
 import { LimitWaitCard } from "./items/limit-wait";
-import { AgentAttachments, AssistantMessage, UserMessage } from "./items/message";
+import { AgentAttachments, AgentUpdate, AssistantMessage, UserMessage } from "./items/message";
 import {
 	CompactionRow,
 	ErrorRow,
@@ -117,6 +117,8 @@ export const ItemBodyView = ({ item }: { item: TimelineItem }) => {
 			return <NewSessionRow />;
 		case "agent_attachments":
 			return <AgentAttachments item={item} />;
+		case "agent_update":
+			return <AgentUpdate item={item} />;
 		case "agent_opened_file":
 			return <OpenedFileRow item={item} />;
 		case "agent_visual":

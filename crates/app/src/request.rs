@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use maxhq_protocol::acp::{AcpAgent, AcpEnvValue};
-use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission};
+use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission, TimedRight};
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
@@ -625,8 +625,13 @@ pub enum Request {
     /// Lists one device's permissions, or those of every connected device
     /// that holds them.
     ListPermissions { device: Option<DeviceId> },
-    /// Writes a permission to its home and each device it names.
-    GrantPermission { permission: Permission },
+    /// Writes a permission to its home and each device it names. Each
+    /// keeps the rights it gave for a time, but those in `removed`.
+    GrantPermission {
+        permission: Permission,
+        #[serde(default)]
+        removed: Vec<TimedRight>,
+    },
     /// Takes a permission off every connected device.
     RevokePermission { permission: PermissionId },
     /// Gives an agent control of another with a pill, on the holder's
@@ -2568,9 +2573,10 @@ impl<C: Connector> App<C> {
             Request::ListPermissions { device } => {
                 Response::ListPermissions(self.list_permissions(device).await?)
             }
-            Request::GrantPermission { permission } => {
-                Response::GrantPermission(self.grant_permission(permission).await?)
-            }
+            Request::GrantPermission {
+                permission,
+                removed,
+            } => Response::GrantPermission(self.grant_permission(permission, removed).await?),
             Request::RevokePermission { permission } => {
                 Response::RevokePermission(self.revoke_permission(permission).await?)
             }
@@ -4105,7 +4111,9 @@ mod tests {
             json!({"kind": "answer_admission", "admission": AdmissionId::derive("card"), "allow": false}),
             json!({"kind": "list_setup_hosts"}),
             json!({"kind": "list_permissions", "device": null}),
-            json!({"kind": "grant_permission", "permission": permission.clone()}),
+            json!({"kind": "grant_permission", "permission": permission.clone(), "removed": [
+                {"right": {"type": "start", "device": mac}, "until": 1_000},
+            ]}),
             json!({"kind": "revoke_permission", "permission": permission["id"]}),
             json!({"kind": "grant_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac, "until": "reply_ends"}),
             json!({"kind": "take_back_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac}),

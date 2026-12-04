@@ -79,6 +79,7 @@ import { knowsReadRights } from "@maxhq/shared/settings/read-rights";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/setup-tokens";
 import { knowsShellIntegration } from "@maxhq/shared/settings/shell-integration";
+import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
 import { picksWindowsShell } from "@maxhq/shared/settings/windows-shell";
 import { offersSkills, skillLibrary } from "@maxhq/shared/skills/library";
 import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
@@ -95,6 +96,8 @@ import {
 	Part as CardPart,
 	Row,
 	Section,
+	SEG,
+	SEG_ITEM,
 	StatusNote,
 } from "./controls";
 import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
@@ -114,6 +117,7 @@ type Part =
 	| "inbox"
 	| "limits"
 	| "reset-notice"
+	| "unmarked"
 	| "placement"
 	| "idle"
 	| "memory"
@@ -252,6 +256,8 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Inbox"),
 				translate("Auto-settle after"),
 				translate("Snooze at the limit"),
+				translate("Agent status"),
+				translate("Background commands it didn't mark"),
 			],
 		},
 		{
@@ -665,6 +671,41 @@ const Cards = ({
 							onCheckedChange={(on) => void save("inbox", { snooze_at_limit: on })}
 						/>
 					</Row>
+					<CardPart
+						title={translate("Agent status")}
+						label={translate("Agent status on {{name}}", { name: name })}
+						hint={translate("Left running by default")}
+					>
+						<Row
+							title={translate("Background commands it didn't mark")}
+							sub={why.unmarked ?? unmarkedWorkHint(shown.unmarked_work)}
+						>
+							<StatusNote note={noteFor("unmarked")} />
+							<div
+								role="group"
+								aria-label={translate("Background commands it didn't mark")}
+								className={SEG}
+							>
+								{UNMARKED_WORK_OPTIONS.map((option) => (
+									<button
+										key={option.value}
+										type="button"
+										aria-pressed={shown.unmarked_work === option.value}
+										className={cn(
+											SEG_ITEM,
+											"disabled:cursor-default disabled:opacity-60"
+										)}
+										disabled={why.unmarked !== null}
+										onClick={() =>
+											void save("unmarked", { unmarked_work: option.value })
+										}
+									>
+										{option.label}
+									</button>
+								))}
+							</div>
+						</Row>
+					</CardPart>
 				</Section>
 			) : null}
 			{shows("resources") ? (

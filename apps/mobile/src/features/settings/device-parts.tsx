@@ -38,6 +38,7 @@ export type Part =
 	| "inbox"
 	| "limits"
 	| "resetNotice"
+	| "unmarked"
 	| "placement"
 	| "idle"
 	| "memory"

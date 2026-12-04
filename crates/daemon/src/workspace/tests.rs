@@ -172,6 +172,7 @@ fn agent(id: &str, workspace: WorkspaceId, activity: Activity) -> Entity {
         moved: None,
         local: None,
         usage: None,
+        update: None,
     })
 }
 

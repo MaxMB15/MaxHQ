@@ -277,7 +277,7 @@ const AgentTab = ({ api, params }: IDockviewPanelHeaderProps<AgentParams>) => {
 			title={title}
 			visible={visible}
 			lead={look ? <ActivityDot look={look} /> : null}
-			strong={look === "done_unread" && !visible}
+			strong={(look === "done_unread" || look === "update") && !visible}
 			waiting={needsInput}
 		>
 			{needsInput ? (

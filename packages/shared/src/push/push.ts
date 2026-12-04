@@ -85,7 +85,16 @@ export const PUSH_KINDS: readonly PushKindInfo[] = [
 			return t("Finished");
 		},
 		get detail() {
-			return t("A turn ended while you were away");
+			return t("Only when it has nothing left to wait for");
+		},
+	},
+	{
+		kind: "update",
+		get label() {
+			return t("Updates");
+		},
+		get detail() {
+			return t("An agent asks you to look while it keeps working");
 		},
 	},
 	{
@@ -108,17 +117,32 @@ export const DEFAULT_KINDS: readonly PushKind[] = PUSH_KINDS.map((each) => each.
 export const switchKind = (kinds: readonly PushKind[], kind: PushKind, on: boolean): PushKind[] =>
 	DEFAULT_KINDS.filter((each) => (each === kind ? on : kinds.includes(each)));
 
-/** The kinds kept as JSON, or every kind when there are none or they don't read. */
+/** The kinds there were before Updates, which a plain list kept then knew of. */
+const KINDS_BEFORE_UPDATES: readonly PushKind[] = ["needs_input", "error", "finished", "limit"];
+
+/**
+ * The kinds kept as JSON, or every kind when there are none or they don't
+ * read. What's kept names the kinds it knew of, so one that came since
+ * starts on. A plain list, as kept before Updates, knew the four before it.
+ */
 export const readKinds = (text: string | null): PushKind[] => {
 	if (text === null) return [...DEFAULT_KINDS];
 	try {
 		const kept: unknown = JSON.parse(text);
-		if (!Array.isArray(kept)) return [...DEFAULT_KINDS];
-		return DEFAULT_KINDS.filter((kind) => kept.includes(kind));
+		const saved = Array.isArray(kept)
+			? { kinds: kept, known: KINDS_BEFORE_UPDATES }
+			: record(kept);
+		const { kinds, known } = saved;
+		if (!Array.isArray(kinds) || !Array.isArray(known)) return [...DEFAULT_KINDS];
+		return DEFAULT_KINDS.filter((kind) => kinds.includes(kind) || !known.includes(kind));
 	} catch {
 		return [...DEFAULT_KINDS];
 	}
 };
+
+/** The kinds as JSON for `readKinds`, with every kind there is now as known. */
+export const writeKinds = (kinds: readonly PushKind[]): string =>
+	JSON.stringify({ kinds, known: DEFAULT_KINDS });
 
 /** The APNs host a build's tokens belong to: a development build's go to the sandbox. */
 export const pushEnvironment = (variant: unknown): PushEnvironment =>
@@ -401,10 +425,13 @@ export type Presented = { readonly id: string; readonly target: PushTarget | nul
 /** How maxd names a finished turn's push, which a phone shows under that ID. */
 const FINISHED_PUSH = "done:";
 
+/** How maxd names an update's push. */
+const UPDATE_PUSH = "update:";
+
 /**
  * Whether what a push says is over: a prompt answered, or cleared from the
- * bell since it was asked, or a finished turn seen or cleared from the
- * bell. Other pushes stay.
+ * bell since it was asked, a finished turn seen or cleared from the bell,
+ * or an update seen. Other pushes stay.
  */
 const pushOver = (view: ViewState, id: string, target: PushTarget): boolean => {
 	const agent = view.tables.agent.get(target.agent);
@@ -412,6 +439,7 @@ const pushOver = (view: ViewState, id: string, target: PushTarget): boolean => {
 		const asked = view.tables.attention.get(target.attention);
 		return !asked || (agent !== undefined && isCleared(inboxOf(agent), asked.created_at));
 	}
+	if (id.startsWith(UPDATE_PUSH)) return !agent?.update;
 	return id.startsWith(FINISHED_PUSH) && agent?.activity.state !== "done_unread";
 };
 

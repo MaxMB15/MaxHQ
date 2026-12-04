@@ -75,6 +75,24 @@ describe("the badge count", () => {
 		expect(badgeCount(view, NOW, only())).toBe(0);
 	});
 
+	it("counts an update until you open it, and never an agent waiting on its own work", () => {
+		const update = { message: "iOS passes", at: NOW - MIN };
+		const posted = agent({ id: "posted", activity: { state: "busy" }, update });
+		const waiting = agent({
+			id: "waiting",
+			activity: { state: "waiting", on: { kind: "agents", count: 2 } },
+		});
+		const view = viewOf([posted, waiting, busy]);
+		expect(badgeCount(view, NOW, DEFAULT_BADGE_PREFS)).toBe(1);
+		expect(badgeCount(view, NOW, only("update"))).toBe(1);
+		expect(badgeCount(view, NOW, only("waiting", "finished", "failed"))).toBe(0);
+		// Clearing from the bell before the update leaves it counting.
+		const cleared = viewOf([{ ...posted, inbox: inbox({ cleared: NOW - 2 * MIN }) }]);
+		expect(badgeCount(cleared, NOW, DEFAULT_BADGE_PREFS)).toBe(1);
+		// Opening the agent takes the update away.
+		expect(badgeCount(viewOf([{ ...posted, update: null }]), NOW, DEFAULT_BADGE_PREFS)).toBe(0);
+	});
+
 	it("shows nothing while the badge is off", () => {
 		expect(badgeCount(view, NOW, { ...DEFAULT_BADGE_PREFS, show: false })).toBe(0);
 	});
@@ -151,8 +169,14 @@ describe("the badge settings", () => {
 		expect(readBadgePrefs("{nope")).toEqual(DEFAULT_BADGE_PREFS);
 		expect(readBadgePrefs(JSON.stringify({ show: false }))).toEqual(DEFAULT_BADGE_PREFS);
 		expect(
-			readBadgePrefs(JSON.stringify({ version: 1, show: "no", counts: ["failed", "x"] }))
+			readBadgePrefs(JSON.stringify({ version: 2, show: "no", counts: ["failed", "x"] }))
 		).toEqual({ show: true, counts: ["failed"] });
+	});
+
+	it("count updates for settings saved before updates were a reason", () => {
+		expect(
+			readBadgePrefs(JSON.stringify({ version: 1, show: false, counts: ["failed"] }))
+		).toEqual({ show: false, counts: ["update", "failed"] });
 	});
 
 	it("switch one reason and keep settings order", () => {
