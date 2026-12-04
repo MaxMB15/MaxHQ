@@ -194,6 +194,54 @@ fn the_profile_closes_the_home_folder_but_what_agent_device_needs() {
         assert!(!SEATBELT_PROFILE.contains(private), "{private}");
     }
     assert!(!SEATBELT_PROFILE.contains("(deny default)"));
+    // Only `/bin/ps` leaves the sandbox, and only to run.
+    let unsandboxed: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|line| line.contains("no-sandbox"))
+        .collect();
+    assert_eq!(
+        unsandboxed,
+        [r#"(allow process-exec (literal "/bin/ps") (with no-sandbox))"#]
+    );
+}
+
+/// agent-device's `logs` marks the log stream it starts with what
+/// `/bin/ps` says about it, and `ps` is setuid, which a sandbox can't
+/// start. The real profile lets it run, and still closes the home folder.
+#[cfg(target_os = "macos")]
+#[test]
+fn ps_runs_in_the_profile() {
+    let fixture = TempDir::new();
+    let home = fs::canonicalize(fixture.path()).unwrap();
+    fs::write(home.join("secret"), "closed").unwrap();
+    let state = home.join("state");
+    fs::create_dir(&state).unwrap();
+    let sandboxed = |program: &str, args: &[&str]| {
+        let words = seatbelt(&[
+            ("HOME", &home),
+            ("STATE", &state),
+            ("TOOLS", &state),
+            ("NODE", &state),
+        ]);
+        std::process::Command::new(&words[0])
+            .args(&words[1..])
+            .arg(program)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let pid = std::process::id().to_string();
+    let ps = sandboxed("/bin/ps", &["-p", &pid, "-o", "lstart="]);
+    assert!(
+        ps.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ps.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&ps.stdout).trim().is_empty());
+    let secret = home.join("secret");
+    let cat = sandboxed("/bin/cat", &[secret.to_str().unwrap()]);
+    assert!(!cat.status.success());
 }
 
 #[test]

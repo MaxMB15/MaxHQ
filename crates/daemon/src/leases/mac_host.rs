@@ -68,6 +68,12 @@ const MAX_SIMCTL_OUTPUT: usize = 4 * 1024 * 1024;
 /// installed CLI and Node. Names and sizes under your home folder stay
 /// visible, so paths resolve.
 ///
+/// `/bin/ps` runs outside the profile. It's setuid, and macOS refuses to
+/// start a setuid program inside a sandbox, but agent-device's `logs`
+/// marks the log stream it starts as its own with `/bin/ps -p <pid> -o
+/// lstart=` and refuses to stream without that mark. `ps` only reads the
+/// process list, which you can read anyway.
+///
 /// `sandbox-exec` fills the parameters in: `HOME`, `STATE`, `TOOLS` and
 /// `NODE`, each a real path.
 pub const SEATBELT_PROFILE: &str = r#"(version 1)
@@ -83,6 +89,7 @@ pub const SEATBELT_PROFILE: &str = r#"(version 1)
 (allow file-read*
   (subpath (param "TOOLS"))
   (subpath (param "NODE")))
+(allow process-exec (literal "/bin/ps") (with no-sandbox))
 "#;
 
 /// Runs `xcrun simctl`. Tests give it fake answers, so no test boots a
