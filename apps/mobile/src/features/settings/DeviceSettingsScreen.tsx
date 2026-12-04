@@ -29,6 +29,7 @@ import { Muted, type SectionProps } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { AcpAgents } from "./AcpAgents";
 import {
+	AgentStatusCard,
 	IdleCard,
 	InboxCard,
 	LibraryCard,
@@ -59,6 +60,7 @@ const Cards = (section: SectionProps) => {
 			{lets ? null : <NeedsSwitch />}
 			<NewAgentsCard {...props} />
 			<InboxCard {...props} />
+			<AgentStatusCard {...props} />
 			<LimitsCard {...props} />
 			<ResetNoticeCard {...props} />
 			<PlacementCard {...props} />

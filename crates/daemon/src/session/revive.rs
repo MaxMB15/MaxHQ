@@ -375,6 +375,7 @@ impl Manager {
             return;
         };
         hold.driver.keep_items(self.limits.items);
+        hold.driver.unmarked_waits(self.unmarked_waits);
         let mut fx = Effects::default();
         hold.driver.connected(fresh, &pending, &mut fx);
         pump(self.tx.clone(), session, generation, connection.events);

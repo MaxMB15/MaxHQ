@@ -3445,6 +3445,18 @@ pub const PICTURE_SETTINGS_SINCE: u32 = 81;
 /// sends it no grant that uses reach. Since protocol 82.
 pub const AGENT_ACCESS_SINCE: u32 = 82;
 
+/// The protocol version whose `maxd` first says an agent waits in
+/// [`crate::model::Activity::Waiting`], marks a posted update in
+/// [`crate::model::Agent::update`] and shows it as
+/// [`crate::timeline::ItemBody::AgentUpdate`], names the ports of what an
+/// agent left running in [`crate::processes::AgentRunning::ports`], pushes
+/// [`crate::phones::PushKind::Update`], logs
+/// [`crate::notices::NoticeKind::Update`] and keeps
+/// [`crate::model::DeviceSettingChange::UnmarkedWork`]. An older client
+/// sees a waiting agent as idle, gets no update notices from the log and
+/// skips the update card. Since protocol 83.
+pub const STATUSES_SINCE: u32 = 83;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5059,6 +5071,7 @@ mod tests {
                         windows_shell: Default::default(),
                         agent_limits: Default::default(),
                         pictures: Default::default(),
+                        unmarked_work: Default::default(),
                         read_other_agents: true,
                         dispatcher_acts: true,
                         chat_gap_minutes: 30,
@@ -6332,6 +6345,7 @@ mod tests {
             windows_shell: Default::default(),
             agent_limits: Default::default(),
             pictures: Default::default(),
+            unmarked_work: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,

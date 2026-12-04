@@ -26,7 +26,7 @@ import { useFeed } from "./feed-context";
 import { FoundRow } from "./FeedFind";
 import type { FeedGoal } from "./find";
 import { LimitWaitCard } from "./LimitWait";
-import { AgentAttachments, AssistantMessage, UserMessage } from "./Messages";
+import { AgentAttachments, AgentUpdate, AssistantMessage, UserMessage } from "./Messages";
 import {
 	CompactionRow,
 	ErrorRow,
@@ -119,6 +119,8 @@ const Body = ({ item }: { item: TimelineItem }) => {
 			return <NewSessionRow />;
 		case "agent_attachments":
 			return <AgentAttachments item={item} />;
+		case "agent_update":
+			return <AgentUpdate item={item} />;
 		case "agent_opened_file":
 			return <OpenedFileRow item={item} />;
 		case "agent_visual":

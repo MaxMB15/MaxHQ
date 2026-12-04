@@ -23,7 +23,7 @@ import { movedBanner } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { waitsForSkills } from "@maxhq/shared/skills/library";
-import { ACTIVITY_LABEL, agentLook } from "@maxhq/shared/status/activity";
+import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import { formatContext } from "@maxhq/shared/status/format";
 import { contextShare } from "@maxhq/shared/status/sub-agents";
 import { agentKindName } from "@maxhq/shared/status/agent-kind";
@@ -185,7 +185,7 @@ const Info = ({
 		: undefined;
 	const look = agentLook(agent, now);
 	const place = [
-		ACTIVITY_LABEL[look],
+		agentStatusText(agent, now),
 		t("{{vendor}} on {{device}}", {
 			vendor: agentKindName(agent, view.tables.account, view.tables.model_server),
 			device,

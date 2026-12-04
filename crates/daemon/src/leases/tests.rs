@@ -485,6 +485,7 @@ fn agent_named(id: AgentId) -> Agent {
         moved: None,
         local: None,
         usage: None,
+        update: None,
     }
 }
 

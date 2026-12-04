@@ -249,6 +249,7 @@ const SETTINGS: Entity[] = [
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
 		reset_notice_hours: 24,
+		unmarked_work: "left_running",
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",
@@ -281,6 +282,7 @@ const SETTINGS: Entity[] = [
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
 		reset_notice_hours: 24,
+		unmarked_work: "left_running",
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",
@@ -378,7 +380,7 @@ const VIDEO = /\.(m4v|mov|mp4|ogv|webm)$/i;
 const BUSY = new Set(["busy", "busy_in_subagents"]);
 
 // What maxd counts as working when it's asked to settle an agent.
-const WORKING = new Set(["busy", "busy_in_subagents", "starting"]);
+const WORKING = new Set(["busy", "busy_in_subagents", "waiting", "starting"]);
 
 // The samples whose timeline has a message queued behind what they're doing.
 const QUEUED = new Set<AgentId>(["agent-release", "agent-hdr"]);

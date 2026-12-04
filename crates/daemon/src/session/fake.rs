@@ -1245,6 +1245,12 @@ impl Driver for Scripted {
                 visual.replaces.map(|id| id.0),
                 visual.stretches
             )),
+            Ok(ToolResult::Posted(posted)) => self.log(format!(
+                "tool {} posted {} with {} files",
+                done.key,
+                posted.message,
+                posted.attachments.len()
+            )),
             Ok(ToolResult::Text(text)) => self.log(format!("tool {} read {text}", done.key)),
             Ok(ToolResult::Mixed { text, images }) => self.log(format!(
                 "tool {} read {text} with {} images",

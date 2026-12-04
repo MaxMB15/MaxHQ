@@ -44,7 +44,7 @@ import { nameOf } from "../folders/path";
 /** Idle agents older than this fold into the "older" row (U-8). */
 export const FOLD_AFTER_MS = 24 * 60 * 60 * 1000;
 
-const WORKING = new Set(["busy", "busy_in_subagents", "starting"]);
+const WORKING = new Set(["busy", "busy_in_subagents", "waiting", "starting"]);
 
 /**
  * Where an activity sorts within its project: needs input first, then
@@ -387,6 +387,7 @@ const CALLS_BACK = new Set<Agent["activity"]["state"]>([
 	"starting",
 	"busy",
 	"busy_in_subagents",
+	"waiting",
 	"waiting_for_limit_reset",
 	"needs_input",
 	"done_unread",

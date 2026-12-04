@@ -301,6 +301,7 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }),
     }
 }

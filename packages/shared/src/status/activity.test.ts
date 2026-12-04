@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Activity, Agent, DeviceLink, Entity, Terminal } from "../bindings";
+import type { Activity, Agent, AgentWait, DeviceLink, Entity, Terminal } from "../bindings";
 import { account, agent, attention, entities, link, MIN, NOW, workspace } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -13,10 +13,12 @@ import {
 	activityLook,
 	agentLook,
 	agentRowMeta,
+	agentStatusText,
 	rowMeta,
 	subAgentStatus,
 	type ActivityLook,
 } from "./activity";
+import { formatWhen } from "./format";
 
 const HOUR = 60 * MIN;
 
@@ -24,6 +26,7 @@ const cases: [Activity, ActivityLook, string][] = [
 	[{ state: "starting" }, "starting", "Starting"],
 	[{ state: "busy" }, "busy", "Busy"],
 	[{ state: "busy_in_subagents" }, "busy_in_subagents", "Waiting on sub-agents"],
+	[{ state: "waiting", on: { kind: "agents", count: 2 } }, "waiting", "Waiting on 2 agents"],
 	[{ state: "needs_input", attention: "q1" }, "needs_input", "Needs input"],
 	[{ state: "done_unread" }, "done_unread", "Done, not opened yet"],
 	[
@@ -57,12 +60,8 @@ describe("activity dot", () => {
 	});
 
 	it("covers every state", () => {
-		// The two looks an agent's running jobs add, tested below.
-		const looks = new Set<ActivityLook>([
-			...cases.map(([, look]) => look),
-			"idle_running",
-			"idle_waiting",
-		]);
+		// The look an update adds, tested below.
+		const looks = new Set<ActivityLook>([...cases.map(([, look]) => look), "update"]);
 		expect([...looks].sort()).toEqual(Object.keys(ACTIVITY_LABEL).sort());
 	});
 
@@ -354,47 +353,49 @@ describe("row meta", () => {
 	});
 });
 
-describe("what an idle agent left running", () => {
+describe("what an agent waits on or left running", () => {
 	const idle: Activity = { state: "idle" };
 	const two = { count: 2, names: ["pnpm dev", "cargo watch"] };
+	const waiting = (on: AgentWait): Activity => ({ state: "waiting", on });
 
 	it("looks as before when maxd sends nothing, as an older one does", () => {
 		const a = agent({ id: "a", activity: idle });
 		expect(agentLook(a, NOW)).toBe("idle");
+		expect(agentStatusText(a, NOW)).toBe("Idle");
 		expect(activityCard({ agent: a, now: NOW }).title).toBe("Idle");
 		const none = agent({ id: "b", activity: idle, running: { count: 0, names: [] } });
 		expect(agentLook(none, NOW)).toBe("idle");
 	});
 
-	it("says which processes still run once its turn is done", () => {
-		const a = agent({ id: "a", activity: idle, running: two });
-		expect(agentLook(a, NOW)).toBe("idle_running");
-		const card = activityCard({ agent: a, now: NOW });
-		expect(card.title).toBe("Done, processes still running");
-		expect(card.body).toBe("2 processes still running: pnpm dev and cargo watch.");
+	it("says how many agents it waits on", () => {
+		const one = agent({ id: "a", activity: waiting({ kind: "agents", count: 1 }) });
+		expect(agentLook(one, NOW)).toBe("waiting");
+		expect(agentStatusText(one, NOW)).toBe("Waiting on 1 agent");
+		const pair = agent({ id: "b", activity: waiting({ kind: "agents", count: 2 }) });
+		expect(agentStatusText(pair, NOW)).toBe("Waiting on 2 agents");
+		expect(rowMeta(pair, [], NOW)).toEqual({ kind: "text", text: "2 agents" });
+		const card = activityCard({ agent: pair, now: NOW });
+		expect(card.title).toBe("Waiting on 2 agents");
+		expect(card.body).toBe("Its turn ended, and it goes on by itself when they reply.");
 	});
 
-	it("counts the processes it doesn't name", () => {
-		const a = agent({
-			id: "a",
-			activity: { state: "idle_cache_warm", warm_until: NOW + 5 * MIN },
-			running: { count: 4, names: ["pnpm dev", "cargo watch"] },
-		});
-		expect(agentLook(a, NOW)).toBe("idle_running");
-		expect(activityCard({ agent: a, now: NOW }).body).toBe(
-			"4 processes still running: pnpm dev, cargo watch and 2 more."
-		);
+	it("says when it wakes, in the local time", () => {
+		const at = NOW + 10 * MIN;
+		const a = agent({ id: "a", activity: waiting({ kind: "wakeup", at }) });
+		expect(agentStatusText(a, NOW)).toBe(`Waiting · wakes at ${formatWhen(at, NOW)}`);
+		expect(rowMeta(a, [], NOW)).toEqual({ kind: "text", text: formatWhen(at, NOW) });
+		expect(activityCard({ agent: a, now: NOW }).body).toContain("10 min");
 	});
 
-	it("says it waits on a background task, with what else runs", () => {
+	it("names the task it waits on, with what else runs", () => {
 		const a = agent({
 			id: "a",
-			activity: idle,
-			running: { ...two, waiting: { kind: "task", name: "pnpm test" } },
+			activity: waiting({ kind: "task", name: "pnpm test" }),
+			running: two,
 		});
-		expect(agentLook(a, NOW)).toBe("idle_waiting");
+		expect(agentStatusText(a, NOW)).toBe("Waiting on pnpm test");
 		const card = activityCard({ agent: a, now: NOW });
-		expect(card.title).toBe("Waiting on a background task");
+		expect(card.title).toBe("Waiting on pnpm test");
 		expect(card.body).toContain("pnpm test");
 		expect(card.facts).toContainEqual({
 			label: "Still running",
@@ -402,19 +403,54 @@ describe("what an idle agent left running", () => {
 		});
 	});
 
-	it("waits on a wakeup until it's due", () => {
-		const wakeup = (at: number) =>
-			agent({
-				id: "a",
-				activity: idle,
-				running: { count: 0, names: [], waiting: { kind: "wakeup", at } },
-			});
-		const soon = wakeup(NOW + 10 * MIN);
-		expect(agentLook(soon, NOW)).toBe("idle_waiting");
-		const card = activityCard({ agent: soon, now: NOW });
-		expect(card.title).toBe("Waiting on a wakeup");
-		expect(card.body).toContain("10 min");
-		expect(agentLook(wakeup(NOW - 1), NOW)).toBe("idle");
+	it("reads an older maxd's wait from what an idle agent left running", () => {
+		const a = agent({
+			id: "a",
+			activity: idle,
+			running: { ...two, waiting: { kind: "task", name: "pnpm test" } },
+		});
+		expect(agentLook(a, NOW)).toBe("waiting");
+		expect(agentStatusText(a, NOW)).toBe("Waiting on pnpm test");
+		const past = agent({
+			id: "b",
+			activity: idle,
+			running: { count: 0, names: [], waiting: { kind: "wakeup", at: NOW - 1 } },
+		});
+		expect(agentLook(past, NOW)).toBe("idle");
+	});
+
+	it("says a done agent serves its lowest port", () => {
+		const a = agent({ id: "a", activity: idle, running: { ...two, ports: [5173, 8080] } });
+		expect(agentLook(a, NOW)).toBe("idle");
+		expect(agentStatusText(a, NOW)).toBe("Done · serving :5173");
+		expect(rowMeta(a, [], NOW)).toEqual({ kind: "text", text: ":5173" });
+		const card = activityCard({ agent: a, now: NOW });
+		expect(card.title).toBe("Done · serving :5173");
+		expect(card.body).toBe("2 processes still running: pnpm dev and cargo watch.");
+	});
+
+	it("says what runs when nothing listens on a port", () => {
+		const warm = agent({
+			id: "a",
+			activity: { state: "idle_cache_warm", warm_until: NOW + 5 * MIN },
+			running: { count: 4, names: ["pnpm dev", "cargo watch"] },
+		});
+		expect(agentStatusText(warm, NOW)).toBe("Done · serving pnpm dev, cargo watch and 2 more");
+		expect(activityCard({ agent: warm, now: NOW }).body).toBe(
+			"4 processes still running: pnpm dev, cargo watch and 2 more."
+		);
+		const unnamed = agent({ id: "b", activity: idle, running: { count: 1, names: [] } });
+		expect(agentStatusText(unnamed, NOW)).toBe("Done · serving");
+	});
+
+	it("serves on a turn you haven't read, which keeps its look", () => {
+		const a = agent({ id: "a", activity: { state: "done_unread" }, running: two });
+		expect(agentLook(a, NOW)).toBe("done_unread");
+		expect(agentStatusText(a, NOW)).toBe("Done · serving pnpm dev and cargo watch");
+		expect(activityCard({ agent: a, now: NOW }).facts).toContainEqual({
+			label: "Still running",
+			value: "pnpm dev and cargo watch",
+		});
 	});
 
 	it("never takes the place of a state that needs you, or of work", () => {
@@ -428,12 +464,46 @@ describe("what an idle agent left running", () => {
 			expect(agentLook(agent({ id: "a", activity, running }), NOW)).toBe(activity.state);
 		}
 	});
+});
 
-	it("lists the processes on a turn you haven't read", () => {
-		const a = agent({ id: "a", activity: { state: "done_unread" }, running: two });
-		expect(activityCard({ agent: a, now: NOW }).facts).toContainEqual({
-			label: "Still running",
-			value: "pnpm dev and cargo watch",
+describe("an update", () => {
+	const update = { message: "iOS passes", at: NOW - MIN };
+
+	it("marks a working agent until you see it", () => {
+		const a = agent({ id: "a", activity: { state: "busy" }, update });
+		expect(agentLook(a, NOW)).toBe("update");
+		expect(agentStatusText(a, NOW)).toBe("Working · Update: iOS passes");
+		expect(rowMeta(a, [], NOW)).toEqual({
+			kind: "update",
+			text: "Update",
+			message: "iOS passes",
 		});
+		expect(activityCard({ agent: a, now: NOW }).facts[0]).toEqual({
+			label: "Update",
+			value: "iOS passes",
+		});
+		expect(agentLook({ ...a, update: null }, NOW)).toBe("busy");
+	});
+
+	it("marks a waiting agent, with what it waits on", () => {
+		const a = agent({
+			id: "a",
+			activity: { state: "waiting", on: { kind: "agents", count: 2 } },
+			update,
+		});
+		expect(agentLook(a, NOW)).toBe("update");
+		expect(agentStatusText(a, NOW)).toBe("Waiting on 2 agents · Update: iOS passes");
+	});
+
+	it("leaves a done, asking, failed or idle agent its own look", () => {
+		const states: Activity[] = [
+			{ state: "done_unread" },
+			{ state: "needs_input", attention: "q1" },
+			{ state: "error", reason: "exit 1" },
+			{ state: "idle" },
+		];
+		for (const activity of states) {
+			expect(agentLook(agent({ id: "a", activity, update }), NOW)).toBe(activity.state);
+		}
 	});
 });

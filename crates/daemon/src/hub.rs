@@ -31,8 +31,8 @@ use maxhq_core::store::Store;
 use maxhq_protocol::ids::{AccountId, AgentId, InstanceId, ProjectId, WorkspaceId};
 use maxhq_protocol::model::{
     Account, Activity, Agent, AgentLink, CloneProgress, Control, Device, DeviceSettings, Inbox,
-    ModelChoice, PermissionMode, Project, ResetNotice, Usage, Workspace, WorkspaceLocation,
-    DEFAULT_CHAT_GAP_MINUTES, DEFAULT_HISTORY_MIB, DEFAULT_IDLE_RELEASE_MINUTES,
+    ModelChoice, PermissionMode, Project, ResetNotice, UpdateMark, Usage, Workspace,
+    WorkspaceLocation, DEFAULT_CHAT_GAP_MINUTES, DEFAULT_HISTORY_MIB, DEFAULT_IDLE_RELEASE_MINUTES,
     DEFAULT_MEMORY_ITEMS, DEFAULT_RESET_NOTICE_HOURS,
 };
 use maxhq_protocol::pulls::{PullKey, PullLink};
@@ -123,6 +123,9 @@ struct State {
     /// Agents whose CLI stops once its turn in your terminal ends, so
     /// MaxHQ takes them over, as the session manager keeps them.
     taking_over: HashSet<AgentId>,
+    /// Each lead agent's newest update you haven't looked at, which shows
+    /// on it until you do.
+    updates: HashMap<AgentId, UpdateMark>,
     /// What CLIs reported about each account, and the models stored from
     /// before a restart. The usage checks report accounts without it, so
     /// the hub puts it back.
@@ -236,6 +239,7 @@ impl Hub {
                     ended: HashSet::new(),
                     ended_db: None,
                     taking_over: HashSet::new(),
+                    updates: HashMap::new(),
                     from_clis: HashMap::new(),
                     reset_credits: HashMap::new(),
                     reset_expiry: HashMap::new(),
@@ -452,6 +456,25 @@ impl Hub {
         }
     }
 
+    /// Marks the agent with an update it posted, which shows on it until
+    /// you look at it. A newer one takes the place of the last.
+    pub fn post_update(&self, agent: AgentId, message: String) {
+        let mut state = self.lock();
+        let mark = UpdateMark {
+            message,
+            at: Timestamp::now(),
+        };
+        state.updates.insert(agent, mark.clone());
+        let current = state.store.get(&EntityKey::Agent(agent)).cloned();
+        if let Some(Entity::Agent(mut current)) = current {
+            current.update = Some(mark);
+            let delta = state.store.apply([Change::Upsert {
+                value: Entity::Agent(current),
+            }]);
+            self.publish(delta);
+        }
+    }
+
     /// Records the models an account's CLI reported, and shows them on the
     /// account once the account is known. A list that differs from the
     /// kept one is stored too.
@@ -509,6 +532,7 @@ impl Hub {
             state.inboxes.remove(&agent);
             state.pulls.remove(&agent);
             state.names.remove(&agent);
+            state.updates.remove(&agent);
             state.deleted.insert(agent);
         }
         let shown: Vec<Change> = state
@@ -707,13 +731,16 @@ impl Hub {
     }
 
     /// Records that you looked at an agent now, which clears its
-    /// done-unread state. Returns the time recorded, for storing.
+    /// done-unread state and its update. Returns the time recorded, for
+    /// storing.
     pub fn mark_seen(&self, agent: AgentId) -> Timestamp {
         let now = Timestamp::now();
         let mut state = self.lock();
         state.seen.insert(agent, now);
+        state.updates.remove(&agent);
         let current = state.store.get(&EntityKey::Agent(agent)).cloned();
         if let Some(Entity::Agent(mut current)) = current {
+            current.update = None;
             if let Some(reported) = state.reported.get(&agent) {
                 current.activity = reported.clone();
             }
@@ -987,6 +1014,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         windows_shell: Default::default(),
         agent_limits: Default::default(),
         pictures: Default::default(),
+        unmarked_work: Default::default(),
         read_other_agents: true,
         dispatcher_acts: true,
         chat_gap_minutes: DEFAULT_CHAT_GAP_MINUTES,
@@ -1157,6 +1185,7 @@ impl State {
                 let mut agent = self.done_unread(agent);
                 agent.inbox = self.inboxes.get(&agent.id).cloned().unwrap_or_default();
                 agent.taking_over = self.taking_over.contains(&agent.id);
+                agent.update = self.updates.get(&agent.id).cloned();
                 agent.pulls = self.pulls.get(&agent.id).cloned().unwrap_or_default();
                 if let Some(named) = self.names.get_mut(&agent.id) {
                     named.reported = Some(std::mem::replace(&mut agent.title, named.name.clone()));
@@ -1295,6 +1324,7 @@ mod tests {
     use maxhq_protocol::attention::{AttentionEvent, AttentionKind};
     use maxhq_protocol::ids::{AttentionId, BootId, DeviceId};
     use maxhq_protocol::model::{AgentLink, Control, Vendor};
+    use maxhq_protocol::processes::AgentWait;
 
     fn hub() -> Hub {
         Hub::new(
@@ -1345,6 +1375,7 @@ mod tests {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         })
     }
 
@@ -1369,6 +1400,48 @@ mod tests {
 
         hub.mark_seen(AgentId::derive("a"));
         assert_eq!(activity(&hub), Activity::Idle);
+    }
+
+    #[test]
+    fn a_waiting_agent_is_never_done_and_unread() {
+        let hub = hub();
+        let only_agents = |e: &Entity| matches!(e, Entity::Agent(_));
+        let waiting = Activity::Waiting {
+            on: AgentWait::Agents { count: 2 },
+        };
+        hub.replace(only_agents, [agent(Activity::Busy, 10)]);
+        hub.replace(only_agents, [agent(waiting.clone(), 20)]);
+        assert_eq!(activity(&hub), waiting, "its turn ended, but it isn't done");
+
+        // Once nothing is left to wait for, it's done.
+        hub.replace(only_agents, [agent(Activity::Busy, 30)]);
+        hub.replace(only_agents, [agent(Activity::Idle, 40)]);
+        assert_eq!(activity(&hub), Activity::DoneUnread);
+    }
+
+    #[test]
+    fn an_update_shows_on_its_agent_until_you_look() {
+        let hub = hub();
+        let only_agents = |e: &Entity| matches!(e, Entity::Agent(_));
+        let id = AgentId::derive("a");
+        let update = |hub: &Hub| match hub.get(&EntityKey::Agent(id)) {
+            Some(Entity::Agent(agent)) => agent.update.map(|update| update.message),
+            other => panic!("no agent: {other:?}"),
+        };
+        hub.replace(only_agents, [agent(Activity::Busy, 10)]);
+        hub.post_update(id, "iOS passes".into());
+        assert_eq!(update(&hub).as_deref(), Some("iOS passes"));
+
+        // The observer's next report keeps it, and a newer one replaces it.
+        hub.replace(only_agents, [agent(Activity::Busy, 20)]);
+        assert_eq!(update(&hub).as_deref(), Some("iOS passes"));
+        hub.post_update(id, "Android passes".into());
+        assert_eq!(update(&hub).as_deref(), Some("Android passes"));
+
+        hub.mark_seen(id);
+        assert_eq!(update(&hub), None);
+        hub.replace(only_agents, [agent(Activity::Busy, 30)]);
+        assert_eq!(update(&hub), None, "it doesn't come back");
     }
 
     #[test]

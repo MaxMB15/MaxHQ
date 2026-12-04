@@ -721,7 +721,11 @@ impl Turn {
 /// How an agent's turn stands, from its activity.
 pub fn turn(activity: &Activity) -> Turn {
     match activity {
-        Activity::Starting | Activity::Busy | Activity::BusyInSubagents => Turn::Working,
+        // A waiting agent carries on by itself, so its turn isn't over.
+        Activity::Starting
+        | Activity::Busy
+        | Activity::BusyInSubagents
+        | Activity::Waiting { .. } => Turn::Working,
         Activity::DoneUnread | Activity::IdleCacheWarm { .. } | Activity::Idle => Turn::Done,
         Activity::NeedsInput { .. } => Turn::NeedsInput,
         Activity::WaitingForLimitReset { .. }

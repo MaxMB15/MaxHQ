@@ -9288,6 +9288,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::unmarked_work`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "unmarked_work"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/UnmarkedWork"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -9474,6 +9492,10 @@
           "items": {
             "$ref": "#/$defs/Tool"
           }
+        },
+        "unmarked_work": {
+          "description": "What a background command or monitor an agent left running without\nmarking it with `wait_on` counts as when its turn ends. A `maxd`\nfrom before [`crate::message::STATUSES_SINCE`] leaves it out, which\nreads as [`UnmarkedWork::LeftRunning`].",
+          "$ref": "#/$defs/UnmarkedWork"
         },
         "windows_shell": {
           "description": "The shell a Windows device's `maxd` starts for `!` commands and the\nterminal drawer. Other systems ignore it and start your login shell.\nA `maxd` from before [`crate::message::WINDOWS_SHELL_SINCE`] leaves\nit out, which reads as [`WindowsShell::Auto`].",
@@ -12632,6 +12654,11 @@
           "description": "A banked Codex reset expires soon. It's about an account, so the\nnotice has no agent. Since [`crate::message::RESET_NOTICE_SINCE`].",
           "type": "string",
           "const": "reset_expiring"
+        },
+        {
+          "description": "The agent posted an update while it keeps working, which the\nsummary holds. Since [`crate::message::STATUSES_SINCE`]; an older\nclient gets none from the log.",
+          "type": "string",
+          "const": "update"
         }
       ]
     },
@@ -14581,6 +14608,11 @@
           "description": "An agent hit a usage limit, or one of its processes ran away with\nmemory or CPU.",
           "type": "string",
           "const": "limit"
+        },
+        {
+          "description": "An agent posted an update while it keeps working. A phone from\nbefore [`crate::message::STATUSES_SINCE`] never lists it, and a\n`maxd` from before refuses a token that does.",
+          "type": "string",
+          "const": "update"
         }
       ]
     },
@@ -16498,6 +16530,21 @@
           "description": "The connection is aborted both ways.",
           "type": "string",
           "const": "reset"
+        }
+      ]
+    },
+    "UnmarkedWork": {
+      "description": "What a background command or monitor an agent didn't mark with\n`wait_on` counts as once its turn ends.",
+      "oneOf": [
+        {
+          "description": "Left running for you, like a dev server: the agent is done, and\nsays what still runs.",
+          "type": "string",
+          "const": "left_running"
+        },
+        {
+          "description": "Waited on: the agent isn't done until it ends.",
+          "type": "string",
+          "const": "waiting"
         }
       ]
     },

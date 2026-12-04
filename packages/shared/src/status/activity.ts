@@ -7,7 +7,17 @@
 
 import { t } from "../i18n";
 
-import type { Account, Activity, Agent, AttentionEvent, PauseReason, Timestamp } from "../bindings";
+import type {
+	Account,
+	Activity,
+	Agent,
+	AgentRunning,
+	AgentWait,
+	AttentionEvent,
+	PauseReason,
+	Timestamp,
+	UpdateMark,
+} from "../bindings";
 import type { ViewState } from "../view/replica";
 import { agentLinkContext, childrenOf } from "../view/select";
 import { commandWaits } from "../terminal/select";
@@ -26,7 +36,16 @@ import {
 	sentence,
 	showHidden,
 } from "./format";
-import { agentWait, idleExtra, jobsFact, jobsSentence, waitWords } from "./running";
+import {
+	jobsFact,
+	jobsSentence,
+	lowestPort,
+	servingOf,
+	servingText,
+	waitOf,
+	waitText,
+	waitWords,
+} from "./running";
 import { agentKind, agentKindName, isLocalAccount, type ServerLookup } from "./agent-kind";
 import { accountName, accountSummary, blockingWindow } from "./usage";
 
@@ -35,12 +54,14 @@ export type ActivityLook =
 	| "starting"
 	| "busy"
 	| "busy_in_subagents"
+	/** Its turn ended, and it goes on by itself once what it waits on is over. */
+	| "waiting"
+	/** Working or waiting, with an update you haven't seen. */
+	| "update"
 	| "needs_input"
 	| "done_unread"
 	| "idle_cache_warm"
 	| "idle"
-	| "idle_running"
-	| "idle_waiting"
 	| "waiting_for_limit_reset"
 	| "paused"
 	| "error"
@@ -50,17 +71,52 @@ export type ActivityLook =
 export const activityLook = (activity: Activity, now: Timestamp): ActivityLook =>
 	activity.state === "idle_cache_warm" && activity.warm_until <= now ? "idle" : activity.state;
 
+/** The agent's update, while it works or waits and you haven't seen it. */
+export const shownUpdate = (
+	agent: Pick<Agent, "activity" | "running" | "update">,
+	now: Timestamp
+): UpdateMark | null =>
+	agent.update && (isWorking(agent.activity) || waitOf(agent, now) !== null)
+		? agent.update
+		: null;
+
 /**
  * The look for an agent at a moment: its activity's, except that an idle
- * agent that waits on something, or left processes running, says so. It
- * never needs you, so a turn you haven't read keeps its own look.
+ * agent an older `maxd` says waits on something looks waiting, and one that
+ * works or waits with an update you haven't seen shows the update. A turn
+ * you haven't read, a prompt or an error keeps its own look. An agent done
+ * with jobs left running keeps done's look, and its words say what runs.
  */
 export const agentLook = (
-	agent: Pick<Agent, "activity" | "running">,
+	agent: Pick<Agent, "activity" | "running" | "update">,
 	now: Timestamp
 ): ActivityLook => {
-	const look = activityLook(agent.activity, now);
-	return look === "idle" || look === "idle_cache_warm" ? (idleExtra(agent, now) ?? look) : look;
+	if (shownUpdate(agent, now)) return "update";
+	return waitOf(agent, now) ? "waiting" : activityLook(agent.activity, now);
+};
+
+/**
+ * What a row or header says of the agent's state, such as "Waiting on 2
+ * agents", "Done · serving :5173" or "Working · Update: iOS passes", and
+ * otherwise the words for its look.
+ */
+export const agentStatusText = (
+	agent: Pick<Agent, "activity" | "running" | "update">,
+	now: Timestamp
+): string => {
+	const wait = waitOf(agent, now);
+	const update = shownUpdate(agent, now);
+	if (update)
+		return wait
+			? t("{{status}} · Update: {{message}}", {
+					status: waitText(wait, now),
+					message: update.message,
+				})
+			: t("Working · Update: {{message}}", { message: update.message });
+	if (wait) return waitText(wait, now);
+	const serving = servingOf(agent, now);
+	if (serving) return servingText(serving);
+	return ACTIVITY_LABEL[activityLook(agent.activity, now)];
 };
 
 /** The words a screen reader hears for each look. */
@@ -74,6 +130,12 @@ export const ACTIVITY_LABEL: Record<ActivityLook, string> = {
 	get busy_in_subagents() {
 		return t("Sub-agents busy");
 	},
+	get waiting() {
+		return t("Waiting");
+	},
+	get update() {
+		return t("New update");
+	},
 	get needs_input() {
 		return t("Needs input");
 	},
@@ -85,12 +147,6 @@ export const ACTIVITY_LABEL: Record<ActivityLook, string> = {
 	},
 	get idle() {
 		return t("Idle");
-	},
-	get idle_running() {
-		return t("Done, processes still running");
-	},
-	get idle_waiting() {
-		return t("Waiting on background work");
 	},
 	get waiting_for_limit_reset() {
 		return t("Waiting for a limit");
@@ -106,10 +162,14 @@ export const ACTIVITY_LABEL: Record<ActivityLook, string> = {
 	},
 };
 
-/** Whether the agent is doing or waiting on work, so it never folds away. */
+/**
+ * Whether the agent is doing or waiting on work, so it never folds away
+ * and Stop has something to stop.
+ */
 export const isWorking = (activity: Activity): boolean =>
 	activity.state === "busy" ||
 	activity.state === "busy_in_subagents" ||
+	activity.state === "waiting" ||
 	activity.state === "starting";
 
 /** Why an agent stopped with an error, as a sentence such as "Exited with status 1.". */
@@ -164,22 +224,35 @@ const doneFacts = (ctx: ActivityContext, warm?: string): Fact[] => [
 	...facts(ctx, warm),
 ];
 
-/** The card for an idle agent that waits on something or left processes running. */
-const runningCard = (ctx: ActivityContext): HoverCard | null => {
+/** The card for an agent that waits on something, which wakes it. */
+const waitingCard = (ctx: ActivityContext, wait: AgentWait): HoverCard => {
+	const { title, body } = waitWords(wait, ctx.now);
+	return { title, body, facts: doneFacts(ctx), foot: lastActivity(ctx) };
+};
+
+/** The card for a done agent that left jobs running for you, such as a dev server. */
+const servingCard = (ctx: ActivityContext, running: AgentRunning): HoverCard => {
 	const { agent, now } = ctx;
-	const wait = agentWait(agent.running, now);
-	if (wait) {
-		const { title, body } = waitWords(wait, now);
-		return { title, body, facts: doneFacts(ctx), foot: lastActivity(ctx) };
-	}
-	const running = agent.running;
-	if (!running || running.count === 0) return null;
-	return {
-		title: t("Done, processes still running"),
-		body: jobsSentence(running),
-		facts: facts(ctx),
-		foot: lastActivity(ctx),
-	};
+	return agent.activity.state === "done_unread"
+		? {
+				title: servingText(running),
+				body: t(
+					"Finished a turn {{formatAgo_agent_last_activity_at__now}}. Open it to read the result.",
+					{
+						formatAgo_agent_last_activity_at__now: formatAgo(
+							agent.last_activity_at,
+							now
+						),
+					}
+				),
+				facts: doneFacts(ctx),
+			}
+		: {
+				title: servingText(running),
+				body: jobsSentence(running),
+				facts: facts(ctx),
+				foot: lastActivity(ctx),
+			};
 };
 
 const lastActivity = (ctx: ActivityContext) =>
@@ -231,17 +304,34 @@ const pausedCard = (reason: PauseReason, ctx: ActivityContext, foot: string): Ho
 	}
 };
 
-/** The hover card for the activity dot. */
+/**
+ * The hover card for the activity dot. An update you haven't seen comes
+ * first among its facts.
+ */
 export const activityCard = (ctx: ActivityContext): HoverCard => {
+	const card = stateCard(ctx);
+	const update = shownUpdate(ctx.agent, ctx.now);
+	return update
+		? {
+				...card,
+				facts: [
+					{ label: t("Update", { context: "post" }), value: update.message },
+					...card.facts,
+				],
+			}
+		: card;
+};
+
+/** The hover card for the agent's state alone. */
+const stateCard = (ctx: ActivityContext): HoverCard => {
 	const { agent, now } = ctx;
 	const activity = agent.activity;
 	const children = ctx.children ?? [];
 	const foot = lastActivity(ctx);
-	const look = activityLook(activity, now);
-	if (look === "idle" || look === "idle_cache_warm") {
-		const card = runningCard(ctx);
-		if (card) return card;
-	}
+	const wait = waitOf(agent, now);
+	if (wait) return waitingCard(ctx, wait);
+	const serving = servingOf(agent, now);
+	if (serving) return servingCard(ctx, serving);
 
 	switch (activity.state) {
 		case "busy": {
@@ -278,6 +368,8 @@ export const activityCard = (ctx: ActivityContext): HoverCard => {
 				foot,
 			};
 		}
+		case "waiting":
+			return waitingCard(ctx, activity.on);
 		case "starting":
 			return isResuming(agent, now)
 				? {
@@ -436,11 +528,16 @@ export type RowMeta =
 	/** A few words or a time, such as "4m", "3 sub", "17:10" or "Resuming". */
 	| { readonly kind: "text"; readonly text: string }
 	/** A quiet agent whose idle CLI `maxd` stopped, in muted words. */
-	| { readonly kind: "asleep"; readonly text: string };
+	| { readonly kind: "asleep"; readonly text: string }
+	/** "Update", in the primary color, for an update you haven't seen, with its message. */
+	| { readonly kind: "update"; readonly text: string; readonly message: string };
 
 /**
- * The row's trailing text for the agent's state. `look` is its connection
- * dot's: a quiet agent that looks asleep says so in place of its time. One
+ * The row's trailing text for the agent's state. An update you haven't
+ * seen comes first, then what a waiting agent waits on, such as "2 agents"
+ * or its wakeup's time, then the port a done agent serves, such as
+ * ":5173". `look` is its connection dot's: a quiet agent that looks asleep
+ * says so in place of its time or port. One
  * with a turn you haven't read keeps the time, as unread comes first, and
  * one on a device that doesn't answer keeps it too, as the device's state
  * wins.
@@ -452,6 +549,14 @@ export const rowMeta = (
 	look?: ConnectionLook
 ): RowMeta => {
 	const activity = agent.activity;
+	const update = shownUpdate(agent, now);
+	if (update)
+		return { kind: "update", text: t("Update", { context: "post" }), message: update.message };
+	const wait = waitOf(agent, now);
+	if (wait) return { kind: "text", text: waitMeta(wait, now) };
+	const serving = servingOf(agent, now);
+	const port = serving ? lowestPort(serving) : null;
+	if (port !== null && look !== "asleep") return { kind: "text", text: `:${port}` };
 	switch (activity.state) {
 		case "idle":
 		case "idle_cache_warm":
@@ -480,6 +585,18 @@ export const rowMeta = (
 	}
 };
 
+/** A row's few words for what the agent waits on: its wakeup's time, or how many agents. */
+const waitMeta = (wait: AgentWait, now: Timestamp): string => {
+	switch (wait.kind) {
+		case "agents":
+			return t("{{count, number}} agent", { count: wait.count });
+		case "task":
+			return t("Waiting");
+		case "wakeup":
+			return formatWhen(wait.at, now);
+	}
+};
+
 /**
  * {@link rowMeta} for an agent in the view, the one every row shows. It
  * shows Input too while a command you ran with `!` for the agent waits on
@@ -502,6 +619,8 @@ export const subAgentStatus = (activity: Activity): string => {
 			return t("Working");
 		case "busy_in_subagents":
 			return t("Waiting on its own");
+		case "waiting":
+			return t("Waiting");
 		case "starting":
 			return t("Starting");
 		case "needs_input":

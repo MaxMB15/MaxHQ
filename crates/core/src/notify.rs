@@ -6,10 +6,13 @@
 //! and the CLIs' own alerts stay off.
 //!
 //! An agent that needs input alerts at once, unless its pane has focus. A
-//! finished turn, a usage limit and a resume after the limit alert only
-//! when no pane shows the agent, in any window. Each alert shows once per
-//! prompt or per state, and goes away when the state it was about clears.
-//! `maxd` has no panes, so for it nothing covers an alert.
+//! finished turn, an update, a usage limit and a resume after the limit
+//! alert only when no pane shows the agent, in any window. Each alert shows
+//! once per prompt or per state, and goes away when the state it was about
+//! clears. An agent that waits on its own work has not finished, so it
+//! never alerts. Updates from one agent within [`UPDATE_QUIET`] alert once,
+//! and each later one quietly takes the notification's place. `maxd` has
+//! no panes, so for it nothing covers an alert.
 //!
 //! An account's device says when it sent a notice before one of the
 //! account's banked resets expires, and the app shows that notice too.
@@ -68,6 +71,12 @@ pub trait NotificationSender: Send {
         let _ = kind;
         self.deliver(notification);
     }
+    /// Puts a newer alert in the place of one about the same thing, without
+    /// alerting again, as for an update soon after another. A sender that
+    /// can't do that quietly shows it as it shows the first.
+    fn replace(&self, notification: &Notification, alert: Alert, kind: PushKind) {
+        self.alert(notification, alert, kind);
+    }
     /// Takes these notifications off screen, if they're still there.
     fn remove(&self, ids: &[String]);
     /// Takes every notification from this app off screen.
@@ -85,7 +94,13 @@ pub enum Alert {
     Limit,
     /// The agent is working again after a usage limit.
     Resume,
+    /// The agent posted an update you haven't looked at.
+    Update,
 }
+
+/// How long after an update's alert a later one from the same agent takes
+/// its place quietly, in milliseconds.
+pub const UPDATE_QUIET: u64 = 2 * 60 * 1000;
 
 impl Alert {
     /// Which switch, on the phone or on the Mac, turns this alert off. A
@@ -96,6 +111,7 @@ impl Alert {
             (Self::NeedsInput(_), _) => PushKind::NeedsInput,
             (Self::Done, _) => PushKind::Finished,
             (Self::Limit | Self::Resume, _) => PushKind::Limit,
+            (Self::Update, _) => PushKind::Update,
         }
     }
 
@@ -107,11 +123,13 @@ impl Alert {
             Self::Done => format!("done:{agent}"),
             Self::Limit => format!("limit:{agent}"),
             Self::Resume => format!("resume:{agent}"),
+            Self::Update => format!("update:{agent}"),
         }
     }
 
     /// Whether the state this alert is about still holds.
-    fn holds(self, activity: &Activity) -> bool {
+    fn holds(self, agent: &Agent) -> bool {
+        let activity = &agent.activity;
         match self {
             Self::NeedsInput(id) => {
                 matches!(activity, Activity::NeedsInput { attention } if *attention == id)
@@ -119,6 +137,7 @@ impl Alert {
             Self::Done => *activity == Activity::DoneUnread,
             Self::Limit => matches!(activity, Activity::WaitingForLimitReset { .. }),
             Self::Resume => working(activity),
+            Self::Update => agent.update.is_some(),
         }
     }
 }
@@ -152,6 +171,9 @@ pub struct Notifier {
     shown: BTreeMap<String, (AgentId, Alert)>,
     /// The last reset notice each account the app could see had.
     resets: HashMap<AccountId, Option<ResetNotice>>,
+    /// When each agent's newest update the app could see came, if it has
+    /// one, and when the last one that alerted came.
+    updates: HashMap<AgentId, (Option<Timestamp>, Option<Timestamp>)>,
 }
 
 impl Notifier {
@@ -164,6 +186,7 @@ impl Notifier {
             seen: HashMap::new(),
             shown: BTreeMap::new(),
             resets: HashMap::new(),
+            updates: HashMap::new(),
         }
     }
 
@@ -179,6 +202,7 @@ impl Notifier {
                     key: EntityKey::Agent(agent),
                 } => {
                     self.seen.remove(agent);
+                    self.updates.remove(agent);
                     self.clear(|id, _| id == *agent);
                 }
                 Change::Remove {
@@ -213,7 +237,8 @@ impl Notifier {
         }
         let now = &agent.activity;
         let was = self.seen.insert(agent.id, now.clone());
-        self.clear(|id, alert| id == agent.id && !alert.holds(now));
+        self.clear(|id, alert| id == agent.id && !alert.holds(agent));
+        self.update(agent, store, panes);
 
         let alert = match (was.as_ref(), now) {
             // A prompt alerts even the first time the app sees it, such as
@@ -237,7 +262,26 @@ impl Notifier {
         if let Some(alert) = alert
             && !panes.cover(agent.id, alert)
         {
-            self.show(alert, agent, store);
+            self.show(alert, agent, store, false);
+        }
+    }
+
+    /// Alerts for an update newer than the last the app saw. One within
+    /// [`UPDATE_QUIET`] of the last that alerted takes its place quietly.
+    /// An agent the app has only just seen doesn't alert for one.
+    fn update(&mut self, agent: &Agent, store: &Store, panes: &Panes) {
+        let at = agent.update.as_ref().map(|update| update.at);
+        let had = self.updates.get(&agent.id).copied();
+        let alerted = had.and_then(|(_, alerted)| alerted);
+        let new = matches!((had, at), (Some((was, _)), Some(at)) if was != Some(at));
+        let quiet = new
+            && alerted.is_some_and(|alerted| {
+                at.is_some_and(|at| at.0.saturating_sub(alerted.0) < UPDATE_QUIET)
+            });
+        let alerted = if new && !quiet { at } else { alerted };
+        self.updates.insert(agent.id, (at, alerted));
+        if new && !panes.cover(agent.id, Alert::Update) {
+            self.show(Alert::Update, agent, store, quiet);
         }
     }
 
@@ -259,15 +303,16 @@ impl Notifier {
         }
     }
 
-    /// Puts an alert about an agent on screen.
-    fn show(&mut self, alert: Alert, agent: &Agent, store: &Store) {
+    /// Puts an alert about an agent on screen, in place of one about the
+    /// same thing without alerting again when `quiet`.
+    fn show(&mut self, alert: Alert, agent: &Agent, store: &Store, quiet: bool) {
         let id = alert.id(agent.id);
         let notification = Notification {
             id: id.clone(),
             agent: agent.id,
             title: show_hidden(&title(agent)),
             subtitle: place(agent, store).as_deref().map(show_hidden),
-            body: show_hidden(&body(alert, store)),
+            body: show_hidden(&body(alert, agent, store)),
             sound: matches!(alert, Alert::NeedsInput(_)),
         };
         let attention = match alert {
@@ -277,8 +322,13 @@ impl Notifier {
             },
             _ => None,
         };
-        self.sender
-            .alert(&notification, alert, alert.kind(attention));
+        let kind = alert.kind(attention);
+        // Taken from the screen since, it alerts as the first did.
+        if quiet && self.shown.contains_key(&id) {
+            self.sender.replace(&notification, alert, kind);
+        } else {
+            self.sender.alert(&notification, alert, kind);
+        }
         self.shown.insert(id, (agent.id, alert));
     }
 
@@ -419,7 +469,7 @@ fn time_left(ms: u64) -> String {
 }
 
 /// What the notification says happened.
-fn body(alert: Alert, store: &Store) -> String {
+fn body(alert: Alert, agent: &Agent, store: &Store) -> String {
     match alert {
         Alert::NeedsInput(id) => match store.get(&EntityKey::Attention(id)) {
             Some(Entity::Attention(event)) if !event.summary.trim().is_empty() => {
@@ -433,10 +483,39 @@ fn body(alert: Alert, store: &Store) -> String {
             }
             _ => "Needs your input".to_owned(),
         },
-        Alert::Done => "Finished its turn".to_owned(),
+        Alert::Done => finished(agent),
         Alert::Limit => "Hit a usage limit, and carries on when it resets".to_owned(),
         Alert::Resume => "The usage limit reset, so it's working again".to_owned(),
+        Alert::Update => match &agent.update {
+            Some(update) => format!("Update: {}", update.message.trim()),
+            None => "Posted an update".to_owned(),
+        },
     }
+}
+
+/// What a finished turn says: what it left running for you, if anything,
+/// and where it listens when it does.
+fn finished(agent: &Agent) -> String {
+    let Some(running) = agent.running.as_ref().filter(|running| running.count > 0) else {
+        return "Finished.".to_owned();
+    };
+    let name = running
+        .names
+        .first()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty());
+    let port = running.ports.first();
+    if running.count == 1 {
+        let name = name.unwrap_or("A process");
+        let at = port.map(|port| format!(" at localhost:{port}"));
+        return format!("Finished. {name} still runs{}.", at.unwrap_or_default());
+    }
+    let what = match name {
+        Some(name) => format!("{name} and {} more", running.count - 1),
+        None => format!("{} processes", running.count),
+    };
+    let at = port.map(|port| format!(", one at localhost:{port}"));
+    format!("Finished. {what} still run{}.", at.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -447,8 +526,9 @@ mod tests {
     use maxhq_protocol::attention::AttentionEvent;
     use maxhq_protocol::ids::{BootId, DeviceId, ProjectId, WorkspaceId};
     use maxhq_protocol::model::{
-        AgentLink, Control, Device, Project, Workspace, WorkspaceLocation,
+        AgentLink, Control, Device, Project, UpdateMark, Workspace, WorkspaceLocation,
     };
+    use maxhq_protocol::processes::{AgentRunning, AgentWait};
     use maxhq_protocol::time::Timestamp;
 
     struct Harness {
@@ -544,6 +624,7 @@ mod tests {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }
     }
 
@@ -707,7 +788,7 @@ mod tests {
                     agent: id(),
                     title: "Fix the merge".into(),
                     subtitle: Some("maxhq on devbox".into()),
-                    body: "Finished its turn".into(),
+                    body: "Finished.".into(),
                     sound: false,
                 }),
                 Sent::Remove(vec![format!("done:{}", id())]),
@@ -778,6 +859,147 @@ mod tests {
             event,
         ]);
         assert_eq!(h.sender.delivered(), [format!("needs-input:{attention}")]);
+    }
+
+    /// Waiting on its sub-agents, which wake it.
+    fn waiting() -> Activity {
+        Activity::Waiting {
+            on: AgentWait::Agents { count: 2 },
+        }
+    }
+
+    /// The agent with an update it posted at `at`.
+    fn posted(message: &str, at: u64) -> Agent {
+        Agent {
+            update: Some(UpdateMark {
+                message: message.into(),
+                at: Timestamp(at),
+            }),
+            ..agent(Activity::Busy)
+        }
+    }
+
+    /// What the agent left running: `names`, and one port if any.
+    fn left(names: &[&str], count: u32, port: Option<u16>) -> Option<AgentRunning> {
+        Some(AgentRunning {
+            count,
+            names: names.iter().map(|name| (*name).to_owned()).collect(),
+            waiting: None,
+            ports: port.into_iter().collect(),
+        })
+    }
+
+    #[test]
+    fn a_waiting_agent_alerts_only_once_it_has_nothing_left() {
+        let mut h = harness();
+        h.to(Activity::Busy);
+        h.to(waiting());
+        h.to(Activity::BusyInSubagents);
+        h.to(waiting());
+        assert!(h.sender.take().is_empty(), "waiting never alerts");
+        h.to(Activity::Busy);
+        h.to(Activity::DoneUnread);
+        h.to(Activity::DoneUnread);
+        assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
+    }
+
+    #[test]
+    fn a_finished_turn_names_what_it_left_running() {
+        let body = |running| {
+            let mut h = harness();
+            h.to(Activity::Busy);
+            h.set(Agent {
+                running,
+                ..agent(Activity::DoneUnread)
+            });
+            match h.sender.take().as_slice() {
+                [Sent::Deliver(notification)] => notification.body.clone(),
+                sent => panic!("{sent:?}"),
+            }
+        };
+        assert_eq!(body(None), "Finished.");
+        assert_eq!(body(left(&[], 0, None)), "Finished.");
+        assert_eq!(
+            body(left(&["npm run dev"], 1, Some(5173))),
+            "Finished. npm run dev still runs at localhost:5173."
+        );
+        assert_eq!(
+            body(left(&["npm run dev"], 1, None)),
+            "Finished. npm run dev still runs."
+        );
+        assert_eq!(
+            body(left(&["pnpm dev", "tsc -w"], 3, Some(5173))),
+            "Finished. pnpm dev and 2 more still run, one at localhost:5173."
+        );
+        assert_eq!(body(left(&[], 2, None)), "Finished. 2 processes still run.");
+    }
+
+    #[test]
+    fn updates_close_together_alert_once_and_each_takes_the_last_ones_place() {
+        let mut h = harness();
+        // One the app finds when it first sees the agent came while it
+        // wasn't looking.
+        h.set(posted("Old news", 1_000));
+        assert!(h.sender.take().is_empty());
+
+        h.set(posted("iOS passes", 10_000));
+        let first = Notification {
+            id: format!("update:{}", id()),
+            agent: id(),
+            title: "Fix the merge".into(),
+            subtitle: Some("maxhq on devbox".into()),
+            body: "Update: iOS passes".into(),
+            sound: false,
+        };
+        assert_eq!(h.sender.take(), [Sent::Deliver(first.clone())]);
+
+        // The same update again, as when another field changes, says
+        // nothing.
+        h.set(posted("iOS passes", 10_000));
+        assert!(h.sender.take().is_empty());
+
+        h.set(posted("Android starts", 10_000 + UPDATE_QUIET - 1));
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Replace(Notification {
+                body: "Update: Android starts".into(),
+                ..first.clone()
+            })]
+        );
+
+        // Quiet ones count from the last that alerted, not the last one.
+        h.set(posted("Android passes", 10_000 + UPDATE_QUIET));
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Deliver(Notification {
+                body: "Update: Android passes".into(),
+                ..first.clone()
+            })]
+        );
+
+        // Opening the agent clears the mark, and with it the alert.
+        h.to(Activity::Busy);
+        assert_eq!(h.sender.take(), [Sent::Remove(vec![first.id.clone()])]);
+
+        // One soon after that has nothing left on screen to replace, so
+        // it alerts as the first did.
+        h.set(posted("Done soon", 10_000 + UPDATE_QUIET + 1));
+        assert_eq!(h.sender.delivered(), std::slice::from_ref(&first.id));
+    }
+
+    #[test]
+    fn an_update_stays_quiet_while_its_pane_shows() {
+        let mut h = harness();
+        h.to(Activity::Busy);
+        h.look(
+            Some(AgentId::derive("other")),
+            &[AgentId::derive("other"), id()],
+        );
+        h.set(posted("iOS passes", 10_000));
+        assert!(h.sender.take().is_empty());
+        h.look(None, &[]);
+        h.set(posted("Android passes", 20_000));
+        assert_eq!(h.sender.delivered(), [format!("update:{}", id())]);
     }
 
     #[test]

@@ -38,6 +38,10 @@ pub enum NoticeKind {
     /// A banked Codex reset expires soon. It's about an account, so the
     /// notice has no agent. Since [`crate::message::RESET_NOTICE_SINCE`].
     ResetExpiring,
+    /// The agent posted an update while it keeps working, which the
+    /// summary holds. Since [`crate::message::STATUSES_SINCE`]; an older
+    /// client gets none from the log.
+    Update,
 }
 
 /// One alert a device raised.

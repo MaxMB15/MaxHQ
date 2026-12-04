@@ -30,7 +30,7 @@ import {
 	oneLine,
 	quoteLabel,
 } from "@maxhq/shared/pills/label";
-import { ACTIVITY_LABEL, agentLook } from "@maxhq/shared/status/activity";
+import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import { formatAgo, plural } from "@maxhq/shared/status/format";
 import { type AgentKind, kindName, ownKind } from "@maxhq/shared/status/agent-kind";
 import { type SessionPillLook, sessionPillLabel } from "@maxhq/shared/terminal/session";
@@ -438,10 +438,10 @@ const AgentDetails = ({
 			<div className="text-muted-foreground">
 				{[kindName(pillKind(record)), deviceName].filter(Boolean).join(t(" on "))}
 			</div>
-			{look ? (
+			{agent && look ? (
 				<div className="flex items-center gap-1.5 text-muted-foreground">
 					<ActivityDot look={look} decorative />
-					{ACTIVITY_LABEL[look]}
+					{agentStatusText(agent, now)}
 					{agent?.last_activity_at != null &&
 						`, ${formatAgo(agent.last_activity_at, now)}`}
 				</div>
@@ -642,7 +642,7 @@ export const pillRegistry = createPillRegistry<PillRecord, PillContext, PillPres
 			render: (record, { now }) => {
 				const agent = record as Extract<PillRecord, { kind: "agent" }>;
 				const title = agent.agent?.title ?? agent.ref.title;
-				const look = agent.agent ? agentLook(agent.agent, now) : null;
+				const status = agent.agent ? agentStatusText(agent.agent, now) : null;
 				return {
 					family: "agent",
 					state: agent.agent ? "ready" : "unresolved",
@@ -653,7 +653,7 @@ export const pillRegistry = createPillRegistry<PillRecord, PillContext, PillPres
 						t("Agent {{title}}", { title: title }),
 						kindName(pillKind(agent)),
 						agent.deviceName,
-						look ? ACTIVITY_LABEL[look].toLowerCase() : "gone",
+						status ? status.toLowerCase() : "gone",
 					]
 						.filter(Boolean)
 						.join(", "),

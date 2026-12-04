@@ -84,7 +84,8 @@ The phone's Notifications switches pick the kinds of push you get. Every kind is
 
 - Needs input: a permission, a question or a secret. Open it to answer.
 - Error: an agent stopped on an error.
-- Finished: a turn ended while you were away.
+- Finished: a turn ended while you were away, with nothing left for the agent to wait for.
+- Updates: an agent asks you to look while it keeps working.
 - Limit: an agent waits for a usage limit to reset.
 
 None arrive for the agent on screen. A permission push has a Deny button that answers without opening the app, once the phone is unlocked. On Android before 12, Deny opens MaxHQ to answer. To allow, open the push and answer in the app. A push asking to let one agent reach another has Allow once beside Deny. Allow once lets that one call go and nothing lasts. To allow it for good, open the push and answer on its card. If the phone's system keeps them off, the row says so, with Open Settings.

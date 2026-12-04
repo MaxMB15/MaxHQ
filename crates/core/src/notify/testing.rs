@@ -6,13 +6,17 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::{Notification, NotificationSender};
+use maxhq_protocol::phones::PushKind;
+
+use super::{Alert, Notification, NotificationSender};
 
 /// What a fake sender was asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sent {
     /// Show this notification.
     Deliver(Notification),
+    /// Put this one in the place of one with its ID, without alerting.
+    Replace(Notification),
     /// Take these off screen.
     Remove(Vec<String>),
     /// Take everything off screen.
@@ -47,6 +51,13 @@ impl NotificationSender for FakeSender {
             .lock()
             .unwrap()
             .push(Sent::Deliver(notification.clone()));
+    }
+
+    fn replace(&self, notification: &Notification, _: Alert, _: PushKind) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(Sent::Replace(notification.clone()));
     }
 
     fn remove(&self, ids: &[String]) {

@@ -25,7 +25,7 @@ import { AcpAgents } from "@/settings/acp-agents";
 import { DeviceLinks } from "@/settings/device-links";
 import { failureOf, type Note } from "@/settings/result";
 import { showDeviceCard } from "@/settings/store";
-import { ACTIVITY_LABEL, agentLook } from "@maxhq/shared/status/activity";
+import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import type { Check, CheckState } from "@maxhq/shared/status/card";
 import { deviceConnection, linkChecks } from "@maxhq/shared/status/connection";
 import {
@@ -275,7 +275,7 @@ const AgentLine = ({
 	const state = settled
 		? t("Settled {{value1}}", { value1: formatWhen(settled.at, now) })
 		: live
-			? ACTIVITY_LABEL[look]
+			? agentStatusText(agent, now)
 			: t("Last seen {{value1}}", { value1: formatWhen(agent.last_activity_at, now) });
 	return (
 		<button

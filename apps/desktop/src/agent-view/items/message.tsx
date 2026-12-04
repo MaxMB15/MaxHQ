@@ -6,7 +6,8 @@
 // column, with a button under it that copies the reply. A picture in
 // either opens whole on a click. A file you placed in your message's text
 // carries the number its pill shows, and an agent's excerpt goes to the
-// agent without showing as a file.
+// agent without showing as a file. An update the agent posts while it
+// keeps working shows as a card with a primary edge.
 
 import { File, FileText, Folder, Image } from "lucide-react";
 import { useMemo } from "react";
@@ -16,6 +17,7 @@ import type { AttachmentId, AttachmentRef } from "@maxhq/shared/bindings";
 import { sentMessage } from "@maxhq/shared/pills/sent";
 import { useView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
+import { ActivityDot } from "@/components/status/dots";
 import { cn } from "@/lib/utils";
 import { formatClock } from "@maxhq/shared/status/format";
 import { type VisualOrigin, VisualOriginContext } from "@maxhq/shared/visuals/origin";
@@ -181,6 +183,33 @@ export const AgentAttachments = ({ item }: { item: ItemOf<"agent_attachments"> }
 			<span className="pl-1 text-[11px] text-muted-foreground tabular-nums">
 				{at !== null ? `${sent}, ${formatClock(at)}` : sent}
 			</span>
+		</div>
+	);
+};
+
+/** An update the agent posted while it keeps working, with any files it sent. */
+export const AgentUpdate = ({ item }: { item: ItemOf<"agent_update"> }) => {
+	useI18n();
+	const at = item.completed_at ?? item.started_at;
+	const files = item.attachments ?? [];
+	return (
+		<div
+			data-update
+			className="flex max-w-[78%] min-w-0 flex-col gap-1.5 rounded-lg border border-border border-l-[3px] border-l-primary bg-card px-3 py-2.5"
+		>
+			<div className="flex items-center gap-2 text-[12.5px]">
+				<ActivityDot look="update" decorative />
+				<span className="font-semibold text-foreground-strong">
+					{translate("Update", { context: "post" })}
+				</span>
+				{at !== null ? (
+					<span className="text-[11px] text-muted-foreground tabular-nums">
+						{formatClock(at)}
+					</span>
+				) : null}
+			</div>
+			{item.message ? <Markdown text={item.message} className="gap-2" /> : null}
+			{files.length > 0 ? <Attachments files={files} /> : null}
 		</div>
 	);
 };

@@ -21,7 +21,7 @@ import {
 	memoryModeDetail,
 	memoryModeOptions,
 } from "@maxhq/shared/agent-limits/settings";
-import type { MemoryMode, PermissionMode } from "@maxhq/shared/bindings";
+import type { MemoryMode, PermissionMode, UnmarkedWork } from "@maxhq/shared/bindings";
 import { failureOf } from "@maxhq/shared/data/failure";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import { wordingFor } from "@maxhq/shared/lib/os";
@@ -36,6 +36,7 @@ import {
 import { idleReleaseOptions } from "@maxhq/shared/settings/idle-release";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
+import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
 import {
 	historyOptions,
 	memoryItemsOptions,
@@ -156,6 +157,25 @@ export const InboxCard = ({ lets, why, saver }: CardProps) => {
 				onChange={(on) => void save("inbox", { snooze_at_limit: on })}
 			/>
 			<PartNote note={noteFor("inbox")} />
+		</Card>
+	);
+};
+
+/** What a background command the agent didn't mark counts as once its turn ends. */
+export const AgentStatusCard = ({ lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Card title={t("Agent status")} note={t("Left running by default")}>
+			<PickRow
+				label={t("Background commands it didn't mark")}
+				sub={why.unmarked ?? unmarkedWorkHint(shown.unmarked_work)}
+				value={shown.unmarked_work}
+				options={UNMARKED_WORK_OPTIONS.map(({ value, label }) => ({ value, label }))}
+				off={isOff(why.unmarked, lets)}
+				note={noteFor("unmarked")}
+				onPick={(value) => void save("unmarked", { unmarked_work: value as UnmarkedWork })}
+			/>
 		</Card>
 	);
 };

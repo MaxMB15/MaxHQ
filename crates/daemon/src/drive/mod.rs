@@ -559,6 +559,8 @@ pub enum ToolResult {
     Opened(maxhq_core::tools::Opened),
     /// The page is in the attachments, so a visual goes on the timeline.
     Visual(maxhq_core::tools::Visual),
+    /// The update is posted, so its card goes on the timeline.
+    Posted(maxhq_core::tools::status::Posted),
     /// Text for the agent to read, such as another agent's timeline.
     Text(String),
     /// Text with images for the agent to see, such as a lease's
@@ -633,6 +635,13 @@ pub trait Driver: Send + 'static {
     /// others leave prompts to the CLI.
     fn command_rules(&mut self, rules: &[CommandRule]) {
         let _ = rules;
+    }
+    /// Whether the background commands and monitors the agent didn't mark
+    /// with `wait_on` keep it Waiting, as the device's setting says. A
+    /// driver that sees its CLI's background commands reads it; the
+    /// others can't tell which run.
+    fn unmarked_waits(&mut self, waits: bool) {
+        let _ = waits;
     }
     /// The kinds of file the agent's project lets agents in Accept edits or
     /// Auto change without asking, or none when the agent has no project

@@ -280,6 +280,7 @@ const SAMPLES: Record<ItemBody["kind"], [ItemBody, string | RegExp, ItemStatus?]
 		},
 		"The chart you asked for.",
 	],
+	agent_update: [{ kind: "agent_update", message: "iOS passes", attachments: [] }, "iOS passes"],
 	agent_opened_file: [
 		{ kind: "agent_opened_file", path: "/tmp/example/docs/plan.md", line: 12, outside: false },
 		"plan.md",
@@ -518,6 +519,39 @@ describe("item renderers", () => {
 		const before = screen.getByRole("button", { name: "Show before.png full size" });
 		expect(before.querySelector("img")).toBeNull();
 		expect(before).toHaveTextContent("before.png");
+	});
+
+	it("show an update as a card with its time, its message and the files it sent", () => {
+		show(
+			item({
+				kind: "agent_update",
+				message: "iOS **passes**, Android next.",
+				attachments: [
+					{
+						id: "att-log",
+						name: "ios-run.log",
+						kind: "file",
+						bytes: 900,
+						mime: "text/plain",
+						path: "/attachments/ios-run.log",
+						thumbnail: null,
+					},
+				],
+			})
+		);
+		const card = document.querySelector("[data-update]");
+		expect(card).not.toBeNull();
+		expect(card).toHaveClass("border-l-primary");
+		expect(screen.getByText("Update")).toBeInTheDocument();
+		expect(screen.getByText(formatClock(NOW))).toBeInTheDocument();
+		expect(screen.getByText("passes").tagName).toBe("STRONG");
+		expect(screen.getByText("ios-run.log")).toBeInTheDocument();
+	});
+
+	it("show an update without files as just its message", () => {
+		show(item({ kind: "agent_update", message: "Halfway there" }));
+		expect(screen.getByText("Halfway there")).toBeInTheDocument();
+		expect(document.querySelector("[data-update]")?.querySelector("button")).toBeNull();
 	});
 
 	it("show the files an agent sent you as its own, with their previews", () => {

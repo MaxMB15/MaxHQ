@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The header's activity dot. While the agent is done but left something
-// running, or waits on a background task, a click opens the Running list.
+// The header's activity dot. While the agent waits on something, or is
+// done but left something running, a click opens the Running list.
 
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { t } from "@maxhq/shared/i18n";
-import { agentLook } from "@maxhq/shared/status/activity";
+import { servingOf, waitOf } from "@maxhq/shared/status/running";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { AgentActivityDot } from "@/components/status/agent-dots";
@@ -23,9 +23,9 @@ export const HeaderActivityDot = ({
 	/** Opens the Running list, when the header has one. */
 	onShowRunning?: () => void;
 }) => {
-	const look = agentLook(agent, now);
 	const dot = <AgentActivityDot agent={agent} view={view} now={now} />;
-	if (!onShowRunning || (look !== "idle_running" && look !== "idle_waiting")) return dot;
+	const runs = waitOf(agent, now) !== null || servingOf(agent, now) !== null;
+	if (!onShowRunning || !runs) return dot;
 	return (
 		<button
 			type="button"

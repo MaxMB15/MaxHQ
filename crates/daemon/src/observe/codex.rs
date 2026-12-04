@@ -325,6 +325,7 @@ impl Watcher {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         })
     }
 
@@ -578,6 +579,7 @@ mod tests {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(other.clone()),

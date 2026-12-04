@@ -760,6 +760,41 @@ pub struct Agent {
     /// [`crate::message::AGENT_LIMITS_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Box<crate::limits::AgentUsage>>,
+    /// The newest update the agent posted that you haven't seen, while it
+    /// works or waits. Opening the agent clears it. Unset for sub-agents,
+    /// and from a `maxd` from before [`crate::message::STATUSES_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<UpdateMark>,
+}
+
+/// An update an agent posted with `post_update`, which marks its row until
+/// you open it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct UpdateMark {
+    /// What it said, in a line.
+    pub message: String,
+    /// When it posted it.
+    pub at: Timestamp,
+}
+
+impl Agent {
+    /// Shapes the agent for a client speaking `protocol`, which can't read
+    /// a newer activity: an older one would drop the whole agent. A waiting
+    /// agent reads as idle there, with what it waits on in
+    /// [`crate::processes::AgentRunning::waiting`] where that client has a
+    /// word for it.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol >= crate::message::STATUSES_SINCE {
+            return;
+        }
+        if let Activity::Waiting { on } = &self.activity {
+            let on = on.clone();
+            self.activity = Activity::Idle;
+            if on.old_clients_read() {
+                self.running.get_or_insert_default().waiting = Some(on);
+            }
+        }
+    }
 }
 
 /// Where a lead agent sits in the sidebar. The agent's own `maxd` keeps it,
@@ -977,6 +1012,15 @@ pub enum Activity {
     },
     /// Waiting for a prompt.
     Idle,
+    /// Its turn ended, but it carries on by itself once what it waits on
+    /// is over: its sub-agents, agents it started, a command or monitor it
+    /// marked, or a wakeup. It never counts as done, and nothing alerts.
+    /// Since [`crate::message::STATUSES_SINCE`]; an older client gets
+    /// [`Activity::Idle`] instead, as [`Agent::for_protocol`] shapes it.
+    Waiting {
+        /// What it waits on.
+        on: crate::processes::AgentWait,
+    },
     /// Hit a usage limit, and continues when it resets.
     WaitingForLimitReset {
         /// When the limit resets, if the vendor said.
@@ -1255,6 +1299,12 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::pictures::PictureSettings::is_default"
     )]
     pub pictures: Box<crate::pictures::PictureSettings>,
+    /// What a background command or monitor an agent left running without
+    /// marking it with `wait_on` counts as when its turn ends. A `maxd`
+    /// from before [`crate::message::STATUSES_SINCE`] leaves it out, which
+    /// reads as [`UnmarkedWork::LeftRunning`].
+    #[serde(default, skip_serializing_if = "UnmarkedWork::is_left_running")]
+    pub unmarked_work: UnmarkedWork,
 }
 
 impl DeviceSettings {
@@ -1296,6 +1346,7 @@ impl DeviceSettings {
             windows_shell,
             agent_limits,
             pictures,
+            unmarked_work,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1443,6 +1494,11 @@ impl DeviceSettings {
                 value: pictures.clone(),
             });
         }
+        if differs(&|old| old.unmarked_work == *unmarked_work) {
+            changes.push(Change::UnmarkedWork {
+                value: *unmarked_work,
+            });
+        }
         changes
     }
 
@@ -1483,6 +1539,7 @@ impl DeviceSettings {
             DeviceSettingChange::WindowsShell { value } => self.windows_shell = value,
             DeviceSettingChange::AgentLimits { value } => self.agent_limits = value,
             DeviceSettingChange::Pictures { value } => self.pictures = value,
+            DeviceSettingChange::UnmarkedWork { value } => self.unmarked_work = value,
         }
     }
 
@@ -1561,6 +1618,7 @@ impl DeviceSettingChange {
             Self::WindowsShell { .. } => crate::message::WINDOWS_SHELL_SINCE,
             Self::AgentLimits { .. } => crate::message::AGENT_LIMITS_SINCE,
             Self::Pictures { .. } => crate::message::PICTURE_SETTINGS_SINCE,
+            Self::UnmarkedWork { .. } => crate::message::STATUSES_SINCE,
             _ => 26,
         }
     }
@@ -1734,6 +1792,11 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: Box<crate::pictures::PictureSettings>,
     },
+    /// See [`DeviceSettings::unmarked_work`].
+    UnmarkedWork {
+        /// What it becomes.
+        value: UnmarkedWork,
+    },
 }
 
 /// How readily new agents go to a device when you don't pick one.
@@ -1790,6 +1853,29 @@ impl WindowsShell {
     #[must_use]
     pub fn is_auto(&self) -> bool {
         *self == Self::Auto
+    }
+}
+
+/// What a background command or monitor an agent didn't mark with
+/// `wait_on` counts as once its turn ends.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum UnmarkedWork {
+    /// Left running for you, like a dev server: the agent is done, and
+    /// says what still runs.
+    #[default]
+    LeftRunning,
+    /// Waited on: the agent isn't done until it ends.
+    Waiting,
+}
+
+impl UnmarkedWork {
+    /// Whether it's the default.
+    #[must_use]
+    pub fn is_left_running(&self) -> bool {
+        *self == Self::LeftRunning
     }
 }
 

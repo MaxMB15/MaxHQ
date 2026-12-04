@@ -69,13 +69,15 @@ pub enum Ours {
     },
     /// `mcp_message` with the notice that MaxHQ's tool list changed.
     ToolsChanged,
+    /// `stop_task` for what an agent you stopped waited on.
+    EndWait,
 }
 
 impl Ours {
     /// The key of the action that sent it, if one did.
     pub fn key(&self) -> Option<IdempotencyKey> {
         match self {
-            Self::Initialize | Self::ToolsChanged => None,
+            Self::Initialize | Self::ToolsChanged | Self::EndWait => None,
             Self::Mode { key, .. }
             | Self::Model { key, .. }
             | Self::Effort { key }
@@ -175,6 +177,8 @@ impl ClaudeSession {
             }
             Action::Interrupt { agent, .. } => {
                 if agent == self.lead() {
+                    // Stop ends what the agent waits on with its turn.
+                    self.end_waits(fx);
                     self.send_request(json!({"subtype": "interrupt"}), Ours::Interrupt { key }, fx);
                 } else {
                     self.stop_task(key, agent, fx);
@@ -382,7 +386,7 @@ impl ClaudeSession {
         }
         match ours {
             Ours::Initialize => self.initialized_with(response, payload, at, fx),
-            Ours::ToolsChanged => {}
+            Ours::ToolsChanged | Ours::EndWait => {}
             Ours::Mode { key, .. } => {
                 if let Some(mode) = text(payload, "mode").and_then(wire::mode_from) {
                     self.effective = Some(mode);

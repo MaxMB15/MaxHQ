@@ -23,6 +23,7 @@ use maxhq_protocol::ids::{
 };
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, SendMode};
 use maxhq_protocol::model::{Activity, Agent, PermissionMode, Vendor};
+use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
     ApprovalKind, AttachmentKind, AttachmentRef, Delivery, ItemBody, ItemId, ItemStatus,
@@ -2426,14 +2427,15 @@ fn child_threads_are_sub_agents() {
         .map(|(agent, _)| *agent);
     assert_eq!(on_child, Some(sub));
 
-    // The lead stays busy while its child works, even past its own turn.
+    // Past its own turn, the lead waits on its child.
     run.feed(&fixture_lines("turn-command.jsonl", 31, 31)[0]);
     let fx = run.take();
-    assert!(fx
-        .agents
-        .iter()
-        .filter(|shown| shown.id == agent())
-        .all(|shown| shown.activity == Activity::BusyInSubagents));
+    assert_eq!(
+        agent_update(&fx, agent()).activity,
+        Activity::Waiting {
+            on: AgentWait::Agents { count: 1 }
+        }
+    );
     let done = json!({ "threadId": child, "turn": { "id": "child-turn", "items": [], "status": "completed",
                        "startedAt": 1_792_921_753u64, "durationMs": 900 } });
     run.feed(&notification("turn/completed", done));

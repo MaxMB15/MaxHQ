@@ -33,12 +33,34 @@ use crate::registry::{Queued, Registry, RegistryError};
 const PREFS: &str = "notifications";
 
 /// Every kind of alert, in the order the phone's settings show them.
-const ALL_KINDS: [PushKind; 4] = [
+const ALL_KINDS: [PushKind; 5] = [
     PushKind::NeedsInput,
     PushKind::Error,
     PushKind::Finished,
+    PushKind::Update,
     PushKind::Limit,
 ];
+
+/// The kinds there were before updates, which settings saved then knew of.
+fn kinds_before_updates() -> Vec<PushKind> {
+    vec![
+        PushKind::NeedsInput,
+        PushKind::Error,
+        PushKind::Finished,
+        PushKind::Limit,
+    ]
+}
+
+/// The settings as saved, with the kinds there were then, so a kind that
+/// came since starts on.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    #[serde(flatten)]
+    prefs: NotificationPrefs,
+    /// Every kind the build that saved them knew of.
+    #[serde(default = "kinds_before_updates")]
+    known: Vec<PushKind>,
+}
 
 /// Which notifications this Mac shows, and which of them play a sound.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -72,8 +94,15 @@ impl NotificationPrefs {
     /// The settings saved in `registry`, or the defaults when there are
     /// none or they don't read.
     pub fn load(registry: &Registry) -> Self {
-        match registry.setting(PREFS) {
-            Ok(saved) => saved.unwrap_or_default(),
+        match registry.setting::<Saved>(PREFS) {
+            Ok(Some(Saved { mut prefs, known })) => {
+                prefs.kinds = ALL_KINDS
+                    .into_iter()
+                    .filter(|kind| prefs.kinds.contains(kind) || !known.contains(kind))
+                    .collect();
+                prefs
+            }
+            Ok(None) => Self::default(),
             Err(error) => {
                 tracing::warn!(%error, "couldn't read the notification settings");
                 Self::default()
@@ -83,7 +112,11 @@ impl NotificationPrefs {
 
     /// Saves the settings in `registry`.
     pub fn save(&self, registry: &Registry) -> Result<(), RegistryError> {
-        registry.set_setting(PREFS, self)
+        let saved = Saved {
+            prefs: self.clone(),
+            known: ALL_KINDS.to_vec(),
+        };
+        registry.set_setting(PREFS, &saved)
     }
 
     /// Whether an alert plays a sound. `waits` says whether it's one that
@@ -158,6 +191,19 @@ impl NotificationSender for Filtered {
             ..notification.clone()
         };
         self.inner.alert(&notification, alert, kind);
+    }
+
+    fn replace(&self, notification: &Notification, alert: Alert, kind: PushKind) {
+        let prefs = self.prefs.get();
+        if !prefs.show || !prefs.kinds.contains(&kind) {
+            tracing::debug!(id = notification.id, ?kind, "this kind of alert is off");
+            return;
+        }
+        let notification = Notification {
+            sound: false,
+            ..notification.clone()
+        };
+        self.inner.replace(&notification, alert, kind);
     }
 
     fn notice(&self, notification: &Notification, kind: PushKind) {
@@ -370,6 +416,7 @@ pub(crate) mod tests {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }
     }
 
@@ -468,6 +515,26 @@ pub(crate) mod tests {
                 Sent::RemoveAll,
             ]
         );
+    }
+
+    #[test]
+    fn a_later_update_replaces_quietly_while_updates_are_on() {
+        let (filter, sender, prefs) = filtered();
+        filter.alert(&alerted("u", false), Alert::Update, PushKind::Update);
+        filter.replace(&alerted("u", true), Alert::Update, PushKind::Update);
+        assert_eq!(
+            sender.take(),
+            [
+                Sent::Deliver(alerted("u", false)),
+                Sent::Replace(alerted("u", false)),
+            ]
+        );
+        prefs.set(NotificationPrefs {
+            kinds: vec![PushKind::Finished],
+            ..NotificationPrefs::default()
+        });
+        filter.replace(&alerted("u", false), Alert::Update, PushKind::Update);
+        assert!(sender.take().is_empty());
     }
 
     #[test]
@@ -574,6 +641,26 @@ pub(crate) mod tests {
         };
         prefs.save(&registry).unwrap();
         assert_eq!(NotificationPrefs::load(&registry), prefs);
+
+        // Settings saved before updates knew nothing of them, so they're on.
+        let before = serde_json::json!({
+            "show": true,
+            "kinds": ["error", "finished"],
+            "prompt_sound": true,
+            "other_sound": false,
+        });
+        registry.set_setting(PREFS, &before).unwrap();
+        assert_eq!(
+            NotificationPrefs::load(&registry).kinds,
+            [PushKind::Error, PushKind::Finished, PushKind::Update]
+        );
+        // Once saved with updates off, they stay off.
+        let off = NotificationPrefs {
+            kinds: vec![PushKind::Finished],
+            ..NotificationPrefs::default()
+        };
+        off.save(&registry).unwrap();
+        assert_eq!(NotificationPrefs::load(&registry), off);
 
         // A setting that no longer reads, such as one with a kind this
         // build doesn't know, gives the defaults.

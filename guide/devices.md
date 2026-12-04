@@ -207,6 +207,7 @@ The Inbox card sets when idle agents on the device settle by themselves. They se
 
 - Auto-settle after: agents with no activity for this many days settle on their own, and any new activity brings them back. 0 never settles them.
 - Snooze at the limit: agents that stop at a usage limit snooze until the limit resets, then come back to your inbox.
+- Agent status: Background commands it didn't mark picks what a command the agent leaves running in the background counts as when it didn't say it waits on it. Left running, the default, shows the agent as Done · serving when its turn ends. Waiting gives it no Done until the commands end, so a dev server it forgot to mark keeps it Waiting. A device whose maxd is too old for this says so on the row. Update it first.
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).
 

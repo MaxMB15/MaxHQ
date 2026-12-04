@@ -86,7 +86,14 @@ const card = (title: string) => within(screen.getByRole("region", { name: title 
 describe("the Notifications page", () => {
 	it("starts with every kind on and a sound for prompts only", async () => {
 		await renderPage();
-		for (const name of ["Show notifications", "Needs input", "Error", "Finished", "Limit"]) {
+		for (const name of [
+			"Show notifications",
+			"Needs input",
+			"Error",
+			"Finished",
+			"Updates",
+			"Limit",
+		]) {
 			expect(checked(name), name).toBe(true);
 		}
 		expect(checked("Sound for prompts")).toBe(true);
@@ -97,10 +104,24 @@ describe("the Notifications page", () => {
 	it("saves each switch as it changes", async () => {
 		await renderPage();
 		await toggle("Finished");
+		await waitFor(() =>
+			expect(held.kinds).toEqual(["needs_input", "error", "update", "limit"])
+		);
+		await toggle("Updates");
 		await waitFor(() => expect(held.kinds).toEqual(["needs_input", "error", "limit"]));
 		await toggle("Sound for other alerts");
 		await waitFor(() => expect(held.other_sound).toBe(true));
 		expect(held.kinds).toEqual(["needs_input", "error", "limit"]);
+	});
+
+	it("says what Finished and Updates alert for, and that updates sound as other alerts", async () => {
+		await renderPage();
+		expect(screen.getByText("Only when it has nothing left to wait for")).toBeInTheDocument();
+		// Under the Updates alert and the Updates badge reason both.
+		expect(
+			screen.getAllByText("An agent asks you to look while it keeps working")
+		).toHaveLength(2);
+		expect(screen.getByText("Finished, updates and limits")).toBeInTheDocument();
 	});
 
 	it("turning notifications off greys out the rest", async () => {
@@ -111,7 +132,7 @@ describe("the Notifications page", () => {
 			expect(screen.getByRole("switch", { name })).toHaveAttribute("data-disabled");
 		}
 		// The kinds stay as they were, for when it comes back on.
-		expect(held.kinds).toHaveLength(4);
+		expect(held.kinds).toHaveLength(5);
 	});
 
 	it("sends a test notification", async () => {

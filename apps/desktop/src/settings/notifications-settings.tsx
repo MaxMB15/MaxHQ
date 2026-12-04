@@ -182,7 +182,10 @@ export const NotificationsSettingsPage = () => {
 						onCheckedChange={(on) => change({ prompt_sound: on })}
 					/>
 				</Row>
-				<Row title={translate("Other alerts")} sub={translate("Finished, and limits")}>
+				<Row
+					title={translate("Other alerts")}
+					sub={translate("Finished, updates and limits")}
+				>
 					<Switch
 						aria-label={translate("Sound for other alerts")}
 						checked={prefs?.other_sound ?? false}

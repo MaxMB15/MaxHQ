@@ -31,6 +31,7 @@ pub mod guide;
 pub mod leases;
 pub mod notes;
 pub mod pulls;
+pub mod status;
 pub mod tasks;
 
 /// The MCP server's name, which Claude Code puts before each tool's name.
@@ -77,7 +78,10 @@ pub const INSTRUCTIONS: &str = "Drive a test machine you lease with the lease to
     with xcrun simctl, idb or adb, which stay fine for builds. When the kind you need is on \
     another device, as list_test_hosts says, start an agent there with start_agent to lease \
     and test it. Show data with a trend or comparison, or a chart, diagram or mockup you're \
-    asked for, as a web page with show_visual.";
+    asked for, as a web page with show_visual. Before you end a turn while a background \
+    command or monitor you'll carry on from still runs, mark it with wait_on, but not a dev \
+    server or watcher you leave running for the user. To tell the user something while you \
+    keep working, use post_update.";
 
 /// The MCP protocol version `maxd` speaks when the CLI names none.
 const MCP_VERSION: &str = "2025-06-18";
@@ -181,11 +185,15 @@ pub enum Tool {
     SwitchChat,
     /// Finds earlier dispatcher chats. Only the dispatcher gets it.
     FindChats,
+    /// Keeps the agent Waiting while a background command it named runs.
+    WaitOn,
+    /// Tells the user something while the agent keeps working.
+    PostUpdate,
 }
 
 impl Tool {
     /// Every tool, in the order the CLI lists them.
-    pub const ALL: [Tool; 30] = [
+    pub const ALL: [Tool; 32] = [
         Tool::SendAttachments,
         Tool::OpenFile,
         Tool::ShowVisual,
@@ -216,6 +224,8 @@ impl Tool {
         Tool::ReadNote,
         Tool::CreateNote,
         Tool::EditNote,
+        Tool::WaitOn,
+        Tool::PostUpdate,
     ];
 
     /// The notes tools.
@@ -370,11 +380,18 @@ impl Tool {
         Self::NOTES.contains(&self)
     }
 
+    /// Whether it's one of the status tools, which say how the caller's
+    /// own work stands and need no permission.
+    pub fn statuses(self) -> bool {
+        matches!(self, Tool::WaitOn | Tool::PostUpdate)
+    }
+
     /// Whether a tool outside MaxHQ with an access key gets the tool. It
     /// has no timeline, so it can't send attachments, open files or show
     /// visuals, have PRs, or ask you to approve a move.
     pub fn for_key(self) -> bool {
         !self.shows()
+            && !self.statuses()
             && !self.pulls()
             && !self.dispatches()
             && !self.chats()
@@ -414,6 +431,7 @@ impl Tool {
     pub fn plan_holds(self) -> bool {
         !self.only_reads()
             && !self.shows()
+            && !self.statuses()
             && !matches!(
                 self,
                 Tool::StartAgent | Tool::LeaseScreenshot | Tool::LeaseClose
@@ -429,6 +447,7 @@ impl Tool {
             && !self.dispatches()
             && !self.chats()
             && !self.notes()
+            && !self.statuses()
     }
 
     /// The tool's own name.
@@ -477,6 +496,8 @@ impl Tool {
             Tool::NameChat => "name_chat",
             Tool::SwitchChat => "switch_chat",
             Tool::FindChats => "find_chats",
+            Tool::WaitOn => "wait_on",
+            Tool::PostUpdate => "post_update",
         }
     }
 
@@ -525,6 +546,7 @@ impl Tool {
             tool if tool.pulls() => pulls::title(tool),
             tool if tool.leases() => leases::title(tool),
             tool if tool.notes() => notes::title(tool),
+            tool if tool.statuses() => status::title(tool),
             tool => agents::title(tool),
         }
     }
@@ -596,6 +618,7 @@ impl Tool {
             tool if tool.pulls() => pulls::description(tool),
             tool if tool.leases() => leases::description(tool),
             tool if tool.notes() => notes::description(tool),
+            tool if tool.statuses() => status::description(tool),
             tool => agents::description(tool),
         }
     }
@@ -724,6 +747,7 @@ impl Tool {
             tool if tool.pulls() => pulls::input_schema(tool),
             tool if tool.leases() => leases::input_schema(tool),
             tool if tool.notes() => notes::input_schema(tool),
+            tool if tool.statuses() => status::input_schema(tool),
             tool => agents::input_schema(tool),
         }
     }
@@ -803,6 +827,7 @@ impl Tool {
             tool if tool.pulls() => pulls::parse(tool, arguments),
             tool if tool.leases() => leases::parse(tool, arguments),
             tool if tool.notes() => notes::parse(tool, arguments),
+            tool if tool.statuses() => status::parse(tool, arguments),
             tool => agents::parse(tool, arguments),
         }
     }
@@ -867,6 +892,10 @@ pub enum Call {
     Admin(admin::Act),
     /// Use a dispatcher chat tool.
     Chat(chats::ChatCall),
+    /// Wait on a background command, or stop.
+    WaitOn(status::WaitOn),
+    /// Tell the user something.
+    PostUpdate(status::Update),
 }
 
 impl Call {
@@ -917,6 +946,8 @@ impl Call {
                 chats::ChatCall::Switch(_) => Tool::SwitchChat,
                 chats::ChatCall::Find { .. } => Tool::FindChats,
             },
+            Call::WaitOn(_) => Tool::WaitOn,
+            Call::PostUpdate(_) => Tool::PostUpdate,
         }
     }
 
@@ -924,6 +955,7 @@ impl Call {
     pub fn message(&self) -> Option<String> {
         match self {
             Call::SendAttachments(send) => send.message.clone(),
+            Call::PostUpdate(update) => Some(update.message.clone()),
             _ => None,
         }
     }
@@ -950,7 +982,9 @@ impl Call {
             | Call::SubmitPlan(_)
             | Call::SearchGuide(_)
             | Call::ReadGuide(_)
-            | Call::Chat(_) => None,
+            | Call::Chat(_)
+            | Call::WaitOn(_)
+            | Call::PostUpdate(_) => None,
             Call::ReadAgent(read) => read.device,
             Call::ListTargets(device) => *device,
             Call::ListAgents(list) => list.device,
@@ -1470,6 +1504,17 @@ pub fn parse_opened(text: &str) -> Option<Opened> {
 /// What the agent reads back from a send that worked: where MaxHQ keeps
 /// each copy. A history read takes the files back from it.
 pub fn sent_text(attachments: &[AttachmentRef]) -> String {
+    files_text("sent", attachments)
+}
+
+/// The files a send's result names, as [`sent_text`] wrote them. None for
+/// text it didn't write.
+pub fn parse_sent(text: &str) -> Option<Vec<AttachmentRef>> {
+    parse_files("sent", text)
+}
+
+/// A call's answer that it did `status` with these files.
+fn files_text(status: &str, attachments: &[AttachmentRef]) -> String {
     let files: Vec<Value> = attachments
         .iter()
         .map(|attachment| {
@@ -1483,14 +1528,13 @@ pub fn sent_text(attachments: &[AttachmentRef]) -> String {
             })
         })
         .collect();
-    json!({"status": "sent", "attachments": files}).to_string()
+    json!({"status": status, "attachments": files}).to_string()
 }
 
-/// The files a send's result names, as [`sent_text`] wrote them. None for
-/// text it didn't write.
-pub fn parse_sent(text: &str) -> Option<Vec<AttachmentRef>> {
+/// The files an answer [`files_text`] wrote for `status` names.
+fn parse_files(status: &str, text: &str) -> Option<Vec<AttachmentRef>> {
     let value: Value = serde_json::from_str(text).ok()?;
-    if value.get("status")?.as_str()? != "sent" {
+    if value.get("status")?.as_str()? != status {
         return None;
     }
     value

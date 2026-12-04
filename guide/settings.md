@@ -172,9 +172,9 @@ The Notifications group sets which alerts this computer shows, which of them pla
 
 - The top line says what the system allows. When MaxHQ's notifications are off there, Open System Settings takes you to them. On Windows it reads Open Windows Settings. Linux has no such button.
 - Show notifications: alerts from your agents, in Notification Center on a Mac, the notification center on Windows, and as desktop notifications on Linux. Send a test notification shows one, whichever kinds are on. The first test makes macOS ask. Linux needs a notification server running, or the line reads "This build can't show notifications."
-- Alerts, the same kinds as on your phones: Needs input (a permission, a question or a secret), Error (an agent stopped on an error), Finished (a turn ended while you were away) and Limit (an agent waits for a usage limit to reset).
-- Sounds: Prompts plays one for an alert that waits on you, needs input or an error. Other alerts plays one for Finished and Limit.
-- Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock, the taskbar on Windows, or your dock or panel on Linux. Each agent counts once. Pick what counts: Waiting on you, Finished, and Failed or stopped with an error.
+- Alerts, the same kinds as on your phones: Needs input (a permission, a question or a secret), Error (an agent stopped on an error), Finished (a turn ended while you were away, with nothing left for the agent to wait for), Updates (an agent asks you to look while it keeps working) and Limit (an agent waits for a usage limit to reset).
+- Sounds: Prompts plays one for an alert that waits on you, needs input or an error. Other alerts plays one for Finished, Updates and Limit.
+- Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock, the taskbar on Windows, or your dock or panel on Linux. Each agent counts once. Pick what counts: Waiting on you, Finished, Updates, and Failed or stopped with an error.
 - macOS hides the Dock badge while MaxHQ's notifications or badges are off in System Settings. Windows and Linux show the count either way. The bell still counts.
 
 ## Updates: version and checking for updates

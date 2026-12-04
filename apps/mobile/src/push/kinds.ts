@@ -9,7 +9,7 @@ import { File, Paths } from "expo-file-system";
 import { createStore } from "zustand";
 
 import type { PushKind } from "@maxhq/shared/bindings";
-import { readKinds } from "@maxhq/shared/push/push";
+import { readKinds, writeKinds } from "@maxhq/shared/push/push";
 
 const kept = () => new File(Paths.document, "push-kinds.json");
 
@@ -34,7 +34,7 @@ export const pushStore = createStore<PushState>(() => ({ token: null, kinds: loa
 export const keepKinds = (kinds: readonly PushKind[]) => {
 	pushStore.setState({ kinds });
 	try {
-		kept().write(JSON.stringify(kinds));
+		kept().write(writeKinds(kinds));
 	} catch {
 		// Kept for this run only; the next launch starts with every kind on.
 	}

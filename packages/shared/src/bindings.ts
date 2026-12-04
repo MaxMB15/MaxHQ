@@ -54,7 +54,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 82 as const;
+export const PROTOCOL_VERSION = 83 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -65,6 +65,8 @@ export const SESSIONS_SINCE = 48 as const;
 export const SHOW_ANYWAY_SINCE = 29 as const;
 
 export const SIGNED_UPDATES_SINCE = 43 as const;
+
+export const STATUSES_SINCE = 83 as const;
 
 export const STRUCTURAL_KEYS = ["action","additions","after","author_association","before","changed_files","commit_id","commits","comments","conclusion","created","deleted","deletions","distinct","draft","fork","forced","full_name","head","id","locked","login","merged","mergeable","mergeable_state","number","private","ref_type","review_comments","sha","size","state","status","timestamp","type","url"] as const;
 
@@ -713,6 +715,16 @@ attention: AttentionId } |
 warm_until: Timestamp } | 
 /**  Waiting for a prompt. */
 { state: "idle" } | 
+/**
+ *  Its turn ended, but it carries on by itself once what it waits on
+ *  is over: its sub-agents, agents it started, a command or monitor it
+ *  marked, or a wakeup. It never counts as done, and nothing alerts.
+ *  Since [`crate::message::STATUSES_SINCE`]; an older client gets
+ *  [`Activity::Idle`] instead, as [`Agent::for_protocol`] shapes it.
+ */
+{ state: "waiting"; 
+/**  What it waits on. */
+on: AgentWait } | 
 /**  Hit a usage limit, and continues when it resets. */
 { state: "waiting_for_limit_reset"; 
 /**  When the limit resets, if the vendor said. */
@@ -986,6 +998,12 @@ export type Agent = {
 	 *  [`crate::message::AGENT_LIMITS_SINCE`].
 	 */
 	usage?: AgentUsage | null,
+	/**
+	 *  The newest update the agent posted that you haven't seen, while it
+	 *  works or waits. Opening the agent clears it. Unset for sub-agents,
+	 *  and from a `maxd` from before [`crate::message::STATUSES_SINCE`].
+	 */
+	update?: UpdateMark | null,
 };
 
 /**  An agent on a device, such as the one a moved agent became. */
@@ -1231,9 +1249,17 @@ export type AgentRunning = {
 	names: string[],
 	/**
 	 *  Set while the agent waits on something that wakes it, so it acts
-	 *  again by itself.
+	 *  again by itself. From [`crate::message::STATUSES_SINCE`] `maxd`
+	 *  says so in [`crate::model::Activity::Waiting`] instead, and sets
+	 *  this only for an older client.
 	 */
 	waiting?: AgentWait | null,
+	/**
+	 *  The TCP ports those jobs listen on, lowest first, such as a dev
+	 *  server's 5173. A `maxd` from before
+	 *  [`crate::message::STATUSES_SINCE`] leaves them out.
+	 */
+	ports?: number[],
 };
 
 /**  What a new agent should be. */
@@ -1300,8 +1326,17 @@ export type AgentUsage = {
 	runaways?: Runaway[],
 };
 
-/**  What an idle agent waits on, which wakes it by itself. */
+/**  What an agent waits on, which wakes it by itself. */
 export type AgentWait = 
+/**
+ *  Its own sub-agents, or agents it started through MaxHQ that wake it
+ *  when they reply, which still work. Only in
+ *  [`crate::model::Activity::Waiting`], since
+ *  [`crate::message::STATUSES_SINCE`].
+ */
+{ kind: "agents"; 
+/**  How many. */
+count: number } | 
 /**
  *  A background command or monitor the CLI watches. The agent goes on
  *  when it ends.
@@ -5117,7 +5152,11 @@ value: AgentLimits } |
 /**  See [`DeviceSettings::pictures`]. */
 { field: "pictures"; 
 /**  What it becomes. */
-value: PictureSettings };
+value: PictureSettings } | 
+/**  See [`DeviceSettings::unmarked_work`]. */
+{ field: "unmarked_work"; 
+/**  What it becomes. */
+value: UnmarkedWork };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -5293,6 +5332,13 @@ export type DeviceSettings = {
 	 *  reads as the defaults: fitting on, at each vendor's own limits.
 	 */
 	pictures?: PictureSettings,
+	/**
+	 *  What a background command or monitor an agent left running without
+	 *  marking it with `wait_on` counts as when its turn ends. A `maxd`
+	 *  from before [`crate::message::STATUSES_SINCE`] leaves it out, which
+	 *  reads as [`UnmarkedWork::LeftRunning`].
+	 */
+	unmarked_work?: UnmarkedWork,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -7156,6 +7202,18 @@ attachment: AttachmentRef;
  */
 replaces?: ItemId | null } | 
 /**
+ *  An update the agent posted with MaxHQ's post_update tool while it
+ *  keeps working: a short message and the files it sent with it. A
+ *  visual it sent comes as an [`ItemBody::AgentVisual`] of its own. An
+ *  older app shows it as an item it doesn't know. Since
+ *  [`crate::message::STATUSES_SINCE`].
+ */
+{ kind: "agent_update"; 
+/**  What it says. */
+message: string; 
+/**  The files, or none. */
+attachments?: AttachmentRef[] } | 
+/**
  *  A change the dispatcher made without asking, as a card on its own
  *  timeline. Since protocol 52.
  */
@@ -8744,7 +8802,13 @@ export type NoticeKind =
  *  A banked Codex reset expires soon. It's about an account, so the
  *  notice has no agent. Since [`crate::message::RESET_NOTICE_SINCE`].
  */
-"reset_expiring";
+"reset_expiring" | 
+/**
+ *  The agent posted an update while it keeps working, which the
+ *  summary holds. Since [`crate::message::STATUSES_SINCE`]; an older
+ *  client gets none from the log.
+ */
+"update";
 
 /**  How much a notice matters. */
 export type NoticeLevel = 
@@ -10143,7 +10207,13 @@ export type PushKind =
  *  An agent hit a usage limit, or one of its processes ran away with
  *  memory or CPU.
  */
-"limit";
+"limit" | 
+/**
+ *  An agent posted an update while it keeps working. A phone from
+ *  before [`crate::message::STATUSES_SINCE`] never lists it, and a
+ *  `maxd` from before refuses a token that does.
+ */
+"update";
 
 /**  The service a push goes through. */
 export type PushService = 
@@ -13091,6 +13161,19 @@ export type TunnelEnd =
 /**  One turn, as the CLI numbers it. */
 export type TurnId = string;
 
+/**
+ *  What a background command or monitor an agent didn't mark with
+ *  `wait_on` counts as once its turn ends.
+ */
+export type UnmarkedWork = 
+/**
+ *  Left running for you, like a dev server: the agent is done, and
+ *  says what still runs.
+ */
+"left_running" | 
+/**  Waited on: the agent isn't done until it ends. */
+"waiting";
+
 /**  A container workspace's unsaved work, summed over its checkouts. */
 export type UnsavedSummary = {
 	/**  Files changed and not committed. */
@@ -13109,6 +13192,17 @@ export type UpdateKind =
 "maxd" | 
 /**  The binary each container workspace runs as `maxd guest`. */
 "guest";
+
+/**
+ *  An update an agent posted with `post_update`, which marks its row until
+ *  you open it.
+ */
+export type UpdateMark = {
+	/**  What it said, in a line. */
+	message: string,
+	/**  When it posted it. */
+	at: Timestamp,
+};
 
 /**
  *  Your settings for the app's updates, kept with this Mac's other app

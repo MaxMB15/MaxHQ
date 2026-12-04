@@ -654,3 +654,89 @@ fn a_show_answers_with_its_id_and_shows_the_visual() {
         .expect("the page shows");
     assert_eq!(shown.body, body);
 }
+
+#[test]
+fn an_update_answers_and_shows_its_card_once() {
+    let mut run = Run::started(None);
+    run.feed_all(&fixture_lines("turn-command.jsonl", 1, 3));
+    run.take();
+    let input = json!({"message": "iOS passes"});
+    run.feed(&tool_call(9, "post_update", input.clone()));
+    let fx = run.take();
+    assert!(fx.writes.is_empty(), "a call is answered when it ends");
+    assert_eq!(fx.calls.len(), 1);
+    assert_eq!(
+        fx.calls[0].call,
+        Call::PostUpdate(tools::status::Update {
+            message: "iOS passes".to_owned(),
+            paths: Vec::new(),
+        })
+    );
+    let posted = tools::status::Posted {
+        message: "iOS passes".to_owned(),
+        attachments: vec![chart()],
+    };
+    let fx = run.tool_done(Ok(ToolResult::Posted(posted)));
+    let id = format!("codex:{CALL}:update");
+    let said = tools::status::posted_text(&[chart()]);
+    assert_eq!(
+        tool_answer(&fx, 9),
+        json!({"contentItems": [{"type": "inputText", "text": said}], "success": true})
+    );
+    let shown = last(&fx, &id);
+    assert_eq!(shown.agent, agent());
+    let body = ItemBody::AgentUpdate {
+        message: "iOS passes".to_owned(),
+        attachments: vec![chart()],
+    };
+    assert_eq!(shown.body, body);
+
+    // The call's item follows, and the card shows once.
+    let finished = json!({
+        "type": "dynamicToolCall",
+        "id": CALL,
+        "namespace": "maxhq",
+        "tool": "post_update",
+        "arguments": input,
+        "status": "completed",
+        "contentItems": [{"type": "inputText", "text": said}],
+        "success": true,
+        "durationMs": 4,
+    });
+    let completed = json!({"threadId": THREAD, "turnId": TURN_COMMAND,
+                           "item": finished.clone(), "completedAtMs": 1_792_921_752_100u64});
+    run.feed(&notification("item/completed", completed));
+    assert!(upserts(&run.take()).iter().all(|item| item.id.0 != id));
+
+    // A turn the app-server lists shows it from the item alone, without
+    // the thumbnails the text doesn't carry.
+    let turn = json!({"id": "t1", "status": "completed", "startedAt": 1_792_921_750u64,
+                      "completedAt": 1_792_921_752u64, "items": [finished]});
+    let listed = items::turn(agent(), None, &turn, false, None, &mut Default::default());
+    let shown = listed
+        .iter()
+        .find(|item| item.id.0 == id)
+        .expect("the card shows");
+    let mut kept = chart();
+    kept.thumbnail = None;
+    let body = ItemBody::AgentUpdate {
+        message: "iOS passes".to_owned(),
+        attachments: vec![kept],
+    };
+    assert_eq!(shown.body, body);
+}
+
+#[test]
+fn an_update_too_long_fails_at_once() {
+    let mut run = Run::started(None);
+    run.feed_all(&fixture_lines("turn-command.jsonl", 1, 3));
+    run.take();
+    let long = "a".repeat(tools::status::MAX_UPDATE + 1);
+    run.feed(&tool_call(9, "post_update", json!({ "message": long })));
+    let fx = run.take();
+    assert!(fx.calls.is_empty());
+    let answer = tool_answer(&fx, 9);
+    assert_eq!(answer["success"], false);
+    let text = answer["contentItems"][0]["text"].as_str().expect("text");
+    assert!(text.contains("longer than 300 characters"), "{text}");
+}

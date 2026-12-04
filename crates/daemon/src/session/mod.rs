@@ -15,6 +15,7 @@
 mod agent_limits;
 mod agent_tools;
 pub mod attach;
+mod children;
 pub mod clock;
 mod command_rules;
 mod consent;
@@ -798,6 +799,9 @@ struct Manager {
     timeline_dir: PathBuf,
     /// What each timeline keeps, from this device's settings.
     limits: timeline::Limits,
+    /// Whether the background commands an agent didn't mark with
+    /// `wait_on` keep it Waiting, from this device's settings.
+    unmarked_waits: bool,
     /// The timelines still read after a restart.
     loading: loading::Loading,
     /// Permissions, access keys and calls in flight for the agent tools.
@@ -946,6 +950,8 @@ struct Manager {
     /// What agents use, what low memory asks of them, and the turns
     /// waiting for memory.
     memory: agent_limits::Memory,
+    /// What leads wait on among the agents they started.
+    children: children::Children,
     /// When to store what's dirty.
     flush_at: Option<Instant>,
     /// When to read outside histories next.
@@ -1003,6 +1009,7 @@ impl Manager {
             resume_dir: config.resume,
             timeline_dir: config.timelines,
             limits: timeline::Limits::default(),
+            unmarked_waits: false,
             loading: loading::Loading::default(),
             clients: HashMap::new(),
             keys: Keys::new(),
@@ -1052,6 +1059,7 @@ impl Manager {
             idle_ends: HashMap::new(),
             idle: idle::Idle::default(),
             memory: agent_limits::Memory::default(),
+            children: children::Children::default(),
             flush_at: None,
             next_poll: None,
         }
@@ -1160,6 +1168,7 @@ impl Manager {
             .chain(self.next_poll)
             .chain(self.inbox_deadline())
             .chain(self.agent_tools.deadline())
+            .chain(self.children.deadline())
             .chain(self.moves.deadline())
             .chain(self.task_deadline())
             .chain(self.idle.deadline())
@@ -1213,6 +1222,7 @@ impl Manager {
         self.carry_ons_due();
         self.inbox_timers();
         self.settle_waits();
+        self.replies_due();
         self.task_timers();
         self.send_due();
 
@@ -1599,7 +1609,7 @@ impl Manager {
         };
         agent.asleep = held.released;
         agent.usage = self.memory.shown(lead).cloned().map(Box::new);
-        agent.running = self.running(&agent, session);
+        agent.running = self.running(session);
         agent.permission = Some(AgentPermission {
             requested: held.mode,
             effective: agent.permission.as_ref().and_then(|p| p.effective),
@@ -1633,6 +1643,8 @@ impl Manager {
         } else if link.is_some_and(|link| link.stopped) {
             // Nothing runs it while its container is stopped.
             agent.activity = Activity::NotAccessible;
+        } else {
+            self.wait_on_children(lead, &mut agent);
         }
         if held.login == LoginKind::ModelServer {
             let used = agent.context.as_ref().map(|context| context.used_tokens);
@@ -1728,6 +1740,16 @@ impl Manager {
     /// Keeps every timeline, and each CLI's own conversation, to what
     /// `settings` say from now on.
     fn keep_to(&mut self, settings: &DeviceSettings) {
+        let waits = !settings.unmarked_work.is_left_running();
+        if waits != self.unmarked_waits {
+            self.unmarked_waits = waits;
+            let now = self.clock.now();
+            for hold in self.holds.values_mut() {
+                hold.driver.unmarked_waits(waits);
+                // Its agents show the change at its next update, now.
+                hold.wake_at = Some(now);
+            }
+        }
         let limits = timeline::Limits::of(settings);
         if limits == self.limits {
             return;
@@ -1783,6 +1805,7 @@ impl Manager {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }
     }
 

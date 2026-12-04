@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Looking at an agent, on the Mac or the phone. A done agent you look at is
-// marked seen, so its unread ring clears on every client, and one back
-// from a snooze loses its Woke marker.
+// Looking at an agent, on the Mac or the phone. A done agent you look at, or
+// one with an update you haven't seen, is marked seen, so its unread ring
+// or update mark clears on every client, and one back from a snooze loses
+// its Woke marker.
 
 import { t } from "../i18n";
 
@@ -76,16 +77,16 @@ const dismissWoke = (source: DataSource, lead: Agent, again: boolean): void => {
 };
 
 /**
- * Marks the agent seen when it's done and unread, and clears its lead's
- * Woke marker. A clear that failed isn't tried again for the same wake
- * unless `again` is set, as it is when you open the agent rather than
- * keep looking at it.
+ * Marks the agent seen when it's done and unread or has an update you
+ * haven't seen, and clears its lead's Woke marker. A clear that failed
+ * isn't tried again for the same wake unless `again` is set, as it is when
+ * you open the agent rather than keep looking at it.
  */
 export const lookAt = ({ source, view }: Looking, id: AgentId, again: boolean): void => {
 	const state = view.getState().view;
 	const agent = state.tables.agent.get(id);
 	if (!agent) return;
-	if (agent.activity.state === "done_unread") markSeen(source, id);
+	if (agent.activity.state === "done_unread" || agent.update) markSeen(source, id);
 	// The marker sits on the lead's row, which a sub-agent shows beside.
 	const lead = agent.parent === null ? agent : state.tables.agent.get(agent.parent);
 	if (lead) dismissWoke(source, lead, again);

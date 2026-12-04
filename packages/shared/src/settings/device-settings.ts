@@ -31,6 +31,7 @@ import { knowsReadRights } from "./read-rights";
 import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
+import { DEFAULT_UNMARKED_WORK, knowsUnmarkedWork } from "./unmarked-work";
 
 /** Every setting a save sends. */
 export type DeviceFields = Required<Omit<DeviceSettings, "device">>;
@@ -69,6 +70,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		windows_shell: kept?.windows_shell ?? "auto",
 		agent_limits: agentLimitsOf(view, device),
 		pictures: filledPictures(kept?.pictures),
+		unmarked_work: kept?.unmarked_work ?? DEFAULT_UNMARKED_WORK,
 	};
 };
 
@@ -101,6 +103,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.dispatcher_acts === b.dispatcher_acts &&
 	a.chat_gap_minutes === b.chat_gap_minutes &&
 	a.reset_notice_hours === b.reset_notice_hours &&
+	a.unmarked_work === b.unmarked_work &&
 	sameLocalSettings(a.local_models, b.local_models) &&
 	a.skill_library === b.skill_library &&
 	a.network.on === b.network.on &&
@@ -254,6 +257,8 @@ export type SettingsWhy = {
 	readonly agentLimits: string | null;
 	/** How pictures are fitted for agents. */
 	readonly pictures: string | null;
+	/** What background commands an agent didn't mark count as. */
+	readonly unmarked: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -295,5 +300,6 @@ export const settingsWhy = (
 		local: tooOld(runsLocalModels(view, device), true),
 		agentLimits: tooOld(keepsAgentLimits(view, device), true),
 		pictures: tooOld(keepsPictureSettings(view, device), true),
+		unmarked: tooOld(knowsUnmarkedWork(view, device), false),
 	};
 };

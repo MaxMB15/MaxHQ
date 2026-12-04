@@ -7,7 +7,7 @@
 
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { agentKindLabel } from "@maxhq/shared/local-models/select";
-import { activityCard, agentLook } from "@maxhq/shared/status/activity";
+import { activityCard, agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import {
 	type LinkContext,
 	agentConnection,
@@ -48,7 +48,7 @@ export const AgentActivityDot = ({
 				})
 			}
 		>
-			<ActivityDot look={look} />
+			<ActivityDot look={look} label={agentStatusText(agent, now)} />
 		</StatusHover>
 	);
 };

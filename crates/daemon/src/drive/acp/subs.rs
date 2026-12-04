@@ -264,6 +264,7 @@ impl AcpSession {
             moved: None,
             local: None,
             usage: None,
+            update: None,
         }
     }
 }
