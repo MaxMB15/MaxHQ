@@ -3,13 +3,16 @@
 
 // The agent tools' reads, shared by every screen that shows them: every
 // device's permissions and access keys, and the defaults a new permission
-// starts with. A change asks for them all again.
+// starts with. A change asks for them all again, and so does a device
+// saying its permissions changed.
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
-import { useServices } from "@/app/services";
+import { useServices, useView } from "@/app/services";
 import type { Permission } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 const PERMISSIONS = "permissions";
 const KEYS = "access-keys";
@@ -21,9 +24,34 @@ export const permissionsQuery = (source: DataSource) => ({
 	queryFn: () => source.listPermissions(null),
 });
 
-/** Every connected device's permissions, each once. */
+/**
+ * When each device's permissions last changed, as its agent controls say,
+ * in one string: a card's answer or a right given for a time ending
+ * changes it.
+ */
+const changedStamp = (view: ViewState): string =>
+	[...view.tables.agent_controls.values()]
+		.map((controls) => `${controls.device}:${controls.changed_at ?? ""}`)
+		.sort()
+		.join(",");
+
+/** The stamp each query client last read the permissions under. */
+const readUnder = new WeakMap<QueryClient, string>();
+
+/**
+ * Every connected device's permissions, each once. They're read again
+ * when a device says one changed, once however many parts show them.
+ */
 export const usePermissions = () => {
 	const { source } = useServices();
+	const queries = useQueryClient();
+	const stamp = useView((s) => changedStamp(s.view));
+	useEffect(() => {
+		const last = readUnder.get(queries);
+		readUnder.set(queries, stamp);
+		if (last !== undefined && last !== stamp)
+			void queries.invalidateQueries({ queryKey: [PERMISSIONS] });
+	}, [queries, stamp]);
 	return useQuery(permissionsQuery(source));
 };
 

@@ -108,6 +108,51 @@ describe("reachCard", () => {
 	});
 });
 
+describe("reachCard with a time limit", () => {
+	it("offers Time limit after Allow once when maxd takes one, answered by the dialog", () => {
+		const card = reachCard(ask({ timed: true }), [ALLOW_ONCE, ALWAYS, DENY]);
+		expect(card.options.map((o) => [o.kind, o.answer, o.label])).toEqual([
+			["once", ALLOW_ONCE, "Allow once"],
+			["time", null, "Time limit"],
+			["always", ALWAYS, ALWAYS],
+			["deny", DENY, "Deny"],
+		]);
+		expect(card.options[1]?.description).toBe(
+			"Lets it message and control Release notes until a time you pick."
+		);
+	});
+
+	it("leaves it out on a card without Always, and from a maxd that doesn't take one", () => {
+		expect(
+			reachCard(ask({ timed: true, named: null }), [DENY, ALLOW_ONCE]).options.map(
+				(o) => o.kind
+			)
+		).toEqual(["deny", "once"]);
+		expect(reachCard(ask(), [ALLOW_ONCE, ALWAYS, DENY]).options.map((o) => o.kind)).toEqual([
+			"once",
+			"always",
+			"deny",
+		]);
+	});
+
+	it("says what Always gives an agent without a grant", () => {
+		const card = reachCard(ask({ granted: false, timed: true, level: "read", act: "read" }), [
+			ALLOW_ONCE,
+			ALWAYS,
+			DENY,
+		]);
+		expect(card.risk.startsWith("Planner has no Agent access, so it asks you each time.")).toBe(
+			true
+		);
+		expect(card.options.find((o) => o.kind === "always")?.description).toBe(
+			"Gives it Agent access that reads only Release notes. Change it there."
+		);
+		expect(card.options.find((o) => o.kind === "time")?.description).toBe(
+			"Lets it read Release notes until a time you pick."
+		);
+	});
+});
+
 describe("reachSummary", () => {
 	it("gives the notification's line", () => {
 		expect(reachSummary(ask())).toBe(

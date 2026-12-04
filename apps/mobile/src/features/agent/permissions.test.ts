@@ -3,10 +3,16 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Permission, PermissionId } from "@maxhq/shared/bindings";
+import {
+	ACCESS_ASK_SINCE,
+	AGENT_ACCESS_SINCE,
+	type Permission,
+	type PermissionId,
+} from "@maxhq/shared/bindings";
 import { NO_LIMITS } from "@maxhq/shared/data/source";
 import type { ActionResult } from "@maxhq/shared/data/source";
-import { agent } from "@maxhq/shared/test/build";
+import { agent, device, entities, link } from "@maxhq/shared/test/build";
+import { applySnapshot } from "@maxhq/shared/view/replica";
 
 import {
 	createPermissionStore,
@@ -93,10 +99,24 @@ describe("an agent's permission on the phone", () => {
 		expect(heldPermission(store.getState().list, lead)?.id).toBe("perm-1");
 	});
 
-	it("asks first, with what it may run now", () => {
-		expect(revokeQuestion(allowed, 0)).toEqual({
+	it("asks first, with what it may run now and what it loses by what its maxd keeps", () => {
+		const at = (protocol: number) =>
+			applySnapshot({
+				seq: 1,
+				entities: entities({
+					links: [link({ id: "Mac", device: "mac", protocol })],
+					devices: [device({ id: "mac" })],
+				}),
+			});
+		expect(revokeQuestion(at(AGENT_ACCESS_SINCE - 1), allowed, 0)).toEqual({
 			title: "Revoke its permission?",
 			detail: "2 at once. It can't start agents after this.",
 		});
+		expect(revokeQuestion(at(AGENT_ACCESS_SINCE), allowed, 0).detail).toBe(
+			"2 at once. It can't start or reach other agents after this."
+		);
+		expect(revokeQuestion(at(ACCESS_ASK_SINCE), allowed, 0).detail).toBe(
+			"2 at once. It can't start or reach other agents or use test devices after this without asking you."
+		);
 	});
 });

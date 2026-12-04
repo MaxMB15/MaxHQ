@@ -9,8 +9,8 @@
 // questions with their options and a box for your own answer, and Dismiss
 // beside its submit button skips them and stops the turn. A card that asks
 // for your consent, or about an agent reaching past its grant, lays itself
-// out. Once it's answered it says how, and an answer that came too late
-// says so.
+// out, as does one about access the agent doesn't have. Once it's answered
+// it says how, and an answer that came too late says so.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -29,6 +29,7 @@ import {
 	useSend,
 } from "@maxhq/shared/agent-view/answer";
 import { DISMISS, dismissSent, SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
+import { accessOf } from "@maxhq/shared/agent-access/access-card";
 import { reachOf } from "@maxhq/shared/agent-access/reach-card";
 import { nameOf } from "@maxhq/shared/folders/path";
 import type { AttentionAnswer, FileEdit, Question, Vendor } from "@maxhq/shared/bindings";
@@ -42,6 +43,7 @@ import { Button } from "../../ui/Button";
 import { ActivityDot } from "../../ui/Dot";
 import { AttachedField, Input } from "../../ui/Field";
 import { PatchView } from "../agent/PatchView";
+import { AccessBlock } from "./AccessBlock";
 import { ConsentBlock } from "./ConsentBlock";
 import { DETAIL_LINES, moreBelow, type Prompt } from "./prompt";
 import { ReachBlock } from "./ReachBlock";
@@ -79,7 +81,7 @@ export const AttentionCard = ({
 	dismiss?: Dismissal;
 	/**
 	 * Whether the agent's device takes this phone's gated requests, so a
-	 * card about an agent's reach offers Always.
+	 * card about an agent's reach or access offers Always.
 	 */
 	lasting?: boolean;
 }) => {
@@ -113,6 +115,7 @@ export const AttentionCard = ({
 	const [first] = prompt.questions;
 	const consent = first?.consent ?? null;
 	const reach = first ? reachOf(first) : null;
+	const access = first ? accessOf(first) : null;
 	const inbox = title !== undefined;
 	const ago = prompt.since !== null ? formatAgoShort(prompt.since, now) : null;
 	const waiting =
@@ -195,6 +198,8 @@ export const AttentionCard = ({
 					busy={busy}
 					onSubmit={submit}
 				/>
+			) : open && access ? (
+				<AccessBlock ask={access} mayChangeAccess={lasting} busy={busy} onSubmit={submit} />
 			) : open && first && consent ? (
 				<ConsentBlock question={first} consent={consent} busy={busy} onSubmit={submit} />
 			) : open ? (

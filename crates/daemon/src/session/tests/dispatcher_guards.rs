@@ -398,6 +398,8 @@ async fn an_agent_in_a_container_lists_only_the_agents_it_may_reach() {
             reach: None,
             picks: Vec::new(),
             starts: true,
+            tests: None,
+            timed: Vec::new(),
         })
         .await;
 

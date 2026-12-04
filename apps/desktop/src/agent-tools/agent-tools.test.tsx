@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import { settingsCard } from "@/test/settings";
-import type { DataSource } from "@maxhq/shared/data/source";
+import { type DataSource, NO_LIMITS } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
@@ -90,7 +90,8 @@ describe("the Agent access sheet", () => {
 			"false",
 		]);
 		expect(sheet.queryByRole("note")).toBeNull();
-		expect(sheet.getByRole("switch", { name: "Start agents" })).toBeChecked();
+		expect(sheet.getByRole("switch", { name: "Start agents" })).not.toBeChecked();
+		fireEvent.click(sheet.getByRole("switch", { name: "Start agents" }));
 		expect(sheet.queryByRole("checkbox", { name: "Claude" })).toBeNull();
 		openStartRules(sheet);
 		expect(sheet.getByRole("checkbox", { name: "Claude" })).toBeChecked();
@@ -109,6 +110,8 @@ describe("the Agent access sheet", () => {
 			reach: "own",
 			picks: [],
 			starts: true,
+			tests: "ask",
+			test_kinds: [],
 		});
 	});
 
@@ -127,7 +130,7 @@ describe("the Agent access sheet", () => {
 		expect(pressed(project)).toEqual(["true", "false"]);
 		fireEvent.click(sheet.getByRole("button", { name: "Allow" }));
 
-		await screen.findByRole("button", { name: "Can run agents" });
+		await screen.findByRole("button", { name: "Agent access" });
 		expect(await held(source, "agent-release-notes")).toMatchObject({
 			reach: "picked",
 			picks: [
@@ -137,7 +140,7 @@ describe("the Agent access sheet", () => {
 				},
 				{ target: { type: "project", project: "proj-maxhq" }, level: "read" },
 			],
-			starts: true,
+			starts: false,
 		});
 	});
 
@@ -152,7 +155,7 @@ describe("the Agent access sheet", () => {
 		expect(sheet.queryByRole("group", { name: "Release checklist" })).toBeNull();
 		fireEvent.click(sheet.getByRole("button", { name: "Allow" }));
 
-		await screen.findByRole("button", { name: "Can run agents" });
+		await screen.findByRole("button", { name: "Agent access" });
 		expect(await held(source, "agent-release-notes")).toMatchObject({
 			reach: "picked",
 			picks: [{ target: { type: "project", project: "proj-maxhq" }, level: "read" }],
@@ -172,20 +175,28 @@ describe("the Agent access sheet", () => {
 		expect(sheet.getByRole("note")).not.toHaveTextContent("made before");
 		fireEvent.click(sheet.getByRole("button", { name: "Allow" }));
 
-		await screen.findByRole("button", { name: "Can run agents" });
+		await screen.findByRole("button", { name: "Agent access" });
 		expect(await held(source, "agent-release-notes")).toMatchObject({
 			reach: "all",
 			picks: [],
 		});
 	});
 
-	it("reaches agents without starting any once Start agents is off", async () => {
+	it("starts a new grant with Start agents off and test devices on ask", async () => {
 		const source = renderApp();
 		await openAgent(/Write the release notes/);
 		const sheet = await openAccess();
-		fireEvent.click(sheet.getByRole("switch", { name: "Start agents" }));
+		expect(sheet.getByRole("heading", { name: "Other agents" })).toBeInTheDocument();
+		expect(sheet.getByRole("switch", { name: "Start agents" })).not.toBeChecked();
 		expect(sheet.getByText("It reaches agents but doesn't start any.")).toBeInTheDocument();
 		expect(sheet.queryByRole("button", { name: "Change start rules" })).toBeNull();
+		const tests = within(sheet.getByRole("region", { name: "Test devices" }));
+		expect(pressed(tests.getByRole("group", { name: "Test devices" }))).toEqual([
+			"true",
+			"false",
+			"false",
+		]);
+		expect(tests.queryByRole("group", { name: "Test hosts" })).toBeNull();
 		fireEvent.click(sheet.getByRole("button", { name: "Allow" }));
 
 		expect(await screen.findByRole("button", { name: "Agent access" })).toBeInTheDocument();
@@ -193,13 +204,18 @@ describe("the Agent access sheet", () => {
 		expect(await held(source, "agent-release-notes")).toMatchObject({
 			reach: "own",
 			starts: false,
+			tests: "ask",
+			test_kinds: [],
+			timed: [],
 		});
 	});
 
 	it("names the reach of a grant made before reach when you save it", async () => {
 		const source = renderApp();
 		await openAgent(/Release checklist/);
-		fireEvent.click(await screen.findByRole("button", { name: "Can run agents" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Can run agents · Test devices" })
+		);
 		const sheet = within(await screen.findByRole("dialog", { name: "Agent access" }));
 		expect(pressed(sheet.getByRole("group", { name: "Agents it can reach" }))).toEqual([
 			"false",
@@ -219,35 +235,113 @@ describe("the Agent access sheet", () => {
 			reach: "all",
 			picks: [],
 			starts: true,
+			tests: "allowed",
 			test_kinds: ["ios_simulator", "android_emulator"],
 		});
 	});
 
-	it("leases no test machine unless you tick its kind", async () => {
+	it("leases no test device unless you allow them and tick its kind", async () => {
 		const source = renderApp();
 		await openAgent(/Write the release notes/);
 		const sheet = await openAccess();
-		openStartRules(sheet);
-		const kinds = within(sheet.getByRole("group", { name: "Test hosts" }));
+		const tests = within(sheet.getByRole("region", { name: "Test devices" }));
+		fireEvent.click(tests.getByRole("button", { name: "Allowed" }));
+		expect(pressed(tests.getByRole("group", { name: "Test devices" }))).toEqual([
+			"false",
+			"true",
+			"false",
+		]);
+		const kinds = within(tests.getByRole("group", { name: "Test hosts" }));
 		expect(kinds.getAllByRole("checkbox").map((c) => c.getAttribute("aria-checked"))).toEqual([
 			"false",
 			"false",
 			"false",
 			"false",
 		]);
+		// Each kind names the devices that host it.
+		const row = (kind: string) =>
+			kinds.getByRole("checkbox", { name: kind }).closest("label")!.parentElement!;
+		expect(row("iOS Simulator")).toHaveTextContent(/^iOS SimulatorMac$/);
+		expect(row("iOS Simulator")).not.toHaveTextContent("devbox");
+		expect(row("Linux")).toHaveTextContent(/devbox$/);
 		fireEvent.click(kinds.getByRole("checkbox", { name: "Android emulator" }));
 		fireEvent.click(sheet.getByRole("button", { name: "Allow" }));
 
-		await screen.findByRole("button", { name: "Can run agents" });
+		expect(
+			await screen.findByRole("button", { name: "Can use test devices" })
+		).toBeInTheDocument();
 		expect(await held(source, "agent-release-notes")).toMatchObject({
+			starts: false,
+			tests: "allowed",
 			test_kinds: ["android_emulator"],
 		});
+	});
+
+	it("keeps the test hosts out of the start rules", async () => {
+		renderApp();
+		await openAgent(/Write the release notes/);
+		const sheet = await openAccess();
+		fireEvent.click(sheet.getByRole("switch", { name: "Start agents" }));
+		openStartRules(sheet);
+		expect(sheet.getByRole("checkbox", { name: "Claude" })).toBeInTheDocument();
+		expect(sheet.queryByRole("group", { name: "Test hosts" })).toBeNull();
+	});
+
+	it("lists the rights allowed for a time, and removes one", async () => {
+		const source = renderApp();
+		void source.grantPermission({
+			id: "perm-notes",
+			holder: { kind: "agent", agent: "agent-release-notes" },
+			home: "dev-mac",
+			devices: ["dev-mac", "dev-devbox"],
+			vendors: ["claude"],
+			accounts: null,
+			places: null,
+			depth: 3,
+			limits: NO_LIMITS,
+			test_kinds: [],
+			reach: "own",
+			picks: [],
+			starts: false,
+			tests: "ask",
+			timed: [
+				{
+					right: { type: "lease", kind: "ios_simulator", device: "dev-mac" },
+					until: NOW + 90 * 60_000,
+				},
+				{ right: { type: "start", device: "dev-devbox" }, until: NOW + 30 * 60_000 },
+			],
+		});
+		await openAgent(/Write the release notes/);
+		fireEvent.click(await screen.findByRole("button", { name: "Agent access" }));
+		const sheet = within(await screen.findByRole("dialog", { name: "Agent access" }));
+		const timed = within(sheet.getByRole("region", { name: "Allowed for a time" }));
+		const remove = timed.getAllByRole("button", { name: /^Remove / });
+		expect(remove.map((b) => b.getAttribute("aria-label"))).toEqual([
+			"Remove Starting agents on devbox",
+			"Remove iOS Simulator leases on Mac",
+		]);
+		expect(timed.getAllByText(/^Until /)).toHaveLength(2);
+		fireEvent.click(remove[0]!);
+		expect(timed.queryByText("Starting agents on devbox")).toBeNull();
+		fireEvent.click(sheet.getByRole("button", { name: "Save" }));
+
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Agent access" })).toBeNull()
+		);
+		expect((await held(source, "agent-release-notes"))?.timed).toEqual([
+			{
+				right: { type: "lease", kind: "ios_simulator", device: "dev-mac" },
+				until: NOW + 90 * 60_000,
+			},
+		]);
 	});
 
 	it("asks before an agent in a container reaches outside it, unless you pick another", async () => {
 		const source = renderApp();
 		await openAgent(/Write the release notes/);
 		const sheet = await openAccess();
+		fireEvent.click(sheet.getByRole("switch", { name: "Start agents" }));
 		openStartRules(sheet);
 		const containers = sheet.getByRole("group", { name: "Containers" });
 		expect(pressed(containers)).toEqual(["true", "false", "false"]);
@@ -265,6 +359,7 @@ describe("the Agent access sheet", () => {
 		renderApp();
 		await openAgent(/Write the release notes/);
 		const sheet = await openAccess();
+		fireEvent.click(sheet.getByRole("switch", { name: "Start agents" }));
 		openStartRules(sheet);
 		fireEvent.click(sheet.getByRole("checkbox", { name: "Any account" }));
 		fireEvent.click(sheet.getByRole("button", { name: "Allow" }));
@@ -276,16 +371,22 @@ describe("the Agent access sheet", () => {
 	it("revokes the grant an agent holds", async () => {
 		const source = renderApp();
 		await openAgent(/Release checklist/);
-		fireEvent.click(await screen.findByRole("button", { name: "Can run agents" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Can run agents · Test devices" })
+		);
 		const sheet = within(await screen.findByRole("dialog", { name: "Agent access" }));
 		fireEvent.click(sheet.getByRole("button", { name: "Revoke" }));
 		expect(
-			sheet.getByText("It can't start or reach other agents after this.")
+			sheet.getByText(
+				"It can't start or reach other agents or use test devices after this without asking you."
+			)
 		).toBeInTheDocument();
 		fireEvent.click(sheet.getByRole("button", { name: "Revoke" }));
 
 		await waitFor(() =>
-			expect(screen.queryByRole("button", { name: "Can run agents" })).toBeNull()
+			expect(
+				screen.queryByRole("button", { name: "Can run agents · Test devices" })
+			).toBeNull()
 		);
 		expect(await held(source, "agent-release")).toBeUndefined();
 	});
@@ -396,6 +497,7 @@ describe("the agent tools settings", () => {
 			"Who",
 			"Starts agents",
 			"Reaches",
+			"Test devices",
 			"Expires",
 		]);
 		expect(grants.getByRole("note")).toHaveTextContent(
@@ -408,7 +510,9 @@ describe("the agent tools settings", () => {
 		const sheet = within(await screen.findByRole("dialog", { name: "Agent access" }));
 		fireEvent.click(sheet.getByRole("button", { name: "Revoke" }));
 		expect(
-			sheet.getByText("It can't start or reach other agents after this.")
+			sheet.getByText(
+				"It can't start or reach other agents or use test devices after this without asking you."
+			)
 		).toBeInTheDocument();
 		expect(await held(source, "agent-release")).toBeDefined();
 		fireEvent.click(sheet.getByRole("button", { name: "Revoke" }));

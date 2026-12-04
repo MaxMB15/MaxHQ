@@ -3637,6 +3637,8 @@ pub(crate) mod tests {
                 reach: None,
                 picks: Vec::new(),
                 starts: true,
+                tests: None,
+                timed: Vec::new(),
             })
         };
         let tool = || ToolKind::Agent { tool: Tool::Claude };

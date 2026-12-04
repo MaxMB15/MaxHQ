@@ -3,10 +3,10 @@
 
 // The cards of a device's settings that every device has, and the ones
 // only some devices get, as the desktop shows them: the mode and effort new
-// agents start at, the inbox, usage limits, banked resets, placement, idle
-// agents, memory, setup-tokens, sleep, Cursor usage, new workspaces and the
-// skill library. Each saves all of the device's settings with its part
-// changed.
+// agents start at, the inbox, usage limits, banked resets, what happens when
+// an agent needs access it doesn't have, placement, idle agents, memory,
+// setup-tokens, sleep, Cursor usage, new workspaces and the skill library.
+// Each saves all of the device's settings with its part changed.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -21,7 +21,7 @@ import {
 	memoryModeDetail,
 	memoryModeOptions,
 } from "@maxhq/shared/agent-limits/settings";
-import type { MemoryMode, PermissionMode } from "@maxhq/shared/bindings";
+import type { MemoryMode, MissingAccess, PermissionMode } from "@maxhq/shared/bindings";
 import { failureOf } from "@maxhq/shared/data/failure";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import { wordingFor } from "@maxhq/shared/lib/os";
@@ -35,6 +35,7 @@ import {
 } from "@maxhq/shared/settings/device-settings";
 import { idleReleaseOptions } from "@maxhq/shared/settings/idle-release";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
+import { MISSING_ACCESS, missingAccessTitle } from "@maxhq/shared/settings/missing-access";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import {
 	historyOptions,
@@ -52,6 +53,7 @@ import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
 import { CardBody, Muted } from "../devices/section";
 import { EffortRows } from "./device-effort";
+import { missingAccessRow } from "./device-settings";
 import {
 	type CardProps,
 	isOff,
@@ -214,6 +216,29 @@ export const ResetNoticeCard = ({ name, lets, why, saver }: CardProps) => {
 				off={isOff(why.resetNotice, lets)}
 				note={noteFor("resetNotice")}
 				onPick={(hours) => void save("resetNotice", { reset_notice_hours: Number(hours) })}
+			/>
+		</Card>
+	);
+};
+
+/**
+ * What the device's `maxd` does when an agent there needs access it
+ * doesn't have: asks on a card in the agent's feed, or refuses the call.
+ */
+export const AccessCard = ({ view, device, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	const row = missingAccessRow(view, device, shown, why);
+	return (
+		<Card title={t("Agent access")} note={t("Ask me by default")}>
+			<PickRow
+				label={missingAccessTitle()}
+				sub={row.sub}
+				value={row.value}
+				options={MISSING_ACCESS}
+				off={isOff(why.access, lets)}
+				note={noteFor("access")}
+				onPick={(value) => void save("access", { missing_access: value as MissingAccess })}
 			/>
 		</Card>
 	);

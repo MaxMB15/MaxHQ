@@ -516,6 +516,8 @@ impl Manager {
                     reach: Some(Reach::Own),
                     picks: Vec::new(),
                     starts: true,
+                    tests: None,
+                    timed: Vec::new(),
                 }),
             },
             A::RevokePermission { agent } => match self.permission_of(agent) {

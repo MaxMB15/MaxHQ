@@ -3,16 +3,19 @@
 
 // What a device's settings page works out without React Native: what it
 // shows while a save is on its way, what a number field holds while you
-// type, and which cards the device gets besides the ones every device has.
+// type, which cards the device gets besides the ones every device has, and
+// what the row for an agent that needs access it doesn't have shows.
 
-import type { DeviceId } from "@maxhq/shared/bindings";
+import type { DeviceId, MissingAccess } from "@maxhq/shared/bindings";
 import { isThisMac, listsAppKeys } from "@maxhq/shared/settings/app-keys";
 import {
 	type DeviceFields,
 	keepsAwake,
 	readsCursorUsage,
 	sameDeviceFields,
+	type SettingsWhy,
 } from "@maxhq/shared/settings/device-settings";
+import { knowsMissingAccess, MISSING_ACCESS } from "@maxhq/shared/settings/missing-access";
 import { offersSkills } from "@maxhq/shared/skills/library";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -44,6 +47,28 @@ export type SomeCards = {
 	readonly library: boolean;
 	readonly network: boolean;
 	readonly appKeys: boolean;
+};
+
+/** What the row for an agent that needs access it doesn't have shows. */
+export type MissingAccessRow = {
+	readonly value: MissingAccess;
+	/** Why it can't change now, or what the choice does. */
+	readonly sub: string;
+};
+
+/**
+ * The row's choice and line. A `maxd` from before the setting refuses such
+ * calls, so the row shows Refuse there, with why it can't change.
+ */
+export const missingAccessRow = (
+	view: ViewState,
+	device: DeviceId,
+	shown: DeviceFields,
+	why: Pick<SettingsWhy, "access">
+): MissingAccessRow => {
+	const value = knowsMissingAccess(view, device) ? shown.missing_access : "refuse";
+	const choice = MISSING_ACCESS.find((one) => one.value === value) ?? MISSING_ACCESS[0]!;
+	return { value, sub: why.access ?? choice.detail };
 };
 
 export const someCards = (view: ViewState, device: DeviceId): SomeCards => {

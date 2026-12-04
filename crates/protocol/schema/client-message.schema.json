@@ -9288,6 +9288,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::missing_access`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "missing_access"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/MissingAccess"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -9407,6 +9425,10 @@
           "default": 256,
           "maximum": 65535,
           "minimum": 0
+        },
+        "missing_access": {
+          "description": "What happens when an agent here needs access its grant doesn't\ngive, or has no grant: a test device, starting an agent, or\nreaching another agent. A `maxd` from before\n[`crate::message::ACCESS_ASK_SINCE`] leaves it out, which reads as\n[`MissingAccess::Ask`].",
+          "$ref": "#/$defs/MissingAccess"
         },
         "network": {
           "description": "Whether phones reach this device over the network, and on which\nport.",
@@ -11684,6 +11706,21 @@
         }
       ]
     },
+    "MissingAccess": {
+      "description": "What `maxd` does when an agent needs access it doesn't have.",
+      "oneOf": [
+        {
+          "description": "Holds the call and asks you on a card in the agent's feed.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "Refuses the call without asking.",
+          "type": "string",
+          "const": "refuse"
+        }
+      ]
+    },
     "ModelAction": {
       "description": "Something to do with a device's local models, in\n[`crate::ClientMessage::ModelAction`].",
       "oneOf": [
@@ -13198,6 +13235,24 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/TestKind"
+          }
+        },
+        "tests": {
+          "description": "Whether it may lease test devices: ask each time, the kinds in\n[`Self::test_kinds`], or never. One saved before this has none,\nwhich reads by its kinds: see [`Self::test_devices`]. Since\n[`crate::message::ACCESS_ASK_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestDevices"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timed": {
+          "description": "What you allowed for a time from a card, each until its end. `maxd`\ndrops each once it ends. Since [`crate::message::ACCESS_ASK_SINCE`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimedRight"
           }
         },
         "vendors": {
@@ -16034,6 +16089,26 @@
         }
       ]
     },
+    "TestDevices": {
+      "description": "Whether a grant's holder may lease test devices.",
+      "oneOf": [
+        {
+          "description": "Each lease asks you on a card. New grants start here.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "It leases the kinds in [`Permission::test_kinds`] without asking;\nthe other kinds ask.",
+          "type": "string",
+          "const": "allowed"
+        },
+        {
+          "description": "Lease calls are refused without asking.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
     "TestHostId": {
       "description": "A test host: one kind of test machine on one backend on one device,\nderived from the three.",
       "type": "string",
@@ -16137,6 +16212,98 @@
       "required": [
         "hour",
         "minute"
+      ]
+    },
+    "Timed": {
+      "description": "What a [`TimedRight`] allows.",
+      "oneOf": [
+        {
+          "description": "Leases of a kind of test device on a device.",
+          "type": "object",
+          "properties": {
+            "device": {
+              "description": "The device that hosts it.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "kind": {
+              "description": "The kind.",
+              "$ref": "#/$defs/TestKind"
+            },
+            "type": {
+              "type": "string",
+              "const": "lease"
+            }
+          },
+          "required": [
+            "type",
+            "kind",
+            "device"
+          ]
+        },
+        {
+          "description": "Starting agents on a device, within the grant's depth and limits.",
+          "type": "object",
+          "properties": {
+            "device": {
+              "description": "The device.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "type": {
+              "type": "string",
+              "const": "start"
+            }
+          },
+          "required": [
+            "type",
+            "device"
+          ]
+        },
+        {
+          "description": "Reaching an agent at a level.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "device": {
+              "description": "Where it runs.",
+              "$ref": "#/$defs/DeviceId"
+            },
+            "level": {
+              "description": "Read or control.",
+              "$ref": "#/$defs/AccessLevel"
+            },
+            "type": {
+              "type": "string",
+              "const": "agent"
+            }
+          },
+          "required": [
+            "type",
+            "agent",
+            "device",
+            "level"
+          ]
+        }
+      ]
+    },
+    "TimedRight": {
+      "description": "Something you allowed from a card until a time.",
+      "type": "object",
+      "properties": {
+        "right": {
+          "description": "What it allows.",
+          "$ref": "#/$defs/Timed"
+        },
+        "until": {
+          "description": "When it ends.",
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "right",
+        "until"
       ]
     },
     "TimelineFind": {

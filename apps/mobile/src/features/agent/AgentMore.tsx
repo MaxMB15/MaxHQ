@@ -25,6 +25,7 @@ import type { Agent, Permission } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { AUTO_QUESTION } from "@maxhq/shared/settings/auto-mode";
 import { deleteAgents, deleteQuestion } from "@maxhq/shared/ui/delete-agents";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 import type { Screens } from "../../navigation";
 import { useLetsEach } from "../phone/everything";
@@ -58,9 +59,9 @@ import { renamesOf, useShownTitle } from "./renames";
 const show = (sheet: Sheet) => choose(sheet.title, sheet.choices, sheet.message);
 
 /** Asks first, then revokes `held` and says why when it didn't. */
-export const askRevoke = (source: PermissionSource, held: Permission): void =>
+export const askRevoke = (source: PermissionSource, view: ViewState, held: Permission): void =>
 	confirm(
-		revokeQuestion(held, Date.now()),
+		revokeQuestion(view, held, Date.now()),
 		t("Revoke"),
 		() =>
 			void revokeHeld(permissions, source, held).then((why) => {

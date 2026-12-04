@@ -1521,5 +1521,12 @@
 	"Control, asked for when you send. Click for Read.": "Control, asked for when you send. Click for Read.",
 	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} runs an older maxd, so this pill can only read.",
 	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._windows": "Cursor's own skills in %USERPROFILE%\\.cursor aren't read, so they don't show here.",
-	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Cursor's own skills in ~/.cursor aren't read, so they don't show here."
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Cursor's own skills in ~/.cursor aren't read, so they don't show here.",
+	"Test devices": "Test devices",
+	"Allowed for a time": "Allowed for a time",
+	"None of its devices host it.": "None of its devices host it.",
+	"It leases the kinds you tick, from the devices that host them.": "It leases the kinds you tick, from the devices that host them.",
+	"It asks you again once the time is up.": "It asks you again once the time is up.",
+	"{{what}}. It asks you again once the time is up.": "{{what}}. It asks you again once the time is up.",
+	"Quick picks": "Quick picks"
 }

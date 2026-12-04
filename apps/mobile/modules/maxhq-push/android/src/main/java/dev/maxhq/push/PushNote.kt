@@ -13,7 +13,8 @@ import org.json.JSONObject
  * under "e", the agent under "t", the kind under "k", "permission" under
  * "a" when the push gets its Deny button, and the notification's id under
  * "n". A permission push whose choices are a reach request's gets Allow
- * once beside Deny. The app reads the same keys as an iPhone's push, with what opened
+ * once beside Deny, and one whose choices are an access request's gets For
+ * 1 hour too. The app reads the same keys as an iPhone's push, with what opened
  * under "m", so one set of listeners serves both.
  */
 data class PushNote(
@@ -53,6 +54,15 @@ data class PushNote(
     /** A reach request's two choices, which maxd sends and nothing else. */
     private val REACH_CHOICES = setOf("allow_once", "deny")
 
+    /**
+     * The category with Allow once, For 1 hour and Deny, for a request for
+     * access an agent doesn't have, as the app names it.
+     */
+    const val ACCESS = "agent-access"
+
+    /** An access request's three choices, which maxd sends and nothing else. */
+    private val ACCESS_CHOICES = setOf("allow_once", "allow_for:60", "deny")
+
     private val CLEAR = listOf("e", "t", "k", "a", "n")
 
     /**
@@ -88,13 +98,19 @@ data class PushNote(
     /**
      * The category for a push maxd marks [a], with its [opened] message:
      * [REACH] for a permission push whose choices are a reach request's,
-     * [PERMISSION] for another permission push, and none for the rest.
+     * [ACCESS] for one whose choices are an access request's, [PERMISSION]
+     * for another permission push, and none for the rest.
      */
     internal fun categoryOf(a: String?, opened: JSONObject?): String? {
       if (a != PERMISSION) return null
       val options = opened?.optJSONArray("options") ?: return PERMISSION
       val ids = (0 until options.length()).map { options.optJSONObject(it)?.optString("id") }
-      return if (ids.size == REACH_CHOICES.size && ids.toSet() == REACH_CHOICES) REACH else PERMISSION
+      fun are(choices: Set<String>) = ids.size == choices.size && ids.toSet() == choices
+      return when {
+        are(REACH_CHOICES) -> REACH
+        are(ACCESS_CHOICES) -> ACCESS
+        else -> PERMISSION
+      }
     }
 
     /**

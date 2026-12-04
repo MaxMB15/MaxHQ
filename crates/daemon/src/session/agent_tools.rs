@@ -35,16 +35,19 @@ use maxhq_protocol::agents::{
 use maxhq_protocol::ids::{
     AgentId, AttachmentId, DeviceId, IdempotencyKey, KeyId, PermissionId, SessionId, WorkspaceId,
 };
+use maxhq_protocol::leases::TestKind;
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, ClientMessage, UserInput};
 use maxhq_protocol::model::{Activity, Agent, PermissionMode, Vendor};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::tasks::Maker;
+use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::ItemBody;
 use maxhq_protocol::Secret;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 use tracing::warn;
 
+use super::access::Wanted;
 use super::consent::{Asking, Pending};
 use super::held::Held;
 use super::holders::AgentFiles;
@@ -129,6 +132,18 @@ pub(super) struct AgentTools {
     /// agent it started, as the caller and the agent. Kept in memory, so
     /// after a restart one note may come twice.
     pub(super) woken: HashMap<(AgentId, AgentId), String>,
+    /// Calls waiting for you to let an agent lease a test device or start
+    /// an agent its grant doesn't allow. Kept in memory.
+    pub(super) access_asks: Vec<super::access::AccessAsking>,
+    /// The leases you let a lead agent open once, by kind, until the call
+    /// runs again.
+    pub(super) lease_once: HashSet<(AgentId, TestKind)>,
+    /// The starts you let go once, by their request, which pass the check
+    /// when the call runs again and where the new agent finds its place.
+    pub(super) start_once: HashSet<IdempotencyKey>,
+    /// When a permission here last changed, which clients read the
+    /// permissions again on.
+    pub(super) changed_at: Option<Timestamp>,
 }
 
 impl AgentTools {
@@ -165,6 +180,10 @@ impl AgentTools {
             last_read: HashMap::new(),
             reach_asks: Vec::new(),
             woken: HashMap::new(),
+            access_asks: Vec::new(),
+            lease_once: HashSet::new(),
+            start_once: HashSet::new(),
+            changed_at: None,
         }
     }
 
@@ -172,10 +191,27 @@ impl AgentTools {
     pub(super) fn deadline(&self) -> Option<Instant> {
         let asking = self.asking.iter().map(|asking| asking.until);
         let reach = self.reach_asks.iter().map(|asking| asking.until);
+        let access = self.access_asks.iter().map(|asking| asking.until);
         (self.waits.iter().map(|wait| wait.until))
             .chain(asking)
             .chain(reach)
+            .chain(access)
             .min()
+    }
+
+    /// When the first timed right on a grant here ends, as wall time.
+    pub(super) fn next_right_end(&self) -> Option<Timestamp> {
+        (self.permissions.values())
+            .flat_map(|permission| &permission.timed)
+            .map(|kept| kept.until)
+            .min_by_key(|until| until.0)
+    }
+
+    /// Marks that a permission here changed, at `now` or just after the
+    /// last change, so each change reads as new.
+    pub(super) fn mark_changed(&mut self, now: Timestamp) {
+        let after = self.changed_at.map_or(0, |at| at.0.saturating_add(1));
+        self.changed_at = Some(Timestamp(now.0.max(after)));
     }
 
     /// Forgets a connection's sign-in.
@@ -490,6 +526,8 @@ impl Manager {
         self.expire_consents();
         self.expire_move_cards();
         self.expire_reach_cards();
+        self.expire_access_cards();
+        self.drop_ended_rights();
         let now = self.clock.now();
         let mut ended = Vec::new();
         let mut index = 0;
@@ -807,16 +845,36 @@ impl Manager {
         // that reaches what it names, and else under the device's read
         // right. A grant that holds only pills reads under the read right.
         let reads = call.tool().only_reads() && caller.reads && self.reads_others();
-        let permission = match held {
-            Some(held) if !reads || (!holds_only_pills(&held) && check(&held, caller).is_ok()) => {
-                held
+        // An agent without a grant of its own, or with only pills, that
+        // may ask you calls under the grant a card would keep for it.
+        let asker = self.access_lead(caller, &call, device);
+        let asked = |lead: AgentId| {
+            let right = rules::asked_right(lead, self.device);
+            let caller = Calling {
+                permission: Some(right.id),
+                level: 0,
+                ..caller
+            };
+            (right, caller)
+        };
+        let only_pills = held.as_ref().is_some_and(holds_only_pills) && !reads;
+        let (permission, caller) = match (held, asker) {
+            (Some(_), Some(lead)) if only_pills => asked(lead),
+            (Some(held), _)
+                if !reads || (!holds_only_pills(&held) && check(&held, caller).is_ok()) =>
+            {
+                (held, caller)
             }
-            held if reads => rules::read_right(
-                caller.actor,
-                self.device,
-                device,
-                held.map_or(LeaveContainer::Ask, |held| held.leave_container),
+            (held, _) if reads => (
+                rules::read_right(
+                    caller.actor,
+                    self.device,
+                    device,
+                    held.map_or(LeaveContainer::Ask, |held| held.leave_container),
+                ),
+                caller,
             ),
+            (None, Some(lead)) => asked(lead),
             _ => {
                 let reason = if call.tool().leases() {
                     NO_LEASES
@@ -953,7 +1011,7 @@ impl Manager {
                 let result = self.pull_tool(caller, call);
                 self.reply_now(reply, result);
             }
-            Call::Lease(call) => self.lease_call(reply, caller, &permission, call),
+            Call::Lease(call) => self.lease_call(reply, caller, &permission, call, raw),
             Call::Note(_) => unreachable!("run above"),
         }
     }
@@ -982,6 +1040,7 @@ impl Manager {
         caller: Calling,
         permission: &Permission,
         call: LeaseCall,
+        raw: ToolCall,
     ) {
         let kind = match &call {
             LeaseCall::Open { kind, .. } => Some(*kind),
@@ -998,7 +1057,30 @@ impl Manager {
         let looks = matches!(call, LeaseCall::ListTestHosts) && caller.reads && self.reads_others();
         if !looks && let Err(refusal) = rules::check_lease(Some(permission), self.device, kind, now)
         {
-            return self.reply_now(reply, Err(refusal.to_string()));
+            let asks = matches!(refusal, rules::Refusal::TestKind(_));
+            let opens = matches!(call, LeaseCall::Open { .. });
+            // A lease you let it open once, or that it already holds, goes
+            // on while its grant asks before each lease.
+            let once = opens
+                && asks
+                && (kind.zip(caller.agent))
+                    .is_some_and(|(kind, lead)| self.agent_tools.lease_once.remove(&(lead, kind)));
+            let holds = !opens && asks && self.holds_lease(caller.actor, &call);
+            if !once && !holds {
+                let asker = self
+                    .access_asker(caller, permission)
+                    .filter(|_| opens && asks);
+                if let (Some(lead), Some(kind)) = (asker, kind) {
+                    let pending = Pending {
+                        reply,
+                        caller,
+                        call: Call::Lease(call),
+                        raw,
+                    };
+                    return self.ask_access(lead, Wanted::Lease { kind }, pending, permission);
+                }
+                return self.reply_now(reply, Err(refusal.to_string()));
+            }
         }
         let place = match &call {
             LeaseCall::Install { .. } => match caller.agent.map(|agent| self.found_place(agent)) {
@@ -1258,10 +1340,22 @@ impl Manager {
         if self.repeat(key) {
             return self.join(key, reply, Then::Started { wait: None });
         }
-        let account = match start
-            .account
+        let now = self.clock.wall();
+        // A start you let go once, or one the caller may ask you about,
+        // takes the device's first account when its grant names none.
+        let once = self.agent_tools.start_once.contains(&key);
+        let asker = self.access_asker(caller, permission);
+        let open =
+            once || asker.is_some() || rules::starts_for_a_time(permission, self.device, now);
+        let account = match (start.account)
             .or_else(|| self.first_account(permission, start.vendor, self.device))
-        {
+            .or_else(|| {
+                let first = self
+                    .default_accounts(start.vendor, self.device)
+                    .first()
+                    .copied();
+                first.filter(|_| open)
+            }) {
             Some(account) => account,
             None => return self.reply_now(reply, Err(no_account(start.vendor))),
         };
@@ -1278,7 +1372,7 @@ impl Manager {
             AgentPlace::Folder { .. } => None,
         };
         let counts = self.counts(permission, Some(account));
-        let ask = Ask::Start(rules::Start {
+        let asked = rules::Start {
             device: self.device,
             vendor: start.vendor,
             account,
@@ -1286,21 +1380,42 @@ impl Manager {
             workspace,
             mode: start.mode,
             counts,
+        };
+        // A start you let go once is checked as Always would have widened
+        // the grant, so its limits, mode and container still hold.
+        let widened = once.then(|| {
+            let mut widened = permission.clone();
+            rules::allow_start(&mut widened, &asked);
+            widened
         });
+        let checking = widened.as_ref().unwrap_or(permission);
+        let ask = Ask::Start(asked.clone());
         // The agent it takes context from is read for the brief, so it's
         // held to the caller's container as a read is.
-        let checked = rules::check(Some(permission), caller.rules(), &ask, self.clock.wall())
-            .and_then(|mode| match start.context_from {
+        let checked = rules::check(Some(checking), caller.rules(), &ask, now).and_then(|mode| {
+            match start.context_from {
                 Some(from) => {
                     let target = self.container_of(self.device, from);
                     rules::check_reach(permission, caller.rules(), self.device, target)
                         .map(|()| mode)
                 }
                 None => Ok(mode),
-            });
+            }
+        });
         let mode = match checked {
             Ok(mode) => mode,
             Err(refusal) => {
+                // A container card runs the call again, still let go once.
+                if refusal != rules::Refusal::NeedsConsent {
+                    self.agent_tools.start_once.remove(&key);
+                }
+                let want = Wanted::Start {
+                    vendor: start.vendor,
+                    account,
+                    place: place.clone(),
+                    workspace,
+                    request: key,
+                };
                 let raw = ToolCall {
                     tool: Tool::StartAgent.name().to_owned(),
                     arguments: start.arguments(),
@@ -1312,6 +1427,9 @@ impl Manager {
                     call,
                     raw,
                 };
+                if let Some(lead) = asker.filter(|_| want.asks(&refusal)) {
+                    return self.ask_access(lead, want, pending, permission);
+                }
                 return self.refuse_or_ask(refusal, pending, permission, self.device);
             }
         };
@@ -1864,6 +1982,7 @@ impl Manager {
         self.agent_tools
             .permissions
             .insert(permission.id, permission);
+        self.agent_tools.mark_changed(self.clock.wall());
         self.publish_controls();
         ActionOutcome::Done
     }
@@ -1881,9 +2000,11 @@ impl Manager {
             .filter(|key| key.permission == permission)
             .map(|key| self.key_path(key))
             .collect();
+        let now = self.clock.wall();
         let tools = &mut self.agent_tools;
         tools.permissions.remove(&permission);
         tools.started.remove(&permission);
+        tools.mark_changed(now);
         tools.keys.retain(|_, key| key.permission != permission);
         let keys = &tools.keys;
         tools.signed_in.retain(|_, signed| match signed {

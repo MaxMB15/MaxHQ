@@ -612,5 +612,17 @@
 	"Its device sends the prompt to an agent when the task runs, whether the PC is on or not.": "Das Gerät sendet den Prompt beim Ausführen der Aufgabe an einen Agenten, auch wenn der PC ausgeschaltet ist.",
 	"Its device sends the prompt to an agent when the task runs, whether the computer is on or not.": "Das Gerät sendet den Prompt beim Ausführen der Aufgabe an einen Agenten, auch wenn der Computer ausgeschaltet ist.",
 	"On the PC.": "Auf dem PC.",
-	"On the computer.": "Auf dem Computer."
+	"On the computer.": "Auf dem Computer.",
+	"Test devices": "Testgeräte",
+	"Allowed for a time": "Auf Zeit erlaubt",
+	"None of its devices host it.": "Keines seiner Geräte stellt es bereit.",
+	"{{limits}}. {{after}}": "{{limits}}. {{after}}",
+	"Ask me by default": "Standardmäßig Mich fragen",
+	"For 1 hour": "Für 1 Stunde",
+	"Change test devices on the Mac.": "Testgeräte änderst du auf dem Mac.",
+	"Change test devices on the Mac._windows": "Testgeräte änderst du auf dem PC.",
+	"Change test devices on the Mac._linux": "Testgeräte änderst du auf dem Computer.",
+	"Remove one early on the Mac.": "Vorzeitig entfernst du eines auf dem Mac.",
+	"Remove one early on the Mac._windows": "Vorzeitig entfernst du eines auf dem PC.",
+	"Remove one early on the Mac._linux": "Vorzeitig entfernst du eines auf dem Computer."
 }

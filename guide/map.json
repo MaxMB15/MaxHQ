@@ -158,7 +158,10 @@
       "id": "settings/other-agents",
       "link": "maxhq://settings/other-agents",
       "terms": [
-        "Agents can read other agents"
+        "Agents can read other agents",
+        "When an agent needs access it doesn't have",
+        "Ask me",
+        "Refuse"
       ],
       "title": "Other agents"
     },
@@ -170,6 +173,7 @@
         "Who",
         "Starts agents",
         "Reaches",
+        "Test devices",
         "Expires"
       ],
       "title": "Grants"

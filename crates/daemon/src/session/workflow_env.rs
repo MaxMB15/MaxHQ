@@ -198,6 +198,7 @@ impl Manager {
             }),
             edit: None,
             reach: None,
+            access: None,
         };
         let mut workflows: Vec<&str> = Vec::new();
         for row in &consent.rows {

@@ -7,7 +7,7 @@ import type { ControlGrant, Entity, Permission } from "@maxhq/shared/bindings";
 import { agent, device, entities, NOW, project, workspace } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
-import { heldAccess, reachedBy } from "./access";
+import { heldAccess, heldTests, reachedBy } from "./access";
 
 const view = (extra: Entity[] = []) =>
 	applySnapshot({
@@ -114,6 +114,77 @@ describe("heldAccess", () => {
 			["Website", "Can control · Project", true],
 			["Release notes", access.picks[0]!.line, false],
 		]);
+	});
+});
+
+describe("heldTests", () => {
+	const hosting = (on: string, kinds: string[]): Entity =>
+		({
+			entity: "device_settings",
+			device: on,
+			default_permission: "auto",
+			workspace_network: null,
+			workspace_pool: null,
+			test_hosts: { kinds },
+		}) as Entity;
+
+	it("shows the mode with what it does, and under Allowed each kind with its hosts", () => {
+		const v = view([hosting("mac", ["ios_simulator"]), hosting("devbox", ["ios_simulator"])]);
+		const tests = heldTests(
+			v,
+			grant({ id: "p1", tests: "allowed", test_kinds: ["ios_simulator", "linux"] }),
+			NOW
+		);
+		expect(tests.mode).toBe("Allowed");
+		expect(tests.hint).toBe(
+			"It leases these kinds without asking. Kinds you leave out still ask."
+		);
+		expect(tests.kinds).toEqual([
+			{ kind: "ios_simulator", name: "iOS Simulator", hosts: "On Mac and Devbox" },
+			{ kind: "linux", name: "Linux", hosts: "None of its devices host it." },
+		]);
+		expect(tests.timed).toEqual([]);
+	});
+
+	it("lists no kinds under Ask each time or Off, and reads an old grant by its kinds", () => {
+		const v = view();
+		const asks = heldTests(v, grant({ id: "p1", test_kinds: ["linux"], tests: "ask" }), NOW);
+		expect([asks.mode, asks.kinds]).toEqual(["Ask each time", []]);
+		const off = heldTests(v, grant({ id: "p1", test_kinds: ["linux"], tests: "off" }), NOW);
+		expect([off.mode, off.hint, off.kinds]).toEqual([
+			"Off",
+			"Lease calls are refused without asking.",
+			[],
+		]);
+		expect(heldTests(v, grant({ id: "p1" }), NOW).mode).toBe("Ask each time");
+		expect(heldTests(v, grant({ id: "p1", test_kinds: ["linux"] }), NOW).mode).toBe("Allowed");
+	});
+
+	it("lists what you allowed for a time, soonest end first, without the ended", () => {
+		const v = view();
+		const tests = heldTests(
+			v,
+			grant({
+				id: "p1",
+				timed: [
+					{ right: { type: "start", device: "devbox" }, until: NOW + 4 * 60 * 60_000 },
+					{
+						right: { type: "lease", kind: "ios_simulator", device: "mac" },
+						until: NOW + 15 * 60_000,
+					},
+					{
+						right: { type: "agent", agent: "notes", device: "devbox", level: "read" },
+						until: NOW - 1,
+					},
+				],
+			}),
+			NOW
+		);
+		expect(tests.timed.map((row) => row.title)).toEqual([
+			"iOS Simulator leases on Mac",
+			"Starting agents on Devbox",
+		]);
+		expect(tests.timed.every((row) => row.detail.startsWith("Until "))).toBe(true);
 	});
 });
 

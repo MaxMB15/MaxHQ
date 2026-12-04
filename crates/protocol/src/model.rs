@@ -1255,6 +1255,13 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::pictures::PictureSettings::is_default"
     )]
     pub pictures: Box<crate::pictures::PictureSettings>,
+    /// What happens when an agent here needs access its grant doesn't
+    /// give, or has no grant: a test device, starting an agent, or
+    /// reaching another agent. A `maxd` from before
+    /// [`crate::message::ACCESS_ASK_SINCE`] leaves it out, which reads as
+    /// [`MissingAccess::Ask`].
+    #[serde(default, skip_serializing_if = "MissingAccess::is_ask")]
+    pub missing_access: MissingAccess,
 }
 
 impl DeviceSettings {
@@ -1296,6 +1303,7 @@ impl DeviceSettings {
             windows_shell,
             agent_limits,
             pictures,
+            missing_access,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1443,6 +1451,11 @@ impl DeviceSettings {
                 value: pictures.clone(),
             });
         }
+        if differs(&|old| old.missing_access == *missing_access) {
+            changes.push(Change::MissingAccess {
+                value: *missing_access,
+            });
+        }
         changes
     }
 
@@ -1483,6 +1496,7 @@ impl DeviceSettings {
             DeviceSettingChange::WindowsShell { value } => self.windows_shell = value,
             DeviceSettingChange::AgentLimits { value } => self.agent_limits = value,
             DeviceSettingChange::Pictures { value } => self.pictures = value,
+            DeviceSettingChange::MissingAccess { value } => self.missing_access = value,
         }
     }
 
@@ -1561,6 +1575,7 @@ impl DeviceSettingChange {
             Self::WindowsShell { .. } => crate::message::WINDOWS_SHELL_SINCE,
             Self::AgentLimits { .. } => crate::message::AGENT_LIMITS_SINCE,
             Self::Pictures { .. } => crate::message::PICTURE_SETTINGS_SINCE,
+            Self::MissingAccess { .. } => crate::message::ACCESS_ASK_SINCE,
             _ => 26,
         }
     }
@@ -1734,6 +1749,32 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: Box<crate::pictures::PictureSettings>,
     },
+    /// See [`DeviceSettings::missing_access`].
+    MissingAccess {
+        /// What it becomes.
+        value: MissingAccess,
+    },
+}
+
+/// What `maxd` does when an agent needs access it doesn't have.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MissingAccess {
+    /// Holds the call and asks you on a card in the agent's feed.
+    #[default]
+    Ask,
+    /// Refuses the call without asking.
+    Refuse,
+}
+
+impl MissingAccess {
+    /// Whether it asks you, as it does by default.
+    #[must_use]
+    pub fn is_ask(&self) -> bool {
+        *self == Self::Ask
+    }
 }
 
 /// How readily new agents go to a device when you don't pick one.

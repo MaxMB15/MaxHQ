@@ -251,6 +251,7 @@ impl Manager {
             remember: None,
             edit: None,
             reach: None,
+            access: None,
         };
         let summary: String = format!("Approve the task {name}?")
             .chars()

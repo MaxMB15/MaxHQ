@@ -1418,5 +1418,7 @@
 	"Who": "Quién",
 	"Open {{name}}'s access": "Abrir el acceso de {{name}}",
 	"Agents allowed to run or reach agents": "Agentes con permiso para ejecutar o llegar a agentes",
-	"Give access from the agent's menu": "Da acceso desde el menú del agente"
+	"Give access from the agent's menu": "Da acceso desde el menú del agente",
+	"Test devices": "Dispositivos de prueba",
+	"A test device, starting an agent, or reaching an agent its access doesn't cover. Ask me is the default.": "Un dispositivo de prueba, iniciar un agente o llegar a un agente que su acceso no cubre. Preguntarme es la opción predeterminada."
 }

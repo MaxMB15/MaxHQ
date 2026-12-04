@@ -11,6 +11,7 @@ import {
 	accountChoices,
 	commandLine,
 	heldBy,
+	holdsOnlyPills,
 	keyNameError,
 	limitsDraft,
 	limitsFrom,
@@ -132,6 +133,48 @@ describe("permission scope", () => {
 				days: "7",
 			});
 		}
+	});
+
+	it("saves a grant with starts off without vendors, accounts or places", () => {
+		const draft = scopeDraft(undefined, AGENT_DEFAULTS, ["mac"], NOW);
+		const bare = { ...draft, vendors: [], accounts: [], places: [] };
+		expect("ok" in permissionFrom(bare, who, NOW, false)).toBe(true);
+		expect(permissionFrom({ ...bare, devices: [] }, who, NOW, false)).toEqual({
+			error: "Pick at least one device.",
+		});
+		expect(permissionFrom(bare, who, NOW)).toEqual({ error: "Pick at least one vendor." });
+	});
+
+	it("tells a grant that holds only pills from one you set up", () => {
+		const pills: Permission = {
+			...permission,
+			reach: "own",
+			starts: false,
+			test_kinds: [],
+			picks: [
+				{
+					target: { type: "agent", agent: "a2", device: "mac" },
+					level: "read",
+					pill: { at: NOW },
+				},
+			],
+		};
+		expect(holdsOnlyPills(pills)).toBe(true);
+		expect(holdsOnlyPills({ ...pills, tests: "ask" })).toBe(false);
+		expect(holdsOnlyPills({ ...pills, test_kinds: ["ios_simulator"] })).toBe(false);
+		expect(
+			holdsOnlyPills({
+				...pills,
+				timed: [{ right: { type: "start", device: "mac" }, until: NOW + DAY }],
+			})
+		).toBe(false);
+		expect(holdsOnlyPills({ ...pills, starts: true })).toBe(false);
+		expect(
+			holdsOnlyPills({
+				...pills,
+				picks: [{ target: { type: "agent", agent: "a2", device: "mac" }, level: "read" }],
+			})
+		).toBe(false);
 	});
 
 	it("finds the permission an agent holds", () => {

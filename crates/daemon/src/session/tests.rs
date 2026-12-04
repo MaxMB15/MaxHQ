@@ -27,8 +27,8 @@ use maxhq_protocol::message::{
 use maxhq_protocol::model::{
     Account, Activity, Agent, AgentLink, CloneProgress, CloneStage, CloneState, CommandRule,
     CommandRules, Control, Device, DeviceSettings, EditKind, HiddenProjects, LoginKind,
-    ModelChoice, PauseReason, PermissionMode, ProjectSettings, Usage, UsagePeriod, UsageSource,
-    UsageWindow, Vendor, WorkspaceLocation,
+    MissingAccess, ModelChoice, PauseReason, PermissionMode, ProjectSettings, Usage, UsagePeriod,
+    UsageSource, UsageWindow, Vendor, WorkspaceLocation,
 };
 use maxhq_protocol::pictures::{PictureLimit, PictureSettings};
 use maxhq_protocol::state::{Change, Entity, EntityKey, Seq};
@@ -57,6 +57,7 @@ const WAIT: Duration = Duration::from_secs(5);
 /// How long a test waits to be sure something didn't happen.
 const QUIET: Duration = Duration::from_millis(50);
 
+mod access;
 mod agent_limits;
 mod agents;
 mod automated;
@@ -550,6 +551,21 @@ impl Harness {
     async fn read_others(&mut self, on: bool) {
         let settings = DeviceSettings {
             read_other_agents: on,
+            ..hub::default_settings(&device())
+        };
+        let outcome = self
+            .act(|key| ClientMessage::SetDeviceSettings {
+                key,
+                settings: Box::new(settings),
+            })
+            .await;
+        assert_eq!(outcome, ActionOutcome::Done);
+    }
+
+    /// Sets what this device does when an agent needs access it doesn't have.
+    async fn missing_access(&mut self, value: MissingAccess) {
+        let settings = DeviceSettings {
+            missing_access: value,
             ..hub::default_settings(&device())
         };
         let outcome = self
@@ -2424,6 +2440,7 @@ async fn device_settings_are_stored_and_published() {
             },
             ..Default::default()
         }),
+        missing_access: Default::default(),
         read_other_agents: true,
         dispatcher_acts: true,
         chat_gap_minutes: 30,

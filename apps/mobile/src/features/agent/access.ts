@@ -7,7 +7,7 @@
 // Mac, so the page shows them, and the phone revokes the grant or takes
 // back control given with a pill.
 
-import { t } from "@maxhq/shared/i18n";
+import { formatList, t } from "@maxhq/shared/i18n";
 
 import {
 	activePicks,
@@ -15,6 +15,7 @@ import {
 	expiresLine,
 	holderName,
 	isWide,
+	kindHosts,
 	levelWord,
 	pickLevel,
 	pickTitle,
@@ -22,10 +23,15 @@ import {
 	reachersOf,
 	reachWord,
 	startsLine,
+	TEST_DEVICES,
+	testDevices,
+	type TimedRow,
+	timedRows,
 	wideWarning,
 } from "@maxhq/shared/agent-access/grant";
-import type { Agent, Permission, Timestamp } from "@maxhq/shared/bindings";
+import type { Agent, Permission, TestKind, Timestamp } from "@maxhq/shared/bindings";
 import { formatWhen } from "@maxhq/shared/status/format";
+import { kindLabel } from "@maxhq/shared/test-hosts/hosts";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { type TakeBackOf, takeBackQuestion } from "./control-chips";
@@ -89,6 +95,52 @@ export const heldAccess = (
 		};
 	}),
 });
+
+/** A kind of test device a grant leases without asking, and where. */
+export type HeldKind = {
+	readonly kind: TestKind;
+	/** Such as "iOS Simulator". */
+	readonly name: string;
+	/** The grant's devices that host it: "On Mac and Devbox", or that none does. */
+	readonly hosts: string;
+};
+
+/** A grant's test devices and what you allowed for a time, as its page shows them. */
+export type HeldTests = {
+	/** Ask each time, Allowed or Off. */
+	readonly mode: string;
+	/** What the mode does. */
+	readonly hint: string;
+	/** Under Allowed, the kinds it leases without asking. */
+	readonly kinds: readonly HeldKind[];
+	/** What you allowed for a time from a card, soonest end first. */
+	readonly timed: readonly TimedRow[];
+};
+
+/** The test devices `held` leases and the rights you gave it for a time, in words. */
+export const heldTests = (view: ViewState, held: Permission, now: Timestamp): HeldTests => {
+	const mode = testDevices(held);
+	const choice = TEST_DEVICES.find((one) => one.value === mode) ?? TEST_DEVICES[0]!;
+	return {
+		mode: choice.label,
+		hint: choice.hint,
+		kinds:
+			mode === "allowed"
+				? (held.test_kinds ?? []).map((kind) => {
+						const hosts = kindHosts(view, held.devices, kind);
+						return {
+							kind,
+							name: kindLabel(kind),
+							hosts:
+								hosts.length > 0
+									? t("On {{device}}", { device: formatList(hosts) })
+									: t("None of its devices host it."),
+						};
+					})
+				: [],
+		timed: timedRows(view, held.timed ?? [], now),
+	};
+};
 
 /** Who can reach `agent`, each with how, and Take back for a pill's control. */
 export const reachedBy = (

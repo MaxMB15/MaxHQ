@@ -30,11 +30,25 @@ struct PushMessage: Codable, Equatable {
         return Set(options.map(\.id)) == ["allow_once", "deny"]
     }
 
+    /// The category of a request for access an agent doesn't have, which
+    /// shows Allow once, For 1 hour and Deny, as the app names it.
+    static let accessCategory = "agent-access"
+
+    /// Whether it's a request for access: maxd sends one as a permission
+    /// push whose choices are Allow once, a time limit of an hour and Deny
+    /// and nothing else. Always never comes from a notification.
+    var isAccess: Bool {
+        guard let options, options.count == 3 else { return false }
+        return Set(options.map(\.id)) == ["allow_once", "allow_for:60", "deny"]
+    }
+
     /// The category to show it in: a permission push that's a request to
-    /// reach another agent gets Allow once beside Deny, and the rest keep
-    /// the one maxd sent.
+    /// reach another agent gets Allow once beside Deny, one that asks for
+    /// access gets For 1 hour too, and the rest keep the one maxd sent.
     func category(for sent: String) -> String {
-        sent == "permission" && isReach ? Self.reachCategory : sent
+        guard sent == "permission" else { return sent }
+        if isReach { return Self.reachCategory }
+        return isAccess ? Self.accessCategory : sent
     }
 }
 

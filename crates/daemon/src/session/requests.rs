@@ -653,6 +653,8 @@ impl Manager {
                 self.answer_move_card(conn, key, event, &answer, by)
             } else if self.is_reach_card(event) {
                 self.answer_reach_card(conn, key, event, &answer, by)
+            } else if self.is_access_card(event) {
+                self.answer_access_card(conn, key, event, &answer, by)
             } else if self.needs_switch_answer(conn, agent, event, &answer) {
                 AnswerOutcome::UnknownEvent
             } else if open.ours {
@@ -783,7 +785,10 @@ impl Manager {
         if !dispatcher && self.in_dispatcher_folder(info.workspace, info.guest, &info.cwd) {
             return Some(refused(super::dispatcher::OWN_FOLDER));
         }
+        // A start you let go once on a card isn't checked again.
+        let once = self.agent_tools.start_once.remove(&key);
         if let Some(origin) = &spec.origin
+            && !once
             && let Err(reason) = self.still_allowed(origin, &spec, info.workspace)
         {
             return Some(refused(reason));

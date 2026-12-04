@@ -493,6 +493,7 @@ fn move_question(departure: &Departure, check: &MoveCheck, shown: &Shown) -> (St
         remember: None,
         edit: None,
         reach: None,
+        access: None,
     };
     let choice = |label: String, description: String| QuestionOption {
         label,

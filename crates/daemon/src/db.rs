@@ -2266,6 +2266,7 @@ mod tests {
             windows_shell: Default::default(),
             agent_limits: Default::default(),
             pictures: Default::default(),
+            missing_access: Default::default(),
             read_other_agents: true,
             dispatcher_acts: true,
             chat_gap_minutes: 30,

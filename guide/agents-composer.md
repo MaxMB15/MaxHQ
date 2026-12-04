@@ -322,7 +322,7 @@ Claude Code sees these tools in an MCP server named maxhq. Codex sees them with 
 <!-- id: agents-composer/tools-run-agents -->
 <!-- covers: tool/list_targets tool/list_agents tool/start_agent tool/send_agent tool/wait_agent tool/interrupt_agent tool/move_agent -->
 
-An agent can start and manage other agents once you allow it. Open its **More** menu and pick **Agent access**, which also sets which agents it can reach. A device whose maxd is older says **Allow to run agents**, and later **Change what it can run**. See [Permissions](permissions.md).
+An agent can start and manage other agents, and lease test devices, once you allow it. Until then it asks you on a card in its feed each time. Open its **More** menu and pick **Agent access**, which also sets which agents it can reach and which test devices it may lease. A device whose maxd is older says **Allow to run agents**, and later **Change what it can run**. See [Permissions](permissions.md).
 
 With the permission, the agent gets these tools:
 

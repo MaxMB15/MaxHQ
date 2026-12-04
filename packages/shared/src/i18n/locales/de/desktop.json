@@ -1521,5 +1521,12 @@
 	"Control, asked for when you send. Click for Read.": "Kontrolle, wird beim Senden verlangt. Klicke für Lesen.",
 	"{{device}} runs an older maxd, so this pill can only read.": "{{device}} läuft mit einem älteren maxd, daher kann dieser Baustein nur lesen.",
 	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._windows": "Cursors eigene Skills in %USERPROFILE%\\.cursor werden nicht gelesen und erscheinen daher hier nicht.",
-	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Cursors eigene Skills in ~/.cursor werden nicht gelesen und erscheinen daher hier nicht."
+	"Cursor's own skills in ~/.cursor on this Mac aren't read, so they don't show here._linux": "Cursors eigene Skills in ~/.cursor werden nicht gelesen und erscheinen daher hier nicht.",
+	"Test devices": "Testgeräte",
+	"Allowed for a time": "Auf Zeit erlaubt",
+	"None of its devices host it.": "Keines seiner Geräte stellt es bereit.",
+	"It leases the kinds you tick, from the devices that host them.": "Es mietet die Arten, die du ankreuzt, auf den Geräten, die sie bereitstellen.",
+	"It asks you again once the time is up.": "Sobald die Zeit um ist, fragt es dich erneut.",
+	"{{what}}. It asks you again once the time is up.": "{{what}}. Sobald die Zeit um ist, fragt es dich erneut.",
+	"Quick picks": "Schnellauswahl"
 }
