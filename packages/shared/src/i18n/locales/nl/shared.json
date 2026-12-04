@@ -625,8 +625,6 @@
 	"{{count, number}} agent_other": "{{count, number}} agents",
 	"{{count, number}} line_one": "{{count, number}} regel",
 	"{{count, number}} line_other": "{{count, number}} regels",
-	"{{count, number}} tab_one": "{{count, number}} tabblad",
-	"{{count, number}} tab_other": "{{count, number}} tabbladen",
 	"{{count, number}} more picture_one": "{{count, number}} extra afbeelding",
 	"{{count, number}} more picture_other": "{{count, number}} extra afbeeldingen",
 	"{{count, number}} tool call_one": "{{count, number}} toolaanroep",

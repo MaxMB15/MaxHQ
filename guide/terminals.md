@@ -25,7 +25,11 @@ These open the panel on the Agent shell too, and start it when there's none yet:
 - In shell mode, click `` ⌃` `` full terminal at the end of the hints.
 - Click the Agent shell pill in the composer.
 
-While the panel is hidden and one of its tabs still runs a command, a line under the composer says so, such as "Terminal · pnpm dev running · 2 tabs". Click it to open the panel on that tab.
+The terminal button sits beside the paperclip in the composer's bottom row. Click it to show or hide the panel, as `` ⌃` `` does. It also says what the panel's tabs do, even while the panel is hidden:
+
+- While a tab runs a command, a green dot and the command, such as "pnpm dev". With more tabs running one, it adds how many, such as "pnpm dev +1".
+- While a tab asks for a password, an amber lock and Password. Click it to open the panel on that tab.
+- In a narrow pane, only the dot or the lock stays. Hold the pointer over the button to read the rest.
 
 A device whose maxd is too old says "Terminals need a newer maxd on" it, and shows none of these.
 
