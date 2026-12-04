@@ -19,11 +19,12 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::{RunOutput, TestHostBackend, TestKind};
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
 use serde::Deserialize;
 
 use super::backend::{Built, LeaseTarget, TestBackend};
 use super::detect::{self, Ready};
+use super::sim_keys::{Keyboard, SimKeys, SimScreen};
 use crate::agent_device::allow::Platform;
 use crate::agent_device::{self, process, AgentDevice, Config, Target, VERSION};
 
@@ -68,6 +69,14 @@ const MAX_SIMCTL_OUTPUT: usize = 4 * 1024 * 1024;
 /// installed CLI and Node. Names and sizes under your home folder stay
 /// visible, so paths resolve.
 ///
+/// `/bin/ps` runs outside the profile. It's setuid, and macOS refuses to
+/// start a setuid program inside a sandbox, but agent-device's `logs`
+/// marks the log stream it starts as its own with `/bin/ps -p <pid> -o
+/// lstart=` and refuses to stream without that mark. Outside the profile
+/// `ps` runs as root, so it can also read root's processes. Only
+/// agent-device can start it: a lease has no shell, and runs only the
+/// agent-device subcommands on the allowlist.
+///
 /// `sandbox-exec` fills the parameters in: `HOME`, `STATE`, `TOOLS` and
 /// `NODE`, each a real path.
 pub const SEATBELT_PROFILE: &str = r#"(version 1)
@@ -83,6 +92,7 @@ pub const SEATBELT_PROFILE: &str = r#"(version 1)
 (allow file-read*
   (subpath (param "TOOLS"))
   (subpath (param "NODE")))
+(allow process-exec (literal "/bin/ps") (with no-sandbox))
 "#;
 
 /// Runs `xcrun simctl`. Tests give it fake answers, so no test boots a
@@ -251,6 +261,8 @@ pub struct MacHost {
     sandbox: bool,
     /// agent-device, made with the Node detection found.
     agent: tokio::sync::Mutex<Option<Arc<AgentDevice>>>,
+    /// Keys and turns.
+    screen: SimScreen,
 }
 
 impl MacHost {
@@ -260,12 +272,15 @@ impl MacHost {
     pub fn on_this_mac(data: &Path) -> Self {
         let find: Find =
             Arc::new(|| detect::ready(TestKind::IosSimulator, TestHostBackend::MacHost).boxed());
+        let places = Config::under(data, HOST);
+        let keyboard = Arc::new(SimKeys::under(&places.tools));
         Self::new(
             Arc::new(HostXcrun),
             find,
             data.join("test-hosts").join(HOST),
-            Config::under(data, HOST),
+            places,
             true,
+            keyboard,
         )
     }
 
@@ -275,6 +290,7 @@ impl MacHost {
         folder: PathBuf,
         places: Config,
         sandbox: bool,
+        keyboard: Arc<dyn Keyboard>,
     ) -> Self {
         Self {
             xcrun,
@@ -283,6 +299,7 @@ impl MacHost {
             places,
             sandbox,
             agent: tokio::sync::Mutex::new(None),
+            screen: SimScreen::new(keyboard),
         }
     }
 
@@ -367,9 +384,9 @@ impl MacHost {
     async fn end(&self, on: &LeaseTarget) -> Result<(), String> {
         let closed = match self.agent(false).await {
             Ok(agent) => {
-                agent
-                    .close(&target(on), &agent_device::session(on.lease))
-                    .await
+                let session = agent_device::session(on.lease);
+                self.screen.upright(&agent, &target(on), &session).await;
+                agent.close(&target(on), &session).await
             }
             Err(error) => Err(error),
         };
@@ -519,6 +536,32 @@ impl TestBackend for MacHost {
             let agent = self.agent(false).await?;
             let session = agent_device::session(on.lease);
             agent.screenshot(&target(on), &session).await
+        }
+        .boxed()
+    }
+
+    fn keys<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        keys: &'a [KeyPress],
+        repeat: u16,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        self.screen.keys(&on.target, keys, repeat, timeout).boxed()
+    }
+
+    fn rotate<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        to: Option<Orientation>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Orientation, String>> {
+        async move {
+            let agent = self.agent(false).await?;
+            let session = agent_device::session(on.lease);
+            self.screen
+                .rotate(&agent, &target(on), &session, to, timeout)
+                .await
         }
         .boxed()
     }

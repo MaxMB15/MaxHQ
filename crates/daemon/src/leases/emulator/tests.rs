@@ -27,6 +27,12 @@ struct Script {
     avd: String,
     /// Whether `adb devices` lists the emulator.
     listed: bool,
+    /// The Android API the emulator runs.
+    sdk: u32,
+    /// Android's `user_rotation` of the screen.
+    rotation: u8,
+    /// Whether the app on screen keeps it from turning.
+    pinned: bool,
     input: Option<String>,
     env: Vec<(String, String)>,
     log: Vec<String>,
@@ -72,6 +78,9 @@ impl FakeAndroid {
             busy: Vec::new(),
             avd: AVD.into(),
             listed: false,
+            sdk: 35,
+            rotation: 0,
+            pinned: false,
             input: None,
             env: Vec::new(),
             log: Vec::new(),
@@ -148,6 +157,17 @@ impl Android for FakeAndroid {
                 Ok("OK".to_owned())
             }
             [.., "avd", "name"] => Ok(format!("{}\nOK", script.avd)),
+            [.., "getprop", "ro.build.version.sdk"] => Ok(script.sdk.to_string()),
+            [.., "dumpsys", "display"] => Ok(format!(
+                "Display Devices: size=1\n  mCurrentOrientation={}\n",
+                script.rotation
+            )),
+            [.., "shell", line] if line.starts_with("settings put system") => {
+                if !script.pinned {
+                    script.rotation = line.rsplit(' ').next().unwrap().parse().unwrap();
+                }
+                Ok(String::new())
+            }
             ["devices"] => Ok(if script.listed {
                 "List of devices attached\nemulator-5680\tdevice".to_owned()
             } else {
@@ -482,6 +502,136 @@ async fn lease_calls_drive_the_serial_through_agent_device() {
             format!("drive install emulator-5680 {session} /lease/app.apk"),
         ]
     );
+}
+
+/// A lease on a built emulator, with the log cleared.
+async fn leased(fx: &Fixture) -> LeaseTarget {
+    fx.build().await.unwrap();
+    let on = LeaseTarget {
+        lease: LeaseId::generate(),
+        target: fx.start(&fx.emulator).await.unwrap(),
+    };
+    fx.clear();
+    on
+}
+
+fn presses(texts: &[&str]) -> Vec<KeyPress> {
+    texts
+        .iter()
+        .map(|text| KeyPress::parse(text).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn keys_go_to_the_serial_as_input_events() {
+    let fx = Fixture::new();
+    let on = leased(&fx).await;
+    let wait = Duration::from_secs(30);
+
+    fx.emulator
+        .keys(&on, &presses(&["Backspace"]), 3, wait)
+        .await
+        .unwrap();
+    fx.emulator
+        .keys(&on, &presses(&["Ctrl+A", "Delete"]), 1, wait)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        fx.android.log(),
+        [
+            "run adb -s emulator-5680 shell input keyevent 67 67 67",
+            "run adb -s emulator-5680 shell getprop ro.build.version.sdk",
+            "run adb -s emulator-5680 shell input keycombination 113 29 && input keyevent 112",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_emulator_before_android_13_takes_only_plain_keys() {
+    let fx = Fixture::new();
+    let on = leased(&fx).await;
+    fx.android.script().sdk = 30;
+    let wait = Duration::from_secs(30);
+
+    let err = fx
+        .emulator
+        .keys(&on, &presses(&["Cmd+Z"]), 1, wait)
+        .await
+        .unwrap_err();
+    assert_eq!(err, too_old(30));
+    fx.emulator
+        .keys(&on, &presses(&["Enter"]), 1, wait)
+        .await
+        .unwrap();
+
+    let typed: Vec<String> = fx
+        .android
+        .log()
+        .into_iter()
+        .filter(|line| line.contains(" input "))
+        .collect();
+    assert_eq!(typed, ["run adb -s emulator-5680 shell input keyevent 66"]);
+}
+
+#[tokio::test]
+async fn a_turn_sets_the_rotation_and_reads_it_back() {
+    let fx = Fixture::new();
+    let on = leased(&fx).await;
+    let wait = Duration::from_secs(30);
+
+    let now = fx
+        .emulator
+        .rotate(&on, Some(Orientation::LandscapeLeft), wait)
+        .await;
+    assert_eq!(now, Ok(Orientation::LandscapeLeft));
+    let now = fx.emulator.rotate(&on, None, wait).await;
+    assert_eq!(now, Ok(Orientation::LandscapeLeft));
+
+    assert_eq!(
+        fx.android.log(),
+        [
+            "run adb -s emulator-5680 shell settings put system accelerometer_rotation 0 && \
+             settings put system user_rotation 1",
+            "run adb -s emulator-5680 shell dumpsys display",
+            "run adb -s emulator-5680 shell dumpsys display",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_turn_the_app_holds_back_says_so_once_it_has_waited() {
+    let fx = Fixture::new();
+    let on = leased(&fx).await;
+    fx.android.script().pinned = true;
+    let emulator = fx.emulator.clone();
+
+    let err = fx
+        .run(async move {
+            emulator
+                .rotate(
+                    &on,
+                    Some(Orientation::LandscapeRight),
+                    Duration::from_secs(30),
+                )
+                .await
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        err,
+        "The emulator didn't turn to landscape-right: the screen stays portrait, so the app on \
+         screen may fix its orientation."
+    );
+    let reads = fx
+        .android
+        .log()
+        .iter()
+        .filter(|line| line.ends_with("dumpsys display"))
+        .count();
+    // It looked again as the clock moved on before it gave up.
+    assert!(reads > 1, "{reads}");
 }
 
 #[tokio::test]

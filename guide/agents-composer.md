@@ -372,7 +372,7 @@ An agent can borrow a test machine, such as an iOS Simulator, an Android emulato
 
 - **List test hosts** shows which kinds each device offers.
 - **Lease a test machine** starts one for the agent.
-- **Run a command on a leased machine** and **Screenshot a leased machine** drive it.
+- **Run a command on a leased machine** and **Screenshot a leased machine** drive it. On a Simulator or emulator, the run tool also presses keys, such as Backspace ten times, Cmd+Z or Shift+Left, and turns the screen to portrait or landscape or says which way it is.
 - **Install an app on a leased machine** installs an .app or .ipa on a Simulator, an .apk on an emulator, or any file or folder on Linux, up to 4 GiB.
 - **End a lease** gives the machine back.
 

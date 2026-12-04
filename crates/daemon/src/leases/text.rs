@@ -6,7 +6,8 @@
 
 use maxhq_core::leases::MAX_OUTPUT_BYTES;
 use maxhq_protocol::leases::{
-    LeaseEnd, LeaseState, RunOutput, TestHost, TestHostBackend, TestHostState, TestKind, TestLease,
+    KeyPress, LeaseEnd, LeaseState, Orientation, RunOutput, TestHost, TestHostBackend,
+    TestHostState, TestKind, TestLease,
 };
 
 /// What a kind is called, as the app calls it.
@@ -104,6 +105,46 @@ pub fn run_output(output: &RunOutput, timeout_seconds: u32) -> String {
     text
 }
 
+/// What a call that pressed keys says.
+pub fn pressed(keys: &[KeyPress], repeat: u16) -> String {
+    let names = keys
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    match (keys.len(), repeat) {
+        (_, 1) => format!("Pressed {names}."),
+        (1, times) => format!("Pressed {names} {times} times."),
+        (_, times) => format!("Pressed {names}, {times} times over."),
+    }
+}
+
+/// The command a key call shows as in the app's recent commands.
+pub fn keys_command(keys: &[KeyPress], repeat: u16) -> Vec<String> {
+    let mut words = vec!["keys".to_owned()];
+    words.extend(keys.iter().map(ToString::to_string));
+    if repeat > 1 {
+        words.extend(["--repeat".to_owned(), repeat.to_string()]);
+    }
+    words
+}
+
+/// What a call that turned the screen, or asked which way it is, says.
+pub fn turned(to: Option<Orientation>, now: Orientation) -> String {
+    match to {
+        Some(_) => format!("Turned the screen to {}.", now.name()),
+        None => format!("The screen is {}.", now.name()),
+    }
+}
+
+/// The command a turn shows as in the app's recent commands.
+pub fn rotate_command(to: Option<Orientation>) -> Vec<String> {
+    vec![
+        "orientation".to_owned(),
+        to.map_or("current", Orientation::name).to_owned(),
+    ]
+}
+
 /// How to drive a ready lease's machine.
 pub fn quick_start(lease: &TestLease, minutes: u16, idle_minutes: u16) -> String {
     let id = lease.id;
@@ -113,6 +154,11 @@ pub fn quick_start(lease: &TestLease, minutes: u16, idle_minutes: u16) -> String
          {idle_minutes} minutes without a call. Call lease_close with it when you're done.",
         kind_label(lease.kind)
     );
+    let select_all = if lease.kind == TestKind::AndroidEmulator {
+        "Ctrl+A"
+    } else {
+        "Cmd+A"
+    };
     let body = if lease.kind == TestKind::Linux {
         "Run one program at a time with lease_run, such as [\"uname\", \"-a\"]. Copy a build in \
          with lease_install."
@@ -126,6 +172,9 @@ pub fn quick_start(lease: &TestLease, minutes: u16, idle_minutes: u16) -> String
              - [\"snapshot\", \"-i\"] lists what's on screen with @eN refs.\n\
              - [\"press\", \"@e3\"] and [\"fill\", \"@e5\", \"text\"] act on a ref.\n\
              - [\"alert\", \"accept\"], [\"back\"] and [\"home\"] do what they say.\n\
+             - {{\"keys\": [\"{select_all}\", \"Backspace\"]}} in place of a command presses \
+             keys, \"repeat\" presses them more than once, and {{\"orientation\": \
+             \"landscape-left\"}} turns the screen.\n\
              Prefer refs from a snapshot to coordinates. Install a build with lease_install and \
              look at the screen with lease_screenshot. Don't use simctl or adb for these; they \
              don't reach lease {id}."

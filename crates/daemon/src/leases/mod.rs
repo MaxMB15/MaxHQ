@@ -15,11 +15,14 @@ pub mod emulator;
 #[cfg(test)]
 mod fake;
 pub mod incus;
+pub mod input;
 mod lease;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod mac_host;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod mac_vm;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub mod sim_keys;
 pub mod store;
 #[cfg(test)]
 mod tests;

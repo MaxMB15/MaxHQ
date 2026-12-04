@@ -11,10 +11,11 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::{RunOutput, TestHostBackend, TestKind};
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
 use tokio::sync::watch;
 
 use super::backend::{Built, LeaseTarget, TestBackend};
+use super::input::{NO_KEYS, NO_TURNS};
 
 /// What the fake answers, and what it was asked.
 #[derive(Default)]
@@ -29,6 +30,8 @@ pub struct Script {
     pub reset_fails: Option<String>,
     /// The PNG a screenshot answers.
     pub screen: Vec<u8>,
+    /// Which way the screen is, none for portrait.
+    pub turned: Option<Orientation>,
     /// Each call, in order.
     pub log: Vec<String>,
 }
@@ -79,6 +82,14 @@ impl FakeBackend {
 
     fn fails(&self, pick: impl Fn(&Script) -> Option<String>) -> Result<(), String> {
         pick(&self.script()).map_or(Ok(()), Err)
+    }
+
+    /// Whether it's a Simulator or emulator, which press keys and turn.
+    fn has_a_screen(&self) -> bool {
+        matches!(
+            self.kind,
+            TestKind::IosSimulator | TestKind::AndroidEmulator
+        )
     }
 }
 
@@ -131,6 +142,43 @@ impl TestBackend for FakeBackend {
                 truncated: false,
                 timed_out: false,
             })
+        })
+    }
+
+    fn keys<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        keys: &'a [KeyPress],
+        repeat: u16,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            if !self.has_a_screen() {
+                return Err(NO_KEYS.to_owned());
+            }
+            let keys: Vec<String> = keys.iter().map(ToString::to_string).collect();
+            self.note(format!("keys {} {} x{repeat}", on.target, keys.join(" ")));
+            Ok(())
+        })
+    }
+
+    fn rotate<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        to: Option<Orientation>,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Orientation, String>> {
+        Box::pin(async move {
+            if !self.has_a_screen() {
+                return Err(NO_TURNS.to_owned());
+            }
+            let named = to.map_or("current", Orientation::name);
+            self.note(format!("rotate {} {named}", on.target));
+            let mut script = self.script();
+            if to.is_some() {
+                script.turned = to;
+            }
+            Ok(script.turned.unwrap_or(Orientation::Portrait))
         })
     }
 

@@ -10,7 +10,7 @@ use base64::Engine as _;
 use futures::future::BoxFuture;
 use maxhq_protocol::guest::{GuestToHost, HostToGuest};
 use maxhq_protocol::ids::LeaseId;
-use maxhq_protocol::leases::RunOutput;
+use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput};
 
 use crate::transfer::MakeRequest;
 
@@ -38,7 +38,7 @@ pub(super) async fn run<G: Guest + ?Sized>(
     timeout: Duration,
 ) -> Result<RunOutput, String> {
     let command = command.to_vec();
-    let timeout_seconds = u32::try_from(timeout.as_secs()).unwrap_or(u32::MAX);
+    let timeout_seconds = seconds(timeout);
     let make = Box::new(move |req| HostToGuest::LeaseRun {
         req,
         lease,
@@ -49,6 +49,54 @@ pub(super) async fn run<G: Guest + ?Sized>(
         GuestToHost::LeaseRan { result, .. } => result,
         _ => Err(WRONG.to_owned()),
     }
+}
+
+/// Presses `keys`, `repeat` times over, for `lease`.
+pub(super) async fn keys<G: Guest + ?Sized>(
+    guest: &G,
+    lease: LeaseId,
+    keys: &[KeyPress],
+    repeat: u16,
+    timeout: Duration,
+) -> Result<(), String> {
+    let keys = keys.to_vec();
+    let timeout_seconds = seconds(timeout);
+    let make = Box::new(move |req| HostToGuest::LeaseKeys {
+        req,
+        lease,
+        keys,
+        repeat,
+        timeout_seconds,
+    });
+    match guest.ask(timeout + RUN_SLACK, make).await? {
+        GuestToHost::LeaseDone { result, .. } => result,
+        _ => Err(WRONG.to_owned()),
+    }
+}
+
+/// Turns `lease`'s screen to `to`, or says which way it is when `to` is
+/// none.
+pub(super) async fn rotate<G: Guest + ?Sized>(
+    guest: &G,
+    lease: LeaseId,
+    to: Option<Orientation>,
+    timeout: Duration,
+) -> Result<Orientation, String> {
+    let timeout_seconds = seconds(timeout);
+    let make = Box::new(move |req| HostToGuest::LeaseRotate {
+        req,
+        lease,
+        to,
+        timeout_seconds,
+    });
+    match guest.ask(timeout + RUN_SLACK, make).await? {
+        GuestToHost::LeaseTurned { result, .. } => result,
+        _ => Err(WRONG.to_owned()),
+    }
+}
+
+fn seconds(timeout: Duration) -> u32 {
+    u32::try_from(timeout.as_secs()).unwrap_or(u32::MAX)
 }
 
 /// The PNG of `lease`'s screen.

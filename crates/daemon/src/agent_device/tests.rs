@@ -22,9 +22,16 @@ devices)
   if [ -n "$NO_DAEMON" ]; then echo "no simulator found" >&2; exit 3; fi
   printf '{"httpPort":%s,"token":"secret"}' "$PORT" > "$AGENT_DEVICE_STATE_DIR/daemon.json"
   echo '[]';;
-screenshot) printf 'PNG' > "$2";;
+open) : > "$LOG.opened";;
+screenshot)
+  if [ "$NO_SESSION" = always ] || { [ -n "$NO_SESSION" ] && [ ! -e "$LOG.opened" ]; }; then
+    echo "Error (SESSION_NOT_FOUND): No active session. Run open first." >&2; exit 1
+  fi
+  printf 'PNG' > "$2";;
 close) if [ -n "$GONE" ]; then echo "SESSION_NOT_FOUND: no session" >&2; exit 1; fi;;
 install) if [ -n "$BAD_APP" ]; then echo "not an app" >&2; exit 1; fi;;
+orientation)
+  if [ -n "$STUCK" ]; then echo "iOS runner observed portrait after requesting $2" >&2; exit 1; fi;;
 snapshot)
   echo "cwd=$(pwd)"
   echo "base=${AGENT_DEVICE_DAEMON_BASE_URL:-none}"
@@ -558,11 +565,48 @@ async fn a_screenshot_reads_the_picture_and_removes_it() {
     assert_eq!(png, b"PNG");
     let folder = fixture.config.state.join("sessions").join("a");
     assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+    assert_eq!(commands(&fixture), ["screenshot"]);
     let line = fixture.log().pop().unwrap();
     assert!(
         line.starts_with("screenshot screen-") && line.contains(".png --platform ios"),
         "{line}"
     );
+}
+
+/// The first word of each `open` and `screenshot` the fake ran.
+fn commands(fixture: &Fixture) -> Vec<String> {
+    fixture
+        .log()
+        .iter()
+        .filter_map(|line| line.split(' ').next())
+        .filter(|word| ["open", "screenshot"].contains(word))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_screenshot_with_no_session_claims_the_device_and_tries_again() {
+    let fixture = Fixture::new(&[("NO_SESSION", "until-open")]).await;
+    let png = fixture.device().screenshot(&ios(), "a").await.unwrap();
+    assert_eq!(png, b"PNG");
+    assert_eq!(commands(&fixture), ["screenshot", "open", "screenshot"]);
+    let open = fixture
+        .log()
+        .into_iter()
+        .find(|line| line.starts_with("open "))
+        .unwrap();
+    assert!(
+        open.starts_with("open --platform ios") && open.ends_with("--session a"),
+        "{open}"
+    );
+}
+
+#[tokio::test]
+async fn a_screenshot_claims_the_device_only_once() {
+    let fixture = Fixture::new(&[("NO_SESSION", "always")]).await;
+    let err = fixture.device().screenshot(&ios(), "a").await.unwrap_err();
+    assert!(err.contains("SESSION_NOT_FOUND"), "{err}");
+    assert_eq!(commands(&fixture), ["screenshot", "open", "screenshot"]);
 }
 
 #[tokio::test]
@@ -609,6 +653,42 @@ async fn an_apps_file_name_cant_read_as_a_flag() {
     let log = fixture.log();
     let installs = log.iter().filter(|line| line.starts_with("install"));
     assert_eq!(installs.count(), 1, "{log:?}");
+}
+
+#[tokio::test]
+async fn orientation_turns_the_screen_by_agent_devices_name() {
+    let fixture = Fixture::new(&[]).await;
+    fixture
+        .device()
+        .orientation(
+            &ios(),
+            "a",
+            Orientation::LandscapeLeft,
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap();
+    let line = fixture.log().pop().unwrap();
+    assert!(
+        line.starts_with("orientation landscape-left --platform ios"),
+        "{line}"
+    );
+    let stuck = Fixture::new(&[("STUCK", "1")]).await;
+    let err = stuck
+        .device()
+        .orientation(
+            &ios(),
+            "a",
+            Orientation::LandscapeRight,
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        "agent-device's orientation failed: iOS runner observed portrait after requesting \
+         landscape-right"
+    );
 }
 
 #[test]
