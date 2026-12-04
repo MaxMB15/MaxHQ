@@ -129,6 +129,12 @@ describe("simAppSteps", () => {
 				"CODE_SIGN_IDENTITY=-",
 			])
 		);
+		// The Rust cores have arm64 Simulator slices alone, as every leased
+		// Simulator runs on Apple silicon, so no x86_64 build is tried.
+		expect(build!.args).toContain("ARCHS=arm64");
+		expect(RUST_TARGETS.filter((target) => target.endsWith("-sim"))).toEqual([
+			"aarch64-apple-ios-sim",
+		]);
 		for (const step of steps) {
 			expect(step.env).toMatchObject({
 				APP_VARIANT: "production",

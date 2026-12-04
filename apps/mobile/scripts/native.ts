@@ -218,6 +218,9 @@ export const simAppSteps = (): { steps: Step[]; app: string } => {
 					"generic/platform=iOS Simulator",
 					"-derivedDataPath",
 					SIM_DERIVED_DATA,
+					// Leased Simulators run on Apple silicon, and the Rust
+					// cores have no x86_64 Simulator slice to link.
+					"ARCHS=arm64",
 					"CODE_SIGN_IDENTITY=-",
 					"build",
 				],

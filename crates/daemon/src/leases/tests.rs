@@ -740,6 +740,10 @@ async fn a_vm_simulator_lease_pairs_with_a_test_maxhq_and_others_say_why_not() {
         said.contains(r#"lease_run ["open", "maxhq:fake-pair"]"#),
         "{said}"
     );
+    // iOS asks before it hands the app the link, and the app's Pair screen
+    // waits for its button, as a real lease showed.
+    assert!(said.contains(r#"["alert", "accept"]"#), "{said}");
+    assert!(said.contains("press Pair"), "{said}");
     assert!(said.contains("lease_close stops it"), "{said}");
     let maxd = Some(PathBuf::from("/work/maxd"));
     text(fx.store.run(me, LeaseCall::Pair { lease, maxd }).await);

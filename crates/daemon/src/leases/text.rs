@@ -152,9 +152,10 @@ pub fn paired(lease: LeaseId, code: &str) -> String {
     format!(
         "A test MaxHQ runs beside lease {lease}, empty and on loopback only. Its pairing code \
          is:\n{code}\n\
-         Open it on the Simulator with lease_run [\"open\", \"{code}\"] while the app is \
-         installed, or paste it under Scan, Or paste the code. lease_pair again starts a fresh \
-         one, and lease_close stops it."
+         With the app installed, open it with lease_run [\"open\", \"{code}\"], answer iOS's \
+         Open in MaxHQ question with [\"alert\", \"accept\"], then press Pair on the screen \
+         that shows the code. Or paste it under Scan, Or paste the code. It works once, for 10 \
+         minutes. lease_pair again starts a fresh one, and lease_close stops it."
     )
 }
 
