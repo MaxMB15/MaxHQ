@@ -388,34 +388,80 @@ describe("the Agent shell", () => {
 	});
 });
 
-describe("the strip under the composer", () => {
-	const strip = () => document.querySelector("[data-terminal-strip]");
+describe("the terminal button in the composer", () => {
+	const footer = () => {
+		const found = document.querySelector<HTMLElement>("[data-footer-row]");
+		if (!found) throw new Error("No footer row");
+		return found;
+	};
+	const button = () => within(footer()).getByRole("button", { name: /^Terminal/ });
+	const drawerShows = () => screen.queryByRole("tablist", { name: "Terminals" }) !== null;
 
-	it("names what runs in the hidden panel, and opens the panel on that tab", async () => {
-		renderApp();
-		await openAndRun("pnpm dev");
-		await waitFor(async () => expect((await tabs())[0]).toHaveTextContent("pnpm dev"));
+	/** Opens a new tab and runs `command` in it. */
+	const runInNewTab = async (command: string) => {
+		const before = (await tabs()).length;
 		fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
-		await waitFor(async () => expect(await tabs()).toHaveLength(2));
-		expect(strip()).toBeNull();
+		await waitFor(async () => expect(await tabs()).toHaveLength(before + 1));
+		const view = viewIn(panels()[0]!);
+		await waitFor(() => expect(view.written.join("")).toContain("%"));
+		await type(view, `${command}\r`);
+	};
 
-		fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+	it("opens the panel with a shell and hides it again, and ⌃` still does too", async () => {
+		renderApp();
+		fireEvent.click(await row());
+		await screen.findAllByRole("region", { name: "Release checklist" });
+		await waitFor(() => expect(button()).toHaveAccessibleName("Terminal"));
+		expect(button()).toHaveAttribute("aria-pressed", "false");
+		expect(drawerShows()).toBe(false);
 
-		await waitFor(() => expect(strip()).toHaveTextContent("pnpm dev running·2 tabs"));
-		fireEvent.click(strip()!);
-		const [dev] = await tabs();
-		expect(dev).toHaveAttribute("aria-selected", "true");
-		expect(strip()).toBeNull();
+		fireEvent.click(button());
+		await waitFor(async () => expect(await tabs()).toHaveLength(1));
+		expect(button()).toHaveAttribute("aria-pressed", "true");
+
+		fireEvent.click(button());
+		expect(drawerShows()).toBe(false);
+		expect(button()).toHaveAttribute("aria-pressed", "false");
+
+		toggle();
+		expect(await tabs()).toHaveLength(1);
+		expect(button()).toHaveAttribute("aria-pressed", "true");
 	});
 
-	it("isn't there when nothing runs in the hidden panel", async () => {
+	it("names what runs, hidden or not, and no line under the composer says it", async () => {
 		renderApp();
-		await openAndRun();
+		await openAndRun("pnpm dev");
+		await waitFor(() => expect(button()).toHaveAccessibleName("Terminal, pnpm dev running"));
+		expect(button()).toHaveTextContent(/^pnpm dev$/);
 
-		fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+		await runInNewTab("pnpm dev");
+		await waitFor(() =>
+			expect(button()).toHaveAccessibleName("Terminal, pnpm dev and 1 more running")
+		);
+		expect(button()).toHaveTextContent(/^pnpm dev \+1$/);
 
-		expect(screen.queryByRole("tablist", { name: "Terminals" })).toBeNull();
-		expect(strip()).toBeNull();
+		fireEvent.click(button());
+		expect(drawerShows()).toBe(false);
+		expect(button()).toHaveTextContent(/^pnpm dev \+1$/);
+		expect(document.querySelector("[data-terminal-strip]")).toBeNull();
+		expect(screen.queryByText(/pnpm dev running/)).toBeNull();
+	});
+
+	it("says a tab asks for a password, and opens the panel on that tab", async () => {
+		renderApp();
+		await openAndRun("sudo true");
+		await waitFor(() => expect(button()).toHaveAccessibleName("Terminal asks for a password"));
+		expect(button()).toHaveTextContent(/^Password$/);
+		fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
+		await waitFor(async () => expect(await tabs()).toHaveLength(2));
+		expect((await tabs())[1]).toHaveAttribute("aria-selected", "true");
+
+		fireEvent.click(button());
+		expect(drawerShows()).toBe(false);
+		fireEvent.click(button());
+		const [asking] = await tabs();
+		expect(asking).toHaveAttribute("aria-selected", "true");
+		expect(button()).toHaveAttribute("aria-pressed", "true");
 	});
 });
 

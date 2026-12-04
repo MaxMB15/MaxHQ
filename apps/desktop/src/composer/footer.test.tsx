@@ -4,13 +4,20 @@
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { EFFORT_SINCE } from "@maxhq/shared/bindings";
+import {
+	type DeviceLink,
+	EFFORT_SINCE,
+	type Terminal,
+	TERMINALS_SINCE,
+} from "@maxhq/shared/bindings";
 import type { BusySend } from "@maxhq/shared/composer/send";
 import { DEFAULT_TYPING, writeTypingPrefs } from "@maxhq/shared/editor/typing";
+import type { TerminalEntity } from "@maxhq/shared/terminal/select";
 import { account, link } from "@maxhq/shared/test/build";
 import { FOLD_SLACK } from "@maxhq/shared/ui/fold";
 
 import {
+	AGENT,
 	DEVICE,
 	findTextbox,
 	heldAgent,
@@ -354,5 +361,141 @@ describe("the composer's footer", () => {
 		expect(within(speed()).getByText(/^Last turn: Reads the prompt at 1,180/)).toHaveClass(
 			"sr-only"
 		);
+	});
+});
+
+describe("the terminal button", () => {
+	const WITH_TERMINALS = { transfers: true, tunnels: true, workspaces: true, terminals: true };
+	const EXITED = { state: "exited", code: 0, signal: null } as const;
+
+	/** One of the agent's drawer tabs, a shell at its prompt unless `over` says otherwise. */
+	const tab = (id: string, over: Partial<Terminal> = {}): TerminalEntity => ({
+		entity: "terminal",
+		id,
+		agent: AGENT,
+		device: DEVICE,
+		kind: { type: "shell" },
+		moved: false,
+		title: "zsh",
+		cwd: "~/code/example-app",
+		status: { state: "running" },
+		busy: false,
+		password_prompt: false,
+		started_at: 1,
+		cols: 100,
+		rows: 24,
+		...over,
+	});
+
+	/** The composer of an agent whose device has terminals, with these tabs. */
+	const renderTabs = (tabs: TerminalEntity[], over: Partial<DeviceLink> = {}) =>
+		renderComposer({
+			links: [
+				link({
+					id: "local",
+					device: DEVICE,
+					protocol: TERMINALS_SINCE,
+					capabilities: WITH_TERMINALS,
+					...over,
+				}),
+			],
+			more: tabs,
+		});
+
+	const terminal = () => button(/^Terminal/);
+	const dot = () => terminal().querySelector("[data-running-dot]");
+	const noTerminal = () =>
+		expect(within(row()).queryByRole("button", { name: /^Terminal/ })).toBeNull();
+
+	it("sits right after the paperclip, its icon alone while no tab runs a command", async () => {
+		renderTabs([tab("t1"), tab("t2", { busy: true, title: "make", status: EXITED })]);
+		await findTextbox();
+		const [attach, next] = within(row()).getAllByRole("button");
+		expect(attach).toHaveAccessibleName("Attach files");
+		expect(next).toBe(terminal());
+		expect(terminal()).toHaveAccessibleName("Terminal");
+		expect(terminal()).toHaveTextContent(/^$/);
+		expect(terminal()).toHaveAttribute("aria-pressed", "false");
+		expect(dot()).toBeNull();
+		expect(await tipOf(terminal())).toBe("Terminal Ctrl+`");
+	});
+
+	it("shows a green dot and the command a tab runs", async () => {
+		renderTabs([tab("t1", { busy: true, title: "npm run dev" })]);
+		await findTextbox();
+		expect(terminal()).toHaveAccessibleName("Terminal, npm run dev running");
+		expect(terminal()).toHaveTextContent(/^npm run dev$/);
+		expect(dot()).not.toBeNull();
+		expect(await tipOf(terminal())).toBe("Terminal, npm run dev running Ctrl+`");
+	});
+
+	it("cuts a long command short, and counts the other tabs that run one", async () => {
+		renderTabs([
+			tab("t1"),
+			tab("t2", { busy: true, title: "pnpm --filter ./apps/desktop dev", started_at: 2 }),
+			tab("t3", { busy: true, title: "cargo watch", started_at: 3 }),
+		]);
+		await findTextbox();
+		expect(terminal()).toHaveAccessibleName(
+			"Terminal, pnpm --filter ./apps/desktop dev and 1 more running"
+		);
+		expect(terminal()).toHaveTextContent(/^pnpm --filter \.\/a… \+1$/);
+		expect(await tipOf(terminal())).toBe(
+			"Terminal, pnpm --filter ./apps/desktop dev and 1 more running Ctrl+`"
+		);
+	});
+
+	it("shows a lock and Password while a tab asks for one, before what runs", async () => {
+		renderTabs([
+			tab("t1", { busy: true, title: "npm run dev" }),
+			tab("t2", { busy: true, title: "sudo true", password_prompt: true, started_at: 2 }),
+		]);
+		await findTextbox();
+		expect(terminal()).toHaveAccessibleName("Terminal asks for a password");
+		expect(terminal()).toHaveTextContent(/^Password$/);
+		expect(dot()).toBeNull();
+		expect(await tipOf(terminal())).toBe("Terminal asks for a password Ctrl+`");
+	});
+
+	it("keeps only the dot in a narrow pane, once the key hints fold", async () => {
+		renderTabs([tab("t1", { busy: true, title: "npm run dev" })]);
+		await findTextbox();
+
+		narrow();
+		expect(button(/^Send/)).toHaveTextContent(/^Send$/);
+		expect(terminal()).toHaveTextContent(/^npm run dev$/);
+
+		narrow();
+		expect(terminal()).toHaveTextContent(/^$/);
+		expect(dot()).not.toBeNull();
+		expect(button("Permission mode: Ask first")).toHaveTextContent("Ask first");
+		// Its name and its tooltip still say all of it.
+		expect(terminal()).toHaveAccessibleName("Terminal, npm run dev running");
+		expect(await tipOf(terminal())).toBe("Terminal, npm run dev running Ctrl+`");
+	});
+
+	it("keeps only the lock in a narrow pane", async () => {
+		pane = 200;
+		renderTabs([tab("t1", { busy: true, title: "sudo true", password_prompt: true })]);
+		await findTextbox();
+		expect(terminal()).toHaveTextContent(/^$/);
+		expect(terminal()).toHaveAccessibleName("Terminal asks for a password");
+	});
+
+	it("isn't there where the device's terminals can't open", async () => {
+		const running = [tab("t1", { busy: true, title: "npm run dev" })];
+		renderTabs(running, { capabilities: { transfers: true, tunnels: true, workspaces: true } });
+		await findTextbox();
+		noTerminal();
+		cleanup();
+
+		renderTabs(running, { protocol: TERMINALS_SINCE - 1 });
+		await findTextbox();
+		noTerminal();
+		cleanup();
+
+		renderComposer({ more: running });
+		await findTextbox();
+		noTerminal();
 	});
 });

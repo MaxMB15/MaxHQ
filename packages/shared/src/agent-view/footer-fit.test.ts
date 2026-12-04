@@ -40,4 +40,20 @@ describe("footer folds", () => {
 		]);
 		expect(footerSteps(everything)).not.toContain("speed");
 	});
+
+	it("folds the terminal button's words after the key hints, before the speed line", () => {
+		expect(footerSteps({ ...everything, speed: true, terminal: true })).toEqual([
+			"size",
+			"count",
+			"keys",
+			"terminal",
+			"speed",
+			"permission",
+			"effort",
+			"model",
+			"send",
+		]);
+		// An idle button shows only its icon, so it has nothing to fold.
+		expect(footerSteps({ ...everything, terminal: false })).not.toContain("terminal");
+	});
 });

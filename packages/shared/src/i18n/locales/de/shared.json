@@ -625,8 +625,6 @@
 	"{{count, number}} agent_other": "{{count, number}} Agenten",
 	"{{count, number}} line_one": "{{count, number}} Zeile",
 	"{{count, number}} line_other": "{{count, number}} Zeilen",
-	"{{count, number}} tab_one": "{{count, number}} Tab",
-	"{{count, number}} tab_other": "{{count, number}} Tabs",
 	"{{count, number}} more picture_one": "{{count, number}} weiteres Bild",
 	"{{count, number}} more picture_other": "{{count, number}} weitere Bilder",
 	"{{count, number}} tool call_one": "{{count, number}} Werkzeugaufruf",

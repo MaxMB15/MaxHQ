@@ -1155,8 +1155,6 @@
 	"{{count, number}} agent_other": "{{count, number}} agents",
 	"{{count, number}} line_one": "{{count, number}} line",
 	"{{count, number}} line_other": "{{count, number}} lines",
-	"{{count, number}} tab_one": "{{count, number}} tab",
-	"{{count, number}} tab_other": "{{count, number}} tabs",
 	"{{count, number}} more picture_one": "{{count, number}} more picture",
 	"{{count, number}} more picture_other": "{{count, number}} more pictures",
 	"{{count, number}} tool call_one": "{{count, number}} tool call",
