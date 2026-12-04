@@ -15,6 +15,12 @@
 # computed from the spec (the egress rules, the prepare script and its
 # cgroup limits, MemoryLow) comes from `maxd host render` at build time,
 # so this file only wires units and options.
+#
+# With `services.maxd.android.enable`, the host can serve the Android
+# emulator test machine. The SDK stays where MaxHQ's installer or Android
+# Studio puts it, and maxd finds it there. This module adds what NixOS
+# lacks for it: a JDK and Node on maxd's PATH, JAVA_HOME, the kvm group,
+# and the libraries Google's prebuilt emulator loads, through nix-ld.
 { config, lib, pkgs, ... }:
 
 let
@@ -134,6 +140,60 @@ in
       "the spec's Incus bridge, through virtualisation.incus.preseed. "
       + "Leave it off where the host's configuration declares the bridge already"
     );
+
+    android = {
+      enable = lib.mkEnableOption ''
+        the Android emulator test machine on this host. maxd's unit gets a
+        JDK and Node ahead of the user's own on its PATH, and JAVA_HOME. The
+        user joins the kvm group, and the emulator's libraries join nix-ld's.
+        The SDK isn't part of it: MaxHQ installs it when you build the test
+        machine, or maxd finds Android Studio's in ~/Android/Sdk'';
+
+      jdk = lib.mkPackageOption pkgs "JDK" {
+        default = [ "jdk21_headless" ];
+        extraDescription = ''
+          Java 17 or later, which runs sdkmanager and avdmanager. maxd's
+          unit sets JAVA_HOME to its `home`, so MaxHQ's installer uses it
+          and doesn't fetch a JDK of its own.
+        '';
+      };
+
+      nodejs = lib.mkPackageOption pkgs "Node.js" {
+        default = [ "nodejs" ];
+        extraDescription = ''
+          Node.js 22 or later, which runs agent-device, the tool a lease
+          drives the emulator with.
+        '';
+      };
+
+      libraries = lib.mkOption {
+        type = lib.types.listOf lib.types.package;
+        default = with pkgs; [
+          libx11
+          libxcb
+          libxext
+          libxi
+          libxkbfile
+          libsm
+          libice
+          libgbm
+          libdrm
+          libpng
+          expat
+          dbus
+          libbsd
+          libpulseaudio
+          nss
+          nspr
+        ];
+        defaultText = lib.literalMD "X11, xcb, gbm, drm, PulseAudio, NSS and the rest the emulator loads";
+        description = ''
+          Libraries Google's emulator, which is built for other Linux,
+          loads and nix-ld's default set lacks. They're added to
+          programs.nix-ld.libraries.
+        '';
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [
@@ -306,6 +366,36 @@ in
           ];
         })
       ];
+    })
+
+    (lib.mkIf cfg.android.enable {
+      assertions = [
+        {
+          assertion = config.programs.nix-ld.enable;
+          message = "services.maxd.android needs programs.nix-ld, since Google's Android emulator is built for other Linux.";
+        }
+      ];
+
+      # The emulator, adb and the rest of the SDK are Google's builds, so
+      # they load through nix-ld. The user manager hands nix-ld's library
+      # folder to maxd, and the emulator inherits it.
+      programs.nix-ld.enable = lib.mkDefault true;
+      programs.nix-ld.libraries = cfg.android.libraries;
+
+      # maxd checks it can open /dev/kvm before it offers the emulator.
+      # systemd leaves /dev/kvm open to everyone unless a host tightens it,
+      # and the group covers a host that does.
+      users.users.${cfg.user}.extraGroups = [ "kvm" ];
+
+      # Ahead of the user's own, since maxd takes the first node on PATH
+      # and needs a new enough one.
+      systemd.user.services.maxd = {
+        path = lib.mkBefore [
+          cfg.android.nodejs
+          cfg.android.jdk
+        ];
+        environment.JAVA_HOME = cfg.android.jdk.home;
+      };
     })
   ]);
 }

@@ -34,10 +34,12 @@
         }
       );
 
-      # The NixOS VM test of services.maxd.host. It boots a VM, so it runs
-      # where KVM does, such as the home server's Linux test run.
+      # The NixOS VM tests of services.maxd.host and services.maxd.android.
+      # They boot a VM, so they run where KVM does, such as the home
+      # server's Linux test run.
       checks = forEachSystem (pkgs: {
         host = pkgs.testers.runNixOSTest ./tests/host.nix;
+        android = pkgs.testers.runNixOSTest ./tests/android.nix;
       });
 
       nixosModules.maxd = ./module.nix;
