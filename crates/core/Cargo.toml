@@ -18,6 +18,7 @@ maxhq-os.workspace = true
 maxhq-protocol.workspace = true
 maxhq-transfer.workspace = true
 pulldown-cmark.workspace = true
+regex.workspace = true
 ring.workspace = true
 rusqlite.workspace = true
 rusqlite_migration.workspace = true

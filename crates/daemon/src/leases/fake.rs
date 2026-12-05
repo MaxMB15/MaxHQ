@@ -10,13 +10,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use maxhq_core::leases::LogRead;
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
 use maxhq_protocol::Secret;
 use tokio::sync::watch;
 
-use super::backend::{Built, LeaseTarget, TestBackend, NO_PAIR};
+use super::backend::{no_logs, Built, LeaseTarget, TestBackend, NO_PAIR};
 use super::input::{NO_KEYS, NO_TURNS};
+use crate::agent_device::logs::LogLines;
 
 /// What the fake answers, and what it was asked.
 #[derive(Default)]
@@ -33,6 +35,8 @@ pub struct Script {
     pub screen: Vec<u8>,
     /// Which way the screen is, none for portrait.
     pub turned: Option<Orientation>,
+    /// What a read of the app log answers.
+    pub logs: LogLines,
     /// Each call, in order.
     pub log: Vec<String>,
 }
@@ -214,6 +218,24 @@ impl TestBackend for FakeBackend {
             self.note(format!("pair {} {maxd}", on.target));
             Ok(Secret::new("maxhq:fake-pair".to_owned()))
         })
+    }
+
+    fn read_logs<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        read: &'a LogRead,
+    ) -> BoxFuture<'a, Result<LogLines, String>> {
+        Box::pin(async move {
+            if !self.reads_logs() {
+                return Err(no_logs(self.kind, self.backend));
+            }
+            self.note(format!("logs {} {}", on.target, read.lines));
+            Ok(self.script().logs.clone())
+        })
+    }
+
+    fn reads_logs(&self) -> bool {
+        self.has_a_screen() && self.backend != TestHostBackend::MacVm
     }
 
     fn close<'a>(&'a self, on: &'a LeaseTarget) -> BoxFuture<'a, Result<(), String>> {

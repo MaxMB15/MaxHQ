@@ -4,12 +4,17 @@
 //! What the lease tools say to an agent: names, states, why a lease ended,
 //! what a command printed and how to drive a machine.
 
-use maxhq_core::leases::MAX_OUTPUT_BYTES;
+#[cfg(test)]
+mod tests;
+
+use maxhq_core::leases::{LogRead, MAX_OUTPUT_BYTES};
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{
     KeyPress, LeaseEnd, LeaseState, Orientation, RunOutput, TestHost, TestHostBackend,
     TestHostState, TestKind, TestLease,
 };
+
+use crate::agent_device::logs::{LogLines, CUT, MAX_LINE_BYTES, MAX_SCAN_BYTES};
 
 /// What a kind is called, as the app calls it.
 pub fn kind_label(kind: TestKind) -> &'static str {
@@ -144,6 +149,87 @@ pub fn rotate_command(to: Option<Orientation>) -> Vec<String> {
         "orientation".to_owned(),
         to.map_or("current", Orientation::name).to_owned(),
     ]
+}
+
+/// What a read of the app log says: how many lines matched, what the
+/// answer left out, then the lines, oldest first.
+pub fn log_lines(read: &LogRead, got: &LogLines) -> String {
+    let shown = got.lines.len();
+    let since = read
+        .since_mark
+        .as_ref()
+        .map_or(String::new(), |mark| format!(" since the mark \"{mark}\""));
+    let mut text = Vec::new();
+    match (&read.matching, &read.since_mark) {
+        (Some(pattern), _) => text.push(match got.matched {
+            0 => format!("No line{since} matches `{pattern}`."),
+            1 => format!("1 line{since} matches `{pattern}`."),
+            n => format!("{n} lines{since} match `{pattern}`."),
+        }),
+        (None, Some(_)) => text.push(match got.matched {
+            0 => format!("No lines{since}."),
+            1 => format!("1 line{since}."),
+            n => format!("{n} lines{since}."),
+        }),
+        (None, None) if shown == 0 => text.push("The app log is empty.".to_owned()),
+        (None, None) => {}
+    }
+    if got.partial {
+        text.push(format!(
+            "Only the newest {} MiB of the log were read.",
+            MAX_SCAN_BYTES / 1024 / 1024
+        ));
+    }
+    if got.full {
+        text.push(format!(
+            "The answer stopped at {} KiB with fewer lines than asked; ask for fewer `lines` or \
+             a narrower `match`.",
+            MAX_OUTPUT_BYTES / 1024
+        ));
+    }
+    if got.cut {
+        text.push(format!(
+            "Lines over {} KiB are cut where {CUT} shows.",
+            MAX_LINE_BYTES / 1024
+        ));
+    }
+    if shown > 0 {
+        text.push(match (&read.matching, &read.since_mark) {
+            (None, None) => format!("The newest {shown} lines of the app log, oldest first:"),
+            _ if shown < got.matched => format!("The newest {shown}, oldest first:"),
+            _ => "Oldest first:".to_owned(),
+        });
+        text.extend(got.lines.iter().cloned());
+    }
+    text.join("\n")
+}
+
+/// The command a read of the app log shows as in the app's recent
+/// commands.
+pub fn logs_command(read: &LogRead) -> Vec<String> {
+    let mut words = vec!["logs".to_owned(), "read".to_owned(), read.lines.to_string()];
+    if let Some(pattern) = &read.matching {
+        words.extend(["--match".to_owned(), pattern.clone()]);
+    }
+    if let Some(mark) = &read.since_mark {
+        words.extend(["--since-mark".to_owned(), mark.clone()]);
+    }
+    words
+}
+
+/// What the answer to `logs path` or `logs start` adds on a lease whose
+/// app log `maxd` reads: the log is on the test host, so read it with the
+/// `logs` form.
+pub fn log_hint(lease: LeaseId, command: &[String]) -> Option<String> {
+    let (first, rest) = command.split_first()?;
+    let action = rest.iter().find(|word| !word.starts_with('-'))?;
+    (first == "logs" && matches!(action.as_str(), "path" | "start")).then(|| {
+        format!(
+            "The app log is on the test host, where you can't open it. Read it with lease_run \
+             {{\"lease\": \"{lease}\", \"logs\": {{\"lines\": 200}}}}, and add \"match\" for the \
+             lines you want."
+        )
+    })
 }
 
 /// What `lease_pair` says once the lease's test MaxHQ listens, with its

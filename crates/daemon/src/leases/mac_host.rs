@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use maxhq_core::leases::LogRead;
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
 use serde::Deserialize;
@@ -26,6 +27,7 @@ use super::backend::{Built, LeaseTarget, TestBackend};
 use super::detect::{self, Ready};
 use super::sim_keys::{Keyboard, SimKeys, SimScreen};
 use crate::agent_device::allow::Platform;
+use crate::agent_device::logs::LogLines;
 use crate::agent_device::{self, process, AgentDevice, Config, Target, VERSION};
 
 /// The name of the Simulator `maxd` creates.
@@ -541,6 +543,24 @@ impl TestBackend for MacHost {
             agent.screenshot(&target(on), &session).await
         }
         .boxed()
+    }
+
+    fn read_logs<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        read: &'a LogRead,
+    ) -> BoxFuture<'a, Result<LogLines, String>> {
+        async move {
+            let agent = self.agent(false).await?;
+            agent
+                .read_logs(&agent_device::session(on.lease), read)
+                .await
+        }
+        .boxed()
+    }
+
+    fn reads_logs(&self) -> bool {
+        true
     }
 
     fn keys<'a>(

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::{Mutex, PoisonError};
 
+use maxhq_core::leases::LogRead;
 use maxhq_protocol::ids::LeaseId;
 
 use super::*;
@@ -397,6 +398,30 @@ async fn a_lease_boots_the_simulator_and_drives_it() {
     );
     assert!(ran.ends_with(&format!("--session {session}")), "{ran}");
     assert_eq!(mac.host.screenshot(&on).await.unwrap(), b"PNG");
+}
+
+#[tokio::test]
+async fn the_app_log_reads_from_the_leases_own_session_folder() {
+    let mac = Mac::new(None).await;
+    let on = mac.leased().await;
+    assert!(mac.host.reads_logs());
+    let read = LogRead {
+        lines: 1,
+        matching: None,
+        since_mark: None,
+    };
+    let none = mac.host.read_logs(&on, &read).await.unwrap_err();
+    assert_eq!(none, agent_device::logs::NO_LOG);
+    let dir = mac
+        .fixture
+        .config
+        .state
+        .join("sessions")
+        .join(agent_device::session(on.lease));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("app.log"), "one\ntwo\n").unwrap();
+    let got = mac.host.read_logs(&on, &read).await.unwrap();
+    assert_eq!(got.lines, ["two"]);
 }
 
 #[tokio::test]

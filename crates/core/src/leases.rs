@@ -43,6 +43,59 @@ pub const MAX_KEY_PRESSES: usize = 500;
 /// are scaled down.
 pub const MAX_SCREEN_EDGE: u32 = 1280;
 
+/// How many lines a `logs` read answers when the agent doesn't say.
+pub const DEFAULT_LOG_LINES: u16 = 200;
+
+/// The most lines one `logs` read answers.
+pub const MAX_LOG_LINES: u16 = 2000;
+
+/// The longest `match` or `since_mark` a `logs` read takes, in characters.
+pub const MAX_LOG_TEXT: usize = 200;
+
+/// The most memory a `match` compiles to, in bytes.
+const MAX_PATTERN_BYTES: usize = 4 * 1024 * 1024;
+
+/// What a `logs` read asks of a lease's app log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogRead {
+    /// How many of the newest lines that match to answer, at most
+    /// [`MAX_LOG_LINES`].
+    pub lines: u16,
+    /// The regular expression a line must match, if any, as
+    /// [`log_pattern`] reads it.
+    pub matching: Option<String>,
+    /// The text of the mark to read after, if any: only the lines after
+    /// the newest mark with it count.
+    pub since_mark: Option<String>,
+}
+
+/// The regular expression a `logs` read's `match` gives, or why it can't
+/// be one: longer than [`MAX_LOG_TEXT`], too large once compiled, or not
+/// a pattern at all.
+pub fn log_pattern(pattern: &str) -> Result<regex::Regex, String> {
+    if pattern.chars().count() > MAX_LOG_TEXT {
+        return Err(format!("`match` is longer than {MAX_LOG_TEXT} characters."));
+    }
+    regex::RegexBuilder::new(pattern)
+        .size_limit(MAX_PATTERN_BYTES)
+        .build()
+        .map_err(|err| match err {
+            regex::Error::CompiledTooBig(_) => {
+                "`match` is too complex; make it simpler.".to_owned()
+            }
+            regex::Error::Syntax(why) => {
+                // The last line says what's wrong; the ones before draw it.
+                let why = why
+                    .lines()
+                    .rev()
+                    .find_map(|line| line.strip_prefix("error: "))
+                    .unwrap_or(why.trim());
+                format!("`match` isn't a regular expression MaxHQ reads: {why}.")
+            }
+            _ => "`match` isn't a regular expression MaxHQ reads.".to_owned(),
+        })
+}
+
 /// One checked call to a lease tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LeaseCall {
@@ -92,6 +145,14 @@ pub enum LeaseCall {
         /// How long the turn may take, at most [`MAX_RUN_SECONDS`].
         timeout_seconds: u32,
     },
+    /// `lease_run` with `logs`: reads the app log `logs start` keeps on a
+    /// Simulator or emulator.
+    Logs {
+        /// The lease.
+        lease: LeaseId,
+        /// Which lines.
+        read: LogRead,
+    },
     /// `lease_screenshot`: a PNG of the machine's screen.
     Screenshot {
         /// The lease.
@@ -129,6 +190,7 @@ impl LeaseCall {
             LeaseCall::Run { lease, .. }
             | LeaseCall::Keys { lease, .. }
             | LeaseCall::Rotate { lease, .. }
+            | LeaseCall::Logs { lease, .. }
             | LeaseCall::Screenshot { lease }
             | LeaseCall::Install { lease, .. }
             | LeaseCall::Pair { lease, .. }
@@ -183,6 +245,43 @@ mod tests {
             }
             .lease(),
             Some(lease)
+        );
+        let read = LogRead {
+            lines: DEFAULT_LOG_LINES,
+            matching: None,
+            since_mark: None,
+        };
+        assert_eq!(LeaseCall::Logs { lease, read }.lease(), Some(lease));
+    }
+
+    #[test]
+    fn a_log_pattern_is_checked_and_kept_small() {
+        let pattern = log_pattern("(?i)error|fatal").expect("a pattern");
+        assert!(pattern.is_match("FATAL: out of memory"));
+        let why = log_pattern("(").expect_err("unclosed");
+        assert_eq!(
+            why,
+            "`match` isn't a regular expression MaxHQ reads: unclosed group."
+        );
+        assert_eq!(
+            log_pattern(&"a".repeat(MAX_LOG_TEXT + 1)).expect_err("long"),
+            "`match` is longer than 200 characters."
+        );
+        // The cap counts characters, not bytes.
+        assert!(log_pattern(&"é".repeat(MAX_LOG_TEXT)).is_ok());
+        // The size cap leaves the patterns people write alone.
+        for usual in [
+            r"(?i)\b(error|fatal|exception|crash)\b",
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*\[(ERROR|WARN)\]",
+            r"\w+Exception: .{0,200}",
+            r"(?i)[\p{L}\d_]{1,40} failed",
+            r"\w{30}",
+        ] {
+            assert!(log_pattern(usual).is_ok(), "{usual}");
+        }
+        assert_eq!(
+            log_pattern(r"\w{1000}").expect_err("too big"),
+            "`match` is too complex; make it simpler."
         );
     }
 }
