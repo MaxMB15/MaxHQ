@@ -286,6 +286,105 @@ fn sandbox_exec_gets_the_profile_and_each_real_path() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn only_a_build_gets_its_own_home() {
+    let fixture = TempDir::new();
+    // It prints its home folder and its words, one a line.
+    let fake = script(
+        &fixture.path().join("fake xcodebuild"),
+        "#!/bin/sh\necho \"home=${CFFIXED_USER_HOME-unset}\"\nprintf '%s\\n' \"$@\"\n",
+    );
+    let home = fixture.path().join("it's home");
+    let wrapper = script(
+        &fixture.path().join("xcodebuild"),
+        &xcodebuild_script(fake.to_str().unwrap(), &home),
+    );
+    let ran = |args: &[&str]| {
+        let out = std::process::Command::new(&wrapper)
+            .args(args)
+            .env_remove("CFFIXED_USER_HOME")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let built = ran(&["build-for-testing", "-project", "a b.xcodeproj"]);
+    assert_eq!(
+        built,
+        format!(
+            "home={}\nbuild-for-testing\n-project\na b.xcodeproj\n",
+            home.display()
+        )
+    );
+    assert!(home.is_dir());
+    let tested = ran(&["test-without-building", "-xctestrun", "x.xctestrun"]);
+    assert_eq!(
+        tested,
+        "home=unset\ntest-without-building\n-xctestrun\nx.xctestrun\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn agent_devices_path_starts_with_maxds_xcodebuild() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = TempDir::new();
+    let state = fixture.path().join("state");
+    let dir = state.join(XCODEBUILD_DIR);
+    let path = xcodebuild_first(&state, Some("/opt/bin::/usr/bin".as_ref())).unwrap();
+    assert_eq!(path, format!("{}:/opt/bin:/usr/bin", dir.display()));
+    let wrapper = dir.join("xcodebuild");
+    assert_eq!(
+        fs::read_to_string(&wrapper).unwrap(),
+        xcodebuild_script(XCODEBUILD, &state.join(XCODE_HOME_DIR))
+    );
+    let mode = fs::metadata(&wrapper).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+    assert!(!dir.join("xcodebuild.next").exists());
+    // With no PATH, the system's folders follow.
+    let path = xcodebuild_first(&state, None).unwrap();
+    assert_eq!(
+        path,
+        format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", dir.display())
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn only_the_profile_puts_maxds_xcodebuild_first() {
+    let fixture = Fixture::new(&[]).await;
+    let find: Find = Arc::new(|| async { Err(String::new()) }.boxed());
+    let host = |sandbox| {
+        MacHost::new(
+            Arc::new(FakeXcrun::default()),
+            find.clone(),
+            fixture.dir.path().join("host"),
+            fixture.config.clone(),
+            sandbox,
+            Arc::new(FakeKeyboard::default()),
+        )
+    };
+    let node = fixture.dir.path().join("node");
+    let config = host(true).config(node.clone()).unwrap();
+    assert_eq!(config.wrap[0], "/usr/bin/sandbox-exec");
+    let path = config
+        .env
+        .iter()
+        .find_map(|(name, value)| (name == "PATH").then_some(value))
+        .unwrap();
+    let first = std::env::split_paths(path).next().unwrap();
+    assert_eq!(first, fixture.config.state.join(XCODEBUILD_DIR));
+    assert!(first.join("xcodebuild").is_file());
+    let config = host(false).config(node).unwrap();
+    assert!(config.wrap.is_empty());
+    assert!(config.env.iter().all(|(name, _)| name != "PATH"));
+}
+
 #[tokio::test]
 async fn create_makes_the_newest_iphone_on_the_runtime() {
     let xcrun = FakeXcrun::default();

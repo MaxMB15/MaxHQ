@@ -2900,7 +2900,7 @@ fn join(words: &[String]) -> String {
 }
 
 /// One word as the shell reads it back.
-fn quote(word: &str) -> String {
+pub(crate) fn quote(word: &str) -> String {
     let plain = !word.is_empty()
         && word
             .chars()
