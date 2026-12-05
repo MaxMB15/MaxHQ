@@ -26,7 +26,7 @@ The thin bar at the bottom of the window shows MaxHQ's version and protocol, wit
 
 - Click the round arrow, Check for updates. It spins while it looks, then says "Up to date" for a moment, or "Couldn't check" with the reason on hover.
 - When an update is out, the arrow turns into Update. Hover it for the version, and click it to open the update window, even after you picked Later there.
-- A copy built from source can't update, so the button is greyed: "Updates come with release builds. This copy was built from source."
+- A copy built from source can't update, so the button is grayed: "Updates come with release builds. This copy was built from source."
 
 The button checks only when you click it. Check for updates automatically in Settings › Updates does the checks on a timer.
 

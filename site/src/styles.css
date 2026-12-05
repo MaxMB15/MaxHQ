@@ -55,8 +55,8 @@
 	a {
 		color: var(--color-accent-text);
 	}
-	/* A link inside a sentence is underlined too: its colour alone sits too
-	   close to the grey text around it. */
+	/* A link inside a sentence is underlined too: its color alone sits too
+	   close to the gray text around it. */
 	:where(p, li, .small) a:not(.btn) {
 		text-decoration-line: underline;
 		text-decoration-thickness: 1px;
@@ -402,7 +402,7 @@
 	}
 	/* A long number shrinks to fit its tile. fit() in lib/fit.ts sets the
 	   variables. The box keeps the full size's height, so a shrunk number sits
-	   on the same line as its neighbours and the labels below stay level. */
+	   on the same line as its neighbors and the labels below stay level. */
 	.stat {
 		container-type: inline-size;
 	}
@@ -958,7 +958,7 @@
 		flex: none;
 		box-sizing: border-box;
 	}
-	/* A 2px gap in the card's colour between stacked parts. */
+	/* A 2px gap in the card's color between stacked parts. */
 	.bar .seg + .seg {
 		border-bottom: 2px solid var(--color-surface);
 	}
@@ -993,7 +993,7 @@
 		padding-left: 16px;
 		font-family: var(--font-mono);
 	}
-	/* Labels under the plot, each centred on its bar or point. */
+	/* Labels under the plot, each centered on its bar or point. */
 	.xl {
 		position: relative;
 		height: 18px;

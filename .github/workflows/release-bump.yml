@@ -3,7 +3,7 @@
 
 # Fallback: bumps the version on main and pushes the commit, without merging
 # dev or tagging. Use it when the pipeline stopped after the merge, or to
-# release main as it is. Run release-tag.yml afterwards to start the build.
+# release main as it is. Run release-tag.yml afterward to start the build.
 
 name: Release bump
 
