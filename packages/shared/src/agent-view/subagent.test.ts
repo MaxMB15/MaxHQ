@@ -27,7 +27,7 @@ describe("runningLine", () => {
 
 describe("endedLine", () => {
 	const ended = (
-		status: "completed" | "failed" | "cancelled" | "interrupted" | "declined",
+		status: "completed" | "failed" | "canceled" | "interrupted" | "declined",
 		took: number | null = null
 	) => ({
 		status,
@@ -47,7 +47,7 @@ describe("endedLine", () => {
 	it("says how far a failed or stopped one got", () => {
 		expect(endedLine(ended("failed"), three)).toBe("Sub-agent, failed after 3 tool calls");
 		expect(endedLine(ended("failed"), none)).toBe("Sub-agent, failed");
-		for (const status of ["cancelled", "interrupted", "declined"] as const) {
+		for (const status of ["canceled", "interrupted", "declined"] as const) {
 			expect(endedLine(ended(status), atLeast)).toBe(
 				"Sub-agent, stopped after at least 3 tool calls"
 			);

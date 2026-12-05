@@ -508,7 +508,7 @@ impl ClaudeSession {
             return;
         };
         if prompt.kind != Kind::Questions {
-            self.decide(&prompt, None, ItemStatus::Cancelled, at);
+            self.decide(&prompt, None, ItemStatus::Canceled, at);
         }
         self.close(&prompt, fx);
     }
@@ -528,7 +528,7 @@ impl ClaudeSession {
             .collect();
         for prompt in gone {
             if prompt.kind != Kind::Questions {
-                self.decide(&prompt, None, ItemStatus::Cancelled, at);
+                self.decide(&prompt, None, ItemStatus::Canceled, at);
             }
             self.close(&prompt, fx);
         }
@@ -545,7 +545,7 @@ impl ClaudeSession {
         let open: Vec<Prompt> = self.prompts.values().cloned().collect();
         for prompt in open {
             if prompt.kind != Kind::Questions {
-                self.decide(&prompt, None, ItemStatus::Cancelled, at);
+                self.decide(&prompt, None, ItemStatus::Canceled, at);
             }
             self.close(&prompt, fx);
         }

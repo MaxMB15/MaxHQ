@@ -443,7 +443,7 @@ const ComposerBody = ({
 	/** Names this composer in a copied draft, so a paste here reuses its files. */
 	const [origin] = useState(() => `composer-${Math.random().toString(36).slice(2)}`);
 	/** Set when Cancel upload stops a send that waits for the files. */
-	const cancelled = useRef(false);
+	const canceled = useRef(false);
 	/** The excerpts a send readies, which no pill holds but which stay until it ends. */
 	const excerpting = useRef(new Set<string>());
 	const [excerptKeys, setExcerptKeys] = useState<readonly string[]>([]);
@@ -762,7 +762,7 @@ const ComposerBody = ({
 			jobs.map(async ([id, take]): Promise<[K, Excerpt]> => {
 				try {
 					const copy = await take();
-					if (cancelled.current) return [id, { error: null }];
+					if (canceled.current) return [id, { error: null }];
 					const key = attachments
 						.getState()
 						.addBytes(
@@ -879,7 +879,7 @@ const ComposerBody = ({
 		}
 		setError(null);
 		setSending(true);
-		cancelled.current = false;
+		canceled.current = false;
 		const excerpts = new Map<AgentId, Excerpt>();
 		const noteCopies = new Map<NoteId, Excerpt>();
 		// Notes from another project go as copies; with no project, every note does.
@@ -915,7 +915,7 @@ const ComposerBody = ({
 				for (const [id, excerpt] of taken) excerpts.set(id, excerpt);
 				for (const [id, copy] of copied) noteCopies.set(id, copy);
 				setWaitingForFiles(false);
-				if (cancelled.current || !editor.current) return;
+				if (canceled.current || !editor.current) return;
 				segments = editor.current.segments();
 			}
 			const files = placedNow(segments);
@@ -974,13 +974,13 @@ const ComposerBody = ({
 			}
 			// Each agent pill names its level, and Control only where it holds.
 			// A maxd from before levels gets its pills as they were.
-			const levelled = takesAgentAccess(services.view.getState().view, device)
+			const leveled = takesAgentAccess(services.view.getState().view, device)
 				? sentLevels(segments, language, control.allowed)
 				: segments;
 			// The space after a last pill doesn't go out.
 			const input = withExcerpts(
 				toUserInput(
-					{ segments: fillSessions(fillOutputs(trimEnd(levelled))), gitItems },
+					{ segments: fillSessions(fillOutputs(trimEnd(leveled))), gitItems },
 					(key): AttachmentId | null => ids.get(key) ?? null,
 					// An older maxd gets a visual as its page's file.
 					{ visuals: sendsVisuals(services.view.getState().view, device) }
@@ -1028,7 +1028,7 @@ const ComposerBody = ({
 
 	/** Stops every upload, and the send that waits for them, so the words stay. */
 	const cancelUploads = () => {
-		cancelled.current = true;
+		canceled.current = true;
 		const store = attachments.getState();
 		const uploading = store.chips.filter((chip) => chip.state === "uploading");
 		store.cancelUploads();

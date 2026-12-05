@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // The theme's tokens as the stylesheet writes them, for the tests that check
-// each theme's colours. Each theme is the block for both themes with its own
-// block over it, and a colour reads with every `var()` in it filled in.
+// each theme's colors. Each theme is the block for both themes with its own
+// block over it, and a color reads with every `var()` in it filled in.
 
-import { parseColour, type Rgba } from "@maxhq/shared/theme/contrast";
+import { parseColor, type Rgba } from "@maxhq/shared/theme/contrast";
 import type { Theme } from "@maxhq/shared/theme/theme";
 
 import css from "../styles/globals.css?raw";
@@ -35,10 +35,10 @@ export const tokenValue = (theme: Theme, name: string): string => {
 	return value.replace(/var\((--[\w-]+)\)/g, (_, inner: string) => tokenValue(theme, inner));
 };
 
-/** A colour written with tokens, read in a theme. */
-export const colourIn = (theme: Theme, text: string): Rgba => {
+/** A color written with tokens, read in a theme. */
+export const colorIn = (theme: Theme, text: string): Rgba => {
 	const filled = text.replace(/var\((--[\w-]+)\)/g, (_, name: string) => tokenValue(theme, name));
-	const colour = parseColour(filled.startsWith("--") ? tokenValue(theme, filled) : filled);
-	if (!colour) throw new Error(`Couldn't read ${text} in the ${theme} theme`);
-	return colour;
+	const color = parseColor(filled.startsWith("--") ? tokenValue(theme, filled) : filled);
+	if (!color) throw new Error(`Couldn't read ${text} in the ${theme} theme`);
+	return color;
 };

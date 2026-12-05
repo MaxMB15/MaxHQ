@@ -707,7 +707,7 @@ const usagePopover = (now: Timestamp): TimelineItem[] => {
 			to_vendor: "codex",
 			to_model: "gpt-5.5",
 		},
-		{ gap: MIN, status: "cancelled" }
+		{ gap: MIN, status: "canceled" }
 	);
 	s.add(
 		{
@@ -1772,8 +1772,8 @@ const findBlocks = (item: TimelineItem): string[] => {
 	const lines = (text: string | null) => (text ? text.split("\n") : []);
 	switch (item.kind) {
 		case "user_message":
-			// The app hides queued and cancelled messages, and a pill's text doesn't count.
-			return item.delivery === "queued" || item.delivery === "cancelled"
+			// The app hides queued and canceled messages, and a pill's text doesn't count.
+			return item.delivery === "queued" || item.delivery === "canceled"
 				? []
 				: lines(item.text.replaceAll(OBJECT_MARK, ""));
 		case "assistant_message":

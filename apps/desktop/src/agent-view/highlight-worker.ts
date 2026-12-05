@@ -46,7 +46,7 @@ export const GRAMMARS = {
 	yaml: () => import("shiki/langs/yaml.mjs"),
 } satisfies Record<Language, Grammar>;
 
-// The theme's colours as the app's `--code-*` tokens, so highlighted code
+// The theme's colors as the app's `--code-*` tokens, so highlighted code
 // takes the app's theme.
 export const CODE_COLORS = codeColors((name) => `var(--code-${name})`);
 

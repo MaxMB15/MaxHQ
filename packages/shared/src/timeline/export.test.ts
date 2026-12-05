@@ -57,12 +57,12 @@ describe("conversationMarkdown", () => {
 		expect(text).toBe("## You\n\nGo\n\n## Codex\n\n- Read `a.ts`\n\n## You\n\nAgain\n");
 	});
 
-	it("skips messages still queued or cancelled, and what it doesn't export", () => {
+	it("skips messages still queued or canceled, and what it doesn't export", () => {
 		const text = conversationMarkdown(
 			[
 				you("Sent"),
 				you("Waiting", { delivery: "queued" }),
-				you("Dropped", { delivery: "cancelled" }),
+				you("Dropped", { delivery: "canceled" }),
 				item({ kind: "reasoning", text: "Hmm", streaming: false }),
 				item({ kind: "turn_summary", duration_ms: 10, context_tokens: null }),
 				reply("Done"),

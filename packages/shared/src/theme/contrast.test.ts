@@ -3,18 +3,18 @@
 
 import { describe, expect, it } from "vitest";
 
-import { contrast, over, parseColour, type Rgba } from "./contrast";
+import { contrast, over, parseColor, type Rgba } from "./contrast";
 
 const parsed = (text: string): Rgba => {
-	const colour = parseColour(text);
-	if (!colour) throw new Error(`couldn't read ${text}`);
-	return colour;
+	const color = parseColor(text);
+	if (!color) throw new Error(`couldn't read ${text}`);
+	return color;
 };
 
 const bytes = ({ r, g, b, a }: Rgba) =>
 	[r, g, b].map((x) => Math.round(x * 255)).concat(Math.round(a * 1000) / 1000);
 
-describe("reading a colour", () => {
+describe("reading a color", () => {
 	it("reads hex in each length", () => {
 		expect(bytes(parsed("#4692f6"))).toEqual([70, 146, 246, 1]);
 		expect(bytes(parsed("#fff"))).toEqual([255, 255, 255, 1]);
@@ -45,8 +45,8 @@ describe("reading a colour", () => {
 	});
 
 	it("gives null for a form it doesn't read", () => {
-		expect(parseColour("var(--primary)")).toBeNull();
-		expect(parseColour("hsl(0 0% 0%)")).toBeNull();
+		expect(parseColor("var(--primary)")).toBeNull();
+		expect(parseColor("hsl(0 0% 0%)")).toBeNull();
 	});
 });
 
@@ -60,7 +60,7 @@ describe("contrast", () => {
 		expect(contrast(parsed("#767676"), parsed("white"))).toBeCloseTo(4.54, 2);
 	});
 
-	it("measures a see-through colour over what's under it", () => {
+	it("measures a see-through color over what's under it", () => {
 		const tint = over(parsed("rgb(0 0 0 / 0.5)"), parsed("white"));
 		expect(bytes(tint)).toEqual([128, 128, 128, 1]);
 	});

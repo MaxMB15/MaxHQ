@@ -270,7 +270,7 @@ export const CustomSnoozeHost = () => {
 
 	const services = useServices();
 	const request = useStore(requestsOf(services), (s) => s.request);
-	// A request left open when the host goes away answers as cancelled.
+	// A request left open when the host goes away answers as canceled.
 	useEffect(() => () => finish(services, null), [services]);
 	return (
 		<Dialog.Root

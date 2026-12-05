@@ -490,7 +490,7 @@ impl Holds {
     /// A running holder gets SIGTERM, which has it stop its CLI and record
     /// the exit, then SIGKILL after `grace`. A CLI that a dead holder left
     /// behind gets the same. `holder_pid` is the holder's process ID as
-    /// its hello gave it, when one came. A process is only signalled once
+    /// its hello gave it, when one came. A process is only signaled once
     /// it's confirmed as the session's own, so one that can't be is left
     /// alone and reported as [`Ended::Unconfirmed`].
     pub async fn end(&self, session: SessionId, holder_pid: Option<u32>, grace: Duration) -> Ended {

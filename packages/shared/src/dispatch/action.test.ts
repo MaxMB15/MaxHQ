@@ -98,7 +98,7 @@ describe("a change the dispatcher made at once", () => {
 		);
 	});
 
-	it("greys Undo out once maxd no longer holds it, and has none for a change without one", () => {
+	it("grays Undo out once maxd no longer holds it, and has none for a change without one", () => {
 		expect(actionCard(view(), item({ action: rename, undo: "key-old" })).undo).toBe("gone");
 		expect(actionCard(view(), item({ action: rename, undo: null })).undo).toBeNull();
 	});

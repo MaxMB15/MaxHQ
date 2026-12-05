@@ -41,14 +41,14 @@ describe("parseAnsi", () => {
 		expect(parseAnsi("ok\ndone")).toEqual([{ text: "ok\ndone", style: PLAIN }]);
 	});
 
-	it("styles the text after a colour and resets", () => {
+	it("styles the text after a color and resets", () => {
 		const spans = parseAnsi(`a ${E}[31mred${E}[0m b`);
 		expect(spans.map((s) => s.text)).toEqual(["a ", "red", " b"]);
 		expect(spans[1]!.style.fg).toBe(paletteColor(1));
 		expect(spans[2]!.style).toEqual(PLAIN);
 	});
 
-	it("reads bold, bright, 256 and true colours", () => {
+	it("reads bold, bright, 256 and true colors", () => {
 		const [bold] = parseAnsi(`${E}[1;92mx`);
 		expect(bold!.style).toMatchObject({ bold: true, fg: paletteColor(10) });
 		expect(parseAnsi(`${E}[38;5;196mx`)[0]!.style.fg).toBe("#ff0000");
@@ -56,7 +56,7 @@ describe("parseAnsi", () => {
 		expect(parseAnsi(`${E}[38:5:232mx`)[0]!.style.fg).toBe("#080808");
 	});
 
-	it("drops escapes that aren't colours", () => {
+	it("drops escapes that aren't colors", () => {
 		expect(stripAnsi(`${E}[2K${E}[1Gline${E}]0;title${String.fromCharCode(7)}!`)).toBe("line!");
 		expect(stripAnsi(`end${E}`)).toBe("end");
 	});
@@ -76,7 +76,7 @@ describe("applySgr", () => {
 		expect(applySgr(on, [22, 23, 24, 39, 49])).toEqual(PLAIN);
 	});
 
-	it("skips a malformed extended colour", () => {
+	it("skips a malformed extended color", () => {
 		expect(applySgr(PLAIN, [38, 5])).toEqual(PLAIN);
 		expect(applySgr(PLAIN, [38, 2, 300, 0, 0])).toEqual(PLAIN);
 	});

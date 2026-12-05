@@ -146,7 +146,7 @@ async fn stream(
                 task.again(route, key);
                 task.credit(land.resume().await?).await;
             }
-            Next::Event(Event::Cancel) => return Ok(Some(End::Cancelled)),
+            Next::Event(Event::Cancel) => return Ok(Some(End::Canceled)),
             Next::Event(_) => debug!("dropped an event an upload doesn't take"),
         }
     }
@@ -191,7 +191,7 @@ async fn copy(
         };
         while task.has_event() {
             match task.stash.take() {
-                Some(Event::Cancel) => return Ok(Some(End::Cancelled)),
+                Some(Event::Cancel) => return Ok(Some(End::Canceled)),
                 Some(Event::Again { route, key }) => task.again(route, key),
                 _ => debug!("dropped an event a copy doesn't take"),
             }
@@ -352,7 +352,7 @@ async fn forward(
             }
             Event::Cancel => {
                 link.cancel(transfer).await;
-                return Ok(Some(End::Cancelled));
+                return Ok(Some(End::Canceled));
             }
             Event::Guest(FromGuest::Manifest(_))
             | Event::GuestChunk(_)
@@ -381,7 +381,7 @@ async fn push_path(
     one_top(&walk.entries)?;
     match push::push(task, link, agent, fit, &walk).await {
         Ok(landed) => stored(task, link, agent, walk.entries, &landed).map(Some),
-        Err(Stop::Cancelled) => Ok(Some(End::Cancelled)),
+        Err(Stop::Canceled) => Ok(Some(End::Canceled)),
         Err(Stop::Failed(failure)) => Err(failure),
     }
 }

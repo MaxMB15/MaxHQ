@@ -202,7 +202,7 @@ const Round = ({ account }: { account: Account }) => {
 					{device}
 				</Dialog.Description>
 			</div>
-			{state.step === "starting" || state.step === "cancelled" ? (
+			{state.step === "starting" || state.step === "canceled" ? (
 				<div className="flex items-center gap-2">
 					<Waiting
 						text={translate("Starting the sign-in on {{device}}", { device: device })}

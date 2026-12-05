@@ -122,7 +122,7 @@ export const mockTools = (): Entity[] => [
 				bytes_total: 190_000_000,
 			}),
 			helper("android_sdk", HOST, null, {
-				type: "licences",
+				type: "licenses",
 				pending: [
 					{
 						id: "android-sdk-license",

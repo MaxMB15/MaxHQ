@@ -757,7 +757,7 @@
 	"Cloning": "Cloning",
 	"Agents can start in this folder once git is done.": "Agents can start in this folder once git is done.",
 	"Clone failed": "Clone failed",
-	"Clone cancelled": "Clone cancelled",
+	"Clone canceled": "Clone canceled",
 	"Retry runs it again, and Remove forgets the folder.": "Retry runs it again, and Remove forgets the folder.",
 	"Files not copied": "Files not copied",
 	"Dismiss": "Dismiss",

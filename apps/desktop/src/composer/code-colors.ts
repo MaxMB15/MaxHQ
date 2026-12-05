@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Max Boksem
 
 // A fenced code block that names a language the chat can highlight takes the
-// chat's colours, from the same worker and its cache. The look finds the
-// fences, and this colours their code with decorations of its own, so it
+// chat's colors, from the same worker and its cache. The look finds the
+// fences, and this colors their code with decorations of its own, so it
 // never changes their boxes, their folded lines or what the text is.
 //
-// Highlighting is async. A fence keeps the colours it last had while the
+// Highlighting is async. A fence keeps the colors it last had while the
 // worker works on its new text, moved along with the text, so typing never
 // flashes it plain. Only a fence whose language or text changed asks again,
 // one request at a time, the fence with the caret first. A reply for text
@@ -27,8 +27,8 @@ import {
 
 import { fenceCodes } from "./look";
 
-/** Where colours come from, which tests replace. */
-export type CodeColoursOptions = {
+/** Where colors come from, which tests replace. */
+export type CodeColorsOptions = {
 	/** Highlights code, or gives null when it can't. */
 	readonly highlight: (code: string, lang: Language) => Promise<Lines | null>;
 	/** Lines already highlighted for this code, if any. */
@@ -46,17 +46,17 @@ type Code = {
 /** A reply from the highlighter, for the code it was asked about. */
 type Reply = { readonly lang: Language; readonly text: string; readonly lines: Lines };
 
-type Colours = {
+type Colors = {
 	readonly decorations: DecorationSet;
-	/** Each fence's range, with the code its colours on screen were worked out for. */
+	/** Each fence's range, with the code its colors on screen were worked out for. */
 	readonly painted: readonly Code[];
-	/** The fences whose colours don't match their code yet. */
+	/** The fences whose colors don't match their code yet. */
 	readonly wanted: readonly Code[];
 };
 
-const COLOURS = new PluginKey<Colours>("codeColours");
+const COLORS = new PluginKey<Colors>("codeColors");
 
-/** The code of every fence that can take colours, in the order of the text. */
+/** The code of every fence that can take colors, in the order of the text. */
 const fencesOf = (state: EditorState): Code[] => {
 	const found: Code[] = [];
 	for (const fence of fenceCodes(state)) {
@@ -73,7 +73,7 @@ const sameCode = (a: Code | Reply, b: Code | Reply): boolean =>
 
 const overlaps = (a: Code, b: Code): boolean => a.from <= b.to && b.from <= a.to;
 
-/** The decorations that colour a fence's code, or null when the lines don't match it. */
+/** The decorations that color a fence's code, or null when the lines don't match it. */
 const paint = (code: Code, lines: Lines): Decoration[] | null => {
 	if (lines.length !== code.text.split("\n").length) return null;
 	const out: Decoration[] = [];
@@ -95,17 +95,17 @@ const paint = (code: Code, lines: Lines): Decoration[] | null => {
 };
 
 /**
- * Matches the colours on screen to the fences there are now. A fence whose
- * code has colours, cached or in `reply`, takes them. One that has none yet
- * keeps the colours it had, and a fence that's gone loses its colours.
+ * Matches the colors on screen to the fences there are now. A fence whose
+ * code has colors, cached or in `reply`, takes them. One that has none yet
+ * keeps the colors it had, and a fence that's gone loses its colors.
  */
 const settle = (
 	tr: Transaction | null,
 	state: EditorState,
-	old: Colours,
-	options: CodeColoursOptions,
+	old: Colors,
+	options: CodeColorsOptions,
 	reply: Reply | undefined
-): Colours => {
+): Colors => {
 	const { doc } = state;
 	const moved = tr?.docChanged ? tr.mapping : null;
 	let decorations = moved ? old.decorations.map(moved, doc) : old.decorations;
@@ -127,7 +127,7 @@ const settle = (
 	const wanted: Code[] = [];
 	let next = 0;
 	for (const fence of fences) {
-		// The colours on screen in this fence's place, which ones before it no longer have.
+		// The colors on screen in this fence's place, which ones before it no longer have.
 		while (next < before.length && before[next]!.to < fence.from) clear(before[next++]!);
 		const had = next < before.length && overlaps(before[next]!, fence) ? before[next] : null;
 		if (had) next++;
@@ -144,7 +144,7 @@ const settle = (
 			decorations = decorations.add(doc, drawn);
 			painted.push(fence);
 		} else {
-			// The last colours stay until the new ones come, but only inside the fence.
+			// The last colors stay until the new ones come, but only inside the fence.
 			if (had) {
 				if (had.from < fence.from) clear({ ...had, to: fence.from - 1 });
 				if (had.to > fence.to) clear({ ...had, from: fence.to + 1 });
@@ -157,11 +157,11 @@ const settle = (
 	return { decorations, painted, wanted };
 };
 
-const EMPTY: Colours = { decorations: DecorationSet.empty, painted: [], wanted: [] };
+const EMPTY: Colors = { decorations: DecorationSet.empty, painted: [], wanted: [] };
 
-/** Colours the code in fenced code blocks, as the chat does. */
-export const CodeColours = Extension.create<CodeColoursOptions>({
-	name: "codeColours",
+/** Colors the code in fenced code blocks, as the chat does. */
+export const CodeColors = Extension.create<CodeColorsOptions>({
+	name: "codeColors",
 	// It reads the fences from the look's new state, so its plugin has to come
 	// after the look's, which a lower priority does in Tiptap.
 	priority: 99,
@@ -169,26 +169,26 @@ export const CodeColours = Extension.create<CodeColoursOptions>({
 	addProseMirrorPlugins() {
 		const options = this.options;
 		return [
-			new Plugin<Colours>({
-				key: COLOURS,
+			new Plugin<Colors>({
+				key: COLORS,
 				state: {
 					init: (_, state) => settle(null, state, EMPTY, options, undefined),
 					apply: (tr, old, _, state) => {
-						const reply = tr.getMeta(COLOURS) as Reply | undefined;
+						const reply = tr.getMeta(COLORS) as Reply | undefined;
 						if (!tr.docChanged && !reply) return old;
 						return settle(tr, state, old, options, reply);
 					},
 				},
-				props: { decorations: (state) => COLOURS.getState(state)?.decorations ?? null },
+				props: { decorations: (state) => COLORS.getState(state)?.decorations ?? null },
 				view: (view) => {
 					let asking = false;
 					// Code the highlighter couldn't do, which stays plain and isn't asked about again.
 					const failed = new Set<string>();
 					const keyOf = (code: Code) => `${code.lang}\n${code.text}`;
-					// Sends the next fence that wants colours, the one with the caret first.
+					// Sends the next fence that wants colors, the one with the caret first.
 					const ask = () => {
 						if (asking || view.isDestroyed) return;
-						const wanted = (COLOURS.getState(view.state)?.wanted ?? []).filter(
+						const wanted = (COLORS.getState(view.state)?.wanted ?? []).filter(
 							(each) => !failed.has(keyOf(each))
 						);
 						if (wanted.length === 0) return;
@@ -207,7 +207,7 @@ export const CodeColours = Extension.create<CodeColoursOptions>({
 									if (failed.size >= 500) failed.clear();
 									failed.add(keyOf(code));
 								} else if (
-									COLOURS.getState(view.state)?.wanted.some((each) =>
+									COLORS.getState(view.state)?.wanted.some((each) =>
 										sameCode(each, code)
 									)
 								) {
@@ -218,7 +218,7 @@ export const CodeColours = Extension.create<CodeColoursOptions>({
 									};
 									view.dispatch(
 										view.state.tr
-											.setMeta(COLOURS, reply)
+											.setMeta(COLORS, reply)
 											.setMeta("addToHistory", false)
 									);
 								}

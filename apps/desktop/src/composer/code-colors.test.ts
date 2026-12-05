@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { type Language, type Lines, MAX_HIGHLIGHT } from "@/agent-view/highlight";
 
-import { CodeColours } from "./code-colours";
+import { CodeColors } from "./code-colors";
 import { composerLook, fenceCodes, noteLook } from "./look";
 
 type Look = "note" | "composer";
@@ -18,7 +18,7 @@ type Look = "note" | "composer";
 const lookOf = (look: Look) =>
 	look === "note" ? noteLook({ draw: () => {}, remove: () => {} }) : composerLook();
 
-/** Every non-empty line as one token, in a colour that names its language. */
+/** Every non-empty line as one token, in a color that names its language. */
 const linesFor = (code: string, lang: Language): Lines =>
 	code.split("\n").map((line) => (line ? [{ content: line, color: `var(--${lang})` }] : []));
 
@@ -64,7 +64,7 @@ const editorFor = (
 			Paragraph,
 			Text,
 			lookOf(look),
-			...(fake ? [CodeColours.configure(fake.options)] : []),
+			...(fake ? [CodeColors.configure(fake.options)] : []),
 		],
 		content: {
 			type: "doc",
@@ -80,8 +80,8 @@ const editorFor = (
 	return editor;
 };
 
-/** The text each coloured span holds, with its colour. */
-const coloured = (target: Editor) =>
+/** The text each colored span holds, with its color. */
+const colored = (target: Editor) =>
 	[...target.view.dom.querySelectorAll<HTMLElement>("span[style]")].map((span) => [
 		span.textContent,
 		span.style.color,
@@ -141,17 +141,17 @@ describe("fenceCodes", () => {
 	});
 });
 
-describe("CodeColours", () => {
-	it("colours a fence's code once the highlighter answers, and leaves its fence lines alone", async () => {
+describe("CodeColors", () => {
+	it("colors a fence's code once the highlighter answers, and leaves its fence lines alone", async () => {
 		const fake = fakeHighlighter();
 		const target = editorFor("Some text\n\n```ts\nconst a = 1;\n\nlet b;\n```", fake);
 		expect(fake.asked.map(({ code, lang }) => [lang, code])).toEqual([
 			["typescript", "const a = 1;\n\nlet b;"],
 		]);
-		expect(coloured(target)).toEqual([]);
+		expect(colored(target)).toEqual([]);
 		await fake.answer();
 		await waitFor(() =>
-			expect(coloured(target)).toEqual([
+			expect(colored(target)).toEqual([
 				["const a = 1;", "var(--typescript)"],
 				["let b;", "var(--typescript)"],
 			])
@@ -184,24 +184,24 @@ describe("CodeColours", () => {
 		expect(fake.asked).toEqual([]);
 	});
 
-	it("colours at once from the cache, without asking", () => {
+	it("colors at once from the cache, without asking", () => {
 		const fake = fakeHighlighter();
 		fake.cache.set("rust:fn main() {}", linesFor("fn main() {}", "rust"));
 		const target = editorFor("```rust\nfn main() {}\n```", fake);
 		expect(fake.asked).toEqual([]);
-		expect(coloured(target)).toEqual([["fn main() {}", "var(--rust)"]]);
+		expect(colored(target)).toEqual([["fn main() {}", "var(--rust)"]]);
 	});
 
-	it("keeps the last colours while typing, asks again only for that fence, and drops stale replies", async () => {
+	it("keeps the last colors while typing, asks again only for that fence, and drops stale replies", async () => {
 		const fake = fakeHighlighter();
 		const target = editorFor("```ts\nlet a;\n```\n\n```rust\nfn f() {}\n```", fake);
 		await fake.answer();
 		await fake.answer();
-		await waitFor(() => expect(coloured(target)).toHaveLength(2));
+		await waitFor(() => expect(colored(target)).toHaveLength(2));
 
 		// Typing at the end of `let a;` in the first fence.
 		target.commands.insertContentAt(14, "x");
-		expect(coloured(target)).toEqual([
+		expect(colored(target)).toEqual([
 			["let a;", "var(--typescript)"],
 			["fn f() {}", "var(--rust)"],
 		]);
@@ -210,14 +210,14 @@ describe("CodeColours", () => {
 		// Another key before the reply makes the reply stale.
 		target.commands.insertContentAt(15, "y");
 		await fake.answer();
-		expect(coloured(target)).toEqual([
+		expect(colored(target)).toEqual([
 			["let a;", "var(--typescript)"],
 			["fn f() {}", "var(--rust)"],
 		]);
 		await waitFor(() => expect(fake.asked.map(({ code }) => code)).toEqual(["let a;xy"]));
 		await fake.answer();
 		await waitFor(() =>
-			expect(coloured(target)).toEqual([
+			expect(colored(target)).toEqual([
 				["let a;xy", "var(--typescript)"],
 				["fn f() {}", "var(--rust)"],
 			])
@@ -225,33 +225,33 @@ describe("CodeColours", () => {
 		expect(fake.asked).toEqual([]);
 	});
 
-	it("drops a fence's colours when it stops naming a language it knows", async () => {
+	it("drops a fence's colors when it stops naming a language it knows", async () => {
 		const fake = fakeHighlighter();
 		const target = editorFor("```ts\nlet a;\n```", fake);
 		await fake.answer();
-		await waitFor(() => expect(coloured(target)).toHaveLength(1));
+		await waitFor(() => expect(colored(target)).toHaveLength(1));
 		// `ts` becomes `tsq`.
 		target.commands.insertContentAt(6, "q");
-		expect(coloured(target)).toEqual([]);
+		expect(colored(target)).toEqual([]);
 		expect(fake.asked).toEqual([]);
 	});
 
-	it("keeps no colours outside a fence that a new fence line cuts short", async () => {
+	it("keeps no colors outside a fence that a new fence line cuts short", async () => {
 		const fake = fakeHighlighter();
 		const target = editorFor("```ts\nlet a;\nlet b;\nlet c;\n```", fake);
 		await fake.answer();
-		await waitFor(() => expect(coloured(target)).toHaveLength(3));
+		await waitFor(() => expect(colored(target)).toHaveLength(3));
 		// `let b;` becomes a closing fence, and `let c;` is plain text after it.
 		target.commands.insertContentAt({ from: 16, to: 22 }, "```");
 		expect(textOf(target)).toBe("```ts\nlet a;\n```\nlet c;\n```");
-		expect(coloured(target).map(([text]) => text)).not.toContain("let c;");
+		expect(colored(target).map(([text]) => text)).not.toContain("let c;");
 	});
 
-	it("colours a fence typed into the composer", async () => {
+	it("colors a fence typed into the composer", async () => {
 		const fake = fakeHighlighter();
 		const target = editorFor("Look:\n```py\nprint(1)\n```", fake, "composer");
 		expect(fake.asked.map(({ lang }) => lang)).toEqual(["python"]);
 		await fake.answer();
-		await waitFor(() => expect(coloured(target)).toEqual([["print(1)", "var(--python)"]]));
+		await waitFor(() => expect(colored(target)).toEqual([["print(1)", "var(--python)"]]));
 	});
 });

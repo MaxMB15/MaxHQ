@@ -13,7 +13,7 @@ import {
 	installRows,
 	missingHelpers,
 	missingText,
-	pendingLicences,
+	pendingLicenses,
 	sameKind,
 	samePlace,
 	toolName,
@@ -31,15 +31,15 @@ describe("tool installs", () => {
 		expect(byName.get("Java")?.status).toBe("Installing");
 		expect(byName.get("Java")?.progress?.text).toMatch(/^Downloading .* of /);
 		expect(byName.get("Java")?.progress?.fraction).toBeCloseTo(120 / 190);
-		expect(byName.get("Android SDK")?.status).toBe("Waiting for you to accept its licences");
+		expect(byName.get("Android SDK")?.status).toBe("Waiting for you to accept its licenses");
 		expect(byName.get("Goose")).toBeDefined();
 		const devbox = new Map(installRows(view, DEVBOX).map((r) => [r.name, r]));
 		expect(devbox.get("uv")?.status).toMatch(/^Failed: /);
 		expect(devbox.get("Node.js")?.progress?.text).toBe("Checking the download");
 	});
 
-	it("gathers the licences installs wait on", async () => {
-		const asks = pendingLicences(await load());
+	it("gathers the licenses installs wait on", async () => {
+		const asks = pendingLicenses(await load());
 		expect(asks.length).toBeGreaterThan(0);
 		expect(asks.every((a) => a.device === MAC)).toBe(true);
 	});

@@ -52,22 +52,22 @@ describe("mock host calls", () => {
 		});
 	});
 
-	it("installs once its licence is accepted as read", async () => {
+	it("installs once its license is accepted as read", async () => {
 		vi.useFakeTimers();
 		const mock = source();
 		const sdk = (await view(mock)).tables.device_tools
 			.get(MAC)!
-			.tools.find((t) => t.state.type === "licences")!;
-		if (sdk.state.type !== "licences") throw new Error("no licence");
-		const licence = sdk.state.pending[0]!;
-		expect(await mock.acceptLicence(MAC, licence.id, "0".repeat(64))).toMatchObject({
+			.tools.find((t) => t.state.type === "licenses")!;
+		if (sdk.state.type !== "licenses") throw new Error("no license");
+		const license = sdk.state.pending[0]!;
+		expect(await mock.acceptLicense(MAC, license.id, "0".repeat(64))).toMatchObject({
 			status: "ok",
 			data: { status: "refused" },
 		});
-		await mock.acceptLicence(MAC, licence.id, licence.text_sha256);
+		await mock.acceptLicense(MAC, license.id, license.text_sha256);
 		await settle();
 		const after = (await view(mock)).tables.device_tools.get(MAC)!.tools;
-		expect(after.some((t) => t.state.type === "licences")).toBe(false);
+		expect(after.some((t) => t.state.type === "licenses")).toBe(false);
 	});
 
 	it("asks to confirm a binary with no checksum", async () => {

@@ -338,7 +338,7 @@ pub fn prompt(session: &str, blocks: Vec<Value>) -> Value {
 }
 
 /// The `session/cancel` line, a notification. The recording never
-/// cancelled a turn, so this and the `cancelled` stop reason follow ACP's
+/// canceled a turn, so this and the `cancelled` stop reason follow ACP's
 /// schema.
 pub fn cancel(session: &str) -> String {
     notification("session/cancel", json!({ "sessionId": session }))
@@ -374,7 +374,7 @@ pub fn selected(option: &str) -> Value {
 
 /// The answer for a prompt the turn no longer needs, for permission and
 /// the CLI's own requests alike.
-pub fn cancelled() -> Value {
+pub fn canceled() -> Value {
     json!({ "outcome": { "outcome": "cancelled" } })
 }
 

@@ -309,7 +309,7 @@ async fn a_clone_shows_its_progress_until_it_stalls_and_cancel_takes_it_away() {
     );
 
     tracker.cancel(workspace).await.unwrap();
-    assert_eq!(sink.last_state(), Some(CloneState::Cancelled));
+    assert_eq!(sink.last_state(), Some(CloneState::Canceled));
     assert!(!parent_path.join("name").exists());
     assert_eq!(
         tracker.cancel(workspace).await,

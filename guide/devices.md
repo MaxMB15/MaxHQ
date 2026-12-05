@@ -97,7 +97,7 @@ Agent CLIs and Tools on a device's page list what MaxHQ installs and keeps up to
 - Agent CLIs lists Claude, Codex and Cursor with their versions. See [Updates](updates.md) to update one.
 - Tools lists the helpers agents use: the GitHub CLI, Node.js, uv, agent-device, Java and the Android SDK. A Windows device adds Git Bash, which runs bash skills there, and gets Node.js, uv, the GitHub CLI and Git Bash through winget. Agents installed from the ACP registry show here too.
 - Each row reads its version, or Not installed with Install. Remove takes out one MaxHQ installed and asks first. One you installed yourself reads "You installed it." and has no Remove.
-- An install shows how far it got, such as Downloading with its size. One that failed says why, with Try again. One that waits on a licence reads Waiting for you to accept its licences, with Read licences.
+- An install shows how far it got, such as Downloading with its size. One that failed says why, with Try again. One that waits on a license reads Waiting for you to accept its licenses, with Read licenses.
 - Tools in a container workspace sit under In and the workspace's name.
 
 A device whose maxd is too old to install tools says so. Update it first.

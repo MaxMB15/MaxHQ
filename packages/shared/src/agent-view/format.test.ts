@@ -13,7 +13,7 @@ describe("isOpen", () => {
 		for (const status of [
 			"completed",
 			"failed",
-			"cancelled",
+			"canceled",
 			"interrupted",
 			"declined",
 		] as const) {
@@ -25,7 +25,7 @@ describe("isOpen", () => {
 describe("endedEarly", () => {
 	it("names a step that didn't finish", () => {
 		expect(endedEarly("declined")).toBe("Declined");
-		expect(endedEarly("cancelled")).toBe("Stopped");
+		expect(endedEarly("canceled")).toBe("Stopped");
 		expect(endedEarly("interrupted")).toBe("Stopped");
 		expect(endedEarly("failed")).toBe("Failed");
 	});

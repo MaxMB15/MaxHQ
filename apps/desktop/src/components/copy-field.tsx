@@ -3,7 +3,7 @@
 
 // Text you might type somewhere else, with a quiet copy icon beside it: a
 // value in its own mono field, or a few words of code or a web address
-// inside a sentence. The icon sits in a muted colour at rest and turns to a
+// inside a sentence. The icon sits in a muted color at rest and turns to a
 // check for a moment once it has copied. The text selects on its own too,
 // and a value cut short shows all of itself on hover.
 

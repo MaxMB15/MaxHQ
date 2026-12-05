@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // A file change's patch, as on the desktop: added lines on a green tint and
-// removed lines on a red one, the code in colour once the highlighter has
+// removed lines on a red one, the code in color once the highlighter has
 // it and plain until then, and hunk headers dimmed, in monospace that
 // scrolls sideways rather than wraps. Each hunk is highlighted on its own,
-// both sides of it, so the colours stay right across added and removed
+// both sides of it, so the colors stay right across added and removed
 // lines. It shows the first lines with a button for more, a page at a time,
 // so a long patch keeps the feed quick, and names each file when there are
 // several. The hunks already shown stay as they are when more shows.
@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
 	moreText: { color: color.primary, fontSize: size.meta, fontWeight: "600" },
 });
 
-// Each kind of line's tint, the desktop's 8% of its colour.
+// Each kind of line's tint, the desktop's 8% of its color.
 const RUN = StyleSheet.create({
 	hunk: { paddingHorizontal: 10 },
 	add: { paddingHorizontal: 10, backgroundColor: tint(color.ready, 0.08) },
@@ -216,7 +216,7 @@ const RUN = StyleSheet.create({
 	context: { paddingHorizontal: 10 },
 });
 
-// Each kind of line's colour while it's plain.
+// Each kind of line's color while it's plain.
 const LINE = StyleSheet.create({
 	hunk: { color: color.subtleForeground },
 	add: { color: color.readyText },

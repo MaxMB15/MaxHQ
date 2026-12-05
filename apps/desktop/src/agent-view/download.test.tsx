@@ -268,10 +268,10 @@ describe("downloads", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Cancel downloading app.ts" }));
 		expect(transfers.cancelTransfer).toHaveBeenLastCalledWith("t-2");
 
-		// What the cancelled transfers send at the end changes nothing.
+		// What the canceled transfers send at the end changes nothing.
 		await transfers.finish({
 			status: "error",
-			error: { kind: "failed", message: "Cancelled" },
+			error: { kind: "failed", message: "Canceled" },
 		});
 		await transfers.finish(OK, early);
 		expect(screen.getByRole("button", { name: "Download app.ts" })).toBeInTheDocument();

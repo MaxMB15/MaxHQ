@@ -45,9 +45,9 @@ const put = (key: string, state: DownloadState | null) =>
 		return { downloads: next };
 	});
 
-// A download on its way. Cancelling marks it, so the progress and the
+// A download on its way. Canceling marks it, so the progress and the
 // result that still come in change nothing.
-type Job = { transfer: TransferId | null; cancelled: boolean };
+type Job = { transfer: TransferId | null; canceled: boolean };
 
 const jobs = new Map<string, Job>();
 
@@ -59,7 +59,7 @@ export const startDownload = async (
 ): Promise<void> => {
 	const key = keyFor(agent, path);
 	if (jobs.has(key)) return;
-	const job: Job = { transfer: null, cancelled: false };
+	const job: Job = { transfer: null, canceled: false };
 	jobs.set(key, job);
 	put(key, { state: "downloading", sent: 0, total: 0, held: null });
 	let result: DownloadResult;
@@ -67,8 +67,8 @@ export const startDownload = async (
 		result = await source.download(agent, path, (progress) => {
 			const first = job.transfer === null;
 			job.transfer = progress.transfer;
-			// Cancelled before the transfer had a name, so it stops now.
-			if (job.cancelled) {
+			// Canceled before the transfer had a name, so it stops now.
+			if (job.canceled) {
 				if (first) void source.cancelTransfer(progress.transfer);
 				return;
 			}
@@ -91,7 +91,7 @@ export const startDownload = async (
 			},
 		};
 	}
-	if (job.cancelled) return;
+	if (job.canceled) return;
 	jobs.delete(key);
 	put(
 		key,
@@ -110,7 +110,7 @@ export const cancelDownload = (
 	const key = keyFor(agent, path);
 	const job = jobs.get(key);
 	if (job) {
-		job.cancelled = true;
+		job.canceled = true;
 		jobs.delete(key);
 		if (job.transfer) void source.cancelTransfer(job.transfer);
 	}
@@ -137,7 +137,7 @@ export const downloadPercent = (sent: number, total: number): number | null =>
 
 /** Forgets every download, for tests. */
 export const clearDownloads = (): void => {
-	for (const job of jobs.values()) job.cancelled = true;
+	for (const job of jobs.values()) job.canceled = true;
 	jobs.clear();
 	store.setState({ downloads: new Map() });
 };

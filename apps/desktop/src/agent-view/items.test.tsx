@@ -381,7 +381,7 @@ describe("item renderers", () => {
 		expect(screen.getByText("Codex")).toBeInTheDocument();
 		rerender(item(body));
 		expect(screen.getByText("Context handoff")).toBeInTheDocument();
-		rerender(item(body, "cancelled"));
+		rerender(item(body, "canceled"));
 		expect(screen.getByText("Context handoff skipped")).toBeInTheDocument();
 	});
 
@@ -1063,25 +1063,25 @@ describe("limit wait card", () => {
 			source
 		);
 		// What maxd sends once the waiting message is taken back: the message
-		// cancelled, and the wait no longer resuming.
+		// canceled, and the wait no longer resuming.
 		const takenBack = () => {
-			const cancelled = step(
+			const canceled = step(
 				"q1",
 				{
 					kind: "user_message",
 					text: "Then add the option to Playback settings.",
 					attachments: [],
-					delivery: "cancelled",
+					delivery: "canceled",
 				},
 				4,
-				"cancelled"
+				"canceled"
 			);
 			act(() => {
 				timeline.setState(
 					applyUpdate(timeline.getState(), {
 						type: "events",
 						seq: 2,
-						events: [{ type: "upsert", item: cancelled }],
+						events: [{ type: "upsert", item: canceled }],
 					})
 				);
 			});
@@ -1529,7 +1529,7 @@ describe("dismissing a question", () => {
 		show(
 			item(
 				{ kind: "question", attention: "att-q", questions: [BRANCH], answers: null },
-				"cancelled"
+				"canceled"
 			)
 		);
 		expect(screen.getByRole("region", { name: "Question closed" })).toBeInTheDocument();
@@ -1539,7 +1539,7 @@ describe("dismissing a question", () => {
 		show({ ...approval(), status: "declined" });
 		expect(screen.getByRole("region", { name: "Dismissed" })).toBeInTheDocument();
 		cleanup();
-		show({ ...approval(), status: "cancelled" });
+		show({ ...approval(), status: "canceled" });
 		expect(screen.getByRole("region", { name: "Request closed" })).toBeInTheDocument();
 	});
 });

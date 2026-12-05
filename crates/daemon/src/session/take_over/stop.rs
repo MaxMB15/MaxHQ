@@ -4,7 +4,7 @@
 //! Stopping the CLI that runs a session in your own terminal. MaxHQ only
 //! signals a process that runs as you and whose command names the CLI, and
 //! checks before each signal that the pid still belongs to the process it
-//! found, so a pid the system gave to another process is never signalled.
+//! found, so a pid the system gave to another process is never signaled.
 //! The CLI gets SIGTERM to quit on its own first, and SIGKILL only if it
 //! still runs after the grace period. Only that process gets them, never
 //! its group, so the terminal and its shell stay. Windows can't ask one
@@ -285,7 +285,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_reused_pid_is_never_signalled() {
+    fn a_reused_pid_is_never_signaled() {
         let fake = Fake::obeying();
         let found = fake.found("sleep");
         let other = Process {

@@ -497,7 +497,7 @@ impl CodexServer {
         prompts.sort_by_key(|(_, prompt)| prompt.event.created_at);
         for (id, prompt) in prompts {
             let mut item = prompt.item;
-            item.status = ItemStatus::Cancelled;
+            item.status = ItemStatus::Canceled;
             upsert(fx, item);
             fx.attention.push(AttentionChange::Close(id));
         }

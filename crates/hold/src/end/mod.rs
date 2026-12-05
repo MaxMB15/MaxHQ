@@ -4,7 +4,7 @@
 //! Ending a holder that can't be reached, so a new one never runs beside
 //! it.
 //!
-//! A process is only signalled once it's confirmed as the session's own.
+//! A process is only signaled once it's confirmed as the session's own.
 //! The holder is confirmed by its lock, which goes with its process, by
 //! `holder.json`, by leading a session of its own and by its command line,
 //! which ends with the session's folder and `--detached`. Its CLI is

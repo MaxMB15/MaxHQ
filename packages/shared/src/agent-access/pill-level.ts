@@ -244,11 +244,11 @@ export const sentLevels = (
 	language: Language,
 	allowed: ReadonlySet<AgentId>
 ): Segment[] => {
-	const levelled = withPillLevels(segments, language);
-	const denied = controlTargets(levelled)
+	const leveled = withPillLevels(segments, language);
+	const denied = controlTargets(leveled)
 		.map((ref) => ref.agent)
 		.filter((agent) => !allowed.has(agent));
-	return readOnlyFor(levelled, new Set(denied));
+	return readOnlyFor(leveled, new Set(denied));
 };
 
 /**

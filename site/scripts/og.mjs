@@ -4,7 +4,7 @@
 // Redraws public/og.png, the 1200×630 card a link to the site shows when it's
 // shared. The card is the hero in miniature: the logo, the two title lines and
 // the first sentence of the tagline, taken from the English strings so the
-// card follows the site's own copy, in the site's fonts and colours.
+// card follows the site's own copy, in the site's fonts and colors.
 //
 //   pnpm --filter @maxhq/site og
 //

@@ -321,7 +321,7 @@ fn a_withdrawn_request_closes_as_decided_elsewhere() {
     assert!(fx.writes.is_empty());
     assert_eq!(closed(&fx), [event]);
     let ask = run.item(&format!("claude:{WRITE_A_CALL}:approval"));
-    assert_eq!(ask.status, ItemStatus::Cancelled);
+    assert_eq!(ask.status, ItemStatus::Canceled);
     assert_eq!(decision(ask), None);
     let tool = run.item(&format!("claude:{WRITE_A_CALL}"));
     assert_eq!(tool.status, ItemStatus::Running);

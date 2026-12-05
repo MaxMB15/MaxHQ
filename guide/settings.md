@@ -58,7 +58,7 @@ The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whet
 Three cards under Chat and agents set how you type to agents, where files open, and what shows above an agent's conversation. They're kept on this computer.
 
 - Composer, Typing, Check spelling: underlines misspelled words in the composer and in notes, with guesses on a right click. Windows and Linux check one language at a time. When Linux has no dictionary for yours, the card says "Spell check has no dictionary for" it, with the package to install.
-- Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's greyed out: "Only on macOS, where the system fixes words as you type."
+- Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's grayed out: "Only on macOS, where the system fixes words as you type."
 - While an agent works, Enter: Queue waits until the agent finishes, then sends. Steer sends at once, and the agent reads it between steps. `⌘⏎` does the other one.
 - Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor your computer doesn't have says "not found".
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).
@@ -73,7 +73,7 @@ The Dispatcher card, under Chat and agents, picks which Claude or Codex account 
 - With no account on this computer, the card says to sign in to Claude or Codex first.
 - Changes, Act directly: the dispatcher changes settings, agents and tasks without asking first. Deleting, stopping busy agents and granting permissions still ask. Off, every change waits in a plan you confirm. See [The dispatcher](dispatcher.md).
 - Chats, New chat after a pause: when you write again after this long, the dispatcher starts a fresh chat. Pick 15 minutes, 30 minutes, 1 hour, 2 hours, 4 hours or Never. It starts at 30 minutes. It still goes back to an earlier chat on the same topic.
-- When this computer's maxd is too old for a setting, the card greys it out and says to update maxd first.
+- When this computer's maxd is too old for a setting, the card grays it out and says to update maxd first.
 - The dispatcher reads your projects and agents, and can't change your files.
 
 ## Accounts: the logins on each device

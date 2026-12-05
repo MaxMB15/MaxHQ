@@ -123,7 +123,7 @@ describe("Merge and approve as you", () => {
 	it("says why when GitHub turns the code down", async () => {
 		const denied: ActionResult = {
 			status: "ok",
-			data: { status: "refused", reason: "The sign-in was cancelled on GitHub." },
+			data: { status: "refused", reason: "The sign-in was canceled on GitHub." },
 		};
 		const { source, card } = await renderGithub();
 		const check = vi.spyOn(source, "checkGithubSignIn").mockResolvedValue(denied);
@@ -131,7 +131,7 @@ describe("Merge and approve as you", () => {
 		await within(card).findByText("WDJB-MJHT");
 		expect(
 			await within(card).findByText(
-				"devbox: The sign-in was cancelled on GitHub.",
+				"devbox: The sign-in was canceled on GitHub.",
 				{},
 				{ timeout: SIGN_IN_CHECK_MS + 500 }
 			)

@@ -757,7 +757,7 @@
 	"Cloning": "Wird geklont",
 	"Agents can start in this folder once git is done.": "Agents können in diesem Ordner starten, sobald git fertig ist.",
 	"Clone failed": "Klonen fehlgeschlagen",
-	"Clone cancelled": "Klonen abgebrochen",
+	"Clone canceled": "Klonen abgebrochen",
 	"Retry runs it again, and Remove forgets the folder.": "Erneut versuchen startet es neu. Entfernen vergisst den Ordner.",
 	"Files not copied": "Dateien nicht kopiert",
 	"Dismiss": "Schließen",

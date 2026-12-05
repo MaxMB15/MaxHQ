@@ -244,7 +244,7 @@ fn what_a_program_says_it_is_stays_on_one_short_line() {
 fn how_a_program_reached_maxd() {
     let maxd = PathBuf::from("/opt/maxhq/maxd");
     let other = PathBuf::from("/usr/local/bin/agent");
-    // A test's client, or network access dialling in for a phone.
+    // A test's client, or network access dialing in for a phone.
     assert_eq!(
         classify(true, false, Some(&maxd), Some(&maxd)),
         Transport::Socket
@@ -262,7 +262,7 @@ fn how_a_program_reached_maxd() {
         classify(false, true, Some(&maxd), Some(&maxd)),
         Transport::Proxy
     );
-    // Anything else dialled the socket itself.
+    // Anything else dialed the socket itself.
     assert_eq!(
         classify(false, false, Some(&other), Some(&maxd)),
         Transport::Socket
@@ -278,7 +278,7 @@ fn how_a_program_reached_maxd() {
 }
 
 #[test]
-fn a_test_client_dialled_the_socket() {
+fn a_test_client_dialed_the_socket() {
     let caller = super::facts::Caller {
         pid: i32::try_from(std::process::id()).ok(),
         token: None,
@@ -289,7 +289,7 @@ fn a_test_client_dialled_the_socket() {
     let facts = Facts::find(&caller, &[]);
     assert_eq!(facts.transport, Transport::Socket);
     assert!(!facts.same_mac);
-    let program = facts.program.expect("the program that dialled the socket");
+    let program = facts.program.expect("the program that dialed the socket");
     if cfg!(any(target_os = "macos", windows, target_os = "linux")) {
         assert!(program.path.is_some(), "{program:?}");
     }

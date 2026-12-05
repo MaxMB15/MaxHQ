@@ -18,7 +18,7 @@ pub(super) enum Stop {
     /// It failed.
     Failed(Failure),
     /// The client gave up.
-    Cancelled,
+    Canceled,
 }
 
 /// The failure for a guest that went away.
@@ -99,7 +99,7 @@ pub(super) async fn push(
             Event::GuestDown => return Err(down()),
             Event::Cancel => {
                 link.cancel(transfer).await;
-                return Err(Stop::Cancelled);
+                return Err(Stop::Canceled);
             }
             Event::Again { route, key } => task.again(route, key),
             Event::Guest(FromGuest::Manifest(_))

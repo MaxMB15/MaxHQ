@@ -355,7 +355,7 @@ mod tests {
         drop(client);
         assert_eq!(read.read(&mut got).await.unwrap(), 0);
         drop((listener, read, write, other_read, other_write, second));
-        // Each end closes once Windows has cancelled what it was waiting
+        // Each end closes once Windows has canceled what it was waiting
         // for, which takes the runtime a turn or two.
         let mut found = probe(&path).unwrap();
         while found != Found::Nothing {

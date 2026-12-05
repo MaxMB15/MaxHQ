@@ -16,7 +16,7 @@ describe("the choice sheet", () => {
 		expect(sheet()).toEqual({ title: "Title", message: "Message", choices });
 	});
 
-	it("keeps greyed-out choices, as the iPhone's sheet does", () => {
+	it("keeps grayed-out choices, as the iPhone's sheet does", () => {
 		const choices = [
 			{ label: "Picked", pick: vi.fn(), disabled: true },
 			{ label: "Other", pick: vi.fn() },
@@ -40,7 +40,7 @@ describe("the choice sheet", () => {
 		expect(sheet()?.title).toBe("Next");
 	});
 
-	it("ignores a greyed-out choice", () => {
+	it("ignores a grayed-out choice", () => {
 		const pick = vi.fn();
 		ask("Title", [{ label: "Picked", pick, disabled: true }]);
 		pickAt(0);

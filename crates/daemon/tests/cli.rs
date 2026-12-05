@@ -826,7 +826,7 @@ struct Held(PathBuf);
 impl Drop for Held {
     fn drop(&mut self) {
         // It counts as this test's only while it holds the lock in this
-        // test's folder, so nothing else is signalled.
+        // test's folder, so nothing else is signaled.
         let Ok(lock) = File::open(self.0.join("holder.lock")) else {
             return;
         };

@@ -320,7 +320,7 @@ describe("pillLevels", () => {
 		const segments = [
 			text("take over "),
 			pill(pillFor("review", "Reviewer", "mac")),
-			text(" and summarise "),
+			text(" and summarize "),
 			pill(pillFor("notes", "Release notes", "devbox")),
 		];
 		const levels = pillLevels(mixed(), segments, PLANNER, "en");

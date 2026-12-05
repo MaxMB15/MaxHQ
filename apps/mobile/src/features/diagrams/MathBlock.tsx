@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // A formula on lines of its own, drawn by KaTeX on a hidden page (see
-// DiagramRenderer.tsx) and centred, as on the desktop. Its source stands for
+// DiagramRenderer.tsx) and centered, as on the desktop. Its source stands for
 // it while the text is still coming in, until it's drawn, and if it can't
 // be. It follows the system's text size.
 

@@ -64,7 +64,7 @@ fn ended(status: &str) -> Option<ItemStatus> {
     match status {
         "completed" => Some(ItemStatus::Completed),
         "failed" => Some(ItemStatus::Failed),
-        "killed" | "stopped" | "cancelled" => Some(ItemStatus::Cancelled),
+        "killed" | "stopped" | "cancelled" => Some(ItemStatus::Canceled),
         _ => None,
     }
 }

@@ -95,7 +95,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_week_is_labelled_as_one() {
+    fn a_week_is_labeled_as_one() {
         let week = Window {
             window_minutes: 10_080,
             used_percent: 63.0,

@@ -1154,7 +1154,7 @@ async fn a_tree_in_the_store_downloads_and_one_missing_is_refused() {
 }
 
 #[tokio::test]
-async fn a_cancelled_upload_leaves_nothing() {
+async fn a_canceled_upload_leaves_nothing() {
     let rig = Rig::new();
     let src = source();
     let path = src.path().join("big.bin");

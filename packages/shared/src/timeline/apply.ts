@@ -32,7 +32,7 @@ export type TimelineState = {
 	readonly items: ReadonlyMap<ItemId, TimelineItem>;
 	/** Every item's ID, by ordinal. Replaced only when an item comes or goes. */
 	readonly order: readonly ItemId[];
-	/** The IDs the timeline shows, by ordinal. Queued and cancelled messages are left out. */
+	/** The IDs the timeline shows, by ordinal. Queued and canceled messages are left out. */
 	readonly rows: readonly ItemId[];
 	/** Messages waiting for the turn to end, oldest first, for the composer. */
 	readonly queued: readonly TimelineItem[];
@@ -56,7 +56,7 @@ export const EMPTY_TIMELINE: TimelineState = {
 };
 
 const isHidden = (item: TimelineItem) =>
-	item.kind === "user_message" && (item.delivery === "queued" || item.delivery === "cancelled");
+	item.kind === "user_message" && (item.delivery === "queued" || item.delivery === "canceled");
 
 const isQueued = (item: TimelineItem) => item.kind === "user_message" && item.delivery === "queued";
 

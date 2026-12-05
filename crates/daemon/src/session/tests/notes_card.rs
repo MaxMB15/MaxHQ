@@ -211,7 +211,7 @@ async fn a_notes_card_nobody_answers_refuses_its_calls_once_the_wait_runs_out() 
         assert_eq!(reason, NOTES_UNANSWERED);
     }
     h.notes_closed().await;
-    assert_eq!(h.reach_item(lead).await.status, ItemStatus::Cancelled);
+    assert_eq!(h.reach_item(lead).await.status, ItemStatus::Canceled);
 }
 
 #[tokio::test]

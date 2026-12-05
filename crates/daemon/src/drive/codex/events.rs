@@ -311,7 +311,7 @@ impl CodexServer {
             };
             self.pending.remove(&prompt.key);
             let mut item = prompt.item;
-            item.status = ItemStatus::Cancelled;
+            item.status = ItemStatus::Canceled;
             item.completed_at = Some(at);
             upsert(fx, item);
             fx.attention.push(AttentionChange::Close(attention));
@@ -717,7 +717,7 @@ impl CodexServer {
             return;
         };
         let mut item = prompt.item;
-        item.status = ItemStatus::Cancelled;
+        item.status = ItemStatus::Canceled;
         item.completed_at = Some(at);
         upsert(fx, item);
         fx.attention.push(AttentionChange::Close(prompt.event.id));

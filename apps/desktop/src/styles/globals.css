@@ -40,7 +40,7 @@
 	--sidebar-border: #222832;
 	--subpanel: #12161c;
 	--terminal: #c9d0da;
-	/* A terminal's own colours: its 16, then its ground, text, cursor and
+	/* A terminal's own colors: its 16, then its ground, text, cursor and
 	   selection. The drawer's terminals read them as the theme changes. */
 	--terminal-black: #3b4252;
 	--terminal-red: #f0616d;
@@ -132,7 +132,7 @@
 	--pill-unresolved-text: oklch(0.72 0.02 259);
 	--pill-unresolved-bg: oklch(0.62 0.02 259 / 0);
 	--pill-unresolved-border: oklch(0.62 0.02 259 / 0.35);
-	/* A command's output in neutral grey, and red once it failed. */
+	/* A command's output in neutral gray, and red once it failed. */
 	--pill-output-text: oklch(0.86 0.015 259);
 	--pill-output-bg: oklch(0.62 0.02 259 / 0.16);
 	--pill-output-border: oklch(0.62 0.02 259 / 0.4);
@@ -151,8 +151,8 @@
 	--find-active-text: oklch(0.216 0.028 77.4);
 	--find-active-bg: oklch(0.774 0.152 74.3);
 
-	/* Code, in the colours of GitHub's dark theme. The highlighter writes
-	   each of its colours as one of these, so code changes with the theme
+	/* Code, in the colors of GitHub's dark theme. The highlighter writes
+	   each of its colors as one of these, so code changes with the theme
 	   without being drawn again. */
 	--code-text: #e6edf3;
 	--code-comment: #8b949e;
@@ -165,7 +165,7 @@
 	--code-invalid: #ffa198;
 
 	/* A diagram's series in a fixed order, each checked against
-	   `--subpanel` for colour blindness and for telling neighbours apart,
+	   `--subpanel` for color blindness and for telling neighbors apart,
 	   and the text drawn on them. Mermaid reads these, so they stay hex. */
 	--series-0: #4692f6;
 	--series-1: #d95926;
@@ -177,7 +177,7 @@
 	--series-7: #2aa5c0;
 	--on-series: #0b0e12;
 
-	/* A visual's chart colours, the series in an order whose neighbours
+	/* A visual's chart colors, the series in an order whose neighbors
 	   differ most. A visual reads them as `--chart-1` to `--chart-6`. */
 	--chart-1: var(--series-0);
 	--chart-2: var(--series-2);
@@ -201,7 +201,7 @@
 }
 
 /* The light theme. Surfaces go the other way, so a raised one is white and
-   the canvas between panes is the deepest grey, and the accents darken so
+   the canvas between panes is the deepest gray, and the accents darken so
    text in them reads on white. */
 :root[data-theme="light"] {
 	--background: #ffffff;
@@ -278,7 +278,7 @@
 	--diff-removed: var(--status-error-text);
 
 	/* Pill text sits at oklch lightness 0.45, so it reads on white and on
-	   a light grey. */
+	   a light gray. */
 	--pill-file-text: oklch(0.45 0.13 237);
 	--pill-file-bg: oklch(0.62 0.136 237 / 0.14);
 	--pill-file-border: oklch(0.62 0.136 237 / 0.35);
@@ -327,7 +327,7 @@
 	--find-active-text: oklch(0.216 0.028 77.4);
 	--find-active-bg: oklch(0.774 0.152 74.3);
 
-	/* Code, in the colours of GitHub's light theme. */
+	/* Code, in the colors of GitHub's light theme. */
 	--code-text: #1f2328;
 	--code-comment: #59636e;
 	--code-keyword: #cf222e;
@@ -349,7 +349,7 @@
 	--series-7: #0b7189;
 	--on-series: #ffffff;
 
-	/* A visual's chart colours, the series in an order whose neighbours
+	/* A visual's chart colors, the series in an order whose neighbors
 	   differ most. A visual reads them as `--chart-1` to `--chart-6`. */
 	--chart-1: var(--series-0);
 	--chart-2: var(--series-2);
@@ -470,7 +470,7 @@
 	--shadow-lit: var(--lit-edge);
 
 	/* The dot motion from the mockups. Busy spins faster than starting, so
-	   the two read apart even in grey. */
+	   the two read apart even in gray. */
 	--animate-busy: mx-spin 0.9s linear infinite;
 	--animate-starting: mx-spin 1.4s linear infinite;
 	/* Waiting on something that wakes the agent: a half ring turning at

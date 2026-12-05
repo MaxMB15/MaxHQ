@@ -4,7 +4,7 @@
 import { contrast, over } from "@maxhq/shared/theme/contrast";
 import { describe, expect, it } from "vitest";
 
-import { colourIn, tokenValue } from "@/test/theme-tokens";
+import { colorIn, tokenValue } from "@/test/theme-tokens";
 
 const FAMILIES = [
 	"file",
@@ -31,10 +31,10 @@ describe("pill colors", () => {
 		for (const family of FAMILIES)
 			for (const [where, ground] of Object.entries(grounds))
 				it(`reads at 4.5:1 for ${family} in the ${theme} set on the ${where}`, () => {
-					const text = colourIn(theme, `--pill-${family}-text`);
+					const text = colorIn(theme, `--pill-${family}-text`);
 					const fill = over(
-						colourIn(theme, `--pill-${family}-bg`),
-						colourIn(theme, ground)
+						colorIn(theme, `--pill-${family}-bg`),
+						colorIn(theme, ground)
 					);
 					expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
 				});

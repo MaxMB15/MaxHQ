@@ -577,7 +577,7 @@ enum Landed {
     /// The host went quiet or its link dropped, and what landed stays.
     Kept,
     /// The host gave up.
-    Cancelled,
+    Canceled,
 }
 
 async fn upload(
@@ -601,7 +601,7 @@ async fn upload(
             .await;
         }
         Ok(Landed::Kept) => {}
-        Ok(Landed::Cancelled) => disk::remove(&incoming).await,
+        Ok(Landed::Canceled) => disk::remove(&incoming).await,
         Err(failure) => {
             job.failed(&failure).await;
             disk::remove(&incoming).await;
@@ -684,7 +684,7 @@ async fn land(
                 fit = refit;
                 job.credit(land.resume().await?).await;
             }
-            Next::Event(Event::Cancel) => return Ok(Landed::Cancelled),
+            Next::Event(Event::Cancel) => return Ok(Landed::Canceled),
             Next::Event(Event::Down) => return Ok(Landed::Kept),
             Next::Event(Event::Credit { .. } | Event::FetchAgain { .. }) => {
                 debug!("dropped an event an upload doesn't take");

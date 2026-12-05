@@ -543,7 +543,7 @@ impl CodexServer {
         let Some(mut prompt) = self.prompts.remove(&attention) else {
             return;
         };
-        prompt.item.status = ItemStatus::Cancelled;
+        prompt.item.status = ItemStatus::Canceled;
         self.close_prompt(prompt, input_reply(&[]), Timestamp::now(), fx);
     }
 }

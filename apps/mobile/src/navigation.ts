@@ -37,8 +37,8 @@ export type Screens = {
 	File: { readonly agent: AgentId; readonly path: string; readonly line?: number };
 	/** A device's page, by the link the phone reaches it through. */
 	Device: { readonly link: LinkId };
-	/** The licences a device waits on, to read and accept. */
-	Licences: { readonly device: DeviceId };
+	/** The licenses a device waits on, to read and accept. */
+	Licenses: { readonly device: DeviceId };
 	/** The form that makes a workspace on a device. */
 	NewWorkspace: { readonly device: DeviceId };
 	/** A test machine an agent leases: what it is, its screen, and End lease. */

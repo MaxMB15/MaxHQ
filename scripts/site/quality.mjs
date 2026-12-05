@@ -67,7 +67,7 @@ export const REPORTS = {
 	pnpmAudit: "advisories/pnpm-audit.json",
 };
 
-// Colour codes in the logs: ESC, [, numbers, a letter. Built from a string
+// Color codes in the logs: ESC, [, numbers, a letter. Built from a string
 // because a control character in a regex literal reads as a typo.
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g");
 

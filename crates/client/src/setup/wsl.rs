@@ -88,7 +88,7 @@ impl<'a, R: Run> Setup<'a, R> {
     }
 
     /// Runs `script` in `sh` in the WSL distro `distro`, with `args` as
-    /// `$1` onwards.
+    /// `$1` onward.
     pub(super) async fn in_distro(
         &self,
         distro: &str,

@@ -28,7 +28,7 @@ import { SubAgentsScreen } from "./features/agent/SubAgentsScreen";
 import { PromptAlerts } from "./features/attention/PromptAlerts";
 import { DeviceScreen } from "./features/devices/DeviceScreen";
 import { DevicesScreen } from "./features/devices/DevicesScreen";
-import { LicencesScreen } from "./features/devices/LicencesScreen";
+import { LicensesScreen } from "./features/devices/LicensesScreen";
 import { DiagramRenderer } from "./features/diagrams/DiagramRenderer";
 import { InboxScreen } from "./features/inbox/InboxScreen";
 import { KeepComputerWording } from "./features/macs/useMacs";
@@ -127,7 +127,7 @@ const linking: LinkingOptions<Screens> = {
 			Note: "note/:project/:note",
 			File: { path: "file/:agent", parse: { line: Number } },
 			Device: "device/:link",
-			Licences: "licences/:device",
+			Licenses: "licenses/:device",
 			NewWorkspace: "new-workspace/:device",
 			Lease: "lease/:device/:lease",
 			Pulls: "pulls",
@@ -240,8 +240,8 @@ export const App = () => {
 							options={{ presentation: "modal" }}
 						/>
 						<Stack.Screen
-							name="Licences"
-							component={LicencesScreen}
+							name="Licenses"
+							component={LicensesScreen}
 							options={{ presentation: "modal" }}
 						/>
 						<Stack.Screen

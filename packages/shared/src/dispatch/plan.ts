@@ -279,7 +279,7 @@ export const itemPhrase = (view: ViewState, item: PlanItem): string => {
 export const planSummary = (view: ViewState, plan: Plan): string =>
 	`${plural(plan.items.length, "item")}: ${listInWords(plan.items.map((i) => itemPhrase(view, i)))}`;
 
-/** One labelled line of an opened item. */
+/** One labeled line of an opened item. */
 export type ItemLine = { readonly label: string; readonly value: string };
 
 const filterLine = (filter: Filter): string => {

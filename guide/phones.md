@@ -30,7 +30,7 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 
 - Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Sub-agents, Ports and processes, or Move to… for another device.
 - A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings….
-- Devices lists each device. Tap one for its page, with its workspaces, New workspace, test machine leases and licences to accept.
+- Devices lists each device. Tap one for its page, with its workspaces, New workspace, test machine leases and licenses to accept.
 - Usage shows your plans' limits and any banked Codex resets, with when the next one expires. Only the desktop app can use one.
 - Settings has This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices. Where the phone's labels say Mac, they read PC once you pair Windows PCs, and computer for Linux, for a mix, or on Android before the first pairing, so Paired Macs reads Paired PCs or Paired computers.
 - Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
@@ -109,10 +109,10 @@ With it off, the phone can still follow your agents and act on the ones that run
 - Answer prompts, send messages, steer, interrupt, stop, rename and delete agents, and change an agent's model, effort and mode, other than to Auto or Full access.
 - Settle, snooze and pin in the inbox, read and write notes, and ask the dispatcher.
 - Merge, approve and link pull requests, run, turn on or off and delete scheduled tasks, and start or stop workspaces.
-- Change a project's settings, end test machine leases and accept licences.
+- Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show greyed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
 <!-- id: phones/agent-access -->

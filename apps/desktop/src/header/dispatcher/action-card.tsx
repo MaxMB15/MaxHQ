@@ -4,7 +4,7 @@
 // The card for a change the dispatcher made without asking, such as
 // "Renamed Fix login to Auth fix", or an agent or a task it started, with
 // its Undo. Undo puts the change back once, or stops the agent or deletes
-// the task. It greys out after `maxd` restarts or once something else
+// the task. It grays out after `maxd` restarts or once something else
 // changed the same thing, and `maxd` checks again when you press it.
 
 import { Check } from "lucide-react";

@@ -53,7 +53,7 @@ fn tools(search: OsString) -> Arc<Tools> {
     tools.home = None;
     tools.android = android::Sdk {
         target: "riscv64".to_owned(),
-        licences: None,
+        licenses: None,
         javas: Vec::new(),
         ask_macos: false,
         timeout: Duration::from_secs(30),

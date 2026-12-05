@@ -43,7 +43,7 @@ import {
 /** A change to some of the draft's fields. */
 export type Edit = (patch: Partial<TaskDraft>) => void;
 
-/** A labelled text field. */
+/** A labeled text field. */
 export const TextField = ({
 	label,
 	value,

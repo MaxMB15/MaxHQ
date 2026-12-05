@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES:
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES:
 // the agent-device pin, the target, config and session flags its launcher
 // fills in, which flags only count before `--`, and that the agent can't
 // pass the flags it fills in or the ones that pick the daemon. That code

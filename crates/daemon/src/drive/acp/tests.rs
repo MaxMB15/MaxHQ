@@ -731,7 +731,7 @@ fn a_queued_message_can_be_taken_back() {
     let fx = run.take();
     assert_eq!(outcome(&fx, key(3)), ActionOutcome::Done);
     let items = items(&fx, lead());
-    assert_eq!(item(&items, &item_id.0).status, ItemStatus::Cancelled);
+    assert_eq!(item(&items, &item_id.0).status, ItemStatus::Canceled);
     run.feed(r#"{"jsonrpc":"2.0","id":"$session/prompt","result":{"stopReason":"end_turn"}}"#);
     assert!(sent(&run.take(), "session/prompt").is_empty());
 }
@@ -1330,13 +1330,13 @@ fn a_permission_answered_elsewhere_closes() {
     run.feed_all(&fixture("permission-elsewhere.jsonl"));
     let fx = run.take();
     assert_eq!(closed(&fx), 1);
-    let reply = answers(&fx).pop().expect("a cancelled answer");
+    let reply = answers(&fx).pop().expect("a canceled answer");
     assert_eq!(reply["id"], 0);
     assert_eq!(reply["result"]["outcome"]["outcome"], "cancelled");
     let items = items(&fx, lead());
     assert_eq!(
         item(&items, &format!("cursor:approval:{}", event.id)).status,
-        ItemStatus::Cancelled
+        ItemStatus::Canceled
     );
     assert_eq!(item(&items, "cursor:t1:c0").status, ItemStatus::Completed);
 }
@@ -1422,7 +1422,7 @@ fn dismissing_a_question_cancels_the_turn_and_the_queued_message_goes_next() {
     });
     let fx = run.take();
     assert_eq!(outcome(&fx, key(3)), ActionOutcome::Done);
-    // ACP's order: cancel the turn, then answer what waits as cancelled.
+    // ACP's order: cancel the turn, then answer what waits as canceled.
     let lines = written(&fx);
     assert_eq!(lines[0]["method"], "session/cancel");
     assert_eq!(
@@ -1462,14 +1462,10 @@ fn a_message_sent_now_dismisses_a_plan_a_permission_and_a_question() {
         .map(|reply| (reply["id"].as_u64().unwrap(), reply["result"].clone()))
         .collect();
     replies.sort_by_key(|(id, _)| *id);
-    let cancelled = json!({ "outcome": { "outcome": "cancelled" } });
+    let canceled = json!({ "outcome": { "outcome": "cancelled" } });
     assert_eq!(
         replies,
-        [
-            (0, cancelled.clone()),
-            (9, cancelled.clone()),
-            (11, cancelled)
-        ]
+        [(0, canceled.clone()), (9, canceled.clone()), (11, canceled)]
     );
     assert_eq!(closed(&fx), 3);
     let shown = items(&fx, lead());

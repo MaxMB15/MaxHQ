@@ -448,7 +448,7 @@ mod tests {
         clock::parse_utc(text).unwrap()
     }
 
-    /// A `CODEX_HOME` in a temporary folder, removed afterwards.
+    /// A `CODEX_HOME` in a temporary folder, removed afterward.
     struct TempHome {
         root: PathBuf,
         home: Home,

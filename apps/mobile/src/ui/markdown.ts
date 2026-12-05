@@ -238,7 +238,7 @@ export const markdownStyle = (
 	mine: boolean,
 	hairline: number,
 	fontScale: number,
-	/** Set for quieter text, such as reasoning: smaller, and in this colour. */
+	/** Set for quieter text, such as reasoning: smaller, and in this color. */
 	quiet?: string
 ): MarkdownStyle => {
 	const body = {

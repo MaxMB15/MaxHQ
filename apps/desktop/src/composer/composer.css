@@ -60,7 +60,7 @@ body.pill-dragging * {
 }
 
 /* Markdown as it will read, drawn over the plain text by Quietmark, whose
-   stylesheet comes first. Its colours and fonts are the theme's, and the
+   stylesheet comes first. Its colors and fonts are the theme's, and the
    rest follows what a sent message's Markdown shows. A note shares it. */
 :root .qm-editor:is(.composer-editor, .note-editor) {
 	--qm-text: var(--foreground);

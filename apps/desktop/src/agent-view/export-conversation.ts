@@ -83,10 +83,10 @@ const keepFolder = (folder: string | null) => {
 	}
 };
 
-/** How a save went: the file's name, cancelled, or why it failed. */
+/** How a save went: the file's name, canceled, or why it failed. */
 export type SaveResult =
 	| { readonly step: "saved"; readonly name: string }
-	| { readonly step: "cancelled" }
+	| { readonly step: "canceled" }
 	| { readonly step: "failed"; readonly reason: string };
 
 /**
@@ -107,7 +107,7 @@ export const saveWhenReady = async (
 	onAsking?.();
 	try {
 		const saved = await saveExport(ready, exportFileName(title, new Date()), lastFolder());
-		if (saved === null) return { step: "cancelled" };
+		if (saved === null) return { step: "canceled" };
 		keepFolder(saved.folder);
 		return { step: "saved", name: saved.name };
 	} catch (error) {

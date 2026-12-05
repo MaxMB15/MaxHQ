@@ -118,7 +118,7 @@ type Held = CommandSpots<Spot> & {
 type Place = { readonly y: number; readonly x?: number };
 
 // The mark fills the space left of the text, and its dot shows how the
-// command stands: a ring while it runs, grey once it ended well and red
+// command stands: a ring while it runs, gray once it ended well and red
 // once it failed.
 const MARK =
 	"group pointer-events-auto absolute top-0 -left-[10px] flex h-full w-[10px] cursor-pointer items-center justify-center";

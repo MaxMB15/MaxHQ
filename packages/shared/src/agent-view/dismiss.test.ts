@@ -93,9 +93,9 @@ describe("wasDismissed", () => {
 	it("leaves answered, decided, open and closed cards alone", () => {
 		expect(wasDismissed(question("completed", true))).toBe(false);
 		expect(wasDismissed(question("waiting", false))).toBe(false);
-		expect(wasDismissed(question("cancelled", false))).toBe(false);
+		expect(wasDismissed(question("canceled", false))).toBe(false);
 		expect(wasDismissed(approval("declined", true))).toBe(false);
-		expect(wasDismissed(approval("cancelled", false))).toBe(false);
+		expect(wasDismissed(approval("canceled", false))).toBe(false);
 	});
 });
 

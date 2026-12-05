@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES: a
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES: a
 // removed pill keeps its file, so undo brings both back. The file isn't held in
 // a map until the draft goes away. It stays in the composer's attachments, and
 // goes once the undo history no longer holds its pill.

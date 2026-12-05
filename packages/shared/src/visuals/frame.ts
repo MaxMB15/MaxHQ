@@ -5,7 +5,7 @@
 // works out from it. The frame runs a page nobody checked, on an opaque
 // origin with no network, so everything it sends is read as untrusted.
 //
-// The app sends the page with the theme's colours. The frame writes the
+// The app sends the page with the theme's colors. The frame writes the
 // document, then reports how tall it is, its script errors, what its content
 // policy blocked, the files it asked for that aren't there, and links the
 // user clicked.
@@ -184,7 +184,7 @@ export const withoutWarmUps = (html: string): string => {
 
 /**
  * The document a frame writes for a page: what keeps it off the network
- * where the content policy can't, the theme's colours and the base styles
+ * where the content policy can't, the theme's colors and the base styles
  * first in its head, then the page with its doctype and warm-up links taken
  * off, and each `maxhq:lib/` turned into the path the frame serves
  * libraries from.
@@ -296,7 +296,7 @@ export const blockedLoad = (url: string, what: string): Blocked | null => {
 };
 
 /**
- * The frame page's query: the theme, so it starts in the right colours, and
+ * The frame page's query: the theme, so it starts in the right colors, and
  * the hosts Load this time let through, which the app's scheme reads into
  * the page's content policy.
  */

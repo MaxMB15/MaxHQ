@@ -3,7 +3,7 @@
 
 //! The Android SDK's tests. The installer is a fake that puts a fake
 //! `sdkmanager` and a fake Java in a temp home, so nothing reaches Google
-//! or a JDK vendor. The fake `sdkmanager` asks for the licences in its
+//! or a JDK vendor. The fake `sdkmanager` asks for the licenses in its
 //! fixture folder the way the real one does, and logs each answer. A
 //! second one acts like the `sdkmanager` of command-line tools 23.0 and
 //! later, which hands off to the Android CLI.
@@ -29,7 +29,7 @@ use crate::tools::install::{InstallDef, Installed};
 use crate::tools::Tools;
 
 /// The fake `sdkmanager`. Its fixture folder sits beside its versions,
-/// holding its licences in `licences/<id>` and its log in `log`.
+/// holding its licenses in `licenses/<id>` and its log in `log`.
 const SDKMANAGER: &str = r#"#!/bin/sh
 # Stands in for com.android.sdklib.tool.sdkmanager.SdkManagerCli, which
 # Google's launcher runs.
@@ -46,7 +46,7 @@ done
 echo "run $mode java=$JAVA_HOME home=$ANDROID_HOME user=$ANDROID_USER_HOME$pkgs" >> "$fx/log"
 mkdir -p "$root/licenses"
 unaccepted() {
-  for f in "$fx"/licences/*; do
+  for f in "$fx"/licenses/*; do
     [ -e "$f" ] || continue
     id="${f##*/}"
     [ "$(cat "$root/licenses/$id" 2>/dev/null)" = "$(cksum < "$f")" ] || echo "$id"
@@ -54,11 +54,11 @@ unaccepted() {
 }
 ask() {
   printf 'License %s:\n---------------------------------------\n' "$1"
-  cat "$fx/licences/$1"
+  cat "$fx/licenses/$1"
   printf '\n---------------------------------------\nAccept? (y/N): '
   read ans
   echo "answer $1 $ans" >> "$fx/log"
-  if [ "$ans" = y ]; then cksum < "$fx/licences/$1" > "$root/licenses/$1"; fi
+  if [ "$ans" = y ]; then cksum < "$fx/licenses/$1" > "$root/licenses/$1"; fi
 }
 todo="$(unaccepted)"
 if [ "$mode" = licenses ]; then
@@ -91,7 +91,7 @@ done
 
 /// A fake of the `sdkmanager` in command-line tools 23.0 and later, which
 /// hands every command to the Android CLI: `--licenses` alone does
-/// nothing, and an install accepts the licences itself, unasked.
+/// nothing, and an install accepts the licenses itself, unasked.
 const HANDS_OFF_TO_THE_CLI: &str = r#"#!/bin/sh
 fx="$(dirname "$0")/../../fixture"
 echo "run $*" >> "$fx/log"
@@ -145,13 +145,13 @@ impl Home {
         PathBuf::from(format!("{}/android-sdk/fixture", self.layout.tools()))
     }
 
-    fn licence(&self, id: &str, text: &str) {
-        let path = self.fixture().join("licences").join(id);
+    fn license(&self, id: &str, text: &str) {
+        let path = self.fixture().join("licenses").join(id);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    /// Accepts the licence `id` in the SDK's `licenses` folder without
+    /// Accepts the license `id` in the SDK's `licenses` folder without
     /// asking, as the Android CLI does, so the fake `sdkmanager` takes it
     /// as accepted there.
     fn accepted_unasked(&self, id: &str) -> PathBuf {
@@ -159,7 +159,7 @@ impl Home {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         let status = std::process::Command::new("sh")
             .args(["-c", r#"cksum < "$1" > "$2""#, "sh"])
-            .arg(self.fixture().join("licences").join(id))
+            .arg(self.fixture().join("licenses").join(id))
             .arg(&file)
             .status()
             .unwrap();
@@ -178,7 +178,7 @@ impl Home {
     fn sdk(&self, javas: Vec<PathBuf>) -> Sdk {
         Sdk {
             target: crate::tools::install::target_for(crate::identity::TARGET),
-            licences: Some(self.path("data/licences.json")),
+            licenses: Some(self.path("data/licenses.json")),
             javas,
             ask_macos: false,
             timeout: Duration::from_secs(30),
@@ -307,18 +307,18 @@ async fn until(tools: &Tools, done: impl Fn(&ToolInfo) -> bool) -> ToolInfo {
     }
 }
 
-fn pending(info: &ToolInfo) -> Vec<PendingLicence> {
+fn pending(info: &ToolInfo) -> Vec<PendingLicense> {
     match &info.state {
-        ToolState::Licences { pending } => pending.clone(),
+        ToolState::Licenses { pending } => pending.clone(),
         _ => Vec::new(),
     }
 }
 
 #[tokio::test]
-async fn the_sdk_waits_on_each_licence_and_says_yes_only_to_those_accepted() {
+async fn the_sdk_waits_on_each_license_and_says_yes_only_to_those_accepted() {
     let home = Home::new();
-    home.licence("android-sdk-license", "Terms and Conditions\n\nOne.");
-    home.licence("android-sdk-preview-license", "Preview terms.");
+    home.license("android-sdk-license", "Terms and Conditions\n\nOne.");
+    home.license("android-sdk-preview-license", "Preview terms.");
     let java = home.own_java("17.0.2");
     let placed = Placed::new(&home);
     let tools = tools(&home, home.sdk(vec![java.clone()]), placed.clone());
@@ -329,16 +329,16 @@ async fn the_sdk_waits_on_each_licence_and_says_yes_only_to_those_accepted() {
     );
     let waiting = until(&tools, |info| !pending(info).is_empty()).await;
     let shown = pending(&waiting);
-    let ids: Vec<&str> = shown.iter().map(|licence| licence.id.as_str()).collect();
+    let ids: Vec<&str> = shown.iter().map(|license| license.id.as_str()).collect();
     assert_eq!(ids, ["android-sdk-license", "android-sdk-preview-license"]);
     assert_eq!(shown[0].text, "Terms and Conditions\n\nOne.");
     // The Java found was new enough, so no JDK was installed.
     assert_eq!(placed.asked(), [SDK]);
     let root = sdk_root(&home.layout);
     // Its own files go in the SDK's folder, not in your ~/.android, and it
-    // reads the licences in a folder of its own.
+    // reads the licenses in a folder of its own.
     let user = sdkmanager::user_home(&root);
-    let review = format!("{user}/licence-review");
+    let review = format!("{user}/license-review");
     assert_eq!(
         home.log(),
         [
@@ -352,13 +352,13 @@ async fn the_sdk_waits_on_each_licence_and_says_yes_only_to_those_accepted() {
         ]
     );
 
-    // A text you didn't read isn't accepted, nor a licence nothing waits on.
-    let changed = tools.accept_licence("android-sdk-license", &"0".repeat(64));
+    // A text you didn't read isn't accepted, nor a license nothing waits on.
+    let changed = tools.accept_license("android-sdk-license", &"0".repeat(64));
     assert!(
         matches!(&changed, ActionOutcome::Refused { reason } if reason.contains("changed")),
         "{changed:?}"
     );
-    let unknown = tools.accept_licence("someone-elses-license", &shown[0].text_sha256);
+    let unknown = tools.accept_license("someone-elses-license", &shown[0].text_sha256);
     assert!(
         matches!(&unknown, ActionOutcome::Refused { reason } if reason.contains("No install")),
         "{unknown:?}"
@@ -366,7 +366,7 @@ async fn the_sdk_waits_on_each_licence_and_says_yes_only_to_those_accepted() {
 
     // One accepted, and it still waits on the other.
     assert_eq!(
-        tools.accept_licence(&shown[0].id, &shown[0].text_sha256),
+        tools.accept_license(&shown[0].id, &shown[0].text_sha256),
         ActionOutcome::Done
     );
     let left = pending(&until(&tools, |info| pending(info).len() == 1).await);
@@ -379,7 +379,7 @@ async fn the_sdk_waits_on_each_licence_and_says_yes_only_to_those_accepted() {
 
     // The last one goes on with the install.
     assert_eq!(
-        tools.accept_licence(&shown[1].id, &shown[1].text_sha256),
+        tools.accept_license(&shown[1].id, &shown[1].text_sha256),
         ActionOutcome::Done
     );
     let installed = until(&tools, |info| info.state == ToolState::Idle).await;
@@ -422,8 +422,8 @@ async fn the_sdk_waits_on_each_licence_and_says_yes_only_to_those_accepted() {
     );
     assert!(!Path::new(&review).exists());
 
-    // A changed licence asks again, with its new text.
-    home.licence("android-sdk-preview-license", "Preview terms, changed.");
+    // A changed license asks again, with its new text.
+    home.license("android-sdk-preview-license", "Preview terms, changed.");
     assert_eq!(
         tools.install(SDK, ToolPlace::Host, None),
         ActionOutcome::Done
@@ -449,7 +449,7 @@ async fn the_sdk_waits_on_each_licence_and_says_yes_only_to_those_accepted() {
 #[tokio::test]
 async fn a_jdk_is_installed_only_when_none_is_new_enough() {
     let home = Home::new();
-    home.licence("android-sdk-license", "Terms.");
+    home.license("android-sdk-license", "Terms.");
     let old = home.own_java("1.8.0_392");
     let sdk = home.sdk(vec![old, PathBuf::from(jdk_home(&home.layout))]);
     let placed = Placed::new(&home);
@@ -462,7 +462,7 @@ async fn a_jdk_is_installed_only_when_none_is_new_enough() {
     assert_eq!(
         home.log()[0],
         format!(
-            "run licenses java={} home={user}/licence-review user={user}",
+            "run licenses java={} home={user}/license-review user={user}",
             jdk_home(&home.layout),
         )
     );
@@ -475,7 +475,7 @@ async fn a_jdk_is_installed_only_when_none_is_new_enough() {
 #[tokio::test]
 async fn an_sdkmanager_that_hands_off_to_the_android_cli_never_runs() {
     let home = Home::new();
-    home.licence("android-sdk-license", "Terms.");
+    home.license("android-sdk-license", "Terms.");
     let sdk = home.sdk(vec![home.own_java("21.0.13")]);
     let placed = Placed::with(&home, HANDS_OFF_TO_THE_CLI);
     let quiet = |_: String| {};
@@ -492,7 +492,7 @@ async fn an_sdkmanager_that_hands_off_to_the_android_cli_never_runs() {
     assert!(!Path::new(&root).join("licenses").exists());
     assert!(!Path::new(&root).join("platform-tools").exists());
 
-    // Run by hand, it asks nothing and accepts the licences itself.
+    // Run by hand, it asks nothing and accepts the licenses itself.
     let progress = |_: u8| {};
     let run = |args: &[&str]| {
         sdkmanager::run(sdkmanager::Run {
@@ -519,10 +519,10 @@ async fn an_sdkmanager_that_hands_off_to_the_android_cli_never_runs() {
 #[tokio::test]
 async fn tools_maxhq_installed_that_hand_off_give_way_to_the_pinned_ones() {
     let home = Home::new();
-    home.licence("android-sdk-license", "Terms and Conditions\n\nOne.");
+    home.license("android-sdk-license", "Terms and Conditions\n\nOne.");
     let sdk = home.sdk(vec![home.own_java("21.0.13")]);
     // What an install with 23.0 left: those tools current and linked, and
-    // a licence the Android CLI accepted without showing it.
+    // a license the Android CLI accepted without showing it.
     let def = defs::plan(&SDK, false).unwrap();
     let earlier = Placed::with(&home, HANDS_OFF_TO_THE_CLI);
     earlier
@@ -550,7 +550,7 @@ async fn tools_maxhq_installed_that_hand_off_give_way_to_the_pinned_ones() {
         fs::read_link(format!("{dir}/current")).unwrap(),
         PathBuf::from(defs::ANDROID_TOOLS_VERSION)
     );
-    // The licence waits for you though the SDK's folder says it's
+    // The license waits for you though the SDK's folder says it's
     // accepted, and that folder is left as it was.
     let waits = waits.unwrap();
     assert_eq!(waits.len(), 1);
@@ -592,7 +592,7 @@ async fn tools_maxhq_installed_that_hand_off_give_way_to_the_pinned_ones() {
 #[tokio::test]
 async fn command_line_tools_maxhq_didn_t_install_stay_where_they_are() {
     let home = Home::new();
-    home.licence("android-sdk-license", "Terms.");
+    home.license("android-sdk-license", "Terms.");
     let sdk = home.sdk(vec![home.own_java("21.0.13")]);
     let placed = Placed::new(&home);
     let quiet = |_: String| {};
@@ -614,7 +614,7 @@ async fn command_line_tools_maxhq_didn_t_install_stay_where_they_are() {
     assert!(home.log().is_empty(), "{:?}", home.log());
     assert_eq!(fs::read_to_string(&launcher).unwrap(), HANDS_OFF_TO_THE_CLI);
 
-    // One that asks for each licence is run where it is.
+    // One that asks for each license is run where it is.
     write(Path::new(&launcher), SDKMANAGER);
     std::os::unix::fs::symlink(home.fixture(), format!("{root}/cmdline-tools/fixture")).unwrap();
     let waits = install(&sdk, &*placed, &home.layout, &quiet).await.unwrap();
@@ -632,7 +632,7 @@ async fn command_line_tools_maxhq_didn_t_install_stay_where_they_are() {
 }
 
 #[tokio::test]
-async fn nothing_installs_when_no_licence_was_shown() {
+async fn nothing_installs_when_no_license_was_shown() {
     let home = Home::new();
     fs::create_dir_all(home.fixture()).unwrap();
     let sdk = home.sdk(vec![home.own_java("21.0.13")]);
@@ -641,7 +641,7 @@ async fn nothing_installs_when_no_licence_was_shown() {
     let failed = install(&sdk, &*placed, &home.layout, &quiet).await;
     assert!(
         matches!(&failed, Err(InstallError::Failed(reason))
-            if reason.starts_with("sdkmanager didn't show the Android SDK's licences")),
+            if reason.starts_with("sdkmanager didn't show the Android SDK's licenses")),
         "{failed:?}"
     );
     assert_eq!(home.log().len(), 1, "{:?}", home.log());

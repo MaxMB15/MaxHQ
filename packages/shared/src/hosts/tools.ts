@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The tools a device's maxd installs, as rows: what each is, where it
-// stands in an install, how much has downloaded, and the licences an
+// stands in an install, how much has downloaded, and the licenses an
 // install waits on.
 
 import { t } from "../i18n";
@@ -10,7 +10,7 @@ import { t } from "../i18n";
 import type {
 	DeviceId,
 	HelperTool,
-	PendingLicence,
+	PendingLicense,
 	ToolInfo,
 	ToolKind,
 	ToolPhase,
@@ -127,7 +127,7 @@ export const installProgress = (tool: ToolInfo): InstallProgress | null => {
 export type ToolRow = {
 	readonly tool: ToolInfo;
 	readonly name: string;
-	/** In words: installed, installing, waiting on licences, failed or missing. */
+	/** In words: installed, installing, waiting on licenses, failed or missing. */
 	readonly status: string;
 	readonly progress: InstallProgress | null;
 };
@@ -136,8 +136,8 @@ const statusOf = (tool: ToolInfo): string => {
 	switch (tool.state.type) {
 		case "running":
 			return t("Installing");
-		case "licences":
-			return t("Waiting for you to accept its licences");
+		case "licenses":
+			return t("Waiting for you to accept its licenses");
 		case "failed":
 			return t("Failed: {{tool_state_reason}}", { tool_state_reason: tool.state.reason });
 		case "idle":
@@ -163,19 +163,19 @@ export const installRows = (
 			progress: installProgress(tool),
 		}));
 
-/** A licence an install waits on, with the tool and place it's for. */
-export type LicenceAsk = {
+/** A license an install waits on, with the tool and place it's for. */
+export type LicenseAsk = {
 	readonly device: DeviceId;
 	readonly tool: ToolInfo;
-	readonly licence: PendingLicence;
+	readonly license: PendingLicense;
 };
 
-/** Every licence an install waits on, across the fleet. */
-export const pendingLicences = (view: ViewState): LicenceAsk[] =>
+/** Every license an install waits on, across the fleet. */
+export const pendingLicenses = (view: ViewState): LicenseAsk[] =>
 	[...view.tables.device_tools.values()].flatMap(({ device, tools }) =>
 		tools.flatMap((tool) =>
-			tool.state.type === "licences"
-				? tool.state.pending.map((licence) => ({ device, tool, licence }))
+			tool.state.type === "licenses"
+				? tool.state.pending.map((license) => ({ device, tool, license }))
 				: []
 		)
 	);

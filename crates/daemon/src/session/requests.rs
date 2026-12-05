@@ -359,7 +359,7 @@ impl Manager {
             | ClientMessage::MoveBack { .. }
             | ClientMessage::RetireMove { .. }
             | ClientMessage::InstallAcpAgent { .. }
-            | ClientMessage::AcceptLicence { .. }
+            | ClientMessage::AcceptLicense { .. }
             | ClientMessage::OpenWorkflow { .. }
             | ClientMessage::CloseWorkflow { .. }
             | ClientMessage::NodeDetail { .. }
@@ -1519,9 +1519,9 @@ impl Manager {
         else {
             return refused("that message already went to the agent");
         };
-        queued.status = ItemStatus::Cancelled;
+        queued.status = ItemStatus::Canceled;
         if let ItemBody::UserMessage { delivery, .. } = &mut queued.body {
-            *delivery = Delivery::Cancelled;
+            *delivery = Delivery::Canceled;
         }
         self.timeline_events(vec![(lead, TimelineEvent::Upsert { item: queued })]);
         ActionOutcome::Done

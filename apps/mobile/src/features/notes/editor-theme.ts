@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The note editor's look, in the app's colours and at the size a note reads
+// The note editor's look, in the app's colors and at the size a note reads
 // at, so a note looks the same while you edit it as after. The phone is dark
-// only, so one set of colours does.
+// only, so one set of colors does.
 
 import type { QuietmarkTheme } from "expo-quietmark";
 

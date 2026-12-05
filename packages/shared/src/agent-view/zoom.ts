@@ -4,7 +4,7 @@
 // Zooming and panning a picture in a frame, as Preview does: it opens
 // fitted, never larger than its own pixels, zooms around a point, and pans
 // only while it's bigger than the frame. A side smaller than the frame
-// stays centred, and a bigger one always covers the frame, so the picture
+// stays centered, and a bigger one always covers the frame, so the picture
 // can't be panned out of view. Pure numbers, for any view to draw.
 
 /** A width and a height, in points. */
@@ -33,7 +33,7 @@ export const fitScale = (picture: Size, frame: Size): number =>
 export const clampScale = (scale: number, fit: number): number =>
 	Math.min(Math.max(fit, ZOOM_MAX), Math.max(Math.min(fit, ZOOM_MIN), scale));
 
-// Where one side of the picture goes: centred while it's smaller than the
+// Where one side of the picture goes: centered while it's smaller than the
 // frame, else held so it covers the frame.
 const placeSide = (at: number, size: number, frame: number): number =>
 	size <= frame ? (frame - size) / 2 : Math.min(0, Math.max(frame - size, at));
@@ -48,7 +48,7 @@ export const placed = (zoom: Zoom, picture: Size, frame: Size): Zoom => {
 	};
 };
 
-/** The picture fitted to the frame and centred. */
+/** The picture fitted to the frame and centered. */
 export const fitted = (picture: Size, frame: Size): Zoom =>
 	placed({ scale: fitScale(picture, frame), x: 0, y: 0 }, picture, frame);
 

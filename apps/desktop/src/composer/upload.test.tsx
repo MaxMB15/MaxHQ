@@ -283,7 +283,7 @@ describe("files from a timeline", () => {
 		store.getState().addFromAgent(context, SHOT);
 		await store.getState().settled();
 		expect(only(store)).toMatchObject({ state: "failed", retryable: false });
-		// A chip's detail drops the full stop.
+		// A chip's detail drops the period.
 		expect(chipDetail(only(store))).toBe("That file is outside the agent's folder");
 	});
 });

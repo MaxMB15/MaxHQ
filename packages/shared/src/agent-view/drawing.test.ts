@@ -10,7 +10,7 @@ import { drawingSize, failureReason, mathSettings, mermaidSettings, svgUrl } fro
 const named = (name: string) => name;
 
 describe("a diagram's theme", () => {
-	it("takes its colours from the tokens it's given", () => {
+	it("takes its colors from the tokens it's given", () => {
 		const theme = diagramTheme(named, "dark");
 		expect(theme.darkMode).toBe(true);
 		expect(theme.background).toBe("--subpanel");

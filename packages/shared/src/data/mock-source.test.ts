@@ -599,11 +599,11 @@ describe("mock source copies", () => {
 		);
 	});
 
-	it("stops a cancelled clone and takes it back up on a retry", async () => {
+	it("stops a canceled clone and takes it back up on a retry", async () => {
 		vi.useFakeTimers();
 		const mock = source();
 		const copied = mock.copyProject("ws-mac-maxhq", toDevbox, [], () => {});
-		const failed = expect(copied).rejects.toThrow("The clone was cancelled");
+		const failed = expect(copied).rejects.toThrow("The clone was canceled");
 		const workspace = () =>
 			all(applySnapshot(current), "workspace").find(
 				(w) => w.location.type === "folder" && w.location.path === "/home/me/src/maxhq"
@@ -614,7 +614,7 @@ describe("mock source copies", () => {
 		await vi.runAllTimersAsync();
 		await failed;
 		current = await mock.snapshot();
-		expect(workspace().clone).toEqual({ state: { state: "cancelled" } });
+		expect(workspace().clone).toEqual({ state: { state: "canceled" } });
 		expect(await mock.retryClone(id)).toEqual({ status: "ok", data: { status: "done" } });
 		expect(await mock.removeClone(id)).toEqual({
 			status: "ok",

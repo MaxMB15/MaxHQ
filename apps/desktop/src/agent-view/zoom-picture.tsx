@@ -153,7 +153,7 @@ export const ZoomPicture = ({
 	}, []);
 
 	// Zooms to `scale`, or by what `scale` makes of the current one, around a
-	// point in the frame, its centre unless given.
+	// point in the frame, its center unless given.
 	const zoomTo = useCallback(
 		(scale: (current: number) => number, at?: Point, animate = false) => {
 			const size = picture.current;

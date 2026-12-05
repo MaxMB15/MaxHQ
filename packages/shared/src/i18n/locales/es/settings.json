@@ -758,7 +758,7 @@
 	"Cloning": "Clonando",
 	"Agents can start in this folder once git is done.": "Los agentes podrán iniciarse en esta carpeta cuando termine git.",
 	"Clone failed": "Error de clonación",
-	"Clone cancelled": "Clonación cancelada",
+	"Clone canceled": "Clonación cancelada",
 	"Retry runs it again, and Remove forgets the folder.": "Reintentar lo ejecuta de nuevo. Eliminar olvida la carpeta.",
 	"Files not copied": "Archivos no copiados",
 	"Dismiss": "Descartar",

@@ -62,7 +62,7 @@ While the agent works, Enter does what **While an agent works, Enter** says in t
 
 With the caret at the start, the Up and Down arrows bring back earlier messages.
 
-Under **Typing** on the same page, **Check spelling** underlines misspelled words in the composer and in notes, and **Correct spelling automatically** lets macOS fix words as you type. It's only on macOS, and greyed out on Windows and Linux.
+Under **Typing** on the same page, **Check spelling** underlines misspelled words in the composer and in notes, and **Correct spelling automatically** lets macOS fix words as you type. It's only on macOS, and grayed out on Windows and Linux.
 
 ## Change or send a queued message
 <!-- id: agents-composer/queue -->

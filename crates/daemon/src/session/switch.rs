@@ -179,7 +179,7 @@ impl Manager {
         self.idle_ends.remove(&lead);
         self.limit_waits.remove(&lead);
         if let Some(pending) = pending {
-            self.settle_marker(lead, &pending.marker, ItemStatus::Cancelled);
+            self.settle_marker(lead, &pending.marker, ItemStatus::Canceled);
         }
     }
 

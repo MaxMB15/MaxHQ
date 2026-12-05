@@ -183,9 +183,9 @@ impl AcpSession {
     pub(super) fn drop_queued(&mut self, queued: Queued, at: Timestamp, fx: &mut Effects) {
         let mut item = self.stream.item(
             queued.item,
-            ItemStatus::Cancelled,
+            ItemStatus::Canceled,
             at,
-            user_body(&queued.message, Delivery::Cancelled),
+            user_body(&queued.message, Delivery::Canceled),
         );
         item.turn = None;
         let mut out = Out::new();
@@ -239,7 +239,7 @@ impl AcpSession {
             fx,
         );
         self.turn = Some(Turn {
-            cancelling: false,
+            canceling: false,
             timed_out: false,
         });
         self.touch(at);

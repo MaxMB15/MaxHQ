@@ -934,7 +934,7 @@ impl LinkHandle {
     }
 
     /// Cancels an upload or download on this link, which then ends with
-    /// [`TransferError::Cancelled`]. One that ended already is left be.
+    /// [`TransferError::Canceled`]. One that ended already is left be.
     pub fn cancel_transfer(&self, transfer: TransferId) {
         self.transfers.cancel(transfer);
     }

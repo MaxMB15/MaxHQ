@@ -62,7 +62,7 @@ export const userText = (item: Extract<TimelineItem, { kind: "user_message" }>):
 
 /**
  * The conversation in `items`, in the order given, as Markdown. Messages
- * still queued or cancelled are skipped, and so are the steps a sub-agent
+ * still queued or canceled are skipped, and so are the steps a sub-agent
  * took under its card, since its report stands for them.
  */
 export const conversationMarkdown = (
@@ -102,7 +102,7 @@ export const conversationMarkdown = (
 		if (item.parent !== null && subAgents.has(item.parent)) continue;
 		switch (item.kind) {
 			case "user_message": {
-				if (item.delivery === "queued" || item.delivery === "cancelled") break;
+				if (item.delivery === "queued" || item.delivery === "canceled") break;
 				const text = userText(item);
 				if (text) say("You", text);
 				break;
@@ -154,7 +154,7 @@ export const conversationMarkdown = (
 			case "handoff":
 				flushSteps();
 				blocks.push(`*${handoffLine(item)}*`);
-				if (item.status !== "cancelled") vendor = handoffKinds(item).to;
+				if (item.status !== "canceled") vendor = handoffKinds(item).to;
 				break;
 			case "new_session":
 				flushSteps();

@@ -166,7 +166,7 @@ describe("promptOfItem", () => {
 		} as unknown as FeedCard;
 		expect(promptOfItem(question, undefined).decided).toBe("Dismissed");
 		expect(promptOfItem(approval({ status: "declined" }), undefined).decided).toBe("Dismissed");
-		expect(promptOfItem(approval({ status: "cancelled" }), undefined).decided).toBeNull();
+		expect(promptOfItem(approval({ status: "canceled" }), undefined).decided).toBeNull();
 		expect(promptOfItem(approval({ status: "waiting" }), undefined).decided).toBeNull();
 	});
 

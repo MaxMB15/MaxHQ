@@ -49,7 +49,7 @@ describe("clampScale", () => {
 });
 
 describe("fitted", () => {
-	it("centres the picture on both sides", () => {
+	it("centers the picture on both sides", () => {
 		expect(fitted(BIG, FRAME)).toEqual({ scale: 0.25, x: 0, y: 150 });
 		expect(fitted(SMALL, FRAME)).toEqual({ scale: 1, x: 300, y: 250 });
 	});
@@ -70,7 +70,7 @@ describe("zoomAt", () => {
 		expect(zoomAt(fitted(BIG, FRAME), 100, { x: 0, y: 0 }, BIG, FRAME).scale).toBe(ZOOM_MAX);
 	});
 
-	it("centres a side once it's smaller than the frame", () => {
+	it("centers a side once it's smaller than the frame", () => {
 		const zoomed = zoomAt(fitted(BIG, FRAME), 0.2, { x: 0, y: 0 }, BIG, FRAME);
 		expect(zoomed).toEqual({ scale: 0.2, x: 80, y: 180 });
 	});

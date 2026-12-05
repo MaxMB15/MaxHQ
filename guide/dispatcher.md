@@ -72,7 +72,7 @@ Click **Undo** on the card to put the change back. It works once, and the card t
 
 - Undo works for renaming an agent, inbox changes such as snoozing or settling, an agent's mode, model and effort, hiding a project, a project's settings, turning a task on or off, and device settings.
 - Starting, messaging, stopping or deleting, running a task now, workspaces, permissions and updates have no Undo.
-- Undo greys out once maxd restarts or once something else changed the same thing since. Hover it to see "This change can't be undone any more". It reaches back over the dispatcher's last 50 changes.
+- Undo grays out once maxd restarts or once something else changed the same thing since. Hover it to see "This change can't be undone any more". It reaches back over the dispatcher's last 50 changes.
 
 ## Turn off Act directly
 <!-- id: dispatcher/act-directly -->
@@ -83,7 +83,7 @@ Act directly is on by default. Turn it off and every change waits in a plan unti
 1. Open Settings (⌘,) and pick **Dispatcher**.
 2. Under **Changes**, turn off **Act directly**.
 
-With it on, deleting, stopping busy agents and granting permissions still ask. This computer's maxd keeps the switch. An older maxd greys it out and says to update it first.
+With it on, deleting, stopping busy agents and granting permissions still ask. This computer's maxd keeps the switch. An older maxd grays it out and says to update it first.
 
 ## Ask how to do something in MaxHQ
 <!-- id: dispatcher/how-to -->

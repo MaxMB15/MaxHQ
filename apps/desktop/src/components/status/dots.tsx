@@ -20,7 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 
 /** Whether the dot is announced on its own or sits beside text that says the same. */
-type Labelled = {
+type Labeled = {
 	/** Set when nearby text already names the state, such as a hover card title. */
 	readonly decorative?: boolean;
 	/** What a screen reader hears instead of the state's own name. */
@@ -185,7 +185,7 @@ export const ActivityDot = ({
 	decorative,
 	label: named,
 	className,
-}: Labelled & { look: ActivityLook }) => (
+}: Labeled & { look: ActivityLook }) => (
 	<Mark
 		shape={ACTIVITY_DOT[look]}
 		look={look}
@@ -214,7 +214,7 @@ export const ConnectionDot = ({
 	decorative,
 	label: named,
 	className,
-}: Labelled & { look: ConnectionLook; size?: ConnectionDotSize }) => (
+}: Labeled & { look: ConnectionLook; size?: ConnectionDotSize }) => (
 	<Mark
 		shape={CONNECTION_DOT[look]}
 		look={look}

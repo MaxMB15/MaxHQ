@@ -78,7 +78,7 @@ pub async fn sign_in_chatgpt<C: Connector>(
 
 /// Runs a whole Sign in with OpenRouter round for a device, browser and
 /// callback included, with what `kind` names. It gives up after 10
-/// minutes, or when `waiting` is cancelled or starts another round.
+/// minutes, or when `waiting` is canceled or starts another round.
 pub async fn sign_in_openrouter<C: Connector>(
     devices: &Devices<C>,
     shell: &dyn Shell,
@@ -215,7 +215,7 @@ impl Waiting {
         drop(older);
         async move {
             match stopped.await {
-                Ok(()) => "You cancelled the sign-in",
+                Ok(()) => "You canceled the sign-in",
                 Err(_) => "A newer sign-in took this one's place",
             }
         }
@@ -1176,7 +1176,7 @@ mod tests {
         let stopped = waiting.next();
         waiting.cancel();
         let outcome = block_on(sign_in(&fake, &openrouter(), LIMIT, stopped));
-        assert_eq!(outcome, Err(failed("You cancelled the sign-in".to_owned())));
+        assert_eq!(outcome, Err(failed("You canceled the sign-in".to_owned())));
         assert_eq!(fake.actions().len(), 1, "nothing was finished");
 
         // A newer round ends the one before.

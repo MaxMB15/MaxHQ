@@ -30,7 +30,7 @@ const HEADER_BUTTON =
 
 const useDrawing = (source: string, wanted: boolean) => {
 	const [, drew] = useReducer((count: number) => count + 1, 0);
-	// A new theme draws the diagram again in its colours, even mid-drawing.
+	// A new theme draws the diagram again in its colors, even mid-drawing.
 	const theme = useTheme();
 	const drawn = drawnDiagram(source);
 	useEffect(() => {

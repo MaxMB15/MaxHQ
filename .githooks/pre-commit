@@ -49,7 +49,7 @@ fi
 # lint-staged runs with --no-stash so it never adds to or drops from the git
 # stash, which other worktrees share. It still hides the unstaged parts of
 # partially staged files in a patch while the tasks run, and puts them back
-# afterwards, even when a task fails. A git error or a killed run can leave
+# afterward, even when a task fails. A git error or a killed run can leave
 # the patch behind without saying where, so this hook looks for one before
 # and after the run.
 dir=$(git rev-parse --path-format=absolute --git-path lint-staged)

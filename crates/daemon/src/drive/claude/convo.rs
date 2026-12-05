@@ -1019,7 +1019,7 @@ impl Convo {
         let (name, input) = (name.as_str(), input);
         let plan = name == "ExitPlanMode";
         let (answer, status) = match (check.decision.as_deref(), source) {
-            (_, "abort") => (None, ItemStatus::Cancelled),
+            (_, "abort") => (None, ItemStatus::Canceled),
             (Some("accept"), "permanent") if !plan => {
                 (Some(option("allow_session")), ItemStatus::Completed)
             }
@@ -1505,7 +1505,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_the_turns_end_cut_off_reads_back_as_cancelled() {
+    fn a_prompt_the_turns_end_cut_off_reads_back_as_canceled() {
         let convo = decided(
             "Bash",
             json!({"command": "ls"}),
@@ -1514,7 +1514,7 @@ mod tests {
         );
         let (item, answer, _) = read_back(&convo);
         assert_eq!(answer, None);
-        assert_eq!(item.status, ItemStatus::Cancelled);
+        assert_eq!(item.status, ItemStatus::Canceled);
     }
 
     #[test]

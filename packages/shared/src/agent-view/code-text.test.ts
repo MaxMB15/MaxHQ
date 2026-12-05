@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	BINARY_SNIFF,
-	colourable,
+	colorable,
 	HIGHLIGHT_BYTES,
 	HIGHLIGHT_LINES,
 	looksBinary,
@@ -31,12 +31,12 @@ describe("textLines", () => {
 	});
 });
 
-describe("colourable", () => {
-	it("leaves a long file without colours", () => {
-		expect(colourable({ lines: ["a"], bytes: HIGHLIGHT_BYTES })).toBe(true);
-		expect(colourable({ lines: ["a"], bytes: HIGHLIGHT_BYTES + 1 })).toBe(false);
+describe("colorable", () => {
+	it("leaves a long file without colors", () => {
+		expect(colorable({ lines: ["a"], bytes: HIGHLIGHT_BYTES })).toBe(true);
+		expect(colorable({ lines: ["a"], bytes: HIGHLIGHT_BYTES + 1 })).toBe(false);
 		const many = Array.from({ length: HIGHLIGHT_LINES + 1 }, () => "");
-		expect(colourable({ lines: many, bytes: many.length })).toBe(false);
-		expect(colourable({ lines: many.slice(1), bytes: many.length })).toBe(true);
+		expect(colorable({ lines: many, bytes: many.length })).toBe(false);
+		expect(colorable({ lines: many.slice(1), bytes: many.length })).toBe(true);
 	});
 });

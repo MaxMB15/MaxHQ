@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-/** One series in a chart. Its colour follows the thing it counts on every chart. */
+/** One series in a chart. Its color follows the thing it counts on every chart. */
 export type Series = { key: string; label: string; color: string };
 
 export type Tick = { value: number; label: string };
@@ -35,7 +35,7 @@ export type Chart = {
 	noteLabels?: string[];
 };
 
-/** The colours validated against the card surface. */
+/** The colors validated against the card surface. */
 export const COLORS = {
 	typescript: "#338ced",
 	rust: "#e76624",

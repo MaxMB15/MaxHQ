@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A tool's output in a fixed-width font, its colour codes drawn as styled
+// A tool's output in a fixed-width font, its color codes drawn as styled
 // runs of text.
 
 import { useMemo } from "react";

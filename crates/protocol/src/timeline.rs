@@ -9,7 +9,7 @@
 //! and asks for older items as you scroll up.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use specta::Type;
 
 use crate::agents::AccessLevel;
@@ -64,8 +64,11 @@ pub struct TimelineItem {
     pub body: ItemBody,
 }
 
-/// Where an item is in its life.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+/// Where an item is in its life. A client from before
+/// [`crate::message::US_SPELLING_SINCE`] reads [`ItemStatus::Canceled`] as
+/// `cancelled`, and a `maxd` from before sends it so, so it's serialized
+/// and read by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemStatus {
     /// Known but not started, such as a queued message.
@@ -81,9 +84,35 @@ pub enum ItemStatus {
     /// You or a policy said no.
     Declined,
     /// Called off before it started.
-    Cancelled,
+    Canceled,
     /// Stopped partway because the turn was interrupted.
     Interrupted,
+}
+
+impl ItemStatus {
+    /// Each status and its name, in order.
+    const NAMES: [(Self, &'static str); 8] = [
+        (Self::Pending, "pending"),
+        (Self::Running, "running"),
+        (Self::Waiting, "waiting"),
+        (Self::Completed, "completed"),
+        (Self::Failed, "failed"),
+        (Self::Declined, "declined"),
+        (Self::Canceled, "canceled"),
+        (Self::Interrupted, "interrupted"),
+    ];
+}
+
+impl Serialize for ItemStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        crate::spelling::serialize_unit("ItemStatus", &Self::NAMES, *self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ItemStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::spelling::deserialize_unit(&Self::NAMES, deserializer)
+    }
 }
 
 /// What a timeline item is, tagged by `kind`.
@@ -307,7 +336,7 @@ pub enum ItemBody {
     },
     /// The agent moved to another vendor here, carrying the conversation
     /// over. Pending until the next message takes the conversation to the
-    /// new vendor, and cancelled if the agent moves again first. A move
+    /// new vendor, and canceled if the agent moves again first. A move
     /// between Claude and a local model is one too, since a local agent
     /// runs Claude Code with its own config folder.
     Handoff {
@@ -474,8 +503,11 @@ pub enum ItemBody {
     },
 }
 
-/// How a message you sent reached the agent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+/// How a message you sent reached the agent. A client from before
+/// [`crate::message::US_SPELLING_SINCE`] reads [`Delivery::Canceled`] as
+/// `cancelled`, and a `maxd` from before sends it so, so it's serialized
+/// and read by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Delivery {
     /// The agent has it.
@@ -485,7 +517,29 @@ pub enum Delivery {
     /// Went into the running turn.
     Steer,
     /// You took it back before it was sent.
-    Cancelled,
+    Canceled,
+}
+
+impl Delivery {
+    /// Each delivery and its name, in order.
+    const NAMES: [(Self, &'static str); 4] = [
+        (Self::Sent, "sent"),
+        (Self::Queued, "queued"),
+        (Self::Steer, "steer"),
+        (Self::Canceled, "canceled"),
+    ];
+}
+
+impl Serialize for Delivery {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        crate::spelling::serialize_unit("Delivery", &Self::NAMES, *self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Delivery {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::spelling::deserialize_unit(&Self::NAMES, deserializer)
+    }
 }
 
 /// The edit to one file.
@@ -812,7 +866,7 @@ pub struct ReachNamed {
     pub level: AccessLevel,
 }
 
-/// One labelled detail on a consent card, such as `Container: web`.
+/// One labeled detail on a consent card, such as `Container: web`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ConsentFact {
     /// What it is, such as "Container".
@@ -902,7 +956,7 @@ pub enum TimelineEvent {
         /// The text to add.
         text: String,
     },
-    /// Takes the item out, such as a queued message you cancelled.
+    /// Takes the item out, such as a queued message you canceled.
     Remove {
         /// The item to take out.
         id: ItemId,

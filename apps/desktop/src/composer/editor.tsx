@@ -41,7 +41,7 @@ import {
 	segmentsOf,
 	segmentsOfFragment,
 } from "./doc";
-import { CodeColours } from "./code-colours";
+import { CodeColors } from "./code-colors";
 import { dropTimelineFile } from "./file-drop";
 import type { GitPillsStore } from "@maxhq/shared/pills/git-pills";
 import { type GitHover, gitHoverAt, GitPills } from "./git-pills";
@@ -279,7 +279,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		GitPills.configure({ store: gitPills }),
 		PastedLinks,
 		composerLook(),
-		CodeColours,
+		CodeColors,
 		...(nativeSpelling ? [Spelling.configure({ native, on: typing.mode === "native" })] : []),
 	]);
 

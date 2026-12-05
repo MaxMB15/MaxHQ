@@ -92,14 +92,14 @@ impl Searchable {
 }
 
 /// The fields of an item that find looks through, in row order, each as it
-/// shows. A queued or cancelled message has no row. Everything else shows
+/// shows. A queued or canceled message has no row. Everything else shows
 /// no text find counts.
 fn fields(body: &ItemBody) -> Vec<Shown> {
     let plain = Shown::plain;
     let markdown = Shown::markdown;
     match body {
         ItemBody::UserMessage { text, delivery, .. } => match delivery {
-            Delivery::Queued | Delivery::Cancelled => Vec::new(),
+            Delivery::Queued | Delivery::Canceled => Vec::new(),
             Delivery::Sent | Delivery::Steer => vec![Shown::message(text)],
         },
         ItemBody::AssistantMessage { text, .. }
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(count(&sent(&text, Delivery::Sent), "see now"), 1);
         assert_eq!(count(&sent(&text, Delivery::Sent), "andthen"), 1);
         assert_eq!(count(&sent("hidden", Delivery::Queued), "hidden"), 0);
-        assert_eq!(count(&sent("hidden", Delivery::Cancelled), "hidden"), 0);
+        assert_eq!(count(&sent("hidden", Delivery::Canceled), "hidden"), 0);
         assert_eq!(count(&sent("steer", Delivery::Steer), "steer"), 1);
     }
 

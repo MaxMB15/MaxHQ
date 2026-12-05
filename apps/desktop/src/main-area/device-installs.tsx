@@ -5,7 +5,7 @@
 // as Node.js and gh, and ACP agents from the registry, on the device
 // itself and in each container workspace. Each row says where its install
 // stands, with a bar while it downloads, and offers Install, Remove, Try
-// again or the licences it waits on.
+// again or the licenses it waits on.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
@@ -28,7 +28,7 @@ import {
 } from "@maxhq/shared/hosts/tools";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
-import { LicenceDialog } from "./licence-dialog";
+import { LicenseDialog } from "./license-dialog";
 
 const HOST: ToolPlace = { type: "host" };
 
@@ -83,12 +83,12 @@ const InstallRow = ({
 	device,
 	row,
 	live,
-	onLicences,
+	onLicenses,
 }: {
 	device: DeviceId;
 	row: ToolRow;
 	live: boolean;
-	onLicences: () => void;
+	onLicenses: () => void;
 }) => {
 	const { t } = useI18n();
 
@@ -111,9 +111,9 @@ const InstallRow = ({
 			{progress ? (
 				<ProgressBar progress={progress} label={t("Installing {{name}}", { name: name })} />
 			) : null}
-			{state === "licences" ? (
-				<button type="button" className={SECONDARY} disabled={!live} onClick={onLicences}>
-					{t("Read licences")}
+			{state === "licenses" ? (
+				<button type="button" className={SECONDARY} disabled={!live} onClick={onLicenses}>
+					{t("Read licenses")}
 				</button>
 			) : null}
 			{state === "failed" ? (
@@ -252,7 +252,7 @@ export const DeviceInstalls = ({
 									device={device}
 									row={row}
 									live={live}
-									onLicences={() => setReading(true)}
+									onLicenses={() => setReading(true)}
 								/>
 							))}
 							{key === "host"
@@ -269,7 +269,7 @@ export const DeviceInstalls = ({
 					)
 				)
 			)}
-			<LicenceDialog
+			<LicenseDialog
 				device={device}
 				view={view}
 				open={reading}

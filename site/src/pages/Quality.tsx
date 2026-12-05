@@ -51,7 +51,7 @@ const Tile = ({ tile }: { tile: QualityTile }) => (
 		<span className="stat-big fit" style={fit(tile.value ?? "—", "34px")}>
 			{tile.value ?? <NotMeasured />}
 		</span>
-		{/* Plain text colour: a change in a number isn't good or bad by itself. */}
+		{/* Plain text color: a change in a number isn't good or bad by itself. */}
 		{tile.note ? <span className="small">{tile.note}</span> : null}
 	</div>
 );

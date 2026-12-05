@@ -142,12 +142,12 @@ describe("a sign-in round", () => {
 		});
 	});
 
-	it("goes back to the start once you cancelled it", () => {
+	it("goes back to the start once you canceled it", () => {
 		expect(
 			roundEnded(
 				{
 					status: "error",
-					error: { kind: "failed", message: "You cancelled the sign-in" },
+					error: { kind: "failed", message: "You canceled the sign-in" },
 				},
 				true
 			)

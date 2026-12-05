@@ -6,7 +6,7 @@
 // so a long file mounts only the blocks near where you are. Every line is
 // the same height, so the list knows where each block sits before it draws
 // it. The whole file scrolls sideways together, as wide as its widest line.
-// Colours come for a file short enough to take them, and plain text shows
+// Colors come for a file short enough to take them, and plain text shows
 // until they're ready. A line asked for sits a third of the way down,
 // marked.
 
@@ -16,7 +16,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { colourable } from "@maxhq/shared/agent-view/code-text";
+import { colorable } from "@maxhq/shared/agent-view/code-text";
 import { extensionOf } from "@maxhq/shared/agent-view/viewer-files";
 import { nameOf } from "@maxhq/shared/folders/path";
 
@@ -51,7 +51,7 @@ type Metrics = {
 	readonly gutter: number;
 };
 
-// One block's numbers and lines. A block draws again only when its colours
+// One block's numbers and lines. A block draws again only when its colors
 // come or its marked line changes.
 const Block = memo(
 	({
@@ -66,7 +66,7 @@ const Block = memo(
 	}) => {
 		const { fontSize, lineHeight, gutter } = metrics;
 		const text = { fontSize, lineHeight };
-		const { first, lines, colours } = block;
+		const { first, lines, colors } = block;
 		const last = lines.length - 1;
 		return (
 			<View style={[styles.block, { height: lines.length * lineHeight }]}>
@@ -87,11 +87,11 @@ const Block = memo(
 					{lines.map((_, i) => String(first + i)).join("\n")}
 				</Text>
 				<Text allowFontScaling={false} selectable style={[styles.code, text]}>
-					{colours
+					{colors
 						? lines.map((_, i) => (
 								// A line's place is its identity.
 								<Text key={i}>
-									{shownTokens(colours[i] ?? []).map((token, j) => (
+									{shownTokens(colors[i] ?? []).map((token, j) => (
 										<Text key={j} style={tokenStyle(token)}>
 											{token.content}
 										</Text>
@@ -107,9 +107,9 @@ const Block = memo(
 );
 Block.displayName = "Block";
 
-// The colours for the whole file once they're ready, or null. Shiki can give
+// The colors for the whole file once they're ready, or null. Shiki can give
 // fewer lines than there are, and then none of them fit.
-const useColours = (
+const useColors = (
 	lines: readonly string[],
 	lang: ReturnType<typeof languageOf>,
 	wanted: boolean
@@ -119,7 +119,7 @@ const useColours = (
 	return found && found.length === lines.length ? found : null;
 };
 
-/** A file's lines, numbered, coloured when it's short enough, at `line` when it's given. */
+/** A file's lines, numbered, colored when it's short enough, at `line` when it's given. */
 export const CodeLines = ({
 	path,
 	lines,
@@ -153,9 +153,9 @@ export const CodeLines = ({
 		};
 	}, [fontScale, lines.length]);
 	const lang = languageOf(extensionOf(path));
-	const wanted = colourable({ lines, bytes });
-	const colours = useColours(lines, lang, wanted);
-	const blocks = useMemo(() => lineBlocks(lines, colours), [lines, colours]);
+	const wanted = colorable({ lines, bytes });
+	const colors = useColors(lines, lang, wanted);
+	const blocks = useMemo(() => lineBlocks(lines, colors), [lines, colors]);
 	const wide = useMemo(() => widestLine(lines), [lines]);
 	// The least the list is wide. It grows past this for a line wider than counted.
 	const width = Math.max(
@@ -179,7 +179,7 @@ export const CodeLines = ({
 		<View style={styles.fill}>
 			{lang && !wanted ? (
 				<Text style={styles.note}>
-					{t("This file is long, so it shows without colours.")}
+					{t("This file is long, so it shows without colors.")}
 				</Text>
 			) : null}
 			<ScrollView

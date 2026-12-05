@@ -304,7 +304,7 @@ describe("a catalog row", () => {
 });
 
 describe("the servers", () => {
-	it("summarise the managed server without its port or key", async () => {
+	it("summarize the managed server without its port or key", async () => {
 		const view = await load();
 		const server = view.tables.model_server.get(MAC_SERVER)!;
 		const summary = managedServerView(view, server);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES:
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES:
 // whether a workspace opens in an editor on this Mac, over SSH, or not at all,
 // and which editor the Open in button starts with. The rest is MaxHQ's: the
 // answer comes from the workspace and its device's link, the same way the app

@@ -5,7 +5,7 @@
 // block renders on its own, so a reply streaming in only lays out its last
 // block again. Text stays selectable, a block at a time. A reply's pictures
 // show under the block that names them. Fenced code shows in a card with
-// its colours and Copy, a `mermaid` fence as a diagram, and display math
+// its colors and Copy, a `mermaid` fence as a diagram, and display math
 // drawn, which the native view can't do. A link to a file on the agent's
 // device opens it in the viewer. A sent message's pills show as chips its
 // bubble opens, and a reply can offer Quote for what you select.
@@ -147,7 +147,7 @@ export const MarkdownText = ({
 	agent?: AgentId;
 	/** The folder a relative link starts from, as a Markdown file's own. */
 	folder?: string;
-	/** Set for quieter text, such as reasoning: smaller, and in this colour. */
+	/** Set for quieter text, such as reasoning: smaller, and in this color. */
 	quiet?: string;
 	/** Set to let a tap tick the task boxes. */
 	onTask?: TaskTicked;

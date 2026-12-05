@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use specta::Type;
 use thiserror::Error;
 
@@ -18,7 +18,7 @@ use crate::agents::AgentControls;
 use crate::attention::AttentionEvent;
 use crate::dispatch::{Dispatcher, DispatcherChat};
 use crate::frame::MAX_FRAME_LEN;
-use crate::hosts::{AcpRegistry, HostReport, Move, PendingLicence};
+use crate::hosts::{AcpRegistry, HostReport, Move, PendingLicense};
 use crate::ids::{
     AccountId, AcpAgentId, AdmissionId, AgentId, AppKeyId, AttentionId, CredentialId, DeviceId,
     ForwardId, LeaseId, LinkId, ModelServerId, MoveId, NetworkId, PhoneId, PhoneSessionId, PortId,
@@ -513,8 +513,11 @@ pub enum ToolUpdate {
     Never,
 }
 
-/// What a tool's install or update is doing.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+/// What a tool's install or update is doing. A client from before
+/// [`crate::message::US_SPELLING_SINCE`] reads [`ToolState::Licenses`] as
+/// `licences`, and a `maxd` from before sends it so, so it's serialized
+/// and read by hand.
+#[derive(Clone, Debug, PartialEq, Eq, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolState {
     /// Nothing.
@@ -536,17 +539,108 @@ pub enum ToolState {
         #[specta(type = Option<specta_typescript::Number>)]
         bytes_total: Option<u64>,
     },
-    /// The install waits for you to accept licences, with
-    /// [`crate::message::ClientMessage::AcceptLicence`].
-    Licences {
-        /// The licences not yet accepted.
-        pending: Vec<PendingLicence>,
+    /// The install waits for you to accept licenses, with
+    /// [`crate::message::ClientMessage::AcceptLicense`].
+    Licenses {
+        /// The licenses not yet accepted.
+        pending: Vec<PendingLicense>,
     },
     /// The last update failed.
     Failed {
         /// Why.
         reason: String,
     },
+}
+
+impl Serialize for ToolState {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        /// The derived shape, with the old spelling beside the new one.
+        #[derive(Serialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Wire<'a> {
+            Idle,
+            Running {
+                message: &'a str,
+                phase: &'a Option<ToolPhase>,
+                bytes_done: &'a Option<u64>,
+                bytes_total: &'a Option<u64>,
+            },
+            Licenses {
+                pending: &'a [PendingLicense],
+            },
+            #[serde(rename = "licences")]
+            OldLicenses {
+                pending: &'a [PendingLicense],
+            },
+            Failed {
+                reason: &'a str,
+            },
+        }
+
+        match self {
+            Self::Idle => Wire::Idle,
+            Self::Running {
+                message,
+                phase,
+                bytes_done,
+                bytes_total,
+            } => Wire::Running {
+                message,
+                phase,
+                bytes_done,
+                bytes_total,
+            },
+            Self::Licenses { pending } if crate::spelling::old() => Wire::OldLicenses { pending },
+            Self::Licenses { pending } => Wire::Licenses { pending },
+            Self::Failed { reason } => Wire::Failed { reason },
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ToolState {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// The derived shape, reading the old spelling too. The alias stays
+        /// out of [`ToolState`], which would put it in the bindings.
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Wire {
+            Idle,
+            Running {
+                message: String,
+                #[serde(default)]
+                phase: Option<ToolPhase>,
+                #[serde(default)]
+                bytes_done: Option<u64>,
+                #[serde(default)]
+                bytes_total: Option<u64>,
+            },
+            #[serde(alias = "licences")]
+            Licenses {
+                pending: Vec<PendingLicense>,
+            },
+            Failed {
+                reason: String,
+            },
+        }
+
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Idle => Self::Idle,
+            Wire::Running {
+                message,
+                phase,
+                bytes_done,
+                bytes_total,
+            } => Self::Running {
+                message,
+                phase,
+                bytes_done,
+                bytes_total,
+            },
+            Wire::Licenses { pending } => Self::Licenses { pending },
+            Wire::Failed { reason } => Self::Failed { reason },
+        })
+    }
 }
 
 impl ToolState {

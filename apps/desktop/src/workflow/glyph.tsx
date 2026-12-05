@@ -3,7 +3,7 @@
 
 // A node's status as a glyph on its lane, drawn from the shared glyph
 // table. Every status has its own shape as well as its color, so it reads
-// in grey and with less motion, and each says its status to a screen
+// in gray and with less motion, and each says its status to a screen
 // reader.
 
 import type { CSSProperties } from "react";

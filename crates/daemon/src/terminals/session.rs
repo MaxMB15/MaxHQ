@@ -90,8 +90,8 @@ const NO_FIRST_PROMPT: &str = "Your shell didn't report its commands, so the ses
 const BUSY_UNNAMED: &str = "The session is busy. Wait for what runs in it to finish, or stop it.";
 const TYPED: &str = "The session's prompt has something you typed. Run it or clear it with \
                      Ctrl-C, then try again.";
-const CANCELLED: &str =
-    "The shell waited for more input, such as a closing quote, so MaxHQ cancelled it.";
+const CANCELED: &str =
+    "The shell waited for more input, such as a closing quote, so MaxHQ canceled it.";
 
 /// Something you asked an agent's session to do.
 #[derive(Clone, Debug)]
@@ -1317,8 +1317,8 @@ struct Cutter {
     input_at: Option<u64>,
     /// Where a prompt after the line, with no command started, starts.
     prompt_at: Option<u64>,
-    /// Whether `maxd` cancelled the line, as the shell waited for more.
-    cancelled: bool,
+    /// Whether `maxd` canceled the line, as the shell waited for more.
+    canceled: bool,
     /// Whether the echo of a secret you sent, up to the line's end, has
     /// yet to come.
     echo: bool,
@@ -1345,7 +1345,7 @@ impl Cutter {
             secrets: 0,
             input_at: None,
             prompt_at: None,
-            cancelled: false,
+            canceled: false,
             echo: false,
         }
     }
@@ -1402,7 +1402,7 @@ impl Cutter {
             (Phase::Waiting, Mark::Command { cwd, .. }) if offset > self.after => {
                 self.skip_to(offset);
                 self.phase = Phase::Running { start: offset };
-                self.cancelled = false;
+                self.canceled = false;
                 Cut::Started {
                     start: offset,
                     at,
@@ -1487,12 +1487,12 @@ impl Cutter {
 
     /// Whether the line went in with neither a start nor a prompt since.
     fn waiting_for_more(&self) -> bool {
-        self.phase == Phase::Waiting && self.prompt_at.is_none() && !self.cancelled
+        self.phase == Phase::Waiting && self.prompt_at.is_none() && !self.canceled
     }
 
-    /// Notes that `maxd` cancelled the line.
+    /// Notes that `maxd` canceled the line.
     fn cancel(&mut self) {
-        self.cancelled = true;
+        self.canceled = true;
     }
 
     fn password_off(&mut self) {
@@ -1586,9 +1586,9 @@ impl Cutter {
             Phase::Ended { exit, at, .. } => (exit, at),
             _ => (None, now),
         };
-        if self.cancelled {
+        if self.canceled {
             let output = Transcript {
-                text: CANCELLED.to_owned(),
+                text: CANCELED.to_owned(),
                 lines: 1,
                 truncated: false,
             };

@@ -11,14 +11,14 @@
 //
 // It reads <dataDir>/quality/latest.json and <dataDir>/downloads/latest.json
 // and replaces <dataDir>/badges/. A missing file or an unmeasured number gives
-// a grey "pending" badge instead of failing the job.
+// a gray "pending" badge instead of failing the job.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-// The colours badges conventionally use, so these sit well next to the CI
+// The colors badges conventionally use, so these sit well next to the CI
 // badge and any other badge in the row.
 const COLORS = {
 	brightgreen: "#4c1",
@@ -45,7 +45,7 @@ const VERDANA_11 = [
 ];
 
 // Characters outside the table, such as the en dash, take the width of a
-// wide letter, which errs towards a little extra room.
+// wide letter, which errs toward a little extra room.
 export const textWidth = (text) =>
 	[...text].reduce((sum, ch) => {
 		const code = ch.codePointAt(0);
@@ -57,7 +57,7 @@ const escape = (text) =>
 
 const round = (n) => Math.round(n * 10) / 10;
 
-// The flat badge style: a grey label half and a coloured message half, 20px
+// The flat badge style: a gray label half and a colored message half, 20px
 // tall with 3px corners, the text 5px in from each edge with a faint shadow.
 export const renderBadge = ({ label, message, color }) => {
 	const pad = 5;

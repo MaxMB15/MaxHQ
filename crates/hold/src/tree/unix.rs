@@ -75,7 +75,7 @@ impl Tree {
 
     /// Reaps every child that has exited, and says how the program ended
     /// when it was one of them. The caller holds its state lock, so the
-    /// program's ID is never signalled once it could be reused.
+    /// program's ID is never signaled once it could be reused.
     pub(crate) fn reap(&self) -> Option<Status> {
         let mut ended = None;
         loop {

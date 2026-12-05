@@ -1442,7 +1442,7 @@ async fn a_process_list_goes_only_to_a_guest_new_enough_and_its_answer_is_checke
             panic!("expected the signal");
         };
         assert_eq!((pid, start, signal), (61, 210, ProcessSignal::Kill));
-        peer.send(&GuestToHost::Signalled {
+        peer.send(&GuestToHost::Signaled {
             req,
             result: Err("that process has already exited".into()),
         })

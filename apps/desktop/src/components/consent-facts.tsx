@@ -9,7 +9,7 @@
 import { useMoreBelow } from "@/lib/use-more-below";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
-/** One labelled detail, such as `Container: web`. */
+/** One labeled detail, such as `Container: web`. */
 export type ConsentFact = { readonly label: string; readonly value: string };
 
 const Value = ({ value }: { value: string }) => {

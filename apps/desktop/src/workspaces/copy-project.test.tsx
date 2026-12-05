@@ -291,7 +291,7 @@ describe("copy to another device", () => {
 		expect(within(dialog).getByRole("button", { name: "Copy" })).toBeDisabled();
 	});
 
-	it("makes a new container and greys out a device whose maxd can't take copies", async () => {
+	it("makes a new container and grays out a device whose maxd can't take copies", async () => {
 		const fake = showCopy(
 			{ files: [], truncated: false },
 			{

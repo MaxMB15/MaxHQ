@@ -378,7 +378,7 @@ pub fn alive(pid: u32) -> bool {
 }
 
 /// Whether the process `process` names still runs. One that ended stays
-/// openable while any handle to it is open, and is signalled.
+/// openable while any handle to it is open, and is signaled.
 #[allow(unsafe_code)]
 fn still_running(process: &OwnedHandle) -> bool {
     // SAFETY: the handle is open for the call, which only reads it.

@@ -343,7 +343,7 @@ describe("agent header", () => {
 				within(menu).getByRole("menuitem", { name: /Copy as Markdown/ })
 			).toBeInTheDocument();
 
-			// Cancelling the dialog leaves the item as it was.
+			// Canceling the dialog leaves the item as it was.
 			fireEvent.click(item);
 			await waitFor(() => expect(saved).toHaveLength(1));
 			await waitFor(() => expect(item).toHaveTextContent("Export as Markdown…"));

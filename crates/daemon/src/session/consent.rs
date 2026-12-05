@@ -287,7 +287,7 @@ impl Manager {
         match picked {
             Some(values) => answered(&mut item, question, values, now),
             None => {
-                item.status = ItemStatus::Cancelled;
+                item.status = ItemStatus::Canceled;
                 item.completed_at = Some(now);
             }
         }

@@ -68,7 +68,7 @@ pub fn is_distro_name(name: &str) -> bool {
 }
 
 /// The arguments for `wsl.exe` that run `script` with `sh -c` in
-/// `distro`, as its default user, followed by `args` as `$0` onwards.
+/// `distro`, as its default user, followed by `args` as `$0` onward.
 pub fn exec_args(distro: &str, script: &str, args: &[&str]) -> Vec<String> {
     let mut all: Vec<String> = ["-d", distro, "--exec", "sh", "-c", script]
         .into_iter()

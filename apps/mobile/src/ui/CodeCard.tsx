@@ -19,7 +19,7 @@ import { Check, CircleAlert, Copy } from "./glyphs";
 const HEADER = 30;
 const BUTTON = 22;
 
-// A header button reaches a finger's height, and half the gap to its neighbour.
+// A header button reaches a finger's height, and half the gap to its neighbor.
 const SLOP = { top: (TOUCH - BUTTON) / 2, bottom: (TOUCH - BUTTON) / 2, left: 2, right: 2 };
 
 /** A button in a card's header. */

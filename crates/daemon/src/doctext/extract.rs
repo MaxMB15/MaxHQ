@@ -899,7 +899,7 @@ fn lines(value: &Value) -> Vec<&str> {
     }
 }
 
-/// Removes terminal escape codes, such as colours, from a line of text.
+/// Removes terminal escape codes, such as colors, from a line of text.
 /// It follows the pattern Node's `util.stripVTControlCharacters` uses.
 pub fn strip_vt(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
@@ -967,7 +967,7 @@ fn string_end(chars: &[char], at: usize) -> Option<usize> {
     terminator(end)
 }
 
-/// Where a control sequence, such as a colour, that starts at `at` ends:
+/// Where a control sequence, such as a color, that starts at `at` ends:
 /// up to four digit groups split by semicolons, then a final character.
 fn control_end(chars: &[char], at: usize) -> Option<usize> {
     let last = |at: usize| {

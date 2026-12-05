@@ -219,7 +219,7 @@ describe("the header's Open in button", () => {
 		expect(await screen.findByRole("button", { name: "Open in Cursor" })).toBeEnabled();
 	});
 
-	it("is greyed out with the reason when the folder can't open in an editor", async () => {
+	it("is grayed out with the reason when the folder can't open in an editor", async () => {
 		const why = editorReach(GONE, undefined);
 		if (why.kind !== "unavailable") throw new Error("a folder with no route should be blocked");
 		const source = fakeSource();
@@ -405,7 +405,7 @@ describe("Open in for a container", () => {
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
-	it("is greyed out with the reason when no editor reaches it", async () => {
+	it("is grayed out with the reason when no editor reaches it", async () => {
 		const source = showBox("unavailable");
 		const main = await screen.findByRole("button", { name: "Open in Cursor" });
 		await waitFor(() => expect(main).toHaveAttribute("title", "The container isn't running"));
@@ -455,7 +455,7 @@ describe("Open in for a WSL distro on another PC", () => {
 		expect(source.openInEditor).not.toHaveBeenCalled();
 	});
 
-	it("is greyed out with the reason when the PC's maxd is too old", async () => {
+	it("is grayed out with the reason when the PC's maxd is too old", async () => {
 		const reason = "Update maxd on the PC this WSL distro is on to open it in an editor.";
 		const source = showDistro({ type: "unavailable", reason });
 		const main = await screen.findByRole("button", { name: "Open in Cursor" });

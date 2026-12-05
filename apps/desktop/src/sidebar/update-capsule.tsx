@@ -3,7 +3,7 @@
 // Portions copyright (c) 2026 T3 Tools Inc., see THIRD_PARTY_NOTICES
 
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: the pill with its
-// label, the slow device's time in the warning colour, the Retry or Dismiss
+// label, the slow device's time in the warning color, the Retry or Dismiss
 // link at its end, and the popover that lists this app and each device with
 // its step. Before a run it offers the plan, and MaxHQ's app slot says where
 // its build came from. A plan that would send a maxd no release signed asks

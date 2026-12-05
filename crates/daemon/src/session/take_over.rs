@@ -26,7 +26,7 @@ pub(super) struct TakeOver {
     /// Answered once MaxHQ continues the session, or can't.
     key: IdempotencyKey,
     process: stop::Process,
-    /// The CLI is being stopped, so the take-over can't be cancelled.
+    /// The CLI is being stopped, so the take-over can't be canceled.
     stopping: bool,
 }
 

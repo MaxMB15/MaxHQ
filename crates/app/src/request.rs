@@ -364,9 +364,9 @@ pub enum Request {
     ListIgnoredFiles { workspace: WorkspaceId },
     /// Stops a folder's clone and removes what it cloned so far.
     CloneCancel { workspace: WorkspaceId },
-    /// Runs a failed or cancelled clone again.
+    /// Runs a failed or canceled clone again.
     CloneRetry { workspace: WorkspaceId },
-    /// Forgets a folder whose clone failed or was cancelled.
+    /// Forgets a folder whose clone failed or was canceled.
     CloneRemove { workspace: WorkspaceId },
     /// The editors on this machine a workspace can open in.
     #[cfg(feature = "desktop")]
@@ -906,10 +906,10 @@ pub enum Request {
         #[serde(default)]
         confirm_unchecked: bool,
     },
-    /// Accepts a licence an install on `device` waits on, as read.
-    AcceptLicence {
+    /// Accepts a license an install on `device` waits on, as read.
+    AcceptLicense {
         device: DeviceId,
-        licence: String,
+        license: String,
         text_sha256: String,
     },
     // The dispatcher. Each goes to the device it runs on.
@@ -1292,7 +1292,7 @@ pub enum Response {
     MoveBack(ActionOutcome),
     RetireMove(ActionOutcome),
     InstallAcpAgent(ActionOutcome),
-    AcceptLicence(ActionOutcome),
+    AcceptLicense(ActionOutcome),
     AskDispatcher(ActionOutcome),
     ConfirmPlan(ActionOutcome),
     DismissPlan(ActionOutcome),
@@ -1526,7 +1526,7 @@ impl Request {
             Self::MoveBack { .. } => "move_back",
             Self::RetireMove { .. } => "retire_move",
             Self::InstallAcpAgent { .. } => "install_acp_agent",
-            Self::AcceptLicence { .. } => "accept_licence",
+            Self::AcceptLicense { .. } => "accept_license",
             Self::AskDispatcher { .. } => "ask_dispatcher",
             Self::ConfirmPlan { .. } => "confirm_plan",
             Self::DismissPlan { .. } => "dismiss_plan",
@@ -1762,7 +1762,7 @@ impl Response {
             Self::MoveBack(_) => "move_back",
             Self::RetireMove(_) => "retire_move",
             Self::InstallAcpAgent(_) => "install_acp_agent",
-            Self::AcceptLicence(_) => "accept_licence",
+            Self::AcceptLicense(_) => "accept_license",
             Self::AskDispatcher(_) => "ask_dispatcher",
             Self::ConfirmPlan(_) => "confirm_plan",
             Self::DismissPlan(_) => "dismiss_plan",
@@ -2916,17 +2916,17 @@ impl<C: Connector> App<C> {
                         .await?,
                 )
             }
-            Request::AcceptLicence {
+            Request::AcceptLicense {
                 device,
-                licence,
+                license,
                 text_sha256,
             } => {
-                let accept = |key| ClientMessage::AcceptLicence {
+                let accept = |key| ClientMessage::AcceptLicense {
                     key,
-                    licence,
+                    license,
                     text_sha256,
                 };
-                Response::AcceptLicence(
+                Response::AcceptLicense(
                     self.act_needing(device, Needs::ToolInstalls, accept)
                         .await?,
                 )
@@ -4932,7 +4932,7 @@ mod tests {
             json!({"kind": "retire_move", "moving": moving}),
             json!({"kind": "install_acp_agent", "device": device, "agent": "gemini", "version": "0.9.0",
                 "place": host, "confirm_unchecked": false}),
-            json!({"kind": "accept_licence", "device": device, "licence": "android-sdk-license",
+            json!({"kind": "accept_license", "device": device, "license": "android-sdk-license",
                 "text_sha256": "0".repeat(64)}),
         ]
     }

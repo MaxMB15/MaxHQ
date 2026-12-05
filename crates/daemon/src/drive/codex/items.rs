@@ -1673,7 +1673,7 @@ mod tests {
     }
 
     #[test]
-    fn limit_errors_are_recognised() {
+    fn limit_errors_are_recognized() {
         assert!(limit_hit(
             &json!({ "codexErrorInfo": "usageLimitExceeded" })
         ));
@@ -1688,7 +1688,7 @@ mod tests {
     }
 
     #[test]
-    fn a_login_that_ran_out_is_recognised_in_any_casing() {
+    fn a_login_that_ran_out_is_recognized_in_any_casing() {
         assert!(is_unauthorized(
             &json!({ "codexErrorInfo": "unauthorized" })
         ));

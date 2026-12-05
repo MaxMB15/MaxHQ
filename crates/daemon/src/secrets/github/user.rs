@@ -57,7 +57,7 @@ const MAX_CLIENT_ID: usize = 100;
 /// A code that ran out before you entered it.
 pub(super) const EXPIRED: &str = "The sign-in code ran out. Start the sign-in again.";
 /// A sign-in you turned down on GitHub.
-pub(super) const DENIED: &str = "The sign-in was cancelled on GitHub.";
+pub(super) const DENIED: &str = "The sign-in was canceled on GitHub.";
 /// A sign-in this device doesn't know, such as one from before a restart.
 pub(super) const GONE: &str = "This sign-in isn't waiting anymore. Start it again.";
 
@@ -529,7 +529,7 @@ impl Secrets {
         let mut pending = lock(&self.user().pending);
         if let Some(pending) = pending.take_if(|pending| pending.id == sign_in) {
             pending.task.abort();
-            info!(%sign_in, "cancelled the GitHub sign-in");
+            info!(%sign_in, "canceled the GitHub sign-in");
         }
         ActionOutcome::Done
     }

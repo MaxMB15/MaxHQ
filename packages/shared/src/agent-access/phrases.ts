@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The level an agent pill starts at, from the words typed just before it:
-// "take over @Reviewer" suggests Control, "summarise @Reviewer" Read. Only
+// "take over @Reviewer" suggests Control, "summarize @Reviewer" Read. Only
 // the last clause counts, filler words just before the pill are skipped,
 // and a negation just before the phrase keeps it at Read. Each language
 // has its own lists, written for it rather than translated. No model call.

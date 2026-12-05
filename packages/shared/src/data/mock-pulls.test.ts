@@ -208,7 +208,7 @@ describe("mockPulls", () => {
 		expect(mock.signedIn).toHaveBeenCalledExactlyOnceWith("dev-mac", MOCK_GITHUB_LOGIN);
 	});
 
-	it("signs nobody in once the code is cancelled", async () => {
+	it("signs nobody in once the code is canceled", async () => {
 		vi.useFakeTimers();
 		const mock = sample();
 		const answer = outcome(await mock.calls.beginGithubSignIn("dev-mac", null));

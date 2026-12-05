@@ -62,7 +62,7 @@ export const copySources = (view: ViewState, project: ProjectId): Workspace[] =>
 				checkoutOf(a).localeCompare(checkoutOf(b))
 		);
 
-/** The projects with a checkout to copy, by name, greyed out with no remote to clone. */
+/** The projects with a checkout to copy, by name, grayed out with no remote to clone. */
 export const projectsToCopy = (view: ViewState): Option[] =>
 	all(view, "project")
 		.filter((p) => copySources(view, p.id).length > 0)
@@ -86,7 +86,7 @@ export const sourceChoices = (view: ViewState, project: ProjectId): Option[] =>
 export const takesContainers = (view: ViewState, device: DeviceId): boolean =>
 	!!view.tables.device.get(device)?.workspace_host && makesWorkspaces(view, device);
 
-/** The devices a copy can go to, with the ones that can't take it greyed out. */
+/** The devices a copy can go to, with the ones that can't take it grayed out. */
 export const targetChoices = (view: ViewState, live: (device: DeviceId) => boolean): Option[] =>
 	all(view, "device")
 		.map((d) => d.id)

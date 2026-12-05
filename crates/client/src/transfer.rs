@@ -124,9 +124,9 @@ pub enum TransferError {
         /// What went wrong, for a person to read.
         message: String,
     },
-    /// They cancelled it.
-    #[error("cancelled")]
-    Cancelled,
+    /// They canceled it.
+    #[error("canceled")]
+    Canceled,
 }
 
 impl From<Failure> for TransferError {
@@ -202,7 +202,7 @@ enum Event {
     Down,
     /// The link closed for good.
     Shut,
-    /// They cancelled it.
+    /// They canceled it.
     Cancel,
     /// A message that names it.
     Message(ServerMessage),
@@ -526,7 +526,7 @@ impl Transfers {
                         sender = None;
                     }
                     Some(Event::Shut) | None => return Err(LinkError::Closed.into()),
-                    Some(Event::Cancel) => return Err(TransferError::Cancelled),
+                    Some(Event::Cancel) => return Err(TransferError::Canceled),
                     Some(Event::Message(message)) => match message {
                         ServerMessage::TransferCredit {
                             committed,
@@ -612,7 +612,7 @@ impl Transfers {
                             *sender = None;
                             continue;
                         }
-                        Some(Event::Cancel) => TransferError::Cancelled,
+                        Some(Event::Cancel) => TransferError::Canceled,
                         Some(Event::Shut) | None => LinkError::Closed.into(),
                         Some(_) => continue,
                     };
@@ -903,7 +903,7 @@ impl Transfers {
                 }
                 Event::Down => sender = None,
                 Event::Shut => return Err(LinkError::Closed.into()),
-                Event::Cancel => return Err(TransferError::Cancelled),
+                Event::Cancel => return Err(TransferError::Canceled),
                 Event::Flooded => {
                     return Err(Failure::new(
                         ErrorCode::BadMessage,
@@ -1599,7 +1599,7 @@ fn copy_dir(from: &Path, to: &Path, count: &mut Count, stop: &AtomicBool) -> Res
         std::fs::create_dir(&to).map_err(io)?;
         for item in std::fs::read_dir(&from).map_err(io)? {
             if stop.load(Ordering::Relaxed) {
-                return Err(Failure::new(ErrorCode::Internal, None, "cancelled"));
+                return Err(Failure::new(ErrorCode::Internal, None, "canceled"));
             }
             let item = item.map_err(io)?;
             let name = item.file_name();

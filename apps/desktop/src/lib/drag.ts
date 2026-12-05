@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 /**
- * Follows the pointer that went down until it lets go, the drag is cancelled
+ * Follows the pointer that went down until it lets go, the drag is canceled
  * or the window loses focus, with `cursor` over the whole page and no text
  * selected meanwhile. It hears the moves before the page does, so a pane
  * that stops the events can't lose the drag.

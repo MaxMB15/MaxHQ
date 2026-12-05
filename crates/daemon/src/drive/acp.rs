@@ -34,7 +34,7 @@
 //!
 //! A flavor can name replies that are failures, so a turn that ends with
 //! one of them ends as an error, and can give each tool call a time limit,
-//! after which the turn is cancelled. A flavor whose CLI keeps the
+//! after which the turn is canceled. A flavor whose CLI keeps the
 //! context in a file, not in what it sends, gives a read of that file.
 //! The read runs off the loop after each turn and once a session loads,
 //! for a CLI on this machine only, as a container's files are out of
@@ -323,7 +323,7 @@ enum Reading {
 #[derive(Debug)]
 struct Turn {
     /// Set once `session/cancel` is out.
-    cancelling: bool,
+    canceling: bool,
     /// Set when a tool call ran out of time.
     timed_out: bool,
 }
@@ -1485,7 +1485,7 @@ impl AcpSession {
     /// Cancels the running turn.
     fn cancel_turn(&mut self, at: Timestamp, fx: &mut Effects) {
         // ACP asks the client to answer what it still waits on as
-        // cancelled.
+        // canceled.
         if self.write_cancel(fx) {
             self.drop_prompts(at, fx);
         }
@@ -1498,10 +1498,10 @@ impl AcpSession {
             return false;
         };
         if let Some(turn) = &mut self.turn {
-            if turn.cancelling {
+            if turn.canceling {
                 return false;
             }
-            turn.cancelling = true;
+            turn.canceling = true;
         }
         fx.writes.push(Write {
             line: rpc::cancel(&session),

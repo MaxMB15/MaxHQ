@@ -590,9 +590,9 @@ impl Rounds {
             .iter()
             .find(|(_, round)| round.id == sign_in)
             .map(|(account, _)| *account);
-        let cancelled = account.and_then(|account| rounds.remove(&account));
+        let canceled = account.and_then(|account| rounds.remove(&account));
         drop(rounds);
-        drop(cancelled);
+        drop(canceled);
         ActionOutcome::Done
     }
 }

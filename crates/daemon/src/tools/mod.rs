@@ -722,7 +722,7 @@ impl Tools {
     }
 
     /// Starts installing the Android SDK on this device, which waits when
-    /// it meets a licence you haven't accepted.
+    /// it meets a license you haven't accepted.
     fn install_android(self: &Arc<Self>) -> ActionOutcome {
         let Some(home) = self.home.clone() else {
             return refused("maxd has no home folder to install into.".to_owned());
@@ -752,7 +752,7 @@ impl Tools {
                     if pending.is_none() {
                         info!("installed the Android SDK");
                     }
-                    Ok(pending.map(|pending| ToolState::Licences { pending }))
+                    Ok(pending.map(|pending| ToolState::Licenses { pending }))
                 })
             }
         })
@@ -766,10 +766,10 @@ impl Tools {
         self.publish();
     }
 
-    /// Accepts the licence `licence` with the text whose SHA-256 is
+    /// Accepts the license `license` with the text whose SHA-256 is
     /// `text_sha256`, which an install here waits on. The install goes on
-    /// once you've accepted every licence it waits on.
-    pub fn accept_licence(self: &Arc<Self>, licence: &str, text_sha256: &str) -> ActionOutcome {
+    /// once you've accepted every license it waits on.
+    pub fn accept_license(self: &Arc<Self>, license: &str, text_sha256: &str) -> ActionOutcome {
         let record = match self.android.record() {
             Ok(record) => record,
             Err(reason) => return refused(reason),
@@ -781,30 +781,30 @@ impl Tools {
                     .installs
                     .iter_mut()
                     .find_map(|(key, state)| match state {
-                        ToolState::Licences { pending }
-                            if pending.iter().any(|shown| shown.id == licence) =>
+                        ToolState::Licenses { pending }
+                            if pending.iter().any(|shown| shown.id == license) =>
                         {
                             Some((key.clone(), pending))
                         }
                         _ => None,
                     })
             else {
-                return refused("No install is waiting on that licence.".to_owned());
+                return refused("No install is waiting on that license.".to_owned());
             };
             if !pending
                 .iter()
-                .any(|shown| shown.id == licence && shown.text_sha256 == text_sha256)
+                .any(|shown| shown.id == license && shown.text_sha256 == text_sha256)
             {
                 return refused(
-                    "That licence's text changed since you read it. Read it again.".to_owned(),
+                    "That license's text changed since you read it. Read it again.".to_owned(),
                 );
             }
-            if let Err(err) = record.accept(licence, text_sha256) {
-                warn!(%err, "couldn't record an accepted licence");
+            if let Err(err) = record.accept(license, text_sha256) {
+                warn!(%err, "couldn't record an accepted license");
                 return refused("MaxHQ couldn't record that you accepted it.".to_owned());
             }
-            info!(%licence, "a licence was accepted");
-            pending.retain(|shown| shown.id != licence);
+            info!(%license, "a license was accepted");
+            pending.retain(|shown| shown.id != license);
             pending.is_empty().then_some(key)
         };
         self.publish();
@@ -844,7 +844,7 @@ impl Tools {
 
     /// Checks the place, marks the tool running there and runs `job` on
     /// its own task, then scans again or keeps why it failed. A job that
-    /// gives a state, such as licences to accept, leaves the tool in it.
+    /// gives a state, such as licenses to accept, leaves the tool in it.
     fn start_install(
         self: &Arc<Self>,
         kind: ToolKind,

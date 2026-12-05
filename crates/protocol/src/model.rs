@@ -18,7 +18,7 @@
 //! project's settings on a device, and the logins and keys a device holds.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use specta::Type;
 
 use crate::acp::AcpFeatures;
@@ -166,8 +166,11 @@ pub struct CloneProgress {
     pub state: CloneState,
 }
 
-/// Where a clone into a folder workspace is.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+/// Where a clone into a folder workspace is. A client from before
+/// [`crate::message::US_SPELLING_SINCE`] reads [`CloneState::Canceled`] as
+/// `cancelled`, and a `maxd` from before sends it so, so it's serialized
+/// and read by hand.
+#[derive(Clone, Debug, PartialEq, Type, JsonSchema)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum CloneState {
     /// git is cloning. Agents can't start in the folder yet.
@@ -185,7 +188,79 @@ pub enum CloneState {
         reason: String,
     },
     /// You stopped the clone, and its partial folder is gone.
-    Cancelled,
+    Canceled,
+}
+
+impl Serialize for CloneState {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        /// The derived shape, with the old spelling beside the new one.
+        #[derive(Serialize)]
+        #[serde(tag = "state", rename_all = "snake_case")]
+        enum Wire<'a> {
+            Cloning {
+                stage: &'a CloneStage,
+                percent: &'a Option<u8>,
+                stalled: &'a bool,
+            },
+            Failed {
+                reason: &'a str,
+            },
+            Canceled,
+            #[serde(rename = "cancelled")]
+            OldCanceled,
+        }
+
+        match self {
+            Self::Cloning {
+                stage,
+                percent,
+                stalled,
+            } => Wire::Cloning {
+                stage,
+                percent,
+                stalled,
+            },
+            Self::Failed { reason } => Wire::Failed { reason },
+            Self::Canceled if crate::spelling::old() => Wire::OldCanceled,
+            Self::Canceled => Wire::Canceled,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for CloneState {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// The derived shape, reading the old spelling too. The alias stays
+        /// out of [`CloneState`], which would put it in the bindings.
+        #[derive(Deserialize)]
+        #[serde(tag = "state", rename_all = "snake_case")]
+        enum Wire {
+            Cloning {
+                stage: CloneStage,
+                percent: Option<u8>,
+                stalled: bool,
+            },
+            Failed {
+                reason: String,
+            },
+            #[serde(alias = "cancelled")]
+            Canceled,
+        }
+
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Cloning {
+                stage,
+                percent,
+                stalled,
+            } => Self::Cloning {
+                stage,
+                percent,
+                stalled,
+            },
+            Wire::Failed { reason } => Self::Failed { reason },
+            Wire::Canceled => Self::Canceled,
+        })
+    }
 }
 
 /// What `git clone` is doing, as its progress lines say.

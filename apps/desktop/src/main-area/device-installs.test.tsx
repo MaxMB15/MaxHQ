@@ -19,7 +19,7 @@ describe("the tools a device installs", () => {
 		const bar = await mac.findByRole("progressbar", { name: "Installing Java" });
 		expect(bar).toHaveAttribute("aria-valuenow", "63");
 		expect(mac.getByText(/^Downloading .* of /)).toBeInTheDocument();
-		expect(mac.getByRole("button", { name: "Read licences" })).toBeInTheDocument();
+		expect(mac.getByRole("button", { name: "Read licenses" })).toBeInTheDocument();
 
 		const install = vi.spyOn(source, "installTool");
 		fireEvent.click(mac.getByRole("button", { name: "Install GitHub CLI" }));
@@ -61,10 +61,10 @@ describe("the tools a device installs", () => {
 		expect(within(workspace).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
 	});
 
-	it("opens the licences an install waits on", async () => {
+	it("opens the licenses an install waits on", async () => {
 		renderSection(DeviceInstalls, MAC, "Mac");
-		fireEvent.click((await host("Mac")).getByRole("button", { name: "Read licences" }));
-		const dialog = await screen.findByRole("dialog", { name: "Licences to accept" });
+		fireEvent.click((await host("Mac")).getByRole("button", { name: "Read licenses" }));
+		const dialog = await screen.findByRole("dialog", { name: "Licenses to accept" });
 		expect(within(dialog).getByText(/Terms and conditions/)).toBeInTheDocument();
 	});
 });

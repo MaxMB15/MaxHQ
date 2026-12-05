@@ -1122,7 +1122,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			}
 			const clone = e.clone?.state;
 			if (clone?.state === "failed") throw new Error(clone.reason);
-			if (clone?.state === "cancelled") throw new Error("The clone was cancelled");
+			if (clone?.state === "canceled") throw new Error("The clone was canceled");
 			const state = e.managed?.state;
 			if (state?.state === "failed") throw new Error(state.reason);
 			if (state && !["creating", "starting", "running"].includes(state.state)) {
@@ -1154,7 +1154,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		if (!clone) return missing(`clone ${id}`);
 		if (clone.state !== "cloning") return refused("This clone has stopped already");
 		nextRound(id);
-		setClone(id, { state: { state: "cancelled" } });
+		setClone(id, { state: { state: "canceled" } });
 		return DONE;
 	};
 

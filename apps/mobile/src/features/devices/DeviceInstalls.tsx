@@ -5,7 +5,7 @@
 // shows them: helpers such as Node.js and gh, and ACP agents from the
 // registry, on the device and in each container workspace. Each row says
 // where its install stands, with a bar while it downloads. Reading and
-// accepting licences works from any phone; Install, Try again and Remove
+// accepting licenses works from any phone; Install, Try again and Remove
 // need the Mac's switch for this phone.
 
 import { useI18n } from "@maxhq/shared/i18n";
@@ -102,12 +102,12 @@ const InstallRow = memo(function InstallRow({
 				<ProgressBar progress={progress} label={t("Installing {{name}}", { name: name })} />
 			) : null}
 			<Buttons>
-				{state === "licences" ? (
+				{state === "licenses" ? (
 					<Button
-						label={t("Read licences")}
+						label={t("Read licenses")}
 						small
 						disabled={!live}
-						onPress={() => navigation.navigate("Licences", { device })}
+						onPress={() => navigation.navigate("Licenses", { device })}
 					/>
 				) : null}
 				{state === "failed" ? (

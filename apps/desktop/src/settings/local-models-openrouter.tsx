@@ -6,7 +6,7 @@
 // OpenRouter server's row. Sign in with OpenRouter runs a whole browser
 // round through the source, so these only start it, say it waits, and say
 // how it ended. A round that's still waiting when its form or row goes
-// away is cancelled. Pasting a key instead is the shared form's job.
+// away is canceled. Pasting a key instead is the shared form's job.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -66,14 +66,14 @@ export const ServerChoice = ({
 
 /**
  * A Sign in with OpenRouter round on a device: where it is, Start and
- * Cancel. One cancelled comes back to the start with nothing to say, and
- * one still waiting when the form or row goes away is cancelled.
+ * Cancel. One canceled comes back to the start with nothing to say, and
+ * one still waiting when the form or row goes away is canceled.
  */
 const useRound = (device: DeviceId) => {
 	const { source } = useServices();
 	const [round, setRound] = useState<OpenRouterRound>({ state: "idle" });
 	const waiting = useRef(false);
-	const cancelled = useRef(false);
+	const canceled = useRef(false);
 	useEffect(
 		() => () => {
 			if (waiting.current) void source.cancelSignIn();
@@ -82,15 +82,12 @@ const useRound = (device: DeviceId) => {
 	);
 
 	const start = async (limitCents: number | null): Promise<OpenRouterRound> => {
-		cancelled.current = false;
+		canceled.current = false;
 		waiting.current = true;
 		setRound({ state: "waiting" });
 		let ended: OpenRouterRound;
 		try {
-			ended = roundEnded(
-				await source.signInOpenRouter(device, limitCents),
-				cancelled.current
-			);
+			ended = roundEnded(await source.signInOpenRouter(device, limitCents), canceled.current);
 		} catch (error) {
 			console.warn(translate("Couldn't sign in with OpenRouter"), error);
 			ended = roundBroke();
@@ -102,7 +99,7 @@ const useRound = (device: DeviceId) => {
 	};
 
 	const cancel = () => {
-		cancelled.current = true;
+		canceled.current = true;
 		void source.cancelSignIn();
 	};
 

@@ -7,7 +7,7 @@
 // place is found by searching for its text, from where the group before it
 // starts, since a group opens after the ones before it. A group repeated or
 // inside a lookaround can land on the wrong place, which only costs a few
-// characters their colour.
+// characters their color.
 
 /** Each group's start and end in the input, undefined for a group that took no part. */
 export type Indices = ([number, number] | undefined)[];

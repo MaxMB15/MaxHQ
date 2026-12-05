@@ -773,12 +773,12 @@ export const ACTIONS: Case[] = [
 		},
 	],
 	[
-		"acceptLicence",
-		(s) => s.acceptLicence("device-1", "android-sdk-license", "abc123"),
+		"acceptLicense",
+		(s) => s.acceptLicense("device-1", "android-sdk-license", "abc123"),
 		{
-			kind: "accept_licence",
+			kind: "accept_license",
 			device: "device-1",
-			licence: "android-sdk-license",
+			license: "android-sdk-license",
 			text_sha256: "abc123",
 		},
 	],

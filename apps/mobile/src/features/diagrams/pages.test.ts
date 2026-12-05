@@ -33,7 +33,7 @@ const desktopDark = (): Map<string, string> => {
 	);
 };
 
-describe("a diagram's colours", () => {
+describe("a diagram's colors", () => {
 	it("are the desktop's dark ones, for every token the theme asks for", () => {
 		const asked = new Set<string>();
 		diagramTheme((name) => {

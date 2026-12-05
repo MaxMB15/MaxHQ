@@ -5,7 +5,7 @@
  * The pane theme: dockview's variables mapped to the app's tokens, then the
  * few rules the variables can't reach. Groups are cards on the canvas with a
  * gap between them, and the active tab in the focused group carries a blue
- * line on top, grey in other groups and green when its agent needs input.
+ * line on top, gray in other groups and green when its agent needs input.
  */
 
 .dockview-theme-maxhq {

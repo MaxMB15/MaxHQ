@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES:
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES:
 // the work behind each agent tool. A start waits for its agent or wakes its
 // caller later, a wait ends once every agent it names settles or its time
 // runs out, a stop takes the agents an agent started with it, and a call

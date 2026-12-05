@@ -273,8 +273,8 @@ describe("a round", () => {
 	});
 
 	it("cancels only while it runs, and Begin starts over", () => {
-		expect(cliSignIn(waiting(), { type: "cancel" })).toEqual({ step: "cancelled" });
-		expect(cliSignIn(STARTING, { type: "cancel" })).toEqual({ step: "cancelled" });
+		expect(cliSignIn(waiting(), { type: "cancel" })).toEqual({ step: "canceled" });
+		expect(cliSignIn(STARTING, { type: "cancel" })).toEqual({ step: "canceled" });
 		const done = { step: "signed_in" } as const;
 		expect(cliSignIn(done, { type: "cancel" })).toBe(done);
 		expect(cliSignIn({ step: "failed", message: "x" }, { type: "begin" })).toBe(STARTING);

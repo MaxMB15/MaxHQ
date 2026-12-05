@@ -591,7 +591,7 @@ async fn a_card_nobody_answers_refuses_its_call_once_the_wait_runs_out() {
     let reason = h.answer("t1").await.expect_err("nobody answered");
     assert!(reason.contains("didn't answer in time"), "{reason}");
     eventually("the card closes", || h.reach_cards().is_empty()).await;
-    assert_eq!(h.reach_item(lead).await.status, ItemStatus::Cancelled);
+    assert_eq!(h.reach_item(lead).await.status, ItemStatus::Canceled);
     // A late answer finds nothing to answer.
     assert_ne!(
         h.pick_reach(card.id, ALLOW, false).await,

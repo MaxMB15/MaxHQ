@@ -14,7 +14,7 @@ import { openTimeline } from "@maxhq/shared/timeline/store";
 const say = (id: string, ordinal: number, text = id): TimelineItem =>
 	timelineItem({ kind: "assistant_message", text, streaming: false }, { id, ordinal });
 
-const sent = (id: string, ordinal: number, delivery: "sent" | "queued" | "cancelled") =>
+const sent = (id: string, ordinal: number, delivery: "sent" | "queued" | "canceled") =>
 	timelineItem({ kind: "user_message", text: id, attachments: [], delivery }, { id, ordinal });
 
 const reset = (items: TimelineItem[], seq = 1, has_older = false): TimelineUpdate => ({
@@ -199,8 +199,8 @@ describe("applyUpdate", () => {
 		expect(state.order).toEqual(["a", "b", "c"]);
 	});
 
-	it("keeps queued and cancelled messages out of the rows and lists the queue", () => {
-		const start = run(reset([say("a", 0), sent("q", 1, "queued"), sent("x", 2, "cancelled")]));
+	it("keeps queued and canceled messages out of the rows and lists the queue", () => {
+		const start = run(reset([say("a", 0), sent("q", 1, "queued"), sent("x", 2, "canceled")]));
 		expect(start.rows).toEqual(["a"]);
 		expect(start.queued.map((i) => i.id)).toEqual(["q"]);
 

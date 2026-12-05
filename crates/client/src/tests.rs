@@ -236,6 +236,8 @@ impl Rig {
 struct FakeMaxd {
     stream: UnixStream,
     decoder: FrameDecoder,
+    /// The protocol its hello names.
+    protocol: ProtocolRange,
 }
 
 impl FakeMaxd {
@@ -243,11 +245,19 @@ impl FakeMaxd {
         Self {
             stream,
             decoder: FrameDecoder::new(),
+            protocol: ProtocolRange::OURS,
         }
     }
 
     /// The client's next message, or none once it closes.
     async fn recv(&mut self) -> Option<ClientMessage> {
+        let json = self.recv_json().await?;
+        Some(serde_json::from_value(json).unwrap())
+    }
+
+    /// The client's next message as it went on the wire, or none once it
+    /// closes.
+    async fn recv_json(&mut self) -> Option<serde_json::Value> {
         let mut buf = [0; 4096];
         loop {
             if let Some(Frame::Message(json)) = self.decoder.next_frame().unwrap() {
@@ -301,7 +311,7 @@ impl FakeMaxd {
         assert_eq!(hello.protocol, ProtocolRange::OURS);
         assert_eq!(hello.client.name, "maxhq-client");
         self.send(&ServerMessage::Hello(ServerHello {
-            protocol: ProtocolRange::OURS,
+            protocol: self.protocol,
             maxd_version: "0.1.0".into(),
             device: id,
             boot_id: BootId(boot.into()),
@@ -636,6 +646,38 @@ async fn a_restarted_maxd_syncs_from_nothing() {
     assert!(is_connected(&next_state(&mut events).await));
     maxd.send(&snapshot(1, &[2])).await;
     assert_eq!(next(&mut events).await, LinkEvent::Synced(vec![entity(2)]));
+}
+
+#[tokio::test]
+async fn accepting_a_license_reaches_each_maxd_in_its_spelling() {
+    let older = maxhq_protocol::message::US_SPELLING_SINCE - 1;
+    for (current, kind, field) in [
+        (older, "accept_licence", "licence"),
+        (ProtocolRange::OURS.current, "accept_license", "license"),
+    ] {
+        let mut rig = Rig::new(FAST, Tailnet::default(), &[]);
+        let (handle, mut events) = rig.client.link(spec(Route::Local));
+        let mut maxd = rig.next_maxd().await;
+        maxd.protocol = ProtocolRange {
+            current,
+            oldest: ProtocolRange::OURS.oldest,
+        };
+        assert_eq!(maxd.accept(InstanceId::generate(), "boot-1").await, None);
+        while !is_connected(&next_state(&mut events).await) {}
+
+        let accept = ClientMessage::AcceptLicense {
+            key: IdempotencyKey::derive("accept"),
+            license: "android-sdk-license".into(),
+            text_sha256: "ab12".into(),
+        };
+        handle.send(accept.clone()).await.unwrap();
+        let sent = maxd.recv_json().await.expect("the accept");
+        assert_eq!(sent["type"], kind, "to a maxd at {current}");
+        assert_eq!(sent[field], "android-sdk-license", "to a maxd at {current}");
+        // Today's maxd reads either.
+        let sent = serde_json::to_vec(&sent).unwrap();
+        assert_eq!(ClientMessage::read(&sent).unwrap(), accept);
+    }
 }
 
 #[tokio::test]

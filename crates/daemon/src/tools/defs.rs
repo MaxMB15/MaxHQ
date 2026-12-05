@@ -157,13 +157,13 @@ const JDK_BUILDS: [(&str, &str, &str, u64); 4] = [
 /// the package.
 ///
 /// 22.0 is the last release whose `sdkmanager` is Google's Java tool,
-/// which shows each licence and waits for an answer. From 23.0 on,
+/// which shows each license and waits for an answer. From 23.0 on,
 /// `sdkmanager` is a shell script that hands every command to Google's
-/// Android CLI, which accepts the licences without showing them, downloads
+/// Android CLI, which accepts the licenses without showing them, downloads
 /// itself (about 340 MB) into `~/.android`, updates itself and sends usage
 /// metrics. MaxHQ won't run that `sdkmanager` (see
 /// [`android::install`](super::android::install)), so moving past 22.0
-/// needs another way to show the licences and record your answers first.
+/// needs another way to show the licenses and record your answers first.
 pub const ANDROID_TOOLS_VERSION: &str = "22.0";
 const ANDROID_TOOLS_RELEASE: &str = "https://dl.google.com/android/repository";
 /// Google's builds of [`ANDROID_TOOLS_VERSION`]: target, file, SHA-256,

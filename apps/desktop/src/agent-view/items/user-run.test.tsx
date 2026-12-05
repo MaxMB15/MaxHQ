@@ -689,7 +689,7 @@ describe("a command asking for a password", () => {
 });
 
 describe("a command you stopped", () => {
-	it("says Stopped after how long, in grey, and not the signal", async () => {
+	it("says Stopped after how long, in gray, and not the signal", async () => {
 		renderCard(
 			ran({
 				process: { state: "exited", code: null, signal: 1, stopped: true },

@@ -118,7 +118,7 @@ describe("media", () => {
 		expect(mediaState(AGENT, PATH)).toEqual({ state: "large", size: 400 });
 
 		// The result still coming in changes nothing.
-		last().finish({ status: "error", error: { kind: "failed", message: "Cancelled." } });
+		last().finish({ status: "error", error: { kind: "failed", message: "Canceled." } });
 		await click;
 		expect(mediaState(AGENT, PATH)).toEqual({ state: "large", size: 400 });
 	});
@@ -245,7 +245,7 @@ describe("media", () => {
 		expect(media).toHaveBeenCalledTimes(PICTURES_AT_ONCE + 2);
 	});
 
-	it("never fetches a picture cancelled while it waits", async () => {
+	it("never fetches a picture canceled while it waits", async () => {
 		const { source, media, calls } = fetches();
 		for (let i = 0; i < PICTURES_AT_ONCE; i++) {
 			void loadMedia(source, AGENT, `shots/${i}.png`, PICTURE_LIMIT);

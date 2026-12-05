@@ -16,35 +16,35 @@
 //! the emulator needs `/dev/kvm`, and on Windows the Windows Hypervisor
 //! Platform, which the emulator test host's detection checks.
 //!
-//! `sdkmanager` asks you to accept each licence. MaxHQ answers its
-//! prompts one at a time, yes only to a licence whose ID and text you
-//! accepted, as [`Licences`] records. Any other licence makes the install
+//! `sdkmanager` asks you to accept each license. MaxHQ answers its
+//! prompts one at a time, yes only to a license whose ID and text you
+//! accepted, as [`Licenses`] records. Any other license makes the install
 //! wait, showing its text, until you accept it.
 //!
 //! The `sdkmanager` in command-line tools 23.0 and later asks nothing: it
-//! hands off to Google's Android CLI, which accepts the licences itself.
+//! hands off to Google's Android CLI, which accepts the licenses itself.
 //! MaxHQ pins 22.0. Where it installed 23.0 or later before, the next
 //! install puts 22.0 in its place, and the installer keeps the old folder
 //! until the new one is whole. Command-line tools MaxHQ didn't install,
 //! left as a folder in the SDK's `cmdline-tools/latest`, are never
 //! deleted: one that hands off is refused, and one that asks is run.
 //!
-//! The SDK's `licenses` folder can hold licences nobody showed you, such
+//! The SDK's `licenses` folder can hold licenses nobody showed you, such
 //! as those the Android CLI accepted. So `sdkmanager` first reads every
-//! licence in a folder of its own where none is accepted, and each text
+//! license in a folder of its own where none is accepted, and each text
 //! your record doesn't hold waits for you, before anything installs. The
 //! SDK's own `licenses` folder is left as it is.
 
-mod licences;
+mod licenses;
 mod sdkmanager;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use maxhq_protocol::hosts::PendingLicence;
+use maxhq_protocol::hosts::PendingLicense;
 use maxhq_protocol::state::{HelperTool, ToolKind, ToolPlace};
 
-pub use licences::Licences;
+pub use licenses::Licenses;
 
 use super::defs;
 use super::install::{InstallError, Installer, Layout, Source};
@@ -67,7 +67,7 @@ const IMAGE_PLATFORM: &str = "android-36";
 
 /// Why MaxHQ won't run an `sdkmanager` that hands off to the Android CLI.
 const HANDS_OFF: &str = "This sdkmanager hands off to Google's Android CLI, which accepts the \
-                         SDK's licences without showing them to you, so MaxHQ won't run it.";
+                         SDK's licenses without showing them to you, so MaxHQ won't run it.";
 
 /// The first command-line tools whose `sdkmanager` hands off to the
 /// Android CLI.
@@ -79,9 +79,9 @@ pub struct Sdk {
     /// The target the SDK's builds are picked for: this device's, as
     /// [`target_for`](super::install::target_for) gives it.
     pub target: String,
-    /// The file that records the licences you accepted, or `None` when
+    /// The file that records the licenses you accepted, or `None` when
     /// maxd has no data folder.
-    pub licences: Option<PathBuf>,
+    pub licenses: Option<PathBuf>,
     /// The Java homes to try, in order.
     pub javas: Vec<PathBuf>,
     /// Whether to ask macOS's `java_home` for a Java after them.
@@ -105,19 +105,19 @@ impl Sdk {
         );
         Self {
             target: super::install::target_for(crate::identity::TARGET),
-            licences: maxhq_core::paths::data_dir().map(|dir| dir.join("licences.json")),
+            licenses: maxhq_core::paths::data_dir().map(|dir| dir.join(licenses::FILE)),
             javas,
             ask_macos: cfg!(target_os = "macos"),
             timeout: Duration::from_secs(60 * 60),
         }
     }
 
-    /// The record of the licences you accepted.
-    pub fn record(&self) -> Result<Licences, String> {
-        self.licences
+    /// The record of the licenses you accepted.
+    pub fn record(&self) -> Result<Licenses, String> {
+        self.licenses
             .clone()
-            .map(Licences::at)
-            .ok_or_else(|| "maxd has no data folder to record licences in.".to_owned())
+            .map(Licenses::at)
+            .ok_or_else(|| "maxd has no data folder to record licenses in.".to_owned())
     }
 }
 
@@ -229,14 +229,14 @@ pub fn packages(target: &str) -> Vec<String> {
 }
 
 /// Installs the Android SDK in `layout`. It answers
-/// `Ok(Some(pending))` when it stopped at licences you haven't accepted,
+/// `Ok(Some(pending))` when it stopped at licenses you haven't accepted,
 /// and `Ok(None)` once the SDK is whole. `say` hears each step.
 pub async fn install(
     sdk: &Sdk,
     installer: &dyn Installer,
     layout: &Layout,
     say: &(dyn Fn(String) + Sync),
-) -> Result<Option<Vec<PendingLicence>>, InstallError> {
+) -> Result<Option<Vec<PendingLicense>>, InstallError> {
     let record = sdk.record().map_err(InstallError::Failed)?;
     let java = match find_java(sdk).await {
         Some(java) => java,
@@ -281,7 +281,7 @@ pub async fn install(
     let program = format!("{latest}/bin/{}", program_file("sdkmanager"));
     let launcher = std::fs::read(&program)
         .map_err(|err| InstallError::Failed(format!("MaxHQ couldn't read sdkmanager: {err}")))?;
-    if !sdkmanager::asks_for_licences(&String::from_utf8_lossy(&launcher)) {
+    if !sdkmanager::asks_for_licenses(&String::from_utf8_lossy(&launcher)) {
         return Err(InstallError::Failed(if ours {
             HANDS_OFF.to_owned()
         } else {
@@ -309,9 +309,9 @@ pub async fn install(
             .await
         }
     };
-    say("Reading the Android SDK's licences".to_owned());
-    // On an SDK folder of its own, where it shows every licence.
-    let review = format!("{user_home}/licence-review");
+    say("Reading the Android SDK's licenses".to_owned());
+    // On an SDK folder of its own, where it shows every license.
+    let review = format!("{user_home}/license-review");
     let _ = std::fs::remove_dir_all(&review);
     std::fs::create_dir_all(&review).map_err(|err| {
         InstallError::Failed(format!("MaxHQ couldn't set up the SDK folder: {err}"))
@@ -322,12 +322,12 @@ pub async fn install(
     if !ran.declined.is_empty() {
         return Ok(Some(ran.declined));
     }
-    // A fresh folder always has licences to show. None means sdkmanager
+    // A fresh folder always has licenses to show. None means sdkmanager
     // didn't get Google's package lists, and the install would go by
     // the SDK's licenses folder alone.
     if ran.shown == 0 {
         return Err(InstallError::Failed(format!(
-            "sdkmanager didn't show the Android SDK's licences: {}",
+            "sdkmanager didn't show the Android SDK's licenses: {}",
             ran.tail
         )));
     }

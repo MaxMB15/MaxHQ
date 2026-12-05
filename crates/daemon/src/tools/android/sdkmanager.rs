@@ -2,21 +2,21 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Runs `sdkmanager` and answers its prompts one at a time: yes to its
-//! offer to show the licences, yes to a licence only when the record holds
+//! offer to show the licenses, yes to a license only when the record holds
 //! its ID and the SHA-256 of the text it shows, and no to anything else.
 //!
 //! Only Google's Java `sdkmanager` asks, which command-line tools 22.0 and
-//! earlier ship. [`asks_for_licences`] tells it from the one in 23.0 and
+//! earlier ship. [`asks_for_licenses`] tells it from the one in 23.0 and
 //! later, which hands off to the Android CLI and asks nothing.
 
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use maxhq_protocol::hosts::PendingLicence;
+use maxhq_protocol::hosts::PendingLicense;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::licences::{holds, Accepted};
+use super::licenses::{holds, Accepted};
 use crate::tools::install::fetch::hex;
 use crate::tools::install::InstallError;
 
@@ -31,11 +31,11 @@ const SINCE: usize = 1 << 20;
 const JAVA_TOOL: &str = "com.android.sdklib.tool.sdkmanager.SdkManagerCli";
 
 /// Whether the `sdkmanager` launcher whose text is `launcher` runs Google's
-/// Java tool, which shows each licence and waits for an answer. The one in
+/// Java tool, which shows each license and waits for an answer. The one in
 /// command-line tools 23.0 and later runs the Android CLI instead, which
-/// says `--licenses` is no longer needed and accepts every licence an
+/// says `--licenses` is no longer needed and accepts every license an
 /// install needs without showing it.
-pub fn asks_for_licences(launcher: &str) -> bool {
+pub fn asks_for_licenses(launcher: &str) -> bool {
     launcher.contains(JAVA_TOOL)
 }
 
@@ -60,7 +60,7 @@ pub struct Run<'a> {
     pub java_home: PathBuf,
     /// What it's asked to do, after `--sdk_root`.
     pub args: Vec<String>,
-    /// The licences you accepted.
+    /// The licenses you accepted.
     pub accepted: Vec<Accepted>,
     /// How long it may take.
     pub timeout: Duration,
@@ -71,10 +71,10 @@ pub struct Run<'a> {
 /// How a run went.
 #[derive(Debug)]
 pub struct Ran {
-    /// The licences it showed that the record doesn't hold, which were
+    /// The licenses it showed that the record doesn't hold, which were
     /// answered no.
-    pub declined: Vec<PendingLicence>,
-    /// How many licences it showed, accepted or not.
+    pub declined: Vec<PendingLicense>,
+    /// How many licenses it showed, accepted or not.
     pub shown: usize,
     /// Whether it exited 0.
     pub success: bool,
@@ -85,10 +85,10 @@ pub struct Ran {
 /// A question `sdkmanager` waits on.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Prompt {
-    /// Whether to show the licences not yet accepted.
+    /// Whether to show the licenses not yet accepted.
     Review,
-    /// Whether to accept this licence.
-    Licence(PendingLicence),
+    /// Whether to accept this license.
+    License(PendingLicense),
     /// Anything else, which is answered no.
     Other,
 }
@@ -148,7 +148,7 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
                 (run.progress)(percent);
             }
             keep_tail(&mut tail, &fresh);
-            // Downloads print a lot between questions; a licence is far
+            // Downloads print a lot between questions; a license is far
             // shorter than what's kept.
             if since.len() > SINCE {
                 since.drain(..since.len() - SINCE / 2);
@@ -160,11 +160,11 @@ pub async fn run(run: Run<'_>) -> Result<Ran, InstallError> {
             };
             let yes = match prompt {
                 Prompt::Review => true,
-                Prompt::Licence(licence) => {
+                Prompt::License(license) => {
                     shown += 1;
-                    let yes = holds(&run.accepted, &licence.id, &licence.text_sha256);
-                    if !yes && !declined.contains(&licence) {
-                        declined.push(licence);
+                    let yes = holds(&run.accepted, &license.id, &license.text_sha256);
+                    if !yes && !declined.contains(&license) {
+                        declined.push(license);
                     }
                     yes
                 }
@@ -224,12 +224,12 @@ pub fn prompt(text: &str) -> Option<Prompt> {
     if last.contains("Review licenses") {
         return Some(Prompt::Review);
     }
-    Some(licence(text).map_or(Prompt::Other, Prompt::Licence))
+    Some(license(text).map_or(Prompt::Other, Prompt::License))
 }
 
-/// The licence `text` shows last: its `License <id>:` line, then its text
+/// The license `text` shows last: its `License <id>:` line, then its text
 /// between two lines of dashes.
-fn licence(text: &str) -> Option<PendingLicence> {
+fn license(text: &str) -> Option<PendingLicense> {
     let lines: Vec<&str> = text
         .split('\n')
         .map(|line| line.trim_end_matches('\r'))
@@ -253,7 +253,7 @@ fn licence(text: &str) -> Option<PendingLicence> {
         .collect();
     let text = body.join("\n");
     let text_sha256 = hex(ring::digest::digest(&ring::digest::SHA256, text.as_bytes()).as_ref());
-    Some(PendingLicence {
+    Some(PendingLicense {
         id: id.to_owned(),
         text,
         text_sha256,
@@ -285,20 +285,20 @@ mod tests {
         ---------------------------------------\n\
         Terms and Conditions\r\n\
         \r\n\
-        This is the licence.\n\
+        This is the license.\n\
         ---------------------------------------\n\
         Accept? (y/N): ";
 
     #[test]
-    fn a_licence_prompt_reads_its_id_and_text() {
-        let Some(Prompt::Licence(licence)) = prompt(SHOWN) else {
-            panic!("no licence in {SHOWN}");
+    fn a_license_prompt_reads_its_id_and_text() {
+        let Some(Prompt::License(license)) = prompt(SHOWN) else {
+            panic!("no license in {SHOWN}");
         };
-        assert_eq!(licence.id, "android-sdk-license");
-        assert_eq!(licence.text, "Terms and Conditions\n\nThis is the licence.");
+        assert_eq!(license.id, "android-sdk-license");
+        assert_eq!(license.text, "Terms and Conditions\n\nThis is the license.");
         assert_eq!(
-            licence.text_sha256,
-            hex(ring::digest::digest(&ring::digest::SHA256, licence.text.as_bytes()).as_ref())
+            license.text_sha256,
+            hex(ring::digest::digest(&ring::digest::SHA256, license.text.as_bytes()).as_ref())
         );
     }
 
@@ -330,14 +330,14 @@ mod tests {
     }
 
     // What command-line tools 22.0 and 24.0 printed and shipped, captured
-    // on a Mac in December 2026. Licence texts are cut to their first and
+    // on a Mac in December 2026. License texts are cut to their first and
     // last lines; the rest is as printed.
 
     /// 22.0's `sdkmanager --licenses` up to its first question.
     const REVIEW_22: &str = "8 of 8 SDK package licenses not accepted.\n\
         Review licenses that have not been accepted (y/N)? ";
 
-    /// 22.0's first licence, after the answer to [`REVIEW_22`].
+    /// 22.0's first license, after the answer to [`REVIEW_22`].
     const FIRST_22: &str = "1/8: License android-googletv-license:\n\
         ---------------------------------------\n\
         Terms and Conditions\n\
@@ -349,7 +349,7 @@ mod tests {
         ---------------------------------------\n\
         Accept? (y/N): ";
 
-    /// 22.0's second licence, after the answer to [`FIRST_22`]: it starts
+    /// 22.0's second license, after the answer to [`FIRST_22`]: it starts
     /// on a fresh line.
     const SECOND_22: &str = "\n2/8: License android-googlexr-license:\n\
         ---------------------------------------\n\
@@ -358,12 +358,12 @@ mod tests {
         ---------------------------------------\n\
         Accept? (y/N): ";
 
-    /// 22.0's last words once every licence is answered no.
+    /// 22.0's last words once every license is answered no.
     const DONE_22: &str = "8 licenses not accepted\n\n";
 
     /// 22.0's `sdkmanager --install platform-tools` up to its question,
-    /// when the licence wasn't accepted yet: the progress bar and the
-    /// licence share a line, split by a carriage return. Answered no, it
+    /// when the license wasn't accepted yet: the progress bar and the
+    /// license share a line, split by a carriage return. Answered no, it
     /// skips the package and still exits 0.
     const INSTALL_ASKS_22: &str =
         "[=                                      ] 3% Fetch remote repository...         \r\
@@ -403,7 +403,7 @@ mod tests {
 
     /// What 24.0's `sdkmanager --licenses` printed, all of it on stderr,
     /// before it exited 0.
-    const LICENCES_24: &str = "WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. \
+    const LICENSES_24: &str = "WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. \
         Android CLI will be used instead.\n\
         The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' \
         is the replacement for 'sdkmanager'.\n\
@@ -416,7 +416,7 @@ mod tests {
         Warning: The --licenses option is no longer needed.\n";
 
     /// What 24.0's `sdkmanager --install platform-tools` printed on
-    /// stdout, having accepted the licence without asking.
+    /// stdout, having accepted the license without asking.
     const INSTALL_24: &str =
         "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip...\n\
         Unzipping platform-tools......\n";
@@ -444,27 +444,27 @@ mod tests {
                 "January 16, 2019",
             ),
         ] {
-            let Some(Prompt::Licence(licence)) = prompt(shown) else {
-                panic!("no licence in {shown}");
+            let Some(Prompt::License(license)) = prompt(shown) else {
+                panic!("no license in {shown}");
             };
-            assert_eq!(licence.id, id);
-            assert!(licence.text.starts_with(first), "{}", licence.text);
-            assert!(licence.text.ends_with(last), "{}", licence.text);
-            assert!(!licence.text.contains("---"), "{}", licence.text);
-            assert!(!licence.text.contains('\r'), "{}", licence.text);
+            assert_eq!(license.id, id);
+            assert!(license.text.starts_with(first), "{}", license.text);
+            assert!(license.text.ends_with(last), "{}", license.text);
+            assert!(!license.text.contains("---"), "{}", license.text);
+            assert!(!license.text.contains('\r'), "{}", license.text);
         }
         assert_eq!(prompt(DONE_22), None);
     }
 
     #[test]
-    fn only_google_s_java_sdkmanager_asks_for_licences() {
-        assert!(asks_for_licences(LAUNCHER_22));
-        assert!(asks_for_licences(LAUNCHER_22_WINDOWS));
-        assert!(!asks_for_licences(LAUNCHER_24));
-        assert!(!asks_for_licences(""));
+    fn only_google_s_java_sdkmanager_asks_for_licenses() {
+        assert!(asks_for_licenses(LAUNCHER_22));
+        assert!(asks_for_licenses(LAUNCHER_22_WINDOWS));
+        assert!(!asks_for_licenses(LAUNCHER_24));
+        assert!(!asks_for_licenses(""));
         // 24.0 asks nothing, so there's nothing to answer and nothing to
-        // read a licence from.
-        assert_eq!(prompt(LICENCES_24), None);
+        // read a license from.
+        assert_eq!(prompt(LICENSES_24), None);
         assert_eq!(prompt(INSTALL_24), None);
         assert_eq!(percent(INSTALL_24), None);
     }

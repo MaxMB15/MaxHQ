@@ -358,7 +358,7 @@ impl Timeline {
     /// Replaces the items from before this process with `items`, oldest
     /// first. Items this process reported stay after them, and an item in
     /// both keeps what this process said. The ordinals all change, so every
-    /// client needs a reset afterwards.
+    /// client needs a reset afterward.
     pub fn replace_history(&mut self, items: Vec<TimelineItem>) {
         // Items from before the agent changed vendors go first, and the
         // history has no say over them. Each item comes with whether it's

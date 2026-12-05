@@ -353,7 +353,7 @@ describe("the dispatcher settings", () => {
 		).toBeInTheDocument();
 	});
 
-	it("greys out the pause against a maxd too old for it", async () => {
+	it("grays out the pause against a maxd too old for it", async () => {
 		const source = changed((entity) =>
 			entity.entity === "device_settings" && entity.device === MAC
 				? { ...entity, chat_gap_minutes: undefined }
