@@ -1,0 +1,940 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for src/push/PushSetup.tsx</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../prettify.css" />
+    <link rel="stylesheet" href="../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../index.html">All files</a> / <a href="index.html">src/push</a> PushSetup.tsx</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>0/144</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>0/53</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>0/40</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>0/125</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line low'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a>
+<a name='L89'></a><a href='#L89'>89</a>
+<a name='L90'></a><a href='#L90'>90</a>
+<a name='L91'></a><a href='#L91'>91</a>
+<a name='L92'></a><a href='#L92'>92</a>
+<a name='L93'></a><a href='#L93'>93</a>
+<a name='L94'></a><a href='#L94'>94</a>
+<a name='L95'></a><a href='#L95'>95</a>
+<a name='L96'></a><a href='#L96'>96</a>
+<a name='L97'></a><a href='#L97'>97</a>
+<a name='L98'></a><a href='#L98'>98</a>
+<a name='L99'></a><a href='#L99'>99</a>
+<a name='L100'></a><a href='#L100'>100</a>
+<a name='L101'></a><a href='#L101'>101</a>
+<a name='L102'></a><a href='#L102'>102</a>
+<a name='L103'></a><a href='#L103'>103</a>
+<a name='L104'></a><a href='#L104'>104</a>
+<a name='L105'></a><a href='#L105'>105</a>
+<a name='L106'></a><a href='#L106'>106</a>
+<a name='L107'></a><a href='#L107'>107</a>
+<a name='L108'></a><a href='#L108'>108</a>
+<a name='L109'></a><a href='#L109'>109</a>
+<a name='L110'></a><a href='#L110'>110</a>
+<a name='L111'></a><a href='#L111'>111</a>
+<a name='L112'></a><a href='#L112'>112</a>
+<a name='L113'></a><a href='#L113'>113</a>
+<a name='L114'></a><a href='#L114'>114</a>
+<a name='L115'></a><a href='#L115'>115</a>
+<a name='L116'></a><a href='#L116'>116</a>
+<a name='L117'></a><a href='#L117'>117</a>
+<a name='L118'></a><a href='#L118'>118</a>
+<a name='L119'></a><a href='#L119'>119</a>
+<a name='L120'></a><a href='#L120'>120</a>
+<a name='L121'></a><a href='#L121'>121</a>
+<a name='L122'></a><a href='#L122'>122</a>
+<a name='L123'></a><a href='#L123'>123</a>
+<a name='L124'></a><a href='#L124'>124</a>
+<a name='L125'></a><a href='#L125'>125</a>
+<a name='L126'></a><a href='#L126'>126</a>
+<a name='L127'></a><a href='#L127'>127</a>
+<a name='L128'></a><a href='#L128'>128</a>
+<a name='L129'></a><a href='#L129'>129</a>
+<a name='L130'></a><a href='#L130'>130</a>
+<a name='L131'></a><a href='#L131'>131</a>
+<a name='L132'></a><a href='#L132'>132</a>
+<a name='L133'></a><a href='#L133'>133</a>
+<a name='L134'></a><a href='#L134'>134</a>
+<a name='L135'></a><a href='#L135'>135</a>
+<a name='L136'></a><a href='#L136'>136</a>
+<a name='L137'></a><a href='#L137'>137</a>
+<a name='L138'></a><a href='#L138'>138</a>
+<a name='L139'></a><a href='#L139'>139</a>
+<a name='L140'></a><a href='#L140'>140</a>
+<a name='L141'></a><a href='#L141'>141</a>
+<a name='L142'></a><a href='#L142'>142</a>
+<a name='L143'></a><a href='#L143'>143</a>
+<a name='L144'></a><a href='#L144'>144</a>
+<a name='L145'></a><a href='#L145'>145</a>
+<a name='L146'></a><a href='#L146'>146</a>
+<a name='L147'></a><a href='#L147'>147</a>
+<a name='L148'></a><a href='#L148'>148</a>
+<a name='L149'></a><a href='#L149'>149</a>
+<a name='L150'></a><a href='#L150'>150</a>
+<a name='L151'></a><a href='#L151'>151</a>
+<a name='L152'></a><a href='#L152'>152</a>
+<a name='L153'></a><a href='#L153'>153</a>
+<a name='L154'></a><a href='#L154'>154</a>
+<a name='L155'></a><a href='#L155'>155</a>
+<a name='L156'></a><a href='#L156'>156</a>
+<a name='L157'></a><a href='#L157'>157</a>
+<a name='L158'></a><a href='#L158'>158</a>
+<a name='L159'></a><a href='#L159'>159</a>
+<a name='L160'></a><a href='#L160'>160</a>
+<a name='L161'></a><a href='#L161'>161</a>
+<a name='L162'></a><a href='#L162'>162</a>
+<a name='L163'></a><a href='#L163'>163</a>
+<a name='L164'></a><a href='#L164'>164</a>
+<a name='L165'></a><a href='#L165'>165</a>
+<a name='L166'></a><a href='#L166'>166</a>
+<a name='L167'></a><a href='#L167'>167</a>
+<a name='L168'></a><a href='#L168'>168</a>
+<a name='L169'></a><a href='#L169'>169</a>
+<a name='L170'></a><a href='#L170'>170</a>
+<a name='L171'></a><a href='#L171'>171</a>
+<a name='L172'></a><a href='#L172'>172</a>
+<a name='L173'></a><a href='#L173'>173</a>
+<a name='L174'></a><a href='#L174'>174</a>
+<a name='L175'></a><a href='#L175'>175</a>
+<a name='L176'></a><a href='#L176'>176</a>
+<a name='L177'></a><a href='#L177'>177</a>
+<a name='L178'></a><a href='#L178'>178</a>
+<a name='L179'></a><a href='#L179'>179</a>
+<a name='L180'></a><a href='#L180'>180</a>
+<a name='L181'></a><a href='#L181'>181</a>
+<a name='L182'></a><a href='#L182'>182</a>
+<a name='L183'></a><a href='#L183'>183</a>
+<a name='L184'></a><a href='#L184'>184</a>
+<a name='L185'></a><a href='#L185'>185</a>
+<a name='L186'></a><a href='#L186'>186</a>
+<a name='L187'></a><a href='#L187'>187</a>
+<a name='L188'></a><a href='#L188'>188</a>
+<a name='L189'></a><a href='#L189'>189</a>
+<a name='L190'></a><a href='#L190'>190</a>
+<a name='L191'></a><a href='#L191'>191</a>
+<a name='L192'></a><a href='#L192'>192</a>
+<a name='L193'></a><a href='#L193'>193</a>
+<a name='L194'></a><a href='#L194'>194</a>
+<a name='L195'></a><a href='#L195'>195</a>
+<a name='L196'></a><a href='#L196'>196</a>
+<a name='L197'></a><a href='#L197'>197</a>
+<a name='L198'></a><a href='#L198'>198</a>
+<a name='L199'></a><a href='#L199'>199</a>
+<a name='L200'></a><a href='#L200'>200</a>
+<a name='L201'></a><a href='#L201'>201</a>
+<a name='L202'></a><a href='#L202'>202</a>
+<a name='L203'></a><a href='#L203'>203</a>
+<a name='L204'></a><a href='#L204'>204</a>
+<a name='L205'></a><a href='#L205'>205</a>
+<a name='L206'></a><a href='#L206'>206</a>
+<a name='L207'></a><a href='#L207'>207</a>
+<a name='L208'></a><a href='#L208'>208</a>
+<a name='L209'></a><a href='#L209'>209</a>
+<a name='L210'></a><a href='#L210'>210</a>
+<a name='L211'></a><a href='#L211'>211</a>
+<a name='L212'></a><a href='#L212'>212</a>
+<a name='L213'></a><a href='#L213'>213</a>
+<a name='L214'></a><a href='#L214'>214</a>
+<a name='L215'></a><a href='#L215'>215</a>
+<a name='L216'></a><a href='#L216'>216</a>
+<a name='L217'></a><a href='#L217'>217</a>
+<a name='L218'></a><a href='#L218'>218</a>
+<a name='L219'></a><a href='#L219'>219</a>
+<a name='L220'></a><a href='#L220'>220</a>
+<a name='L221'></a><a href='#L221'>221</a>
+<a name='L222'></a><a href='#L222'>222</a>
+<a name='L223'></a><a href='#L223'>223</a>
+<a name='L224'></a><a href='#L224'>224</a>
+<a name='L225'></a><a href='#L225'>225</a>
+<a name='L226'></a><a href='#L226'>226</a>
+<a name='L227'></a><a href='#L227'>227</a>
+<a name='L228'></a><a href='#L228'>228</a>
+<a name='L229'></a><a href='#L229'>229</a>
+<a name='L230'></a><a href='#L230'>230</a>
+<a name='L231'></a><a href='#L231'>231</a>
+<a name='L232'></a><a href='#L232'>232</a>
+<a name='L233'></a><a href='#L233'>233</a>
+<a name='L234'></a><a href='#L234'>234</a>
+<a name='L235'></a><a href='#L235'>235</a>
+<a name='L236'></a><a href='#L236'>236</a>
+<a name='L237'></a><a href='#L237'>237</a>
+<a name='L238'></a><a href='#L238'>238</a>
+<a name='L239'></a><a href='#L239'>239</a>
+<a name='L240'></a><a href='#L240'>240</a>
+<a name='L241'></a><a href='#L241'>241</a>
+<a name='L242'></a><a href='#L242'>242</a>
+<a name='L243'></a><a href='#L243'>243</a>
+<a name='L244'></a><a href='#L244'>244</a>
+<a name='L245'></a><a href='#L245'>245</a>
+<a name='L246'></a><a href='#L246'>246</a>
+<a name='L247'></a><a href='#L247'>247</a>
+<a name='L248'></a><a href='#L248'>248</a>
+<a name='L249'></a><a href='#L249'>249</a>
+<a name='L250'></a><a href='#L250'>250</a>
+<a name='L251'></a><a href='#L251'>251</a>
+<a name='L252'></a><a href='#L252'>252</a>
+<a name='L253'></a><a href='#L253'>253</a>
+<a name='L254'></a><a href='#L254'>254</a>
+<a name='L255'></a><a href='#L255'>255</a>
+<a name='L256'></a><a href='#L256'>256</a>
+<a name='L257'></a><a href='#L257'>257</a>
+<a name='L258'></a><a href='#L258'>258</a>
+<a name='L259'></a><a href='#L259'>259</a>
+<a name='L260'></a><a href='#L260'>260</a>
+<a name='L261'></a><a href='#L261'>261</a>
+<a name='L262'></a><a href='#L262'>262</a>
+<a name='L263'></a><a href='#L263'>263</a>
+<a name='L264'></a><a href='#L264'>264</a>
+<a name='L265'></a><a href='#L265'>265</a>
+<a name='L266'></a><a href='#L266'>266</a>
+<a name='L267'></a><a href='#L267'>267</a>
+<a name='L268'></a><a href='#L268'>268</a>
+<a name='L269'></a><a href='#L269'>269</a>
+<a name='L270'></a><a href='#L270'>270</a>
+<a name='L271'></a><a href='#L271'>271</a>
+<a name='L272'></a><a href='#L272'>272</a>
+<a name='L273'></a><a href='#L273'>273</a>
+<a name='L274'></a><a href='#L274'>274</a>
+<a name='L275'></a><a href='#L275'>275</a>
+<a name='L276'></a><a href='#L276'>276</a>
+<a name='L277'></a><a href='#L277'>277</a>
+<a name='L278'></a><a href='#L278'>278</a>
+<a name='L279'></a><a href='#L279'>279</a>
+<a name='L280'></a><a href='#L280'>280</a>
+<a name='L281'></a><a href='#L281'>281</a>
+<a name='L282'></a><a href='#L282'>282</a>
+<a name='L283'></a><a href='#L283'>283</a>
+<a name='L284'></a><a href='#L284'>284</a>
+<a name='L285'></a><a href='#L285'>285</a>
+<a name='L286'></a><a href='#L286'>286</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+&nbsp;
+// Push on the phone: gives the token to the core, tells the core which
+// agent and dispatcher conversation are on screen, and opens or answers
+// what a push is about.
+// Deny, and a reach request's Allow once, answer in place, once the phone
+// is unlocked (deny.ts, categories.ts). iOS wakes
+// the app in the background for it, or starts it there when it wasn't
+// running. Android 12 and later run the push module's task for it, which
+// starts the app's code without its screen when it isn't running; before
+// 12, where Android can't ask for the unlock without opening the app, it
+// opens the app, which answers here. Notifications for the agent you
+// open, and for prompts answered since, leave the notification list. An
+// Android phone's pushes come through FCM and the push module, which hands
+// the app the same payload an iPhone's extension does.
+&nbsp;
+import { useI18n } from "@maxhq/shared/i18n";
+&nbsp;
+import { createNavigationContainerRef } from "@react-navigation/native";
+import Constants from "expo-constants";
+import * as Notifications from "expo-notifications";
+import { useEffect } from "react";
+import { AppState, Platform } from "react-native";
+import { createStore } from "zustand";
+&nbsp;
+import type { AgentId } from "@maxhq/shared/bindings";
+import {
+	aboutAccount,
+	handledNotifications,
+	heardLive,
+	type Presented,
+	pushEnvironment,
+	type PushTarget,
+	pushTarget,
+	pushToken,
+	setDenyOpensApp,
+} from "@maxhq/shared/push/push";
+import { SYNC_GRACE_MS } from "@maxhq/shared/status/reach";
+&nbsp;
+import type { Screens } from "../navigation";
+import { type Services, useServices } from "../services";
+import { platform } from "../platform";
+import { withBackgroundTime } from "./background";
+import { answersInPlace, pushCategories } from "./categories";
+import { makeChannels } from "./channels";
+import { answerInPlace, holdServices } from "./deny";
+import { pushStore } from "./kinds";
+import { checkPermission, pushTopic } from "./permission";
+&nbsp;
+/** The app's navigation, so a push can open its agent from outside a screen. */
+export const pushNavigation = <span class="cstat-no" title="statement not covered" >createNavigationContainerRef&lt;Screens&gt;()</span>;
+&nbsp;
+/**
+ * The dispatcher conversation whose sheet is open on the screen in front,
+ * which the dispatcher sets, so the core counts it as watched.
+ */
+export const shownDispatcher = <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >createStore&lt;{ readonly agent: AgentId | null }&gt;(() =&gt; (<span class="cstat-no" title="statement not covered" >{</span></span></span>
+	agent: null,
+}));
+&nbsp;
+const READY_TRIES = <span class="cstat-no" title="statement not covered" >50;</span>
+const READY_EVERY_MS = <span class="cstat-no" title="statement not covered" >100;</span>
+&nbsp;
+/**
+ * Opens the agent once the navigation is up, as after a cold start, or
+ * Usage for a push about an account.
+ */
+const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >openAgent = (t</span>arget: PushTarget, tries = <span class="branch-0 cbranch-no" title="branch not covered" >READY_TRIES) =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >	if (pushNavigation.isReady()) {</span>
+		const { agent, attention } = <span class="cstat-no" title="statement not covered" >target;</span>
+<span class="cstat-no" title="statement not covered" >		if (aboutAccount(target)) <span class="cstat-no" title="statement not covered" >pushNavigation.navigate("Usage");</span></span>
+		else <span class="cstat-no" title="statement not covered" >pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });</span>
+	} else <span class="cstat-no" title="statement not covered" >if (tries &gt; 0) {</span>
+<span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >		setTimeout(() =&gt; <span class="cstat-no" title="statement not covered" >o</span>penAgent(target, tries - 1), R</span>EADY_EVERY_MS);</span>
+	}
+};
+&nbsp;
+/**
+ * What a notification carries: an iPhone push's user info, or the data of
+ * a local note or of what the push module shows on Android.
+ */
+const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >payloadOf = (n</span>otification: Notifications.Notification): unknown =&gt; {</span>
+	const { trigger, content } = <span class="cstat-no" title="statement not covered" >notification.request;</span>
+	const push =
+<span class="cstat-no" title="statement not covered" >		trigger &amp;&amp; "type" in trigger &amp;&amp; trigger.type === "push" ? trigger.payload : undefined;</span>
+<span class="cstat-no" title="statement not covered" >	return push ?? content.data;</span>
+};
+&nbsp;
+/**
+ * Whether Deny, and a reach request's Allow once, open the app: where it
+ * can't answer from the background, and on Android before 12, which can't
+ * ask for the unlock without opening the app. An Android press that does
+ * open the app answers in `respond`.
+ */
+const denyOpensApp =
+<span class="cstat-no" title="statement not covered" >	!platform.answersInBackground || (Platform.OS === "android" &amp;&amp; Platform.Version &lt; 31);</span>
+// The prompts' switch and channel say what Deny does on this phone.
+<span class="cstat-no" title="statement not covered" >setDenyOpensApp(denyOpensApp);</span>
+&nbsp;
+// A response can come both from the listener and as the last response
+// after a reload, so each is handled once.
+const responded = <span class="cstat-no" title="statement not covered" >new Set&lt;string&gt;();</span>
+// The newest responses are enough to tell, so a long session keeps no more.
+const RESPONDED_KEPT = <span class="cstat-no" title="statement not covered" >50;</span>
+&nbsp;
+const respond = <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >async (s</span>ervices: Services, response: Notifications.NotificationResponse) =&gt; {</span>
+	const once = <span class="cstat-no" title="statement not covered" >`${response.notification.request.identifier} ${response.actionIdentifier}`;</span>
+<span class="cstat-no" title="statement not covered" >	if (responded.has(once)) <span class="cstat-no" title="statement not covered" >return;</span></span>
+<span class="cstat-no" title="statement not covered" >	responded.add(once);</span>
+<span class="cstat-no" title="statement not covered" >	if (responded.size &gt; RESPONDED_KEPT)</span>
+<span class="cstat-no" title="statement not covered" >		responded.delete(responded.values().next().value as string);</span>
+	const target = <span class="cstat-no" title="statement not covered" >pushTarget(payloadOf(response.notification));</span>
+<span class="cstat-no" title="statement not covered" >	if (!target) <span class="cstat-no" title="statement not covered" >return;</span></span>
+<span class="cstat-no" title="statement not covered" >	if (answersInPlace(response.actionIdentifier)) {</span>
+		const action = <span class="cstat-no" title="statement not covered" >response.actionIdentifier;</span>
+<span class="cstat-no" title="statement not covered" >		await <span class="fstat-no" title="function not covered" >withBackgroundTime(() =&gt; <span class="cstat-no" title="statement not covered" >a</span>nswerInPlace(services, target, action))</span>;</span>
+	} else {
+<span class="cstat-no" title="statement not covered" >		openAgent(target);</span>
+	}
+};
+&nbsp;
+/** The agent on screen, if any. */
+export const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >shownAgent = (): AgentId | null =&gt; {</span></span>
+	const route = <span class="cstat-no" title="statement not covered" >pushNavigation.isReady() ? pushNavigation.getCurrentRoute() : undefined;</span>
+<span class="cstat-no" title="statement not covered" >	return route?.name === "Agent" ? (route.params as Screens["Agent"]).agent : null;</span>
+};
+&nbsp;
+const presentedNow = <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >async (): Promise&lt;Presented[]&gt; =&gt;</span></span>
+	(await Notifications.getPresentedNotificationsAsync()).<span class="fstat-no" title="function not covered" >map((n</span>otification) =&gt; (<span class="cstat-no" title="statement not covered" >{</span>
+		id: notification.request.identifier,
+		target: pushTarget(payloadOf(notification)),
+	}));
+&nbsp;
+/**
+ * Clears the notifications that are done with while the app is on screen:
+ * the ones for the agent you're looking at, prompts answered since, and
+ * what the bell cleared on any screen. It looks as you move between
+ * screens and come back to the app, and a while after the view changes,
+ * once the devices have had time to sync.
+ */
+const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >clearHandled = (s</span>ervices: Services): (() =&gt; void) =&gt; {</span>
+	let timer: ReturnType&lt;typeof setTimeout&gt; | undefined;
+	const clear = <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >async () =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >		if (AppState.currentState !== "active") <span class="cstat-no" title="statement not covered" >return;</span></span>
+		const presented = <span class="cstat-no" title="statement not covered" >await presentedNow();</span>
+		const view = <span class="cstat-no" title="statement not covered" >services.view.getState().view;</span>
+		const done = <span class="cstat-no" title="statement not covered" >handledNotifications(presented, view, shownAgent(), Date.now());</span>
+<span class="cstat-no" title="statement not covered" >		await Promise.all(done.<span class="fstat-no" title="function not covered" >map((i</span>d) =&gt; <span class="cstat-no" title="statement not covered" >Notifications.dismissNotificationAsync(id))</span>);</span>
+	};
+	const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >run = () =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >		clear().<span class="fstat-no" title="function not covered" >catch((e</span>rror: unknown) =&gt; <span class="cstat-no" title="statement not covered" >console.warn("Couldn't clear notifications", error))</span>;</span>
+	};
+	const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >later = () =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >		timer ??= <span class="fstat-no" title="function not covered" >setTimeout(() =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >			timer = undefined;</span>
+<span class="cstat-no" title="statement not covered" >			run();</span>
+		}, SYNC_GRACE_MS);
+	};
+	const moved = <span class="cstat-no" title="statement not covered" >pushNavigation.addListener("state", run);</span>
+	const changed = <span class="cstat-no" title="statement not covered" >services.view.subscribe(later);</span>
+	const back = <span class="cstat-no" title="statement not covered" >AppState.addEventListener(<span class="fstat-no" title="function not covered" >"change", (s</span>tate) =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >		if (state === "active") <span class="cstat-no" title="statement not covered" >run();</span></span>
+	});
+<span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >	return () =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >		clearTimeout(timer);</span>
+<span class="cstat-no" title="statement not covered" >		moved();</span>
+<span class="cstat-no" title="statement not covered" >		changed();</span>
+<span class="cstat-no" title="statement not covered" >		back.remove();</span>
+	};
+};
+&nbsp;
+const setUp = <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >async (s</span>ervices: Services): Promise&lt;() =&gt; void&gt; =&gt; {</span>
+	const { phone } = <span class="cstat-no" title="statement not covered" >services;</span>
+	const stops: (() =&gt; void)[] = <span class="cstat-no" title="statement not covered" >[];</span>
+	const topic = <span class="cstat-no" title="statement not covered" >pushTopic()</span>;
+<span class="cstat-no" title="statement not covered" >	if (!phone || !topic) <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >return () =&gt; {</span>};</span></span>
+&nbsp;
+	// A prompt the view has buzzes and shows the app's own banner instead.
+<span class="cstat-no" title="statement not covered" >	Notifications.setNotificationHandler({</span>
+		handleNotification: <span class="fstat-no" title="function not covered" >async (n</span>otification) =&gt; {
+			const live = <span class="cstat-no" title="statement not covered" >heardLive(</span>
+				pushTarget(payloadOf(notification)),
+				services.view.getState().view
+			);
+<span class="cstat-no" title="statement not covered" >			return {</span>
+				shouldShowBanner: !live,
+				shouldShowList: true,
+				shouldPlaySound: !live,
+				shouldSetBadge: false,
+			};
+		},
+	});
+<span class="cstat-no" title="statement not covered" >	await makeChannels();</span>
+	// Deny and Allow once answer once the phone is unlocked, without opening
+	// the app where it can. Android 12 and later ask for the unlock through
+	// the push module, which marks each button so; `isAuthenticationRequired`
+	// is iOS's.
+<span class="cstat-no" title="statement not covered" >	await Promise.all(</span>
+		pushCategories(denyOpensApp).<span class="fstat-no" title="function not covered" >map(({</span> id, actions }) =&gt;
+<span class="cstat-no" title="statement not covered" >			Notifications.setNotificationCategoryAsync(id, actions)</span>
+		)
+	);
+<span class="cstat-no" title="statement not covered" >	stops.push(clearHandled(services));</span>
+&nbsp;
+	const tapped = <span class="cstat-no" title="statement not covered" >Notifications.<span class="fstat-no" title="function not covered" >addNotificationResponseReceivedListener((r</span>esponse) =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >		void respond(services, response);</span>
+	});
+<span class="cstat-no" title="statement not covered" >	stops.<span class="fstat-no" title="function not covered" >push(() =&gt; <span class="cstat-no" title="statement not covered" >t</span>apped.remove())</span>;</span>
+	const first = <span class="cstat-no" title="statement not covered" >Notifications.getLastNotificationResponse();</span>
+<span class="cstat-no" title="statement not covered" >	if (first) {</span>
+<span class="cstat-no" title="statement not covered" >		Notifications.clearLastNotificationResponse();</span>
+<span class="cstat-no" title="statement not covered" >		void respond(services, first);</span>
+	}
+&nbsp;
+	const environment = <span class="cstat-no" title="statement not covered" >pushEnvironment(Constants.expoConfig?.extra?.appVariant);</span>
+	const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >send = () =&gt; {</span></span>
+		const { token, kinds } = <span class="cstat-no" title="statement not covered" >pushStore.getState();</span>
+<span class="cstat-no" title="statement not covered" >		if (token)</span>
+<span class="cstat-no" title="statement not covered" >			phone.pushToken(pushToken(token, topic, environment, kinds, platform.pushService));</span>
+	};
+<span class="cstat-no" title="statement not covered" >	stops.push(pushStore.subscribe(send));</span>
+	const renewed = <span class="cstat-no" title="statement not covered" >Notifications.<span class="fstat-no" title="function not covered" >addPushTokenListener(({</span> data }) =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >		if (typeof data === "string") <span class="cstat-no" title="statement not covered" >pushStore.setState({ token: data });</span></span>
+	});
+<span class="cstat-no" title="statement not covered" >	stops.<span class="fstat-no" title="function not covered" >push(() =&gt; <span class="cstat-no" title="statement not covered" >r</span>enewed.remove())</span>;</span>
+&nbsp;
+	// The Paired step asks; here it reads again on each return, as from Settings.
+<span class="cstat-no" title="statement not covered" >	checkPermission();</span>
+	const back = <span class="cstat-no" title="statement not covered" >AppState.addEventListener(<span class="fstat-no" title="function not covered" >"change", (s</span>tate) =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >		if (state === "active") <span class="cstat-no" title="statement not covered" >checkPermission();</span></span>
+	});
+<span class="cstat-no" title="statement not covered" >	stops.<span class="fstat-no" title="function not covered" >push(() =&gt; <span class="cstat-no" title="statement not covered" >b</span>ack.remove())</span>;</span>
+<span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >	return () =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >		for (const stop of stops) <span class="cstat-no" title="statement not covered" >stop();</span></span>
+	};
+};
+&nbsp;
+/**
+ * Tells the core which agent is on screen, so its device holds back that
+ * agent's pushes, and which dispatcher conversation shows. While the app
+ * is active, both count as watched.
+ */
+const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >watchScreen = (s</span>ervices: Services): (() =&gt; void) =&gt; {</span>
+	const { phone } = <span class="cstat-no" title="statement not covered" >services;</span>
+<span class="cstat-no" title="statement not covered" >	if (!phone) <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >return () =&gt; {</span>};</span></span>
+	let shown = <span class="cstat-no" title="statement not covered" >JSON.stringify([null, null]);</span>
+	const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >report = () =&gt; {</span></span>
+		const agent = <span class="cstat-no" title="statement not covered" >shownAgent();</span>
+		const dispatcher = <span class="cstat-no" title="statement not covered" >shownDispatcher.getState().agent;</span>
+		const now = <span class="cstat-no" title="statement not covered" >JSON.stringify([agent, dispatcher]);</span>
+<span class="cstat-no" title="statement not covered" >		if (now === shown) <span class="cstat-no" title="statement not covered" >return;</span></span>
+<span class="cstat-no" title="statement not covered" >		shown = now;</span>
+<span class="cstat-no" title="statement not covered" >		phone.presence(agent, dispatcher);</span>
+	};
+	const moved = <span class="cstat-no" title="statement not covered" >pushNavigation.addListener("state", report);</span>
+	const talked = <span class="cstat-no" title="statement not covered" >shownDispatcher.subscribe(report);</span>
+<span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >	return () =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >		moved();</span>
+<span class="cstat-no" title="statement not covered" >		talked();</span>
+	};
+};
+&nbsp;
+/** Mounted once inside the services, beside the navigation it opens. */
+export const <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >PushSetup = () =&gt; {</span></span>
+	const { language } = <span class="cstat-no" title="statement not covered" >useI18n()</span>;
+	const services = <span class="cstat-no" title="statement not covered" >useServices()</span>;
+<span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >	useEffect(() =&gt; {</span></span>
+		let <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >stop = () =&gt; {</span>};</span>
+		let gone = <span class="cstat-no" title="statement not covered" >false;</span>
+<span class="cstat-no" title="statement not covered" >		setUp(services).<span class="fstat-no" title="function not covered" >then(</span></span>
+			(stopped) =&gt; (<span class="cstat-no" title="statement not covered" >gone ? stopped() : (stop = <span class="fstat-no" title="function not covered" >stopped)),</span></span>
+			(error: unknown) =&gt; <span class="cstat-no" title="statement not covered" >console.warn("Couldn't set up pushes", error)</span>
+		);
+		const unwatch = <span class="cstat-no" title="statement not covered" >watchScreen(services);</span>
+		const release = <span class="cstat-no" title="statement not covered" >holdServices(services);</span>
+<span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >		return () =&gt; {</span></span>
+<span class="cstat-no" title="statement not covered" >			gone = true;</span>
+<span class="cstat-no" title="statement not covered" >			stop();</span>
+<span class="cstat-no" title="statement not covered" >			unwatch();</span>
+<span class="cstat-no" title="statement not covered" >			release();</span>
+		};
+	}, [services, language]);
+<span class="cstat-no" title="statement not covered" >	return null;</span>
+};
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-05T01:17:14.487Z
+            </div>
+        <script src="../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../sorter.js"></script>
+        <script src="../../block-navigation.js"></script>
+    </body>
+</html>
+    
