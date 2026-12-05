@@ -159,7 +159,7 @@ describe("recentOutput", () => {
 		expect(lineOf(moved("completed", null))?.text).toBe(
 			"Context handoff, Claude opus to Codex"
 		);
-		expect(lineOf(moved("cancelled", null))?.text).toBe(
+		expect(lineOf(moved("canceled", null))?.text).toBe(
 			"Context handoff skipped, Claude opus to Codex"
 		);
 	});

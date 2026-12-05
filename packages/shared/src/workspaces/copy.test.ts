@@ -191,7 +191,7 @@ describe("clones", () => {
 
 	it("reads a folder's clone", () => {
 		expect(cloneOf(workspace({ id: "w1" }))).toBeNull();
-		expect(cloneOf(cloning({ state: { state: "cancelled" } }))).toEqual({ state: "cancelled" });
+		expect(cloneOf(cloning({ state: { state: "canceled" } }))).toEqual({ state: "canceled" });
 	});
 
 	it("says how a clone is going", () => {
@@ -207,7 +207,7 @@ describe("clones", () => {
 		expect(cloneLabel({ state: "failed", reason: "repository not found" })).toBe(
 			"Clone failed: Repository not found"
 		);
-		expect(cloneLabel({ state: "cancelled" })).toBe("Clone cancelled");
+		expect(cloneLabel({ state: "canceled" })).toBe("Clone cancelled");
 		expect(cloneLabel(null)).toBeNull();
 	});
 

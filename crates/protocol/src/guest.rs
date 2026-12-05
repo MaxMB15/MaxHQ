@@ -218,7 +218,7 @@ pub enum HostToGuest {
     /// again: only a process in it now, with the same `pid` and `start`,
     /// and never the CLI. New in guest protocol 10.
     SignalProcess {
-        /// Matches the [`GuestToHost::Signalled`].
+        /// Matches the [`GuestToHost::Signaled`].
         req: u64,
         /// The holder.
         holder: WatchedHolder,
@@ -700,8 +700,10 @@ pub enum GuestToHost {
         /// them.
         result: Result<Vec<AgentProcess>, String>,
     },
-    /// What came of a [`HostToGuest::SignalProcess`].
-    Signalled {
+    /// What came of a [`HostToGuest::SignalProcess`]. A guest from before
+    /// US spelling sends `signalled`.
+    #[serde(alias = "signalled")]
+    Signaled {
         /// The request's `req`.
         req: u64,
         /// Done, or why the guest wouldn't.
@@ -2139,8 +2141,8 @@ mod tests {
                 },
             ),
             (
-                "signalled",
-                GuestToHost::Signalled {
+                "signaled",
+                GuestToHost::Signaled {
                     req: 9,
                     result: Err("That process isn't in the agent's tree any more.".into()),
                 },
@@ -2407,6 +2409,15 @@ mod tests {
         for (tag, message) in messages {
             assert_eq!(round_trip(&message)["type"], tag);
         }
+    }
+
+    #[test]
+    fn a_guest_from_before_us_spelling_still_reads() {
+        let line = br#"{"type":"signalled","req":9,"result":{"Ok":null}}"#;
+        let Ok(GuestToHost::Signaled { req, result }) = GuestToHost::parse(line) else {
+            panic!("the old spelling reads");
+        };
+        assert_eq!((req, result), (9, Ok(())));
     }
 
     #[test]

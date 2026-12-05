@@ -1474,7 +1474,7 @@ fn a_request_resolved_elsewhere_closes() {
     assert!(fx.writes.is_empty());
     assert_eq!(
         last(&fx, &format!("codex:approval:{}", event.id)).status,
-        ItemStatus::Cancelled
+        ItemStatus::Canceled
     );
     run.act(answer(key(5), event.id, "accept"));
     let fx = run.take();
@@ -1730,7 +1730,7 @@ fn questions_take_answers_and_expire_on_their_own() {
     assert_eq!(closed(&fx), [event.id]);
     assert_eq!(
         last(&fx, &format!("codex:question:{}", event.id)).status,
-        ItemStatus::Cancelled
+        ItemStatus::Canceled
     );
 }
 
@@ -1898,7 +1898,7 @@ fn queued_messages_wait_in_the_driver_for_the_turn_to_end() {
     });
     let fx = run.take();
     assert_eq!(fx.results, [(key(6), ActionOutcome::Done)]);
-    assert_eq!(last(&fx, &queued.id.0).status, ItemStatus::Cancelled);
+    assert_eq!(last(&fx, &queued.id.0).status, ItemStatus::Canceled);
 
     run.act(send(key(7), "and then this", SendMode::Queue));
     run.feed_all(&fixture_lines("turn-command.jsonl", 13, 30));

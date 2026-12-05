@@ -495,7 +495,7 @@ fn ready(
             CloneState::Failed { reason } => Some(Err(CommandError::Failed {
                 message: reason.clone(),
             })),
-            CloneState::Cancelled => fail("The clone was cancelled"),
+            CloneState::Canceled => fail("The clone was cancelled"),
         };
     }
     let Some(managed) = &found.managed else {
@@ -1309,7 +1309,7 @@ mod tests {
             Err(CommandError::Failed { message: reason })
         );
 
-        report(&h, local.id, folder(Some(CloneState::Cancelled)));
+        report(&h, local.id, folder(Some(CloneState::Canceled)));
         h.fake
             .record()
             .acts

@@ -50,7 +50,7 @@ const Licence = memo(function Licence({ ask }: { ask: LicenceAsk }) {
 					disabled={busy}
 					onPress={() =>
 						void run(t("Sending"), () =>
-							source.acceptLicence(device, licence.id, licence.text_sha256)
+							source.acceptLicense(device, licence.id, licence.text_sha256)
 						)
 					}
 				/>

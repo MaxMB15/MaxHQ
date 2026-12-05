@@ -153,7 +153,7 @@ describe("the access card", () => {
 	});
 
 	it("keeps its title once the question closes", () => {
-		show(question(ask()), "cancelled");
+		show(question(ask()), "canceled");
 		expect(screen.getByText("Mobile build wants a test device")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull();
 	});

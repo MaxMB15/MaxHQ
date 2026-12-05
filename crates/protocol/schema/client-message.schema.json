@@ -3953,15 +3953,15 @@
       ]
     },
     {
-      "description": "Accepts a licence a tool's install waits on.",
+      "description": "Accepts a license a tool's install waits on. A `maxd` from before\n[`US_SPELLING_SINCE`] reads it as `accept_licence`, with the license\nin `licence`, as [`crate::spelling::encode_client_message`] sends it,\nand [`ClientMessage::read`] takes that from a client from before.",
       "type": "object",
       "properties": {
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
           "$ref": "#/$defs/IdempotencyKey"
         },
-        "licence": {
-          "description": "The licence, by [`crate::hosts::PendingLicence::id`].",
+        "license": {
+          "description": "The license, by [`crate::hosts::PendingLicense::id`].",
           "type": "string"
         },
         "text_sha256": {
@@ -3970,13 +3970,13 @@
         },
         "type": {
           "type": "string",
-          "const": "accept_licence"
+          "const": "accept_license"
         }
       },
       "required": [
         "type",
         "key",
-        "licence",
+        "license",
         "text_sha256"
       ]
     },

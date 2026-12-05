@@ -251,7 +251,7 @@ fn gather(items: impl IntoIterator<Item = impl Borrow<TimelineItem>>, whole: boo
     for item in items {
         let item = item.borrow();
         let message = match &item.body {
-            ItemBody::UserMessage { delivery, .. } if *delivery == Delivery::Cancelled => None,
+            ItemBody::UserMessage { delivery, .. } if *delivery == Delivery::Canceled => None,
             ItemBody::UserMessage {
                 text,
                 attachments,
@@ -2088,7 +2088,7 @@ mod tests {
     fn cancelled_messages_and_empty_replies_are_skipped() {
         let mut cancelled = asked(0, "never mind");
         if let ItemBody::UserMessage { delivery, .. } = &mut cancelled.body {
-            *delivery = Delivery::Cancelled;
+            *delivery = Delivery::Canceled;
         }
         assert_eq!(lone(&cancelled), None);
         let entries = entries(&[cancelled, replied(1, "  "), asked(2, "Real")]);

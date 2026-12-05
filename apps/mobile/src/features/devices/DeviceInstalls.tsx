@@ -102,7 +102,7 @@ const InstallRow = memo(function InstallRow({
 				<ProgressBar progress={progress} label={t("Installing {{name}}", { name: name })} />
 			) : null}
 			<Buttons>
-				{state === "licences" ? (
+				{state === "licenses" ? (
 					<Button
 						label={t("Read licences")}
 						small

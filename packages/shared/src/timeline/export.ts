@@ -102,7 +102,7 @@ export const conversationMarkdown = (
 		if (item.parent !== null && subAgents.has(item.parent)) continue;
 		switch (item.kind) {
 			case "user_message": {
-				if (item.delivery === "queued" || item.delivery === "cancelled") break;
+				if (item.delivery === "queued" || item.delivery === "canceled") break;
 				const text = userText(item);
 				if (text) say("You", text);
 				break;
@@ -154,7 +154,7 @@ export const conversationMarkdown = (
 			case "handoff":
 				flushSteps();
 				blocks.push(`*${handoffLine(item)}*`);
-				if (item.status !== "cancelled") vendor = handoffKinds(item).to;
+				if (item.status !== "canceled") vendor = handoffKinds(item).to;
 				break;
 			case "new_session":
 				flushSteps();

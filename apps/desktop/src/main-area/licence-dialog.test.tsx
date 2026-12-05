@@ -16,7 +16,7 @@ const Open = ({ device, view }: SectionProps) => (
 describe("the licence dialog", () => {
 	it("shows each licence in full and accepts it as read", async () => {
 		const { source } = renderSection(Open, MAC, "Mac");
-		const accept = vi.spyOn(source, "acceptLicence");
+		const accept = vi.spyOn(source, "acceptLicense");
 		const dialog = within(await screen.findByRole("dialog", { name: "Licences to accept" }));
 		expect(
 			await dialog.findByRole("region", { name: "android-sdk-license" })

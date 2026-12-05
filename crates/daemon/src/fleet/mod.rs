@@ -166,12 +166,12 @@ pub async fn handle(message: ClientMessage) -> ActionOutcome {
                 None => refused("This maxd can't install tools."),
             }
         }
-        ClientMessage::AcceptLicence {
-            licence,
+        ClientMessage::AcceptLicense {
+            license,
             text_sha256,
             ..
         } => match FLEET.get().and_then(|running| running.fleet.tools.as_ref()) {
-            Some(owned) => owned.accept_licence(&licence, &text_sha256),
+            Some(owned) => owned.accept_license(&license, &text_sha256),
             None => refused("This maxd can't install tools."),
         },
         ClientMessage::InstallUpdate {

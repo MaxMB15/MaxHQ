@@ -19,7 +19,7 @@ use maxhq_os::fsmode;
 use maxhq_os::ipc::{self, Found, LocalListener, LocalStream};
 use maxhq_protocol::agents::ClientRole;
 use maxhq_protocol::cursor_rules::CursorRuleCall;
-use maxhq_protocol::frame::{self, DecodeError, EncodeError, Frame, FrameDecoder};
+use maxhq_protocol::frame::{DecodeError, EncodeError, Frame, FrameDecoder};
 use maxhq_protocol::ids::{
     ClientId, DeviceId, IdempotencyKey, PairId, PhoneId, StreamId, TerminalId, TransferId,
 };
@@ -595,7 +595,7 @@ impl Connection {
             match self.decoder.next_frame() {
                 Ok(None) => return Ok(incoming),
                 Ok(Some(Frame::Message(json))) => {
-                    let message = match serde_json::from_slice(json) {
+                    let message = match ClientMessage::read(json) {
                         Ok(message) => message,
                         Err(err) => {
                             incoming.push(Incoming::Unparsed(err.to_string()));
@@ -1470,7 +1470,7 @@ impl Connection {
             | ClientMessage::UpdateTools { key, .. }
             | ClientMessage::InstallTool { key, .. }
             | ClientMessage::RemoveTool { key, .. }
-            | ClientMessage::AcceptLicence { key, .. }
+            | ClientMessage::AcceptLicense { key, .. }
             | ClientMessage::ReadLoad { key }
             | ClientMessage::ReadDiagnostics { key, .. }) => {
                 self.answer_when(key, tokio::spawn(crate::fleet::handle(message)));
@@ -2085,7 +2085,9 @@ impl Connection {
     /// a pong or an action's result never waits for a big snapshot.
     async fn send(&mut self, message: &ServerMessage) -> Result<(), ConnError> {
         let mut out = Vec::new();
-        frame::encode_message(&mut out, message)?;
+        // Spelled as the client reads it: one from before US spelling
+        // hears the old names.
+        maxhq_protocol::spelling::encode_message_for(&mut out, message, self.speaks())?;
         let queue = match message {
             ServerMessage::Snapshot(_)
             | ServerMessage::Delta(_)
@@ -2157,6 +2159,7 @@ async fn next_message(client: &mut Option<Client>) -> Option<ServerMessage> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use maxhq_protocol::frame;
     use std::collections::HashMap;
 
     use maxhq_core::prove::Kind;
@@ -2430,6 +2433,21 @@ pub(crate) mod tests {
 
         /// The next message, or none once the server closes.
         pub(super) async fn try_recv(&mut self) -> Option<ServerMessage> {
+            let json = self.try_recv_json().await?;
+            Some(serde_json::from_value(json).unwrap())
+        }
+
+        /// The next message as it went on the wire.
+        pub(super) async fn recv_json(&mut self) -> serde_json::Value {
+            timeout(WAIT, self.try_recv_json())
+                .await
+                .expect("a reply in time")
+                .expect("the server keeps the connection open")
+        }
+
+        /// The next message as it went on the wire, or none once the
+        /// server closes.
+        async fn try_recv_json(&mut self) -> Option<serde_json::Value> {
             let mut buf = [0; 4096];
             loop {
                 if let Some(Frame::Message(json)) = self.decoder.next_frame().unwrap() {
@@ -4711,7 +4729,7 @@ pub(crate) mod tests {
             };
             assert_eq!(reason, crate::moves::NO_MOVES);
         }
-        // Installs and licences go to the fleet, and a maxd that doesn't
+        // Installs and licenses go to the fleet, and a maxd that doesn't
         // track tools says so.
         let asks = [
             ClientMessage::InstallTool {
@@ -4722,9 +4740,9 @@ pub(crate) mod tests {
                 },
                 version: None,
             },
-            ClientMessage::AcceptLicence {
-                key: IdempotencyKey::derive("licence"),
-                licence: "android-sdk-license".into(),
+            ClientMessage::AcceptLicense {
+                key: IdempotencyKey::derive("license"),
+                license: "android-sdk-license".into(),
                 text_sha256: "0".repeat(64),
             },
         ];
@@ -4739,6 +4757,26 @@ pub(crate) mod tests {
             };
             assert_eq!(reason, "This maxd can't install tools.");
         }
+        // A client from before US spelling names the license the old way,
+        // and it reads the same.
+        let mut out = Vec::new();
+        let accept = ClientMessage::AcceptLicense {
+            key: IdempotencyKey::derive("licence"),
+            license: "android-sdk-license".into(),
+            text_sha256: "0".repeat(64),
+        };
+        let older = Some(maxhq_protocol::message::US_SPELLING_SINCE - 1);
+        maxhq_protocol::spelling::encode_client_message(&mut out, &accept, older).unwrap();
+        assert!(String::from_utf8_lossy(&out).contains("accept_licence"));
+        client.stream.write_all(&out).await.unwrap();
+        let ServerMessage::ActionResult {
+            outcome: ActionOutcome::Refused { reason },
+            ..
+        } = client.recv().await
+        else {
+            panic!("the old spelling reads");
+        };
+        assert_eq!(reason, "This maxd can't install tools.");
     }
 
     #[tokio::test]
@@ -4761,6 +4799,68 @@ pub(crate) mod tests {
                 outcome: AnswerOutcome::UnknownEvent,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn each_client_reads_the_state_in_its_spelling() {
+        use maxhq_protocol::message::US_SPELLING_SINCE;
+        use maxhq_protocol::model::{CloneProgress, CloneState};
+
+        let served = serve();
+        let workspace = |state| {
+            Entity::Workspace(Workspace {
+                id: WorkspaceId::derive("w"),
+                project: None,
+                device: DeviceId::derive("test"),
+                location: WorkspaceLocation::Folder {
+                    path: "/work/w".to_owned(),
+                },
+                managed: None,
+                clone: Some(CloneProgress { state }),
+            })
+        };
+        let cloning = CloneState::Cloning {
+            stage: maxhq_protocol::model::CloneStage::Receiving,
+            percent: None,
+            stalled: false,
+        };
+        served.hub.apply([upsert(workspace(cloning))]);
+        let older = hello(ProtocolRange {
+            current: US_SPELLING_SINCE - 1,
+            oldest: OLDEST_PROTOCOL_VERSION,
+        });
+        let (mut old, _) = TestClient::greeted_with(&served.socket, older).await;
+        let (mut app, _) = TestClient::greeted(&served.socket).await;
+        for client in [&mut old, &mut app] {
+            client.send(&ClientMessage::Sync { since: None }).await;
+            assert_eq!(client.recv_json().await["type"], "snapshot");
+        }
+
+        // The clone is canceled, and each hears it as it spells it, on
+        // the path every message to a client takes, timelines too.
+        served.hub.apply([upsert(workspace(CloneState::Canceled))]);
+        for (client, spelled) in [(&mut old, "cancelled"), (&mut app, "canceled")] {
+            // Other deltas, such as a proof dating its app key, may come first.
+            let delta = loop {
+                let message = client.recv_json().await;
+                if message["type"] == "delta" && message.to_string().contains("/work/w") {
+                    break message;
+                }
+            };
+            let wire = delta.to_string();
+            assert!(
+                wire.contains(&format!(r#""state":"{spelled}""#)),
+                "expected {spelled} in {wire}"
+            );
+            let Ok(ServerMessage::Delta(delta)) = serde_json::from_value(delta) else {
+                panic!("the delta reads");
+            };
+            assert_eq!(
+                delta.changes,
+                [upsert(workspace(CloneState::Canceled))],
+                "today's reader takes {spelled}"
+            );
+        }
     }
 
     #[tokio::test]

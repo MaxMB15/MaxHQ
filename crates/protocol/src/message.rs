@@ -264,7 +264,7 @@ pub struct Capabilities {
     pub moves: bool,
     /// Installs and removes tools itself, publishes `AcpRegistry`, and
     /// takes `InstallTool`, `RemoveTool`, `InstallAcpAgent` and
-    /// `AcceptLicence`. A `maxd` from before it leaves this out, and reads
+    /// `AcceptLicense`. A `maxd` from before it leaves this out, and reads
     /// as false.
     #[serde(default)]
     pub tool_installs: bool,
@@ -1792,12 +1792,15 @@ pub enum ClientMessage {
         /// Installs a binary the registry gives no checksum for.
         confirm_unchecked: bool,
     },
-    /// Accepts a licence a tool's install waits on.
-    AcceptLicence {
+    /// Accepts a license a tool's install waits on. A `maxd` from before
+    /// [`US_SPELLING_SINCE`] reads it as `accept_licence`, with the license
+    /// in `licence`, as [`crate::spelling::encode_client_message`] sends it,
+    /// and [`ClientMessage::read`] takes that from a client from before.
+    AcceptLicense {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
-        /// The licence, by [`crate::hosts::PendingLicence::id`].
-        licence: String,
+        /// The license, by [`crate::hosts::PendingLicense::id`].
+        license: String,
         /// The SHA-256 of the text you read, so a changed text isn't
         /// accepted unseen.
         text_sha256: String,
@@ -2492,6 +2495,13 @@ pub enum ClientMessage {
 }
 
 impl ClientMessage {
+    /// Reads a client's message, in either spelling: one from before
+    /// [`US_SPELLING_SINCE`] sends [`ClientMessage::AcceptLicense`] the old
+    /// way.
+    pub fn read(json: &[u8]) -> serde_json::Result<Self> {
+        crate::spelling::read_client_message(json)
+    }
+
     /// Reads a message another device's `maxd` sent over a peer link. Its
     /// requests and answers are read a piece at a time, and any other
     /// message past 1 MiB is refused unread.
@@ -2749,7 +2759,7 @@ impl ClientMessage {
             | Self::MoveBack { key, .. }
             | Self::RetireMove { key, .. }
             | Self::InstallAcpAgent { key, .. }
-            | Self::AcceptLicence { key, .. }
+            | Self::AcceptLicense { key, .. }
             | Self::NodeDetail { key, .. }
             | Self::SkillSourceAdd { key, .. }
             | Self::SkillSourceFetch { key, .. }
@@ -3474,6 +3484,14 @@ pub const ACCESS_ASK_SINCE: u32 = 84;
 /// sees a waiting agent as idle, gets no update notices from the log and
 /// skips the update card. Since protocol 83.
 pub const STATUSES_SINCE: u32 = 83;
+
+/// The protocol version whose names on the wire take US spelling: a
+/// canceled [`crate::timeline::ItemStatus`], [`crate::timeline::Delivery`]
+/// and [`crate::model::CloneState`], [`crate::state::ToolState::Licenses`]
+/// and [`ClientMessage::AcceptLicense`]. Both ends read both spellings,
+/// and each sends an older peer the old one, as [`crate::spelling`] says.
+/// Since protocol 85.
+pub const US_SPELLING_SINCE: u32 = 85;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -6856,12 +6874,12 @@ mod tests {
                 "install_acp_agent",
             ),
             (
-                ClientMessage::AcceptLicence {
+                ClientMessage::AcceptLicense {
                     key: key(),
-                    licence: "android-sdk-license".into(),
+                    license: "android-sdk-license".into(),
                     text_sha256: "ab12".into(),
                 },
-                "accept_licence",
+                "accept_license",
             ),
         ] {
             assert_eq!(round_trip(&message)["type"], json!(kind));

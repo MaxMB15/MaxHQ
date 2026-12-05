@@ -230,8 +230,8 @@ impl CodexServer {
                 };
                 match message {
                     Some(mut message) => {
-                        message.delivery = Delivery::Cancelled;
-                        upsert(fx, message.item(thread.agent, ItemStatus::Cancelled));
+                        message.delivery = Delivery::Canceled;
+                        upsert(fx, message.item(thread.agent, ItemStatus::Canceled));
                         // With nothing left to send, the wait no longer
                         // resumes on its own.
                         if thread.queue.is_empty()
@@ -649,8 +649,8 @@ impl CodexServer {
         let mut dropped: Vec<Outgoing> = thread.queue.drain(..).collect();
         dropped.append(&mut thread.steers);
         for mut message in dropped {
-            message.delivery = Delivery::Cancelled;
-            upsert(fx, message.item(thread.agent, ItemStatus::Cancelled));
+            message.delivery = Delivery::Canceled;
+            upsert(fx, message.item(thread.agent, ItemStatus::Canceled));
         }
         thread.interrupt_wanted = false;
         thread.stopped = true;

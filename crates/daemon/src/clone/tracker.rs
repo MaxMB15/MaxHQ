@@ -220,7 +220,7 @@ impl Tracker {
             return Ok(());
         };
         self.update(workspace, |state| {
-            matches!(state, CloneState::Cloning { .. }).then_some(CloneState::Cancelled)
+            matches!(state, CloneState::Cloning { .. }).then_some(CloneState::Canceled)
         });
         if let Err(reason) = discard_off_loop(spec).await {
             warn!(%workspace, "couldn't take a cancelled clone away: {reason}");

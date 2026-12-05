@@ -99,7 +99,7 @@ fn fields(body: &ItemBody) -> Vec<Shown> {
     let markdown = Shown::markdown;
     match body {
         ItemBody::UserMessage { text, delivery, .. } => match delivery {
-            Delivery::Queued | Delivery::Cancelled => Vec::new(),
+            Delivery::Queued | Delivery::Canceled => Vec::new(),
             Delivery::Sent | Delivery::Steer => vec![Shown::message(text)],
         },
         ItemBody::AssistantMessage { text, .. }
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(count(&sent(&text, Delivery::Sent), "see now"), 1);
         assert_eq!(count(&sent(&text, Delivery::Sent), "andthen"), 1);
         assert_eq!(count(&sent("hidden", Delivery::Queued), "hidden"), 0);
-        assert_eq!(count(&sent("hidden", Delivery::Cancelled), "hidden"), 0);
+        assert_eq!(count(&sent("hidden", Delivery::Canceled), "hidden"), 0);
         assert_eq!(count(&sent("steer", Delivery::Steer), "steer"), 1);
     }
 

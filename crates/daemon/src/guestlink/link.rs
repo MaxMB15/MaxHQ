@@ -466,7 +466,7 @@ impl Link {
             | GuestToHost::FolderTrustRead { req, .. }
             | GuestToHost::WorkflowDetail { req, .. }
             | GuestToHost::Processes { req, .. }
-            | GuestToHost::Signalled { req, .. } => {
+            | GuestToHost::Signaled { req, .. } => {
                 // A reply nobody waits for any more is dropped.
                 if let Some(tx) = self.lock().replies.remove(&req) {
                     let _ = tx.send(message);

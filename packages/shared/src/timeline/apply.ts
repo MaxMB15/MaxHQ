@@ -56,7 +56,7 @@ export const EMPTY_TIMELINE: TimelineState = {
 };
 
 const isHidden = (item: TimelineItem) =>
-	item.kind === "user_message" && (item.delivery === "queued" || item.delivery === "cancelled");
+	item.kind === "user_message" && (item.delivery === "queued" || item.delivery === "canceled");
 
 const isQueued = (item: TimelineItem) => item.kind === "user_message" && item.delivery === "queued";
 

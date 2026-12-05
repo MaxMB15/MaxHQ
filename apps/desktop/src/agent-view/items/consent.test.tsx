@@ -229,7 +229,7 @@ describe("consent card", () => {
 	});
 
 	it("closes under its title when nobody answered", () => {
-		show("cancelled");
+		show("canceled");
 		expect(screen.getByText("Reach outside the container")).toBeInTheDocument();
 		expect(screen.getByText("Closed without an answer")).toBeInTheDocument();
 	});

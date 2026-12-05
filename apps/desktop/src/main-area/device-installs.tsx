@@ -111,7 +111,7 @@ const InstallRow = ({
 			{progress ? (
 				<ProgressBar progress={progress} label={t("Installing {{name}}", { name: name })} />
 			) : null}
-			{state === "licences" ? (
+			{state === "licenses" ? (
 				<button type="button" className={SECONDARY} disabled={!live} onClick={onLicences}>
 					{t("Read licences")}
 				</button>

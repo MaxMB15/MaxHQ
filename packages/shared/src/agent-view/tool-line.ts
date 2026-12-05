@@ -167,7 +167,7 @@ export const inlineCode = (text: string): string => {
 // What a step that didn't finish adds at the end of its line.
 const ENDED_EARLY: Partial<Record<ItemStatus, string>> = {
 	declined: " (declined)",
-	cancelled: " (stopped)",
+	canceled: " (stopped)",
 	interrupted: " (stopped)",
 	failed: " (failed)",
 };

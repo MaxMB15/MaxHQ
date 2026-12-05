@@ -296,10 +296,10 @@ pub struct RegistryAuth {
     pub terminal: bool,
 }
 
-/// A licence a tool's installer asks you to accept, such as one of the
+/// A license a tool's installer asks you to accept, such as one of the
 /// Android SDK's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct PendingLicence {
+pub struct PendingLicense {
     /// Its id, such as `android-sdk-license`.
     pub id: String,
     /// Its full text.

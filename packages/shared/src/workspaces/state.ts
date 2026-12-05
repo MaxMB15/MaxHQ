@@ -99,7 +99,7 @@ export const cloneLabel = (clone: CloneState | null): string | null => {
 			return t("Clone failed: {{sentence_clone_reason}}", {
 				sentence_clone_reason: sentence(clone.reason),
 			});
-		case "cancelled":
+		case "canceled":
 			return t("Clone cancelled");
 	}
 };
@@ -131,7 +131,7 @@ export const cloneWording = (clone: CloneState): { title: string; body: string }
 					reason: sentence(clone.reason),
 				}),
 			};
-		case "cancelled":
+		case "canceled":
 			return {
 				title: t("Clone cancelled"),
 				body: t("Retry runs it again, and Remove forgets the folder."),

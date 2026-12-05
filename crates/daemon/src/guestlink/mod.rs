@@ -629,7 +629,7 @@ impl HolderPlaces for Guests {
                 .await
                 .map_err(|err| err.to_string())?;
             match reply {
-                GuestToHost::Signalled { result, .. } => result,
+                GuestToHost::Signaled { result, .. } => result,
                 other => Err(link::unexpected(&other)),
             }
         })

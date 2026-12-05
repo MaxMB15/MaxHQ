@@ -95,10 +95,10 @@ impl ClaudeSession {
         };
         self.held.remove(index);
         self.convo.book.update(&convo::item_id(uuid), |item| {
-            item.status = ItemStatus::Cancelled;
+            item.status = ItemStatus::Canceled;
             item.completed_at = Some(at);
             if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
-                *delivery = Delivery::Cancelled;
+                *delivery = Delivery::Canceled;
             }
         });
         self.show_resume();

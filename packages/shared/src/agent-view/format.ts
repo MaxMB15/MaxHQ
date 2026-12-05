@@ -22,7 +22,7 @@ export const endedEarly = (status: ItemStatus): string | null => {
 	switch (status) {
 		case "declined":
 			return t("Declined");
-		case "cancelled":
+		case "canceled":
 		case "interrupted":
 			return t("Stopped");
 		case "failed":
@@ -182,7 +182,7 @@ export const toolTarget = (item: TimelineItem): string | null => {
 export const handoffTitle = (status: ItemStatus): string =>
 	status === "pending"
 		? t("Context handoff pending")
-		: status === "cancelled"
+		: status === "canceled"
 			? t("Context handoff skipped")
 			: t("Context handoff");
 

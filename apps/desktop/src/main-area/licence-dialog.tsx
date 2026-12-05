@@ -31,7 +31,7 @@ const Licence = ({ ask }: { ask: LicenceAsk }) => {
 		setNote({ text: t("Sending"), error: false });
 		try {
 			const failure = failureOf(
-				await source.acceptLicence(device, licence.id, licence.text_sha256)
+				await source.acceptLicense(device, licence.id, licence.text_sha256)
 			);
 			setNote(failure ? { text: failure, error: true } : null);
 		} catch (error) {

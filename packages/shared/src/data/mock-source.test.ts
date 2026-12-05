@@ -614,7 +614,7 @@ describe("mock source copies", () => {
 		await vi.runAllTimersAsync();
 		await failed;
 		current = await mock.snapshot();
-		expect(workspace().clone).toEqual({ state: { state: "cancelled" } });
+		expect(workspace().clone).toEqual({ state: { state: "canceled" } });
 		expect(await mock.retryClone(id)).toEqual({ status: "ok", data: { status: "done" } });
 		expect(await mock.removeClone(id)).toEqual({
 			status: "ok",

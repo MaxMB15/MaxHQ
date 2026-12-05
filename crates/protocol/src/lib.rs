@@ -49,6 +49,7 @@ mod raw;
 pub mod schema;
 pub mod secret;
 pub mod skills;
+pub mod spelling;
 pub mod state;
 pub mod tasks;
 pub mod terminal;
@@ -75,12 +76,16 @@ pub use secret::Secret;
 //   default, or a new variant in any other enum. Bump OLDEST_PROTOCOL_VERSION
 //   too. A new variant inside an entity drops the whole entity on an older
 //   client, so it counts as breaking unless that's fine.
+// - A renamed name both ends know: readers take both through
+//   `#[serde(alias)]`, and writers send the old one to an older peer, as
+//   `spelling` does for the names that took US spelling. Bump
+//   PROTOCOL_VERSION only.
 //
 // The app shows when a device's `maxd` is newer or too old.
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 84;
+pub const PROTOCOL_VERSION: u32 = 85;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;

@@ -28,6 +28,6 @@ describe("the clone banner", () => {
 		expect(cloneWording({ state: "failed", reason: "repository not found." }).body).toBe(
 			"Repository not found. Retry runs it again, and Remove forgets the folder."
 		);
-		expect(cloneWording({ state: "cancelled" }).title).toBe("Clone cancelled");
+		expect(cloneWording({ state: "canceled" }).title).toBe("Clone cancelled");
 	});
 });

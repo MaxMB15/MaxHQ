@@ -4916,7 +4916,7 @@
           "default": false
         },
         "tool_installs": {
-          "description": "Installs and removes tools itself, publishes `AcpRegistry`, and\ntakes `InstallTool`, `RemoveTool`, `InstallAcpAgent` and\n`AcceptLicence`. A `maxd` from before it leaves this out, and reads\nas false.",
+          "description": "Installs and removes tools itself, publishes `AcpRegistry`, and\ntakes `InstallTool`, `RemoveTool`, `InstallAcpAgent` and\n`AcceptLicense`. A `maxd` from before it leaves this out, and reads\nas false.",
           "type": "boolean",
           "default": false
         },
@@ -5335,7 +5335,7 @@
       ]
     },
     "CloneState": {
-      "description": "Where a clone into a folder workspace is.",
+      "description": "Where a clone into a folder workspace is. A client from before\n[`crate::message::US_SPELLING_SINCE`] reads [`CloneState::Canceled`] as\n`cancelled`, and a `maxd` from before sends it so, so it's serialized\nand read by hand.",
       "oneOf": [
         {
           "description": "git is cloning. Agents can't start in the folder yet.",
@@ -5394,7 +5394,7 @@
           "properties": {
             "state": {
               "type": "string",
-              "const": "cancelled"
+              "const": "canceled"
             }
           },
           "required": [
@@ -6069,7 +6069,7 @@
       ]
     },
     "Delivery": {
-      "description": "How a message you sent reached the agent.",
+      "description": "How a message you sent reached the agent. A client from before\n[`crate::message::US_SPELLING_SINCE`] reads [`Delivery::Canceled`] as\n`cancelled`, and a `maxd` from before sends it so, so it's serialized\nand read by hand.",
       "oneOf": [
         {
           "description": "The agent has it.",
@@ -6089,7 +6089,7 @@
         {
           "description": "You took it back before it was sent.",
           "type": "string",
-          "const": "cancelled"
+          "const": "canceled"
         }
       ]
     },
@@ -11352,7 +11352,7 @@
       "type": "string"
     },
     "ItemStatus": {
-      "description": "Where an item is in its life.",
+      "description": "Where an item is in its life. A client from before\n[`crate::message::US_SPELLING_SINCE`] reads [`ItemStatus::Canceled`] as\n`cancelled`, and a `maxd` from before sends it so, so it's serialized\nand read by hand.",
       "oneOf": [
         {
           "description": "Known but not started, such as a queued message.",
@@ -11387,7 +11387,7 @@
         {
           "description": "Called off before it started.",
           "type": "string",
-          "const": "cancelled"
+          "const": "canceled"
         },
         {
           "description": "Stopped partway because the turn was interrupted.",
@@ -14718,8 +14718,8 @@
         "turn"
       ]
     },
-    "PendingLicence": {
-      "description": "A licence a tool's installer asks you to accept, such as one of the\nAndroid SDK's.",
+    "PendingLicense": {
+      "description": "A license a tool's installer asks you to accept, such as one of the\nAndroid SDK's.",
       "type": "object",
       "properties": {
         "id": {
@@ -21690,7 +21690,7 @@
       ]
     },
     "ToolState": {
-      "description": "What a tool's install or update is doing.",
+      "description": "What a tool's install or update is doing. A client from before\n[`crate::message::US_SPELLING_SINCE`] reads [`ToolState::Licenses`] as\n`licences`, and a `maxd` from before sends it so, so it's serialized\nand read by hand.",
       "oneOf": [
         {
           "description": "Nothing.",
@@ -21756,19 +21756,19 @@
           ]
         },
         {
-          "description": "The install waits for you to accept licences, with\n[`crate::message::ClientMessage::AcceptLicence`].",
+          "description": "The install waits for you to accept licenses, with\n[`crate::message::ClientMessage::AcceptLicense`].",
           "type": "object",
           "properties": {
             "pending": {
-              "description": "The licences not yet accepted.",
+              "description": "The licenses not yet accepted.",
               "type": "array",
               "items": {
-                "$ref": "#/$defs/PendingLicence"
+                "$ref": "#/$defs/PendingLicense"
               }
             },
             "type": {
               "type": "string",
-              "const": "licences"
+              "const": "licenses"
             }
           },
           "required": [

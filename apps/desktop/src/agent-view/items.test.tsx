@@ -381,7 +381,7 @@ describe("item renderers", () => {
 		expect(screen.getByText("Codex")).toBeInTheDocument();
 		rerender(item(body));
 		expect(screen.getByText("Context handoff")).toBeInTheDocument();
-		rerender(item(body, "cancelled"));
+		rerender(item(body, "canceled"));
 		expect(screen.getByText("Context handoff skipped")).toBeInTheDocument();
 	});
 
@@ -1071,10 +1071,10 @@ describe("limit wait card", () => {
 					kind: "user_message",
 					text: "Then add the option to Playback settings.",
 					attachments: [],
-					delivery: "cancelled",
+					delivery: "canceled",
 				},
 				4,
-				"cancelled"
+				"canceled"
 			);
 			act(() => {
 				timeline.setState(
@@ -1529,7 +1529,7 @@ describe("dismissing a question", () => {
 		show(
 			item(
 				{ kind: "question", attention: "att-q", questions: [BRANCH], answers: null },
-				"cancelled"
+				"canceled"
 			)
 		);
 		expect(screen.getByRole("region", { name: "Question closed" })).toBeInTheDocument();
@@ -1539,7 +1539,7 @@ describe("dismissing a question", () => {
 		show({ ...approval(), status: "declined" });
 		expect(screen.getByRole("region", { name: "Dismissed" })).toBeInTheDocument();
 		cleanup();
-		show({ ...approval(), status: "cancelled" });
+		show({ ...approval(), status: "canceled" });
 		expect(screen.getByRole("region", { name: "Request closed" })).toBeInTheDocument();
 	});
 });

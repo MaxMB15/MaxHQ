@@ -586,6 +586,6 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 			place,
 			confirm_unchecked: confirmUnchecked,
 		}),
-	acceptLicence: (device, licence, textSha256) =>
-		ask({ kind: "accept_licence", device, licence, text_sha256: textSha256 }),
+	acceptLicense: (device, license, textSha256) =>
+		ask({ kind: "accept_license", device, license, text_sha256: textSha256 }),
 });

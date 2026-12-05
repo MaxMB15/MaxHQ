@@ -629,10 +629,10 @@ impl ClaudeSession {
             // turn is cut short. The guard forgets the send either way.
             Some("cancelled") if self.sends.remove(uuid).is_some_and(|sent| !sent.started) => {
                 self.convo.book.update(&id, |item| {
-                    item.status = ItemStatus::Cancelled;
+                    item.status = ItemStatus::Canceled;
                     item.completed_at = Some(at);
                     if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
-                        *delivery = Delivery::Cancelled;
+                        *delivery = Delivery::Canceled;
                     }
                 });
             }
@@ -902,8 +902,8 @@ impl ClaudeSession {
             self.convo.book.update(&id, |item| {
                 convo::stop_streaming(&mut item.body);
                 if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
-                    *delivery = Delivery::Cancelled;
-                    item.status = ItemStatus::Cancelled;
+                    *delivery = Delivery::Canceled;
+                    item.status = ItemStatus::Canceled;
                 } else {
                     item.status = ItemStatus::Interrupted;
                 }

@@ -548,6 +548,9 @@ struct Wire {
     inbound: Inbound,
     /// Messages for the writer's control queue, in order.
     queue: mpsc::Sender<ClientMessage>,
+    /// The protocol `maxd` agreed in its hello, or 0 before it, which
+    /// spells the messages as it reads them.
+    speaks: Arc<AtomicU32>,
     /// Tunnel messages and stream bytes for the writer, in order.
     tunnel: mpsc::UnboundedSender<Out>,
     /// The writer's queues, for frames of any kind.
@@ -571,6 +574,7 @@ impl Wire {
         let (queue, pending) = mpsc::channel(QUEUE);
         let (tunnel, tunneled) = mpsc::unbounded_channel();
         let (frames, writer) = maxhq_wire::spawn(conn.writer);
+        let speaks = Arc::new(AtomicU32::new(0));
         Self {
             inbound: Inbound {
                 reader: conn.reader,
@@ -582,8 +586,9 @@ impl Wire {
                 terminals,
             },
             queue,
+            encoder: tokio::spawn(encode_loop(pending, speaks.clone(), frames.clone())),
+            speaks,
             tunnel,
-            encoder: tokio::spawn(encode_loop(pending, frames.clone())),
             tunneler: tokio::spawn(tunnel_loop(tunneled, frames.clone())),
             frames,
             writer,
@@ -668,11 +673,19 @@ impl Drop for Wire {
 }
 
 /// Puts queued messages on the writer's control queue until the queue
-/// closes or the writer stops.
-async fn encode_loop(mut pending: mpsc::Receiver<ClientMessage>, frames: maxhq_wire::Sender) {
+/// closes or the writer stops, each spelled as `maxd` reads it once its
+/// hello says which protocol that is.
+async fn encode_loop(
+    mut pending: mpsc::Receiver<ClientMessage>,
+    speaks: Arc<AtomicU32>,
+    frames: maxhq_wire::Sender,
+) {
     while let Some(message) = pending.recv().await {
         let mut out = Vec::new();
-        if let Err(err) = frame::encode_message(&mut out, &message) {
+        let protocol = Some(speaks.load(Ordering::Acquire)).filter(|&protocol| protocol > 0);
+        if let Err(err) =
+            maxhq_protocol::spelling::encode_client_message(&mut out, &message, protocol)
+        {
             debug!(%err, "couldn't encode a message");
             continue;
         }
@@ -2120,12 +2133,14 @@ async fn handshake(wire: &mut Wire, shared: &Shared) -> Result<ServerHello, Fail
     loop {
         match wire.inbound.next().await {
             Ok(ServerMessage::Hello(hello)) => {
-                if ProtocolRange::OURS.agree(hello.protocol).is_none() {
+                let Some(agreed) = ProtocolRange::OURS.agree(hello.protocol) else {
                     return Err(Failure::mismatched(
                         incompatible(hello.protocol),
                         Some(hello.protocol),
                     ));
-                }
+                };
+                // What's posted from here on is spelled as maxd reads it.
+                wire.speaks.store(agreed, Ordering::Release);
                 return Ok(hello);
             }
             Ok(ServerMessage::Error {

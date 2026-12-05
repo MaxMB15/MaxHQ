@@ -731,7 +731,7 @@ fn a_queued_message_can_be_taken_back() {
     let fx = run.take();
     assert_eq!(outcome(&fx, key(3)), ActionOutcome::Done);
     let items = items(&fx, lead());
-    assert_eq!(item(&items, &item_id.0).status, ItemStatus::Cancelled);
+    assert_eq!(item(&items, &item_id.0).status, ItemStatus::Canceled);
     run.feed(r#"{"jsonrpc":"2.0","id":"$session/prompt","result":{"stopReason":"end_turn"}}"#);
     assert!(sent(&run.take(), "session/prompt").is_empty());
 }
@@ -1336,7 +1336,7 @@ fn a_permission_answered_elsewhere_closes() {
     let items = items(&fx, lead());
     assert_eq!(
         item(&items, &format!("cursor:approval:{}", event.id)).status,
-        ItemStatus::Cancelled
+        ItemStatus::Canceled
     );
     assert_eq!(item(&items, "cursor:t1:c0").status, ItemStatus::Completed);
 }

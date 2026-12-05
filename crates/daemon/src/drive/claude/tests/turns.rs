@@ -855,11 +855,11 @@ fn each_send_mode_takes_its_place_in_the_cli_queue() {
     let dropped = &uuids[2];
     run.feed(json!({"type": "command_lifecycle", "command_uuid": dropped, "state": "cancelled"}));
     let item = run.screen.item(&format!("claude:{dropped}"));
-    assert_eq!(item.status, ItemStatus::Cancelled);
+    assert_eq!(item.status, ItemStatus::Canceled);
     assert!(matches!(
         item.body,
         ItemBody::UserMessage {
-            delivery: Delivery::Cancelled,
+            delivery: Delivery::Canceled,
             ..
         }
     ));
@@ -949,11 +949,11 @@ fn a_queued_message_can_be_taken_back_before_it_starts() {
     let fx = run.reply(&written, json!({"cancelled": true}));
     assert_eq!(fx.results, [(key("take back"), ActionOutcome::Done)]);
     let item = run.message(QUEUED);
-    assert_eq!(item.status, ItemStatus::Cancelled);
+    assert_eq!(item.status, ItemStatus::Canceled);
     assert!(matches!(
         item.body,
         ItemBody::UserMessage {
-            delivery: Delivery::Cancelled,
+            delivery: Delivery::Canceled,
             ..
         }
     ));
@@ -1469,8 +1469,8 @@ fn taking_back_the_last_held_message_turns_the_resume_off() {
     assert!(fx.writes.is_empty(), "the CLI never had it");
     assert_eq!(fx.results, [(key("take one"), ActionOutcome::Done)]);
     let item = run.screen.item(&one.0);
-    assert_eq!(item.status, ItemStatus::Cancelled);
-    assert_eq!(delivery(item), Delivery::Cancelled);
+    assert_eq!(item.status, ItemStatus::Canceled);
+    assert_eq!(delivery(item), Delivery::Canceled);
     assert!(resumes(&run), "one message still waits");
     let fx = run.act(Action::CancelQueued {
         key: key("take two"),
@@ -1591,8 +1591,8 @@ fn held_messages_and_the_wait_end_with_the_cli() {
     hold(&mut run, "held", "maxhq test: held");
     run.exit(Some(1), None, "");
     let item = sent(&run, "maxhq test: held");
-    assert_eq!(item.status, ItemStatus::Cancelled);
-    assert_eq!(delivery(item), Delivery::Cancelled);
+    assert_eq!(item.status, ItemStatus::Canceled);
+    assert_eq!(delivery(item), Delivery::Canceled);
     assert!(!matches!(
         wait(&run).status,
         ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
@@ -1845,17 +1845,17 @@ fn a_crash_ends_what_was_running_and_says_why() {
         [(key("stop it"), refused("Claude ended before it answered."))]
     );
     let ask = run.item(&format!("claude:{WRITE_A_CALL}:approval"));
-    assert_eq!(ask.status, ItemStatus::Cancelled);
+    assert_eq!(ask.status, ItemStatus::Canceled);
     assert_eq!(
         run.item(&format!("claude:{WRITE_A_CALL}")).status,
         ItemStatus::Interrupted
     );
     let later = run.screen.item(&format!("claude:{uuid}"));
-    assert_eq!(later.status, ItemStatus::Cancelled);
+    assert_eq!(later.status, ItemStatus::Canceled);
     assert!(matches!(
         later.body,
         ItemBody::UserMessage {
-            delivery: Delivery::Cancelled,
+            delivery: Delivery::Canceled,
             ..
         }
     ));

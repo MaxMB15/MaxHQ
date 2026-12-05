@@ -1247,9 +1247,9 @@ export type DataSource = HelperCalls & {
 		confirmUnchecked: boolean
 	) => Promise<ActionResult>;
 	/** Accepts a licence an install on `device` waits on, as read. */
-	readonly acceptLicence: (
+	readonly acceptLicense: (
 		device: DeviceId,
-		licence: string,
+		license: string,
 		textSha256: string
 	) => Promise<ActionResult>;
 	/** Present only on the sample data. */

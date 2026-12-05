@@ -40,7 +40,7 @@ export type HostCalls = Pick<
 	| "moveBack"
 	| "retireMove"
 	| "installAcpAgent"
-	| "acceptLicence"
+	| "acceptLicense"
 >;
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -74,7 +74,7 @@ export const noHosts: HostCalls = {
 	moveBack: notYet,
 	retireMove: notYet,
 	installAcpAgent: notYet,
-	acceptLicence: notYet,
+	acceptLicense: notYet,
 };
 
 type Flag = "host_spec" | "snapshots" | "moves" | "tool_installs";
@@ -239,7 +239,7 @@ export const mockHostCalls = (context: FleetContext): HostCalls => {
 			if (tool.type === "helper" && tool.tool === "android_sdk") {
 				setTool(device, place, tool, {
 					state: {
-						type: "licences",
+						type: "licenses",
 						pending: [
 							{
 								id: "android-sdk-license",
@@ -394,7 +394,7 @@ export const mockHostCalls = (context: FleetContext): HostCalls => {
 			);
 			return DONE;
 		},
-		acceptLicence: async (device, licence, textSha256) => {
+		acceptLicense: async (device, licence, textSha256) => {
 			const no = lacks(device, "tool_installs");
 			if (no) return no;
 			const tools = all().find((e) => e.entity === "device_tools" && e.device === device);
@@ -402,11 +402,11 @@ export const mockHostCalls = (context: FleetContext): HostCalls => {
 				tools?.entity === "device_tools"
 					? tools.tools.find(
 							(t) =>
-								t.state.type === "licences" &&
+								t.state.type === "licenses" &&
 								t.state.pending.some((p) => p.id === licence)
 						)
 					: undefined;
-			if (!waiting || waiting.state.type !== "licences") return gone("This licence");
+			if (!waiting || waiting.state.type !== "licenses") return gone("This licence");
 			const pending = waiting.state.pending.find((p) => p.id === licence);
 			if (pending?.text_sha256 !== textSha256) {
 				return refused("The licence changed since you read it");
@@ -414,7 +414,7 @@ export const mockHostCalls = (context: FleetContext): HostCalls => {
 			const left = waiting.state.pending.filter((p) => p.id !== licence);
 			if (left.length > 0) {
 				setTool(device, waiting.place, waiting.kind, {
-					state: { type: "licences", pending: left },
+					state: { type: "licenses", pending: left },
 				});
 			} else {
 				void runInstall(device, waiting.place, waiting.kind, "36.0.0");

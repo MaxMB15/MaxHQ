@@ -99,7 +99,7 @@ export const endedLine = (
 	switch (item.status) {
 		case "failed":
 			return t("Sub-agent, failed{{after}}", { after: after });
-		case "cancelled":
+		case "canceled":
 		case "interrupted":
 		case "declined":
 			return t("Sub-agent, stopped{{after}}", { after: after });

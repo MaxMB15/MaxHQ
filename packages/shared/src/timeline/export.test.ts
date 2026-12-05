@@ -62,7 +62,7 @@ describe("conversationMarkdown", () => {
 			[
 				you("Sent"),
 				you("Waiting", { delivery: "queued" }),
-				you("Dropped", { delivery: "cancelled" }),
+				you("Dropped", { delivery: "canceled" }),
 				item({ kind: "reasoning", text: "Hmm", streaming: false }),
 				item({ kind: "turn_summary", duration_ms: 10, context_tokens: null }),
 				reply("Done"),

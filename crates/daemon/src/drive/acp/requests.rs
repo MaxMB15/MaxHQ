@@ -866,7 +866,7 @@ impl AcpSession {
             self.close_prompt(
                 attention,
                 rpc::cancelled(),
-                ItemStatus::Cancelled,
+                ItemStatus::Canceled,
                 at,
                 fx,
                 |_| {},
@@ -887,7 +887,7 @@ impl AcpSession {
             self.close_prompt(
                 attention,
                 rpc::cancelled(),
-                ItemStatus::Cancelled,
+                ItemStatus::Canceled,
                 at,
                 fx,
                 |_| {},

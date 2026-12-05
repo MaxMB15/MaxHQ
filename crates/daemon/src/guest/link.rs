@@ -885,7 +885,7 @@ impl Relay {
             let result = tokio::task::spawn_blocking(send)
                 .await
                 .unwrap_or_else(|err| Err(format!("the signal stopped: {err}")));
-            let _ = outbox.send(&GuestToHost::Signalled { req, result }).await;
+            let _ = outbox.send(&GuestToHost::Signaled { req, result }).await;
         });
     }
 

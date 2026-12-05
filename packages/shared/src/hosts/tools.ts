@@ -10,7 +10,7 @@ import { t } from "../i18n";
 import type {
 	DeviceId,
 	HelperTool,
-	PendingLicence,
+	PendingLicense,
 	ToolInfo,
 	ToolKind,
 	ToolPhase,
@@ -136,7 +136,7 @@ const statusOf = (tool: ToolInfo): string => {
 	switch (tool.state.type) {
 		case "running":
 			return t("Installing");
-		case "licences":
+		case "licenses":
 			return t("Waiting for you to accept its licences");
 		case "failed":
 			return t("Failed: {{tool_state_reason}}", { tool_state_reason: tool.state.reason });
@@ -167,14 +167,14 @@ export const installRows = (
 export type LicenceAsk = {
 	readonly device: DeviceId;
 	readonly tool: ToolInfo;
-	readonly licence: PendingLicence;
+	readonly licence: PendingLicense;
 };
 
 /** Every licence an install waits on, across the fleet. */
 export const pendingLicences = (view: ViewState): LicenceAsk[] =>
 	[...view.tables.device_tools.values()].flatMap(({ device, tools }) =>
 		tools.flatMap((tool) =>
-			tool.state.type === "licences"
+			tool.state.type === "licenses"
 				? tool.state.pending.map((licence) => ({ device, tool, licence }))
 				: []
 		)
