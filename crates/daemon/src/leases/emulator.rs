@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use maxhq_core::leases::LogRead;
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind};
 use tracing::warn;
@@ -30,6 +31,7 @@ use super::input::{
     android_shell, android_turn, any_modified, orientation_from_dumpsys, too_old,
     KEYCOMBINATION_API,
 };
+use crate::agent_device::logs::LogLines;
 use crate::agent_device::{self, allow::Platform, AgentDevice, Config, Target};
 use crate::session::clock::Clock;
 
@@ -113,6 +115,12 @@ pub trait Drive: Send + Sync {
         target: &'a Target,
         session: &'a str,
     ) -> BoxFuture<'a, Result<Vec<u8>, String>>;
+    /// Reads the app log `logs start` keeps in `session`.
+    fn read_logs<'a>(
+        &'a self,
+        session: &'a str,
+        read: &'a LogRead,
+    ) -> BoxFuture<'a, Result<LogLines, String>>;
     /// Installs the app at `app`.
     fn install_app<'a>(
         &'a self,
@@ -155,6 +163,14 @@ impl Drive for AgentDevice {
         session: &'a str,
     ) -> BoxFuture<'a, Result<Vec<u8>, String>> {
         AgentDevice::screenshot(self, target, session).boxed()
+    }
+
+    fn read_logs<'a>(
+        &'a self,
+        session: &'a str,
+        read: &'a LogRead,
+    ) -> BoxFuture<'a, Result<LogLines, String>> {
+        AgentDevice::read_logs(self, session, read).boxed()
     }
 
     fn install_app<'a>(
@@ -738,6 +754,22 @@ impl<A: Android> TestBackend for Emulator<A> {
             setup.drive.screenshot(&target, &session).await
         }
         .boxed()
+    }
+
+    fn read_logs<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        read: &'a LogRead,
+    ) -> BoxFuture<'a, Result<LogLines, String>> {
+        async move {
+            let (setup, _, session) = self.target(on).await?;
+            setup.drive.read_logs(&session, read).await
+        }
+        .boxed()
+    }
+
+    fn reads_logs(&self) -> bool {
+        true
     }
 
     fn keys<'a>(

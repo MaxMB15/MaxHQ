@@ -11,15 +11,32 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use maxhq_core::leases::LogRead;
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{KeyPress, Orientation, RunOutput, TestHostBackend, TestKind, VmSize};
 use maxhq_protocol::Secret;
 
 use super::input::{NO_KEYS, NO_TURNS};
+use crate::agent_device::logs::LogLines;
 
 /// What a backend that can't pair the app with a test `maxd` answers.
 pub const NO_PAIR: &str =
     "Only an iOS Simulator lease in the macOS VM pairs the app with a test MaxHQ.";
+
+/// What a backend that reads no app log answers, for what it runs.
+pub fn no_logs(kind: TestKind, backend: TestHostBackend) -> String {
+    match (kind, backend) {
+        (TestKind::Linux, _) => "A Linux lease has no app log MaxHQ reads. Read a log file with \
+                                 lease_run instead, such as {\"command\": [\"tail\", \"-n\", \
+                                 \"200\", \"<file>\"]} or {\"command\": [\"grep\", \"-n\", \
+                                 \"error\", \"<file>\"]}."
+            .to_owned(),
+        (_, TestHostBackend::MacVm) => {
+            "Reading the app log isn't available on macOS VM leases yet.".to_owned()
+        }
+        _ => "This lease has no app log MaxHQ reads.".to_owned(),
+    }
+}
 
 /// What a build made.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -106,6 +123,24 @@ pub trait TestBackend: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Secret, String>> {
         let _ = (on, maxd);
         async { Err(NO_PAIR.to_owned()) }.boxed()
+    }
+
+    /// Reads the app log agent-device's `logs start` keeps for the lease.
+    /// Only a Simulator or emulator on this device has one `maxd` reads.
+    fn read_logs<'a>(
+        &'a self,
+        on: &'a LeaseTarget,
+        read: &'a LogRead,
+    ) -> BoxFuture<'a, Result<LogLines, String>> {
+        let _ = (on, read);
+        let refused = no_logs(self.kind(), self.backend());
+        async move { Err(refused) }.boxed()
+    }
+
+    /// Whether [`TestBackend::read_logs`] reads, so the answers to
+    /// `logs path` and `logs start` can say how to read the log.
+    fn reads_logs(&self) -> bool {
+        false
     }
 
     /// A PNG of the machine's screen, at any size.

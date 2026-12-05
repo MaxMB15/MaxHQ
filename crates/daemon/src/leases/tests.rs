@@ -9,7 +9,7 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use image::{GenericImageView, ImageFormat, Rgb, RgbImage};
-use maxhq_core::leases::LeaseCall;
+use maxhq_core::leases::{LeaseCall, LogRead};
 use maxhq_protocol::agents::{Actor, PeerBook, PeerEntry};
 use maxhq_protocol::ids::{AgentId, LeaseId, PermissionId, TestHostId, WorkspaceId};
 use maxhq_protocol::leases::{
@@ -24,6 +24,7 @@ use maxhq_protocol::time::Timestamp;
 use super::backend::TestBackend;
 use super::fake::FakeBackend;
 use super::{refused, LeaseCaller, Leases, NoLeases, TestHosts, NOT_YET};
+use crate::agent_device::logs::LogLines;
 use crate::db::Db;
 use crate::drive::ToolResult;
 use crate::hub::Hub;
@@ -532,6 +533,160 @@ async fn a_linux_lease_has_no_keys_or_screen_to_turn() {
     let recent = fx.lease(lease).expect("the lease").recent;
     assert_eq!(recent.len(), 2);
     assert_eq!(recent[0].command, ["keys", "Enter"]);
+    assert_eq!(recent[0].exit_code, None);
+}
+
+fn logs(lease: LeaseId, lines: u16, matching: Option<&str>, since_mark: Option<&str>) -> LeaseCall {
+    LeaseCall::Logs {
+        lease,
+        read: LogRead {
+            lines,
+            matching: matching.map(str::to_owned),
+            since_mark: since_mark.map(str::to_owned),
+        },
+    }
+}
+
+fn run(lease: LeaseId, words: &[&str]) -> LeaseCall {
+    LeaseCall::Run {
+        lease,
+        command: words.iter().map(|word| (*word).to_owned()).collect(),
+        timeout_seconds: 30,
+    }
+}
+
+#[tokio::test]
+async fn a_simulator_lease_reads_its_app_log_for_the_holder() {
+    let host = Arc::new(FakeBackend::new(
+        TestKind::IosSimulator,
+        TestHostBackend::MacHost,
+    ));
+    host.script().logs = LogLines {
+        lines: vec!["error one".into(), "error two".into()],
+        matched: 5,
+        ..LogLines::default()
+    };
+    let hub = hub();
+    let db = Db::open_in_memory().expect("a database");
+    pick(&hub, &[TestKind::IosSimulator], |settings| {
+        settings.mac_host = true;
+    });
+    let fx = started(hub, db, &[&host]);
+    fx.built(&host).await;
+    let me = caller("me");
+    text(fx.store.run(me, open(TestKind::IosSimulator, 0)).await);
+    let lease = fx.lease_of(&me).id;
+
+    // A read counts as a call, so it keeps the lease from going idle.
+    fx.advance(9 * MINUTE).await;
+    let read = text(
+        fx.store
+            .run(me, logs(lease, 2, Some("(?i)error"), Some("tap")))
+            .await,
+    );
+    assert_eq!(
+        read,
+        "5 lines since the mark \"tap\" match `(?i)error`.\n\
+         The newest 2, oldest first:\n\
+         error one\n\
+         error two"
+    );
+    fx.advance(9 * MINUTE).await;
+    tokio::task::yield_now().await;
+    assert_eq!(fx.lease(lease).expect("the lease").state, LeaseState::Ready);
+
+    let log = host.log();
+    assert!(log.contains(&format!("logs fake-{lease} 2")), "{log:?}");
+    let recent = fx.lease(lease).expect("the lease").recent;
+    assert_eq!(
+        recent[0].command,
+        [
+            "logs",
+            "read",
+            "2",
+            "--match",
+            "(?i)error",
+            "--since-mark",
+            "tap"
+        ]
+    );
+    assert_eq!(recent[0].exit_code, Some(0));
+
+    let theirs = fx
+        .store
+        .run(caller("other"), logs(lease, 2, None, None))
+        .await;
+    assert_eq!(theirs, Err(format!("Lease {lease} isn't yours.")));
+}
+
+#[tokio::test]
+async fn logs_path_and_logs_start_say_how_to_read_the_log() {
+    let host = Arc::new(FakeBackend::new(
+        TestKind::AndroidEmulator,
+        TestHostBackend::HostEmulator,
+    ));
+    let fx = fixture(&[&host], &[TestKind::AndroidEmulator]);
+    fx.built(&host).await;
+    let me = caller("me");
+    text(fx.store.run(me, open(TestKind::AndroidEmulator, 0)).await);
+    let lease = fx.lease_of(&me).id;
+
+    let how = format!(r#"lease_run {{"lease": "{lease}", "logs": {{"lines": 200}}}}"#);
+    for words in [&["logs", "path"][..], &["logs", "--json", "start"]] {
+        let said = text(fx.store.run(me, run(lease, words)).await);
+        let ran = format!("Exit code 0.\nstdout:\nran {}\n", words.join(" "));
+        assert!(said.starts_with(&ran), "{said}");
+        assert!(said.contains(&how), "{said}");
+        assert!(said.contains("on the test host"), "{said}");
+    }
+    for words in [&["logs", "mark", "path"][..], &["snapshot"], &["logs"]] {
+        let said = text(fx.store.run(me, run(lease, words)).await);
+        assert_eq!(
+            said,
+            format!("Exit code 0.\nstdout:\nran {}", words.join(" "))
+        );
+    }
+}
+
+#[tokio::test]
+async fn vm_and_linux_leases_say_why_they_read_no_app_log() {
+    let vm = Arc::new(FakeBackend::new(
+        TestKind::IosSimulator,
+        TestHostBackend::MacVm,
+    ));
+    let fx = fixture(&[&vm], &[TestKind::IosSimulator]);
+    fx.built(&vm).await;
+    let me = caller("me");
+    text(fx.store.run(me, open(TestKind::IosSimulator, 0)).await);
+    let lease = fx.lease_of(&me).id;
+    let refused = fx.store.run(me, logs(lease, 200, None, None)).await;
+    let refused = refused.expect_err("refused");
+    assert!(
+        refused.contains("macOS VM leases") && refused.contains("yet"),
+        "{refused}"
+    );
+    // Nor does `logs path` point at a log maxd can't read.
+    let said = text(fx.store.run(me, run(lease, &["logs", "path"])).await);
+    assert_eq!(said, "Exit code 0.\nstdout:\nran logs path");
+    assert!(!vm.log().iter().any(|call| call.starts_with("logs ")));
+
+    let linux = linux();
+    let fx = fixture(&[&linux], &[TestKind::Linux]);
+    fx.built(&linux).await;
+    text(fx.store.run(me, open(TestKind::Linux, 0)).await);
+    let lease = fx.lease_of(&me).id;
+    let refused = fx
+        .store
+        .run(me, logs(lease, 200, Some("error"), None))
+        .await;
+    let refused = refused.expect_err("refused");
+    assert!(refused.contains(r#"["tail", "-n", "200", "#), "{refused}");
+    assert!(refused.contains(r#"["grep", "-n", "error", "#), "{refused}");
+    let recent = fx.lease(lease).expect("the lease").recent;
+    assert_eq!(
+        recent[0].command,
+        ["logs", "read", "200", "--match", "error"]
+    );
     assert_eq!(recent[0].exit_code, None);
 }
 

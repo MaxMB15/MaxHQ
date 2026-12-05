@@ -3526,6 +3526,7 @@ dependencies = [
  "maxhq-protocol",
  "maxhq-transfer",
  "pulldown-cmark",
+ "regex",
  "ring",
  "rusqlite",
  "rusqlite_migration",

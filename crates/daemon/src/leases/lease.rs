@@ -22,8 +22,8 @@ use maxhq_protocol::message::ActionOutcome;
 use super::backend::{LeaseTarget, TestBackend};
 use super::store::{Held, State, TestHosts, Touched};
 use super::text::{
-    host_line, keys_command, kind_label, not_ready, paired, pressed, quick_start, rotate_command,
-    run_output, turned,
+    host_line, keys_command, kind_label, log_hint, log_lines, logs_command, not_ready, paired,
+    pressed, quick_start, rotate_command, run_output, turned,
 };
 use super::{LeaseAnswer, LeaseCaller, Leases};
 use crate::drive::ToolResult;
@@ -526,6 +526,10 @@ impl TestHosts {
             } => {
                 let (on, backend) = self.using(&caller, lease)?;
                 let seconds = timeout_seconds.clamp(1, MAX_RUN_SECONDS);
+                let hint = backend
+                    .reads_logs()
+                    .then(|| log_hint(lease, &command))
+                    .flatten();
                 let at = self.0.clock.wall();
                 let output = backend
                     .run(&on, &command, Duration::from_secs(u64::from(seconds)))
@@ -539,7 +543,15 @@ impl TestHosts {
                         exit_code,
                     }),
                 );
-                Ok(ToolResult::Text(run_output(&output?, seconds)))
+                let output = output?;
+                let mut text = run_output(&output, seconds);
+                if let Some(hint) =
+                    hint.filter(|_| output.exit_code == Some(0) && !output.timed_out)
+                {
+                    text.push('\n');
+                    text.push_str(&hint);
+                }
+                Ok(ToolResult::Text(text))
             }
             LeaseCall::Keys {
                 lease,
@@ -579,6 +591,20 @@ impl TestHosts {
                     }),
                 );
                 now.map(|now| ToolResult::Text(turned(to, now)))
+            }
+            LeaseCall::Logs { lease, read } => {
+                let (on, backend) = self.using(&caller, lease)?;
+                let at = self.0.clock.wall();
+                let got = backend.read_logs(&on, &read).await;
+                self.done(
+                    lease,
+                    Some(LeaseCommand {
+                        at,
+                        command: logs_command(&read),
+                        exit_code: got.is_ok().then_some(0),
+                    }),
+                );
+                got.map(|got| ToolResult::Text(log_lines(&read, &got)))
             }
             LeaseCall::Screenshot { lease } => {
                 let (on, backend) = self.using(&caller, lease)?;

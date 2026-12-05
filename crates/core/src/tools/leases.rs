@@ -14,8 +14,9 @@ use serde_json::{json, Map, Value};
 use super::agents::{id, number, text};
 use super::{fields, Call, Tool};
 use crate::leases::{
-    LeaseCall, DEFAULT_RUN_SECONDS, DEFAULT_WAIT_SECONDS, MAX_KEYS, MAX_KEY_PRESSES,
-    MAX_KEY_REPEAT, MAX_RUN_SECONDS, MAX_WAIT_SECONDS,
+    log_pattern, LeaseCall, LogRead, DEFAULT_LOG_LINES, DEFAULT_RUN_SECONDS, DEFAULT_WAIT_SECONDS,
+    MAX_KEYS, MAX_KEY_PRESSES, MAX_KEY_REPEAT, MAX_LOG_LINES, MAX_LOG_TEXT, MAX_RUN_SECONDS,
+    MAX_WAIT_SECONDS,
 };
 
 /// The most arguments one `lease_run` command takes, with its subcommand.
@@ -70,7 +71,12 @@ pub(super) fn description(tool: Tool) -> &'static str {
              clears a field on iOS (Ctrl+A on Android, where keys with modifiers need Android \
              13), {\"orientation\": \"landscape-left\"} turns the screen, and \"current\" says \
              which way it is. Keys go to the focused field as a hardware keyboard's do, so iOS \
-             may hide its on-screen keyboard."
+             may hide its on-screen keyboard. On a Simulator or emulator it also reads the app \
+             log that [\"logs\", \"start\"] keeps, which no command can: {\"logs\": {\"lines\": \
+             200, \"match\": \"(?i)error\"}} answers the newest 200 lines that match, oldest \
+             first, with how many matched. Set a mark with [\"logs\", \"mark\", \"<text>\"] \
+             before the steps you test, then add \"since_mark\": \"<text>\" to read only what \
+             came after it."
         }
         Tool::LeaseScreenshot => {
             "Takes a PNG of a leased machine's screen, scaled to at most 1280 pixels on its \
@@ -137,7 +143,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                     "items": {"type": "string"},
                     "minItems": 1,
                     "maxItems": MAX_ARGS,
-                    "description": "The command and its arguments, one per item. Give this, `keys` or `orientation`.",
+                    "description": "The command and its arguments, one per item. Give this, `keys`, `orientation` or `logs`.",
                 },
                 "keys": {
                     "type": "array",
@@ -160,6 +166,31 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                     "type": "string",
                     "enum": ways,
                     "description": "Turns a Simulator's or emulator's screen this way, or with \"current\" says which way it is.",
+                },
+                "logs": {
+                    "type": "object",
+                    "properties": {
+                        "lines": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": MAX_LOG_LINES,
+                            "description": format!("How many of the newest lines that match to answer, {DEFAULT_LOG_LINES} when left out."),
+                        },
+                        "match": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": MAX_LOG_TEXT,
+                            "description": "A regular expression a line must match, such as \"(?i)error|fatal\".",
+                        },
+                        "since_mark": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": MAX_LOG_TEXT,
+                            "description": "Reads only after the newest mark with this text, which [\"logs\", \"mark\", \"<text>\"] sets.",
+                        },
+                    },
+                    "additionalProperties": false,
+                    "description": "Reads the app log on a Simulator or emulator instead of running a command. {} answers its newest lines.",
                 },
                 "timeout_seconds": {
                     "type": "integer",
@@ -240,18 +271,20 @@ fn kind(args: &Map<String, Value>) -> Result<TestKind, String> {
     })
 }
 
-/// What `lease_run` does: runs a command, presses keys or turns the
-/// screen, whichever one it's given.
+/// What `lease_run` does: runs a command, presses keys, turns the screen
+/// or reads the app log, whichever one it's given.
 fn run(args: &Map<String, Value>, lease: LeaseId) -> Result<LeaseCall, String> {
     let given = |name: &str| !matches!(args.get(name), None | Some(Value::Null));
     let timeout_seconds = number(args, "timeout_seconds", 1, MAX_RUN_SECONDS.into())?
         .map_or(DEFAULT_RUN_SECONDS, |seconds| seconds as u32);
-    let asked = ["command", "keys", "orientation"]
+    let asked = ["command", "keys", "orientation", "logs"]
         .into_iter()
         .filter(|name| given(name))
         .count();
     if asked > 1 {
-        return Err("Give one of `command`, `keys` and `orientation`, not more.".to_owned());
+        return Err(
+            "Give one of `command`, `keys`, `orientation` and `logs`, not more.".to_owned(),
+        );
     }
     if given("repeat") && !given("keys") {
         return Err("`repeat` goes with `keys`.".to_owned());
@@ -279,13 +312,61 @@ fn run(args: &Map<String, Value>, lease: LeaseId) -> Result<LeaseCall, String> {
             timeout_seconds,
         });
     }
+    if given("logs") {
+        return Ok(LeaseCall::Logs {
+            lease,
+            read: logs(args)?,
+        });
+    }
     if !given("command") {
-        return Err("Give a `command`, `keys` or an `orientation`.".to_owned());
+        return Err("Give a `command`, `keys`, an `orientation` or `logs`.".to_owned());
     }
     Ok(LeaseCall::Run {
         lease,
         command: command(args)?,
         timeout_seconds,
+    })
+}
+
+/// What `lease_run` reads from the app log. The pattern is checked here,
+/// so a bad one fails before the lease is used.
+fn logs(args: &Map<String, Value>) -> Result<LogRead, String> {
+    const FIELDS: [&str; 3] = ["lines", "match", "since_mark"];
+    let Some(Value::Object(logs)) = args.get("logs") else {
+        return Err("Give `logs` as an object, such as {\"lines\": 200}.".to_owned());
+    };
+    if let Some(other) = logs.keys().find(|name| !FIELDS.contains(&name.as_str())) {
+        return Err(format!(
+            "`logs` takes `lines`, `match` and `since_mark`, not `{other}`."
+        ));
+    }
+    let lines = number(logs, "lines", 1, MAX_LOG_LINES.into())?
+        .map_or(DEFAULT_LOG_LINES, |lines| lines as u16);
+    // A pattern's spaces may be what it matches, so it isn't trimmed.
+    let matching = match logs.get("match") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(pattern)) if pattern.is_empty() => {
+            return Err("`match` can't be empty.".to_owned());
+        }
+        Some(Value::String(pattern)) => {
+            log_pattern(pattern)?;
+            Some(pattern.clone())
+        }
+        Some(_) => return Err("`match` must be text.".to_owned()),
+    };
+    let since_mark = text(logs, "since_mark")?;
+    if since_mark
+        .as_ref()
+        .is_some_and(|mark| mark.chars().count() > MAX_LOG_TEXT)
+    {
+        return Err(format!(
+            "`since_mark` is longer than {MAX_LOG_TEXT} characters."
+        ));
+    }
+    Ok(LogRead {
+        lines,
+        matching,
+        since_mark,
     })
 }
 
@@ -481,7 +562,7 @@ mod tests {
         let refused = |arguments: Value| Tool::LeaseRun.parse(&arguments).expect_err("refused");
         let none = refused(json!({"lease": id}));
         assert!(
-            none.contains("`command`") && none.contains("`keys`"),
+            none.contains("`command`") && none.contains("`keys`") && none.contains("`logs`"),
             "{none}"
         );
         assert!(refused(json!({"lease": id, "command": null})).contains("`orientation`"));
@@ -489,12 +570,14 @@ mod tests {
             json!({"lease": id, "command": ["a"], "keys": ["Tab"]}),
             json!({"lease": id, "keys": ["Tab"], "orientation": "portrait"}),
             json!({"lease": id, "command": ["a"], "orientation": "current"}),
+            json!({"lease": id, "command": ["a"], "logs": {}}),
+            json!({"lease": id, "keys": ["Tab"], "logs": {}}),
         ] {
             assert!(refused(both).contains("not more"));
         }
         let schema = input_schema(Tool::LeaseRun);
         assert_eq!(schema["required"], json!(["lease"]));
-        for name in ["command", "keys", "repeat", "orientation"] {
+        for name in ["command", "keys", "repeat", "orientation", "logs"] {
             assert!(schema["properties"][name].is_object(), "{name}");
         }
         assert_eq!(
@@ -503,6 +586,94 @@ mod tests {
         );
         let said = description(Tool::LeaseRun);
         assert!(said.contains("\"keys\"") && said.contains("\"orientation\""));
+        assert!(
+            said.contains("\"logs\"") && said.contains("since_mark"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_run_reads_the_app_log() {
+        let id = lease().to_string();
+        let read = |lines, matching: Option<&str>, since_mark: Option<&str>| {
+            Ok(Call::Lease(LeaseCall::Logs {
+                lease: lease(),
+                read: LogRead {
+                    lines,
+                    matching: matching.map(str::to_owned),
+                    since_mark: since_mark.map(str::to_owned),
+                },
+            }))
+        };
+        assert_eq!(
+            Tool::LeaseRun.parse(&json!({"lease": id, "logs": {}})),
+            read(DEFAULT_LOG_LINES, None, None)
+        );
+        // A pattern keeps its spaces; a mark is trimmed as agent-device
+        // trims it. A timeout means nothing to a read.
+        assert_eq!(
+            Tool::LeaseRun.parse(&json!({
+                "lease": id,
+                "logs": {"lines": 50, "match": " (?i)error ", "since_mark": " tap "},
+                "timeout_seconds": 30,
+            })),
+            read(50, Some(" (?i)error "), Some("tap"))
+        );
+        assert_eq!(
+            Tool::LeaseRun.parse(&json!({
+                "lease": id,
+                "logs": {"lines": null, "match": null, "since_mark": null},
+            })),
+            read(DEFAULT_LOG_LINES, None, None)
+        );
+        let wide = "é".repeat(MAX_LOG_TEXT);
+        assert_eq!(
+            Tool::LeaseRun.parse(&json!({
+                "lease": id,
+                "logs": {"lines": MAX_LOG_LINES, "match": wide, "since_mark": wide},
+            })),
+            read(MAX_LOG_LINES, Some(&wide), Some(&wide))
+        );
+
+        let refused = |logs: Value| {
+            Tool::LeaseRun
+                .parse(&json!({"lease": id, "logs": logs}))
+                .expect_err("refused")
+        };
+        assert!(
+            refused(json!({"lines": 0})).contains("`lines` must be a whole number from 1 to 2000")
+        );
+        assert!(refused(json!({"lines": 2001})).contains("`lines`"));
+        assert!(refused(json!("error")).contains("`logs` as an object"));
+        assert!(refused(json!(["lines"])).contains("`logs` as an object"));
+        let unknown = refused(json!({"grep": "error"}));
+        assert!(unknown.contains("not `grep`"), "{unknown}");
+        assert!(refused(json!({"match": ""})).contains("`match` can't be empty"));
+        assert!(refused(json!({"match": 3})).contains("`match` must be text"));
+        assert!(refused(json!({"match": "("})).contains("unclosed group"));
+        assert!(refused(json!({"match": r"\w{1000}"})).contains("too complex"));
+        let long = "a".repeat(MAX_LOG_TEXT + 1);
+        assert!(refused(json!({"match": long})).contains("longer than 200"));
+        assert!(refused(json!({"since_mark": long})).contains("`since_mark` is longer than 200"));
+        assert!(refused(json!({"since_mark": 3})).contains("`since_mark` must be text"));
+        assert!(Tool::LeaseRun
+            .parse(&json!({"lease": id, "logs": {}, "repeat": 2}))
+            .expect_err("refused")
+            .contains("`keys`"));
+
+        let schema = input_schema(Tool::LeaseRun);
+        let logs = &schema["properties"]["logs"];
+        assert_eq!(logs["type"], json!("object"));
+        assert_eq!(logs["additionalProperties"], json!(false));
+        assert_eq!(logs["properties"]["lines"]["maximum"], json!(MAX_LOG_LINES));
+        assert_eq!(
+            logs["properties"]["match"]["maxLength"],
+            json!(MAX_LOG_TEXT)
+        );
+        assert_eq!(
+            logs["properties"]["since_mark"]["maxLength"],
+            json!(MAX_LOG_TEXT)
+        );
     }
 
     #[test]

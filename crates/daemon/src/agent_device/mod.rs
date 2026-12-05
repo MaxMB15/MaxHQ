@@ -15,6 +15,7 @@
 pub mod allow;
 mod daemon;
 pub mod install;
+pub mod logs;
 pub mod process;
 
 // The fake agent-device is an sh script.
@@ -25,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use maxhq_core::leases::{MAX_OUTPUT_BYTES, MAX_RUN_SECONDS};
+use maxhq_core::leases::{LogRead, MAX_OUTPUT_BYTES, MAX_RUN_SECONDS};
 use maxhq_protocol::ids::LeaseId;
 use maxhq_protocol::leases::{Orientation, RunOutput};
 
@@ -262,6 +263,15 @@ impl AgentDevice {
             });
         let _ = std::fs::remove_file(&file);
         read
+    }
+
+    /// Reads the app log `logs start` keeps in `session`.
+    pub async fn read_logs(&self, session: &str, read: &LogRead) -> Result<logs::LogLines, String> {
+        let state = self.config.state.clone();
+        let (session, read) = (session.to_owned(), read.clone());
+        tokio::task::spawn_blocking(move || logs::read(&state, &session, &read))
+            .await
+            .map_err(|_| "MaxHQ couldn't read the app log.".to_owned())?
     }
 
     /// Turns `target`'s screen to `to` in `session`. agent-device checks

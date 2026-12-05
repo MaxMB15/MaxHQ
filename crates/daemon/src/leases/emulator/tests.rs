@@ -249,6 +249,22 @@ impl Drive for FakeDrive {
         async { Ok(b"PNG".to_vec()) }.boxed()
     }
 
+    fn read_logs<'a>(
+        &'a self,
+        session: &'a str,
+        read: &'a LogRead,
+    ) -> BoxFuture<'a, Result<LogLines, String>> {
+        self.0.note(format!("drive logs {session} {}", read.lines));
+        async {
+            Ok(LogLines {
+                lines: vec!["logged".into()],
+                matched: 1,
+                ..LogLines::default()
+            })
+        }
+        .boxed()
+    }
+
     fn install_app<'a>(
         &'a self,
         target: &'a Target,
@@ -502,6 +518,22 @@ async fn lease_calls_drive_the_serial_through_agent_device() {
             format!("drive install emulator-5680 {session} /lease/app.apk"),
         ]
     );
+}
+
+#[tokio::test]
+async fn the_app_log_reads_through_agent_device() {
+    let fx = Fixture::new();
+    let on = leased(&fx).await;
+    assert!(fx.emulator.reads_logs());
+    let read = LogRead {
+        lines: 7,
+        matching: None,
+        since_mark: None,
+    };
+    let got = fx.emulator.read_logs(&on, &read).await.unwrap();
+    assert_eq!(got.lines, ["logged"]);
+    let session = agent_device::session(on.lease);
+    assert_eq!(fx.android.log(), [format!("drive logs {session} 7")]);
 }
 
 /// A lease on a built emulator, with the log cleared.
