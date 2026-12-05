@@ -27,7 +27,7 @@ const READ_BATCH: usize = 4 * MAX_TRANSFER_CHUNK;
 /// for no more than this.
 const FILL_BATCH: u64 = 16 * 1024 * 1024;
 
-/// A failure for a blocking task that panicked or was cancelled.
+/// A failure for a blocking task that panicked or was canceled.
 fn lost() -> Failure {
     Failure::new(
         ErrorCode::Internal,

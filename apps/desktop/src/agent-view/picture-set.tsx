@@ -22,7 +22,7 @@ import {
 import { useServices } from "@/app/services";
 import { useRow } from "@maxhq/shared/agent-view/context";
 import { FULL_LIMIT, loadMedia } from "@maxhq/shared/agent-view/media";
-import { pictureNeighbours, stepPicture } from "@maxhq/shared/agent-view/picture-set";
+import { pictureNeighbors, stepPicture } from "@maxhq/shared/agent-view/picture-set";
 
 import type { FileDrag } from "./file-drag";
 import { type Picture, PictureViewer } from "./picture-viewer";
@@ -113,7 +113,7 @@ export const PictureSet = ({ children }: { children: ReactNode }) => {
 						}
 					/>
 					{isOpen
-						? pictureNeighbours(shown.at, shown.list.length).map((i) => (
+						? pictureNeighbors(shown.at, shown.list.length).map((i) => (
 								<Preload key={i} picture={shown.list[i]!.picture} />
 							))
 						: null}

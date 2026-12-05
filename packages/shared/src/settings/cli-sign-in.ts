@@ -213,7 +213,7 @@ export type CliSignIn =
 	| ({ readonly step: "checking" } & SignInPage)
 	| { readonly step: "signed_in" }
 	| { readonly step: "failed"; readonly message: string }
-	| { readonly step: "cancelled" };
+	| { readonly step: "canceled" };
 
 /** What happens to a round. */
 export type CliSignInEvent =
@@ -294,7 +294,7 @@ export const cliSignIn = (state: CliSignIn, event: CliSignInEvent): CliSignIn =>
 			return state;
 		}
 		case "cancel":
-			return state.step === "starting" || isWaiting(state) ? { step: "cancelled" } : state;
+			return state.step === "starting" || isWaiting(state) ? { step: "canceled" } : state;
 	}
 };
 

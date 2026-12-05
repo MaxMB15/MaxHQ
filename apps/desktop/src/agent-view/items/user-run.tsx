@@ -761,7 +761,7 @@ const RunCard = ({
 
 /**
  * How a command ended, as a chip: "exit 1 · 4.2 s", or "Stopped after 33 s"
- * in grey. `text` says it in other words.
+ * in gray. `text` says it in other words.
  */
 export const EndedChip = ({
 	status,

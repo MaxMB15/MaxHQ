@@ -1107,7 +1107,7 @@ export const mockLocalModels = (context: FleetContext): LocalModelCalls => {
 		modelAction: async (device, action) => lacks(device) ?? act(device, action),
 		signInOpenRouter,
 		cancelSignIn: async () => {
-			stop?.("You cancelled the sign-in");
+			stop?.("You canceled the sign-in");
 			return OK;
 		},
 	};

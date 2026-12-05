@@ -19,7 +19,7 @@ const showTheme = (theme: Theme) => {
 
 afterEach(() => setThemeChoice("system"));
 
-describe("a diagram's colours", () => {
+describe("a diagram's colors", () => {
 	it.each(["light", "dark"] as const)("come from the %s theme's tokens", (theme) => {
 		const settings = diagramTheme((name) => tokenValue(theme, name), theme);
 		expect(settings.darkMode).toBe(theme === "dark");

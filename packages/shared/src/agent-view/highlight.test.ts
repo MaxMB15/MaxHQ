@@ -43,7 +43,7 @@ describe("languageOf", () => {
 });
 
 describe("codeColors", () => {
-	it("turns each theme colour into a client's own", () => {
+	it("turns each theme color into a client's own", () => {
 		const colors = codeColors((name) => `--${name}`);
 		expect(colors["#8b949e"]).toBe("--comment");
 		expect(colors["#e6edf3"]).toBe("--text");
@@ -122,7 +122,7 @@ describe("createHighlighter", () => {
 		expect(highlighter.cachedLines(second, "go")).toBeDefined();
 	});
 
-	it("gives code larger than the whole cache its colours without keeping them", async () => {
+	it("gives code larger than the whole cache its colors without keeping them", async () => {
 		const highlighter = createHighlighter(async (code) => linesOf(code), 100);
 		await highlighter.highlight("small", "go");
 		const large = "x".repeat(101);
@@ -133,7 +133,7 @@ describe("createHighlighter", () => {
 		expect(highlighter.cachedLines("small", "go")).toBeDefined();
 	});
 
-	it("has room for the largest file the viewer colours", () => {
+	it("has room for the largest file the viewer colors", () => {
 		expect(HIGHLIGHT_BYTES).toBeLessThanOrEqual(CACHE_CHARS);
 	});
 });

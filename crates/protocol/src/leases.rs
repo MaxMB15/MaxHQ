@@ -25,7 +25,7 @@ pub const LONGEST_LEASE_MINUTES: u16 = 240;
 /// How long a lease may go without a call before it ends, in minutes.
 pub const IDLE_LEASE_MINUTES: u16 = 10;
 
-/// The most macOS VMs one Mac may run at once, as Apple's licence allows.
+/// The most macOS VMs one Mac may run at once, as Apple's license allows.
 pub const MAX_VMS: u8 = 2;
 
 /// How many of a lease's last commands it keeps for the app.

@@ -207,7 +207,7 @@ impl Serialize for CloneState {
             },
             Canceled,
             #[serde(rename = "cancelled")]
-            Cancelled,
+            OldCanceled,
         }
 
         match self {
@@ -221,7 +221,7 @@ impl Serialize for CloneState {
                 stalled,
             },
             Self::Failed { reason } => Wire::Failed { reason },
-            Self::Canceled if crate::spelling::old() => Wire::Cancelled,
+            Self::Canceled if crate::spelling::old() => Wire::OldCanceled,
             Self::Canceled => Wire::Canceled,
         }
         .serialize(serializer)

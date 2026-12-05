@@ -270,7 +270,7 @@ impl Transfers {
         let landed = match push::push(&mut task, &link, Some(agent), fit, &walk).await {
             Ok(landed) => landed,
             Err(Stop::Failed(failure)) => return Err(copy_failed(failure.message)),
-            Err(Stop::Cancelled) => return Err(copy_failed("the copy was cancelled")),
+            Err(Stop::Canceled) => return Err(copy_failed("the copy was canceled")),
         };
         drop(task);
         let (mut attachment, text) = guest_attachment(transfer, &walk.entries, &landed)

@@ -2177,7 +2177,7 @@
       ]
     },
     {
-      "description": "Starts a failed or cancelled clone again.",
+      "description": "Starts a failed or canceled clone again.",
       "type": "object",
       "properties": {
         "key": {
@@ -7742,7 +7742,7 @@
           "minimum": 0
         },
         "start": {
-          "description": "When it started, in its device's own units. Only its device reads\nit: with `pid` it names this process to\n[`crate::ClientMessage::SignalProcess`], so a reused pid is never\nsignalled.",
+          "description": "When it started, in its device's own units. Only its device reads\nit: with `pid` it names this process to\n[`crate::ClientMessage::SignalProcess`], so a reused pid is never\nsignaled.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0

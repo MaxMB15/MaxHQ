@@ -851,7 +851,7 @@ fn each_send_mode_takes_its_place_in_the_cli_queue() {
             ..
         }
     ));
-    // A message the CLI drops before it starts shows as cancelled.
+    // A message the CLI drops before it starts shows as canceled.
     let dropped = &uuids[2];
     run.feed(json!({"type": "command_lifecycle", "command_uuid": dropped, "state": "cancelled"}));
     let item = run.screen.item(&format!("claude:{dropped}"));

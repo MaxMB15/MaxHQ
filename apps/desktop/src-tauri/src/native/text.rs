@@ -91,7 +91,7 @@ fn is_terminator(unit: u16) -> bool {
     )
 }
 
-/// Quotes and brackets that can close a sentence after its full stop.
+/// Quotes and brackets that can close a sentence after its period.
 fn is_closer(unit: u16) -> bool {
     matches!(
         unit,

@@ -42,7 +42,7 @@ describe("the sample workflow runs", () => {
 		]);
 	});
 
-	it("greys only the Codex run's agents when devbox is offline", async () => {
+	it("grays only the Codex run's agents when devbox is offline", async () => {
 		const view = await load("peer_offline");
 		const [codex] = runsOf(view, RUN_LEADS.codex);
 		expect(codex?.key.device).toBe(DEVBOX);

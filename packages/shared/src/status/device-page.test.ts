@@ -55,7 +55,7 @@ describe("deviceChips", () => {
 });
 
 describe("splitDetail", () => {
-	it("splits at the first full stop", () => {
+	it("splits at the first period", () => {
 		expect(splitDetail("No route. The host didn't answer. Try later")).toEqual([
 			"No route",
 			"The host didn't answer. Try later",

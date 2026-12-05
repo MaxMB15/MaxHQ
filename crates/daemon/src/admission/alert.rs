@@ -38,11 +38,11 @@ pub trait Alert: Send + Sync {
 
 /// Takes an alert down from another thread.
 #[derive(Clone, Default)]
-pub struct Cancel(Arc<Mutex<Cancelling>>);
+pub struct Cancel(Arc<Mutex<Canceling>>);
 
 #[derive(Default)]
-struct Cancelling {
-    cancelled: bool,
+struct Canceling {
+    canceled: bool,
     hook: Option<Box<dyn FnMut() + Send>>,
 }
 
@@ -50,10 +50,10 @@ impl Cancel {
     /// Takes the alert down, now or as soon as it shows.
     pub fn cancel(&self) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.cancelled {
+        if state.canceled {
             return;
         }
-        state.cancelled = true;
+        state.canceled = true;
         if let Some(mut hook) = state.hook.take() {
             hook();
         }
@@ -61,11 +61,11 @@ impl Cancel {
 
     /// Whether the alert was taken down.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub fn is_cancelled(&self) -> bool {
+    pub fn is_canceled(&self) -> bool {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .cancelled
+            .canceled
     }
 
     /// Runs `hook` once the alert is taken down. False, and `hook` doesn't
@@ -73,7 +73,7 @@ impl Cancel {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn on_cancel(&self, hook: Box<dyn FnMut() + Send>) -> bool {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.cancelled {
+        if state.canceled {
             return false;
         }
         state.hook = Some(hook);
@@ -149,7 +149,7 @@ mod mac {
     /// A notification on screen, which another thread may take down.
     struct Shown(*mut c_void);
 
-    // SAFETY: a CFUserNotification may be cancelled from any thread, which
+    // SAFETY: a CFUserNotification may be canceled from any thread, which
     // is all the other thread does with it, and it's released only after
     // the hook that holds it is gone.
     #[allow(unsafe_code)]
@@ -229,7 +229,7 @@ mod mac {
             // SAFETY: the hook that held the notification is gone, so this
             // is the last use.
             unsafe { CFRelease(note.cast_const()) };
-            if cancel.is_cancelled() {
+            if cancel.is_canceled() {
                 Reply::Closed
             } else if status == 0 && response & BUTTON == ALTERNATE {
                 Reply::Allow
@@ -292,7 +292,7 @@ pub mod testing {
             self.lock().shown.push(words.clone());
             let deadline = Instant::now() + wait;
             loop {
-                if cancel.is_cancelled() {
+                if cancel.is_canceled() {
                     self.lock().closed += 1;
                     return Reply::Closed;
                 }

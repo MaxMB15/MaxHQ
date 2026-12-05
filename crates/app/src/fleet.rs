@@ -865,7 +865,7 @@ pub(crate) enum Needs {
     Snapshots,
     /// Moving a workspace onto MaxHQ.
     Moves,
-    /// Installing and removing tools, and their licences.
+    /// Installing and removing tools, and their licenses.
     ToolInstalls,
     /// Phones, and the APNs key that pushes to them.
     Phones,

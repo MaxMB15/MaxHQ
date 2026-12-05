@@ -113,7 +113,7 @@ const swallowClick = (): void => {
  * press ends, the pill stays where it is.
  */
 export const pressPill = (view: EditorView, from: number, down: MouseEvent): void => {
-	let state: "pressed" | "dragging" | "cancelled" = "pressed";
+	let state: "pressed" | "dragging" | "canceled" = "pressed";
 	let target: number | null = null;
 	const { doc } = view.state;
 	const pill = view.nodeDOM(from);
@@ -174,7 +174,7 @@ export const pressPill = (view: EditorView, from: number, down: MouseEvent): voi
 		frame = requestAnimationFrame(scroll);
 	};
 	const move = (e: MouseEvent) => {
-		if (state === "cancelled") return;
+		if (state === "canceled") return;
 		if (state === "pressed") {
 			if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < THRESHOLD) return;
 			state = "dragging";
@@ -213,7 +213,7 @@ export const pressPill = (view: EditorView, from: number, down: MouseEvent): voi
 		if (e.key !== "Escape" || state !== "dragging") return;
 		e.preventDefault();
 		e.stopPropagation();
-		state = "cancelled";
+		state = "canceled";
 		target = null;
 		hide();
 	};

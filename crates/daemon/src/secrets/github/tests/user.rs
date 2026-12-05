@@ -292,7 +292,7 @@ async fn a_second_sign_in_replaces_the_first() {
     settle().await;
     // Only the second flow polled.
     assert_eq!(rig.polls(), 1);
-    // Cancelling the replaced flow touches nothing.
+    // Canceling the replaced flow touches nothing.
     assert_eq!(rig.secrets.cancel_github_user(first), ActionOutcome::Done);
     assert!(signed_in(&rig.secrets).is_some());
 }

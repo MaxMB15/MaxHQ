@@ -190,7 +190,7 @@ export const pressNote = (
 const pressRow = (services: Services, down: PointerEvent, drag: RowDrag): void => {
 	if (down.button !== 0 || down.pointerType === "touch") return;
 	const { carried, moveTo } = drag;
-	let state: "pressed" | "dragging" | "cancelled" = "pressed";
+	let state: "pressed" | "dragging" | "canceled" = "pressed";
 	let target: DropTarget | null = null;
 	let pin: PinSlot | null = null;
 	const line = document.createElement("div");
@@ -230,7 +230,7 @@ const pressRow = (services: Services, down: PointerEvent, drag: RowDrag): void =
 		light(spot, root, target);
 	};
 	const move = (e: PointerEvent) => {
-		if (e.pointerId !== down.pointerId || state === "cancelled") return;
+		if (e.pointerId !== down.pointerId || state === "canceled") return;
 		if (state === "pressed") {
 			if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < THRESHOLD) return;
 			state = "dragging";
@@ -260,7 +260,7 @@ const pressRow = (services: Services, down: PointerEvent, drag: RowDrag): void =
 		if (e.key !== "Escape" || state !== "dragging") return;
 		e.preventDefault();
 		e.stopPropagation();
-		state = "cancelled";
+		state = "canceled";
 		target = null;
 		pin = null;
 		agentDrops.cancel();

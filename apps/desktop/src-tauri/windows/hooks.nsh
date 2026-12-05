@@ -7,7 +7,7 @@
 ; in %LOCALAPPDATA%\MaxHQ\bin\current, so removing the app's files leaves it
 ; running. Once they're gone, that copy uninstalls the service, as maxd does
 ; on a Mac when its app is deleted. This runs after the app's files are
-; removed rather than before, because the uninstaller can still be cancelled
+; removed rather than before, because the uninstaller can still be canceled
 ; before then, while it waits for the app to quit. An update runs the old
 ; uninstaller with /UPDATE, and the service stays then: the new app moves it
 ; to its own maxd. Ticking "Delete the application data" deletes maxd's data

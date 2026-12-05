@@ -5,7 +5,7 @@
 //! client sends one. A [`Scanner`] lists them with the walk that finds
 //! ports. A signal goes only to a process that's in the agent's tree at
 //! that moment with the start time the client saw, so a pid the system
-//! gave to another process is never signalled. Only that process gets
+//! gave to another process is never signaled. Only that process gets
 //! it, never its group.
 
 use std::borrow::Cow;
@@ -103,7 +103,7 @@ pub fn checked(processes: Vec<AgentProcess>) -> Result<Vec<AgentProcess>, String
     Ok(oldest_first(shown))
 }
 
-/// Whether `pid`, started at `start`, may be signalled: it's in the
+/// Whether `pid`, started at `start`, may be signaled: it's in the
 /// agent's tree now, it's the same process the client saw, and it isn't
 /// the agent's CLI, which stopping the agent stops.
 pub fn check(processes: &[AgentProcess], pid: u32, start: u64) -> Result<(), String> {
@@ -424,7 +424,7 @@ pub(crate) fn send(pid: u32, signal: ProcessSignal) -> Result<(), String> {
 
     // Zero or a negative pid would reach a whole group, and 1 is init.
     if pid <= 1 || i32::try_from(pid).is_err() {
-        return Err(format!("pid {pid} can't be signalled"));
+        return Err(format!("pid {pid} can't be signaled"));
     }
     let how = match signal {
         ProcessSignal::Term => Stop::Soft,
@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_listed_process_with_its_start_and_not_the_cli_is_signalled() {
+    fn only_a_listed_process_with_its_start_and_not_the_cli_is_signaled() {
         let processes = [listed(10, 100, true), listed(11, 200, false)];
         assert_eq!(check(&processes, 11, 200), Ok(()));
         assert!(check(&processes, 12, 200)
@@ -698,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn a_group_or_init_is_never_signalled() {
+    fn a_group_or_init_is_never_signaled() {
         for pid in [0, 1, u32::MAX] {
             assert!(send(pid, ProcessSignal::Term).is_err(), "{pid}");
         }
@@ -871,7 +871,7 @@ mod tests {
         );
         assert!(
             has(&scanner.processes(&holder), "sleep 31"),
-            "the CLI was signalled"
+            "the CLI was signaled"
         );
     }
 }

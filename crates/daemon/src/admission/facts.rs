@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 //! What a card says about the program it's about: how it reached `maxd`
-//! and, when it dialled the socket, which program it is.
+//! and, when it dialed the socket, which program it is.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -14,7 +14,7 @@ use crate::codesign;
 /// How a program reached `maxd`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transport {
-    /// It runs on the device and dialled the socket itself.
+    /// It runs on the device and dialed the socket itself.
     Socket,
     /// It came over SSH, through `maxd proxy`.
     Proxy,
@@ -49,11 +49,11 @@ pub struct Facts {
     pub transport: Transport,
     /// Whether its first frame named a paired phone.
     pub phone: bool,
-    /// The program that dialled the socket, when one did.
+    /// The program that dialed the socket, when one did.
     pub program: Option<codesign::Program>,
     /// When it first asked.
     pub asked_at: Timestamp,
-    /// Whether it dialled a Mac's socket while a proven app is connected
+    /// Whether it dialed a Mac's socket while a proven app is connected
     /// through the same socket, so it's most likely not MaxHQ.
     pub same_mac: bool,
 }

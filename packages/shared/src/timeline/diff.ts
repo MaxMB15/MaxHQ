@@ -196,14 +196,14 @@ const cut = (
 	return kept;
 };
 
-/** Where a patch line's colours come from: a line of one side's code. */
+/** Where a patch line's colors come from: a line of one side's code. */
 export type PatchSpot = { readonly side: "old" | "new"; readonly line: number };
 
 /**
  * A chunk of a patch as the code of each side, to highlight as a whole: the
  * old side's context and removed lines, and the new side's context and
  * added lines, each null when it has none. `spots` says where each patch
- * line's colours come from, null for a hunk header. A context line takes
+ * line's colors come from, null for a hunk header. A context line takes
  * the new side's.
  */
 export type PatchSides = {

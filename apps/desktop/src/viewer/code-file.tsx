@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Max Boksem
 
 // A code or text file, drawn read-only by the app itself, never by a page:
-// HTML and the like show as their text. Colours come from the chat's
-// highlighter, in the chat's code block colours. Line numbers sit in a
+// HTML and the like show as their text. Colors come from the chat's
+// highlighter, in the chat's code block colors. Line numbers sit in a
 // gutter drawn by CSS, so a copy takes only the code. Lines never wrap.
 //
 // The lines go in blocks the browser lays out only near the screen, and a
-// block takes its colours the first time it comes near, so a long file
-// opens and scrolls without building every coloured run at once. Every
+// block takes its colors the first time it comes near, so a long file
+// opens and scrolls without building every colored run at once. Every
 // line has the same height, which is how a block knows its size before it's
 // drawn and how a line is found to scroll to.
 
@@ -25,7 +25,7 @@ import {
 } from "@/agent-view/highlight";
 import { Empty } from "@/main-area/empty";
 import { cn } from "@/lib/utils";
-import { colourable, looksBinary, textLines } from "@maxhq/shared/agent-view/code-text";
+import { colorable, looksBinary, textLines } from "@maxhq/shared/agent-view/code-text";
 import { extensionOf } from "@maxhq/shared/agent-view/viewer-files";
 import { nameOf } from "@maxhq/shared/folders/path";
 import type { AgentId } from "@maxhq/shared/bindings";
@@ -105,8 +105,8 @@ type BlockProps = {
 	/** The number of the block's first line. */
 	readonly first: number;
 	readonly lines: readonly string[];
-	/** The block's colours, when they're ready. */
-	readonly colours: Lines | null;
+	/** The block's colors, when they're ready. */
+	readonly colors: Lines | null;
 	/** The marked line's number, when it's in this block. */
 	readonly marked: number | null;
 	/** Whether this block holds the file's last line. */
@@ -115,12 +115,12 @@ type BlockProps = {
 	readonly root: React.RefObject<HTMLElement | null>;
 };
 
-const Block = memo(({ first, lines, colours, marked, last, gutter, root }: BlockProps) => {
+const Block = memo(({ first, lines, colors, marked, last, gutter, root }: BlockProps) => {
 	useI18n();
 
 	const box = useRef<HTMLDivElement>(null);
 	const near = useNear(box, root);
-	const shown = near ? colours : null;
+	const shown = near ? colors : null;
 	// Each line ends in a line break but the block's last, since the break
 	// between blocks comes from the blocks themselves. That keeps a copy
 	// across blocks to one break a line. An empty last line still takes one,
@@ -172,23 +172,23 @@ const Block = memo(({ first, lines, colours, marked, last, gutter, root }: Block
 });
 Block.displayName = "Block";
 
-// The colours for the whole file, once the worker has them, or null.
-const useColours = (lines: readonly string[], lang: Language | null, wanted: boolean) => {
-	const [colours, setColours] = useState<Lines | null>(null);
+// The colors for the whole file, once the worker has them, or null.
+const useColors = (lines: readonly string[], lang: Language | null, wanted: boolean) => {
+	const [colors, setColors] = useState<Lines | null>(null);
 	useEffect(() => {
 		if (!lang || !wanted) return;
 		let current = true;
 		void highlight(lines.join("\n"), lang, Number.POSITIVE_INFINITY).then((found) => {
-			if (current && found && found.length === lines.length) setColours(found);
+			if (current && found && found.length === lines.length) setColors(found);
 		});
 		return () => {
 			current = false;
 		};
 	}, [lines, lang, wanted]);
-	return colours;
+	return colors;
 };
 
-/** A file's lines, numbered, coloured when it's short enough. */
+/** A file's lines, numbered, colored when it's short enough. */
 export const CodeLines = ({
 	agent,
 	path,
@@ -204,8 +204,8 @@ export const CodeLines = ({
 
 	const scroller = useRef<HTMLDivElement>(null);
 	const lang = languageOf(extensionOf(path));
-	const coloured = colourable({ lines, bytes });
-	const colours = useColours(lines, lang, coloured);
+	const colored = colorable({ lines, bytes });
+	const colors = useColors(lines, lang, colored);
 	const reveal = useReveal(agent, path);
 	const [marked, setMarked] = useState<number | null>(null);
 	const blocks = useMemo(() => {
@@ -228,9 +228,9 @@ export const CodeLines = ({
 
 	return (
 		<div className="flex h-full flex-col">
-			{lang && !coloured ? (
+			{lang && !colored ? (
 				<p className="shrink-0 border-b border-border px-3 py-1.5 text-[11.5px] text-muted-foreground">
-					{t("This file is long, so it shows without colours.")}
+					{t("This file is long, so it shows without colors.")}
 				</p>
 			) : null}
 			<div
@@ -254,9 +254,9 @@ export const CodeLines = ({
 							key={block.first}
 							first={block.first}
 							lines={block.lines}
-							colours={
-								colours
-									? colours.slice(block.first - 1, block.first - 1 + BLOCK)
+							colors={
+								colors
+									? colors.slice(block.first - 1, block.first - 1 + BLOCK)
 									: null
 							}
 							marked={

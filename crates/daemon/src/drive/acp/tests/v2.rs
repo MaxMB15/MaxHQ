@@ -113,7 +113,7 @@ fn a_turn_ends_with_the_idle_state() {
 }
 
 #[test]
-fn a_cancelled_turn_ends_interrupted() {
+fn a_canceled_turn_ends_interrupted() {
     let mut run = Run::v2_turning("Run the tests", PermissionMode::Ask);
     run.feed_all(&v2("command-start.jsonl"));
     run.act(Action::Interrupt {

@@ -199,7 +199,7 @@ describe("applyUpdate", () => {
 		expect(state.order).toEqual(["a", "b", "c"]);
 	});
 
-	it("keeps queued and cancelled messages out of the rows and lists the queue", () => {
+	it("keeps queued and canceled messages out of the rows and lists the queue", () => {
 		const start = run(reset([say("a", 0), sent("q", 1, "queued"), sent("x", 2, "canceled")]));
 		expect(start.rows).toEqual(["a"]);
 		expect(start.queued.map((i) => i.id)).toEqual(["q"]);

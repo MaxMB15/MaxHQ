@@ -364,9 +364,9 @@ pub enum Request {
     ListIgnoredFiles { workspace: WorkspaceId },
     /// Stops a folder's clone and removes what it cloned so far.
     CloneCancel { workspace: WorkspaceId },
-    /// Runs a failed or cancelled clone again.
+    /// Runs a failed or canceled clone again.
     CloneRetry { workspace: WorkspaceId },
-    /// Forgets a folder whose clone failed or was cancelled.
+    /// Forgets a folder whose clone failed or was canceled.
     CloneRemove { workspace: WorkspaceId },
     /// The editors on this machine a workspace can open in.
     #[cfg(feature = "desktop")]

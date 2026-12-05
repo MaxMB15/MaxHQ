@@ -55,7 +55,7 @@ import {
 	useState,
 } from "react";
 
-import { CodeColours } from "@/composer/code-colours";
+import { CodeColors } from "@/composer/code-colors";
 import { useComposerNative } from "@/composer/native";
 import { Spelling } from "@/composer/spelling";
 import { useEditorTyping, useSpellingSwitch } from "@/composer/typing-prefs";
@@ -288,7 +288,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 			Text,
 			UndoRedo,
 			noteLook(visuals.host),
-			CodeColours,
+			CodeColors,
 			IncomingFlash,
 			...(nativeSpelling
 				? [Spelling.configure({ native, on: typing.mode === "native" })]

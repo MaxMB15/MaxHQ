@@ -12,7 +12,7 @@ export type Choice = {
 	readonly pick: () => void;
 	/** Red, for one that throws something away. */
 	readonly destructive?: boolean;
-	/** Greyed out, such as the one already picked. */
+	/** Grayed out, such as the one already picked. */
 	readonly disabled?: boolean;
 };
 
@@ -33,7 +33,7 @@ export const ask = (title: string, choices: readonly Choice[], message?: string)
 /** Closes the sheet without a pick, as Cancel, Back or a tap outside it does. */
 export const dismiss = (): void => asking.setState({ sheet: null });
 
-/** Closes the sheet and runs the choice at `index`, unless it's greyed out. */
+/** Closes the sheet and runs the choice at `index`, unless it's grayed out. */
 export const pickAt = (index: number): void => {
 	const choice = asking.getState().sheet?.choices[index];
 	if (!choice || choice.disabled) return;

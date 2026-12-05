@@ -157,7 +157,7 @@ fn own_dns_name(status: &Status) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Watches until cancelled.
+/// Watches until canceled.
 pub(crate) async fn run(publisher: Publisher, cancel: CancellationToken) {
     let mut model = Model::default();
     let mut backoff = Backoff::new(WATCH_LIMITS);

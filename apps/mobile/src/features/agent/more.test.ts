@@ -58,7 +58,7 @@ const controls = (over: Partial<Agent> = {}) => {
 	return { view, agent: target };
 };
 const labels = (sheet: Sheet) =>
-	sheet.choices.map((c) => (c.disabled ? `${c.label}, greyed` : c.label));
+	sheet.choices.map((c) => (c.disabled ? `${c.label}, grayed` : c.label));
 
 const setup = (answer: ActionResult = { status: "ok", data: { status: "done" } }) => {
 	const calls: [AgentId, string][] = [];
@@ -267,7 +267,7 @@ describe("the More sheet", () => {
 		]);
 	});
 
-	it("lists the permission modes the desktop lists, the running one greyed", () => {
+	it("lists the permission modes the desktop lists, the running one grayed", () => {
 		const { view, agent: target } = controls();
 		const picked: string[] = [];
 		const sheet = permissionSheet(view, target, target.permission!, (mode) =>
@@ -278,7 +278,7 @@ describe("the More sheet", () => {
 			"Runs as Ask first. Auto runs the repo's own test, build and lint scripts without asking. Use it on repos you trust."
 		);
 		expect(labels(sheet)).toEqual([
-			"Ask first, greyed",
+			"Ask first, grayed",
 			"Accept edits",
 			"Auto",
 			"Plan only",
@@ -288,22 +288,22 @@ describe("the More sheet", () => {
 		expect(picked).toEqual(["auto"]);
 	});
 
-	it("greys Auto and Full access, and says where to turn them on, while the switch is off", () => {
+	it("grays Auto and Full access, and says where to turn them on, while the switch is off", () => {
 		const { view, agent: target } = controls();
 		const sheet = permissionSheet(view, target, target.permission!, () => {}, false);
 		expect(sheet.message).toBe(
 			"Runs as Ask first. To pick Auto or Full access from the phone, turn on Let this phone do everything for this device in the Mac's Settings, under Phones."
 		);
 		expect(labels(sheet)).toEqual([
-			"Ask first, greyed",
+			"Ask first, grayed",
 			"Accept edits",
-			"Auto (Needs the switch), greyed",
+			"Auto (Needs the switch), grayed",
 			"Plan only",
-			"Full access (Needs the switch), greyed",
+			"Full access (Needs the switch), grayed",
 		]);
 	});
 
-	it("greys the modes Codex can't run in and says when the CLI runs another", () => {
+	it("grays the modes Codex can't run in and says when the CLI runs another", () => {
 		const { view, agent: target } = controls({
 			vendor: "codex",
 			account: "codex",
@@ -311,7 +311,7 @@ describe("the More sheet", () => {
 		});
 		const sheet = permissionSheet(view, target, target.permission!, () => {});
 		expect(sheet.message).toMatch(/^Runs as Ask first\. You asked for Plan only\./);
-		expect(labels(sheet)).toContain("Plan only (Not in Codex), greyed");
+		expect(labels(sheet)).toContain("Plan only (Not in Codex), grayed");
 	});
 
 	it("asks before Auto the first time, and not once you said yes", () => {
@@ -357,7 +357,7 @@ describe("the More sheet", () => {
 			(next) => opened.push(next)
 		);
 		expect(sheet.message).toBe("Runs Opus on Claude Max.");
-		expect(labels(sheet)).toEqual(["Sonnet (default)", "Opus, greyed", "Move to Codex Plus"]);
+		expect(labels(sheet)).toEqual(["Sonnet (default)", "Opus, grayed", "Move to Codex Plus"]);
 
 		sheet.choices[0]!.pick();
 		sheet.choices[2]!.pick();

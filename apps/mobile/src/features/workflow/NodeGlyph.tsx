@@ -3,7 +3,7 @@
 
 // A workflow node's status as a glyph, drawn as the desktop's from the
 // shared glyph table. Every status has its own shape as well as its color,
-// so it reads in grey, and each says its status to a screen reader unless
+// so it reads in gray, and each says its status to a screen reader unless
 // the row around it says it already.
 
 import { memo } from "react";

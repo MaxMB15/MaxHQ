@@ -37,7 +37,7 @@ const CLAUDE_REFUSAL: &str = "Login failed: That code wasn't accepted. It may be
 /// Codex's link, with placeholders for its query values.
 const CODEX_LINK: &str = "https://auth.openai.com/oauth/authorize?response_type=code&client_id=CLIENT&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&scope=SCOPES&code_challenge=CHALLENGE&code_challenge_method=S256&state=STATE";
 
-/// What `codex login --device-auth` prints, colours and all.
+/// What `codex login --device-auth` prints, colors and all.
 const CODEX_DEVICE: &str = "\nFollow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n\n2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\n   \x1b[94m927R-RA928\x1b[0m\n\n";
 
 /// Cursor's link, with placeholders for its query values.
@@ -72,7 +72,7 @@ fn codex_says() -> String {
     )
 }
 
-/// What `agent login` prints with `NO_OPEN_BROWSER` set, with colours as
+/// What `agent login` prints with `NO_OPEN_BROWSER` set, with colors as
 /// a CLI that ignores `NO_COLOR` would add them.
 fn cursor_says() -> String {
     format!(
@@ -96,7 +96,7 @@ fn claude_codes_link_is_read_once_its_line_ends() {
 }
 
 #[test]
-fn codexs_link_and_device_code_are_read_through_its_colours() {
+fn codexs_link_and_device_code_are_read_through_its_colors() {
     let link = Link {
         url: CODEX_LINK.into(),
         user_code: None,
@@ -120,7 +120,7 @@ fn codexs_link_and_device_code_are_read_through_its_colours() {
 }
 
 #[test]
-fn cursors_link_is_read_through_its_colours_once_its_line_ends() {
+fn cursors_link_is_read_through_its_colors_once_its_line_ends() {
     let lines = whole_lines(cursor_says().as_bytes());
     let link = Link {
         url: CURSOR_LINK.into(),
@@ -404,7 +404,7 @@ async fn a_cursor_sign_in_that_failed_says_what_cursor_said() {
 }
 
 #[tokio::test]
-async fn a_cursor_sign_in_past_its_time_or_cancelled_stops_its_cli() {
+async fn a_cursor_sign_in_past_its_time_or_canceled_stops_its_cli() {
     let dir = TempDir::new();
     // Long enough for macOS to check a new script under load first.
     let quick = Limits {
@@ -512,7 +512,7 @@ async fn a_newer_round_or_a_cancel_stops_the_one_before() {
     assert_eq!(rounds.check(second), refusal(GONE));
     eventually("the second CLI's stop", || !group_runs(dir.path(), 1)).await;
     assert_eq!(rounds.check(third), stands(CliLoginState::Waiting));
-    // Cancelling one that ended is done too.
+    // Canceling one that ended is done too.
     assert_eq!(rounds.cancel(second), ActionOutcome::Done);
 }
 

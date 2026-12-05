@@ -91,7 +91,7 @@ const load = async (): Promise<Tools> => {
 		import("dayjs"),
 	]);
 	dayjs.extend(countDateSteps);
-	// Mermaid takes the app's colours again whenever the theme has changed.
+	// Mermaid takes the app's colors again whenever the theme has changed.
 	let look: Theme | null = null;
 	const setUp = (theme: Theme) => {
 		if (look === theme) return;
@@ -175,7 +175,7 @@ const draw = async (source: string): Promise<Drawing> => {
 	}
 };
 
-// Kept by theme and text, since a drawing has its theme's colours.
+// Kept by theme and text, since a drawing has its theme's colors.
 const drawings = new Map<string, Drawing>();
 const drawing = new Map<string, Promise<Drawing>>();
 let lastDrawing: Promise<unknown> = Promise.resolve();
@@ -203,7 +203,7 @@ export const drawDiagram = (source: string): Promise<Drawing> => {
 		.then(() => draw(source))
 		.then((result) => {
 			drawing.delete(key);
-			// Drawn after the theme changed, it has the other theme's colours.
+			// Drawn after the theme changed, it has the other theme's colors.
 			if (currentTheme() !== theme) return result;
 			if (drawings.size >= KEPT) {
 				const oldest = drawings.keys().next().value;

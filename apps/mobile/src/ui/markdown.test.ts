@@ -272,7 +272,7 @@ describe("markdownPieces", () => {
 });
 
 describe("markdownStyle", () => {
-	it("sets quieter text smaller and in the colour asked for", () => {
+	it("sets quieter text smaller and in the color asked for", () => {
 		const quiet = markdownStyle(false, 0.5, 1, color.mutedForeground);
 		expect(quiet.paragraph?.color).toBe(color.mutedForeground);
 		expect(quiet.paragraph?.fontSize).toBe(12.5);

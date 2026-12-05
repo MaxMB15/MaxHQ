@@ -544,7 +544,7 @@ async fn an_upload_whose_hash_never_matches_gives_up_and_cancels() {
 }
 
 #[tokio::test]
-async fn a_cancelled_upload_ends_and_tells_the_device() {
+async fn a_canceled_upload_ends_and_tells_the_device() {
     let dir = TempDir::new();
     let bytes = pattern(1024 * 1024);
     let (_rig, handle, _events, mut device) = linked(&dir).await;
@@ -566,7 +566,7 @@ async fn a_cancelled_upload_ends_and_tells_the_device() {
         }
     );
 
-    assert_eq!(result, Err(TransferError::Cancelled));
+    assert_eq!(result, Err(TransferError::Canceled));
 }
 
 #[tokio::test]

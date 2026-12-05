@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A terminal's colours, read from the theme's tokens in globals.css, so a
+// A terminal's colors, read from the theme's tokens in globals.css, so a
 // terminal draws in the look the window shows and follows it when it
 // switches. The names are the ones a terminal's theme takes.
 
-/** The 16 colours, each as the token names it after `--terminal-`. */
+/** The 16 colors, each as the token names it after `--terminal-`. */
 const NAMED = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
 
 type Basic = (typeof NAMED)[number];
 type Bright = `bright${Capitalize<Basic>}`;
 
-/** Every colour a terminal draws with, as CSS colours. */
+/** Every color a terminal draws with, as CSS colors. */
 export type TerminalPalette = Readonly<
 	Record<Basic | Bright | "background" | "foreground" | "cursor" | "selectionBackground", string>
 >;
@@ -31,7 +31,7 @@ const TOKENS: readonly (readonly [keyof TerminalPalette, string])[] = [
 	),
 ];
 
-/** One of the 16 colours, by its number, as the theme's token. */
+/** One of the 16 colors, by its number, as the theme's token. */
 export const ansiToken = (index: number): string => {
 	const name = NAMED[index % 8]!;
 	return `var(--terminal-${index < 8 ? name : `bright-${name}`})`;

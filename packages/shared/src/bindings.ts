@@ -1269,7 +1269,7 @@ export type AgentProcess = {
 	 *  When it started, in its device's own units. Only its device reads
 	 *  it: with `pid` it names this process to
 	 *  [`crate::ClientMessage::SignalProcess`], so a reused pid is never
-	 *  signalled.
+	 *  signaled.
 	 */
 	start: number,
 	/**  How long it has run, in milliseconds. */
@@ -2020,7 +2020,7 @@ export type CatalogModel = {
 	repo: string,
 	/**  The repo commit the files are pinned to. */
 	commit: string,
-	/**  The licence, such as "Apache-2.0". */
+	/**  The license, such as "Apache-2.0". */
 	license: string,
 	/**  When the model came out, as `YYYY-MM-DD`. */
 	released: string,
@@ -3028,7 +3028,7 @@ name: string }) & { account?: never; action?: never; address?: never; admission?
 key: IdempotencyKey; 
 /**  The workspace being cloned. */
 workspace: WorkspaceId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never } | 
-/**  Starts a failed or cancelled clone again. */
+/**  Starts a failed or canceled clone again. */
 ({ type: "clone_retry"; 
 /**  Makes a resend after a dropped connection safe. */
 key: IdempotencyKey; 
@@ -4610,7 +4610,7 @@ export type Consent = {
 	access?: AccessAsk | null,
 };
 
-/**  One labelled detail on a consent card, such as `Container: web`. */
+/**  One labeled detail on a consent card, such as `Container: web`. */
 export type ConsentFact = {
 	/**  What it is, such as "Container". */
 	label: string,
@@ -7232,7 +7232,7 @@ message: string } |
 /**
  *  The agent moved to another vendor here, carrying the conversation
  *  over. Pending until the next message takes the conversation to the
- *  new vendor, and cancelled if the agent moves again first. A move
+ *  new vendor, and canceled if the agent moves again first. A move
  *  between Claude and a local model is one too, since a local agent
  *  runs Claude Code with its own config folder.
  */
@@ -10847,9 +10847,9 @@ agent?: AgentId | null } |
 { kind: "list_ignored_files"; workspace: WorkspaceId } | 
 /**  Stops a folder's clone and removes what it cloned so far. */
 { kind: "clone_cancel"; workspace: WorkspaceId } | 
-/**  Runs a failed or cancelled clone again. */
+/**  Runs a failed or canceled clone again. */
 { kind: "clone_retry"; workspace: WorkspaceId } | 
-/**  Forgets a folder whose clone failed or was cancelled. */
+/**  Forgets a folder whose clone failed or was canceled. */
 { kind: "clone_remove"; workspace: WorkspaceId } | 
 /**  The editors on this machine a workspace can open in. */
 { kind: "list_editors" } | 
@@ -12991,7 +12991,7 @@ id: ItemId;
 field: TextField; 
 /**  The text to add. */
 text: string } | 
-/**  Takes the item out, such as a queued message you cancelled. */
+/**  Takes the item out, such as a queued message you canceled. */
 { type: "remove"; 
 /**  The item to take out. */
 id: ItemId };

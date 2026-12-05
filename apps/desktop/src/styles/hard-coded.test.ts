@@ -34,8 +34,8 @@ const ALLOWED: ReadonlyMap<string, string> = new Map([
 	// The count sits on the Windows taskbar, which follows the system's
 	// theme, not the app's, so it keeps the system's red disc.
 	["src/native/dock-badge.ts", "the taskbar overlay's count"],
-	// The code theme's colours, each mapped to a token.
-	["src/agent-view/highlight-worker.ts", "the code theme's colours"],
+	// The code theme's colors, each mapped to a token.
+	["src/agent-view/highlight-worker.ts", "the code theme's colors"],
 ]);
 
 const NAMED =

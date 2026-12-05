@@ -220,7 +220,7 @@ impl Ctx {
 impl Drop for Ctx {
     fn drop(&mut self) {
         // A holder counts as this test's only while it holds the lock in
-        // this test's own folder, so nothing else is ever signalled.
+        // this test's own folder, so nothing else is ever signaled.
         let running = || -> Vec<(PathBuf, i32)> {
             let Ok(entries) = fs::read_dir(&self.dirs.sessions) else {
                 return Vec::new();
@@ -833,7 +833,7 @@ pub(crate) async fn end_leaves_a_holder_it_cant_confirm(ctx: Ctx) {
         matches!(&ended, Ended::Unconfirmed { pid: Some(pid), .. } if *pid == holder),
         "{ended:?}"
     );
-    // Nothing was signalled.
+    // Nothing was signaled.
     echo(&mut connection, "still here").await;
     connection
         .writer

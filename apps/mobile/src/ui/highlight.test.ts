@@ -62,7 +62,7 @@ describe("tokenizeSliced", () => {
 		expect(lines.map((line) => line.map((t) => t.content).join(""))).toEqual(CODE.split("\n"));
 	});
 
-	it("takes the app's code colours", async () => {
+	it("takes the app's code colors", async () => {
 		const lines = await tokenizeSliced(shiki, "# note\nx = 'a'", "python", {
 			pause: now,
 			colors: { "#8b949e": "#010203" },
@@ -83,7 +83,7 @@ describe("tokenizeSliced", () => {
 });
 
 describe("engineFor", () => {
-	it("colours code the same with guessed group places", async () => {
+	it("colors code the same with guessed group places", async () => {
 		const options = { pause: now, step: () => 500 };
 		const sample = `${CODE}\ndef f(x: int) -> str:\n\treturn f"{x!r}"  # done\n`;
 		for (const lang of ["typescript", "python"]) {

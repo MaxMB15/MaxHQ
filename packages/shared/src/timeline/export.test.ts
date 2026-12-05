@@ -57,7 +57,7 @@ describe("conversationMarkdown", () => {
 		expect(text).toBe("## You\n\nGo\n\n## Codex\n\n- Read `a.ts`\n\n## You\n\nAgain\n");
 	});
 
-	it("skips messages still queued or cancelled, and what it doesn't export", () => {
+	it("skips messages still queued or canceled, and what it doesn't export", () => {
 		const text = conversationMarkdown(
 			[
 				you("Sent"),

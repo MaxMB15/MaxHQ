@@ -57,7 +57,7 @@ const fakeSource = (results: { pasted?: ActionResult; found?: ActionResult } = {
 		pasted: [] as unknown[][],
 		found: [] as unknown[][],
 		uploads: [] as Going[],
-		cancelled: [] as TransferId[],
+		canceled: [] as TransferId[],
 	};
 	return {
 		calls,
@@ -88,7 +88,7 @@ const fakeSource = (results: { pasted?: ActionResult; found?: ActionResult } = {
 					});
 				}),
 			cancelTransfer: async (transfer: TransferId) => {
-				calls.cancelled.push(transfer);
+				calls.canceled.push(transfer);
 			},
 		} as never,
 	};
@@ -314,7 +314,7 @@ describe("createStaging, to a device that takes uploads", () => {
 		calls.uploads[0]?.progress(0, MAX_BYTES + 1);
 		expect(staging.getState().files[0]).toMatchObject({ state: "failed", error: TOO_LARGE });
 		await tick();
-		expect(calls.cancelled).toEqual(["t1"]);
+		expect(calls.canceled).toEqual(["t1"]);
 	});
 
 	it("stops the upload of a file taken out of the box", async () => {
@@ -330,7 +330,7 @@ describe("createStaging, to a device that takes uploads", () => {
 		calls.uploads[1]?.progress(10, 100);
 		calls.uploads[1]?.finish(staged(ref("u2", "photo.jpg")));
 		await tick();
-		expect(calls.cancelled).toEqual(["t1", "t2"]);
+		expect(calls.canceled).toEqual(["t1", "t2"]);
 		expect(staging.getState().files).toEqual([]);
 	});
 });

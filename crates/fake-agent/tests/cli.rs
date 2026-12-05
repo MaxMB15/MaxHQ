@@ -49,7 +49,7 @@ fn replay_writes_the_recorded_output() {
 }
 
 #[test]
-fn info_summarises_a_recording() {
+fn info_summarizes_a_recording() {
     let output = run(&["info", FIXTURE]);
     assert!(output.status.success(), "{output:?}");
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();

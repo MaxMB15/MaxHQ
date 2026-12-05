@@ -505,7 +505,7 @@ describe("OpenRouter in the Servers card", () => {
 	});
 
 	it("cancels a round that waits, and one whose form closes", async () => {
-		// A round that waits until it's cancelled, however slow the run is.
+		// A round that waits until it's canceled, however slow the run is.
 		let stop: (() => void) | null = null;
 		const source = renderPage(
 			mock((s) => ({
@@ -515,7 +515,7 @@ describe("OpenRouter in the Servers card", () => {
 						stop = () =>
 							resolve({
 								status: "error",
-								error: { kind: "failed", message: "You cancelled the sign-in" },
+								error: { kind: "failed", message: "You canceled the sign-in" },
 							});
 					}),
 				cancelSignIn: async () => {
@@ -529,7 +529,7 @@ describe("OpenRouter in the Servers card", () => {
 		fireEvent.click(form.getByRole("button", { name: "Sign in with OpenRouter" }));
 		fireEvent.click(await form.findByRole("button", { name: "Cancel the sign-in" }));
 		expect(cancel).toHaveBeenCalledTimes(1);
-		// A cancelled round says nothing and starts over.
+		// A canceled round says nothing and starts over.
 		expect(
 			await form.findByRole("button", { name: "Sign in with OpenRouter" })
 		).toBeInTheDocument();

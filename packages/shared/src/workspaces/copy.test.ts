@@ -143,7 +143,7 @@ describe("copy targets", () => {
 		);
 	});
 
-	it("greys out devices that can't take a copy", () => {
+	it("grays out devices that can't take a copy", () => {
 		const options = targetChoices(viewOf(), (d) => d !== "dev-mac");
 		expect(options.map((o) => [o.label, o.detail, !!o.disabled])).toEqual([
 			["devbox", "Container or folder", false],
@@ -207,7 +207,7 @@ describe("clones", () => {
 		expect(cloneLabel({ state: "failed", reason: "repository not found" })).toBe(
 			"Clone failed: Repository not found"
 		);
-		expect(cloneLabel({ state: "canceled" })).toBe("Clone cancelled");
+		expect(cloneLabel({ state: "canceled" })).toBe("Clone canceled");
 		expect(cloneLabel(null)).toBeNull();
 	});
 

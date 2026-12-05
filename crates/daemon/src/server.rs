@@ -4761,7 +4761,7 @@ pub(crate) mod tests {
         // and it reads the same.
         let mut out = Vec::new();
         let accept = ClientMessage::AcceptLicense {
-            key: IdempotencyKey::derive("licence"),
+            key: IdempotencyKey::derive("license"),
             license: "android-sdk-license".into(),
             text_sha256: "0".repeat(64),
         };

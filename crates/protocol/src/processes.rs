@@ -22,7 +22,7 @@ pub struct AgentProcess {
     /// When it started, in its device's own units. Only its device reads
     /// it: with `pid` it names this process to
     /// [`crate::ClientMessage::SignalProcess`], so a reused pid is never
-    /// signalled.
+    /// signaled.
     #[specta(type = specta_typescript::Number)]
     pub start: u64,
     /// How long it has run, in milliseconds.

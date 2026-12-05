@@ -167,18 +167,18 @@ export const headerSaveText = (
 /** Lines in each block of the list. */
 export const BLOCK = 200;
 
-/** A run of a file's lines, drawn as one row of the list, with its colours when they're ready. */
+/** A run of a file's lines, drawn as one row of the list, with its colors when they're ready. */
 export type LineBlock = {
 	/** The number of the block's first line. */
 	readonly first: number;
 	readonly lines: readonly string[];
-	readonly colours: Lines | null;
+	readonly colors: Lines | null;
 };
 
-/** A file's lines in blocks of `size`, each with its share of the colours. */
+/** A file's lines in blocks of `size`, each with its share of the colors. */
 export const lineBlocks = (
 	lines: readonly string[],
-	colours: Lines | null,
+	colors: Lines | null,
 	size = BLOCK
 ): LineBlock[] => {
 	const all: LineBlock[] = [];
@@ -186,7 +186,7 @@ export const lineBlocks = (
 		all.push({
 			first: at + 1,
 			lines: lines.slice(at, at + size),
-			colours: colours ? colours.slice(at, at + size) : null,
+			colors: colors ? colors.slice(at, at + size) : null,
 		});
 	}
 	return all;
@@ -208,7 +208,7 @@ export const shownLine = (line: string): string => {
 	return flat.length > LONGEST ? `${flat.slice(0, LONGEST)}…` : flat;
 };
 
-/** A line's colours as the list draws them, with its tabs and its cut as `shownLine` makes them. */
+/** A line's colors as the list draws them, with its tabs and its cut as `shownLine` makes them. */
 export const shownTokens = (tokens: readonly Token[]): readonly Token[] => {
 	const shown: Token[] = [];
 	let left = LONGEST;

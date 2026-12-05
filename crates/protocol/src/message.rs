@@ -1115,7 +1115,7 @@ pub enum ClientMessage {
         /// The workspace being cloned.
         workspace: WorkspaceId,
     },
-    /// Starts a failed or cancelled clone again.
+    /// Starts a failed or canceled clone again.
     CloneRetry {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,

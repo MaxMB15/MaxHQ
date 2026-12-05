@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A command's output with its terminal colour codes drawn as styled runs
+// A command's output with its terminal color codes drawn as styled runs
 // of text, a line at a time, so a view can show only its last lines.
 
 import { type CSSProperties, Fragment } from "react";
@@ -22,7 +22,7 @@ export const ansiLines = (output: string): AnsiSpan[][] => {
 	return body === "" ? [] : ansiBlocks(parseAnsi(body), 1);
 };
 
-// The shared reader names the 16 colours by their dark values. Draw them
+// The shared reader names the 16 colors by their dark values. Draw them
 // with the theme's terminal tokens, so they read in light too.
 const THEMED = new Map(Array.from({ length: 16 }, (_, i) => [paletteColor(i), ansiToken(i)]));
 const themed = (color: string): string => THEMED.get(color) ?? color;
@@ -38,7 +38,7 @@ const styleOf = (style: AnsiStyle): CSSProperties | undefined => {
 	return Object.keys(css).length > 0 ? css : undefined;
 };
 
-/** Lines of output in their colours, one line break between each. */
+/** Lines of output in their colors, one line break between each. */
 export const AnsiLines = ({ lines }: { lines: readonly AnsiSpan[][] }) =>
 	lines.map((spans, line) => (
 		// Lines and runs have no identity but their place in the output.

@@ -10,8 +10,8 @@ import { CODE_COLORS, tokenize } from "./highlight-worker";
 
 const TOKEN = /^var\((--code-[\w-]+)\)$/;
 
-describe("highlighted code's colours", () => {
-	it("stand each of the code theme's colours for a token both themes have", () => {
+describe("highlighted code's colors", () => {
+	it("stand each of the code theme's colors for a token both themes have", () => {
 		const used = [
 			codeTheme.colors?.["editor.foreground"],
 			...(codeTheme.tokenColors ?? []).map((rule) => rule.settings.foreground),
@@ -23,7 +23,7 @@ describe("highlighted code's colours", () => {
 		}
 	});
 
-	it("keep the code theme's colours in the dark theme", () => {
+	it("keep the code theme's colors in the dark theme", () => {
 		for (const [color, value] of Object.entries(CODE_COLORS)) {
 			const name = TOKEN.exec(value)![1]!;
 			if (name !== "--code-text") expect(tokenValue("dark", name), name).toBe(color);

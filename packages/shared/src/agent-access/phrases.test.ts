@@ -26,7 +26,7 @@ describe("suggestLevel in English", () => {
 	});
 
 	it("stays at Read without a phrase", () => {
-		expect(suggestLevel("Summarise what ", "en")).toEqual({
+		expect(suggestLevel("Summarize what ", "en")).toEqual({
 			level: "read",
 			hit: null,
 			negated: false,
@@ -53,7 +53,7 @@ describe("suggestLevel in English", () => {
 	});
 
 	it("reads only the last clause", () => {
-		expect(level("Stop. Then summarise ")).toBe("read");
+		expect(level("Stop. Then summarize ")).toBe("read");
 		expect(level("Don't touch it; ask ")).toBe("control");
 	});
 });

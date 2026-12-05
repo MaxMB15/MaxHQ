@@ -100,7 +100,7 @@ export const cloneLabel = (clone: CloneState | null): string | null => {
 				sentence_clone_reason: sentence(clone.reason),
 			});
 		case "canceled":
-			return t("Clone cancelled");
+			return t("Clone canceled");
 	}
 };
 
@@ -133,7 +133,7 @@ export const cloneWording = (clone: CloneState): { title: string; body: string }
 			};
 		case "canceled":
 			return {
-				title: t("Clone cancelled"),
+				title: t("Clone canceled"),
 				body: t("Retry runs it again, and Remove forgets the folder."),
 			};
 	}
@@ -429,7 +429,7 @@ export const workspaceHosts = (view: ViewState): DeviceId[] =>
 		.map((d) => d.id)
 		.sort((a, b) => deviceName(view, a).localeCompare(deviceName(view, b)));
 
-/** The devices a new workspace can go on, with the ones not connected greyed out. */
+/** The devices a new workspace can go on, with the ones not connected grayed out. */
 export const hostChoices = (view: ViewState, live: (device: DeviceId) => boolean): Option[] =>
 	workspaceHosts(view).map((id) => {
 		const host = view.tables.device.get(id)?.workspace_host;

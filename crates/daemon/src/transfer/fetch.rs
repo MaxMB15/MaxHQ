@@ -128,7 +128,7 @@ async fn pump(task: &mut Task, walk: Walk) -> Result<Option<End>, Failure> {
                 task.send(manifest.clone()).await;
                 fresh = true;
             }
-            Event::Cancel => return Ok(Some(End::Cancelled)),
+            Event::Cancel => return Ok(Some(End::Canceled)),
             _ => debug!("dropped an event a download doesn't take"),
         }
     }
@@ -242,7 +242,7 @@ async fn from_guest(
             }
             Event::Cancel => {
                 link.cancel(transfer).await;
-                return Ok(Some(End::Cancelled));
+                return Ok(Some(End::Canceled));
             }
             Event::Guest(FromGuest::Credit { .. } | FromGuest::Stored(_))
             | Event::ClientChunk(_) => debug!("dropped an event a download doesn't take"),

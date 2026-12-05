@@ -541,9 +541,9 @@ export type DataSource = HelperCalls & {
 	) => Promise<CopiedProject>;
 	/** Stops a folder's clone and removes what it cloned so far. */
 	readonly cancelClone: (workspace: WorkspaceId) => Promise<ActionResult>;
-	/** Runs a failed or cancelled clone again. */
+	/** Runs a failed or canceled clone again. */
 	readonly retryClone: (workspace: WorkspaceId) => Promise<ActionResult>;
-	/** Forgets a folder whose clone failed or was cancelled. */
+	/** Forgets a folder whose clone failed or was canceled. */
 	readonly removeClone: (workspace: WorkspaceId) => Promise<ActionResult>;
 	/**
 	 * Where an editor stands with a container workspace over SSH: whether
@@ -1246,7 +1246,7 @@ export type DataSource = HelperCalls & {
 		place: ToolPlace,
 		confirmUnchecked: boolean
 	) => Promise<ActionResult>;
-	/** Accepts a licence an install on `device` waits on, as read. */
+	/** Accepts a license an install on `device` waits on, as read. */
 	readonly acceptLicense: (
 		device: DeviceId,
 		license: string,

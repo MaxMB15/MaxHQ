@@ -43,7 +43,7 @@ pub fn run(key_file: &Path) -> ExitCode {
         eprintln!("maxd mcp: can't tell where maxd's socket is");
         return ExitCode::FAILURE;
     };
-    // The read of stdin can't be cancelled, and a runtime dropped the
+    // The read of stdin can't be canceled, and a runtime dropped the
     // usual way waits for it, so the process would stay up after an
     // error until stdin sent a line. This one goes down without waiting.
     let served = maxhq_os::rt::block_on(async {

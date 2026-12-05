@@ -44,7 +44,7 @@ export const Hint = ({ children, warn }: { children: ReactNode; warn?: boolean }
 	<Text style={[styles.hint, warn && styles.warn]}>{children}</Text>
 );
 
-/** A labelled text field. */
+/** A labeled text field. */
 export const TextField = ({
 	label,
 	value,

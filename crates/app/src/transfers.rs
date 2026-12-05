@@ -495,7 +495,7 @@ fn ready(
             CloneState::Failed { reason } => Some(Err(CommandError::Failed {
                 message: reason.clone(),
             })),
-            CloneState::Canceled => fail("The clone was cancelled"),
+            CloneState::Canceled => fail("The clone was canceled"),
         };
     }
     let Some(managed) = &found.managed else {
@@ -742,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_transfer_stops_and_its_report_hears_it_failed() {
+    fn a_canceled_transfer_stops_and_its_report_hears_it_failed() {
         let (h, _, _) = two_devices();
         h.fake.record().hold = true;
         let (report, heard) = recording();
@@ -763,7 +763,7 @@ mod tests {
         assert_eq!(
             outcome,
             Err(CommandError::Failed {
-                message: "Cancelled".into()
+                message: "Canceled".into()
             })
         );
         assert_eq!(states(&heard), ["uploading", "failed"]);
@@ -1317,7 +1317,7 @@ mod tests {
         assert_eq!(
             block_on(copy()),
             Err(CommandError::Failed {
-                message: "The clone was cancelled".into()
+                message: "The clone was canceled".into()
             })
         );
         let calls = h.fake.calls();

@@ -10,5 +10,5 @@ export const stepPicture = (index: number, count: number, delta: number): number
 	Math.min(Math.max(index + delta, 0), Math.max(count - 1, 0));
 
 /** The pictures either side of `index`, to fetch ahead of a step. */
-export const pictureNeighbours = (index: number, count: number): readonly number[] =>
+export const pictureNeighbors = (index: number, count: number): readonly number[] =>
 	[index - 1, index + 1].filter((i) => i >= 0 && i < count);

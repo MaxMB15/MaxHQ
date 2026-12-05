@@ -4,7 +4,7 @@
 // The Models card of the Local models page: the catalog a device can run,
 // best pick first. Each model shows its file's quantization and size, how
 // well it fits the device's GPU and how fast it should run there, its
-// licence and published scores, and its notes behind a disclosure. Its
+// license and published scores, and its notes behind a disclosure. Its
 // buttons download, pause, resume, load, unload or delete the file through
 // the device's `maxd`, and Delete asks first, naming the space it frees.
 

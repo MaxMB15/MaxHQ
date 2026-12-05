@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Idempotency keys. `maxd` acts on a key once. A repeat while the action
-//! runs waits for the same outcome, and a repeat afterwards gets it at once.
+//! runs waits for the same outcome, and a repeat afterward gets it at once.
 
 use std::collections::{HashMap, VecDeque};
 

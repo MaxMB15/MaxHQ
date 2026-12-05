@@ -74,11 +74,11 @@ const put = (key: string, state: MediaState | null) =>
 		return { media: next };
 	});
 
-// A fetch on its way, or waiting its turn while `go` is set. Cancelling
+// A fetch on its way, or waiting its turn while `go` is set. Canceling
 // marks it, so the progress and the result that still come in change nothing.
 type Job = {
 	transfer: TransferId | null;
-	cancelled: boolean;
+	canceled: boolean;
 	size: number | null;
 	limit: number;
 	go: (() => void) | null;
@@ -168,7 +168,7 @@ export const loadMedia = async (
 	if (now?.state === "ready" || (now?.state === "large" && now.size > limit)) return;
 	const job: Job = {
 		transfer: null,
-		cancelled: false,
+		canceled: false,
 		size: now?.state === "large" ? now.size : null,
 		limit,
 		go: null,
@@ -178,7 +178,7 @@ export const loadMedia = async (
 	const turn = sight ? room(job) : null;
 	if (turn) {
 		await turn;
-		if (job.cancelled) {
+		if (job.canceled) {
 			done(job);
 			return;
 		}
@@ -188,8 +188,8 @@ export const loadMedia = async (
 		result = await source.media(agent, path, job.limit, anyway, (progress) => {
 			const first = job.transfer === null;
 			job.transfer = progress.transfer;
-			// Cancelled before the transfer had a name, so it stops now.
-			if (job.cancelled) {
+			// Canceled before the transfer had a name, so it stops now.
+			if (job.canceled) {
 				if (first) void source.cancelTransfer(progress.transfer);
 				return;
 			}
@@ -206,7 +206,7 @@ export const loadMedia = async (
 		};
 	}
 	done(job);
-	if (job.cancelled) return;
+	if (job.canceled) return;
 	jobs.delete(key);
 	if (result.status === "error") {
 		put(key, { state: "failed", reason: errorText(result.error) });
@@ -223,7 +223,7 @@ export const loadMedia = async (
 	}
 };
 
-// A device's message as a sentence: capitalised, with a full stop.
+// A device's message as a sentence: capitalized, with a period.
 const sentence = (message: string): string => {
 	const text = message.trim();
 	if (!text) return "";
@@ -236,7 +236,7 @@ export const cancelMedia = (source: DataSource, agent: AgentId, path: string): v
 	const key = keyFor(agent, path);
 	const job = jobs.get(key);
 	if (!job) return;
-	job.cancelled = true;
+	job.canceled = true;
 	jobs.delete(key);
 	unqueue(job);
 	if (job.transfer) void source.cancelTransfer(job.transfer);
@@ -286,7 +286,7 @@ export const useMedia = (agent: AgentId, path: string, anyway = false): MediaSta
 
 /** Forgets every picture and video, for tests. */
 export const clearMedia = (): void => {
-	for (const job of jobs.values()) job.cancelled = true;
+	for (const job of jobs.values()) job.canceled = true;
 	jobs.clear();
 	onSight.clear();
 	for (const job of waiting.splice(0)) release(job);

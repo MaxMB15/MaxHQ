@@ -794,7 +794,7 @@ impl Mover {
     }
 }
 
-/// `reason` as a sentence, ending in a full stop.
+/// `reason` as a sentence, ending in a period.
 fn sentence(reason: &str) -> String {
     let reason = reason.trim_end();
     if reason.ends_with(['.', '!', '?']) {

@@ -3,7 +3,7 @@
 // Portions copyright (c) 2026 T3 Tools Inc., see THIRD_PARTY_NOTICES
 
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: the daemon's
-// environment, with its idle timeout off and no update notice or colour;
+// environment, with its idle timeout off and no update notice or color;
 // `daemon.json` with its port and token; a 2 second `/health` check of the
 // one there before starting another; `devices --json` to start it, since
 // there's no `daemon start`; 30 seconds for it to come up, looking every

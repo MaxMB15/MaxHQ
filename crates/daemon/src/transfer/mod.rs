@@ -404,7 +404,7 @@ enum End {
         outcome: ActionOutcome,
     },
     /// The client gave up.
-    Cancelled,
+    Canceled,
 }
 
 impl End {
@@ -1250,8 +1250,8 @@ impl Task {
                 self.failed(failure).await;
                 outcome.clone()
             }
-            End::Cancelled => ActionOutcome::Refused {
-                reason: "the transfer was cancelled".to_owned(),
+            End::Canceled => ActionOutcome::Refused {
+                reason: "the transfer was canceled".to_owned(),
             },
         };
         self.send(ServerMessage::ActionResult { key, outcome })

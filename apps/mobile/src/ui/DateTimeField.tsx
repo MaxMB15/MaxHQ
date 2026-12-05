@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A labelled date or time field with the phone's own picker, on the
+// A labeled date or time field with the phone's own picker, on the
 // phone's clock: on iOS the compact picker, which opens its calendar or
 // clock in place and names months and days in MaxHQ's language with the
 // phone's region; on Android a box with the value in MaxHQ's language that

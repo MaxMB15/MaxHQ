@@ -111,7 +111,7 @@ describe("saveWhenReady", () => {
 		localStorage.setItem(EXPORT_FOLDER_KEY, "/Users/me/Notes");
 		answer = null;
 		await expect(saveWhenReady(Promise.resolve("text"), "Chat")).resolves.toEqual({
-			step: "cancelled",
+			step: "canceled",
 		});
 		expect(localStorage.getItem(EXPORT_FOLDER_KEY)).toBe("/Users/me/Notes");
 	});

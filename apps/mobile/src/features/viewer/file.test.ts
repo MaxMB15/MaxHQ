@@ -187,17 +187,17 @@ describe("where Save's progress shows", () => {
 describe("lineBlocks", () => {
 	const token = (content: string) => ({ content, color: "#fff" });
 
-	it("splits the lines into numbered blocks with their colours", () => {
+	it("splits the lines into numbered blocks with their colors", () => {
 		const lines = ["a", "b", "c", "d", "e"];
-		const colours: Lines = lines.map((line) => [token(line)]);
-		const blocks = lineBlocks(lines, colours, 2);
+		const colors: Lines = lines.map((line) => [token(line)]);
+		const blocks = lineBlocks(lines, colors, 2);
 		expect(blocks.map((block) => block.first)).toEqual([1, 3, 5]);
 		expect(blocks.map((block) => block.lines)).toEqual([["a", "b"], ["c", "d"], ["e"]]);
-		expect(blocks[1]?.colours).toEqual([[token("c")], [token("d")]]);
+		expect(blocks[1]?.colors).toEqual([[token("c")], [token("d")]]);
 	});
 
-	it("gives blocks without colours until they're ready, and none for no lines", () => {
-		expect(lineBlocks(["a"], null)).toEqual([{ first: 1, lines: ["a"], colours: null }]);
+	it("gives blocks without colors until they're ready, and none for no lines", () => {
+		expect(lineBlocks(["a"], null)).toEqual([{ first: 1, lines: ["a"], colors: null }]);
 		expect(lineBlocks([], null)).toEqual([]);
 	});
 });
@@ -211,7 +211,7 @@ describe("a line as the list draws it", () => {
 		]);
 	});
 
-	it("cuts a very long line, and its colours at the same place", () => {
+	it("cuts a very long line, and its colors at the same place", () => {
 		const long = "a".repeat(LONGEST + 10);
 		expect(shownLine(long)).toBe(`${"a".repeat(LONGEST)}…`);
 		expect(shownLine("a".repeat(LONGEST))).toBe("a".repeat(LONGEST));

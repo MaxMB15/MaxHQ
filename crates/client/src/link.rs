@@ -429,7 +429,7 @@ impl Failure {
 /// How an attempt ended.
 enum Step {
     /// The handle dropped.
-    Cancelled,
+    Canceled,
     /// It never connected.
     Failed(Failure),
     /// It connected and later dropped.
@@ -457,7 +457,7 @@ enum Wake {
 /// How a connected session ended.
 enum End {
     /// The handle dropped.
-    Cancelled,
+    Canceled,
     /// The connection closed or failed.
     Dropped {
         /// Why.
@@ -949,7 +949,7 @@ impl Task {
             }
             self.attempt += 1;
             let failure = match self.attempt(kind).await {
-                Step::Cancelled => return,
+                Step::Canceled => return,
                 Step::Suspended => {
                     self.attempt = 0;
                     self.set_state(LinkState::Unknown).await;
@@ -1053,7 +1053,7 @@ impl Task {
         }
         drop(wire);
         match end {
-            End::Cancelled => Step::Cancelled,
+            End::Canceled => Step::Canceled,
             End::Suspended => Step::Suspended,
             End::Refused(reason) => Step::Failed(Failure::refused(reason)),
             End::Dropped { reason, quiet } => {
@@ -1262,7 +1262,7 @@ impl Task {
         let mut answered: Option<Failure> = None;
         let failure = loop {
             tokio::select! {
-                () = self.cancel.cancelled() => return Err(Step::Cancelled),
+                () = self.cancel.cancelled() => return Err(Step::Canceled),
                 () = &mut next, if waiting.len() > 0 => {
                     running.extend(waiting.next().map(start));
                     next.as_mut().reset(Instant::now() + stagger);
@@ -1319,7 +1319,7 @@ impl Task {
     ) -> Result<(Wire, ServerHello), Step> {
         let transport = Arc::clone(&self.shared.transport);
         let dialed = tokio::select! {
-            () = self.cancel.cancelled() => return Err(Step::Cancelled),
+            () = self.cancel.cancelled() => return Err(Step::Canceled),
             dialed = transport.dial(
                 &self.link.route,
                 self.route.config.as_ref(),
@@ -1339,7 +1339,7 @@ impl Task {
         );
         let timing = self.shared.timing;
         let hello = tokio::select! {
-            () = self.cancel.cancelled() => return Err(Step::Cancelled),
+            () = self.cancel.cancelled() => return Err(Step::Canceled),
             hello = tokio::time::timeout(timing.handshake, handshake(&mut wire, &self.shared)) => hello,
         };
         let hello = match hello {
@@ -1404,7 +1404,7 @@ impl Task {
         loop {
             let deadline = probe.into_iter().chain(resync).min();
             tokio::select! {
-                () = self.cancel.cancelled() => return End::Cancelled,
+                () = self.cancel.cancelled() => return End::Canceled,
                 message = wire.inbound.next() => {
                     let message = match message {
                         Ok(message) => message,

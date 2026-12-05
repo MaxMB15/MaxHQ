@@ -31,7 +31,7 @@ const show = (props: Partial<Parameters<typeof ZoomPicture>[0]> = {}) => {
 const level = () => screen.getByRole("button", { name: "Actual size" }).textContent;
 
 describe("a picture that zooms", () => {
-	it("opens fitted and centred", () => {
+	it("opens fitted and centered", () => {
 		const { image } = show();
 		expect(level()).toBe("25%");
 		expect(image.style.transform).toBe("translate3d(0px, 150px, 0) scale(0.25)");

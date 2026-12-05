@@ -6,7 +6,7 @@
 //! kind the viewer opens, and be no larger than the viewer takes. A path
 //! outside the agent's folders is checked only by its name, until the user
 //! picks Show anyway. Nothing here reads the file's bytes. A file in a container is checked from the
-//! manifest its guest sends for a download, which is then cancelled.
+//! manifest its guest sends for a download, which is then canceled.
 
 use std::path::{Component, Path, PathBuf};
 

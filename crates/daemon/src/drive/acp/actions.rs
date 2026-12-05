@@ -239,7 +239,7 @@ impl AcpSession {
             fx,
         );
         self.turn = Some(Turn {
-            cancelling: false,
+            canceling: false,
             timed_out: false,
         });
         self.touch(at);

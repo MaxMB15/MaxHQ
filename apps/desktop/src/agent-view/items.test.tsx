@@ -1063,9 +1063,9 @@ describe("limit wait card", () => {
 			source
 		);
 		// What maxd sends once the waiting message is taken back: the message
-		// cancelled, and the wait no longer resuming.
+		// canceled, and the wait no longer resuming.
 		const takenBack = () => {
-			const cancelled = step(
+			const canceled = step(
 				"q1",
 				{
 					kind: "user_message",
@@ -1081,7 +1081,7 @@ describe("limit wait card", () => {
 					applyUpdate(timeline.getState(), {
 						type: "events",
 						seq: 2,
-						events: [{ type: "upsert", item: cancelled }],
+						events: [{ type: "upsert", item: canceled }],
 					})
 				);
 			});

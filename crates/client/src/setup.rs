@@ -589,7 +589,7 @@ impl<'a, R: Run> Setup<'a, R> {
         Ok((keys, true))
     }
 
-    /// Runs `script` in `sh` on the device with `args`, as `$1` onwards:
+    /// Runs `script` in `sh` on the device with `args`, as `$1` onward:
     /// over your own login, or in the WSL distro.
     async fn linux(
         &self,

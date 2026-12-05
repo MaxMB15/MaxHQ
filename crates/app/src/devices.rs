@@ -457,7 +457,7 @@ impl LinkControl for LinkHandle {
         let report = move |progress| on_progress(progress);
         let mut results = LinkHandle::upload(self, target, vec![path], report).await;
         // One path gives one result.
-        results.pop().unwrap_or(Err(TransferError::Cancelled))
+        results.pop().unwrap_or(Err(TransferError::Canceled))
     }
 
     async fn upload_bytes(
@@ -3178,7 +3178,7 @@ pub(crate) mod tests {
         /// The opens of each timeline on each link not yet matched by a
         /// close. As in the client, a close with none open does nothing.
         open: BTreeMap<(LinkId, AgentId), usize>,
-        /// Holds each upload or download until it's cancelled, when set.
+        /// Holds each upload or download until it's canceled, when set.
         pub(crate) hold: bool,
         /// The transfers held, each with its link and what wakes it.
         pub(crate) held: BTreeMap<TransferId, (LinkId, Arc<tokio::sync::Notify>)>,
@@ -3231,7 +3231,7 @@ pub(crate) mod tests {
     }
 
     /// Runs a fake transfer of four bytes on `link`, held until it's
-    /// cancelled when the record says so.
+    /// canceled when the record says so.
     async fn fake_transfer(
         record: &Mutex<Record>,
         link: LinkId,
@@ -3252,17 +3252,17 @@ pub(crate) mod tests {
         let held = {
             let mut record = record.lock().unwrap();
             if record.hold {
-                let cancelled = Arc::new(tokio::sync::Notify::new());
-                record.held.insert(transfer, (link, cancelled.clone()));
-                Some(cancelled)
+                let canceled = Arc::new(tokio::sync::Notify::new());
+                record.held.insert(transfer, (link, canceled.clone()));
+                Some(canceled)
             } else {
                 None
             }
         };
-        if let Some(cancelled) = held {
-            cancelled.notified().await;
+        if let Some(canceled) = held {
+            canceled.notified().await;
             step(0, TransferState::Failed);
-            return Err(TransferError::Cancelled);
+            return Err(TransferError::Canceled);
         }
         step(4, TransferState::Done);
         Ok(())
@@ -3793,10 +3793,10 @@ pub(crate) mod tests {
         fn cancel_transfer(&self, transfer: TransferId) {
             let mut record = self.record.lock().unwrap();
             record.calls.push((self.id, Call::Cancel(transfer)));
-            if let Some((link, cancelled)) = record.held.get(&transfer)
+            if let Some((link, canceled)) = record.held.get(&transfer)
                 && *link == self.id
             {
-                cancelled.notify_one();
+                canceled.notify_one();
             }
         }
 

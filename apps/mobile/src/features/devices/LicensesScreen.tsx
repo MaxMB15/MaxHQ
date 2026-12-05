@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The licences a device's installs wait on, each in full with Accept, as
+// The licenses a device's installs wait on, each in full with Accept, as
 // the desktop's dialog shows them. Accept sends the text's SHA-256 as
-// read, so a licence that changed since asks again rather than being
+// read, so a license that changed since asks again rather than being
 // accepted unseen. Accepting works from any phone, without the Mac's switch.
 
 import { useI18n } from "@maxhq/shared/i18n";
@@ -11,7 +11,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { memo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { type LicenceAsk, pendingLicences, toolName } from "@maxhq/shared/hosts/tools";
+import { type LicenseAsk, pendingLicenses, toolName } from "@maxhq/shared/hosts/tools";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
@@ -20,37 +20,37 @@ import { Button } from "../../ui/Button";
 import { Header } from "../../ui/Header";
 import { Buttons, NoteLine, useAction } from "./section";
 
-const Licence = memo(function Licence({ ask }: { ask: LicenceAsk }) {
+const License = memo(function License({ ask }: { ask: LicenseAsk }) {
 	const { t } = useI18n();
 
 	const { source } = useServices();
 	const { busy, note, run } = useAction();
-	const { device, licence, tool } = ask;
+	const { device, license, tool } = ask;
 	return (
-		<View style={styles.licence} accessibilityLabel={licence.id}>
+		<View style={styles.license} accessibilityLabel={license.id}>
 			<Text accessibilityRole="header" style={styles.id}>
-				{licence.id}{" "}
+				{license.id}{" "}
 				<Text style={styles.for}>
 					{t("for {{value2}}", { value2: toolName(tool.kind) })}
 				</Text>
 			</Text>
 			<Text
 				selectable
-				accessibilityLabel={t("{{id}} text", { id: licence.id })}
+				accessibilityLabel={t("{{id}} text", { id: license.id })}
 				style={styles.text}
 			>
-				{licence.text}
+				{license.text}
 			</Text>
 			<Buttons>
 				<Button
 					label={t("Accept")}
-					hint={t("Accept {{id}}", { id: licence.id })}
+					hint={t("Accept {{id}}", { id: license.id })}
 					tone="primary"
 					grow={1}
 					disabled={busy}
 					onPress={() =>
 						void run(t("Sending"), () =>
-							source.acceptLicense(device, licence.id, licence.text_sha256)
+							source.acceptLicense(device, license.id, license.text_sha256)
 						)
 					}
 				/>
@@ -60,17 +60,17 @@ const Licence = memo(function Licence({ ask }: { ask: LicenceAsk }) {
 	);
 });
 
-export const LicencesScreen = ({ navigation, route }: ScreenProps<"Licences">) => {
+export const LicensesScreen = ({ navigation, route }: ScreenProps<"Licenses">) => {
 	const { t } = useI18n();
 
 	const { device } = route.params;
 	const all = useView((s) => s.view);
-	const asks = pendingLicences(all).filter((ask) => ask.device === device);
+	const asks = pendingLicenses(all).filter((ask) => ask.device === device);
 	const close = () => navigation.goBack();
 	return (
 		<View style={styles.screen}>
 			<Header
-				title={t("Licences to accept")}
+				title={t("Licenses to accept")}
 				sheet
 				back={{ label: t("Close"), onPress: close, close: true }}
 			/>
@@ -81,11 +81,11 @@ export const LicencesScreen = ({ navigation, route }: ScreenProps<"Licences">) =
 					)}
 				</Text>
 				{asks.length === 0 ? (
-					<Text style={styles.empty}>{t("Nothing waits on a licence.")}</Text>
+					<Text style={styles.empty}>{t("Nothing waits on a license.")}</Text>
 				) : (
 					asks.map((ask) => (
-						<Licence
-							key={`${ask.licence.id}-${ask.tool.place.type === "host" ? "host" : ask.tool.place.workspace}`}
+						<License
+							key={`${ask.license.id}-${ask.tool.place.type === "host" ? "host" : ask.tool.place.workspace}`}
 							ask={ask}
 						/>
 					))
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
 	content: { padding: 14, gap: 16, paddingBottom: 40 },
 	body: { color: color.secondaryForeground, fontSize: size.small, lineHeight: 19 },
 	empty: { color: color.mutedForeground, fontSize: size.small },
-	licence: { gap: 8 },
+	license: { gap: 8 },
 	id: { color: color.foreground, fontSize: size.small, fontWeight: "600" },
 	for: { color: color.mutedForeground, fontWeight: "400" },
 	text: {

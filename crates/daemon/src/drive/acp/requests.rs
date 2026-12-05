@@ -7,7 +7,7 @@
 //! else gets "method not found".
 //!
 //! A prompt still open when its tool call ends or its turn ends was
-//! settled elsewhere, so the driver answers it as cancelled and closes it.
+//! settled elsewhere, so the driver answers it as canceled and closes it.
 //!
 //! Cursor's 2026.10.22 recording settles the permission request: it comes
 //! after its call's `in_progress` update, names the call with its title
@@ -837,7 +837,7 @@ impl AcpSession {
     /// Ends the turn as Esc does: `session/cancel`, then ACP's `cancelled`
     /// outcome for what still waits. The prompts you dismissed, `only` or
     /// all of them, close declined with nothing decided or answered; the
-    /// rest close as cancelled with the turn.
+    /// rest close as canceled with the turn.
     pub(super) fn dismiss(&mut self, only: Option<AttentionId>, at: Timestamp, fx: &mut Effects) {
         let dismissed: Vec<AttentionId> = self
             .prompts
@@ -849,7 +849,7 @@ impl AcpSession {
         for attention in dismissed {
             self.close_prompt(
                 attention,
-                rpc::cancelled(),
+                rpc::canceled(),
                 ItemStatus::Declined,
                 at,
                 fx,
@@ -859,13 +859,13 @@ impl AcpSession {
         self.drop_prompts(at, fx);
     }
 
-    /// Answers every open prompt as cancelled, as a turn ends.
+    /// Answers every open prompt as canceled, as a turn ends.
     pub(super) fn drop_prompts(&mut self, at: Timestamp, fx: &mut Effects) {
         let open: Vec<AttentionId> = self.prompts.keys().copied().collect();
         for attention in open {
             self.close_prompt(
                 attention,
-                rpc::cancelled(),
+                rpc::canceled(),
                 ItemStatus::Canceled,
                 at,
                 fx,
@@ -886,7 +886,7 @@ impl AcpSession {
         for attention in open {
             self.close_prompt(
                 attention,
-                rpc::cancelled(),
+                rpc::canceled(),
                 ItemStatus::Canceled,
                 at,
                 fx,

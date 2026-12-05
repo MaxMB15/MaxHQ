@@ -58,7 +58,7 @@ test("formats counts the way a badge has room for", () => {
 	assert.equal(compact(1_000_000), "1M");
 });
 
-test("colours coverage by threshold", () => {
+test("colors coverage by threshold", () => {
 	assert.equal(coverageColor(85), "brightgreen");
 	assert.equal(coverageColor(66), "yellowgreen");
 	assert.equal(coverageColor(12), "red");

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // An on and off switch as the desktop draws it: a small blue track when
-// on, grey when off, in a 44 point touch.
+// on, gray when off, in a 44 point touch.
 
 import { Pressable, StyleSheet, View } from "react-native";
 

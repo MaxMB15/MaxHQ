@@ -124,7 +124,7 @@ describe("the Notifications page", () => {
 		expect(screen.getByText("Finished, updates and limits")).toBeInTheDocument();
 	});
 
-	it("turning notifications off greys out the rest", async () => {
+	it("turning notifications off grays out the rest", async () => {
 		await renderPage();
 		await toggle("Show notifications");
 		await waitFor(() => expect(held.show).toBe(false));

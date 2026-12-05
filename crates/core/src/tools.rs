@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES:
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES:
 // the send tool's limits (1 to 8 files, a message of up to 120000
 // characters) and what its description promises. The agent hands files over
 // by path here, so there's no upload step, no discard tool and no thread to

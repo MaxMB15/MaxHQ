@@ -62,7 +62,7 @@ export const userText = (item: Extract<TimelineItem, { kind: "user_message" }>):
 
 /**
  * The conversation in `items`, in the order given, as Markdown. Messages
- * still queued or cancelled are skipped, and so are the steps a sub-agent
+ * still queued or canceled are skipped, and so are the steps a sub-agent
  * took under its card, since its report stands for them.
  */
 export const conversationMarkdown = (

@@ -706,7 +706,7 @@ impl Holder {
     /// Reaps every child that has exited. Returns whether the CLI has.
     ///
     /// This holds the state lock, as [`Holder::signal_child`] does, so the
-    /// CLI's process ID is never signalled after it's reaped and could be
+    /// CLI's process ID is never signaled after it's reaped and could be
     /// reused.
     fn reap(&self) -> bool {
         let mut state = self.lock();

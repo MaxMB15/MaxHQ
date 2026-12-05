@@ -121,11 +121,11 @@ export type OpenRouterRound =
 	| { readonly state: "signed_in"; readonly server: ModelServerId | null };
 
 /**
- * Where a round is once it came back with `result`. One you cancelled goes
+ * Where a round is once it came back with `result`. One you canceled goes
  * back to the start, with nothing to say.
  */
-export const roundEnded = (result: ActionResult, cancelled: boolean): OpenRouterRound => {
-	if (cancelled) return { state: "idle" };
+export const roundEnded = (result: ActionResult, canceled: boolean): OpenRouterRound => {
+	if (canceled) return { state: "idle" };
 	const failure = failureOf(result);
 	if (failure) return { state: "failed", reason: `${sentence(failure)}.` };
 	const server =

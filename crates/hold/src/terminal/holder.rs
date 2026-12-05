@@ -567,7 +567,7 @@ impl Holder {
 
     /// Reaps every child that has exited. Returns whether the program has.
     /// This holds the state lock, as [`Holder::signal_child`] does, so the
-    /// program's ID is never signalled once it could be reused.
+    /// program's ID is never signaled once it could be reused.
     fn reap(&self) -> bool {
         let mut state = self.lock();
         if let Some(status) = self.tree.reap()

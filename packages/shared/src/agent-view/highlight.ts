@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // What code highlighting is the same for on every client: the languages
-// Shiki highlights, the names that pick one, the theme colours each stand for
-// a code colour of the app's, and a cache of highlighted code by a hash of
+// Shiki highlights, the names that pick one, the theme colors each stand for
+// a code color of the app's, and a cache of highlighted code by a hash of
 // it, so a row that scrolls back in doesn't highlight again. Each client runs
 // Shiki its own way, the desktop in a worker and the phone between frames.
 
@@ -99,7 +99,7 @@ export const languageOf = (name: string | null | undefined): Language | null => 
 /** The theme every client highlights with. */
 export const CODE_THEME = "github-dark-default";
 
-/** One of the app's code colours. */
+/** One of the app's code colors. */
 export type CodeColor =
 	| "text"
 	| "comment"
@@ -111,7 +111,7 @@ export type CodeColor =
 	| "string"
 	| "invalid";
 
-// The theme's colours each stand for one of the app's code colours, so
+// The theme's colors each stand for one of the app's code colors, so
 // highlighted code takes the app's theme, and a new theme needs no new pass.
 // The near white and near black ones mark text that's otherwise plain.
 const THEME_COLORS: Readonly<Record<string, CodeColor>> = {
@@ -128,7 +128,7 @@ const THEME_COLORS: Readonly<Record<string, CodeColor>> = {
 	"#ffa198": "invalid",
 };
 
-/** Shiki's colour replacements that turn the theme's colours into a client's own. */
+/** Shiki's color replacements that turn the theme's colors into a client's own. */
 export const codeColors = (
 	colorOf: (color: CodeColor) => string
 ): Readonly<Record<string, string>> =>

@@ -757,7 +757,7 @@
 	"Cloning": "Klonen",
 	"Agents can start in this folder once git is done.": "Agents kunnen in deze map starten zodra git klaar is.",
 	"Clone failed": "Klonen mislukt",
-	"Clone cancelled": "Klonen geannuleerd",
+	"Clone canceled": "Klonen geannuleerd",
 	"Retry runs it again, and Remove forgets the folder.": "Opnieuw proberen start het opnieuw. Verwijderen vergeet de map.",
 	"Files not copied": "Bestanden niet gekopieerd",
 	"Dismiss": "Sluiten",

@@ -74,7 +74,7 @@ enum Pick {
 }
 
 /// Asks whether you want files or folders, then opens the picker for
-/// those, both on the webview's window. Cancelling either gives no paths.
+/// those, both on the webview's window. Canceling either gives no paths.
 pub async fn pick_attachments<R: Runtime>(
     webview: &Webview<R>,
     labels: AttachmentPickerLabels,
@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn cancelling_or_closing_the_question_picks_nothing() {
+    fn canceling_or_closing_the_question_picks_nothing() {
         assert_eq!(pick_of(&custom("Annuleren"), FILES, FOLDERS), None);
         assert_eq!(pick_of(&MessageDialogResult::Cancel, FILES, FOLDERS), None);
         assert_eq!(pick_of(&MessageDialogResult::Ok, FILES, FOLDERS), None);

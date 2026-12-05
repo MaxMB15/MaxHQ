@@ -4,10 +4,10 @@
 // Code highlighting on the phone, with Shiki as on the desktop. The phone
 // has no workers and no WebAssembly, so Shiki runs on the JavaScript thread
 // with its JavaScript regex engine. It loads the first time code asks for
-// colours, and each grammar the first time its language does. Shiki works
+// colors, and each grammar the first time its language does. Shiki works
 // through code a slice of lines at a time, with a break for the app between
 // slices, so the feed keeps scrolling while it works, and one job runs at a
-// time. Code stays plain until its colours come, and for good when Shiki
+// time. Code stays plain until its colors come, and for good when Shiki
 // can't do it.
 //
 // The phone carries fewer grammars than the desktop, to keep the app small:
@@ -225,7 +225,7 @@ export const highlight = highlighter.highlight;
 export const cachedLines = highlighter.cachedLines;
 
 /**
- * Colours for `code` in `lang`: null until they're ready, and for good when
+ * Colors for `code` in `lang`: null until they're ready, and for good when
  * `lang` is null, `wanted` is false, or Shiki can't. `most` is the longest
  * code it highlights.
  */

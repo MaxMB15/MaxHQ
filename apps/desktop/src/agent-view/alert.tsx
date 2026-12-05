@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // A callout in a message: a quote that starts with `[!NOTE]` shows its icon
-// and its name or title above the text, in its colour.
+// and its name or title above the text, in its color.
 
 import { t as translate } from "@maxhq/shared/i18n";
 import {
@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 import type { AlertKind } from "./markdown-plugins";
 
-export type Tone = "blue" | "green" | "purple" | "amber" | "red" | "grey";
+export type Tone = "blue" | "green" | "purple" | "amber" | "red" | "gray";
 
 const LOOKS: Readonly<Record<AlertKind, { label: string; icon: LucideIcon; tone: Tone }>> = {
 	note: {
@@ -134,7 +134,7 @@ const LOOKS: Readonly<Record<AlertKind, { label: string; icon: LucideIcon; tone:
 			return translate("Quote");
 		},
 		icon: Quote,
-		tone: "grey",
+		tone: "gray",
 	},
 };
 
@@ -144,7 +144,7 @@ const EDGES: Readonly<Record<Tone, string>> = {
 	purple: "border-status-linked",
 	amber: "border-status-busy",
 	red: "border-destructive",
-	grey: "border-track",
+	gray: "border-track",
 };
 
 const INKS: Readonly<Record<Tone, string>> = {
@@ -153,7 +153,7 @@ const INKS: Readonly<Record<Tone, string>> = {
 	purple: "text-status-linked",
 	amber: "text-status-busy",
 	red: "text-destructive",
-	grey: "text-muted-foreground",
+	gray: "text-muted-foreground",
 };
 
 // Raw HTML can name any kind, such as `constructor`, so only its own count.

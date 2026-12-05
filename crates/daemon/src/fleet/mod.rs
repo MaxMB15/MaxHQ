@@ -257,7 +257,7 @@ async fn install_maxd(
 
 /// Linux builds ship as one static file that is both maxd and the guest.
 /// When one arrives as maxd it becomes the guest binary too. A guest sent
-/// on its own afterwards replaces it.
+/// on its own afterward replaces it.
 async fn also_as_guest(running: &Running, staged: &Path, sha256: &str) {
     if !cfg!(target_os = "linux") || !update::is_static_elf(staged) {
         return;
@@ -305,7 +305,7 @@ fn refused(reason: &str) -> ActionOutcome {
     }
 }
 
-/// `text` with a capital first letter and a full stop.
+/// `text` with a capital first letter and a period.
 pub(crate) fn sentence(text: &str) -> String {
     let mut chars = text.chars();
     let mut out: String = match chars.next() {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES:
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES:
 // the CLI's Keychain item, `cursor-access-token` for `cursor-user`, a
 // 30-second wait for the macOS prompt, and a read still waiting on it kept
 // for the next try instead of starting another; off the Mac, the

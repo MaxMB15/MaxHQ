@@ -9,8 +9,8 @@
 // on.
 
 //! Runs `git clone` into folders on this device, one clone per folder,
-//! and says how each one goes. A clone that fails or is cancelled stays,
-//! to be retried or removed. Cancelling and removing stop git and take
+//! and says how each one goes. A clone that fails or is canceled stays,
+//! to be retried or removed. Canceling and removing stop git and take
 //! away the partial checkout, but only one that holds git's `.git`.
 
 use std::collections::{HashMap, VecDeque};
@@ -223,12 +223,12 @@ impl Tracker {
             matches!(state, CloneState::Cloning { .. }).then_some(CloneState::Canceled)
         });
         if let Err(reason) = discard_off_loop(spec).await {
-            warn!(%workspace, "couldn't take a cancelled clone away: {reason}");
+            warn!(%workspace, "couldn't take a canceled clone away: {reason}");
         }
         Ok(())
     }
 
-    /// Starts a failed or cancelled clone again, in a folder cleared of
+    /// Starts a failed or canceled clone again, in a folder cleared of
     /// what the last try left.
     pub async fn retry(self: &Arc<Self>, workspace: WorkspaceId) -> Result<(), String> {
         let _turn = self.actions.lock().await;

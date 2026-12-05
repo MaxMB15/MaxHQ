@@ -62,7 +62,7 @@ pub enum Call {
         /// Whether the thread was new to the driver, so a failed adopt
         /// forgets it.
         new: bool,
-        /// Whether to read its turns as history afterwards.
+        /// Whether to read its turns as history afterward.
         history: bool,
     },
     /// A page of a thread's turns.

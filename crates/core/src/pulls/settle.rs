@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES:
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES:
 // a merge settles only with settle on merge on, a close always does, the PR
 // must end at or after the agent started and your last message to it, and
 // the agent must be resting, unpinned, not snoozed and not kept out of

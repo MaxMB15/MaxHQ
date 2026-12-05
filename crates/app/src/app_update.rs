@@ -3,7 +3,7 @@
 
 //! The app's own update: whether this copy of the app offers one, the
 //! setting that says whether it looks for one by itself, and what becomes
-//! of this Mac's `maxd` afterwards. The shell does the looking and the
+//! of this Mac's `maxd` afterward. The shell does the looking and the
 //! installing; these are the rules it follows.
 //!
 //! This Mac's `maxd` ships inside the app, and its LaunchAgent runs it from

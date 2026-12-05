@@ -144,7 +144,7 @@ const PILL: Record<string, string> = {
 	critical: "border-status-error/45 bg-status-error/12 text-status-error-text",
 };
 
-/** A part's colour: the agents take the chart's first four, the rest stay quiet. */
+/** A part's color: the agents take the chart's first four, the rest stay quiet. */
 const colorOf = (segment: BarSegment, index: number): string =>
 	segment.kind === "agent"
 		? `var(--chart-${(index % 4) + 1})`

@@ -14,7 +14,7 @@ const RTF_UP: u32 = 0x1;
 const RTF_GATEWAY: u32 = 0x2;
 
 /// The default gateway's IP and MAC address, or none when there's no
-/// default route through a gateway. A gateway the neighbour table doesn't
+/// default route through a gateway. A gateway the neighbor table doesn't
 /// hold yet has no MAC.
 pub(super) async fn gateway() -> Option<(String, Option<String>)> {
     let route = tokio::fs::read_to_string("/proc/net/route").await.ok()?;
@@ -143,7 +143,7 @@ IP address       HW type     Flags       HW address            Mask     Device
     }
 
     #[test]
-    fn the_mac_comes_from_the_gateways_neighbour_entry() {
+    fn the_mac_comes_from_the_gateways_neighbor_entry() {
         assert_eq!(
             mac(ARP, "192.168.1.1", "wlp2s0").as_deref(),
             Some("a4:2b:b0:12:34:56")

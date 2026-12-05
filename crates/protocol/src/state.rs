@@ -569,7 +569,7 @@ impl Serialize for ToolState {
                 pending: &'a [PendingLicense],
             },
             #[serde(rename = "licences")]
-            Licences {
+            OldLicenses {
                 pending: &'a [PendingLicense],
             },
             Failed {
@@ -590,7 +590,7 @@ impl Serialize for ToolState {
                 bytes_done,
                 bytes_total,
             },
-            Self::Licenses { pending } if crate::spelling::old() => Wire::Licences { pending },
+            Self::Licenses { pending } if crate::spelling::old() => Wire::OldLicenses { pending },
             Self::Licenses { pending } => Wire::Licenses { pending },
             Self::Failed { reason } => Wire::Failed { reason },
         }

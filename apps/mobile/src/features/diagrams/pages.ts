@@ -3,7 +3,7 @@
 
 // The two kinds of page behind a diagram or a formula. A drawing page holds
 // Mermaid or KaTeX, as a visual's page holds its libraries, and draws what
-// the app sends it: Mermaid in the desktop's strict settings and colours,
+// the app sends it: Mermaid in the desktop's strict settings and colors,
 // then cleaned as the desktop cleans it, and KaTeX as MathML, which the web
 // view draws in its own math font, so no font comes with it. A shown page
 // holds one drawing and runs no script: a diagram as an SVG picture, which
@@ -26,7 +26,7 @@ import { inlineVisualDocument, readBridgeReport } from "@maxhq/shared/visuals/in
 import { color } from "../../theme";
 import type { DrawJob, DrawKind, Drawing } from "./drawings";
 
-/** The desktop's dark tokens a diagram draws with, in the phone's colours. */
+/** The desktop's dark tokens a diagram draws with, in the phone's colors. */
 export const DIAGRAM_TOKENS: Readonly<Record<string, string>> = {
 	"--foreground": color.foreground,
 	"--muted-foreground": color.mutedForeground,

@@ -92,7 +92,7 @@ impl Searchable {
 }
 
 /// The fields of an item that find looks through, in row order, each as it
-/// shows. A queued or cancelled message has no row. Everything else shows
+/// shows. A queued or canceled message has no row. Everything else shows
 /// no text find counts.
 fn fields(body: &ItemBody) -> Vec<Shown> {
     let plain = Shown::plain;

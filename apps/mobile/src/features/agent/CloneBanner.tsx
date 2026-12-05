@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // Over the composer while an agent's folder is still cloning, with how far
-// git has got and Cancel, or once the clone failed or was cancelled, with
+// git has got and Cancel, or once the clone failed or was canceled, with
 // Remove and Retry, as the desktop has it. Agents can't start in the folder
 // until the clone is done. Remove and Retry need the phone's switch on the
 // folder's device; Cancel doesn't, since it only stops work. Below that, the

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // A fenced code block in a message, as on the desktop: a header with the
-// language and Copy, then the code, plain at first and coloured once Shiki
-// has it. Code still streaming in stays plain, so it isn't coloured again
+// language and Copy, then the code, plain at first and colored once Shiki
+// has it. Code still streaming in stays plain, so it isn't colored again
 // on every chunk.
 
 import { useI18n } from "@maxhq/shared/i18n";
@@ -14,7 +14,7 @@ import { Text } from "react-native";
 import { CodeCard, CodeText, CopyButton } from "./CodeCard";
 import { languageOf, type Lines, tokenStyle, useHighlight } from "./highlight";
 
-const Coloured = ({ lines }: { lines: Lines }) =>
+const Colored = ({ lines }: { lines: Lines }) =>
 	lines.map((line, i) => (
 		// Lines have no identity but their place, and the list is rebuilt whole.
 		<Fragment key={i}>
@@ -35,7 +35,7 @@ export const CodeBlock = memo(
 		const lines = useHighlight(code, language, !live);
 		return (
 			<CodeCard name={lang ?? t("Code")} buttons={<CopyButton text={code} />}>
-				<CodeText>{lines ? <Coloured lines={lines} /> : code}</CodeText>
+				<CodeText>{lines ? <Colored lines={lines} /> : code}</CodeText>
 			</CodeCard>
 		);
 	}

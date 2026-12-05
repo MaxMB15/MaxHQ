@@ -336,7 +336,7 @@ pub enum ItemBody {
     },
     /// The agent moved to another vendor here, carrying the conversation
     /// over. Pending until the next message takes the conversation to the
-    /// new vendor, and cancelled if the agent moves again first. A move
+    /// new vendor, and canceled if the agent moves again first. A move
     /// between Claude and a local model is one too, since a local agent
     /// runs Claude Code with its own config folder.
     Handoff {
@@ -866,7 +866,7 @@ pub struct ReachNamed {
     pub level: AccessLevel,
 }
 
-/// One labelled detail on a consent card, such as `Container: web`.
+/// One labeled detail on a consent card, such as `Container: web`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ConsentFact {
     /// What it is, such as "Container".
@@ -956,7 +956,7 @@ pub enum TimelineEvent {
         /// The text to add.
         text: String,
     },
-    /// Takes the item out, such as a queued message you cancelled.
+    /// Takes the item out, such as a queued message you canceled.
     Remove {
         /// The item to take out.
         id: ItemId,

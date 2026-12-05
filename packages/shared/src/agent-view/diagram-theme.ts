@@ -3,9 +3,9 @@
 
 // How a Mermaid diagram takes the app's look. Words and lines use the app's
 // own tokens. A diagram's series use the `--series-*` tokens in a fixed order,
-// each theme's checked against the panel they sit on, `--subpanel`, for colour
-// blindness and for telling neighbours apart, so a series always gets the same
-// colour for its place, and the status colours keep their meanings.
+// each theme's checked against the panel they sit on, `--subpanel`, for color
+// blindness and for telling neighbors apart, so a series always gets the same
+// color for its place, and the status colors keep their meanings.
 
 import type { Theme } from "../theme/theme";
 
@@ -13,7 +13,7 @@ const SERIES_COUNT = 8;
 
 const FONT = 'ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", sans-serif';
 
-/** Mermaid's theme settings, in the app's colours as they are now. */
+/** Mermaid's theme settings, in the app's colors as they are now. */
 export const diagramTheme = (
 	token: (name: string) => string,
 	theme: Theme

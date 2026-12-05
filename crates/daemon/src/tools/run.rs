@@ -27,7 +27,7 @@ pub const OUTPUT_MAX_BYTES: usize = 10_000;
 const PROGRESS_MAX_CHARS: usize = 200;
 /// How often progress is passed on.
 const PROGRESS_EVERY: Duration = Duration::from_secs(1);
-/// How long `--version` may take afterwards.
+/// How long `--version` may take afterward.
 const VERSION_WAIT: Duration = Duration::from_secs(10);
 
 /// How an update command ended.

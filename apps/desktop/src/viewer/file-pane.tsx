@@ -4,7 +4,7 @@
 // A file pane: a file from an agent's device, shown read-only. Its bytes come
 // through the media cache, the way the timeline's pictures do. Markdown
 // draws with the app's own Markdown, and code and plain text draw as
-// read-only text with the chat's colours. An HTML page draws as a visual,
+// read-only text with the chat's colors. An HTML page draws as a visual,
 // with its source a click away, and a picture zooms and pans as the
 // picture viewer's does. Every other kind goes to the
 // viewer frame, a sandboxed page on an opaque origin with no network, which gets

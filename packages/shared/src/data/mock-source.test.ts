@@ -599,11 +599,11 @@ describe("mock source copies", () => {
 		);
 	});
 
-	it("stops a cancelled clone and takes it back up on a retry", async () => {
+	it("stops a canceled clone and takes it back up on a retry", async () => {
 		vi.useFakeTimers();
 		const mock = source();
 		const copied = mock.copyProject("ws-mac-maxhq", toDevbox, [], () => {});
-		const failed = expect(copied).rejects.toThrow("The clone was cancelled");
+		const failed = expect(copied).rejects.toThrow("The clone was canceled");
 		const workspace = () =>
 			all(applySnapshot(current), "workspace").find(
 				(w) => w.location.type === "folder" && w.location.path === "/home/me/src/maxhq"

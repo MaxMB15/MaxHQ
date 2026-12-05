@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Follows the behaviour of MIT-licensed code listed in THIRD_PARTY_NOTICES: the
+// Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES: the
 // banner for a folder whose clone is still running, with Cancel, or that failed
-// or was cancelled, with Retry and Remove, and for the files a copy couldn't
+// or was canceled, with Retry and Remove, and for the files a copy couldn't
 // place there until you dismiss them. Agents can't start in the folder until
 // the clone is done.
 

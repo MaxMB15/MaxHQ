@@ -5,7 +5,7 @@
 // the sample entities the way `maxd` would publish the change: a check
 // stamps the report, an apply fixes what it can, an install runs through
 // its phases, a move step runs and lands on the next, and an install of
-// the Android SDK waits on its licence. A device whose link doesn't offer
+// the Android SDK waits on its license. A device whose link doesn't offer
 // the call is refused the way the app refuses it.
 
 import type {
@@ -394,7 +394,7 @@ export const mockHostCalls = (context: FleetContext): HostCalls => {
 			);
 			return DONE;
 		},
-		acceptLicense: async (device, licence, textSha256) => {
+		acceptLicense: async (device, license, textSha256) => {
 			const no = lacks(device, "tool_installs");
 			if (no) return no;
 			const tools = all().find((e) => e.entity === "device_tools" && e.device === device);
@@ -403,15 +403,15 @@ export const mockHostCalls = (context: FleetContext): HostCalls => {
 					? tools.tools.find(
 							(t) =>
 								t.state.type === "licenses" &&
-								t.state.pending.some((p) => p.id === licence)
+								t.state.pending.some((p) => p.id === license)
 						)
 					: undefined;
-			if (!waiting || waiting.state.type !== "licenses") return gone("This licence");
-			const pending = waiting.state.pending.find((p) => p.id === licence);
+			if (!waiting || waiting.state.type !== "licenses") return gone("This license");
+			const pending = waiting.state.pending.find((p) => p.id === license);
 			if (pending?.text_sha256 !== textSha256) {
-				return refused("The licence changed since you read it");
+				return refused("The license changed since you read it");
 			}
-			const left = waiting.state.pending.filter((p) => p.id !== licence);
+			const left = waiting.state.pending.filter((p) => p.id !== license);
 			if (left.length > 0) {
 				setTool(device, waiting.place, waiting.kind, {
 					state: { type: "licenses", pending: left },

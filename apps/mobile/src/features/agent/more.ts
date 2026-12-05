@@ -162,7 +162,7 @@ export type Sheet = {
 	readonly choices: readonly Choice[];
 };
 
-/** Why Auto and Full access are greyed out while the switch is off. */
+/** Why Auto and Full access are grayed out while the switch is off. */
 const NEEDS_SWITCH = "Needs the switch";
 
 /** The line that says where to turn the switch on. */
@@ -171,9 +171,9 @@ const SWITCH_LINE =
 
 /**
  * The permission sheet: the modes the desktop's picker lists, with the one
- * the agent runs in, and those its CLI can't run in, greyed out. Unless the
+ * the agent runs in, and those its CLI can't run in, grayed out. Unless the
  * agent's device `lets` this phone do everything, Auto and Full access are
- * greyed out too, since that device refuses them. A sheet shows no line
+ * grayed out too, since that device refuses them. A sheet shows no line
  * under each mode, so its message says what Auto runs, or where to turn
  * the switch on.
  */
@@ -222,7 +222,7 @@ export const pickPermission =
 
 /**
  * The model sheet: the models the agent's account can run, with the one
- * it runs greyed out and the default named, then a Move to each account it
+ * it runs grayed out and the default named, then a Move to each account it
  * can move to, which opens that account's models through `open`.
  */
 export const modelSheet = (

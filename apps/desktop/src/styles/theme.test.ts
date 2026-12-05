@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	BOTH_SELECTOR,
-	colourIn,
+	colorIn,
 	DARK_SELECTOR,
 	LIGHT_SELECTOR,
 	themeBlock,
@@ -31,10 +31,10 @@ const SURFACES = [
 	"--accent",
 ];
 
-/** A colour as it shows: one that lets light through sits on the pane. */
+/** A color as it shows: one that lets light through sits on the pane. */
 const shown = (theme: Theme, text: string) => {
-	const colour = colourIn(theme, text);
-	return colour.a < 1 ? over(colour, colourIn(theme, "--background")) : colour;
+	const color = colorIn(theme, text);
+	return color.a < 1 ? over(color, colorIn(theme, "--background")) : color;
 };
 
 const tint = (status: string, share: number, under: string) =>
@@ -67,7 +67,7 @@ const PAIRS: readonly Pair[] = [
 		["--primary", ground, TEXT],
 		["--destructive", ground, TEXT],
 	]),
-	// A status's own text on the tint of its colour, and on plain panes.
+	// A status's own text on the tint of its color, and on plain panes.
 	...(
 		[
 			["--status-ready-text", "--status-ready"],
@@ -155,7 +155,7 @@ describe("the themes", () => {
 		expect([...both.keys()].filter((name) => dark.has(name) || light.has(name))).toEqual([]);
 	});
 
-	// Mermaid works its colours out with a library that reads hex and rgb,
+	// Mermaid works its colors out with a library that reads hex and rgb,
 	// not oklch.
 	it.each(THEMES)("writes what Mermaid reads in hex in the %s theme", (theme) => {
 		const read = [
@@ -178,7 +178,7 @@ describe("the themes", () => {
 	for (const theme of THEMES)
 		it.each(PAIRS)(`in the ${theme} theme, %s on %s reads at %s:1`, (text, ground, least) => {
 			const under = shown(theme, ground);
-			const ratio = contrast(over(colourIn(theme, text), under), under);
+			const ratio = contrast(over(colorIn(theme, text), under), under);
 			if (theme === "dark" && DARK_SHORT.has(`${text} on ${ground}`))
 				expect(ratio).toBeLessThan(least);
 			else expect(ratio).toBeGreaterThanOrEqual(least);

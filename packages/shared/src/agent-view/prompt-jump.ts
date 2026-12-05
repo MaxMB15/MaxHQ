@@ -17,7 +17,7 @@ import { userText } from "../timeline/export";
 export type PromptRow = { readonly id: ItemId; readonly row: number };
 
 /**
- * The prompts among the rows. Rows leave out queued and cancelled
+ * The prompts among the rows. Rows leave out queued and canceled
  * messages, so these are the ones the agent got.
  */
 export const promptRows = (

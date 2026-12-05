@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The contrast between two CSS colours, as WCAG 2 measures it, for the tests
+// The contrast between two CSS colors, as WCAG 2 measures it, for the tests
 // that hold each theme's text and controls readable. It reads the forms the
-// themes write colours in: hex, `rgb()`, `oklch()`, `color-mix()` in sRGB,
+// themes write colors in: hex, `rgb()`, `oklch()`, `color-mix()` in sRGB,
 // and `transparent`, `white` and `black`.
 
-/** A colour in sRGB, each channel and its alpha from 0 to 1. */
+/** A color in sRGB, each channel and its alpha from 0 to 1. */
 export type Rgba = {
 	readonly r: number;
 	readonly g: number;
@@ -82,8 +82,8 @@ const NAMED: Record<string, Rgba> = {
 	black: { r: 0, g: 0, b: 0, a: 1 },
 };
 
-/** A CSS colour, or null for a form this doesn't read. */
-export const parseColour = (text: string): Rgba | null => {
+/** A CSS color, or null for a form this doesn't read. */
+export const parseColor = (text: string): Rgba | null => {
 	const value = text.trim().toLowerCase();
 	if (value in NAMED) return NAMED[value]!;
 	if (value.startsWith("#")) return hex(value);
@@ -113,14 +113,14 @@ export const parseColour = (text: string): Rgba | null => {
 		const split = (part: string) => {
 			const match = /^(.*?)\s+([\d.]+%)$/.exec(part);
 			return match
-				? { colour: match[1]!, share: amount(match[2]!, 1) }
-				: { colour: part, share: null };
+				? { color: match[1]!, share: amount(match[2]!, 1) }
+				: { color: part, share: null };
 		};
 		const one = split(first);
 		const two = split(second);
 		const p = one.share ?? (two.share === null ? 0.5 : 1 - two.share);
-		const x = parseColour(one.colour);
-		const y = parseColour(two.colour);
+		const x = parseColor(one.color);
+		const y = parseColor(two.color);
 		if (!x || !y) return null;
 		// Mixed with premultiplied alpha, as CSS does.
 		const a = x.a * p + y.a * (1 - p);
@@ -131,7 +131,7 @@ export const parseColour = (text: string): Rgba | null => {
 	return null;
 };
 
-/** A colour laid over an opaque one. */
+/** A color laid over an opaque one. */
 export const over = (top: Rgba, under: Rgba): Rgba => ({
 	r: top.r * top.a + under.r * (1 - top.a),
 	g: top.g * top.a + under.g * (1 - top.a),
@@ -139,11 +139,11 @@ export const over = (top: Rgba, under: Rgba): Rgba => ({
 	a: 1,
 });
 
-/** WCAG's relative luminance of an opaque colour. */
+/** WCAG's relative luminance of an opaque color. */
 export const luminance = ({ r, g, b }: Rgba): number =>
 	0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 
-/** WCAG's contrast ratio of two opaque colours, from 1 to 21. */
+/** WCAG's contrast ratio of two opaque colors, from 1 to 21. */
 export const contrast = (one: Rgba, two: Rgba): number => {
 	const [light, dark] = [luminance(one), luminance(two)].sort((x, y) => y - x);
 	return (light! + 0.05) / (dark! + 0.05);

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { AnsiLines, ansiLines } from "./ansi-text";
 
 describe("AnsiLines", () => {
-	it("draws the 16 colours with the theme's terminal tokens", () => {
+	it("draws the 16 colors with the theme's terminal tokens", () => {
 		const { container } = render(
 			<pre>
 				<AnsiLines lines={ansiLines("\x1b[31mfailed\x1b[0m \x1b[92;44mok\x1b[0m")} />
@@ -19,7 +19,7 @@ describe("AnsiLines", () => {
 		expect(ok?.style.backgroundColor).toBe("var(--terminal-blue)");
 	});
 
-	it("keeps colours past the 16 as they are", () => {
+	it("keeps colors past the 16 as they are", () => {
 		const { container } = render(
 			<pre>
 				<AnsiLines lines={ansiLines("\x1b[38;2;1;2;3mdeep\x1b[0m")} />

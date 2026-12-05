@@ -42,7 +42,7 @@ const Start = () => {
 			className="flex shrink-0 items-center"
 			style={{ width: sidebar === null ? undefined : sidebar - INSET }}
 		>
-			{/* Room for the window's traffic lights, which tauri.conf.json centres on the header, and a gap before the toggle. */}
+			{/* Room for the window's traffic lights, which tauri.conf.json centers on the header, and a gap before the toggle. */}
 			{onMac() ? <span {...drag()} aria-hidden className="w-[74px] shrink-0" /> : null}
 			<SidebarToggle />
 			<span

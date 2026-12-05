@@ -126,7 +126,7 @@ async fn after_this_turn_waits_for_the_turn_to_end() {
 }
 
 #[tokio::test]
-async fn a_wait_can_be_cancelled() {
+async fn a_wait_can_be_canceled() {
     let mut h = Harness::new();
     let session = Uuid::now_v7().to_string();
     let cli = Cli::sleep();

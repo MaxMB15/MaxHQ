@@ -3,7 +3,7 @@
 
 // The words a PR shows in, the same on every client: its state with the
 // tone of its badge, how its checks and reviews stand, how each file
-// changed, and how each check went. Each client draws the icons and colours
+// changed, and how each check went. Each client draws the icons and colors
 // itself. A changed file also reads as a file edit, so the phone's diff
 // view can show it.
 

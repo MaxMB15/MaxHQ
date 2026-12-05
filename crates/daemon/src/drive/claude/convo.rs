@@ -1505,7 +1505,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_the_turns_end_cut_off_reads_back_as_cancelled() {
+    fn a_prompt_the_turns_end_cut_off_reads_back_as_canceled() {
         let convo = decided(
             "Bash",
             json!({"command": "ls"}),

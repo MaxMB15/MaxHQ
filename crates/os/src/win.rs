@@ -244,7 +244,7 @@ pub fn sid_from_string(text: &str) -> io::Result<Vec<u8>> {
 ///
 /// # Safety
 ///
-/// `text` is such a string, and nothing uses it afterwards.
+/// `text` is such a string, and nothing uses it afterward.
 #[allow(unsafe_code)]
 pub unsafe fn take_local_string(text: *mut u16) -> String {
     // SAFETY: the string ends in a NUL, so every unit read is in it.

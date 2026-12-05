@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // What a Control pill gives, for the confirm before a message that carries
-// one and for the chips that show it afterwards. The confirm names the
+// one and for the chips that show it afterward. The confirm names the
 // target's mode and device and whether the grant reaches another device;
 // the views word those facts. The control grants themselves arrive as each
 // device's `agent_controls`.
@@ -152,7 +152,7 @@ export const controlFailure = (result: ActionResult): string | null =>
 		? shownControlRefusal(result.data.reason)
 		: failureOf(result);
 
-/** Why it didn't go through, as a sentence with its full stop, or null when it did. */
+/** Why it didn't go through, as a sentence with its period, or null when it did. */
 export const controlReason = (result: ActionResult): string | null => {
 	const reason = controlFailure(result);
 	return reason === null || /[.!?]$/.test(reason) ? reason : `${reason}.`;

@@ -12,7 +12,7 @@ use crate::drive::acp::Failure;
 /// The longest reply that can still be one of the error texts.
 const MAX_CHARS: usize = 600;
 
-/// Replies that mean the sign-in went stale, without case or a full stop.
+/// Replies that mean the sign-in went stale, without case or a period.
 const SIGN_IN: &[&str] = &["please sign in to continue", "please log in to continue"];
 
 /// How replies that are a failed connection, or a refusal from the

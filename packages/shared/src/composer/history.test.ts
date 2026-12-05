@@ -94,7 +94,7 @@ describe("historyEntries", () => {
 		]);
 	});
 
-	it("keeps steered messages and leaves out queued, cancelled and empty ones", () => {
+	it("keeps steered messages and leaves out queued, canceled and empty ones", () => {
 		const listed = historyEntries(
 			timeline(
 				sent("m1", "typed"),

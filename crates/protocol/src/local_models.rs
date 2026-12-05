@@ -397,7 +397,7 @@ pub struct CatalogModel {
     pub repo: String,
     /// The repo commit the files are pinned to.
     pub commit: String,
-    /// The licence, such as "Apache-2.0".
+    /// The license, such as "Apache-2.0".
     pub license: String,
     /// When the model came out, as `YYYY-MM-DD`.
     pub released: String,

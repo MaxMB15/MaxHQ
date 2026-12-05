@@ -289,11 +289,11 @@ describe("the sample's Sign in with OpenRouter", () => {
 	it("ends the round that waits on Cancel, or when a newer one starts", async () => {
 		vi.useFakeTimers();
 		const mock = source();
-		const cancelled = mock.signInOpenRouter(MAC, null);
+		const canceled = mock.signInOpenRouter(MAC, null);
 		expect(await mock.cancelSignIn()).toEqual({ status: "ok", data: null });
-		expect(await cancelled).toEqual({
+		expect(await canceled).toEqual({
 			status: "error",
-			error: { kind: "failed", message: "You cancelled the sign-in" },
+			error: { kind: "failed", message: "You canceled the sign-in" },
 		});
 		const older = mock.signInOpenRouter(MAC, null);
 		const newer = mock.signInOpenRouter(MAC, null);

@@ -3801,7 +3801,7 @@
           "minimum": 0
         },
         "start": {
-          "description": "When it started, in its device's own units. Only its device reads\nit: with `pid` it names this process to\n[`crate::ClientMessage::SignalProcess`], so a reused pid is never\nsignalled.",
+          "description": "When it started, in its device's own units. Only its device reads\nit: with `pid` it names this process to\n[`crate::ClientMessage::SignalProcess`], so a reused pid is never\nsignaled.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -5018,7 +5018,7 @@
           "$ref": "#/$defs/KvShape"
         },
         "license": {
-          "description": "The licence, such as \"Apache-2.0\".",
+          "description": "The license, such as \"Apache-2.0\".",
           "type": "string"
         },
         "name": {
@@ -5572,7 +5572,7 @@
       ]
     },
     "ConsentFact": {
-      "description": "One labelled detail on a consent card, such as `Container: web`.",
+      "description": "One labeled detail on a consent card, such as `Container: web`.",
       "type": "object",
       "properties": {
         "label": {
@@ -20034,7 +20034,7 @@
           ]
         },
         {
-          "description": "Takes the item out, such as a queued message you cancelled.",
+          "description": "Takes the item out, such as a queued message you canceled.",
           "type": "object",
           "properties": {
             "id": {
@@ -20846,7 +20846,7 @@
           ]
         },
         {
-          "description": "The agent moved to another vendor here, carrying the conversation\nover. Pending until the next message takes the conversation to the\nnew vendor, and cancelled if the agent moves again first. A move\nbetween Claude and a local model is one too, since a local agent\nruns Claude Code with its own config folder.",
+          "description": "The agent moved to another vendor here, carrying the conversation\nover. Pending until the next message takes the conversation to the\nnew vendor, and canceled if the agent moves again first. A move\nbetween Claude and a local model is one too, since a local agent\nruns Claude Code with its own config folder.",
           "type": "object",
           "properties": {
             "from_local": {

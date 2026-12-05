@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Turns a tool's output, with its terminal colour codes, into runs of text
+// Turns a tool's output, with its terminal color codes, into runs of text
 // that each carry one style. Only SGR codes (ESC [ ... m) style the text.
 // Every other escape, such as a cursor move or a window title, is dropped,
 // and a carriage return keeps what was written after it, as a terminal
 // shows a progress bar that redraws its line.
 
-/** How one run of text looks. Colours are `#rrggbb`, or null for the default. */
+/** How one run of text looks. Colors are `#rrggbb`, or null for the default. */
 export type AnsiStyle = {
 	readonly fg: string | null;
 	readonly bg: string | null;
@@ -30,7 +30,7 @@ export const PLAIN: AnsiStyle = {
 	underline: false,
 };
 
-// The 16 basic colours, tuned to read on a dark background.
+// The 16 basic colors, tuned to read on a dark background.
 const BASIC = [
 	"#3b4252",
 	"#f0616d",
@@ -53,7 +53,7 @@ const BASIC = [
 const hex = (n: number): string => n.toString(16).padStart(2, "0");
 const rgb = (r: number, g: number, b: number): string => `#${hex(r)}${hex(g)}${hex(b)}`;
 
-/** The colour for an xterm 256-colour index. */
+/** The color for an xterm 256-color index. */
 export const paletteColor = (index: number): string => {
 	if (index < 16) return BASIC[index]!;
 	if (index < 232) {
@@ -61,15 +61,15 @@ export const paletteColor = (index: number): string => {
 		const step = (v: number) => (v === 0 ? 0 : 55 + v * 40);
 		return rgb(step(Math.floor(n / 36)), step(Math.floor(n / 6) % 6), step(n % 6));
 	}
-	const grey = 8 + (index - 232) * 10;
-	return rgb(grey, grey, grey);
+	const gray = 8 + (index - 232) * 10;
+	return rgb(gray, gray, gray);
 };
 
 const byte = (value: number | undefined): number | null =>
 	value !== undefined && Number.isInteger(value) && value >= 0 && value <= 255 ? value : null;
 
-// Reads an extended colour (38 or 48) starting at `codes[i]`, which is 5 or 2.
-// Answers the colour, or undefined when it's malformed, and how many codes it took.
+// Reads an extended color (38 or 48) starting at `codes[i]`, which is 5 or 2.
+// Answers the color, or undefined when it's malformed, and how many codes it took.
 const extended = (codes: readonly number[], i: number): [string | undefined, number] => {
 	if (codes[i] === 5) {
 		const index = byte(codes[i + 1]);

@@ -1080,13 +1080,13 @@ async fn keys_typed_while_a_command_runs_count_at_the_next_prompt() {
 }
 
 #[tokio::test]
-async fn a_line_the_shell_waits_for_more_of_is_cancelled() {
+async fn a_line_the_shell_waits_for_more_of_is_canceled() {
     let Some(mut f) = fixture_on_path("bash") else {
         return;
     };
     let ran = f.block("echo don't").await;
     assert_eq!(ran.exit, None, "{ran:?}");
-    assert_eq!(ran.output.text, CANCELLED);
+    assert_eq!(ran.output.text, CANCELED);
     let terminal = ran.terminal;
     let ran = f.block("echo ok").await;
     assert_eq!(ran.terminal, terminal, "the same session");
@@ -1527,7 +1527,7 @@ fn keys_typed_while_something_runs_count_at_the_next_prompt() {
 }
 
 #[test]
-fn a_line_the_shell_waits_for_more_of_ends_cancelled() {
+fn a_line_the_shell_waits_for_more_of_ends_canceled() {
     let mut cutter = Cutter::new(&note(10, None), 80, 24);
     let input = feed(&mut cutter, 10, b"\x1b]133;A\x07$ \x1b]133;B\x07");
     let more = feed(&mut cutter, input, b"echo don't\r\n> ");
@@ -1536,14 +1536,14 @@ fn a_line_the_shell_waits_for_more_of_ends_cancelled() {
     assert_eq!(cutter.mark(input, at, &Mark::Input), Cut::None);
     assert!(cutter.waiting_for_more(), "no start and no prompt yet");
     cutter.cancel();
-    assert!(!cutter.waiting_for_more(), "cancelled once");
+    assert!(!cutter.waiting_for_more(), "canceled once");
     let prompt = feed(&mut cutter, more, b"^C\r\n");
     feed(&mut cutter, prompt, b"\x1b]133;A\x07$ ");
     assert_eq!(cutter.mark(prompt, at, &Mark::Prompt), Cut::Grace);
     assert!(cutter.grace_over());
     let (exit, _, output, _) = cutter.finish();
     assert_eq!(exit, None);
-    assert_eq!(output.text, CANCELLED);
+    assert_eq!(output.text, CANCELED);
 
     // A line that starts doesn't wait for more.
     let mut cutter = Cutter::new(&note(10, None), 80, 24);

@@ -201,7 +201,7 @@ const Round = ({ account, close }: { account: Account; close: () => void }) => {
 					{t("{{account}} on {{device}}", { account: account.label, device })}
 				</Text>
 			</View>
-			{state.step === "starting" || state.step === "cancelled" ? (
+			{state.step === "starting" || state.step === "canceled" ? (
 				<View style={styles.part}>
 					<Waiting text={t("Starting the sign-in on {{device}}", { device })} />
 					<View style={styles.buttons}>
