@@ -29,6 +29,7 @@ use super::sim_keys::{Keyboard, SimKeys, SimScreen};
 use crate::agent_device::allow::Platform;
 use crate::agent_device::logs::LogLines;
 use crate::agent_device::{self, process, AgentDevice, Config, Target, VERSION};
+use crate::drive::commands::quote;
 
 /// The name of the Simulator `maxd` creates.
 pub const SIMULATOR_NAME: &str = "MaxHQ test";
@@ -82,6 +83,11 @@ const MAX_SIMCTL_OUTPUT: usize = 4 * 1024 * 1024;
 /// agent-device can start it: a lease has no shell, and runs only the
 /// agent-device subcommands on the allowlist.
 ///
+/// Building agent-device's iOS runner reads a Swift package manifest,
+/// which Xcode caches under your home folder. Rather than open more of
+/// it, `maxd` gives agent-device an `xcodebuild` that builds with a home
+/// folder in agent-device's state. See [`xcodebuild_script`].
+///
 /// `sandbox-exec` fills the parameters in: `HOME`, `STATE`, `TOOLS` and
 /// `NODE`, each a real path.
 pub const SEATBELT_PROFILE: &str = r#"(version 1)
@@ -99,6 +105,82 @@ pub const SEATBELT_PROFILE: &str = r#"(version 1)
   (subpath (param "NODE")))
 (allow process-exec (literal "/bin/ps") (with no-sandbox))
 "#;
+
+/// The folder in agent-device's state that holds [`xcodebuild_script`],
+/// first on agent-device's `PATH`.
+const XCODEBUILD_DIR: &str = "xcodebuild";
+
+/// The home folder `xcodebuild` builds with, in agent-device's state.
+const XCODE_HOME_DIR: &str = "xcode-home";
+
+/// Xcode's `xcodebuild`.
+const XCODEBUILD: &str = "/usr/bin/xcodebuild";
+
+/// The `xcodebuild` agent-device finds first in [`SEATBELT_PROFILE`]. It
+/// runs `xcodebuild`, Xcode's own.
+///
+/// agent-device's iOS runner project has a local Swift package, so a build
+/// reads the package's manifest, and Xcode caches what it reads under
+/// `~/Library/Caches/org.swift.swiftpm`, which the profile closes. So a
+/// build gets `home`, a folder in agent-device's state, as its home
+/// folder, and Xcode caches there instead. agent-device already turns off
+/// Xcode's own manifest sandbox, which macOS wouldn't start inside the
+/// profile. A test run starts the runner that's already built and reads
+/// no manifest, so it runs as it is.
+fn xcodebuild_script(xcodebuild: &str, home: &Path) -> String {
+    let xcodebuild = quote(xcodebuild);
+    let home = quote(&home.to_string_lossy());
+    format!(
+        "#!/bin/sh\n\
+         # maxd writes this for agent-device's iOS runner. See SEATBELT_PROFILE.\n\
+         case \" $* \" in\n\
+         *\" test-without-building \"*) exec {xcodebuild} \"$@\" ;;\n\
+         esac\n\
+         CFFIXED_USER_HOME={home}\n\
+         export CFFIXED_USER_HOME\n\
+         mkdir -p \"$CFFIXED_USER_HOME\"\n\
+         exec {xcodebuild} \"$@\"\n"
+    )
+}
+
+/// Writes [`xcodebuild_script`] into agent-device's `state`, through a new
+/// file so a build starting from the old one never reads half of it, and
+/// gives `path` with its folder first. `path` is `PATH` as `maxd` has it.
+fn xcodebuild_first(state: &Path, path: Option<&std::ffi::OsStr>) -> Result<String, String> {
+    let dir = state.join(XCODEBUILD_DIR);
+    let script = dir.join("xcodebuild");
+    let next = dir.join("xcodebuild.next");
+    let text = xcodebuild_script(XCODEBUILD, &state.join(XCODE_HOME_DIR));
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&next, text))
+        .and_then(|()| runnable(&next))
+        .and_then(|()| std::fs::rename(&next, &script));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&next);
+    }
+    written.map_err(|err| format!("couldn't write agent-device's xcodebuild: {err}"))?;
+    let path = path
+        .filter(|path| !path.is_empty())
+        .unwrap_or(std::ffi::OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin"));
+    let rest = std::env::split_paths(path).filter(|dir| !dir.as_os_str().is_empty());
+    let joined = std::env::join_paths(std::iter::once(dir).chain(rest))
+        .map_err(|err| format!("couldn't put agent-device's xcodebuild on its PATH: {err}"))?;
+    joined
+        .into_string()
+        .map_err(|_| "agent-device's PATH isn't text.".to_owned())
+}
+
+/// Lets `file` run.
+fn runnable(file: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
+}
 
 /// Runs `xcrun simctl`. Tests give it fake answers, so no test boots a
 /// Simulator.
@@ -341,6 +423,8 @@ impl MacHost {
         config.npm = node.with_file_name("npm");
         if self.sandbox {
             config.wrap = sandboxed(&config, &node)?;
+            let path = xcodebuild_first(&config.state, std::env::var_os("PATH").as_deref())?;
+            config.env.push(("PATH".to_owned(), path));
         }
         config.node = node;
         Ok(config)
