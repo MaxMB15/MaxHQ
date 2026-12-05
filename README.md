@@ -55,7 +55,7 @@ Each desktop app carries its own `maxd` and a static `maxd` for x86_64 and arm64
 - Checks a Linux host against one spec file, `maxhq-host.toml`, and fixes what it can (`maxd host check`, `maxd host apply`). On NixOS the module in `nix/` reads the same file.
 - Opens a project in Cursor or VS Code. A project in a container opens through Remote-SSH.
 - Finds ports an agent's programs listen on and forwards them to your computer. Uploads and downloads files and folders.
-- Keeps notes per project, synced between your devices.
+- Keeps notes per project, synced between your devices. Notes, and the message box on the desktop, edit Markdown with [Quietmark](https://www.npmjs.com/package/quietmark-prosemirror), a live-preview editor that never rewrites your text.
 - Lists GitHub pull requests, links them to agents, and approves or merges them. This needs a GitHub sign-in or a GitHub App you set up.
 - Runs scheduled tasks on a timer, from a webhook, or on GitHub events.
 - Lets an agent start, message, wait on and stop other agents, on its own device or another one, once you allow it. `maxd mcp` serves the same tools to other programs over MCP.
