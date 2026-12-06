@@ -189,6 +189,7 @@ impl CodexServer {
                 let new = !self.threads.contains_key(&thread);
                 let known = self.register(&thread, agent, Timestamp::now());
                 known.stopped = false;
+                known.compact_at = place.compact_at;
                 self.resume(&thread, Some(key), Some(place), new, true, fx);
             }
             Action::Send {
@@ -285,6 +286,13 @@ impl CodexServer {
                 }
                 self.change_settings(&id, key, fx);
             }
+            Action::SetCompactAt { key, agent, tokens } => {
+                let Some(id) = self.thread_for(agent, key, fx) else {
+                    return;
+                };
+                self.set_compact_at(&id, tokens);
+                done(fx, key);
+            }
             // Each answer Codex offers approves one request or grants what
             // the request names. None changes its approval policy or
             // sandbox mode, so a phone's answer needs no check here.
@@ -329,7 +337,7 @@ impl CodexServer {
         }
         policy.add_to_thread(&mut params);
         add_instructions(Some(&place), &mut params);
-        add_trust(Some(&place), &mut params);
+        add_config(Some(&place), place.compact_at, &mut params);
         // MaxHQ's own tools stay with the thread, through every resume.
         // Codex takes them only here, so a thread keeps the ones it
         // started with. Most wait behind Codex's tool search.
@@ -562,6 +570,7 @@ impl CodexServer {
         history: bool,
         fx: &mut Effects,
     ) {
+        let compact_at = self.compact_of(id);
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
@@ -569,6 +578,8 @@ impl CodexServer {
             return;
         }
         thread.resuming = true;
+        // The resume takes the thread's newest compaction point.
+        thread.recompact = false;
         let mut params = Map::new();
         params.insert("threadId".into(), id.into());
         params.insert("excludeTurns".into(), true.into());
@@ -577,7 +588,7 @@ impl CodexServer {
             policy.add_to_thread(&mut params);
         }
         add_instructions(at, &mut params);
-        add_trust(at, &mut params);
+        add_config(at, compact_at, &mut params);
         if let Some(model) = thread.wanted_model.take() {
             params.insert("model".into(), model.clone().into());
             thread.model = Some(model);
@@ -886,6 +897,7 @@ impl CodexServer {
         let agent = agent.unwrap_or_else(|| names::agent(Vendor::Codex, &id));
         let effective = policy::effective_in(&result);
         let thread = self.register(&id, agent, seen.at);
+        thread.compact_at = place.compact_at;
         thread.place = Some(place);
         thread.requested = Some(mode);
         thread.effective = effective;
@@ -1278,24 +1290,35 @@ fn add_instructions(place: Option<&Place>, params: &mut Map<String, Value>) {
     }
 }
 
+/// The config key for the token count Codex compacts a thread at.
+const COMPACT_LIMIT: &str = "model_auto_compact_token_limit";
+
 /// Tells Codex whether the folder's own files load, at each folder it
-/// looks trust up at. This holds for the thread alone and writes nothing
-/// to Codex's config, and it wins over a project Codex trusts there.
-fn add_trust(place: Option<&Place>, params: &mut Map<String, Value>) {
-    let Some(trust) = place.and_then(|place| place.trust.as_ref()) else {
-        return;
-    };
-    let level = if trust.trusted {
-        "trusted"
-    } else {
-        "untrusted"
-    };
-    let projects: Map<String, Value> = trust
-        .paths
-        .iter()
-        .map(|path| (path.clone(), json!({ "trust_level": level })))
-        .collect();
-    params.insert("config".into(), json!({ "projects": projects }));
+/// looks trust up at, and the token count the thread compacts at, none
+/// leaving that to Codex's own config. Both hold for the thread alone and
+/// write nothing to Codex's config, and the trust wins over a project
+/// Codex trusts there.
+fn add_config(place: Option<&Place>, compact_at: Option<u32>, params: &mut Map<String, Value>) {
+    let mut config = Map::new();
+    if let Some(trust) = place.and_then(|place| place.trust.as_ref()) {
+        let level = if trust.trusted {
+            "trusted"
+        } else {
+            "untrusted"
+        };
+        let projects: Map<String, Value> = trust
+            .paths
+            .iter()
+            .map(|path| (path.clone(), json!({ "trust_level": level })))
+            .collect();
+        config.insert("projects".into(), projects.into());
+    }
+    if let Some(tokens) = compact_at {
+        config.insert(COMPACT_LIMIT.into(), tokens.into());
+    }
+    if !config.is_empty() {
+        params.insert("config".into(), config.into());
+    }
 }
 
 /// The parameters for one page of a thread's turns, oldest first.

@@ -67,6 +67,10 @@ impl Manager {
                         self.act(session, target, action).await;
                     }
                 }
+                // A CLI that starts later reads the point from its place.
+                None if matches!(action, Action::SetCompactAt { .. }) => {
+                    self.result(key, ActionOutcome::Done, Written::default());
+                }
                 None => {
                     if self.wake_released(lead, target, action).is_some() {
                         self.result(key, refused("the agent isn't running"), Written::default());
@@ -75,7 +79,14 @@ impl Manager {
             },
             _ => {
                 let server = held.server_key();
-                if held.adopt && !matches!(action, Action::Adopt { .. }) {
+                if held.adopt
+                    && matches!(action, Action::SetCompactAt { .. })
+                    && !self.adopting.contains_key(&lead)
+                {
+                    // The adopt that comes later reads the point from its
+                    // place.
+                    self.result(key, ActionOutcome::Done, Written::default());
+                } else if held.adopt && !matches!(action, Action::Adopt { .. }) {
                     self.adopt_first(lead, target, action);
                 } else if let Some(action) = self.handed(lead, action) {
                     self.codex(server, target, action).await;

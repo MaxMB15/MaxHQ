@@ -348,6 +348,7 @@ async fn drift_and_a_scan_make_one_proposal_that_comes_back_after_a_restart() {
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        compact_at: None,
     };
     rig.delivery.ensure(&place).unwrap();
     let copy = repo.join(".maxhq/skills/git-flow");

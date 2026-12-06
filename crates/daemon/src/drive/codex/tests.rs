@@ -95,6 +95,7 @@ fn place() -> Place {
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        compact_at: None,
     }
 }
 
@@ -3171,4 +3172,52 @@ fn a_checked_folder_goes_with_the_thread_as_the_trust_of_each_level() {
     });
     let params = sent_once(&run.take(), "thread/resume")["params"].clone();
     assert!(params.get("config").is_none());
+}
+
+#[test]
+fn the_compaction_point_goes_in_the_config_beside_the_trust() {
+    let trust = FolderTrust {
+        trusted: true,
+        paths: vec!["/work/ws".to_owned()],
+    };
+    for (trust, config) in [
+        (
+            Some(trust),
+            json!({
+                "projects": { "/work/ws": { "trust_level": "trusted" } },
+                "model_auto_compact_token_limit": 250_000,
+            }),
+        ),
+        (None, json!({ "model_auto_compact_token_limit": 250_000 })),
+    ] {
+        let at = Place {
+            trust,
+            compact_at: Some(250_000),
+            ..place()
+        };
+
+        let mut run = Run::ready();
+        let Action::Start { spec, first, .. } = start(key(1), None) else {
+            unreachable!()
+        };
+        run.act(Action::Start {
+            key: key(1),
+            place: at.clone(),
+            spec,
+            first,
+            agent: None,
+        });
+        let params = sent_once(&run.take(), "thread/start")["params"].clone();
+        assert_eq!(params["config"], config);
+
+        let mut run = Run::ready();
+        run.act(Action::Adopt {
+            key: key(2),
+            place: at,
+            agent: agent(),
+            thread: THREAD.into(),
+        });
+        let params = sent_once(&run.take(), "thread/resume")["params"].clone();
+        assert_eq!(params["config"], config);
+    }
 }

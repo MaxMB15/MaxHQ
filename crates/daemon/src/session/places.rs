@@ -338,12 +338,22 @@ impl Manager {
             held.cwd.clone(),
             &held.agent.id.to_string(),
             self.is_dispatcher(held.agent.id),
+            self.compacts_at(held.agent.id, held.vendor()),
         )
+    }
+
+    /// The token count an agent of `vendor` compacts at: its own pick, else
+    /// the device's default, or none for the model's own point.
+    pub(super) fn compacts_at(&self, agent: AgentId, vendor: Vendor) -> Option<u32> {
+        self.hub
+            .inbox(agent)
+            .compacts_at(&self.device_settings(), vendor)
     }
 
     /// Where an agent runs. A guest's agent gets its attachments in the
     /// guest's own folder, which file delivery copies them into. A
-    /// `dispatcher` runs as the dispatcher, in its folder.
+    /// `dispatcher` runs as the dispatcher, in its folder. Its CLI compacts
+    /// at `compact_at` tokens.
     pub(super) fn place_in(
         &self,
         workspace: WorkspaceId,
@@ -351,6 +361,7 @@ impl Manager {
         cwd: PathBuf,
         name: &str,
         dispatcher: bool,
+        compact_at: Option<u32>,
     ) -> Place {
         let (attachments, host) = match guest {
             Some(guest) => (
@@ -368,6 +379,7 @@ impl Manager {
             dispatcher: dispatcher && guest.is_none() && self.dispatcher.home() == Some(workspace),
             trust: None,
             claude_artifacts: self.device_settings().claude_artifacts,
+            compact_at,
         }
     }
 

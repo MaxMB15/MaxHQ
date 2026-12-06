@@ -391,6 +391,7 @@ async fn probe(
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        compact_at: None,
     };
     let launch = launch::launch(&command, &place);
     let mut child = spawn(&launch).map_err(|err| format!("couldn't start {name}: {err}"))?;

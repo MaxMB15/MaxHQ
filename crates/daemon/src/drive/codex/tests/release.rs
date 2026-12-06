@@ -104,3 +104,89 @@ fn a_fresh_session_leaves_the_old_thread_and_drops_its_late_lines() {
     assert!(upserts(&fx).is_empty());
     assert!(!run.server.strays.contains_key(THREAD));
 }
+
+fn compact_at(n: u128, tokens: Option<u32>) -> Action {
+    Action::SetCompactAt {
+        key: key(n),
+        agent: agent(),
+        tokens,
+    }
+}
+
+/// The compaction point the only `thread/resume` in `fx` sends.
+fn resumed_at(fx: &Effects) -> Value {
+    sent_once(fx, "thread/resume")["params"]["config"]["model_auto_compact_token_limit"].clone()
+}
+
+#[test]
+fn a_new_compaction_point_lets_an_idle_thread_go_to_load_it() {
+    let mut run = Run::started(None);
+    run.feed_all(&fixture("turn-image.jsonl")[2..]);
+    run.take();
+
+    run.act(compact_at(2, Some(300_000)));
+    let fx = run.take();
+    assert_eq!(fx.results, [(key(2), ActionOutcome::Done)]);
+    assert_eq!(
+        sent_once(&fx, "thread/unsubscribe")["params"]["threadId"],
+        THREAD
+    );
+    run.feed(r#"{"id":"$thread/unsubscribe","result":{}}"#);
+    run.take();
+
+    // The same point again has nothing to load.
+    run.act(compact_at(3, Some(300_000)));
+    let fx = run.take();
+    assert_eq!(fx.results, [(key(3), ActionOutcome::Done)]);
+    assert!(fx.writes.is_empty(), "{:?}", written(&fx));
+
+    run.act(send(key(4), "again", SendMode::Queue));
+    assert_eq!(resumed_at(&run.take()), 300_000);
+}
+
+#[test]
+fn a_busy_thread_takes_a_new_compaction_point_once_its_turn_ends() {
+    let mut run = Run::started(None);
+    run.act(compact_at(2, Some(400_000)));
+    let fx = run.take();
+    assert_eq!(fx.results, [(key(2), ActionOutcome::Done)]);
+    assert!(sent(&fx, "thread/unsubscribe").is_empty(), "a turn runs");
+
+    run.feed_all(&fixture("turn-image.jsonl")[2..]);
+    let fx = run.take();
+    assert_eq!(
+        sent_once(&fx, "thread/unsubscribe")["params"]["threadId"],
+        THREAD
+    );
+    assert!(!run.server.threads[THREAD].recompact);
+
+    run.act(send(key(3), "again", SendMode::Queue));
+    assert_eq!(resumed_at(&run.take()), 400_000);
+}
+
+#[test]
+fn a_thread_let_go_takes_a_new_compaction_point_with_its_next_resume() {
+    let mut run = Run::started(None);
+    run.feed_all(&fixture("turn-image.jsonl")[2..]);
+    run.take();
+    run.server.release(agent(), &mut run.fx);
+    run.take();
+
+    // Back to the model's own point, which no config names.
+    run.act(compact_at(2, None));
+    let fx = run.take();
+    assert_eq!(fx.results, [(key(2), ActionOutcome::Done)]);
+    assert!(fx.writes.is_empty(), "{:?}", written(&fx));
+    assert!(!run.server.threads[THREAD].recompact);
+
+    run.act(send(key(3), "again", SendMode::Queue));
+    let resume = sent_once(&run.take(), "thread/resume");
+    assert!(resume["params"].get("config").is_none(), "{resume}");
+}
+
+#[test]
+fn an_unknown_agent_has_no_compaction_point_to_take() {
+    let mut run = Run::ready();
+    run.act(compact_at(1, Some(200_000)));
+    assert_eq!(run.take().results, [(key(1), ActionOutcome::UnknownAgent)]);
+}

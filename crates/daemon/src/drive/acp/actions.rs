@@ -92,6 +92,8 @@ impl AcpSession {
             Action::SetEffort { key, .. } => {
                 refused(fx, key, "This agent has no effort level to set.");
             }
+            // An ACP agent compacts at its own point, with nothing to set.
+            Action::SetCompactAt { key, .. } => done(fx, key),
             Action::Answer {
                 key,
                 event,

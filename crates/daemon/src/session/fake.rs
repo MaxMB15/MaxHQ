@@ -1204,6 +1204,10 @@ impl Driver for Scripted {
             Action::SetEffort { effort, .. } => {
                 self.log(format!("effort {}", effort.as_deref().unwrap_or("default")));
             }
+            Action::SetCompactAt { agent, tokens, .. } => match tokens {
+                Some(tokens) => self.log(format!("compact {agent} at {tokens}")),
+                None => self.log(format!("compact {agent} at the model's point")),
+            },
             Action::Stop { .. } => {
                 self.log("stop".into());
                 fx.stop = self.vendor != Vendor::Codex;

@@ -16,7 +16,7 @@ use maxhq_protocol::limits::{AgentLimits, MemoryLimit, MemoryMode, MEMORY_LIMITS
 use maxhq_protocol::local_models::LocalModelSettings;
 use maxhq_protocol::message::{SendMode, ToolTarget};
 use maxhq_protocol::model::{
-    DeviceSettingChange, DeviceSettings, Inbox, InboxChange, PermissionMode,
+    DeviceSettingChange, DeviceSettings, Inbox, InboxChange, PermissionMode, COMPACT_AT_MIN,
 };
 use maxhq_protocol::model::{ProjectSettings, Tool as Cli};
 use maxhq_protocol::state::ToolPlace;
@@ -602,7 +602,8 @@ pub(super) fn description(tool: Tool) -> &'static str {
             "Changes an agent, by the id list_agents gives: rename it, snooze it for some \
              minutes, wake, settle or unsettle it, mark it read, set its permission mode, \
              model or effort, set its memory limit or turn Keep loaded or Full speed on or \
-             off, or stop or delete it. A limit looser than the user set asks first."
+             off, set the token count its conversation compacts at, or stop or delete it. \
+             A limit looser than the user set asks first."
         }
         Tool::ManageProject => {
             "Hides a project from the sidebar or shows it, or changes its settings on a \
@@ -644,6 +645,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                 "set_memory_limit",
                 "keep_loaded",
                 "full_speed",
+                "set_compact_at",
                 "stop",
                 "delete"
             ]),
@@ -656,6 +658,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                 "effort": {"type": ["string", "null"], "description": "set_effort: the level, as list_targets names it, or null for the model's default."},
                 "gib": {"type": ["integer", "null"], "enum": memory_limit_choices(), "description": "set_memory_limit: the most memory in GiB before its CLI restarts between turns, 0 for no limit, or null to let MaxHQ pick."},
                 "on": {"type": "boolean", "description": "keep_loaded, full_speed: on or off."},
+                "tokens": {"type": ["integer", "null"], "minimum": 0, "description": format!("set_compact_at: the size in tokens its conversation compacts at, at least {COMPACT_AT_MIN}, 0 for the model's own point, or null for the device's default. Claude Code and Codex agents only.")},
             }),
         ),
         Tool::ManageProject => (
@@ -786,6 +789,9 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
                 }),
                 "full_speed" => inbox(InboxChange::FullSpeed {
                     on: flag(&args, "on")?.ok_or_else(|| required("on"))?,
+                }),
+                "set_compact_at" => inbox(InboxChange::CompactAt {
+                    tokens: compact_at(&args)?,
                 }),
                 "stop" => AdminAction::StopAgent { agent },
                 "delete" => AdminAction::DeleteAgent { agent },
@@ -950,6 +956,26 @@ fn memory_limit(args: &Map<String, Value>) -> Result<MemoryLimit, String> {
             .ok_or_else(memory_limit_wrong),
         None => Err(memory_limit_wrong()),
     }
+}
+
+/// The compaction point `tokens` names: null or left out for the device's
+/// default, 0 for the model's own point, and otherwise at least
+/// [`COMPACT_AT_MIN`].
+fn compact_at(args: &Map<String, Value>) -> Result<Option<u32>, String> {
+    let wrong = || {
+        format!(
+            "`tokens` must be null, 0, or from {COMPACT_AT_MIN} to {}.",
+            u32::MAX
+        )
+    };
+    let Some(tokens) = number(args, "tokens", 0, u64::from(u32::MAX)).map_err(|_| wrong())? else {
+        return Ok(None);
+    };
+    let tokens = u32::try_from(tokens).map_err(|_| wrong())?;
+    if tokens != 0 && tokens < COMPACT_AT_MIN {
+        return Err(wrong());
+    }
+    Ok(Some(tokens))
 }
 
 /// What the dispatcher hears for a `gib` it can't use.
@@ -1277,6 +1303,47 @@ mod tests {
                     }
                 }]
             }
+        );
+    }
+
+    #[test]
+    fn manage_agent_sets_where_an_agent_compacts() {
+        let agent = AgentId::derive("a");
+        let arguments = |tokens: Option<Value>| {
+            let mut arguments = json!({"action": "set_compact_at", "agent": agent.to_string()});
+            if let Some(tokens) = tokens {
+                arguments["tokens"] = tokens;
+            }
+            arguments
+        };
+        let set = |tokens: Option<Value>| match parsed(Tool::ManageAgent, arguments(tokens)) {
+            AdminAction::SetInbox {
+                agent: named,
+                change,
+            } => {
+                assert_eq!(named, agent);
+                change
+            }
+            other => panic!("{other:?}"),
+        };
+        let compact = |tokens| InboxChange::CompactAt { tokens };
+        assert_eq!(set(Some(json!(150_000))), compact(Some(150_000)));
+        assert_eq!(set(Some(json!(0))), compact(Some(0)));
+        assert_eq!(set(Some(Value::Null)), compact(None));
+        assert_eq!(set(None), compact(None));
+        for wrong in [json!(50_000), json!(-1), json!("200k"), json!(1.5e10)] {
+            let refused = Tool::ManageAgent
+                .parse(&arguments(Some(wrong)))
+                .expect_err("refused");
+            assert!(refused.contains("`tokens`"), "{refused}");
+        }
+        let step = admin(AdminAction::SetInbox {
+            agent,
+            change: compact(Some(300_000)),
+        });
+        assert_eq!(
+            (risk(&step, false), risk(&step, true)),
+            (Risk::Direct, Risk::Direct)
         );
     }
 

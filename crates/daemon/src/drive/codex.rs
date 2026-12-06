@@ -843,6 +843,23 @@ impl CodexServer {
         None
     }
 
+    /// The token count a thread compacts at: its lead's, the thread at the
+    /// top of its family.
+    fn compact_of(&self, id: &str) -> Option<u32> {
+        let mut thread = self.threads.get(id)?;
+        for _ in 0..MAX_DEPTH {
+            match thread
+                .parent
+                .as_ref()
+                .and_then(|parent| self.threads.get(parent))
+            {
+                Some(parent) => thread = parent,
+                None => break,
+            }
+        }
+        thread.compact_at
+    }
+
     /// How many sub-agents of `id` have a turn running.
     fn child_busy(&self, id: &str) -> u32 {
         let busy = self
@@ -936,8 +953,11 @@ impl CodexServer {
         })
     }
 
-    /// Sends every agent that changed and the next time to wake.
+    /// Lets go each idle thread that waits to load with a new compaction
+    /// point, then sends every agent that changed and the next time to
+    /// wake.
     fn settle(&mut self, fx: &mut Effects) {
+        self.recompact(fx);
         let mut ids: Vec<String> = self.threads.keys().cloned().collect();
         ids.sort();
         for id in ids {

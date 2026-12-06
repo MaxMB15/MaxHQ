@@ -1126,6 +1126,45 @@ fn an_effort_change_goes_through_the_cli() {
     assert_eq!(fx.results, [(key("default"), ActionOutcome::Done)]);
 }
 
+#[test]
+fn a_compaction_point_change_goes_through_the_cli() {
+    let mut run = Run::new();
+    run.play(0..=9);
+    let fx = run.act(Action::SetCompactAt {
+        key: key("compact"),
+        agent: lead(),
+        tokens: Some(150_000),
+    });
+    let written = only_write(&fx);
+    assert_eq!(
+        written["request"],
+        json!({"subtype": "apply_flag_settings", "settings": {"autoCompactWindow": 150_000}})
+    );
+    assert!(fx.results.is_empty());
+    let fx = run.reply(&written, json!({}));
+    assert_eq!(fx.results, [(key("compact"), ActionOutcome::Done)]);
+
+    // The model's own point is a window past any model's, since a null
+    // only takes the CLI back to the point it started with.
+    let fx = run.act(Action::SetCompactAt {
+        key: key("model's own"),
+        agent: lead(),
+        tokens: None,
+    });
+    let written = only_write(&fx);
+    assert_eq!(
+        written["request"],
+        json!({"subtype": "apply_flag_settings", "settings": {"autoCompactWindow": u32::MAX}})
+    );
+
+    // A refusal comes back with the CLI's reason, and the agent runs on.
+    let fx = run.reply_error(&written, "invalid autoCompactWindow");
+    assert_eq!(
+        fx.results,
+        [(key("model's own"), refused("invalid autoCompactWindow"))]
+    );
+}
+
 /// The lead's requested and effective modes.
 fn modes(run: &Run) -> (PermissionMode, Option<PermissionMode>) {
     let permission = run.lead().permission.expect("a mode");
