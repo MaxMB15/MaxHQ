@@ -4,9 +4,9 @@
 // An agent's memory and CPU, from its More sheet, as the desktop's agent
 // menu shows them: what it uses and how that splits between its CLI and the
 // tools it started, its busiest processes with Stop, then its own limits:
-// Full speed, Memory limit and Keep loaded, and Restart CLI now. Stop asks
-// first and says what goes with it, and waits for the Mac's Let this phone
-// do everything switch. Restart CLI now restarts the CLI in place between
+// Full speed, Memory limit, Compact at and Keep loaded, and Restart CLI
+// now. Stop asks first and says what goes with it, and waits for the Mac's
+// Let this phone do everything switch. Restart CLI now restarts the CLI in place between
 // turns, so it asks nothing. A refusal shows under the row it came from.
 // The numbers come with the view, so the page stays live.
 
@@ -18,6 +18,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
 	fullSpeedDetail,
 	keepLoadedDetail,
+	keepsAgentLimits,
 	memoryLimitFrom,
 	memoryLimitOptions,
 	memoryLimitValue,
@@ -26,6 +27,14 @@ import { restartCli, restartCliFor, stopProcessFor } from "@maxhq/shared/agent-l
 import { formatGb, memorySplit, waitingText } from "@maxhq/shared/agent-limits/usage";
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent, InboxChange } from "@maxhq/shared/bindings";
+import {
+	agentDeviceCompactAt,
+	compactAtFrom,
+	compactAtOptions,
+	compactAtValue,
+	compactSoonerDetail,
+	takesCompactAt,
+} from "@maxhq/shared/settings/compact-at";
 import { inboxOf } from "@maxhq/shared/view/inbox";
 
 import type { ScreenProps } from "../../navigation";
@@ -166,10 +175,15 @@ const Busiest = ({ agent, lets }: { agent: Agent; lets: boolean }) => {
 	);
 };
 
-/** Full speed, Memory limit and Keep loaded, held as picked until the device shows them back. */
+/**
+ * Full speed, Memory limit, Compact at and Keep loaded, held as picked
+ * until the device shows them back. Memory and CPU need a device that takes
+ * the limits, and Compact at a Claude Code or Codex agent on one that has it.
+ */
 const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
+	const view = useView((s) => s.view);
 	const inbox = inboxOf(agent);
 	const [picks, setPicks] = useState<LimitPicks>({});
 	const [failure, setFailure] = useState<string | null>(null);
@@ -184,6 +198,11 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 	const shown = shownLimits(inbox, picks);
 	const options = memoryLimitOptions(shown.memory_limit);
 	const value = memoryLimitValue(shown.memory_limit);
+	const device = agentDevice(view, agent);
+	const limits = device !== null && keepsAgentLimits(view, device);
+	const compacts = takesCompactAt(view, agent);
+	const point = compactAtValue(shown.compact_at);
+	const points = compactAtOptions(shown.compact_at, agentDeviceCompactAt(view, agent));
 	const change = async (next: InboxChange) => {
 		const pick = pickOf(next);
 		setPicks((was) => ({ ...was, ...pick }));
@@ -200,30 +219,51 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 
 	return (
 		<Section>
-			<SwitchRow
-				label={t("Full speed")}
-				sub={fullSpeedDetail()}
-				value={shown.full_speed}
-				off={false}
-				onChange={(on) => void change({ change: "full_speed", on })}
-			/>
-			<PickRow
-				label={t("Memory limit")}
-				sub={options.find((option) => option.value === value)?.detail ?? ""}
-				value={value}
-				options={options}
-				off={false}
-				onPick={(picked) =>
-					void change({ change: "memory_limit", limit: memoryLimitFrom(picked) })
-				}
-			/>
-			<SwitchRow
-				label={t("Keep loaded")}
-				sub={keepLoadedDetail()}
-				value={shown.keep_loaded}
-				off={false}
-				onChange={(on) => void change({ change: "keep_loaded", on })}
-			/>
+			{limits ? (
+				<>
+					<SwitchRow
+						label={t("Full speed")}
+						sub={fullSpeedDetail()}
+						value={shown.full_speed}
+						off={false}
+						onChange={(on) => void change({ change: "full_speed", on })}
+					/>
+					<PickRow
+						label={t("Memory limit")}
+						sub={options.find((option) => option.value === value)?.detail ?? ""}
+						value={value}
+						options={options}
+						off={false}
+						onPick={(picked) =>
+							void change({ change: "memory_limit", limit: memoryLimitFrom(picked) })
+						}
+					/>
+				</>
+			) : null}
+			{compacts ? (
+				<PickRow
+					label={t("Compact at")}
+					sub={
+						points.find((option) => option.value === point)?.detail ??
+						compactSoonerDetail()
+					}
+					value={point}
+					options={points}
+					off={false}
+					onPick={(picked) =>
+						void change({ change: "compact_at", tokens: compactAtFrom(picked) })
+					}
+				/>
+			) : null}
+			{limits ? (
+				<SwitchRow
+					label={t("Keep loaded")}
+					sub={keepLoadedDetail()}
+					value={shown.keep_loaded}
+					off={false}
+					onChange={(on) => void change({ change: "keep_loaded", on })}
+				/>
+			) : null}
 			{failure !== null ? (
 				<CardBody>
 					<NoteLine note={{ text: failure, error: true }} />

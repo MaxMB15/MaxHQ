@@ -47,6 +47,16 @@ A change applies from the next message you send. Only agents MaxHQ holds have it
 
 New agents start at the level their device sets. To change that, open the device's tab in Settings, under **Devices and phones**, and use **Claude Code effort** or **Codex effort** in its **New agents** card. **Settings** on the device's page opens the same tab.
 
+## Pick when an agent compacts
+<!-- id: agents-composer/compact-at -->
+<!-- covers: settings/device/new-agents -->
+
+Claude Code and Codex agents compact their conversation once its context reaches a point: the CLI sums up what came before and carries on from that. Every message sends the whole context again, so compacting sooner sends less with each one. Agents compact at 200k tokens until you pick another point, even on a model with a larger window.
+
+Right-click the agent, or open the **More** menu in its header, and pick **Compact at**: **Device default**, which says where that is, 100k, 150k, 200k, 300k or 500k, or **Model's own** to leave it to the model. A Claude Code agent takes the change at once, a Codex agent when its conversation next loads. When the point comes before the end of the window, the context meter in the header marks it with a tick, and pointing at the meter says "Compacts at 200k".
+
+Only Claude Code and Codex agents MaxHQ holds have it, not Cursor agents, sub-agents or sessions started in a terminal. Each device sets the default per vendor with **Claude Code compacts at** and **Codex compacts at** in its **New agents** card.
+
 ## Send a message
 <!-- id: agents-composer/send -->
 <!-- covers: shortcut/send-or-queue-while-the-agent-works shortcut/send-at-once-to-steer-the-agent shortcut/new-line shortcut/bring-back-an-earlier-message-with-the-caret-at-the-start settings/composer -->

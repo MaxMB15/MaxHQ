@@ -58,7 +58,7 @@ import { Card } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
 import { CardBody, Muted } from "../devices/section";
-import { EffortRows } from "./device-effort";
+import { CompactAtRows, EffortRows } from "./device-effort";
 import { missingAccessRow } from "./device-settings";
 import {
 	type CardProps,
@@ -124,6 +124,13 @@ export const NewAgentsCard = ({ view, device, lets, why, saver }: CardProps) => 
 				onSave={(change) => void save("effort", change)}
 			/>
 			<PartNote note={noteFor("effort")} />
+			<CompactAtRows
+				why={why.compactAt}
+				off={isOff(why.compactAt, lets)}
+				shown={shown}
+				onSave={(change) => void save("compactAt", change)}
+			/>
+			<PartNote note={noteFor("compactAt")} />
 		</Card>
 	);
 };

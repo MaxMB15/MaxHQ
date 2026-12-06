@@ -35,6 +35,7 @@ import { draftOf, type Pending, shownFields, type Typed } from "./device-setting
 export type Part =
 	| "mode"
 	| "effort"
+	| "compactAt"
 	| "inbox"
 	| "limits"
 	| "resetNotice"

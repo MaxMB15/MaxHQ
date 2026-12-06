@@ -1418,5 +1418,6 @@
 	"Agent status": "Agent status",
 	"Agent status on {{name}}": "Agent status on {{name}}",
 	"Background commands it didn't mark": "Background commands it didn't mark",
-	"Left running by default": "Left running by default"
+	"Left running by default": "Left running by default",
+	"Context window, {{text}} used. {{compacts}}": "Context window, {{text}} used. {{compacts}}"
 }

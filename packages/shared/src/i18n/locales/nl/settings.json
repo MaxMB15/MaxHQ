@@ -1418,5 +1418,6 @@
 	"Agent status": "Agentstatus",
 	"Agent status on {{name}}": "Agentstatus op {{name}}",
 	"Background commands it didn't mark": "Achtergrondopdrachten die het niet markeerde",
-	"Left running by default": "Standaard Blijft draaien"
+	"Left running by default": "Standaard Blijft draaien",
+	"Context window, {{text}} used. {{compacts}}": "Contextvenster, {{text}} gebruikt. {{compacts}}"
 }
