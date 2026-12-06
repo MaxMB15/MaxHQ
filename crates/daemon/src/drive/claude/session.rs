@@ -327,9 +327,19 @@ impl ClaudeSession {
             .get("message")
             .and_then(|message| text(message, "model"))
             .filter(|model| !model.starts_with('<'))
-            && text(line, "parent_tool_use_id").is_none()
         {
-            self.model = Some(model.to_owned());
+            match text(line, "parent_tool_use_id") {
+                None => self.model = Some(model.to_owned()),
+                // A sub-agent can run another model than its lead, such as
+                // one the lead's call names.
+                Some(call) => {
+                    if let Some(sub) = self.convo.subs.get(call)
+                        && let Some(sub) = self.subs.get_mut(sub)
+                    {
+                        sub.model = Some(model.to_owned());
+                    }
+                }
+            }
         }
     }
 

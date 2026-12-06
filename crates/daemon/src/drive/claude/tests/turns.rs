@@ -680,7 +680,8 @@ fn a_sub_agent_is_an_agent_of_its_own_until_its_call_ends() {
     assert_eq!(agent.vendor_session_id.as_deref(), Some("a1b2c3"));
     assert_eq!(agent.activity, Activity::Busy);
     assert_eq!(agent.link, AgentLink::Live);
-    assert_eq!((agent.model.clone(), agent.permission), (None, None));
+    assert_eq!(agent.model.as_deref(), Some("claude-haiku-5-5"));
+    assert_eq!(agent.permission, None);
     assert_eq!(agent.pid, Some(33451));
     assert_eq!(run.lead().activity, Activity::BusyInSubagents);
 
@@ -800,6 +801,51 @@ fn a_sub_agent_is_an_agent_of_its_own_until_its_call_ends() {
         agent: sub,
     });
     assert_eq!(fx.results, [(key("late"), ActionOutcome::UnknownAgent)]);
+}
+
+#[test]
+fn a_sub_agent_shows_the_model_its_own_replies_name() {
+    // A sub-agent that never says otherwise runs its lead's model. Without
+    // one, a client would show the account's default, which for a model
+    // server is just the first model it lists.
+    let mut run = mid_turn();
+    let input = json!({"description": "Find the tests", "prompt": "Find where the tests live.",
+        "subagent_type": "Explore", "model": "sonnet"});
+    run.feed(tool_use("toolu_agent", "Agent", input));
+    let started = json!({"task_id": "a1b2c3", "tool_use_id": "toolu_agent", "description": "Find the tests", "task_type": "local_agent"});
+    run.feed(system("task_started", started));
+    let sub = names::subagent(lead(), "a1b2c3");
+    assert_eq!(
+        run.screen.agent(sub).model.as_deref(),
+        Some("claude-haiku-5-5")
+    );
+
+    // Its first reply names the model the call asked for.
+    let mut reply = under(
+        tool_use("toolu_inner", "Grep", json!({"pattern": "#[test]"})),
+        "toolu_agent",
+    );
+    reply["message"]["model"] = json!("claude-sonnet-5-5");
+    let fx = run.feed(reply);
+    let shown = fx
+        .agents
+        .iter()
+        .find(|agent| agent.id == sub)
+        .expect("the sub-agent again");
+    assert_eq!(shown.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(run.lead().model.as_deref(), Some("claude-haiku-5-5"));
+
+    // A reply the CLI writes itself names none, so the model stays.
+    let mut note = under(
+        tool_use("toolu_note", "Grep", json!({"pattern": "fn"})),
+        "toolu_agent",
+    );
+    note["message"]["model"] = json!("<synthetic>");
+    run.feed(note);
+    assert_eq!(
+        run.screen.agent(sub).model.as_deref(),
+        Some("claude-sonnet-5-5")
+    );
 }
 
 #[test]
