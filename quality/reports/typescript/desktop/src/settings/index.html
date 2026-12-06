@@ -1,0 +1,926 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for src/settings</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../prettify.css" />
+    <link rel="stylesheet" href="../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../index.html">All files</a> src/settings</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">92.62% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>2299/2482</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">82.95% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>1241/1496</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">94.32% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>731/775</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">93.99% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>2098/2232</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line high'></div>
+    <div class="pad1">
+<table class="coverage-summary">
+<thead>
+<tr>
+   <th data-col="file" data-fmt="html" data-html="true" class="file">File</th>
+   <th data-col="pic" data-type="number" data-fmt="html" data-html="true" class="pic"></th>
+   <th data-col="statements" data-type="number" data-fmt="pct" class="pct">Statements</th>
+   <th data-col="statements_raw" data-type="number" data-fmt="html" class="abs"></th>
+   <th data-col="branches" data-type="number" data-fmt="pct" class="pct">Branches</th>
+   <th data-col="branches_raw" data-type="number" data-fmt="html" class="abs"></th>
+   <th data-col="functions" data-type="number" data-fmt="pct" class="pct">Functions</th>
+   <th data-col="functions_raw" data-type="number" data-fmt="html" class="abs"></th>
+   <th data-col="lines" data-type="number" data-fmt="pct" class="pct">Lines</th>
+   <th data-col="lines_raw" data-type="number" data-fmt="html" class="abs"></th>
+</tr>
+</thead>
+<tbody><tr>
+	<td class="file high" data-value="acp-agents.tsx"><a href="acp-agents.tsx.html">acp-agents.tsx</a></td>
+	<td data-value="91.83" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 91%"></div><div class="cover-empty" style="width: 9%"></div></div>
+	</td>
+	<td data-value="91.83" class="pct high">91.83%</td>
+	<td data-value="98" class="abs high">90/98</td>
+	<td data-value="80.3" class="pct high">80.3%</td>
+	<td data-value="66" class="abs high">53/66</td>
+	<td data-value="97.29" class="pct high">97.29%</td>
+	<td data-value="37" class="abs high">36/37</td>
+	<td data-value="92.85" class="pct high">92.85%</td>
+	<td data-value="84" class="abs high">78/84</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="agent-limits.tsx"><a href="agent-limits.tsx.html">agent-limits.tsx</a></td>
+	<td data-value="96" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 96%"></div><div class="cover-empty" style="width: 4%"></div></div>
+	</td>
+	<td data-value="96" class="pct high">96%</td>
+	<td data-value="25" class="abs high">24/25</td>
+	<td data-value="85" class="pct high">85%</td>
+	<td data-value="40" class="abs high">34/40</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="10" class="abs high">10/10</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="24" class="abs high">24/24</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="agent-tools-settings.tsx"><a href="agent-tools-settings.tsx.html">agent-tools-settings.tsx</a></td>
+	<td data-value="89.2" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 89%"></div><div class="cover-empty" style="width: 11%"></div></div>
+	</td>
+	<td data-value="89.2" class="pct high">89.2%</td>
+	<td data-value="139" class="abs high">124/139</td>
+	<td data-value="73.52" class="pct medium">73.52%</td>
+	<td data-value="68" class="abs medium">50/68</td>
+	<td data-value="96.77" class="pct high">96.77%</td>
+	<td data-value="31" class="abs high">30/31</td>
+	<td data-value="92" class="pct high">92%</td>
+	<td data-value="125" class="abs high">115/125</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="apns-login.tsx"><a href="apns-login.tsx.html">apns-login.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="21" class="abs high">21/21</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="4" class="abs high">4/4</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="8" class="abs high">8/8</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="20" class="abs high">20/20</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="app-key-home.tsx"><a href="app-key-home.tsx.html">app-key-home.tsx</a></td>
+	<td data-value="90.74" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 90%"></div><div class="cover-empty" style="width: 10%"></div></div>
+	</td>
+	<td data-value="90.74" class="pct high">90.74%</td>
+	<td data-value="54" class="abs high">49/54</td>
+	<td data-value="72.22" class="pct medium">72.22%</td>
+	<td data-value="36" class="abs medium">26/36</td>
+	<td data-value="80" class="pct high">80%</td>
+	<td data-value="15" class="abs high">12/15</td>
+	<td data-value="94" class="pct high">94%</td>
+	<td data-value="50" class="abs high">47/50</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="app-keys.tsx"><a href="app-keys.tsx.html">app-keys.tsx</a></td>
+	<td data-value="92.98" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 92%"></div><div class="cover-empty" style="width: 8%"></div></div>
+	</td>
+	<td data-value="92.98" class="pct high">92.98%</td>
+	<td data-value="57" class="abs high">53/57</td>
+	<td data-value="78.72" class="pct medium">78.72%</td>
+	<td data-value="47" class="abs medium">37/47</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="15" class="abs high">15/15</td>
+	<td data-value="96.36" class="pct high">96.36%</td>
+	<td data-value="55" class="abs high">53/55</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="appearance-settings.tsx"><a href="appearance-settings.tsx.html">appearance-settings.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="13" class="abs high">13/13</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="0" class="abs high">0/0</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="7" class="abs high">7/7</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="13" class="abs high">13/13</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="auto-consent.ts"><a href="auto-consent.ts.html">auto-consent.ts</a></td>
+	<td data-value="88.46" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 88%"></div><div class="cover-empty" style="width: 12%"></div></div>
+	</td>
+	<td data-value="88.46" class="pct high">88.46%</td>
+	<td data-value="26" class="abs high">23/26</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	<td data-value="91.66" class="pct high">91.66%</td>
+	<td data-value="12" class="abs high">11/12</td>
+	<td data-value="86.36" class="pct high">86.36%</td>
+	<td data-value="22" class="abs high">19/22</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="claude-login.tsx"><a href="claude-login.tsx.html">claude-login.tsx</a></td>
+	<td data-value="97.29" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 97%"></div><div class="cover-empty" style="width: 3%"></div></div>
+	</td>
+	<td data-value="97.29" class="pct high">97.29%</td>
+	<td data-value="37" class="abs high">36/37</td>
+	<td data-value="64" class="pct medium">64%</td>
+	<td data-value="25" class="abs medium">16/25</td>
+	<td data-value="92.85" class="pct high">92.85%</td>
+	<td data-value="14" class="abs high">13/14</td>
+	<td data-value="96.96" class="pct high">96.96%</td>
+	<td data-value="33" class="abs high">32/33</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="cli-sign-in.tsx"><a href="cli-sign-in.tsx.html">cli-sign-in.tsx</a></td>
+	<td data-value="97.36" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 97%"></div><div class="cover-empty" style="width: 3%"></div></div>
+	</td>
+	<td data-value="97.36" class="pct high">97.36%</td>
+	<td data-value="76" class="abs high">74/76</td>
+	<td data-value="90.69" class="pct high">90.69%</td>
+	<td data-value="43" class="abs high">39/43</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="23" class="abs high">23/23</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="66" class="abs high">66/66</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="codex-login.tsx"><a href="codex-login.tsx.html">codex-login.tsx</a></td>
+	<td data-value="93.18" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 93%"></div><div class="cover-empty" style="width: 7%"></div></div>
+	</td>
+	<td data-value="93.18" class="pct high">93.18%</td>
+	<td data-value="44" class="abs high">41/44</td>
+	<td data-value="80" class="pct high">80%</td>
+	<td data-value="10" class="abs high">8/10</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="15" class="abs high">15/15</td>
+	<td data-value="92.3" class="pct high">92.3%</td>
+	<td data-value="39" class="abs high">36/39</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="controls.tsx"><a href="controls.tsx.html">controls.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="37" class="abs high">37/37</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="20" class="abs high">20/20</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="10" class="abs high">10/10</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="37" class="abs high">37/37</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="cursor-login.tsx"><a href="cursor-login.tsx.html">cursor-login.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="39" class="abs high">39/39</td>
+	<td data-value="50" class="pct medium">50%</td>
+	<td data-value="4" class="abs medium">2/4</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="15" class="abs high">15/15</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="35" class="abs high">35/35</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="cursor-rules.tsx"><a href="cursor-rules.tsx.html">cursor-rules.tsx</a></td>
+	<td data-value="87.5" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 87%"></div><div class="cover-empty" style="width: 13%"></div></div>
+	</td>
+	<td data-value="87.5" class="pct high">87.5%</td>
+	<td data-value="48" class="abs high">42/48</td>
+	<td data-value="73.07" class="pct medium">73.07%</td>
+	<td data-value="26" class="abs medium">19/26</td>
+	<td data-value="84.61" class="pct high">84.61%</td>
+	<td data-value="13" class="abs high">11/13</td>
+	<td data-value="90.9" class="pct high">90.9%</td>
+	<td data-value="44" class="abs high">40/44</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="device-links.tsx"><a href="device-links.tsx.html">device-links.tsx</a></td>
+	<td data-value="88.88" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 88%"></div><div class="cover-empty" style="width: 12%"></div></div>
+	</td>
+	<td data-value="88.88" class="pct high">88.88%</td>
+	<td data-value="27" class="abs high">24/27</td>
+	<td data-value="72.72" class="pct medium">72.72%</td>
+	<td data-value="11" class="abs medium">8/11</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="5" class="abs high">5/5</td>
+	<td data-value="92" class="pct high">92%</td>
+	<td data-value="25" class="abs high">23/25</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="device-settings.tsx"><a href="device-settings.tsx.html">device-settings.tsx</a></td>
+	<td data-value="93.81" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 93%"></div><div class="cover-empty" style="width: 7%"></div></div>
+	</td>
+	<td data-value="93.81" class="pct high">93.81%</td>
+	<td data-value="194" class="abs high">182/194</td>
+	<td data-value="92.81" class="pct high">92.81%</td>
+	<td data-value="167" class="abs high">155/167</td>
+	<td data-value="97.05" class="pct high">97.05%</td>
+	<td data-value="68" class="abs high">66/68</td>
+	<td data-value="95.05" class="pct high">95.05%</td>
+	<td data-value="182" class="abs high">173/182</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="dispatcher-settings.tsx"><a href="dispatcher-settings.tsx.html">dispatcher-settings.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="13" class="abs high">13/13</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="4" class="abs high">4/4</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="12" class="abs high">12/12</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="dock-badge-settings.tsx"><a href="dock-badge-settings.tsx.html">dock-badge-settings.tsx</a></td>
+	<td data-value="96" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 96%"></div><div class="cover-empty" style="width: 4%"></div></div>
+	</td>
+	<td data-value="96" class="pct high">96%</td>
+	<td data-value="25" class="abs high">24/25</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="14" class="abs high">14/14</td>
+	<td data-value="90" class="pct high">90%</td>
+	<td data-value="10" class="abs high">9/10</td>
+	<td data-value="95.45" class="pct high">95.45%</td>
+	<td data-value="22" class="abs high">21/22</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="editor-settings.tsx"><a href="editor-settings.tsx.html">editor-settings.tsx</a></td>
+	<td data-value="95.91" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 95%"></div><div class="cover-empty" style="width: 5%"></div></div>
+	</td>
+	<td data-value="95.91" class="pct high">95.91%</td>
+	<td data-value="49" class="abs high">47/49</td>
+	<td data-value="85.71" class="pct high">85.71%</td>
+	<td data-value="21" class="abs high">18/21</td>
+	<td data-value="94.44" class="pct high">94.44%</td>
+	<td data-value="18" class="abs high">17/18</td>
+	<td data-value="95.65" class="pct high">95.65%</td>
+	<td data-value="46" class="abs high">44/46</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="effort-defaults.tsx"><a href="effort-defaults.tsx.html">effort-defaults.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	<td data-value="83.33" class="pct high">83.33%</td>
+	<td data-value="6" class="abs high">5/6</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="3" class="abs high">3/3</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="fcm-login.tsx"><a href="fcm-login.tsx.html">fcm-login.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="15" class="abs high">15/15</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="0" class="abs high">0/0</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="14" class="abs high">14/14</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="full-disk-access-settings.tsx"><a href="full-disk-access-settings.tsx.html">full-disk-access-settings.tsx</a></td>
+	<td data-value="94.82" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 94%"></div><div class="cover-empty" style="width: 6%"></div></div>
+	</td>
+	<td data-value="94.82" class="pct high">94.82%</td>
+	<td data-value="58" class="abs high">55/58</td>
+	<td data-value="91.66" class="pct high">91.66%</td>
+	<td data-value="36" class="abs high">33/36</td>
+	<td data-value="82.35" class="pct high">82.35%</td>
+	<td data-value="17" class="abs high">14/17</td>
+	<td data-value="95.74" class="pct high">95.74%</td>
+	<td data-value="47" class="abs high">45/47</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="github-login.tsx"><a href="github-login.tsx.html">github-login.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="41" class="abs high">41/41</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="14" class="abs high">14/14</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="15" class="abs high">15/15</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="40" class="abs high">40/40</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="github-sign-in.tsx"><a href="github-sign-in.tsx.html">github-sign-in.tsx</a></td>
+	<td data-value="96.22" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 96%"></div><div class="cover-empty" style="width: 4%"></div></div>
+	</td>
+	<td data-value="96.22" class="pct high">96.22%</td>
+	<td data-value="53" class="abs high">51/53</td>
+	<td data-value="82.22" class="pct high">82.22%</td>
+	<td data-value="45" class="abs high">37/45</td>
+	<td data-value="88.23" class="pct high">88.23%</td>
+	<td data-value="17" class="abs high">15/17</td>
+	<td data-value="97.87" class="pct high">97.87%</td>
+	<td data-value="47" class="abs high">46/47</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="heic-setting.tsx"><a href="heic-setting.tsx.html">heic-setting.tsx</a></td>
+	<td data-value="95.23" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 95%"></div><div class="cover-empty" style="width: 5%"></div></div>
+	</td>
+	<td data-value="95.23" class="pct high">95.23%</td>
+	<td data-value="21" class="abs high">20/21</td>
+	<td data-value="66.66" class="pct medium">66.66%</td>
+	<td data-value="6" class="abs medium">4/6</td>
+	<td data-value="85.71" class="pct high">85.71%</td>
+	<td data-value="7" class="abs high">6/7</td>
+	<td data-value="94.73" class="pct high">94.73%</td>
+	<td data-value="19" class="abs high">18/19</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="linger-prefs.ts"><a href="linger-prefs.ts.html">linger-prefs.ts</a></td>
+	<td data-value="91.66" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 91%"></div><div class="cover-empty" style="width: 9%"></div></div>
+	</td>
+	<td data-value="91.66" class="pct high">91.66%</td>
+	<td data-value="24" class="abs high">22/24</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="2" class="abs high">2/2</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="9" class="abs high">9/9</td>
+	<td data-value="88.88" class="pct high">88.88%</td>
+	<td data-value="18" class="abs high">16/18</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="local-models-catalog.tsx"><a href="local-models-catalog.tsx.html">local-models-catalog.tsx</a></td>
+	<td data-value="89.79" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 89%"></div><div class="cover-empty" style="width: 11%"></div></div>
+	</td>
+	<td data-value="89.79" class="pct high">89.79%</td>
+	<td data-value="49" class="abs high">44/49</td>
+	<td data-value="70.58" class="pct medium">70.58%</td>
+	<td data-value="51" class="abs medium">36/51</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="14" class="abs high">14/14</td>
+	<td data-value="93.18" class="pct high">93.18%</td>
+	<td data-value="44" class="abs high">41/44</td>
+	</tr>
+
+<tr>
+	<td class="file medium" data-value="local-models-credits.tsx"><a href="local-models-credits.tsx.html">local-models-credits.tsx</a></td>
+	<td data-value="60" class="pic medium">
+	<div class="chart"><div class="cover-fill" style="width: 60%"></div><div class="cover-empty" style="width: 40%"></div></div>
+	</td>
+	<td data-value="60" class="pct medium">60%</td>
+	<td data-value="35" class="abs medium">21/35</td>
+	<td data-value="40" class="pct low">40%</td>
+	<td data-value="25" class="abs low">10/25</td>
+	<td data-value="37.5" class="pct low">37.5%</td>
+	<td data-value="8" class="abs low">3/8</td>
+	<td data-value="60" class="pct medium">60%</td>
+	<td data-value="30" class="abs medium">18/30</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="local-models-openrouter.tsx"><a href="local-models-openrouter.tsx.html">local-models-openrouter.tsx</a></td>
+	<td data-value="95.52" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 95%"></div><div class="cover-empty" style="width: 5%"></div></div>
+	</td>
+	<td data-value="95.52" class="pct high">95.52%</td>
+	<td data-value="67" class="abs high">64/67</td>
+	<td data-value="97.05" class="pct high">97.05%</td>
+	<td data-value="34" class="abs high">33/34</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="16" class="abs high">16/16</td>
+	<td data-value="96.77" class="pct high">96.77%</td>
+	<td data-value="62" class="abs high">60/62</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="local-models-servers.tsx"><a href="local-models-servers.tsx.html">local-models-servers.tsx</a></td>
+	<td data-value="89.32" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 89%"></div><div class="cover-empty" style="width: 11%"></div></div>
+	</td>
+	<td data-value="89.32" class="pct high">89.32%</td>
+	<td data-value="103" class="abs high">92/103</td>
+	<td data-value="83.63" class="pct high">83.63%</td>
+	<td data-value="110" class="abs high">92/110</td>
+	<td data-value="85.71" class="pct high">85.71%</td>
+	<td data-value="28" class="abs high">24/28</td>
+	<td data-value="89.79" class="pct high">89.79%</td>
+	<td data-value="98" class="abs high">88/98</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="local-models-settings.tsx"><a href="local-models-settings.tsx.html">local-models-settings.tsx</a></td>
+	<td data-value="84.61" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 84%"></div><div class="cover-empty" style="width: 16%"></div></div>
+	</td>
+	<td data-value="84.61" class="pct high">84.61%</td>
+	<td data-value="65" class="abs high">55/65</td>
+	<td data-value="85.71" class="pct high">85.71%</td>
+	<td data-value="42" class="abs high">36/42</td>
+	<td data-value="82.35" class="pct high">82.35%</td>
+	<td data-value="17" class="abs high">14/17</td>
+	<td data-value="85.24" class="pct high">85.24%</td>
+	<td data-value="61" class="abs high">52/61</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="login-parts.tsx"><a href="login-parts.tsx.html">login-parts.tsx</a></td>
+	<td data-value="91.3" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 91%"></div><div class="cover-empty" style="width: 9%"></div></div>
+	</td>
+	<td data-value="91.3" class="pct high">91.3%</td>
+	<td data-value="138" class="abs high">126/138</td>
+	<td data-value="87.05" class="pct high">87.05%</td>
+	<td data-value="85" class="abs high">74/85</td>
+	<td data-value="96.96" class="pct high">96.96%</td>
+	<td data-value="33" class="abs high">32/33</td>
+	<td data-value="93.75" class="pct high">93.75%</td>
+	<td data-value="128" class="abs high">120/128</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="login-steps.tsx"><a href="login-steps.tsx.html">login-steps.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="18" class="abs high">18/18</td>
+	<td data-value="85.71" class="pct high">85.71%</td>
+	<td data-value="7" class="abs high">6/7</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="16" class="abs high">16/16</td>
+	</tr>
+
+<tr>
+	<td class="file empty" data-value="logins.ts"><a href="logins.ts.html">logins.ts</a></td>
+	<td data-value="0" class="pic empty">
+	<div class="chart"><div class="cover-fill" style="width: 0%"></div><div class="cover-empty" style="width: 100%"></div></div>
+	</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="memory-settings.tsx"><a href="memory-settings.tsx.html">memory-settings.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="0" class="abs high">0/0</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="2" class="abs high">2/2</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="no-sandbox-note.tsx"><a href="no-sandbox-note.tsx.html">no-sandbox-note.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="10" class="abs high">10/10</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="4" class="abs high">4/4</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="3" class="abs high">3/3</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="9" class="abs high">9/9</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="notification-access.ts"><a href="notification-access.ts.html">notification-access.ts</a></td>
+	<td data-value="90.9" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 90%"></div><div class="cover-empty" style="width: 10%"></div></div>
+	</td>
+	<td data-value="90.9" class="pct high">90.9%</td>
+	<td data-value="11" class="abs high">10/11</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="0" class="abs high">0/0</td>
+	<td data-value="80" class="pct high">80%</td>
+	<td data-value="5" class="abs high">4/5</td>
+	<td data-value="90" class="pct high">90%</td>
+	<td data-value="10" class="abs high">9/10</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="notifications-settings.tsx"><a href="notifications-settings.tsx.html">notifications-settings.tsx</a></td>
+	<td data-value="86.66" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 86%"></div><div class="cover-empty" style="width: 14%"></div></div>
+	</td>
+	<td data-value="86.66" class="pct high">86.66%</td>
+	<td data-value="45" class="abs high">39/45</td>
+	<td data-value="84.61" class="pct high">84.61%</td>
+	<td data-value="26" class="abs high">22/26</td>
+	<td data-value="77.27" class="pct medium">77.27%</td>
+	<td data-value="22" class="abs medium">17/22</td>
+	<td data-value="90.47" class="pct high">90.47%</td>
+	<td data-value="42" class="abs high">38/42</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="openrouter-login.tsx"><a href="openrouter-login.tsx.html">openrouter-login.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="18" class="abs high">18/18</td>
+	<td data-value="87.5" class="pct high">87.5%</td>
+	<td data-value="8" class="abs high">7/8</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="5" class="abs high">5/5</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="17" class="abs high">17/17</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="phones-settings.tsx"><a href="phones-settings.tsx.html">phones-settings.tsx</a></td>
+	<td data-value="85.29" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 85%"></div><div class="cover-empty" style="width: 15%"></div></div>
+	</td>
+	<td data-value="85.29" class="pct high">85.29%</td>
+	<td data-value="170" class="abs high">145/170</td>
+	<td data-value="73.19" class="pct medium">73.19%</td>
+	<td data-value="97" class="abs medium">71/97</td>
+	<td data-value="93.87" class="pct high">93.87%</td>
+	<td data-value="49" class="abs high">46/49</td>
+	<td data-value="86.18" class="pct high">86.18%</td>
+	<td data-value="152" class="abs high">131/152</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="picture-fit.tsx"><a href="picture-fit.tsx.html">picture-fit.tsx</a></td>
+	<td data-value="91.66" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 91%"></div><div class="cover-empty" style="width: 9%"></div></div>
+	</td>
+	<td data-value="91.66" class="pct high">91.66%</td>
+	<td data-value="12" class="abs high">11/12</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="4" class="abs high">4/4</td>
+	<td data-value="83.33" class="pct high">83.33%</td>
+	<td data-value="6" class="abs high">5/6</td>
+	<td data-value="90.9" class="pct high">90.9%</td>
+	<td data-value="11" class="abs high">10/11</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="port-prompts-settings.tsx"><a href="port-prompts-settings.tsx.html">port-prompts-settings.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="8" class="abs high">8/8</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="2" class="abs high">2/2</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="2" class="abs high">2/2</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="8" class="abs high">8/8</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="project-settings.tsx"><a href="project-settings.tsx.html">project-settings.tsx</a></td>
+	<td data-value="89.81" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 89%"></div><div class="cover-empty" style="width: 11%"></div></div>
+	</td>
+	<td data-value="89.81" class="pct high">89.81%</td>
+	<td data-value="108" class="abs high">97/108</td>
+	<td data-value="84.61" class="pct high">84.61%</td>
+	<td data-value="65" class="abs high">55/65</td>
+	<td data-value="96.42" class="pct high">96.42%</td>
+	<td data-value="28" class="abs high">27/28</td>
+	<td data-value="92.85" class="pct high">92.85%</td>
+	<td data-value="98" class="abs high">91/98</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="project.ts"><a href="project.ts.html">project.ts</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="21" class="abs high">21/21</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="13" class="abs high">13/13</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="3" class="abs high">3/3</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="15" class="abs high">15/15</td>
+	</tr>
+
+<tr>
+	<td class="file empty" data-value="result.ts"><a href="result.ts.html">result.ts</a></td>
+	<td data-value="0" class="pic empty">
+	<div class="chart"><div class="cover-fill" style="width: 0%"></div><div class="cover-empty" style="width: 100%"></div></div>
+	</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	<td data-value="0" class="pct empty">0%</td>
+	<td data-value="0" class="abs empty">0/0</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="scheduled-tasks-settings.tsx"><a href="scheduled-tasks-settings.tsx.html">scheduled-tasks-settings.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="38" class="abs high">38/38</td>
+	<td data-value="84.37" class="pct high">84.37%</td>
+	<td data-value="32" class="abs high">27/32</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="19" class="abs high">19/19</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="37" class="abs high">37/37</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="search.ts"><a href="search.ts.html">search.ts</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="54" class="abs high">54/54</td>
+	<td data-value="88.88" class="pct high">88.88%</td>
+	<td data-value="27" class="abs high">24/27</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="11" class="abs high">11/11</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="38" class="abs high">38/38</td>
+	</tr>
+
+<tr>
+	<td class="file medium" data-value="settings.tsx"><a href="settings.tsx.html">settings.tsx</a></td>
+	<td data-value="73.91" class="pic medium">
+	<div class="chart"><div class="cover-fill" style="width: 73%"></div><div class="cover-empty" style="width: 27%"></div></div>
+	</td>
+	<td data-value="73.91" class="pct medium">73.91%</td>
+	<td data-value="23" class="abs medium">17/23</td>
+	<td data-value="41.17" class="pct low">41.17%</td>
+	<td data-value="17" class="abs low">7/17</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="7" class="abs high">7/7</td>
+	<td data-value="87.5" class="pct high">87.5%</td>
+	<td data-value="16" class="abs high">14/16</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="sidebar-settings.tsx"><a href="sidebar-settings.tsx.html">sidebar-settings.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="8" class="abs high">8/8</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="0" class="abs high">0/0</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="3" class="abs high">3/3</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="7" class="abs high">7/7</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="snooze-presets.tsx"><a href="snooze-presets.tsx.html">snooze-presets.tsx</a></td>
+	<td data-value="99.06" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 99%"></div><div class="cover-empty" style="width: 1%"></div></div>
+	</td>
+	<td data-value="99.06" class="pct high">99.06%</td>
+	<td data-value="107" class="abs high">106/107</td>
+	<td data-value="81.81" class="pct high">81.81%</td>
+	<td data-value="55" class="abs high">45/55</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="39" class="abs high">39/39</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="91" class="abs high">91/91</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="store.ts"><a href="store.ts.html">store.ts</a></td>
+	<td data-value="96.55" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 96%"></div><div class="cover-empty" style="width: 4%"></div></div>
+	</td>
+	<td data-value="96.55" class="pct high">96.55%</td>
+	<td data-value="58" class="abs high">56/58</td>
+	<td data-value="89.65" class="pct high">89.65%</td>
+	<td data-value="29" class="abs high">26/29</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="18" class="abs high">18/18</td>
+	<td data-value="97.95" class="pct high">97.95%</td>
+	<td data-value="49" class="abs high">48/49</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="updates-settings.tsx"><a href="updates-settings.tsx.html">updates-settings.tsx</a></td>
+	<td data-value="93.33" class="pic high">
+	<div class="chart"><div class="cover-fill" style="width: 93%"></div><div class="cover-empty" style="width: 7%"></div></div>
+	</td>
+	<td data-value="93.33" class="pct high">93.33%</td>
+	<td data-value="15" class="abs high">14/15</td>
+	<td data-value="90" class="pct high">90%</td>
+	<td data-value="20" class="abs high">18/20</td>
+	<td data-value="83.33" class="pct high">83.33%</td>
+	<td data-value="6" class="abs high">5/6</td>
+	<td data-value="92.3" class="pct high">92.3%</td>
+	<td data-value="13" class="abs high">12/13</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="usage-calendar.tsx"><a href="usage-calendar.tsx.html">usage-calendar.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="43" class="abs high">43/43</td>
+	<td data-value="93.75" class="pct high">93.75%</td>
+	<td data-value="16" class="abs high">15/16</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="17" class="abs high">17/17</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="39" class="abs high">39/39</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="value.tsx"><a href="value.tsx.html">value.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="4" class="abs high">4/4</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="0" class="abs high">0/0</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="1" class="abs high">1/1</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="4" class="abs high">4/4</td>
+	</tr>
+
+<tr>
+	<td class="file high" data-value="windows-shell.tsx"><a href="windows-shell.tsx.html">windows-shell.tsx</a></td>
+	<td data-value="100" class="pic high">
+	<div class="chart"><div class="cover-fill cover-full" style="width: 100%"></div><div class="cover-empty" style="width: 0%"></div></div>
+	</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="8" class="abs high">8/8</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="4" class="abs high">4/4</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="3" class="abs high">3/3</td>
+	<td data-value="100" class="pct high">100%</td>
+	<td data-value="6" class="abs high">6/6</td>
+	</tr>
+
+</tbody>
+</table>
+</div>
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-05T01:16:55.964Z
+            </div>
+        <script src="../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../sorter.js"></script>
+        <script src="../../block-navigation.js"></script>
+    </body>
+</html>
+    

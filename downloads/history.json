@@ -1,0 +1,37 @@
+{
+	"version": 1,
+	"days": [
+		{
+			"date": "2026-12-05",
+			"totals": {
+				"installer": 45,
+				"update": 44,
+				"maxd": 35,
+				"updateCheck": 187,
+				"phoneUpdateCheck": 44
+			},
+			"platforms": {
+				"macos": 35,
+				"windows": 4,
+				"linux": 6,
+				"android": 0
+			}
+		},
+		{
+			"date": "2026-12-06",
+			"totals": {
+				"installer": 45,
+				"update": 44,
+				"maxd": 35,
+				"updateCheck": 193,
+				"phoneUpdateCheck": 47
+			},
+			"platforms": {
+				"macos": 35,
+				"windows": 4,
+				"linux": 6,
+				"android": 0
+			}
+		}
+	]
+}
