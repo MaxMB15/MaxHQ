@@ -19,6 +19,7 @@ use super::{channel, ClaudeSession, Sent};
 use crate::drive::claude::attach;
 use crate::drive::claude::convo;
 use crate::drive::claude::effort::Saved;
+use crate::drive::claude::launch::{compact_window, COMPACT_WINDOW};
 use crate::drive::claude::limits;
 use crate::drive::claude::wire::{self, text};
 use crate::drive::{Action, ActionKey, Effects, LoginAuth, PlaceHost, Staged, Write};
@@ -48,6 +49,11 @@ pub enum Ours {
     /// `apply_flag_settings` with a new effort level.
     Effort {
         /// The client's key.
+        key: IdempotencyKey,
+    },
+    /// `apply_flag_settings` with a new compaction point.
+    CompactAt {
+        /// The key maxd sent it under.
         key: IdempotencyKey,
     },
     /// `interrupt`.
@@ -81,6 +87,7 @@ impl Ours {
             Self::Mode { key, .. }
             | Self::Model { key, .. }
             | Self::Effort { key }
+            | Self::CompactAt { key }
             | Self::Interrupt { key }
             | Self::Cancel { key, .. }
             | Self::StopTask { key } => Some(*key),
@@ -93,6 +100,13 @@ impl Ours {
 /// default. `maxd` names a level whenever it knows the model's default.
 pub(super) fn effort_body(effort: Option<&str>) -> Value {
     json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}})
+}
+
+/// The request that sets the token count the CLI compacts at from now on,
+/// or with none, the model's own point.
+pub(super) fn compact_body(tokens: Option<u32>) -> Value {
+    let window = compact_window(tokens);
+    json!({"subtype": "apply_flag_settings", "settings": {COMPACT_WINDOW: window}})
 }
 
 /// Why actions fail once the CLI has ended.
@@ -210,6 +224,15 @@ impl ClaudeSession {
                     return;
                 }
                 self.send_request(effort_body(effort.as_deref()), Ours::Effort { key }, fx);
+            }
+            // A refusal comes back to maxd, which warns of it. The CLI
+            // keeps running at the point it had.
+            Action::SetCompactAt { agent, tokens, .. } => {
+                if let Some(outcome) = self.not_lead(agent, "A sub-agent compacts with its lead.") {
+                    fx.results.push((key, outcome));
+                    return;
+                }
+                self.send_request(compact_body(tokens), Ours::CompactAt { key }, fx);
             }
             Action::Answer {
                 event,
@@ -408,7 +431,10 @@ impl ClaudeSession {
                 });
                 fx.results.push((key, ActionOutcome::Done));
             }
-            Ours::Effort { key } | Ours::Interrupt { key } | Ours::StopTask { key } => {
+            Ours::Effort { key }
+            | Ours::CompactAt { key }
+            | Ours::Interrupt { key }
+            | Ours::StopTask { key } => {
                 fx.results.push((key, ActionOutcome::Done));
             }
         }

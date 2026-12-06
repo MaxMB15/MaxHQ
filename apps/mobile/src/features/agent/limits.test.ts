@@ -7,6 +7,7 @@ import {
 	AGENT_LIMITS_SINCE,
 	type Agent,
 	type AgentUsage,
+	type Entity,
 	type UsageProcess,
 } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -50,15 +51,31 @@ const lead = agent({
 	usage: usage({ top: [proc({ pid: 100, cli: true }), proc({ pid: 210, name: "vitest" })] }),
 });
 
-// The agents on a Mac whose maxd speaks `protocol`.
-const viewAt = (protocol: number, agents: Agent[] = [lead]) =>
+// The agents on a Mac whose maxd speaks `protocol`, with its settings
+// showing where agents compact when `compacts`.
+const viewAt = (protocol: number, agents: Agent[] = [lead], compacts = false) =>
 	applySnapshot({
 		seq: 1,
-		entities: entities({
-			agents,
-			workspaces: [workspace({ id: "w1" })],
-			links: [link({ id: "local", device: "dev-mac", protocol })],
-		}),
+		entities: [
+			...entities({
+				agents,
+				workspaces: [workspace({ id: "w1" })],
+				links: [link({ id: "local", device: "dev-mac", protocol })],
+			}),
+			...(compacts
+				? [
+						{
+							entity: "device_settings",
+							device: "dev-mac",
+							default_permission: "auto",
+							workspace_network: null,
+							workspace_pool: null,
+							claude_compact_at: 200_000,
+							codex_compact_at: 200_000,
+						} satisfies Entity,
+					]
+				: []),
+		],
 	});
 
 describe("where the limits show", () => {
@@ -70,6 +87,13 @@ describe("where the limits show", () => {
 		expect(showsLimits(view, sub)).toBe(false);
 		expect(showsLimits(view, watched)).toBe(false);
 		expect(showsLimits(viewAt(AGENT_LIMITS_SINCE - 1), lead)).toBe(false);
+	});
+
+	it("offers them for Compact at alone, but not for a Cursor agent", () => {
+		const cursor = agent({ id: "cursor", vendor: "cursor", control: "held" });
+		const view = viewAt(AGENT_LIMITS_SINCE - 1, [lead, cursor], true);
+		expect(showsLimits(view, lead)).toBe(true);
+		expect(showsLimits(view, cursor)).toBe(false);
 	});
 });
 
@@ -127,6 +151,7 @@ describe("the agent's own limits", () => {
 			memory_limit: { kind: "gib", gib: 4 },
 			keep_loaded: true,
 			full_speed: false,
+			compact_at: null,
 		});
 		expect(pendingPicks(inbox, picks)).toEqual({ memory_limit: { kind: "gib", gib: 4 } });
 		expect(pendingPicks({ ...inbox, memory_limit: { kind: "gib", gib: 4 } }, picks)).toEqual(
@@ -136,7 +161,18 @@ describe("the agent's own limits", () => {
 			memory_limit: { kind: "auto" },
 			keep_loaded: false,
 			full_speed: false,
+			compact_at: null,
 		});
+	});
+
+	it("holds a Compact at pick, the device default among them, until the inbox shows it", () => {
+		const own = { ...DEFAULT_INBOX, compact_at: 300_000 };
+		expect(shownLimits(own, {}).compact_at).toBe(300_000);
+		expect(shownLimits(own, { compact_at: 0 }).compact_at).toBe(0);
+		expect(pendingPicks(own, { compact_at: 0 })).toEqual({ compact_at: 0 });
+		expect(pendingPicks(own, { compact_at: null })).toEqual({ compact_at: null });
+		expect(pendingPicks({ ...own, compact_at: null }, { compact_at: null })).toEqual({});
+		expect(pendingPicks(own, { compact_at: 300_000 })).toEqual({});
 	});
 
 	it("turns a change into the pick it stands for", () => {
@@ -144,6 +180,10 @@ describe("the agent's own limits", () => {
 		expect(pickOf({ change: "memory_limit", limit: { kind: "no_limit" } })).toEqual({
 			memory_limit: { kind: "no_limit" },
 		});
+		expect(pickOf({ change: "compact_at", tokens: 150_000 })).toEqual({
+			compact_at: 150_000,
+		});
+		expect(pickOf({ change: "compact_at", tokens: null })).toEqual({ compact_at: null });
 	});
 
 	it("names what didn't change and why", async () => {

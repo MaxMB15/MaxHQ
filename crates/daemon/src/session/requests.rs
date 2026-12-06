@@ -802,12 +802,15 @@ impl Manager {
             Vendor::Cursor => names::agent(Vendor::Cursor, &uuid.to_string()).to_string(),
             Vendor::Acp => names::agent(Vendor::Acp, &uuid.to_string()).to_string(),
         };
+        // A new agent has no pick of its own yet.
+        let compact_at = self.device_settings().compact_at(spec.vendor);
         let place = self.place_in(
             info.workspace,
             info.guest,
             info.cwd.clone(),
             &name,
             dispatcher,
+            compact_at,
         );
         let start = GuestStart {
             spec,
@@ -2103,6 +2106,7 @@ impl Manager {
             folder.cwd,
             &lead.to_string(),
             false,
+            None,
         );
         Ok(place)
     }
@@ -2166,13 +2170,36 @@ impl Manager {
         self.keep_to(&settings);
         // Turning Cursor usage on or off shows now, not at the next check.
         let recheck = settings.cursor_usage != before.cursor_usage;
+        let recompact = settings.claude_compact_at != before.claude_compact_at
+            || settings.codex_compact_at != before.codex_compact_at;
         self.hub.apply([Change::Upsert {
             value: Entity::DeviceSettings(settings),
         }]);
         if recheck {
             self.hub.send(Command::RefreshUsage(None));
         }
+        if recompact {
+            self.default_compact_changed(&before);
+        }
         ActionOutcome::Done
+    }
+
+    /// Tells each held agent without a compaction point of its own the
+    /// default it compacts at now, after the device's defaults were
+    /// `before`.
+    fn default_compact_changed(&mut self, before: &DeviceSettings) {
+        let mut leads: Vec<(AgentId, Option<u32>)> = self
+            .held
+            .values()
+            .map(|held| {
+                let inbox = self.hub.inbox(held.agent.id);
+                (held.agent.id, inbox.compacts_at(before, held.vendor()))
+            })
+            .collect();
+        leads.sort();
+        for (lead, was) in leads {
+            self.compact_at_changed(lead, was);
+        }
     }
 }
 

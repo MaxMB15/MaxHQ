@@ -159,6 +159,10 @@ pub struct Place {
     /// Whether a Claude Code CLI may use its tools for claude.ai pages, as
     /// the device's settings say when it starts.
     pub claude_artifacts: bool,
+    /// The token count the CLI compacts its conversation at, from the
+    /// agent's own pick or the device's default for its vendor. None leaves
+    /// it to the model.
+    pub compact_at: Option<u32>,
 }
 
 /// Whether a CLI may load a folder's own files, and the folders it looks
@@ -381,6 +385,17 @@ pub enum Action {
         /// The level, or none for the vendor's default.
         effort: Option<String>,
     },
+    /// Changes the token count an agent's CLI compacts its conversation
+    /// at, for a CLI already running. One that starts later reads it from
+    /// its place.
+    SetCompactAt {
+        /// The key maxd sent it under.
+        key: IdempotencyKey,
+        /// The agent to change.
+        agent: AgentId,
+        /// The count, or none to leave it to the model.
+        tokens: Option<u32>,
+    },
     /// Answers an approval or a question.
     Answer {
         /// The client's key.
@@ -421,6 +436,7 @@ impl ActionKey for Action {
             | Action::SetPermission { key, .. }
             | Action::SetModel { key, .. }
             | Action::SetEffort { key, .. }
+            | Action::SetCompactAt { key, .. }
             | Action::Answer { key, .. }
             | Action::Stop { key, .. } => *key,
         }

@@ -292,6 +292,36 @@ describe("agent header", () => {
 		expect(within(menu).getByRole("menuitem", { name: /Copy thread ID/ })).toBeInTheDocument();
 	});
 
+	it("marks where the agent compacts on its context meter, and sets it from More", async () => {
+		const { source } = show(sample("agent-hdr", { control: "held" }));
+		const setInbox = vi.spyOn(source, "setInbox");
+		expect(
+			await screen.findByRole("img", {
+				name: "Context window, 151k of 272k used. Compacts at 200k",
+			})
+		).toHaveAttribute("title", "Compacts at 200k");
+
+		const menu = await openMenu("More");
+		const compact = within(menu).getByRole("menuitem", { name: /^Compact at/ });
+		expect(compact).toHaveTextContent("200k");
+		fireEvent.click(compact);
+		const points = (await screen.findAllByRole("menu")).at(-1)!;
+		expect(
+			within(points).getByRole("menuitemradio", { name: "Device default (200k)" })
+		).toHaveAttribute("aria-checked", "true");
+		fireEvent.click(within(points).getByRole("menuitemradio", { name: /^Model's own/ }));
+		expect(setInbox).toHaveBeenCalledWith(["agent-hdr"], { change: "compact_at", tokens: 0 });
+	});
+
+	it("leaves the meter unmarked and Compact at out for a Cursor agent", async () => {
+		show(sample("agent-hdr", { vendor: "cursor", control: "held" }));
+		expect(
+			await screen.findByRole("img", { name: "Context window, 151k of 272k used" })
+		).not.toHaveAttribute("title");
+		const menu = await openMenu("More");
+		expect(within(menu).queryByRole("menuitem", { name: /^Compact at/ })).toBeNull();
+	});
+
 	it("offers to link a PR in More while the agent has none", async () => {
 		show(sample("agent-usage-popover"));
 		fireEvent.click(await screen.findByRole("button", { name: "More" }));

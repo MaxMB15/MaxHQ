@@ -663,6 +663,34 @@ describe("memory and CPU in the sidebar", () => {
 		});
 	});
 
+	it("sets where the agent compacts", async () => {
+		const { setInbox } = renderApp();
+		const menu = await menuFor(/Release checklist/);
+		const compact = within(menu).getByRole("menuitem", { name: /^Compact at/ });
+		expect(compact).toHaveTextContent("200k");
+		fireEvent.click(compact);
+		const points = (await screen.findAllByRole("menu")).at(-1)!;
+		expect(
+			within(points)
+				.getAllByRole("menuitemradio")
+				.map((item) => item.textContent)
+		).toEqual([
+			"Device default (200k)",
+			"100k",
+			"150k",
+			"200k",
+			"300k",
+			"500k",
+			"Model's ownCompacts as its context window fills.",
+		]);
+		fireEvent.click(within(points).getByRole("menuitemradio", { name: "300k" }));
+
+		expect(setInbox).toHaveBeenCalledWith(["agent-release"], {
+			change: "compact_at",
+			tokens: 300_000,
+		});
+	});
+
 	it("restarts the CLI of an agent between turns", async () => {
 		const source = changed("agent-weekly-report", {
 			session: "sess-weekly",

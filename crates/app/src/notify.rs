@@ -307,6 +307,7 @@ fn undone(change: &InboxChange, title: &str) -> String {
         InboxChange::KeepLoaded { on: false } => format!("let {title} unload"),
         InboxChange::FullSpeed { on: true } => format!("run {title} at full speed"),
         InboxChange::FullSpeed { on: false } => format!("run {title} at low priority"),
+        InboxChange::CompactAt { .. } => format!("change when {title} compacts"),
         InboxChange::Restore { .. } => format!("undo the change to {title}"),
     }
 }

@@ -111,6 +111,23 @@ async fn an_idle_cli_stops_after_the_set_time_and_its_agent_stays_as_it_was() {
     assert_eq!(h.sent(resumed), ["go on"]);
 }
 
+#[tokio::test]
+async fn a_point_picked_while_the_cli_is_stopped_waits_for_its_next_start() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    let (agent, session) = idle_claude(&mut h).await;
+    stops(&h, session, 16).await;
+
+    h.compact_at(agent, Some(300_000)).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.holders.sessions(), [session], "nothing starts it again");
+    assert!(h.told_compact().is_empty());
+    assert!(h.agent(agent).asleep);
+
+    assert_eq!(h.send(agent, "go on").await, ActionOutcome::Done);
+    assert_eq!(h.launched_compact(), Some(300_000));
+}
+
 /// Asks to restart `agent`'s CLI now.
 async fn restart_cli(h: &mut Harness, agent: AgentId) -> ActionOutcome {
     h.act(|key| ClientMessage::RestartCli { key, agent }).await
@@ -437,6 +454,28 @@ async fn a_message_sent_while_the_cli_stops_waits_for_it_to_start_again() {
     let resumed = h.holders.last();
     assert_ne!(resumed, session);
     assert_eq!(h.sent(resumed), ["go on"]);
+}
+
+#[tokio::test]
+async fn a_codex_thread_let_go_keeps_a_new_point_and_stays_asleep() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    let (first, server) = h.start_codex("thread-1").await;
+    // A busy thread keeps the app-server running.
+    let _busy = h.start_codex("thread-2").await;
+    let say = Say {
+        agents: vec![h.reported(first, Activity::Idle)],
+        ..Say::default()
+    };
+    h.say(server, &say).await;
+    wait(&h, 16);
+    h.logged(&format!("release {first}")).await;
+    assert!(h.agent(first).asleep);
+
+    // The driver keeps the point for the thread's next resume.
+    h.compact_at(first, Some(300_000)).await;
+    h.logged(&format!("compact {first} at 300000")).await;
+    assert!(h.agent(first).asleep);
 }
 
 #[tokio::test]

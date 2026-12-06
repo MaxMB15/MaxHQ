@@ -204,6 +204,46 @@ describe("a change that waits in a plan", () => {
 		expect(settingLines(rename)).toEqual([]);
 	});
 
+	it("says where agents compact in tokens, or Model's own", () => {
+		const points: AdminAction = {
+			action: "change_settings",
+			changes: [
+				{ field: "claude_compact_at", value: 300_000 },
+				{ field: "codex_compact_at", value: 0 },
+			],
+		};
+		expect(settingLines(points)).toEqual([
+			"claude compact at: 300k",
+			"codex compact at: Model's own",
+		]);
+	});
+
+	it("says where an agent will compact", () => {
+		const at = (tokens: number | null): AdminAction => ({
+			action: "set_inbox",
+			agent: "a-login",
+			change: { change: "compact_at", tokens },
+		});
+		expect(adminPhrase(view(), "dev-mac", at(150_000))).toBe(
+			"setting Fix login to compact at 150k"
+		);
+		expect(adminPhrase(view(), "dev-mac", at(50_000))).toBe(
+			"setting Fix login to compact at 100k"
+		);
+		expect(adminPhrase(view(), "dev-mac", at(0))).toBe(
+			"setting Fix login to compact at its model's own point"
+		);
+		expect(adminPhrase(view(), "dev-mac", at(null))).toBe(
+			"setting Fix login to compact at its device's default"
+		);
+		expect(actionCard(view(), item({ action: at(500_000), target: "Fix login" })).line).toBe(
+			"Set Fix login to compact at 500k"
+		);
+		expect(actionCard(view(), item({ action: at(null), target: "Fix login" })).line).toBe(
+			"Set Fix login to compact at its device's default"
+		);
+	});
+
 	it("shows in the plan as a change that sends nothing", () => {
 		const plan: Plan = {
 			id: 2,

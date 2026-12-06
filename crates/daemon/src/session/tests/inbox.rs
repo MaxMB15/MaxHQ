@@ -720,6 +720,8 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         continue_codex_at_limit: false,
         claude_effort: None,
         codex_effort: None,
+        claude_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
+        codex_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
         placement: Default::default(),
         tool_updates: Vec::new(),
         cursor_usage: false,

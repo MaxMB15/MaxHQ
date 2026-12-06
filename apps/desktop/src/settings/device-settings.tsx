@@ -101,7 +101,7 @@ import {
 	StatusNote,
 } from "./controls";
 import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
-import { EffortDefaultRows } from "./effort-defaults";
+import { CompactAtDefaultRows, EffortDefaultRows } from "./effort-defaults";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
 import { PictureRows, pictureTerms } from "./picture-fit";
@@ -114,6 +114,7 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 type Part =
 	| "mode"
 	| "effort"
+	| "compact-at"
 	| "inbox"
 	| "limits"
 	| "reset-notice"
@@ -240,6 +241,9 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("New agents"),
 				translate("Default mode"),
 				translate("Effort"),
+				translate("Compact at"),
+				translate("Claude Code compacts at"),
+				translate("Codex compacts at"),
 				translate("Usage limits"),
 				translate("Claude Code agents continue"),
 				translate("Codex agents continue"),
@@ -523,6 +527,15 @@ const Cards = ({
 						shown={shown}
 						note={noteFor("effort")}
 						onSave={(change) => void save("effort", change)}
+					/>
+					<CompactAtDefaultRows
+						view={view}
+						device={device}
+						name={name}
+						live={live}
+						shown={shown}
+						note={noteFor("compact-at")}
+						onSave={(change) => void save("compact-at", change)}
 					/>
 					<CardPart
 						title={translate("Usage limits")}

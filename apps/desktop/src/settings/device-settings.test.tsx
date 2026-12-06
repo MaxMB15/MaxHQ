@@ -159,6 +159,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
+			claude_compact_at: 200_000,
+			codex_compact_at: 200_000,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -198,6 +200,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
+			claude_compact_at: 200_000,
+			codex_compact_at: 200_000,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -261,6 +265,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
+			claude_compact_at: 200_000,
+			codex_compact_at: 200_000,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -301,14 +307,38 @@ describe("device settings", () => {
 		expect(await mode("Mac")).toHaveTextContent("Auto");
 	});
 
+	it("saves where each vendor's agents compact", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const mac = await section("Mac");
+		expect(
+			within(mac).getByRole("combobox", { name: "Codex compacts at, 200k" })
+		).toBeInTheDocument();
+		await choose(
+			within(mac).getByRole("combobox", { name: "Claude Code compacts at, 200k" }),
+			"Model's own"
+		);
+
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(
+				expect.objectContaining({ claude_compact_at: 0, codex_compact_at: 200_000 })
+			)
+		);
+		expect(
+			await within(mac).findByRole("combobox", {
+				name: "Claude Code compacts at, Model's own",
+			})
+		).toBeInTheDocument();
+	});
+
 	it("can't change a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
-		// The default mode, both usage limits, the reset notice and the
-		// placement each say it.
+		// The default mode, both Compact at defaults, both usage limits, the
+		// reset notice and the placement each say it.
 		expect(
 			within(await section("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(5);
+		).toHaveLength(7);
 	});
 
 	it("shows the network and pool new workspaces get", async () => {
@@ -339,6 +369,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
+			claude_compact_at: 200_000,
+			codex_compact_at: 200_000,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -383,6 +415,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
+			claude_compact_at: 200_000,
+			codex_compact_at: 200_000,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -441,6 +475,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
+			claude_compact_at: 200_000,
+			codex_compact_at: 200_000,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -510,6 +546,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
+			claude_compact_at: 200_000,
+			codex_compact_at: 200_000,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -581,6 +619,8 @@ describe("device settings", () => {
 				continue_codex_at_limit: false,
 				claude_effort: null,
 				codex_effort: null,
+				claude_compact_at: 200_000,
+				codex_compact_at: 200_000,
 			})
 		);
 		expect(await within(region).findByText("Saved")).toBeInTheDocument();

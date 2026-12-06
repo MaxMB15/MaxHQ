@@ -43,12 +43,18 @@ pub const STRIPPED_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC"];
 /// The variable a setup-token reaches the CLI in, per W-5.
 pub const OAUTH_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
-/// The settings the dispatcher's session adds to the login's own. Its file
-/// tools write only inside its working folders, and its commands run in
-/// Claude Code's sandbox, which writes only there too. A command that
-/// wants out of the sandbox goes to auto mode's reviewer first.
-const DISPATCHER_SETTINGS: &str =
-    r#"{"permissions":{"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true}}"#;
+/// The settings key for the token count Claude Code compacts at. The CLI
+/// compacts a little before the smaller of it and the model's window.
+pub(super) const COMPACT_WINDOW: &str = "autoCompactWindow";
+
+/// The value of [`COMPACT_WINDOW`] for `tokens`, or for none, the model's
+/// own point: more than any model's window, so the model's is the smaller.
+/// Leaving the key out or sending null won't do, since the CLI then falls
+/// back to the value it started with or the login's own settings, and it
+/// drops "auto" there without a word.
+pub(super) fn compact_window(tokens: Option<u32>) -> u32 {
+    tokens.unwrap_or(u32::MAX)
+}
 
 /// The variable a model server's token reaches a local agent's CLI in.
 pub const SERVER_TOKEN: &str = "ANTHROPIC_AUTH_TOKEN";
@@ -185,11 +191,9 @@ pub(super) fn command(
         args.push("--model".into());
         args.push(model.into());
     }
+    args.push("--settings".into());
+    args.push(settings(place).into());
     if place.dispatcher {
-        // It reads anywhere and runs what the reviewer allows, but writes
-        // only in its own folder and the attachments one.
-        args.push("--settings".into());
-        args.push(DISPATCHER_SETTINGS.into());
         args.push("--append-system-prompt".into());
         args.push(dispatch::instructions().into());
     }
@@ -209,6 +213,28 @@ pub(super) fn command(
     args.push("--add-dir".into());
     args.push(place.attachments.clone().into());
     under(host, login, args, place.cwd.clone(), model)
+}
+
+/// The settings a session in `place` adds to the login's own, as one JSON
+/// object. Any agent compacts at its place's point. The dispatcher reads
+/// anywhere and runs what the reviewer allows, but its file tools write
+/// only inside its working folders, and its commands run in Claude Code's
+/// sandbox, which writes only there too. A command that wants out of the
+/// sandbox goes to auto mode's reviewer first.
+fn settings(place: &Place) -> String {
+    let mut settings = serde_json::Map::new();
+    settings.insert(
+        COMPACT_WINDOW.into(),
+        compact_window(place.compact_at).into(),
+    );
+    if place.dispatcher {
+        settings.insert(
+            "permissions".into(),
+            serde_json::json!({ "blockWritesOutsideWorkingDirectories": true }),
+        );
+        settings.insert("sandbox".into(), serde_json::json!({ "enabled": true }));
+    }
+    serde_json::Value::Object(settings).to_string()
 }
 
 /// Builds `claude auth login` from `host`, run in the login's folder.
@@ -413,6 +439,7 @@ mod tests {
             dispatcher: false,
             trust: None,
             claude_artifacts: true,
+            compact_at: None,
         }
     }
 
@@ -501,6 +528,8 @@ mod tests {
                 "--allow-dangerously-skip-permissions",
                 "--model",
                 "haiku",
+                "--settings",
+                r#"{"autoCompactWindow":4294967295}"#,
                 "--add-dir",
                 "/data/attachments/agent",
             ]
@@ -538,12 +567,67 @@ mod tests {
             true
         );
         assert_eq!(settings["sandbox"]["enabled"], true);
+        assert_eq!(settings[COMPACT_WINDOW], u32::MAX);
         // Its working folders are its own and the attachments one.
         assert_eq!(launch.cwd, PathBuf::from("/work/repo"));
         assert_eq!(after("--add-dir"), "/data/attachments/agent");
         let prompt = args.iter().position(|arg| *arg == "--append-system-prompt");
         assert_eq!(args[prompt.unwrap() + 1], dispatch::instructions());
         assert!(!args.contains(&"--allow-dangerously-skip-permissions"));
+    }
+
+    /// The `--settings` values `launch` passes, read as JSON.
+    fn settings_args(launch: &Launch) -> Vec<serde_json::Value> {
+        let args = strings(&launch.args);
+        args.iter()
+            .enumerate()
+            .filter(|(_, arg)| **arg == "--settings")
+            .map(|(at, _)| serde_json::from_str(args[at + 1]).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_compaction_point_goes_in_the_settings() {
+        let launch = |place: &Place| {
+            command(
+                &host(),
+                &login("/home/me/.claude"),
+                place,
+                Uuid::from_u128(7),
+                false,
+                None,
+                PermissionMode::Ask,
+            )
+        };
+        // None is the model's own point, past the login's own settings.
+        assert_eq!(
+            settings_args(&launch(&place())),
+            [serde_json::json!({ "autoCompactWindow": u32::MAX })]
+        );
+
+        let agent = Place {
+            compact_at: Some(200_000),
+            ..place()
+        };
+        assert_eq!(
+            settings_args(&launch(&agent)),
+            [serde_json::json!({ "autoCompactWindow": 200_000 })]
+        );
+
+        // The dispatcher's own settings share the one flag.
+        let dispatcher = Place {
+            dispatcher: true,
+            compact_at: Some(150_000),
+            ..place()
+        };
+        assert_eq!(
+            settings_args(&launch(&dispatcher)),
+            [serde_json::json!({
+                "autoCompactWindow": 150_000,
+                "permissions": { "blockWritesOutsideWorkingDirectories": true },
+                "sandbox": { "enabled": true },
+            })]
+        );
     }
 
     #[test]

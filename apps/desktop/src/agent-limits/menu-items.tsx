@@ -3,12 +3,14 @@
 
 // An agent's memory and CPU in its menus: what it uses now, split into its
 // CLI and the tools it started, its busiest processes with Stop, then Full
-// speed, Memory limit, Keep loaded and Restart CLI now, in the sidebar's
-// menu and the header's More menu alike. Only for an agent whose device
-// keeps limits, which a lead agent MaxHQ holds on a new enough `maxd` is.
+// speed, Memory limit, Compact at, Keep loaded and Restart CLI now, in the
+// sidebar's menu and the header's More menu alike. Only for an agent whose
+// device keeps limits, which a lead agent MaxHQ holds on a new enough
+// `maxd` is. Compact at shows for any Claude Code or Codex lead whose
+// `maxd` has it, alone when the limits don't show.
 
 import { Menu } from "@base-ui/react/menu";
-import { Check, ChevronRight, Cpu, Gauge, MemoryStick, Pin, RotateCcw } from "lucide-react";
+import { Check, ChevronRight, Cpu, Gauge, MemoryStick, Pin, RotateCcw, Shrink } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -28,6 +30,15 @@ import {
 import { memorySplit, processKey } from "@maxhq/shared/agent-limits/usage";
 import type { Agent, AgentId, InboxChange, UsageProcess } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import {
+	agentCompactsAt,
+	agentDeviceCompactAt,
+	compactAtFrom,
+	compactAtLabel,
+	compactAtOptions,
+	compactAtValue,
+	takesCompactAt,
+} from "@maxhq/shared/settings/compact-at";
 import { inboxOf } from "@maxhq/shared/view/inbox";
 
 import { useServices, useView } from "@/app/services";
@@ -156,6 +167,59 @@ const Switch = ({
 	</Menu.CheckboxItem>
 );
 
+// Where the agent compacts its conversation: its device's default, a point
+// or its model's own. The trigger says where that is now.
+const CompactAtItem = ({
+	agent,
+	change,
+}: {
+	agent: Agent;
+	change: (next: InboxChange) => void;
+}) => {
+	const view = useView((s) => s.view);
+	const own = inboxOf(agent).compact_at;
+	const value = compactAtValue(own);
+	const options = compactAtOptions(own, agentDeviceCompactAt(view, agent));
+	return (
+		<Menu.SubmenuRoot>
+			<Menu.SubmenuTrigger className={MENU_ITEM}>
+				<Shrink aria-hidden size={13} strokeWidth={2} className={ICON} />
+				<span className={cn(LABEL, "min-w-0 flex-1 truncate")}>
+					{translate("Compact at")}
+				</span>
+				<span className="shrink-0 text-[11px] text-muted-foreground">
+					{compactAtLabel(agentCompactsAt(view, agent))}
+				</span>
+				<ChevronRight aria-hidden size={12} strokeWidth={2.4} className={ICON} />
+			</Menu.SubmenuTrigger>
+			<Menu.Portal>
+				<Menu.Positioner side="right" align="start" sideOffset={4} className="z-[130]">
+					<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
+						<Menu.RadioGroup
+							value={value}
+							onValueChange={(picked: string) => {
+								if (picked !== value)
+									change({ change: "compact_at", tokens: compactAtFrom(picked) });
+							}}
+						>
+							{options.map((option) => (
+								<Menu.RadioItem
+									key={option.value}
+									value={option.value}
+									className={MENU_ITEM}
+								>
+									<Words label={option.label} detail={option.detail ?? null} />
+									<Tick />
+								</Menu.RadioItem>
+							))}
+						</Menu.RadioGroup>
+					</Menu.Popup>
+				</Menu.Positioner>
+			</Menu.Portal>
+		</Menu.SubmenuRoot>
+	);
+};
+
 /**
  * The agent's memory and CPU items, between separators. `separators` says
  * whether one goes after them too, as when other items follow. `details`
@@ -178,9 +242,22 @@ export const AgentLimitsItems = ({
 	const services = useServices();
 	const view = useView((s) => s.view);
 	const found = view.tables.agent.get(agent);
-	if (!found || !hasAgentLimits(view, found)) return null;
-	const inbox = inboxOf(found);
+	if (!found) return null;
 	const change = (next: InboxChange) => runSteps(services, [{ agents: [agent], change: next }]);
+	const compacts = takesCompactAt(view, found) ? (
+		<CompactAtItem agent={found} change={change} />
+	) : null;
+	if (!hasAgentLimits(view, found)) {
+		if (!compacts) return null;
+		return (
+			<>
+				<Menu.Separator className={SEPARATOR} />
+				{compacts}
+				{separators === "around" ? <Menu.Separator className={SEPARATOR} /> : null}
+			</>
+		);
+	}
+	const inbox = inboxOf(found);
 	const limit = memoryLimitValue(inbox.memory_limit);
 	const options = memoryLimitOptions(inbox.memory_limit);
 	const current = options.find((option) => option.value === limit);
@@ -250,6 +327,7 @@ export const AgentLimitsItems = ({
 					</Menu.Positioner>
 				</Menu.Portal>
 			</Menu.SubmenuRoot>
+			{compacts}
 			<Switch
 				icon={<Pin aria-hidden size={13} strokeWidth={2} className={ICON} />}
 				label={translate("Keep loaded")}

@@ -38,7 +38,7 @@ use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use tracing::warn;
 
-use super::held::{internal_key, is_busy, Internal, Pending, Target};
+use super::held::{internal_key, is_busy, Held, Internal, Pending, Target};
 use super::holders::Checkout;
 use super::{is_queued, refused, Input, Manager};
 use crate::drive::Action;
@@ -143,6 +143,10 @@ impl Manager {
         let now = self.clock.wall();
         let current = self.hub.inbox(agent);
         let next = inbox::apply(&current, change, now);
+        let compacted_at = self
+            .held
+            .get(&agent)
+            .map(|held| current.compacts_at(&self.device_settings(), held.vendor()));
         let (settles, snoozes) = match change {
             InboxChange::Settle => (true, false),
             InboxChange::Snooze { until } if *until <= now => {
@@ -193,10 +197,52 @@ impl Manager {
         // The settle is stored before the agent is stopped, so a stop that
         // fails leaves it settled.
         self.write_inbox(agent, next);
+        if let Some(before) = compacted_at {
+            self.compact_at_changed(agent, before);
+        }
         if settles {
             self.stop_settled(agent);
         }
         ActionOutcome::Done
+    }
+
+    /// Tells a held lead's CLI the point it compacts at now, when that
+    /// isn't `before`. Only a CLI with its conversation loaded needs it:
+    /// any other takes the point from its place as it starts.
+    pub(super) fn compact_at_changed(&mut self, lead: AgentId, before: Option<u32>) {
+        let Some(held) = self.held.get(&lead) else {
+            return;
+        };
+        let tokens = self.compacts_at(lead, held.vendor());
+        if tokens == before || !self.compacts_live(held) {
+            return;
+        }
+        let key = internal_key();
+        self.internal.insert(key, Internal::Plain);
+        self.work.push_back((
+            Target::Agent(lead),
+            Action::SetCompactAt {
+                key,
+                agent: lead,
+                tokens,
+            },
+        ));
+    }
+
+    /// Whether a held agent's CLI keeps a compaction point it was told.
+    /// A Claude Code CLI does while it runs, and one stopped or let go
+    /// starts again with the point in its place. A Codex app-server's
+    /// driver keeps it for each thread it knows, let go or not, and one
+    /// being adopted takes it once that's done. A thread an app-server
+    /// adopts later reads its place.
+    fn compacts_live(&self, held: &Held) -> bool {
+        if held.own_process() {
+            !held.released && self.session_of(held).is_some()
+        } else if held.adopt {
+            self.adopting.contains_key(&held.agent.id)
+        } else {
+            self.session_of(held).is_some()
+        }
     }
 
     /// Why the agent can't settle now, or none when it can. A sub-agent

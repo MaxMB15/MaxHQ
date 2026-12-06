@@ -162,6 +162,15 @@ pub struct Thread {
     /// The effort level you picked, or none for the model's default. Each
     /// turn sends it, so it holds through a resume.
     pub effort: Option<String>,
+    /// The token count a lead's thread compacts at, or none for the
+    /// model's own point. Codex takes it only as the thread loads, so each
+    /// start and resume sends it. A sub-agent's thread compacts with its
+    /// lead's.
+    pub compact_at: Option<u32>,
+    /// Whether the thread loaded with another compaction point than
+    /// `compact_at`. It's let go once idle, so the next message resumes it
+    /// with this one.
+    pub recompact: bool,
     /// The mode you asked for.
     pub requested: Option<PermissionMode>,
     /// The mode Codex reports, or `None` for a mix MaxHQ never sets.
@@ -231,6 +240,8 @@ impl Thread {
             model: None,
             wanted_model: None,
             effort: None,
+            compact_at: None,
+            recompact: false,
             requested: None,
             effective: None,
             dirty: false,

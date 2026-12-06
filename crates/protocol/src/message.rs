@@ -2556,6 +2556,10 @@ impl ClientMessage {
                 ..
             } => INBOX_CLEAR_SINCE,
             Self::SetInbox {
+                change: InboxChange::CompactAt { .. },
+                ..
+            } => COMPACT_AT_SINCE,
+            Self::SetInbox {
                 change:
                     InboxChange::MemoryLimit { .. }
                     | InboxChange::KeepLoaded { .. }
@@ -3492,6 +3496,15 @@ pub const STATUSES_SINCE: u32 = 83;
 /// and each sends an older peer the old one, as [`crate::spelling`] says.
 /// Since protocol 85.
 pub const US_SPELLING_SINCE: u32 = 85;
+
+/// The protocol version whose `maxd` keeps where each agent compacts, in
+/// [`crate::model::Inbox::compact_at`] and
+/// [`crate::model::DeviceSettings::claude_compact_at`] and
+/// [`crate::model::DeviceSettings::codex_compact_at`], and takes
+/// [`crate::model::InboxChange::CompactAt`]. An older one leaves each CLI
+/// to its own point and refuses the change, so the app hides it. Since
+/// protocol 86.
+pub const COMPACT_AT_SINCE: u32 = 86;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -4776,6 +4789,26 @@ mod tests {
     }
 
     #[test]
+    fn a_compaction_point_goes_only_to_a_maxd_that_keeps_it() {
+        let set = ClientMessage::SetInbox {
+            key: key(),
+            agent: agent(),
+            change: InboxChange::CompactAt {
+                tokens: Some(150_000),
+            },
+        };
+        assert_eq!(
+            round_trip(&set)["change"],
+            json!({ "change": "compact_at", "tokens": 150_000 })
+        );
+        assert_eq!(set.since(), COMPACT_AT_SINCE);
+        assert!(!set.reaches(Some(COMPACT_AT_SINCE - 1)));
+        assert!(set.reaches(Some(COMPACT_AT_SINCE)));
+        assert_eq!(COMPACT_AT_SINCE, 86);
+        const { assert!(COMPACT_AT_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
     fn a_clear_goes_only_to_a_maxd_that_keeps_it() {
         let clear = ClientMessage::SetInbox {
             key: key(),
@@ -5092,6 +5125,8 @@ mod tests {
                         continue_codex_at_limit: false,
                         claude_effort: None,
                         codex_effort: None,
+                        claude_compact_at: crate::model::DEFAULT_COMPACT_AT,
+                        codex_compact_at: crate::model::DEFAULT_COMPACT_AT,
                         placement: Default::default(),
                         tool_updates: Vec::new(),
                         cursor_usage: false,
@@ -6367,6 +6402,8 @@ mod tests {
             continue_codex_at_limit: false,
             claude_effort: None,
             codex_effort: None,
+            claude_compact_at: crate::model::DEFAULT_COMPACT_AT,
+            codex_compact_at: crate::model::DEFAULT_COMPACT_AT,
             placement: Default::default(),
             tool_updates: Vec::new(),
             cursor_usage: false,
@@ -6399,6 +6436,8 @@ mod tests {
             continue_codex_at_limit: false,
             claude_effort: None,
             codex_effort: None,
+            claude_compact_at: crate::model::DEFAULT_COMPACT_AT,
+            codex_compact_at: crate::model::DEFAULT_COMPACT_AT,
             ..old.clone()
         };
         let changes = new.changes_from(Some(&old));

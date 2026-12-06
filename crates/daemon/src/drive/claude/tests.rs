@@ -157,6 +157,7 @@ fn place() -> Place {
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        compact_at: None,
     }
 }
 

@@ -3,8 +3,8 @@
 
 // What an agent's memory and CPU look like on the phone: the chip on its
 // row, and its Memory and CPU page with the busiest processes and its own
-// limits. Stop, Let it run, Start now and Restart CLI now come from the
-// shared `agent-limits/actions`, as on the desktop.
+// limits, Compact at among them. Stop, Let it run, Start now and Restart
+// CLI now come from the shared `agent-limits/actions`, as on the desktop.
 
 import { t } from "@maxhq/shared/i18n";
 
@@ -20,14 +20,19 @@ import type {
 	UsageProcess,
 } from "@maxhq/shared/bindings";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
+import { takesCompactAt } from "@maxhq/shared/settings/compact-at";
 import { failureLines, inboxFailureOf } from "@maxhq/shared/view/inbox-actions";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
-/** Whether the agent's More sheet offers Memory and CPU: a lead MaxHQ holds, on a device that takes the limits. */
+/**
+ * Whether the agent's More sheet offers Memory and CPU: a lead MaxHQ
+ * holds, on a device that takes the limits or where it takes a Compact at
+ * point.
+ */
 export const showsLimits = (view: ViewState, agent: Agent): boolean => {
 	if (agent.parent !== null || agent.control !== "held") return false;
 	const device = agentDevice(view, agent);
-	return device !== null && keepsAgentLimits(view, device);
+	return device !== null && (keepsAgentLimits(view, device) || takesCompactAt(view, agent));
 };
 
 /** The chip on an agent's row: its text, whether it stands out, and what a screen reader says. */
@@ -74,6 +79,8 @@ export type OwnLimits = {
 	readonly memory_limit: MemoryLimit;
 	readonly keep_loaded: boolean;
 	readonly full_speed: boolean;
+	/** Where it compacts in tokens, 0 for its model's own, null for its device's default. */
+	readonly compact_at: number | null;
 };
 
 /** What you picked on the page that the device hasn't shown back yet. */
@@ -84,6 +91,7 @@ export const ownLimits = (inbox: Inbox): OwnLimits => ({
 	memory_limit: inbox.memory_limit ?? { kind: "auto" },
 	keep_loaded: inbox.keep_loaded ?? false,
 	full_speed: inbox.full_speed ?? false,
+	compact_at: inbox.compact_at ?? null,
 });
 
 const sameLimit = (a: MemoryLimit, b: MemoryLimit): boolean =>
@@ -105,6 +113,8 @@ export const pendingPicks = (inbox: Inbox, picks: LimitPicks): LimitPicks => {
 		left.keep_loaded = picks.keep_loaded;
 	if (picks.full_speed !== undefined && picks.full_speed !== own.full_speed)
 		left.full_speed = picks.full_speed;
+	if (picks.compact_at !== undefined && picks.compact_at !== own.compact_at)
+		left.compact_at = picks.compact_at;
 	return left;
 };
 
@@ -117,6 +127,8 @@ export const pickOf = (change: InboxChange): LimitPicks => {
 			return { keep_loaded: change.on };
 		case "full_speed":
 			return { full_speed: change.on };
+		case "compact_at":
+			return { compact_at: change.tokens };
 		default:
 			return {};
 	}

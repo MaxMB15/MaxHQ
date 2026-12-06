@@ -497,8 +497,12 @@ impl Manager {
     }
 
     /// A released Codex agent's thread is wanted again, so it no longer
-    /// counts as let go.
+    /// counts as let go. A new compaction point doesn't want it: the thread
+    /// takes it with its next resume.
     pub(super) fn codex_wanted(&mut self, target: Target, action: &Action) {
+        if matches!(action, Action::SetCompactAt { .. }) {
+            return;
+        }
         let lead = match (target, action) {
             (Target::Agent(agent), _) => self.lead_of(agent),
             (_, Action::Adopt { agent, .. }) => *agent,

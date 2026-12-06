@@ -922,6 +922,37 @@ pub struct Inbox {
     /// apps, from its next start.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub full_speed: bool,
+    /// The context size in tokens at which the agent compacts its
+    /// conversation, or 0 for its model's own point. None follows its
+    /// device's default for its vendor, as [`Inbox::compacts_at`] works it
+    /// out. Only Claude Code and Codex agents MaxHQ holds take one. A
+    /// `maxd` from before [`crate::message::COMPACT_AT_SINCE`] leaves it
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_at: Option<u32>,
+}
+
+impl Inbox {
+    /// The context size in tokens at which an agent of `vendor` compacts:
+    /// its own choice, else its device's default, or none for its model's
+    /// own point. Only Claude Code and Codex agents take one.
+    #[must_use]
+    pub fn compacts_at(&self, settings: &DeviceSettings, vendor: Vendor) -> Option<u32> {
+        if !matches!(vendor, Vendor::Claude | Vendor::Codex) {
+            return None;
+        }
+        match self.compact_at {
+            Some(tokens) => compact_tokens(tokens),
+            None => settings.compact_at(vendor),
+        }
+    }
+}
+
+/// A compaction point as `maxd` sets it: none for 0, the model's own
+/// point, and at least [`COMPACT_AT_MIN`] otherwise.
+#[must_use]
+pub fn compact_tokens(tokens: u32) -> Option<u32> {
+    (tokens > 0).then(|| tokens.max(COMPACT_AT_MIN))
 }
 
 /// When and why an agent was settled.
@@ -1023,6 +1054,14 @@ pub enum InboxChange {
     FullSpeed {
         /// Whether its CLI runs at normal priority.
         on: bool,
+    },
+    /// Sets [`Inbox::compact_at`]. A running Claude Code CLI takes it at
+    /// once, and a Codex thread when it next loads. A `maxd` before
+    /// [`crate::message::COMPACT_AT_SINCE`] refuses it.
+    CompactAt {
+        /// The size in tokens, 0 for the model's own point, or none for
+        /// the device's default.
+        tokens: Option<u32>,
     },
     /// Puts back the inbox an undo restores. A snooze that has ended since
     /// stays ended, and restoring a settled inbox settles the agent as
@@ -1251,6 +1290,16 @@ pub struct DeviceSettings {
     /// The same for Codex agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_effort: Option<String>,
+    /// The context size in tokens at which Claude Code agents compact
+    /// their conversation, or 0 for each model's own point. It's the
+    /// default for each agent, which [`Inbox::compact_at`] can change. A
+    /// `maxd` from before [`crate::message::COMPACT_AT_SINCE`] leaves it
+    /// out, which reads as [`DEFAULT_COMPACT_AT`], though it sets none.
+    #[serde(default = "default_compact_at")]
+    pub claude_compact_at: u32,
+    /// The same for Codex agents.
+    #[serde(default = "default_compact_at")]
+    pub codex_compact_at: u32,
     /// How readily new agents go to this device when you don't pick one.
     #[serde(default)]
     pub placement: Placement,
@@ -1407,6 +1456,8 @@ impl DeviceSettings {
             continue_codex_at_limit,
             claude_effort,
             codex_effort,
+            claude_compact_at,
+            codex_compact_at,
             placement,
             tool_updates,
             cursor_usage,
@@ -1476,6 +1527,16 @@ impl DeviceSettings {
         if differs(&|old| old.codex_effort == *codex_effort) {
             changes.push(Change::CodexEffort {
                 value: codex_effort.clone(),
+            });
+        }
+        if differs(&|old| old.claude_compact_at == *claude_compact_at) {
+            changes.push(Change::ClaudeCompactAt {
+                value: *claude_compact_at,
+            });
+        }
+        if differs(&|old| old.codex_compact_at == *codex_compact_at) {
+            changes.push(Change::CodexCompactAt {
+                value: *codex_compact_at,
             });
         }
         if differs(&|old| old.placement == *placement) {
@@ -1606,6 +1667,8 @@ impl DeviceSettings {
             }
             DeviceSettingChange::ClaudeEffort { value } => self.claude_effort = value,
             DeviceSettingChange::CodexEffort { value } => self.codex_effort = value,
+            DeviceSettingChange::ClaudeCompactAt { value } => self.claude_compact_at = value,
+            DeviceSettingChange::CodexCompactAt { value } => self.codex_compact_at = value,
             DeviceSettingChange::Placement { value } => self.placement = value,
             DeviceSettingChange::ToolUpdates { value } => self.tool_updates = value,
             DeviceSettingChange::CursorUsage { value } => self.cursor_usage = value,
@@ -1664,6 +1727,18 @@ impl DeviceSettings {
         }
     }
 
+    /// The context size in tokens at which an agent of `vendor` compacts
+    /// when it has no choice of its own, or none for its model's own
+    /// point. Only Claude Code and Codex take one.
+    #[must_use]
+    pub fn compact_at(&self, vendor: Vendor) -> Option<u32> {
+        match vendor {
+            Vendor::Claude => compact_tokens(self.claude_compact_at),
+            Vendor::Codex => compact_tokens(self.codex_compact_at),
+            _ => None,
+        }
+    }
+
     /// How many of each agent's newest items stay in memory.
     #[must_use]
     pub fn items_in_memory(&self) -> usize {
@@ -1696,6 +1771,9 @@ impl DeviceSettingChange {
     pub fn since(&self) -> u32 {
         match self {
             Self::ClaudeEffort { .. } | Self::CodexEffort { .. } => crate::message::EFFORT_SINCE,
+            Self::ClaudeCompactAt { .. } | Self::CodexCompactAt { .. } => {
+                crate::message::COMPACT_AT_SINCE
+            }
             Self::ClaudeSetupToken { .. } => crate::message::SETUP_TOKENS_SINCE,
             Self::ShellIntegration { .. } => crate::message::SHELL_MARKS_SINCE,
             Self::ReadOtherAgents { .. } => crate::message::READ_RIGHTS_SINCE,
@@ -1776,6 +1854,16 @@ pub enum DeviceSettingChange {
     CodexEffort {
         /// What it becomes.
         value: Option<String>,
+    },
+    /// See [`DeviceSettings::claude_compact_at`].
+    ClaudeCompactAt {
+        /// What it becomes.
+        value: u32,
+    },
+    /// See [`DeviceSettings::codex_compact_at`].
+    CodexCompactAt {
+        /// What it becomes.
+        value: u32,
     },
     /// See [`DeviceSettings::placement`].
     Placement {
@@ -2027,6 +2115,14 @@ pub const DEFAULT_MEMORY_ITEMS: u16 = 256;
 /// The fewest and most items [`DeviceSettings::memory_items`] keeps.
 pub const MEMORY_ITEMS: (u16, u16) = (64, 4096);
 
+/// Agents compact at 200k tokens of context unless you pick otherwise,
+/// which keeps what each call resends well under a large model's window.
+pub const DEFAULT_COMPACT_AT: u32 = 200_000;
+
+/// The smallest compaction point `maxd` sets, Claude Code's own minimum.
+/// A smaller one reads as this.
+pub const COMPACT_AT_MIN: u32 = 100_000;
+
 /// An agent keeps 256 MiB of history unless you pick otherwise.
 pub const DEFAULT_HISTORY_MIB: u16 = 256;
 
@@ -2057,6 +2153,10 @@ fn default_reset_notice_hours() -> u16 {
 
 fn default_memory_items() -> u16 {
     DEFAULT_MEMORY_ITEMS
+}
+
+fn default_compact_at() -> u32 {
+    DEFAULT_COMPACT_AT
 }
 
 fn default_history_mib() -> u16 {
@@ -2504,6 +2604,65 @@ mod tests {
         changed.change(never.clone());
         assert_eq!(changed.idle_release_minutes, 0);
         assert_eq!(changed.changes_from(Some(&settings)), [never]);
+    }
+
+    #[test]
+    fn agents_compact_at_200k_until_you_pick_otherwise() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let mut settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(DEFAULT_COMPACT_AT, 200_000);
+        assert_eq!(
+            settings.compact_at(Vendor::Claude),
+            Some(DEFAULT_COMPACT_AT)
+        );
+        assert_eq!(settings.compact_at(Vendor::Codex), Some(DEFAULT_COMPACT_AT));
+        assert_eq!(settings.compact_at(Vendor::Cursor), None);
+        let before = settings.clone();
+        settings.change(DeviceSettingChange::ClaudeCompactAt { value: 0 });
+        settings.change(DeviceSettingChange::CodexCompactAt { value: 300_000 });
+        assert_eq!(
+            settings.compact_at(Vendor::Claude),
+            None,
+            "0 is the model's own"
+        );
+        assert_eq!(settings.compact_at(Vendor::Codex), Some(300_000));
+        let changes = settings.changes_from(Some(&before));
+        assert_eq!(
+            serde_json::to_value(&changes).unwrap(),
+            json!([
+                { "field": "claude_compact_at", "value": 0 },
+                { "field": "codex_compact_at", "value": 300_000 },
+            ])
+        );
+        assert!(changes
+            .iter()
+            .all(|change| change.since() == crate::message::COMPACT_AT_SINCE));
+
+        let mut inbox = Inbox::default();
+        assert_eq!(inbox.compacts_at(&settings, Vendor::Claude), None);
+        assert_eq!(inbox.compacts_at(&settings, Vendor::Codex), Some(300_000));
+        inbox.compact_at = Some(150_000);
+        assert_eq!(inbox.compacts_at(&settings, Vendor::Claude), Some(150_000));
+        assert_eq!(inbox.compacts_at(&settings, Vendor::Cursor), None);
+        inbox.compact_at = Some(0);
+        assert_eq!(inbox.compacts_at(&settings, Vendor::Codex), None);
+        inbox.compact_at = Some(20_000);
+        assert_eq!(
+            inbox.compacts_at(&settings, Vendor::Codex),
+            Some(COMPACT_AT_MIN),
+            "below Claude Code's minimum reads as it"
+        );
+        let wire = serde_json::to_value(&inbox).unwrap();
+        assert_eq!(wire["compact_at"], 20_000);
+        assert!(serde_json::to_value(Inbox::default())
+            .unwrap()
+            .get("compact_at")
+            .is_none());
     }
 
     #[test]
