@@ -13,6 +13,7 @@ use std::time::Duration;
 use maxhq_protocol::model::ContextUsage;
 use maxhq_protocol::time::Timestamp;
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::time::parse_iso8601;
 
@@ -83,6 +84,36 @@ impl LastTurn {
         let Some(usage) = message.usage else {
             return;
         };
+        let models = [&line.requested_model, &message.model];
+        let long = long_window(models.into_iter().flatten().map(String::as_str));
+        if self.count(&usage, long)
+            && let Some(ttl) = usage.ttl()
+        {
+            self.cache_ttl = Some(ttl);
+        }
+    }
+
+    /// Updates this from the `usage` of a live `message_delta` event, which
+    /// ends an API call. A model server can report the call's counts only
+    /// there. `long` says whether the call's other lines name a model with
+    /// the long window. A delta seldom splits its cache writes by TTL, so
+    /// one that doesn't keeps the TTL the call's start gave.
+    pub fn read_delta(&mut self, usage: &Value, long: bool) {
+        let Ok(usage) = Usage::deserialize(usage) else {
+            return;
+        };
+        if self.count(&usage, long)
+            && let Some(ttl) = usage.cache_creation.as_ref().and_then(CacheCreation::ttl)
+        {
+            self.cache_ttl = Some(ttl);
+        }
+    }
+
+    /// Takes the context from one call's `usage`, and says whether it did.
+    /// Counts with no input in them weren't reported yet: a server that
+    /// reports them only as the call ends sends zeros before that, and no
+    /// real call sends no input.
+    fn count(&mut self, usage: &Usage, long: bool) -> bool {
         let used = [
             usage.input_tokens,
             usage.cache_read_input_tokens,
@@ -91,10 +122,9 @@ impl LastTurn {
         .into_iter()
         .flatten()
         .fold(0u64, u64::saturating_add);
-        let long = [&line.requested_model, &message.model]
-            .into_iter()
-            .flatten()
-            .any(|model| model.ends_with("[1m]"));
+        if used == 0 {
+            return false;
+        }
         // A window can't hold more than its size, so a bigger count means
         // the long window even when the model ID doesn't say.
         let window = if long || used > u64::from(WINDOW) {
@@ -106,10 +136,14 @@ impl LastTurn {
             used_tokens: u32::try_from(used).unwrap_or(u32::MAX),
             window_tokens: window,
         });
-        if let Some(ttl) = usage.ttl() {
-            self.cache_ttl = Some(ttl);
-        }
+        true
     }
+}
+
+/// Whether any of `models`, as asked for or as answering, has the long
+/// window, which its ID marks with `[1m]`.
+pub fn long_window<'a>(mut models: impl Iterator<Item = &'a str>) -> bool {
+    models.any(|model| model.ends_with("[1m]"))
 }
 
 /// The parts of a transcript line this reads.
@@ -165,14 +199,29 @@ impl Usage {
     /// The TTL this reply wrote to the cache with, or none when it only
     /// read from the cache, which keeps the TTL it already had.
     fn ttl(&self) -> Option<Duration> {
-        let positive = |count: Option<u64>| count.is_some_and(|count| count > 0);
         match &self.cache_creation {
-            Some(split) if positive(split.ephemeral_1h_input_tokens) => Some(ONE_HOUR),
-            Some(split) if positive(split.ephemeral_5m_input_tokens) => Some(FIVE_MINUTES),
-            Some(_) => None,
+            Some(split) => split.ttl(),
             None => positive(self.cache_creation_input_tokens).then_some(FIVE_MINUTES),
         }
     }
+}
+
+impl CacheCreation {
+    /// The TTL of these writes, or none when there were none.
+    fn ttl(&self) -> Option<Duration> {
+        if positive(self.ephemeral_1h_input_tokens) {
+            Some(ONE_HOUR)
+        } else if positive(self.ephemeral_5m_input_tokens) {
+            Some(FIVE_MINUTES)
+        } else {
+            None
+        }
+    }
+}
+
+/// Whether a count is there and above zero.
+fn positive(count: Option<u64>) -> bool {
+    count.is_some_and(|count| count > 0)
 }
 
 /// Follows one transcript as it grows.
@@ -332,6 +381,84 @@ mod tests {
         );
         last.read_line(b"not json \"assistant\"", true);
         assert_eq!(last.ended_at, parse_iso8601("2026-10-25T00:02:00Z"));
+    }
+
+    #[test]
+    fn zero_counts_keep_the_last_real_ones() {
+        // A model server sends zero counts until the call ends.
+        let zero = br#"{"type":"assistant","timestamp":"2026-10-25T00:01:00Z","message":{"model":"open-model","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":null,"cache_creation_input_tokens":null}}}"#;
+        let mut alone = LastTurn::default();
+        alone.read_line(zero, true);
+        assert_eq!(alone.ended_at, parse_iso8601("2026-10-25T00:01:00Z"));
+        assert_eq!((alone.context, alone.cache_ttl), (None, None));
+
+        let mut last = LastTurn::default();
+        last.read_line(
+            br#"{"type":"assistant","timestamp":"2026-10-25T00:00:00Z","message":{"model":"open-model","usage":{"input_tokens":66,"cache_read_input_tokens":801728,"cache_creation_input_tokens":40,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":40}}}}"#,
+            true,
+        );
+        let real = last.clone();
+        last.read_line(zero, true);
+        assert_eq!(last.ended_at, parse_iso8601("2026-10-25T00:01:00Z"));
+        assert_eq!(last.context, real.context);
+        assert_eq!(last.cache_ttl, Some(ONE_HOUR));
+        assert_eq!(
+            last.context,
+            Some(ContextUsage {
+                used_tokens: 66 + 801_728 + 40,
+                window_tokens: LONG_WINDOW,
+            })
+        );
+    }
+
+    #[test]
+    fn a_delta_brings_counts_its_call_started_without() {
+        let mut last = LastTurn::default();
+        last.read_delta(
+            &serde_json::json!({"input_tokens": 0, "output_tokens": 344, "cache_read_input_tokens": null}),
+            false,
+        );
+        assert_eq!(last, LastTurn::default(), "no input yet");
+
+        last.read_delta(
+            &serde_json::json!({"input_tokens": 66, "output_tokens": 344, "cache_read_input_tokens": 1200}),
+            false,
+        );
+        assert_eq!(
+            last.context,
+            Some(ContextUsage {
+                used_tokens: 66 + 1200,
+                window_tokens: WINDOW,
+            })
+        );
+        last.read_delta(&serde_json::json!({"input_tokens": 66}), true);
+        assert_eq!(last.context.unwrap().window_tokens, LONG_WINDOW);
+    }
+
+    #[test]
+    fn a_delta_keeps_the_ttl_unless_it_splits_its_writes() {
+        let mut last = LastTurn::default();
+        last.read_line(
+            br#"{"type":"assistant","timestamp":"2026-10-25T00:00:00Z","message":{"model":"claude-opus-5-5","usage":{"input_tokens":2,"cache_read_input_tokens":12799,"cache_creation_input_tokens":12039,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":12039}}}}"#,
+            true,
+        );
+        let start = last.clone();
+        // The API's delta repeats the counts without the split.
+        last.read_delta(
+            &serde_json::json!({"input_tokens": 2, "cache_creation_input_tokens": 12039, "cache_read_input_tokens": 12799, "output_tokens": 267}),
+            false,
+        );
+        assert_eq!(last, start);
+        last.read_delta(&serde_json::json!({"output_tokens": 300}), false);
+        assert_eq!(last, start);
+
+        last.read_delta(
+            &serde_json::json!({"input_tokens": 3, "cache_creation_input_tokens": 50,
+                "cache_creation": {"ephemeral_5m_input_tokens": 50, "ephemeral_1h_input_tokens": 0}}),
+            false,
+        );
+        assert_eq!(last.context.unwrap().used_tokens, 53);
+        assert_eq!(last.cache_ttl, Some(FIVE_MINUTES));
     }
 
     #[test]

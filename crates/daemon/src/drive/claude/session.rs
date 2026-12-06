@@ -42,7 +42,7 @@ use super::limits;
 use super::tools;
 use super::wire::{self, clip, number, text};
 use crate::drive::{Action, ChildExit, Driver, Effects, HeldLine, JobDone, Login, Place, ToolDone};
-use crate::observe::claude::transcript::LastTurn;
+use crate::observe::claude::transcript::{self, LastTurn};
 
 use self::actions::Ours;
 use self::channel::Running;
@@ -103,6 +103,10 @@ pub struct ClaudeSession {
     errored: Option<String>,
     /// The lead's last reply, for its context and prompt cache.
     last_turn: LastTurn,
+    /// Whether the lead's API call under way runs a model with the long
+    /// window, as its `message_start` or `assistant` line names it, for the
+    /// counts its `message_delta` brings.
+    call_long: bool,
     /// The model's context window, from the last result.
     window: Option<u32>,
     /// Whether `initialize` went out.
@@ -187,6 +191,7 @@ impl ClaudeSession {
             link: AgentLink::Live,
             errored: None,
             last_turn: LastTurn::default(),
+            call_long: false,
             window: None,
             initialized: false,
             exited: false,
@@ -284,6 +289,7 @@ impl ClaudeSession {
             Some("stream_event") => {
                 self.clear_retry();
                 self.convo.stream_event(line, at);
+                self.stream_usage(line);
                 self.touch(at);
             }
             Some("assistant") => {
@@ -329,7 +335,11 @@ impl ClaudeSession {
             .filter(|model| !model.starts_with('<'))
         {
             match text(line, "parent_tool_use_id") {
-                None => self.model = Some(model.to_owned()),
+                None => {
+                    let models = [text(line, "requestedModel"), Some(model)];
+                    self.call_long = transcript::long_window(models.into_iter().flatten());
+                    self.model = Some(model.to_owned());
+                }
                 // A sub-agent can run another model than its lead, such as
                 // one the lead's call names.
                 Some(call) => {
@@ -340,6 +350,33 @@ impl ClaudeSession {
                     }
                 }
             }
+        }
+    }
+
+    /// Reads the lead's context from a `stream_event` line. A model server
+    /// can send zero counts as an API call starts, in its `message_start`
+    /// and `assistant` lines, and the real ones only in the `message_delta`
+    /// that ends it, which names no model.
+    fn stream_usage(&mut self, line: &Value) {
+        if text(line, "parent_tool_use_id").is_some() {
+            return;
+        }
+        let Some(event) = line.get("event") else {
+            return;
+        };
+        match text(event, "type") {
+            Some("message_start") => {
+                let model = event
+                    .get("message")
+                    .and_then(|message| text(message, "model"));
+                self.call_long = transcript::long_window(model.into_iter());
+            }
+            Some("message_delta") => {
+                if let Some(usage) = event.get("usage") {
+                    self.last_turn.read_delta(usage, self.call_long);
+                }
+            }
+            _ => {}
         }
     }
 

@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use maxhq_core::names;
 use maxhq_protocol::message::{ActionOutcome, SendMode};
-use maxhq_protocol::model::{Activity, AgentLink, PermissionMode};
+use maxhq_protocol::model::{Activity, AgentLink, ContextUsage, PermissionMode};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
     Delivery, ItemBody, ItemId, ItemStatus, NoticeLevel, TimelineEvent, Todo, TodoState, WebAction,
@@ -18,6 +18,7 @@ use maxhq_protocol::timeline::{
 use serde_json::{json, Value};
 
 use super::*;
+use crate::observe::claude::transcript;
 
 /// A run in the middle of its first turn, before any tool call.
 fn mid_turn() -> Run {
@@ -845,6 +846,134 @@ fn a_sub_agent_shows_the_model_its_own_replies_name() {
     assert_eq!(
         run.screen.agent(sub).model.as_deref(),
         Some("claude-sonnet-5-5")
+    );
+}
+
+/// The lines for one API call of the lead's: `start` counts in its
+/// `message_start` and `assistant` lines, and `end` counts in the
+/// `message_delta` that ends it.
+fn api_call(id: &str, model: &str, start: &Value, end: &Value) -> [Value; 3] {
+    let message = json!({"id": id, "type": "message", "role": "assistant", "model": model});
+    let opened = with(message.clone(), json!({"content": [], "usage": start}));
+    let said = with(
+        message,
+        json!({"content": [{"type": "text", "text": "Done."}], "usage": start}),
+    );
+    [
+        line(json!({"type": "stream_event", "parent_tool_use_id": null,
+            "event": {"type": "message_start", "message": opened}})),
+        line(json!({"type": "assistant", "parent_tool_use_id": null, "message": said})),
+        line(json!({"type": "stream_event", "parent_tool_use_id": null,
+            "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": end}})),
+    ]
+}
+
+#[test]
+fn a_model_server_counts_the_context_as_the_call_ends() {
+    // It sends zero counts as a call starts, and the real ones only in the
+    // `message_delta` that ends it.
+    let mut run = mid_turn();
+    let zero = json!({"input_tokens": 0, "output_tokens": 0,
+        "cache_read_input_tokens": null, "cache_creation_input_tokens": null});
+    let real = json!({"input_tokens": 66, "output_tokens": 344,
+        "cache_read_input_tokens": 801_728, "cache_creation_input_tokens": null});
+    let [start, said, end] = api_call("msg_one", "open-model", &zero, &real);
+    run.feed(start);
+    run.feed(said);
+    assert_eq!(run.lead().context, None, "zero counts aren't a context");
+    let fx = run.feed(end);
+    let first = Some(ContextUsage {
+        used_tokens: 66 + 801_728,
+        window_tokens: 1_000_000,
+    });
+    let shown = fx
+        .agents
+        .iter()
+        .find(|agent| agent.id == lead())
+        .expect("the lead, sent with the line");
+    assert_eq!(shown.context, first);
+
+    // A sub-agent's call isn't the lead's.
+    let [_, _, sub_end] = api_call(
+        "msg_sub",
+        "open-model",
+        &zero,
+        &json!({"input_tokens": 900}),
+    );
+    run.feed(under(sub_end, "toolu_agent"));
+    assert_eq!(run.lead().context, first);
+
+    // The next call's zero counts keep the context until its own end.
+    let more = json!({"input_tokens": 12, "output_tokens": 80, "cache_read_input_tokens": 802_138});
+    let [start, said, end] = api_call("msg_two", "open-model", &zero, &more);
+    run.feed(start);
+    run.feed(said);
+    assert_eq!(run.lead().context, first);
+    run.feed(end);
+    run.feed(result("res-late", json!({"duration_ms": 900})));
+    assert!(matches!(
+        run.screen.item("claude:res-late").body,
+        ItemBody::TurnSummary {
+            context_tokens: Some(802_150),
+            ..
+        }
+    ));
+
+    // A model with the long window says so as its call starts.
+    let small = json!({"input_tokens": 5000, "output_tokens": 20});
+    let [start, said, end] = api_call("msg_three", "open-model[1m]", &zero, &small);
+    run.feed(start);
+    run.feed(said);
+    run.feed(end);
+    assert_eq!(
+        run.lead().context,
+        Some(ContextUsage {
+            used_tokens: 5000,
+            window_tokens: 1_000_000,
+        })
+    );
+}
+
+#[test]
+fn the_api_counts_the_context_as_the_call_starts() {
+    // Its `message_delta` brings the output, with the input counts left
+    // out, zero, or the same again without their split by TTL.
+    let mut run = mid_turn();
+    let start = json!({"input_tokens": 2, "cache_creation_input_tokens": 12_039,
+        "cache_read_input_tokens": 12_799, "output_tokens": 2,
+        "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 12_039}});
+    let context = Some(ContextUsage {
+        used_tokens: 2 + 12_039 + 12_799,
+        window_tokens: 200_000,
+    });
+    let ends = [
+        ("msg_output", json!({"output_tokens": 267})),
+        (
+            "msg_zero",
+            json!({"input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 267}),
+        ),
+        (
+            "msg_again",
+            json!({"input_tokens": 2, "cache_creation_input_tokens": 12_039,
+                "cache_read_input_tokens": 12_799, "output_tokens": 267}),
+        ),
+    ];
+    let mut answered = 0;
+    for (id, end) in ends {
+        let [opened, said, ended] = api_call(id, "claude-haiku-5-5", &start, &end);
+        run.feed(opened);
+        run.feed(said);
+        answered = run.clock.load(Ordering::SeqCst);
+        assert_eq!(run.lead().context, context);
+        run.feed(ended);
+        assert_eq!(run.lead().context, context, "after {id}");
+    }
+    run.feed(result("res-api", json!({"duration_ms": 900})));
+    assert_eq!(
+        run.lead().activity,
+        Activity::IdleCacheWarm {
+            warm_until: Timestamp(answered).after(transcript::ONE_HOUR),
+        }
     );
 }
 
