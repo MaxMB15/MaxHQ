@@ -45,6 +45,8 @@ pub struct Sub {
     pub started_at: Timestamp,
     /// When it last did anything.
     pub last_activity_at: Timestamp,
+    /// The model it runs: its lead's until a reply of its own names one.
+    pub model: Option<String>,
 }
 
 /// A task the CLI runs beside the conversation.
@@ -133,6 +135,7 @@ impl ClaudeSession {
                 title,
                 started_at: at,
                 last_activity_at: at,
+                model: self.model.clone(),
             });
             sub = Some(agent);
         }
@@ -287,7 +290,7 @@ impl ClaudeSession {
             parent: Some(sub.parent),
             vendor: Vendor::Claude,
             account: Some(self.login.account),
-            model: None,
+            model: sub.model.clone(),
             permission: None,
             session: None,
             vendor_session_id: Some(sub.task.clone()),
