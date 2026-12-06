@@ -1776,6 +1776,7 @@
 	"change the memory limit for": "cambiar el límite de memoria de",
 	"change Keep loaded for": "cambiar Mantener cargado de",
 	"change Full speed for": "cambiar Velocidad máxima de",
+	"change Compact at for": "cambiar Compactar en de",
 	"{{cpu}}, {{memory}}": "{{cpu}}, {{memory}}",
 	"{{usage}}, after the turn": "{{usage}}, después del turno",
 	"Stop {{name}}?": "¿Detener {{name}}?",

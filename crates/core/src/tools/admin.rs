@@ -316,6 +316,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::ContinueCodexAtLimit { .. }
         | S::ClaudeEffort { .. }
         | S::CodexEffort { .. }
+        | S::ClaudeCompactAt { .. }
+        | S::CodexCompactAt { .. }
         | S::Placement { .. }
         | S::KeepAwake { .. }
         | S::IdleReleaseMinutes { .. }

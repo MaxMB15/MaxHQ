@@ -56,7 +56,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 85 as const;
+export const PROTOCOL_VERSION = 86 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -5162,6 +5162,14 @@ value: string | null } |
 { field: "codex_effort"; 
 /**  What it becomes. */
 value: string | null } | 
+/**  See [`DeviceSettings::claude_compact_at`]. */
+{ field: "claude_compact_at"; 
+/**  What it becomes. */
+value: number } | 
+/**  See [`DeviceSettings::codex_compact_at`]. */
+{ field: "codex_compact_at"; 
+/**  What it becomes. */
+value: number } | 
 /**  See [`DeviceSettings::placement`]. */
 { field: "placement"; 
 /**  What it becomes. */
@@ -5295,6 +5303,16 @@ export type DeviceSettings = {
 	claude_effort?: string | null,
 	/**  The same for Codex agents. */
 	codex_effort?: string | null,
+	/**
+	 *  The context size in tokens at which Claude Code agents compact
+	 *  their conversation, or 0 for each model's own point. It's the
+	 *  default for each agent, which [`Inbox::compact_at`] can change. A
+	 *  `maxd` from before [`crate::message::COMPACT_AT_SINCE`] leaves it
+	 *  out, which reads as [`DEFAULT_COMPACT_AT`], though it sets none.
+	 */
+	claude_compact_at?: number,
+	/**  The same for Codex agents. */
+	codex_compact_at?: number,
 	/**  How readily new agents go to this device when you don't pick one. */
 	placement?: Placement,
 	/**
@@ -6764,6 +6782,15 @@ export type Inbox = {
 	 *  apps, from its next start.
 	 */
 	full_speed?: boolean,
+	/**
+	 *  The context size in tokens at which the agent compacts its
+	 *  conversation, or 0 for its model's own point. None follows its
+	 *  device's default for its vendor, as [`Inbox::compacts_at`] works it
+	 *  out. Only Claude Code and Codex agents MaxHQ holds take one. A
+	 *  `maxd` from before [`crate::message::COMPACT_AT_SINCE`] leaves it
+	 *  out.
+	 */
+	compact_at?: number | null,
 };
 
 /**
@@ -6837,6 +6864,17 @@ on: boolean } |
 { change: "full_speed"; 
 /**  Whether its CLI runs at normal priority. */
 on: boolean } | 
+/**
+ *  Sets [`Inbox::compact_at`]. A running Claude Code CLI takes it at
+ *  once, and a Codex thread when it next loads. A `maxd` before
+ *  [`crate::message::COMPACT_AT_SINCE`] refuses it.
+ */
+{ change: "compact_at"; 
+/**
+ *  The size in tokens, 0 for the model's own point, or none for
+ *  the device's default.
+ */
+tokens: number | null } | 
 /**
  *  Puts back the inbox an undo restores. A snooze that has ended since
  *  stays ended, and restoring a settled inbox settles the agent as

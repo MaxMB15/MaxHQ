@@ -56,6 +56,7 @@ pub fn apply(inbox: &Inbox, change: &InboxChange, now: Timestamp) -> Inbox {
         InboxChange::MemoryLimit { limit } => next.memory_limit = *limit,
         InboxChange::KeepLoaded { on } => next.keep_loaded = *on,
         InboxChange::FullSpeed { on } => next.full_speed = *on,
+        InboxChange::CompactAt { tokens } => next.compact_at = *tokens,
         InboxChange::Restore { inbox } => {
             let cleared = next.cleared;
             next = inbox.clone();

@@ -96,6 +96,8 @@ export const apply = (inbox: Inbox, change: InboxChange, now: Timestamp): Inbox 
 			return { ...inbox, keep_loaded: change.on };
 		case "full_speed":
 			return { ...inbox, full_speed: change.on };
+		case "compact_at":
+			return { ...inbox, compact_at: change.tokens };
 		case "clear":
 			return clear(inbox, Math.min(change.through, now));
 		case "restore": {

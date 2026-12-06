@@ -273,6 +273,7 @@ export const doneText = (
 		case "memory_limit":
 		case "keep_loaded":
 		case "full_speed":
+		case "compact_at":
 		case "restore":
 			return null;
 	}
@@ -376,6 +377,9 @@ const TRIED: Record<InboxChange["change"], string> = {
 	},
 	get full_speed() {
 		return t("change Full speed for");
+	},
+	get compact_at() {
+		return t("change Compact at for");
 	},
 	get restore() {
 		return t("undo the change to");

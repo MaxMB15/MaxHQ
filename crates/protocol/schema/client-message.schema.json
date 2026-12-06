@@ -8899,6 +8899,46 @@
           ]
         },
         {
+          "description": "See [`DeviceSettings::claude_compact_at`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "claude_compact_at"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::codex_compact_at`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "codex_compact_at"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
           "description": "See [`DeviceSettings::placement`].",
           "type": "object",
           "properties": {
@@ -9363,6 +9403,13 @@
           "type": "boolean",
           "default": true
         },
+        "claude_compact_at": {
+          "description": "The context size in tokens at which Claude Code agents compact\ntheir conversation, or 0 for each model's own point. It's the\ndefault for each agent, which [`Inbox::compact_at`] can change. A\n`maxd` from before [`crate::message::COMPACT_AT_SINCE`] leaves it\nout, which reads as [`DEFAULT_COMPACT_AT`], though it sets none.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 200000,
+          "minimum": 0
+        },
         "claude_effort": {
           "description": "The effort level new Claude Code agents start at, or none for each\nmodel's [`ModelChoice::default_effort`]. A `maxd` from before\n[`crate::message::EFFORT_SINCE`] leaves it out.",
           "type": [
@@ -9374,6 +9421,13 @@
           "description": "Whether this device takes a Claude setup-token: stores it and hands\nit to Claude Code agents when they start. It's meant for personal\nuse and is off unless you turn it on; signing in with `claude` on\nthe device needs no token. A `maxd` from before this leaves it out,\nand always takes one.",
           "type": "boolean",
           "default": false
+        },
+        "codex_compact_at": {
+          "description": "The same for Codex agents.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 200000,
+          "minimum": 0
         },
         "codex_effort": {
           "description": "The same for Codex agents.",
@@ -10537,6 +10591,15 @@
             }
           ]
         },
+        "compact_at": {
+          "description": "The context size in tokens at which the agent compacts its\nconversation, or 0 for its model's own point. None follows its\ndevice's default for its vendor, as [`Inbox::compacts_at`] works it\nout. Only Claude Code and Codex agents MaxHQ holds take one. A\n`maxd` from before [`crate::message::COMPACT_AT_SINCE`] leaves it\nout.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "continue_at_limit": {
           "description": "Whether the agent carries on once a usage limit that cut its turn\noff resets. None follows its device's default for its vendor, as\n[`DeviceSettings::continues_at_limit`] gives it. Only Claude Code and\nCodex agents MaxHQ holds carry on. A `maxd` from before this leaves\nit out.",
           "type": [
@@ -10831,6 +10894,28 @@
           "required": [
             "change",
             "on"
+          ]
+        },
+        {
+          "description": "Sets [`Inbox::compact_at`]. A running Claude Code CLI takes it at\nonce, and a Codex thread when it next loads. A `maxd` before\n[`crate::message::COMPACT_AT_SINCE`] refuses it.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "compact_at"
+            },
+            "tokens": {
+              "description": "The size in tokens, 0 for the model's own point, or none for\nthe device's default.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "change"
           ]
         },
         {

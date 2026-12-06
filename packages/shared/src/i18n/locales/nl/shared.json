@@ -1725,6 +1725,7 @@
 	"change the memory limit for": "de geheugenlimiet wijzigen voor",
 	"change Keep loaded for": "Geladen houden wijzigen voor",
 	"change Full speed for": "Volle snelheid wijzigen voor",
+	"change Compact at for": "Compacteren bij wijzigen voor",
 	"{{cpu}}, {{memory}}": "{{cpu}}, {{memory}}",
 	"{{usage}}, after the turn": "{{usage}}, na de beurt",
 	"Stop {{name}}?": "{{name}} stoppen?",

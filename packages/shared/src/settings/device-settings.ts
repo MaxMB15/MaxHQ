@@ -22,6 +22,7 @@ import { linkForDevice } from "../view/select";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
+import { DEFAULT_COMPACT_AT } from "./compact-at";
 import { DEFAULT_SETTLE_DAYS, keepsInboxes } from "./inbox";
 import { continuesAtLimit } from "./limits";
 import { DEFAULT_HISTORY_MIB, DEFAULT_MEMORY_ITEMS, keepsMemoryLimits } from "./memory";
@@ -50,6 +51,8 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		continue_codex_at_limit: kept?.continue_codex_at_limit ?? false,
 		claude_effort: kept?.claude_effort ?? null,
 		codex_effort: kept?.codex_effort ?? null,
+		claude_compact_at: kept?.claude_compact_at ?? DEFAULT_COMPACT_AT,
+		codex_compact_at: kept?.codex_compact_at ?? DEFAULT_COMPACT_AT,
 		placement: kept?.placement ?? "normal",
 		tool_updates: kept?.tool_updates ?? [],
 		cursor_usage: kept?.cursor_usage ?? false,
@@ -87,6 +90,8 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.continue_codex_at_limit === b.continue_codex_at_limit &&
 	a.claude_effort === b.claude_effort &&
 	a.codex_effort === b.codex_effort &&
+	a.claude_compact_at === b.claude_compact_at &&
+	a.codex_compact_at === b.codex_compact_at &&
 	a.placement === b.placement &&
 	a.cursor_usage === b.cursor_usage &&
 	a.keep_awake === b.keep_awake &&

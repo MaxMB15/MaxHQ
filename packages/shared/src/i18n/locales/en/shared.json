@@ -1725,6 +1725,7 @@
 	"change the memory limit for": "change the memory limit for",
 	"change Keep loaded for": "change Keep loaded for",
 	"change Full speed for": "change Full speed for",
+	"change Compact at for": "change Compact at for",
 	"{{cpu}}, {{memory}}": "{{cpu}}, {{memory}}",
 	"{{usage}}, after the turn": "{{usage}}, after the turn",
 	"Stop {{name}}?": "Stop {{name}}?",
