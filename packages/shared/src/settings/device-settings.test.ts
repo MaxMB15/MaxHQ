@@ -33,6 +33,8 @@ const NEW_SETTINGS = {
 	claude_artifacts: true,
 	reset_notice_hours: 24,
 	unmarked_work: "left_running",
+	claude_compact_at: 200_000,
+	codex_compact_at: 200_000,
 } as Entity;
 
 const view = applySnapshot({
@@ -192,6 +194,7 @@ describe("settingsWhy", () => {
 			memory: offline,
 			tokens: offline,
 			effort: offline,
+			compactAt: offline,
 			shell: offline,
 			reads: offline,
 			artifacts: offline,
@@ -213,6 +216,7 @@ describe("settingsWhy", () => {
 			memory: null,
 			tokens: null,
 			effort: null,
+			compactAt: null,
 			shell: null,
 			reads: null,
 			artifacts: null,
@@ -233,6 +237,7 @@ describe("settingsWhy", () => {
 		expect(why.resetNotice).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.idle).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.effort).toBe("oldbox's maxd is too old for this. Update it first.");
+		expect(why.compactAt).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.shell).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.reads).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.artifacts).toBe("oldbox's maxd is too old for this. Update it first.");

@@ -49,6 +49,7 @@ import { supportsTerminals } from "@maxhq/shared/terminal/select";
 import { limitsLine } from "@maxhq/shared/agent-tools/scope";
 import { shownPulls } from "@maxhq/shared/pulls/links";
 import { formatContext } from "@maxhq/shared/status/format";
+import { agentCompactsAt, compactsAtText, compactTick } from "@maxhq/shared/settings/compact-at";
 import { deletableAgents } from "@maxhq/shared/ui/delete-agents";
 import { renameAgent } from "@maxhq/shared/ui/rename-agent";
 import { modelsOf, movesOf, startedByLine } from "@maxhq/shared/view/select";
@@ -75,34 +76,51 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 const useFolded = (strip: RefObject<HTMLElement | null>, chips: number) =>
 	foldedAt(useFold(strip, { needs: headerNeeds(chips) }));
 
+// How full the context window is, with a tick where the agent compacts
+// when that comes before the window's end.
 const ContextMeter = ({
 	used,
 	window,
+	compactsAt,
 	folded,
 }: {
 	used: number;
 	window: number;
+	compactsAt: number | null;
 	folded: boolean;
 }) => {
 	useI18n();
 	const percent = window > 0 ? Math.min(100, (used / window) * 100) : 0;
 	const text = formatContext(used, window);
-	const label = translate("Context window, {{text}} used", { text: text });
+	const tick = compactTick(compactsAt, window);
+	const compacts = tick === null || compactsAt === null ? null : compactsAtText(compactsAt);
+	const label =
+		compacts === null
+			? translate("Context window, {{text}} used", { text: text })
+			: translate("Context window, {{text}} used. {{compacts}}", { text, compacts });
 	return (
 		<span
 			role="img"
 			aria-label={label}
-			title={folded ? label : undefined}
+			title={folded ? label : (compacts ?? undefined)}
 			className={cn(
 				"inline-flex h-6 shrink-0 items-center gap-1.5 text-secondary-foreground tabular-nums",
 				folded ? null : "px-1.5"
 			)}
 		>
-			<span aria-hidden className="h-1 w-9 overflow-hidden rounded-[2px] bg-track">
-				<span
-					className={cn("block h-1", percent >= 85 ? "bg-status-busy" : "bg-primary")}
-					style={{ width: `${percent}%` }}
-				/>
+			<span aria-hidden className="relative flex h-2.5 w-9 items-center">
+				<span className="h-1 w-full overflow-hidden rounded-[2px] bg-track">
+					<span
+						className={cn("block h-1", percent >= 85 ? "bg-status-busy" : "bg-primary")}
+						style={{ width: `${percent}%` }}
+					/>
+				</span>
+				{tick === null ? null : (
+					<span
+						className="absolute inset-y-0 w-px -translate-x-1/2 bg-muted-foreground"
+						style={{ left: `${tick}%` }}
+					/>
+				)}
 			</span>
 			{folded ? null : text}
 		</span>
@@ -333,6 +351,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							<ContextMeter
 								used={agent.context.used_tokens}
 								window={agent.context.window_tokens}
+								compactsAt={agentCompactsAt(view, agent)}
 								folded={folded.has("context")}
 							/>
 							{folded.has("model") ? null : (

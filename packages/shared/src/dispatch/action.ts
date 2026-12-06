@@ -19,6 +19,7 @@ import type {
 import { testsLine } from "../agent-access/grant";
 import { VENDORS } from "../agent-tools/scope";
 import { t } from "../i18n";
+import { compactAtLabel, compactTokens } from "../settings/compact-at";
 import { MODE_LABEL } from "../settings/permission";
 import { VENDOR_NAME } from "../status/agent-kind";
 import { listInWords } from "../status/format";
@@ -54,6 +55,9 @@ export const actionSubject = (view: ViewState, device: DeviceId, action: AdminAc
 	}
 };
 
+/** A point an agent compacts at in words: "200k", or "Model's own" for 0. */
+const compactPoint = (tokens: number): string => compactAtLabel(compactTokens(tokens));
+
 const inboxDone = (change: InboxChange, name: string): string => {
 	switch (change.change) {
 		case "settle":
@@ -64,6 +68,16 @@ const inboxDone = (change: InboxChange, name: string): string => {
 			return t("Snoozed {{name}}", { name });
 		case "wake":
 			return t("Woke {{name}}", { name });
+		case "compact_at":
+			if (change.tokens === null) {
+				return t("Set {{name}} to compact at its device's default", { name });
+			}
+			return change.tokens === 0
+				? t("Set {{name}} to compact at its model's own point", { name })
+				: t("Set {{name}} to compact at {{point}}", {
+						name,
+						point: compactPoint(change.tokens),
+					});
 		default:
 			return t("Changed {{name}} in the inbox", { name });
 	}
@@ -137,6 +151,16 @@ const inboxPlanned = (change: InboxChange, name: string): string => {
 			return t("snoozing {{name}}", { name });
 		case "wake":
 			return t("waking {{name}}", { name });
+		case "compact_at":
+			if (change.tokens === null) {
+				return t("setting {{name}} to compact at its device's default", { name });
+			}
+			return change.tokens === 0
+				? t("setting {{name}} to compact at its model's own point", { name })
+				: t("setting {{name}} to compact at {{point}}", {
+						name,
+						point: compactPoint(change.tokens),
+					});
 		default:
 			return t("an inbox change for {{name}}", { name });
 	}
@@ -226,7 +250,9 @@ export const settingLines = (action: AdminAction): string[] => {
 		const shown =
 			change.field === "default_permission"
 				? MODE_LABEL[change.value]
-				: valueText(change.value);
+				: change.field === "claude_compact_at" || change.field === "codex_compact_at"
+					? compactPoint(change.value)
+					: valueText(change.value);
 		return `${change.field.replaceAll("_", " ")}: ${shown}`;
 	});
 };

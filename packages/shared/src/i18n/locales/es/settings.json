@@ -1423,5 +1423,6 @@
 	"Agent status": "Estado de los agentes",
 	"Agent status on {{name}}": "Estado de los agentes en {{name}}",
 	"Background commands it didn't mark": "Comandos en segundo plano que no marcó",
-	"Left running by default": "Dejado en marcha de forma predeterminada"
+	"Left running by default": "Dejado en marcha de forma predeterminada",
+	"Context window, {{text}} used. {{compacts}}": "Ventana de contexto, {{text}} usado. {{compacts}}"
 }

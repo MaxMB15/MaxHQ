@@ -181,6 +181,7 @@ Each device's settings are on its tab in Settings, under Devices and phones. Ope
 
 - Default mode: new agents here start in this mode unless you pick another. Running agents keep theirs.
 - Claude Code effort and Codex effort: the Effort level new agents start at, on a slider over the levels the device's logins list. Until you pick one, each agent starts at its model's own level.
+- Claude Code compacts at and Codex compacts at: where agents here compact their conversation, 200k tokens until you pick another, or Model's own to leave it to the model. Every message sends the whole context again, so compacting sooner sends less. An agent's own Compact at, in its menu, wins over this.
 
 A vendor's effort row shows once a login of it on the device lists levels.
 

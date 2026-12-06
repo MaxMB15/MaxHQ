@@ -22,7 +22,7 @@ import { linkForDevice } from "../view/select";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
-import { DEFAULT_COMPACT_AT } from "./compact-at";
+import { DEFAULT_COMPACT_AT, knowsCompactAt } from "./compact-at";
 import { DEFAULT_SETTLE_DAYS, keepsInboxes } from "./inbox";
 import { continuesAtLimit } from "./limits";
 import { DEFAULT_HISTORY_MIB, DEFAULT_MEMORY_ITEMS, keepsMemoryLimits } from "./memory";
@@ -269,6 +269,8 @@ export type SettingsWhy = {
 	readonly access: string | null;
 	/** What background commands an agent didn't mark count as. */
 	readonly unmarked: string | null;
+	/** Where Claude Code and Codex agents compact their conversation. */
+	readonly compactAt: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -312,5 +314,6 @@ export const settingsWhy = (
 		pictures: tooOld(keepsPictureSettings(view, device), true),
 		access: tooOld(knowsMissingAccess(view, device), false),
 		unmarked: tooOld(knowsUnmarkedWork(view, device), false),
+		compactAt: tooOld(knowsCompactAt(view, device), false),
 	};
 };

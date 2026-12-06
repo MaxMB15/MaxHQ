@@ -1943,5 +1943,21 @@
 	"A time limit or Always changes the Agent access it was started with, for every agent that runs under it.": "Een tijdslimiet of Altijd wijzigt de agenttoegang waarmee hij is gestart, voor elke agent die eronder werkt.",
 	"Saved in the Agent access it was started with, under Test devices. Change it there.": "Opgeslagen in de agenttoegang waarmee hij is gestart, onder Testapparaten. Wijzig het daar.",
 	"Adds {{what}} to the start rules of the Agent access it was started with.": "Voegt {{what}} toe aan de startregels van de agenttoegang waarmee hij is gestart.",
-	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Zet Agents starten aan in de agenttoegang waarmee hij is gestart, voor {{what}}."
+	"Turns on Start agents in the Agent access it was started with, for {{what}}.": "Zet Agents starten aan in de agenttoegang waarmee hij is gestart, voor {{what}}.",
+	"Compact at": "Compacteren bij",
+	"Model's own": "Eigen punt van het model",
+	"Compacts at {{point}}": "Compacteert bij {{point}}",
+	"Every message sends the whole conversation, so compacting sooner sends less.": "Elk bericht stuurt het hele gesprek mee, dus eerder compacteren stuurt minder.",
+	"Compacts as its context window fills.": "Compacteert als het contextvenster vol raakt.",
+	"Device default ({{point}})": "Standaard van het apparaat ({{point}})",
+	"Claude Code compacts at": "Claude Code compacteert bij",
+	"Agents here compact at this point unless you pick one for an agent. Compacting sooner sends less with each message.": "Agents hier compacteren bij dit punt, tenzij je er een kiest voor een agent. Eerder compacteren stuurt minder mee met elk bericht.",
+	"Codex compacts at": "Codex compacteert bij",
+	"The same for Codex agents.": "Hetzelfde voor Codex-agents.",
+	"Set {{name}} to compact at its device's default": "{{name}} compacteert nu bij de standaard van het apparaat",
+	"Set {{name}} to compact at its model's own point": "{{name}} compacteert nu bij het eigen punt van het model",
+	"Set {{name}} to compact at {{point}}": "{{name}} compacteert nu bij {{point}}",
+	"setting {{name}} to compact at its device's default": "{{name}} laten compacteren bij de standaard van het apparaat",
+	"setting {{name}} to compact at its model's own point": "{{name}} laten compacteren bij het eigen punt van het model",
+	"setting {{name}} to compact at {{point}}": "{{name}} laten compacteren bij {{point}}"
 }

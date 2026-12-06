@@ -1418,5 +1418,6 @@
 	"Agent status": "Agentenstatus",
 	"Agent status on {{name}}": "Agentenstatus auf {{name}}",
 	"Background commands it didn't mark": "Hintergrundbefehle, die er nicht markiert hat",
-	"Left running by default": "Standardmäßig Läuft weiter"
+	"Left running by default": "Standardmäßig Läuft weiter",
+	"Context window, {{text}} used. {{compacts}}": "Kontextfenster, {{text}} genutzt. {{compacts}}"
 }
