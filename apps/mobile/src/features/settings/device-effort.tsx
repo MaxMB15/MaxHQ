@@ -7,15 +7,18 @@
 // its model runs at when told none, and the slider shows the default
 // model's. A vendor shows only once a login of it there lists levels.
 // After them, where those agents compact their conversation unless one has
-// its own point.
+// its own point, with Custom… for a point you type.
 
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { DeviceId } from "@maxhq/shared/bindings";
 import {
+	COMPACT_AT_CUSTOM,
 	compactAtDefaultFrom,
 	compactAtDefaultRows,
 	type CompactAtDefaults,
+	compactTokens,
 } from "@maxhq/shared/settings/compact-at";
 import { effortDefaultRows, type EffortDefaults } from "@maxhq/shared/settings/effort-defaults";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -23,6 +26,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 import { color, size } from "../../theme";
 import { StepSlider } from "../../ui/StepSlider";
 import { CardBody } from "../devices/section";
+import { CompactAtRow } from "./compact-at-row";
 import { PickRow } from "./device-parts";
 
 export const EffortRows = ({
@@ -69,18 +73,36 @@ export const CompactAtRows = ({
 	off: boolean;
 	shown: CompactAtDefaults;
 	onSave: (change: Partial<CompactAtDefaults>) => void;
-}) =>
-	compactAtDefaultRows(shown).map(({ vendor, field, title, sub, value, options }) => (
-		<PickRow
-			key={vendor}
-			label={title}
-			sub={why ?? sub}
-			value={value}
-			options={options}
-			off={off}
-			onPick={(picked) => onSave({ [field]: compactAtDefaultFrom(picked) })}
-		/>
+}) => {
+	// The row whose Custom… is open, if one is.
+	const [typing, setTyping] = useState<keyof CompactAtDefaults | null>(null);
+	return compactAtDefaultRows(shown).map(({ vendor, field, title, sub, value, options }) => (
+		<View key={vendor}>
+			<PickRow
+				label={title}
+				sub={why ?? sub}
+				value={value}
+				options={options}
+				off={off}
+				onPick={(picked) => {
+					setTyping(picked === COMPACT_AT_CUSTOM ? field : null);
+					if (picked !== COMPACT_AT_CUSTOM)
+						onSave({ [field]: compactAtDefaultFrom(picked) });
+				}}
+			/>
+			{typing === field && !off ? (
+				<CompactAtRow
+					tokens={compactTokens(shown[field])}
+					onCancel={() => setTyping(null)}
+					onSave={(tokens) => {
+						setTyping(null);
+						onSave({ [field]: tokens });
+					}}
+				/>
+			) : null}
+		</View>
 	));
+};
 
 const styles = StyleSheet.create({
 	text: { gap: 1 },

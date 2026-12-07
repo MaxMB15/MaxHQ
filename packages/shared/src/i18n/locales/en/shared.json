@@ -1959,5 +1959,8 @@
 	"Set {{name}} to compact at {{point}}": "Set {{name}} to compact at {{point}}",
 	"setting {{name}} to compact at its device's default": "setting {{name}} to compact at its device's default",
 	"setting {{name}} to compact at its model's own point": "setting {{name}} to compact at its model's own point",
-	"setting {{name}} to compact at {{point}}": "setting {{name}} to compact at {{point}}"
+	"setting {{name}} to compact at {{point}}": "setting {{name}} to compact at {{point}}",
+	"Enter a point from {{min}} to {{max}}.": "Enter a point from {{min}} to {{max}}.",
+	"Thousands of tokens, from {{min}} to {{max}}.": "Thousands of tokens, from {{min}} to {{max}}.",
+	"Tokens": "Tokens"
 }

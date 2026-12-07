@@ -15,8 +15,11 @@ import {
 	compactAtDefaultOptions,
 	compactAtDefaultRows,
 	compactAtDefaultValue,
+	compactAtField,
 	compactAtFrom,
+	compactAtHint,
 	compactAtOptions,
+	compactAtTyped,
 	compactAtValue,
 	compactsAt,
 	compactsAtText,
@@ -103,7 +106,7 @@ describe("which agents take a point", () => {
 });
 
 describe("an agent's choices", () => {
-	it("are the device default, the points and Model's own", () => {
+	it("are the device default, the points, Model's own and Custom…", () => {
 		const options = compactAtOptions(null, 200_000);
 		expect(options.map((o) => [o.value, o.label])).toEqual([
 			["default", "Device default (200k)"],
@@ -113,6 +116,7 @@ describe("an agent's choices", () => {
 			["300000", "300k"],
 			["500000", "500k"],
 			["0", "Model's own"],
+			["custom", "Custom…"],
 		]);
 		expect(compactAtOptions(null, null)[0]?.label).toBe("Device default (Model's own)");
 	});
@@ -128,6 +132,7 @@ describe("an agent's choices", () => {
 			"300000",
 			"500000",
 			"0",
+			"custom",
 		]);
 		expect(compactAtValue(250_000)).toBe("250000");
 	});
@@ -150,8 +155,40 @@ describe("an agent's choices", () => {
 	});
 });
 
+describe("a point you type", () => {
+	it("reads thousands, with or without k, and whole counts from 100,000", () => {
+		expect(
+			["250", "250k", " 250 K ", "1000", "10000", "250000", "100000"].map(compactAtTyped)
+		).toEqual([250_000, 250_000, 250_000, 1_000_000, 10_000_000, 250_000, 100_000]);
+	});
+
+	it("turns down what isn't a point from 100k to 10M", () => {
+		expect(
+			[
+				"",
+				"99",
+				"50k",
+				"10001",
+				"99999",
+				"20000000",
+				"1.5",
+				"2,5",
+				"-200",
+				"abc",
+				"200m",
+			].map(compactAtTyped)
+		).toEqual(Array(11).fill(null));
+	});
+
+	it("starts at the point in thousands, and says the range", () => {
+		expect([null, 200_000, 1_000_000].map(compactAtField)).toEqual(["", "200", "1000"]);
+		expect(compactAtHint(false)).toBe("Thousands of tokens, from 100k to 10M.");
+		expect(compactAtHint(true)).toBe("Enter a point from 100k to 10M.");
+	});
+});
+
 describe("a device's defaults", () => {
-	it("are the points and Model's own, keeping another the device has", () => {
+	it("are the points, Model's own and Custom…, keeping another the device has", () => {
 		expect(compactAtDefaultOptions(200_000).map((o) => o.value)).toEqual([
 			"100000",
 			"150000",
@@ -159,6 +196,7 @@ describe("a device's defaults", () => {
 			"300000",
 			"500000",
 			"0",
+			"custom",
 		]);
 		expect(compactAtDefaultOptions(1_000_000).map((o) => o.label)).toContain("1M");
 		expect([0, 200_000, undefined].map(compactAtDefaultValue)).toEqual(["0", "200000", "0"]);

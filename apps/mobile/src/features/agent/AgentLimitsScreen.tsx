@@ -28,7 +28,9 @@ import { formatGb, memorySplit, waitingText } from "@maxhq/shared/agent-limits/u
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent, InboxChange } from "@maxhq/shared/bindings";
 import {
+	agentCompactsAt,
 	agentDeviceCompactAt,
+	COMPACT_AT_CUSTOM,
 	compactAtFrom,
 	compactAtOptions,
 	compactAtValue,
@@ -47,6 +49,7 @@ import { Header } from "../../ui/Header";
 import { Pill } from "../../ui/Pill";
 import { CardBody, type Note, NoteLine } from "../devices/section";
 import { useLetsPhone } from "../phone/everything";
+import { CompactAtRow } from "../settings/compact-at-row";
 import { PickRow, SwitchRow } from "../settings/device-parts";
 import {
 	type BusyRow,
@@ -179,6 +182,7 @@ const Busiest = ({ agent, lets }: { agent: Agent; lets: boolean }) => {
  * Full speed, Memory limit, Compact at and Keep loaded, held as picked
  * until the device shows them back. Memory and CPU need a device that takes
  * the limits, and Compact at a Claude Code or Codex agent on one that has it.
+ * Custom… under Compact at opens a field for a point under the picker.
  */
 const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
@@ -187,6 +191,8 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 	const inbox = inboxOf(agent);
 	const [picks, setPicks] = useState<LimitPicks>({});
 	const [failure, setFailure] = useState<string | null>(null);
+	// Whether Custom… is open under Compact at.
+	const [typing, setTyping] = useState(false);
 	// Each new inbox drops the picks it shows back, so a later change made
 	// elsewhere isn't hidden behind an old pick.
 	const [seen, setSeen] = useState(inbox);
@@ -250,9 +256,21 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 					value={point}
 					options={points}
 					off={false}
-					onPick={(picked) =>
-						void change({ change: "compact_at", tokens: compactAtFrom(picked) })
-					}
+					onPick={(picked) => {
+						setTyping(picked === COMPACT_AT_CUSTOM);
+						if (picked !== COMPACT_AT_CUSTOM)
+							void change({ change: "compact_at", tokens: compactAtFrom(picked) });
+					}}
+				/>
+			) : null}
+			{compacts && typing ? (
+				<CompactAtRow
+					tokens={agentCompactsAt(view, agent)}
+					onCancel={() => setTyping(false)}
+					onSave={(tokens) => {
+						setTyping(false);
+						void change({ change: "compact_at", tokens });
+					}}
 				/>
 			) : null}
 			{limits ? (

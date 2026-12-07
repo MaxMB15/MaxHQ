@@ -2016,5 +2016,8 @@
 	"Set {{name}} to compact at {{point}}": "{{name}} compacte désormais à {{point}}",
 	"setting {{name}} to compact at its device's default": "faire compacter {{name}} au point par défaut de l'appareil",
 	"setting {{name}} to compact at its model's own point": "faire compacter {{name}} au point propre au modèle",
-	"setting {{name}} to compact at {{point}}": "faire compacter {{name}} à {{point}}"
+	"setting {{name}} to compact at {{point}}": "faire compacter {{name}} à {{point}}",
+	"Enter a point from {{min}} to {{max}}.": "Saisis un point entre {{min}} et {{max}}.",
+	"Thousands of tokens, from {{min}} to {{max}}.": "En milliers de tokens, de {{min}} à {{max}}.",
+	"Tokens": "Tokens"
 }

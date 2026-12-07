@@ -20,8 +20,14 @@ export const DEFAULT_COMPACT_AT = 0;
 /** The lowest point an agent compacts at, in tokens. */
 export const COMPACT_AT_MIN = 100_000;
 
+/** The highest point you can type, in tokens. Past a model's window it compacts where the model does. */
+export const COMPACT_AT_MAX = 10_000_000;
+
 /** The points the menus and Settings offer, in tokens, before Model's own. */
 export const COMPACT_AT_POINTS = [100_000, 150_000, 200_000, 300_000, 500_000] as const;
+
+/** The picker value of Custom…, which asks for a point instead of setting one. */
+export const COMPACT_AT_CUSTOM = "custom";
 
 /** Whether a device's `maxd` has the setting, as its settings show. */
 export const knowsCompactAt = (view: ViewState, device: DeviceId): boolean =>
@@ -133,11 +139,13 @@ const modelsOwn = (): Option => ({
 	detail: t("Compacts as its context window fills."),
 });
 
+const custom = (): Option => ({ value: COMPACT_AT_CUSTOM, label: t("Custom…") });
+
 /** An agent's choice as a picker value: "default", "0" for the model's own, or its tokens. */
 export const compactAtValue = (tokens: number | null | undefined): string =>
 	tokens === null || tokens === undefined ? "default" : String(compactTokens(tokens) ?? 0);
 
-/** The choice a picker value stands for, null for the device default. */
+/** The choice a picker value stands for, null for the device default. Custom… isn't one. */
 export const compactAtFrom = (value: string): number | null => {
 	const tokens = Number(value);
 	return value.trim() !== "" && Number.isInteger(tokens) && tokens >= 0 ? tokens : null;
@@ -145,7 +153,7 @@ export const compactAtFrom = (value: string): number | null => {
 
 /**
  * An agent's choices: the device default, which says where that is, the
- * points, then Model's own.
+ * points, Model's own, then Custom….
  */
 export const compactAtOptions = (
 	current: number | null | undefined,
@@ -160,27 +168,54 @@ export const compactAtOptions = (
 		label: formatTokens(tokens),
 	})),
 	modelsOwn(),
+	custom(),
 ];
 
-/** A device's choices for one vendor: the points, then Model's own. */
+/** A device's choices for one vendor: the points, Model's own, then Custom…. */
 export const compactAtDefaultOptions = (current: number | null | undefined): Option[] => [
 	...pointsWith(current).map((tokens) => ({
 		value: String(tokens),
 		label: formatTokens(tokens),
 	})),
 	modelsOwn(),
+	custom(),
 ];
 
 /** A device default as a picker value: its tokens, or "0" for the model's own. */
 export const compactAtDefaultValue = (tokens: number | undefined): string =>
 	String(compactTokens(tokens ?? DEFAULT_COMPACT_AT) ?? 0);
 
-/** A device default a picker value stands for, 0 for the model's own. */
+/** A device default a picker value stands for, 0 for the model's own. Custom… isn't one. */
 export const compactAtDefaultFrom = (value: string): number => {
 	const tokens = Number(value);
 	return value.trim() !== "" && Number.isInteger(tokens) && tokens >= 0
 		? tokens
 		: DEFAULT_COMPACT_AT;
+};
+
+/**
+ * The point you typed, in tokens: thousands, such as "250" or "250k", or a
+ * whole count from 100,000, such as "250000". Null when it isn't a point
+ * from 100k to 10M, or isn't digits.
+ */
+export const compactAtTyped = (text: string): number | null => {
+	const match = /^(\d+)\s*(k?)$/i.exec(text.trim());
+	if (!match) return null;
+	const typed = Number(match[1]);
+	const tokens = match[2] || typed <= COMPACT_AT_MAX / 1000 ? typed * 1000 : typed;
+	return tokens >= COMPACT_AT_MIN && tokens <= COMPACT_AT_MAX ? tokens : null;
+};
+
+/** What the field starts with: the point in thousands, or empty for none. */
+export const compactAtField = (tokens: number | null): string =>
+	tokens === null ? "" : String(Math.round(tokens / 1000));
+
+/** What Custom… says under its field, and in red once a typed point won't do. */
+export const compactAtHint = (wrong: boolean): string => {
+	const range = { min: formatTokens(COMPACT_AT_MIN), max: formatTokens(COMPACT_AT_MAX) };
+	return wrong
+		? t("Enter a point from {{min}} to {{max}}.", range)
+		: t("Thousands of tokens, from {{min}} to {{max}}.", range);
 };
 
 /** The device's points in tokens, 0 for each model's own. */

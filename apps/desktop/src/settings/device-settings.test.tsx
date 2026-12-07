@@ -329,6 +329,31 @@ describe("device settings", () => {
 		).toBeInTheDocument();
 	});
 
+	it("saves a point you type after Custom…, and offers it after", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const mac = await section("Mac");
+		await choose(
+			within(mac).getByRole("combobox", { name: "Codex compacts at, Model's own" }),
+			"Custom…"
+		);
+		const dialog = await screen.findByRole("dialog", { name: "Codex compacts at" });
+		expect(save).not.toHaveBeenCalled();
+		fireEvent.change(within(dialog).getByRole("textbox", { name: "Tokens" }), {
+			target: { value: "400k" },
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(
+				expect.objectContaining({ claude_compact_at: 0, codex_compact_at: 400_000 })
+			)
+		);
+		expect(
+			await within(mac).findByRole("combobox", { name: "Codex compacts at, 400k" })
+		).toBeInTheDocument();
+	});
+
 	it("can't change a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
