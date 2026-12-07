@@ -60,18 +60,17 @@ async fn default_for(h: &mut Harness, vendor: Vendor, value: u32) {
 async fn a_running_claude_cli_takes_the_point_you_pick_at_once() {
     let mut h = Harness::new();
     let (agent, _) = h.start_claude(Some("work")).await;
-    assert_eq!(h.launched_compact(), Some(DEFAULT_COMPACT_AT));
+    // Until you pick a point, the model compacts at its own.
+    assert_eq!(h.launched_compact(), None);
 
     h.compact_at(agent, Some(150_000)).await;
     h.logged(&format!("compact {agent} at 150000")).await;
-    h.compact_at(agent, Some(0)).await;
-    h.logged(&format!("compact {agent} at the model's point"))
-        .await;
     // Less than Claude Code takes reads as its least.
     h.compact_at(agent, Some(50_000)).await;
     h.logged(&format!("compact {agent} at 100000")).await;
     h.compact_at(agent, None).await;
-    h.logged(&format!("compact {agent} at 200000")).await;
+    h.logged(&format!("compact {agent} at the model's point"))
+        .await;
 
     // The device's default picked as a number is the point it has.
     h.compact_at(agent, Some(DEFAULT_COMPACT_AT)).await;
@@ -80,9 +79,8 @@ async fn a_running_claude_cli_takes_the_point_you_pick_at_once() {
         h.told_compact(),
         [
             format!("compact {agent} at 150000"),
-            format!("compact {agent} at the model's point"),
             format!("compact {agent} at 100000"),
-            format!("compact {agent} at 200000"),
+            format!("compact {agent} at the model's point"),
         ]
     );
 }
@@ -100,9 +98,8 @@ async fn a_new_default_reaches_only_the_agents_without_a_point_of_their_own() {
 
     default_for(&mut h, Vendor::Claude, 250_000).await;
     h.logged(&format!("compact {plain} at 250000")).await;
-    default_for(&mut h, Vendor::Codex, 0).await;
-    h.logged(&format!("compact {codex} at the model's point"))
-        .await;
+    default_for(&mut h, Vendor::Codex, 150_000).await;
+    h.logged(&format!("compact {codex} at 150000")).await;
     // A Cursor agent compacts at its own point, whatever you pick.
     h.compact_at(cursor, Some(400_000)).await;
     tokio::time::sleep(QUIET).await;
@@ -111,7 +108,7 @@ async fn a_new_default_reaches_only_the_agents_without_a_point_of_their_own() {
         [
             format!("compact {own} at 300000"),
             format!("compact {plain} at 250000"),
-            format!("compact {codex} at the model's point"),
+            format!("compact {codex} at 150000"),
         ]
     );
 

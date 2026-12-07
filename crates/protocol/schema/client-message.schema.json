@@ -9407,7 +9407,7 @@
           "description": "The context size in tokens at which Claude Code agents compact\ntheir conversation, or 0 for each model's own point. It's the\ndefault for each agent, which [`Inbox::compact_at`] can change. A\n`maxd` from before [`crate::message::COMPACT_AT_SINCE`] leaves it\nout, which reads as [`DEFAULT_COMPACT_AT`], though it sets none.",
           "type": "integer",
           "format": "uint32",
-          "default": 200000,
+          "default": 0,
           "minimum": 0
         },
         "claude_effort": {
@@ -9426,7 +9426,7 @@
           "description": "The same for Codex agents.",
           "type": "integer",
           "format": "uint32",
-          "default": 200000,
+          "default": 0,
           "minimum": 0
         },
         "codex_effort": {

@@ -18,6 +18,7 @@ import { type Agent, type ModelChoice, TAKE_OVER_SINCE } from "@maxhq/shared/bin
 import { agent as agentOf, MIN, NOW } from "@maxhq/shared/test/build";
 import { pullLink } from "@maxhq/shared/test/pulls";
 import { createUiStore } from "@maxhq/shared/ui/store";
+import { DEFAULT_INBOX } from "@maxhq/shared/view/inbox";
 
 import { AgentView } from "./agent-view";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
@@ -292,25 +293,41 @@ describe("agent header", () => {
 		expect(within(menu).getByRole("menuitem", { name: /Copy thread ID/ })).toBeInTheDocument();
 	});
 
-	it("marks where the agent compacts on its context meter, and sets it from More", async () => {
+	it("leaves the meter unmarked at the model's own point, and sets a point from More", async () => {
 		const { source } = show(sample("agent-hdr", { control: "held" }));
 		const setInbox = vi.spyOn(source, "setInbox");
+		// The model's own point is the window's end, so the meter has no mark.
+		expect(
+			await screen.findByRole("img", { name: "Context window, 151k of 272k used" })
+		).not.toHaveAttribute("title");
+
+		const menu = await openMenu("More");
+		const compact = within(menu).getByRole("menuitem", { name: /^Compact at/ });
+		expect(compact).toHaveTextContent("Model's own");
+		fireEvent.click(compact);
+		const points = (await screen.findAllByRole("menu")).at(-1)!;
+		expect(
+			within(points).getByRole("menuitemradio", { name: "Device default (Model's own)" })
+		).toHaveAttribute("aria-checked", "true");
+		fireEvent.click(within(points).getByRole("menuitemradio", { name: "200k" }));
+		expect(setInbox).toHaveBeenCalledWith(["agent-hdr"], {
+			change: "compact_at",
+			tokens: 200_000,
+		});
+	});
+
+	it("marks the meter where an agent with a point of its own compacts", async () => {
+		show(
+			sample("agent-hdr", {
+				control: "held",
+				inbox: { ...DEFAULT_INBOX, compact_at: 200_000 },
+			})
+		);
 		expect(
 			await screen.findByRole("img", {
 				name: "Context window, 151k of 272k used. Compacts at 200k",
 			})
 		).toHaveAttribute("title", "Compacts at 200k");
-
-		const menu = await openMenu("More");
-		const compact = within(menu).getByRole("menuitem", { name: /^Compact at/ });
-		expect(compact).toHaveTextContent("200k");
-		fireEvent.click(compact);
-		const points = (await screen.findAllByRole("menu")).at(-1)!;
-		expect(
-			within(points).getByRole("menuitemradio", { name: "Device default (200k)" })
-		).toHaveAttribute("aria-checked", "true");
-		fireEvent.click(within(points).getByRole("menuitemradio", { name: /^Model's own/ }));
-		expect(setInbox).toHaveBeenCalledWith(["agent-hdr"], { change: "compact_at", tokens: 0 });
 	});
 
 	it("leaves the meter unmarked and Compact at out for a Cursor agent", async () => {

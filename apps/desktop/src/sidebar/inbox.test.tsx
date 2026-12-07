@@ -667,7 +667,7 @@ describe("memory and CPU in the sidebar", () => {
 		const { setInbox } = renderApp();
 		const menu = await menuFor(/Release checklist/);
 		const compact = within(menu).getByRole("menuitem", { name: /^Compact at/ });
-		expect(compact).toHaveTextContent("200k");
+		expect(compact).toHaveTextContent("Model's own");
 		fireEvent.click(compact);
 		const points = (await screen.findAllByRole("menu")).at(-1)!;
 		expect(
@@ -675,7 +675,7 @@ describe("memory and CPU in the sidebar", () => {
 				.getAllByRole("menuitemradio")
 				.map((item) => item.textContent)
 		).toEqual([
-			"Device default (200k)",
+			"Device default (Model's own)",
 			"100k",
 			"150k",
 			"200k",
