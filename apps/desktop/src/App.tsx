@@ -11,6 +11,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
 
+import { CompactAtHost } from "@/agent-limits/custom-compact";
 import { ServicesProvider, useUi, useView } from "@/app/services";
 import { StatusBar } from "@/app/status-bar";
 import { ConfirmHost } from "@/components/confirm";
@@ -87,6 +88,7 @@ export const Shell = () => {
 			<CopyProjectHost />
 			<CliSignInHost />
 			<ConfirmHost />
+			<CompactAtHost />
 			<UpdatePrompt />
 			<AppKeyHomePrompt />
 		</div>

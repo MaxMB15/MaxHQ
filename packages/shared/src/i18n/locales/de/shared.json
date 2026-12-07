@@ -1959,5 +1959,8 @@
 	"Set {{name}} to compact at {{point}}": "{{name}} komprimiert jetzt bei {{point}}",
 	"setting {{name}} to compact at its device's default": "{{name}} beim Standard des Geräts komprimieren lassen",
 	"setting {{name}} to compact at its model's own point": "{{name}} am eigenen Punkt des Modells komprimieren lassen",
-	"setting {{name}} to compact at {{point}}": "{{name}} bei {{point}} komprimieren lassen"
+	"setting {{name}} to compact at {{point}}": "{{name}} bei {{point}} komprimieren lassen",
+	"Enter a point from {{min}} to {{max}}.": "Gib einen Punkt von {{min}} bis {{max}} ein.",
+	"Thousands of tokens, from {{min}} to {{max}}.": "Tausende Tokens, von {{min}} bis {{max}}.",
+	"Tokens": "Tokens"
 }

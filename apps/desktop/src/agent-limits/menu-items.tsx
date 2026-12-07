@@ -33,10 +33,12 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import {
 	agentCompactsAt,
 	agentDeviceCompactAt,
+	COMPACT_AT_CUSTOM,
 	compactAtFrom,
 	compactAtLabel,
 	compactAtOptions,
 	compactAtValue,
+	compactSoonerDetail,
 	takesCompactAt,
 } from "@maxhq/shared/settings/compact-at";
 import { inboxOf } from "@maxhq/shared/view/inbox";
@@ -47,6 +49,7 @@ import { Tick } from "@/composer/pickers";
 import { cn } from "@/lib/utils";
 import { runSteps } from "@/sidebar/commands";
 
+import { requestCompactAt } from "./custom-compact";
 import { confirmAndStop } from "./stop";
 
 const ICON = "shrink-0 text-secondary-foreground";
@@ -167,8 +170,9 @@ const Switch = ({
 	</Menu.CheckboxItem>
 );
 
-// Where the agent compacts its conversation: its device's default, a point
-// or its model's own. The trigger says where that is now.
+// Where the agent compacts its conversation: its device's default, a point,
+// its model's own, or one you type after Custom…. The trigger says where
+// that is now.
 const CompactAtItem = ({
 	agent,
 	change,
@@ -176,10 +180,22 @@ const CompactAtItem = ({
 	agent: Agent;
 	change: (next: InboxChange) => void;
 }) => {
+	const services = useServices();
 	const view = useView((s) => s.view);
 	const own = inboxOf(agent).compact_at;
 	const value = compactAtValue(own);
 	const options = compactAtOptions(own, agentDeviceCompactAt(view, agent));
+	const points = options.filter((option) => option.value !== COMPACT_AT_CUSTOM);
+	const custom = options.find((option) => option.value === COMPACT_AT_CUSTOM);
+	const ask = () => {
+		void requestCompactAt(services, {
+			title: translate("Compact at"),
+			detail: compactSoonerDetail(),
+			tokens: agentCompactsAt(view, agent),
+		}).then((tokens) => {
+			if (tokens !== null && tokens !== own) change({ change: "compact_at", tokens });
+		});
+	};
 	return (
 		<Menu.SubmenuRoot>
 			<Menu.SubmenuTrigger className={MENU_ITEM}>
@@ -202,7 +218,7 @@ const CompactAtItem = ({
 									change({ change: "compact_at", tokens: compactAtFrom(picked) });
 							}}
 						>
-							{options.map((option) => (
+							{points.map((option) => (
 								<Menu.RadioItem
 									key={option.value}
 									value={option.value}
@@ -213,6 +229,14 @@ const CompactAtItem = ({
 								</Menu.RadioItem>
 							))}
 						</Menu.RadioGroup>
+						{custom ? (
+							<>
+								<Menu.Separator className={SEPARATOR} />
+								<Menu.Item onClick={ask} className={MENU_ITEM}>
+									<Words label={custom.label} detail={null} />
+								</Menu.Item>
+							</>
+						) : null}
 					</Menu.Popup>
 				</Menu.Positioner>
 			</Menu.Portal>

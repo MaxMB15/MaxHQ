@@ -1959,5 +1959,8 @@
 	"Set {{name}} to compact at {{point}}": "{{name}} compacteert nu bij {{point}}",
 	"setting {{name}} to compact at its device's default": "{{name}} laten compacteren bij de standaard van het apparaat",
 	"setting {{name}} to compact at its model's own point": "{{name}} laten compacteren bij het eigen punt van het model",
-	"setting {{name}} to compact at {{point}}": "{{name}} laten compacteren bij {{point}}"
+	"setting {{name}} to compact at {{point}}": "{{name}} laten compacteren bij {{point}}",
+	"Enter a point from {{min}} to {{max}}.": "Voer een punt in van {{min}} tot {{max}}.",
+	"Thousands of tokens, from {{min}} to {{max}}.": "Duizenden tokens, van {{min}} tot {{max}}.",
+	"Tokens": "Tokens"
 }

@@ -7,18 +7,23 @@
 // when told none, and the slider shows the default model's. A vendor shows
 // only once a login of it there lists levels, and a `maxd` from before
 // effort levels can't keep one. After them, where those agents compact
-// their conversation unless one has its own point.
+// their conversation unless one has its own point, with Custom… for a point
+// you type.
 
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { useI18n } from "@maxhq/shared/i18n";
 import {
+	COMPACT_AT_CUSTOM,
 	compactAtDefaultFrom,
 	compactAtDefaultRows,
 	type CompactAtDefaults,
+	compactTokens,
 } from "@maxhq/shared/settings/compact-at";
 import { settingsWhy } from "@maxhq/shared/settings/device-settings";
 import { effortDefaultRows, type EffortDefaults } from "@maxhq/shared/settings/effort-defaults";
 import type { ViewState } from "@maxhq/shared/view/replica";
+import { requestCompactAt } from "@/agent-limits/custom-compact";
+import { useServices } from "@/app/services";
 import { StepSlider } from "@/components/step-slider";
 import { Picker } from "@/new-agent/picker";
 
@@ -85,17 +90,33 @@ export const CompactAtDefaultRows = ({
 	onSave: (change: Partial<CompactAtDefaults>) => void;
 }) => {
 	useI18n();
+	const services = useServices();
 	const why = settingsWhy(view, device, name, live).compactAt;
-	return compactAtDefaultRows(shown).map(({ vendor, field, title, sub, value, options }, at) => (
-		<Row key={vendor} title={title} sub={why ?? sub}>
-			{at === 0 && <StatusNote note={note} />}
-			<Picker
-				label={title}
-				value={value}
-				options={options}
-				onChange={(picked) => onSave({ [field]: compactAtDefaultFrom(picked) })}
-				disabled={why !== null}
-			/>
-		</Row>
-	));
+	return compactAtDefaultRows(shown).map(({ vendor, field, title, sub, value, options }, at) => {
+		const pick = (picked: string) => {
+			if (picked !== COMPACT_AT_CUSTOM) {
+				onSave({ [field]: compactAtDefaultFrom(picked) });
+				return;
+			}
+			void requestCompactAt(services, {
+				title,
+				detail: sub,
+				tokens: compactTokens(shown[field]),
+			}).then((tokens) => {
+				if (tokens !== null && tokens !== shown[field]) onSave({ [field]: tokens });
+			});
+		};
+		return (
+			<Row key={vendor} title={title} sub={why ?? sub}>
+				{at === 0 && <StatusNote note={note} />}
+				<Picker
+					label={title}
+					value={value}
+					options={options}
+					onChange={pick}
+					disabled={why !== null}
+				/>
+			</Row>
+		);
+	});
 };

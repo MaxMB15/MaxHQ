@@ -691,6 +691,38 @@ describe("memory and CPU in the sidebar", () => {
 		});
 	});
 
+	it("takes a point you type after Custom…, once it's one maxd keeps", async () => {
+		const { setInbox } = renderApp();
+		const menu = await menuFor(/Release checklist/);
+		fireEvent.click(within(menu).getByRole("menuitem", { name: /^Compact at/ }));
+		const points = (await screen.findAllByRole("menu")).at(-1)!;
+		fireEvent.click(within(points).getByRole("menuitem", { name: "Custom…" }));
+
+		const dialog = await screen.findByRole("dialog", { name: "Compact at" });
+		const field = within(dialog).getByRole("textbox", { name: "Tokens" });
+		// The model's own point has no number, so the field starts empty.
+		expect(field).toHaveValue("");
+		expect(dialog).toHaveTextContent("Thousands of tokens, from 100k to 10M.");
+		fireEvent.change(field, { target: { value: "50" } });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+		expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+			"Enter a point from 100k to 10M."
+		);
+		expect(setInbox).not.toHaveBeenCalled();
+
+		fireEvent.change(field, { target: { value: "250" } });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(setInbox).toHaveBeenCalledWith(["agent-release"], {
+				change: "compact_at",
+				tokens: 250_000,
+			})
+		);
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Compact at" })).toBeNull()
+		);
+	});
+
 	it("restarts the CLI of an agent between turns", async () => {
 		const source = changed("agent-weekly-report", {
 			session: "sess-weekly",
