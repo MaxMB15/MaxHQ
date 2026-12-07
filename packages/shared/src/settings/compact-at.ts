@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // When Claude Code and Codex agents compact their conversation: at a token
-// count each device sets per vendor, 200k until you pick another, which an
-// agent's own choice overrides. Zero leaves it to the model. A `maxd` from
-// before this setting doesn't report it, and leaves it to the model.
+// count each device sets per vendor, which an agent's own choice overrides.
+// Zero, the default, leaves it to the model, which compacts as its window
+// fills. A `maxd` from before this setting doesn't report it, and leaves it
+// to the model too.
 
 import type { Agent, DeviceId, DeviceSettings, Inbox, Vendor } from "../bindings";
 import { t } from "../i18n";
@@ -13,8 +14,8 @@ import { formatTokens } from "../status/format";
 import { inboxOf } from "../view/inbox";
 import type { ViewState } from "../view/replica";
 
-/** Where agents compact until you pick otherwise, in tokens. */
-export const DEFAULT_COMPACT_AT = 200_000;
+/** Where agents compact until you pick otherwise, in tokens: 0, the model's own point. */
+export const DEFAULT_COMPACT_AT = 0;
 
 /** The lowest point an agent compacts at, in tokens. */
 export const COMPACT_AT_MIN = 100_000;

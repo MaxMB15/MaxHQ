@@ -63,9 +63,9 @@ describe("compactsAt", () => {
 		expect(compactsAt({ compact_at: 40_000 }, device, "claude")).toBe(100_000);
 	});
 
-	it("reads a device that says nothing as 200k, and gives Cursor none", () => {
-		expect(compactsAt(null, undefined, "claude")).toBe(200_000);
-		expect(compactsAt(null, {}, "codex")).toBe(200_000);
+	it("reads a device that says nothing as the model's own, and gives Cursor none", () => {
+		expect(compactsAt(null, undefined, "claude")).toBeNull();
+		expect(compactsAt(null, {}, "codex")).toBeNull();
 		expect(compactsAt({ compact_at: 300_000 }, device, "cursor")).toBeNull();
 	});
 
@@ -161,12 +161,8 @@ describe("a device's defaults", () => {
 			"0",
 		]);
 		expect(compactAtDefaultOptions(1_000_000).map((o) => o.label)).toContain("1M");
-		expect([0, 200_000, undefined].map(compactAtDefaultValue)).toEqual([
-			"0",
-			"200000",
-			"200000",
-		]);
-		expect(["0", "150000", "x"].map(compactAtDefaultFrom)).toEqual([0, 150_000, 200_000]);
+		expect([0, 200_000, undefined].map(compactAtDefaultValue)).toEqual(["0", "200000", "0"]);
+		expect(["0", "150000", "x"].map(compactAtDefaultFrom)).toEqual([0, 150_000, 0]);
 	});
 
 	it("gives a row for Claude Code, then Codex", () => {

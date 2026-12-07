@@ -159,8 +159,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
-			claude_compact_at: 200_000,
-			codex_compact_at: 200_000,
+			claude_compact_at: 0,
+			codex_compact_at: 0,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -200,8 +200,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
-			claude_compact_at: 200_000,
-			codex_compact_at: 200_000,
+			claude_compact_at: 0,
+			codex_compact_at: 0,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -265,8 +265,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
-			claude_compact_at: 200_000,
-			codex_compact_at: 200_000,
+			claude_compact_at: 0,
+			codex_compact_at: 0,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -312,22 +312,20 @@ describe("device settings", () => {
 		const save = vi.spyOn(source, "setDeviceSettings");
 		const mac = await section("Mac");
 		expect(
-			within(mac).getByRole("combobox", { name: "Codex compacts at, 200k" })
+			within(mac).getByRole("combobox", { name: "Codex compacts at, Model's own" })
 		).toBeInTheDocument();
 		await choose(
-			within(mac).getByRole("combobox", { name: "Claude Code compacts at, 200k" }),
-			"Model's own"
+			within(mac).getByRole("combobox", { name: "Claude Code compacts at, Model's own" }),
+			"200k"
 		);
 
 		await waitFor(() =>
 			expect(save).toHaveBeenCalledWith(
-				expect.objectContaining({ claude_compact_at: 0, codex_compact_at: 200_000 })
+				expect.objectContaining({ claude_compact_at: 200_000, codex_compact_at: 0 })
 			)
 		);
 		expect(
-			await within(mac).findByRole("combobox", {
-				name: "Claude Code compacts at, Model's own",
-			})
+			await within(mac).findByRole("combobox", { name: "Claude Code compacts at, 200k" })
 		).toBeInTheDocument();
 	});
 
@@ -369,8 +367,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
-			claude_compact_at: 200_000,
-			codex_compact_at: 200_000,
+			claude_compact_at: 0,
+			codex_compact_at: 0,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -415,8 +413,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
-			claude_compact_at: 200_000,
-			codex_compact_at: 200_000,
+			claude_compact_at: 0,
+			codex_compact_at: 0,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -475,8 +473,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
-			claude_compact_at: 200_000,
-			codex_compact_at: 200_000,
+			claude_compact_at: 0,
+			codex_compact_at: 0,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -546,8 +544,8 @@ describe("device settings", () => {
 			continue_codex_at_limit: false,
 			claude_effort: null,
 			codex_effort: null,
-			claude_compact_at: 200_000,
-			codex_compact_at: 200_000,
+			claude_compact_at: 0,
+			codex_compact_at: 0,
 			placement: "normal",
 			tool_updates: [],
 			cursor_usage: false,
@@ -619,8 +617,8 @@ describe("device settings", () => {
 				continue_codex_at_limit: false,
 				claude_effort: null,
 				codex_effort: null,
-				claude_compact_at: 200_000,
-				codex_compact_at: 200_000,
+				claude_compact_at: 0,
+				codex_compact_at: 0,
 			})
 		);
 		expect(await within(region).findByText("Saved")).toBeInTheDocument();

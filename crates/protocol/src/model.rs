@@ -2115,9 +2115,9 @@ pub const DEFAULT_MEMORY_ITEMS: u16 = 256;
 /// The fewest and most items [`DeviceSettings::memory_items`] keeps.
 pub const MEMORY_ITEMS: (u16, u16) = (64, 4096);
 
-/// Agents compact at 200k tokens of context unless you pick otherwise,
-/// which keeps what each call resends well under a large model's window.
-pub const DEFAULT_COMPACT_AT: u32 = 200_000;
+/// Agents compact at their model's own point, as their window fills,
+/// unless you pick a smaller one.
+pub const DEFAULT_COMPACT_AT: u32 = 0;
 
 /// The smallest compaction point `maxd` sets, Claude Code's own minimum.
 /// A smaller one reads as this.
@@ -2607,7 +2607,7 @@ mod tests {
     }
 
     #[test]
-    fn agents_compact_at_200k_until_you_pick_otherwise() {
+    fn agents_compact_at_the_models_own_point_until_you_pick_another() {
         let old = json!({
             "device": DeviceId::derive("d"),
             "default_permission": "auto",
@@ -2615,27 +2615,24 @@ mod tests {
             "workspace_pool": null,
         });
         let mut settings: DeviceSettings = serde_json::from_value(old).unwrap();
-        assert_eq!(DEFAULT_COMPACT_AT, 200_000);
-        assert_eq!(
-            settings.compact_at(Vendor::Claude),
-            Some(DEFAULT_COMPACT_AT)
-        );
-        assert_eq!(settings.compact_at(Vendor::Codex), Some(DEFAULT_COMPACT_AT));
-        assert_eq!(settings.compact_at(Vendor::Cursor), None);
-        let before = settings.clone();
-        settings.change(DeviceSettingChange::ClaudeCompactAt { value: 0 });
-        settings.change(DeviceSettingChange::CodexCompactAt { value: 300_000 });
+        assert_eq!(DEFAULT_COMPACT_AT, 0);
         assert_eq!(
             settings.compact_at(Vendor::Claude),
             None,
             "0 is the model's own"
         );
+        assert_eq!(settings.compact_at(Vendor::Codex), None);
+        assert_eq!(settings.compact_at(Vendor::Cursor), None);
+        let before = settings.clone();
+        settings.change(DeviceSettingChange::ClaudeCompactAt { value: 200_000 });
+        settings.change(DeviceSettingChange::CodexCompactAt { value: 300_000 });
+        assert_eq!(settings.compact_at(Vendor::Claude), Some(200_000));
         assert_eq!(settings.compact_at(Vendor::Codex), Some(300_000));
         let changes = settings.changes_from(Some(&before));
         assert_eq!(
             serde_json::to_value(&changes).unwrap(),
             json!([
-                { "field": "claude_compact_at", "value": 0 },
+                { "field": "claude_compact_at", "value": 200_000 },
                 { "field": "codex_compact_at", "value": 300_000 },
             ])
         );
@@ -2644,7 +2641,7 @@ mod tests {
             .all(|change| change.since() == crate::message::COMPACT_AT_SINCE));
 
         let mut inbox = Inbox::default();
-        assert_eq!(inbox.compacts_at(&settings, Vendor::Claude), None);
+        assert_eq!(inbox.compacts_at(&settings, Vendor::Claude), Some(200_000));
         assert_eq!(inbox.compacts_at(&settings, Vendor::Codex), Some(300_000));
         inbox.compact_at = Some(150_000);
         assert_eq!(inbox.compacts_at(&settings, Vendor::Claude), Some(150_000));
