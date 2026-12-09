@@ -5,11 +5,11 @@
 // has one channel for all its terminals, and every message on it is one
 // record: the window's number for the terminal (u32), the offset of the
 // bytes in all it printed (u64), then the bytes, big-endian. A record with
-// no bytes is a reset. An attach answers with the terminal's number, and a
-// record may come before that answer does, so records for a number not yet
-// known wait for it. What you type goes as a raw body, with the terminal
-// named in a header, and a second header when it came from a field that
-// hides it. Nothing here keeps it.
+// no bytes is a reset. An attach answers with the terminal's number, or
+// null when the terminal is gone, and a record may come before that answer
+// does, so records for a number not yet known wait for it. What you type
+// goes as a raw body, with the terminal named in a header, and a second
+// header when it came from a field that hides it. Nothing here keeps it.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 
@@ -98,9 +98,9 @@ export const tauriStream = (
 
 	return {
 		attach: async (terminal, after) => {
-			let number: number;
+			let number: number | null;
 			try {
-				number = await invoke<number>("terminal_attach", {
+				number = await invoke<number | null>("terminal_attach", {
 					channel: channelOf(),
 					terminal,
 					after,
@@ -108,10 +108,12 @@ export const tauriStream = (
 			} catch (error) {
 				throw failure(error);
 			}
+			if (number === null) return "gone";
 			terminals.set(number, terminal);
 			const held = waiting.get(number);
 			waiting.delete(number);
 			for (const event of held ?? []) emit(terminal, event);
+			return "attached";
 		},
 		detach: (terminal) => {
 			invoke("terminal_detach", { terminal }).catch((error: unknown) =>

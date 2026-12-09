@@ -300,9 +300,8 @@ describe("sample terminal stream", () => {
 		const again = await watch(terminal, lastByte(end));
 		expect(again.events[0]).toMatchObject({ type: "output", offset: end });
 		expect(again.text()).toContain("README.md");
-		await expect(stream.attach("terminal-gone", null)).rejects.toThrow(
-			"This terminal is gone."
-		);
+		// One that's gone is no failure: its place says it ended.
+		await expect(stream.attach("terminal-gone", null)).resolves.toBe("gone");
 	});
 
 	it("marks a shell's prompts and commands while its device's Shell integration is on", async () => {

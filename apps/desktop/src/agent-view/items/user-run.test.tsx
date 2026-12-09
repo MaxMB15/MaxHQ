@@ -302,6 +302,15 @@ describe("a running command", () => {
 		expect(within(card).queryByRole("button", { name: "Ask about this" })).toBeNull();
 	});
 
+	it("attaches to no terminal the view no longer holds, as just after it ends", async () => {
+		renderCard(running());
+		const card = await findCard();
+
+		expect(card).toHaveAttribute("data-user-run", "running");
+		expect(within(card).queryByTestId("live-terminal")).toBeNull();
+		expect(seam.live).toEqual([]);
+	});
+
 	it("stops it with Ctrl-C, and offers Force stop once it ignored that", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		try {

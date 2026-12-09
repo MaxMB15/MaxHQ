@@ -425,6 +425,10 @@ const RunCard = ({
 	const handoff = handoffOf(running, terminal);
 	const full = handoff === "in_terminal";
 	const shown = !item.private || open;
+	// The live output shows only while the view holds the terminal. The card
+	// can still say the command runs once its terminal went, as just after it
+	// ends, and attaching then would only find it gone.
+	const live = shown && running && terminal !== undefined;
 	const acts = !row.readOnly;
 	// When the card first drew, for a command that hasn't said when it started.
 	const [drawn] = useState<Timestamp>(() => Date.now());
@@ -680,7 +684,7 @@ const RunCard = ({
 					command={item.command}
 					onOpen={acts ? move : null}
 				/>
-			) : shown && running ? (
+			) : live ? (
 				<div {...keys.box}>
 					<div
 						className={cn(

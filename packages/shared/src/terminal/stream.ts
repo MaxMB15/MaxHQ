@@ -26,14 +26,23 @@ export type InputOptions = {
 	readonly secret?: boolean;
 };
 
+/**
+ * How an attach went: the output comes, or no device holds the terminal
+ * any more. A command that ended goes as soon as its device lets go of it,
+ * which can be just before a view that still showed it running attaches.
+ */
+export type Attached = "attached" | "gone";
+
 /** A terminal's bytes between a client and the device that holds it. */
 export type TerminalStream = {
 	/**
 	 * Starts the output after byte `after`, or from the oldest the device
 	 * still holds when null. Attaching again starts over from `after`.
-	 * Rejects with a sentence to show when it can't.
+	 * Answers gone when no device holds the terminal, which is no failure
+	 * to show, and rejects with a sentence to show when it can't for
+	 * another reason.
 	 */
-	readonly attach: (terminal: TerminalId, after: number | null) => Promise<void>;
+	readonly attach: (terminal: TerminalId, after: number | null) => Promise<Attached>;
 	/** Stops the output. */
 	readonly detach: (terminal: TerminalId) => void;
 	/** Tells the terminal its size in cells. */

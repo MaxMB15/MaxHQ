@@ -21,16 +21,27 @@ impl<C: Connector> Devices<C> {
     /// The output comes to `sink`, the window's terminal channel, as
     /// records under the number this gives. A link that's down attaches
     /// it once it's back.
+    ///
+    /// None when no device holds the terminal now. One that ended goes as
+    /// soon as its device lets go of it, which can be just before a window
+    /// that still showed it running attaches, so that's no failure for the
+    /// window to show: the place it showed in says the terminal ended.
     pub async fn attach_terminal(
         &self,
         window: &str,
         sink: Arc<RecordSink>,
         terminal: TerminalId,
         after: Option<u64>,
-    ) -> Result<u32, CommandError> {
-        self.core
+    ) -> Result<Option<u32>, CommandError> {
+        match self
+            .core
             .attach_terminal(window, sink, terminal, after)
             .await
+        {
+            Ok(number) => Ok(Some(number)),
+            Err(CommandError::NotFound { .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Takes back a window's attach of a terminal. The terminal detaches on
@@ -206,12 +217,12 @@ mod tests {
                     .attach_terminal(window, sink.clone(), shell(), after),
             )
         };
-        assert_eq!(attach("main", &main, None), Err(gone("This terminal")));
+        assert_eq!(attach("main", &main, None), Ok(None));
         holds(&h, nl.id);
         h.fake.calls();
 
-        assert_eq!(attach("main", &main, None), Ok(1));
-        assert_eq!(attach("other", &other, Some(2)), Ok(1));
+        assert_eq!(attach("main", &main, None), Ok(Some(1)));
+        assert_eq!(attach("other", &other, Some(2)), Ok(Some(1)));
         assert_eq!(
             h.fake.calls(),
             [
@@ -231,6 +242,33 @@ mod tests {
         assert_eq!(h.fake.calls(), [(nl.id, Call::DetachTerminal(shell()))]);
         block_on(h.devices.detach_terminal("main", shell()));
         assert!(h.fake.calls().is_empty());
+    }
+
+    #[test]
+    fn a_terminal_that_ended_answers_none_rather_than_failing() {
+        let (h, _, nl) = two_devices();
+        holds(&h, nl.id);
+        // The command ends and its device lets go of the terminal, while a
+        // window that still shows it running mounts a card for it.
+        h.report(
+            nl.id,
+            LinkEvent::Changed(vec![Change::Remove {
+                key: EntityKey::Terminal(shell()),
+            }]),
+        );
+        assert!(h
+            .devices
+            .core
+            .view
+            .read(|merge| merge.holders(&EntityKey::Terminal(shell())).is_empty()));
+        h.fake.calls();
+        let window = Recorder::<Vec<u8>>::new(1);
+        assert_eq!(
+            block_on(h.devices.attach_terminal("main", window, shell(), None)),
+            Ok(None)
+        );
+        assert!(h.fake.calls().is_empty(), "nothing went to the link");
+        assert_eq!(h.devices.core.terminals.link_of(shell()), None);
     }
 
     #[test]

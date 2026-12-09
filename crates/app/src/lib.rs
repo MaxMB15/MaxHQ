@@ -186,13 +186,14 @@ impl<C: Connector> App<C> {
     /// The output comes to `sink`, the window's one terminal channel, as
     /// records under the number this gives. Each attach needs a detach,
     /// though a window that reloads or closes lets go of all its attaches.
+    /// None when the terminal is gone, which is no failure to show.
     pub async fn attach_terminal(
         &self,
         window: &str,
         sink: Arc<RecordSink>,
         terminal: TerminalId,
         after: Option<u64>,
-    ) -> Result<u32, CommandError> {
+    ) -> Result<Option<u32>, CommandError> {
         self.devices
             .attach_terminal(window, sink, terminal, after)
             .await

@@ -600,6 +600,11 @@ const Block = ({
 	// reads keys one at a time waits for keys rather than a line.
 	const handoff = handoffOf(running, terminal);
 	const full = handoff === "in_terminal";
+	// The live output shows only while the view holds the session's
+	// terminal. A block can still say its command runs once the shell went,
+	// as when it ended with the session, and attaching then would only find
+	// it gone.
+	const live = running && terminal !== undefined;
 	// Running a command here marks the session again, so each command's
 	// first ask takes focus.
 	const takeFocus = asking && firstAskHere(item.terminal);
@@ -731,7 +736,7 @@ const Block = ({
 					command={block.command}
 					onOpen={acts ? open : null}
 				/>
-			) : running ? (
+			) : live ? (
 				<div {...keys.box}>
 					<div
 						className={cn(
