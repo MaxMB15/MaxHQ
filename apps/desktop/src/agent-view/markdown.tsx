@@ -10,9 +10,20 @@
 // the agent's device, through the media cache, and one on the web shows as a
 // link to open in the browser. A fence named `html visual` draws its page
 // as a visual once the fence has closed. A message you wrote also has its
-// line breaks, its raw HTML as text, and its pills in place.
+// line breaks, its raw HTML as text, and its pills in place. A selection in
+// any but yours copies as the Markdown it shows, see copy-markdown.ts, so
+// the elements keep a heading's level, a link's target and a picture's
+// source for it.
 
-import { createContext, memo, type ReactNode, use, useId, useMemo } from "react";
+import {
+	type ClipboardEvent,
+	createContext,
+	memo,
+	type ReactNode,
+	use,
+	useId,
+	useMemo,
+} from "react";
 import ReactMarkdown, {
 	type Components,
 	defaultUrlTransform,
@@ -33,6 +44,7 @@ import { VisualStreaming } from "@/visuals/visual-streaming";
 
 import { AlertTitle, alertEdge } from "./alert";
 import { CodeBlock } from "./code-block";
+import { copiedMarkdown, copyableUrl } from "./copy-markdown";
 import { Diagram } from "./diagram";
 import { MarkdownLink } from "./markdown-link";
 import {
@@ -121,13 +133,18 @@ const LOOK: Components = {
 	// a view of the app opens it, and one within the message, as to a
 	// footnote, moves to it there.
 	a: ({ href, children, ...props }) => (
-		<MarkdownLink {...attributes(props)} href={href}>
+		<MarkdownLink {...attributes(props)} data-href={copyableUrl(href)} href={href}>
 			{children}
 		</MarkdownLink>
 	),
 	// Find leaves a picture out, and the text on either side runs on.
 	img: ({ src, alt }) => (
-		<span data-find-skip className="contents">
+		<span
+			data-find-skip
+			data-src={typeof src === "string" ? copyableUrl(src, true) : undefined}
+			data-alt={alt}
+			className="contents"
+		>
 			<MarkdownMedia src={typeof src === "string" ? src : undefined} alt={alt} />
 		</span>
 	),
@@ -142,38 +159,59 @@ const LOOK: Components = {
 			{children}
 		</ul>
 	),
-	ol: ({ children }) => <ol className="flex list-decimal flex-col gap-1 pl-5">{children}</ol>,
+	// A list that starts at 3 shows 3, and copies so.
+	ol: ({ children, start }) => (
+		<ol start={start} className="flex list-decimal flex-col gap-1 pl-5">
+			{children}
+		</ol>
+	),
 	li: ({ children, id }) => (
 		<li id={id} className="pl-0.5 marker:text-muted-foreground">
 			{children}
 		</li>
 	),
+	// Each shows smaller than it's written, and keeps its level for a copy.
 	h1: ({ children }) => (
-		<h3 className="text-[15px] font-semibold text-foreground-strong">{children}</h3>
+		<h3 data-depth={1} className="text-[15px] font-semibold text-foreground-strong">
+			{children}
+		</h3>
 	),
 	// The footnotes' own heading is for a reader, as find and quotes take it.
 	h2: ({ children, className }) =>
 		className === "sr-only" ? (
 			<h2 className="sr-only">{children}</h2>
 		) : (
-			<h3 className="text-[14px] font-semibold text-foreground-strong">{children}</h3>
+			<h3 data-depth={2} className="text-[14px] font-semibold text-foreground-strong">
+				{children}
+			</h3>
 		),
 	h3: ({ children }) => (
-		<h4 className="text-[13.5px] font-semibold text-foreground-strong">{children}</h4>
+		<h4 data-depth={3} className="text-[13.5px] font-semibold text-foreground-strong">
+			{children}
+		</h4>
 	),
 	h4: ({ children }) => (
-		<h5 className="text-[13px] font-semibold text-foreground-strong">{children}</h5>
+		<h5 data-depth={4} className="text-[13px] font-semibold text-foreground-strong">
+			{children}
+		</h5>
 	),
 	h5: ({ children }) => (
-		<h6 className="text-[13px] font-medium text-foreground-strong">{children}</h6>
+		<h6 data-depth={5} className="text-[13px] font-medium text-foreground-strong">
+			{children}
+		</h6>
 	),
 	h6: ({ children }) => (
-		<h6 className="text-[12.5px] font-medium text-muted-foreground">{children}</h6>
+		<h6 data-depth={6} className="text-[12.5px] font-medium text-muted-foreground">
+			{children}
+		</h6>
 	),
 	blockquote: ({ node, children }) => {
 		const kind = node?.properties.dataAlert;
 		return typeof kind === "string" ? (
-			<blockquote className={cn("flex flex-col gap-1 border-l-2 pl-3", alertEdge(kind))}>
+			<blockquote
+				data-alert={kind}
+				className={cn("flex flex-col gap-1 border-l-2 pl-3", alertEdge(kind))}
+			>
 				{children}
 			</blockquote>
 		) : (
@@ -343,6 +381,16 @@ const Block = memo(
 );
 Block.displayName = "MarkdownBlock";
 
+// A selection copies as Markdown and plain HTML, unless it runs past the
+// text, which leaves the copy to the browser.
+const copyMarkdown = (event: ClipboardEvent<HTMLDivElement>) => {
+	const copy = copiedMarkdown(event.currentTarget);
+	if (!copy) return;
+	event.preventDefault();
+	event.clipboardData.setData("text/plain", copy.markdown);
+	event.clipboardData.setData("text/html", copy.html);
+};
+
 /** Markdown text, rendered block by block. */
 export const Markdown = ({
 	text,
@@ -372,6 +420,8 @@ export const Markdown = ({
 		<div
 			// Every Markdown in a row is text find counts.
 			data-find="markdown"
+			// A message you wrote copies its pills its own way.
+			onCopy={written ? undefined : copyMarkdown}
 			className={cn(
 				"flex min-w-0 flex-col gap-2 text-[13px] leading-[1.55] break-words text-foreground select-text",
 				className

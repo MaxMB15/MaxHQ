@@ -26,6 +26,8 @@ import { headingSlug, linkTarget, pathFrom } from "@maxhq/shared/agent-view/link
 import { isViewLink } from "@maxhq/shared/guide/view-link";
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
+import { copyableUrl } from "./copy-markdown";
+
 const LINK = "text-primary hover:underline";
 
 /** What a link keeps of the attributes Markdown gives it, such as a footnote's id. */
@@ -60,6 +62,8 @@ const Plain = ({ href, children }: { href: string | undefined; children: ReactNo
 	const { t } = useI18n();
 	return (
 		<span
+			// Its target still goes with a copy.
+			data-href={copyableUrl(href)}
 			className="cursor-help underline decoration-muted-foreground/40 decoration-dotted"
 			title={t("MaxHQ can't open this link: {{target}}", { target: href ?? "" })}
 		>
