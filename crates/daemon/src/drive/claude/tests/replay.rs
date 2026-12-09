@@ -474,6 +474,42 @@ fn a_mode_change_follows_the_cli_and_the_init_reply_lists_models() {
 }
 
 #[test]
+fn the_init_reply_and_commands_changed_list_the_agents_commands() {
+    let mut run = Run::new();
+    let fx = run.play(0..=2);
+    let [(agent, commands)] = fx.commands.as_slice() else {
+        panic!("one list: {:?}", fx.commands);
+    };
+    assert_eq!(*agent, lead());
+    assert_eq!(
+        commands
+            .iter()
+            .map(|command| command.name.as_str())
+            .collect::<Vec<_>>(),
+        ["git-flow", "native-rendering-discipline", "unslop"]
+    );
+    assert!(commands
+        .iter()
+        .all(|command| command.source == maxhq_protocol::slash::CommandSource::User));
+    // A skill added while it runs lists them all again.
+    let fx = run.feed(system(
+        "commands_changed",
+        json!({"commands": [
+            {"name": "compact", "description": "Free up context", "argumentHint": "", "builtin": true},
+            {"name": "unslop", "description": "Cut AI tells (user)", "argumentHint": ""},
+        ]}),
+    ));
+    let [(agent, commands)] = fx.commands.as_slice() else {
+        panic!("one list: {:?}", fx.commands);
+    };
+    assert_eq!(*agent, lead());
+    assert_eq!(commands.len(), 2);
+    // Another system line lists nothing.
+    let fx = run.feed(system("status", json!({"status": null})));
+    assert!(fx.commands.is_empty());
+}
+
+#[test]
 fn a_rate_limit_event_reports_the_accounts_windows() {
     let mut run = Run::new();
     run.play(0..=40);

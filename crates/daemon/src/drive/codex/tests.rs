@@ -782,6 +782,91 @@ fn start_answers_started_once_the_thread_is_up() {
 }
 
 #[test]
+fn a_lead_lists_the_codex_commands_and_review_runs_through_the_app_server() {
+    let mut run = Run::ready();
+    run.act(start(key(1), Some(PermissionMode::Ask)));
+    run.feed_all(&fixture_lines("turn-image.jsonl", 1, 2));
+    let fx = run.take();
+    assert_eq!(fx.commands, [(agent(), crate::drive::slash::codex())]);
+    run.feed_all(&fixture_lines("turn-image.jsonl", 3, 32));
+    // Listed once, not each time the agent changes.
+    assert!(run.take().commands.is_empty());
+
+    run.act(send(key(2), "/review the parser", SendMode::Steer));
+    let fx = run.take();
+    assert!(sent(&fx, "turn/start").is_empty());
+    assert_eq!(
+        sent_once(&fx, "review/start")["params"],
+        json!({
+            "threadId": THREAD,
+            "target": {"type": "custom", "instructions": "the parser"},
+            "delivery": "inline",
+        })
+    );
+    let local = upserts(&fx).pop().expect("the message");
+    assert_eq!(local.status, ItemStatus::Pending);
+    assert_eq!(agent_update(&fx, agent()).activity, Activity::Busy);
+    run.feed(
+        &json!({
+            "id": "$review/start",
+            "result": {
+                "turn": {"id": "turn-review", "items": [], "status": "inProgress"},
+                "reviewThreadId": THREAD,
+            },
+        })
+        .to_string(),
+    );
+    let fx = run.take();
+    assert_eq!(fx.results, [(key(2), ActionOutcome::Done)]);
+    // Codex echoes no message for a review, so the one you sent is done.
+    let sent_item = last(&fx, &local.id.0);
+    assert_eq!(sent_item.status, ItemStatus::Completed);
+    assert!(matches!(
+        &sent_item.body,
+        ItemBody::UserMessage { text, delivery: Delivery::Sent, .. } if text == "/review the parser"
+    ));
+}
+
+#[test]
+fn compact_runs_through_the_app_server_and_other_commands_go_as_text() {
+    let mut run = Run::ready();
+    run.act(start(key(1), Some(PermissionMode::Ask)));
+    run.feed_all(&fixture_lines("turn-image.jsonl", 1, 32));
+    run.take();
+
+    run.act(send(key(2), "/compact", SendMode::Queue));
+    let fx = run.take();
+    assert_eq!(
+        sent_once(&fx, "thread/compact/start")["params"],
+        json!({"threadId": THREAD})
+    );
+    run.feed(r#"{"id":"$thread/compact/start","result":{}}"#);
+    assert_eq!(run.take().results, [(key(2), ActionOutcome::Done)]);
+
+    // The compaction runs as a turn, and `/compact` with words after it,
+    // as the Codex CLI reads it, is text.
+    let turn = json!({"id": "turn-compact", "items": [], "status": "inProgress"});
+    run.feed(&notification(
+        "turn/started",
+        json!({"threadId": THREAD, "turn": turn}),
+    ));
+    assert_eq!(run.take().results, []);
+    let turn = json!({"id": "turn-compact", "items": [], "status": "completed"});
+    run.feed(&notification(
+        "turn/completed",
+        json!({"threadId": THREAD, "turn": turn}),
+    ));
+    run.take();
+    run.act(send(key(3), "/compact now", SendMode::Queue));
+    let fx = run.take();
+    assert!(sent(&fx, "thread/compact/start").is_empty());
+    assert_eq!(
+        sent_once(&fx, "turn/start")["params"]["input"][0]["text"],
+        "/compact now"
+    );
+}
+
+#[test]
 fn a_start_with_no_first_message_leaves_the_thread_idle() {
     let mut run = Run::ready();
     let Action::Start {

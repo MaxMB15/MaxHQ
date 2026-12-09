@@ -35,6 +35,7 @@ use crate::netaccess::{NetworkAccess, PhoneSession};
 use crate::notes::ProjectNotes;
 use crate::phones::{Phone, PhoneBook};
 use crate::skills::{ProjectSkills, SkillLibrary, SkillProposal};
+use crate::slash::AgentCommands;
 use crate::tasks::DeviceTasks;
 use crate::terminal::Terminal;
 use crate::workflow::WorkflowRun;
@@ -157,6 +158,9 @@ pub enum Entity {
     /// The control one agent holds over another through a pill, as a
     /// device keeps it. Since [`crate::message::AGENT_ACCESS_SINCE`].
     AgentControls(AgentControls),
+    /// The slash commands an agent's CLI offers. Since
+    /// [`crate::message::SLASH_COMMANDS_SINCE`].
+    AgentCommands(AgentCommands),
 }
 
 /// Names one entity, for removal and lookup.
@@ -281,6 +285,8 @@ pub enum EntityKey {
     LocalModels(DeviceId),
     /// A device's control grants, named by the device.
     AgentControls(DeviceId),
+    /// An agent's slash commands, named by the agent.
+    AgentCommands(AgentId),
 }
 
 impl Entity {
@@ -342,6 +348,7 @@ impl Entity {
             Self::ModelServer(server) => EntityKey::ModelServer(server.id),
             Self::LocalModels(models) => EntityKey::LocalModels(models.device),
             Self::AgentControls(controls) => EntityKey::AgentControls(controls.device),
+            Self::AgentCommands(commands) => EntityKey::AgentCommands(commands.agent),
         }
     }
 

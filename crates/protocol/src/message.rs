@@ -3506,6 +3506,13 @@ pub const US_SPELLING_SINCE: u32 = 85;
 /// protocol 86.
 pub const COMPACT_AT_SINCE: u32 = 86;
 
+/// The protocol version whose `maxd` first publishes the slash commands
+/// each agent's CLI offers, [`crate::slash::AgentCommands`], and carries
+/// out `/review` and `/compact` on a Codex agent through the app-server.
+/// An older one publishes none, so the composer's `/` menu says the
+/// commands show once the agent has started. Since protocol 87.
+pub const SLASH_COMMANDS_SINCE: u32 = 87;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

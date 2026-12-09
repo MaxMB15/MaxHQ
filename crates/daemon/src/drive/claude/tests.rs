@@ -209,6 +209,7 @@ fn merge(into: &mut Effects, fx: Effects) {
     into.attention.extend(fx.attention);
     into.usage.extend(fx.usage);
     into.models.extend(fx.models);
+    into.commands.extend(fx.commands);
     into.results.extend(fx.results);
     into.calls.extend(fx.calls);
     into.jobs.extend(fx.jobs);

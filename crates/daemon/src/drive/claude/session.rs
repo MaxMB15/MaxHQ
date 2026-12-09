@@ -41,7 +41,9 @@ use super::convo::{self, Convo, Ended};
 use super::limits;
 use super::tools;
 use super::wire::{self, clip, number, text};
-use crate::drive::{Action, ChildExit, Driver, Effects, HeldLine, JobDone, Login, Place, ToolDone};
+use crate::drive::{
+    slash, Action, ChildExit, Driver, Effects, HeldLine, JobDone, Login, Place, ToolDone,
+};
 use crate::observe::claude::transcript::{self, LastTurn};
 
 use self::actions::Ours;
@@ -297,6 +299,13 @@ impl ClaudeSession {
                 self.assistant(line, raw, at);
             }
             Some("user") => self.user(line, at, fx),
+            // The CLI lists its commands again when a skill, plugin or MCP
+            // server comes or goes.
+            Some("system") if text(line, "subtype") == Some("commands_changed") => {
+                if let Some(commands) = line.get("commands").and_then(slash::claude) {
+                    fx.commands.push((self.lead(), commands));
+                }
+            }
             Some("system") => self.system(line, at),
             Some("result") => self.result(line, at),
             Some("command_lifecycle") => self.lifecycle(line, at),

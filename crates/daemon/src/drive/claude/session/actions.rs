@@ -22,7 +22,7 @@ use crate::drive::claude::effort::Saved;
 use crate::drive::claude::launch::{compact_window, COMPACT_WINDOW};
 use crate::drive::claude::limits;
 use crate::drive::claude::wire::{self, text};
-use crate::drive::{Action, ActionKey, Effects, LoginAuth, PlaceHost, Staged, Write};
+use crate::drive::{slash, Action, ActionKey, Effects, LoginAuth, PlaceHost, Staged, Write};
 
 /// A request `maxd` sent, waiting for the CLI's reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -440,8 +440,8 @@ impl ClaudeSession {
         }
     }
 
-    /// Reads the reply to `initialize`: the CLI's process, mode, models and
-    /// state, and the prompts it waits on.
+    /// Reads the reply to `initialize`: the CLI's process, mode, models,
+    /// slash commands and state, and the prompts it waits on.
     fn initialized_with(
         &mut self,
         response: &Value,
@@ -466,6 +466,10 @@ impl ClaudeSession {
             && let Some(models) = limits::models(payload, &Saved::read(&self.login.config_dir))
         {
             fx.models.push((self.login.account, models));
+        }
+        // A local agent runs the same CLI, so its commands are listed too.
+        if let Some(commands) = payload.get("commands").and_then(slash::claude) {
+            fx.commands.push((self.lead(), commands));
         }
         let frames: Vec<Value> = [
             "pending_permission_requests",

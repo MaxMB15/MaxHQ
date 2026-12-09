@@ -29,7 +29,8 @@ const settingsId = (project: string, device: string): string => `${project}/${de
  * projects, the dispatcher, local models and control grants use their
  * device's ID, project settings, skills, command rules and notes their
  * project's and device's together, a phone its own and its device's, a
- * phone book its phone's, and a dispatcher's chat its agent's.
+ * phone book its phone's, and a dispatcher's chat and an agent's slash
+ * commands their agent's.
  */
 export const idOf = (entity: Entity): string => {
 	switch (entity.entity) {
@@ -55,6 +56,7 @@ export const idOf = (entity: Entity): string => {
 		case "phone_book":
 			return entity.phone;
 		case "dispatcher_chat":
+		case "agent_commands":
 			return entity.agent;
 		default:
 			return entity.id;
@@ -155,6 +157,7 @@ const KINDS: readonly EntityKind[] = [
 	"model_server",
 	"local_models",
 	"agent_controls",
+	"agent_commands",
 ];
 
 const HELD: ReadonlySet<string> = new Set(KINDS);

@@ -22,7 +22,7 @@ use super::{
     Timer, RETRY_MS,
 };
 use crate::drive::pictures::Pictures;
-use crate::drive::{Action, Effects, Message, Place, PlaceHost, Write};
+use crate::drive::{slash, Action, Effects, Message, Place, PlaceHost, Write};
 use crate::usage::codex::{limits, models};
 
 /// What a request the driver sent was for.
@@ -83,6 +83,14 @@ pub enum Call {
     },
     /// A turn with a message.
     TurnStart {
+        /// The thread.
+        thread: String,
+        /// The message's client ID.
+        client_id: String,
+    },
+    /// A Codex command `maxd` runs through the app-server, such as
+    /// `/review`, in place of a turn with its text.
+    Slash {
         /// The thread.
         thread: String,
         /// The message's client ID.
@@ -151,6 +159,7 @@ impl Call {
             | Call::Turns { thread, .. }
             | Call::Read { thread }
             | Call::TurnStart { thread, .. }
+            | Call::Slash { thread, .. }
             | Call::Steer { thread, .. }
             | Call::Interrupt { thread, .. }
             | Call::Settings { thread, .. }
@@ -389,6 +398,12 @@ impl CodexServer {
             self.flush(id, fx);
             return;
         }
+        // A command runs as a turn of its own, so it waits for the running
+        // one rather than steering it.
+        let mode = match mode {
+            SendMode::Steer if slash::codex_command(&message.text).is_some() => SendMode::Queue,
+            mode => mode,
+        };
         match (mode, thread.turn.clone()) {
             (_, Turn::Idle) => self.turn_start(id, message, fx),
             (SendMode::Queue, _) => {
@@ -423,8 +438,15 @@ impl CodexServer {
         }
     }
 
-    /// Starts a turn with `message`.
+    /// Starts a turn with `message`, or the command it is.
     pub(super) fn turn_start(&mut self, id: &str, mut message: Outgoing, fx: &mut Effects) {
+        if message.refs.is_empty()
+            && message.attachments.is_empty()
+            && let Some(command) = slash::codex_command(&message.text)
+        {
+            self.command_start(id, message, &command, fx);
+            return;
+        }
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
@@ -472,6 +494,38 @@ impl CodexServer {
         };
         thread.sent.push_back(message);
         self.rpc.send("turn/start", Value::Object(params), call, fx);
+    }
+
+    /// Runs a command the app-server has its own request for, such as
+    /// `/review`, which Codex would otherwise read as plain text. The
+    /// message stays on the timeline as you sent it, and the turn the
+    /// command runs as shows like any other.
+    fn command_start(
+        &mut self,
+        id: &str,
+        mut message: Outgoing,
+        command: &slash::CodexCommand,
+        fx: &mut Effects,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        if message.delivery == Delivery::Queued {
+            remove(fx, thread.agent, message.local.clone());
+        }
+        message.delivery = Delivery::Sent;
+        upsert(fx, message.item(thread.agent, ItemStatus::Pending));
+        // The mode and model you picked wait for the next message, which
+        // carries them; neither request takes them.
+        thread.turn = Turn::Starting;
+        thread.last_activity_at = Timestamp::now();
+        let call = Call::Slash {
+            thread: id.to_owned(),
+            client_id: message.client_id.clone(),
+        };
+        thread.sent.push_back(message);
+        let (method, params) = command.request(id);
+        self.rpc.send(method, params, call, fx);
     }
 
     /// Sends the steer already in `sent` under `client_id` into `turn`.
@@ -751,6 +805,9 @@ impl CodexServer {
             }
             Call::TurnStart { thread, client_id } => {
                 self.turn_started(&thread, &client_id, outcome, fx)
+            }
+            Call::Slash { thread, client_id } => {
+                self.command_started(&thread, &client_id, outcome, fx)
             }
             Call::Steer {
                 thread,
@@ -1168,6 +1225,34 @@ impl CodexServer {
                 self.flush(id, fx);
             }
         }
+    }
+
+    /// The reply to a command's request. Codex echoes no message for it,
+    /// so the one you sent is done once the command runs. A refusal fails
+    /// it as one for a turn would.
+    fn command_started(
+        &mut self,
+        id: &str,
+        client_id: &str,
+        outcome: Result<Value, RpcError>,
+        fx: &mut Effects,
+    ) {
+        if outcome.is_err() {
+            self.turn_started(id, client_id, outcome, fx);
+            return;
+        }
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        if let Some(index) = thread.sent.iter().position(|m| m.client_id == client_id)
+            && let Some(mut message) = thread.sent.remove(index)
+        {
+            if let Some(key) = message.key.take() {
+                done(fx, key);
+            }
+            upsert(fx, message.item(thread.agent, ItemStatus::Completed));
+        }
+        self.turn_started(id, client_id, outcome, fx);
     }
 
     /// The reply to `turn/steer`.

@@ -157,5 +157,6 @@ fn kind(entity: &Entity) -> &'static str {
         Entity::ModelServer(_) => "model server",
         Entity::LocalModels(_) => "local models",
         Entity::AgentControls(_) => "agent controls",
+        Entity::AgentCommands(_) => "agent commands",
     }
 }

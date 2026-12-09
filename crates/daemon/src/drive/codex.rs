@@ -57,8 +57,8 @@ use maxhq_protocol::timeline::{
 use serde_json::{json, Value};
 
 use crate::drive::{
-    Action, ActionKey, AttentionChange, ChildExit, Driver, Effects, Framing, HeldLine, Launch,
-    Login, LoginAuth, ToolDone, Write,
+    slash, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects, Framing, HeldLine,
+    Launch, Login, LoginAuth, ToolDone, Write,
 };
 use crate::observe::codex::rollout::CACHE_WARM;
 use crate::recipe;
@@ -965,6 +965,11 @@ impl CodexServer {
                 continue;
             };
             if self.shown.get(&agent.id) != Some(&agent) {
+                // The app-server lists no commands, so a lead gets the ones
+                // `maxd` carries out when it first shows.
+                if agent.parent.is_none() && !self.shown.contains_key(&agent.id) {
+                    fx.commands.push((agent.id, slash::codex()));
+                }
                 self.shown.insert(agent.id, agent.clone());
                 fx.agents.push(agent);
             }

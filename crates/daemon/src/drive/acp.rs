@@ -82,7 +82,7 @@ use self::requests::Prompt;
 use self::rpc::{text, Ids, Incoming, RpcError, Wire};
 use self::subs::Sub;
 use crate::drive::{
-    commands, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects, HeldLine, Job,
+    commands, slash, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects, HeldLine, Job,
     JobDone, Login, Place, PlaceHost, Write,
 };
 
@@ -930,6 +930,7 @@ impl AcpSession {
                 }
             }
             "config_option_update" => self.options(update, fx),
+            "available_commands_update" => fx.commands.push((self.lead, slash::acp(update))),
             "session_info_update" => {
                 if let Some(title) = text(update, "title").and_then(title_of) {
                     self.title = Some(title);
