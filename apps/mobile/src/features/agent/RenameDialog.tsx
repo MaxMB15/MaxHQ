@@ -3,16 +3,17 @@
 
 // The small dialog that renames an agent: its name in a box, selected so
 // typing replaces it, with Cancel and Save under it. A blank name brings
-// the agent's own title back, and an alert says why maxd refused.
+// the agent's own title back, and a banner says why maxd refused.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { type ComponentRef, useRef } from "react";
-import { Alert, KeyboardAvoidingView, Modal, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Modal, StyleSheet, Text, View } from "react-native";
 import { useStore } from "zustand";
 
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Field";
+import { notifyError } from "../../ui/notice";
 import { color, radius, size } from "../../theme";
 import type { RenameDialog as Dialog } from "./more";
 
@@ -24,7 +25,7 @@ export const RenameDialog = ({ dialog }: { dialog: Dialog }) => {
 	const input = useRef<ComponentRef<typeof Input>>(null);
 	const save = () =>
 		void dialog.save().then((why) => {
-			if (why !== null) Alert.alert(why);
+			if (why !== null) notifyError(why);
 		});
 
 	return (

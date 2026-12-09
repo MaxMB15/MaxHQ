@@ -6,14 +6,14 @@
 // scrolls sideways when they don't fit. A chip opens the PR's screen, and
 // its arrow opens a sheet that opens the PR on GitHub, sends the agent a
 // message about it after the Auto mode check the composer makes, unlinks
-// it or links another. A control that fails says why in an alert.
+// it or links another. A control that fails says why in a banner.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { Agent, PullLink } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -33,6 +33,7 @@ import { useServices, useView } from "../../services";
 import { color, size, tint } from "../../theme";
 import { choose } from "../../ui/choose";
 import { ChevronDown, GitPullRequest } from "../../ui/glyphs";
+import { notifyError } from "../../ui/notice";
 import { askAutoDefault, autoConsent } from "../agent/auto-consent";
 import { runControl } from "../agent/more";
 import { LinkPullSheet } from "./LinkPullSheet";
@@ -91,7 +92,7 @@ const PullChip = ({
 
 	const run = (what: string, action: () => Promise<ActionResult>) =>
 		void runControl(what, action).then((why) => {
-			if (why) Alert.alert(why);
+			if (why) notifyError(why);
 		});
 	// An Auto you didn't pick asks first. An agent that couldn't leave it says why.
 	const send = (text: string) =>

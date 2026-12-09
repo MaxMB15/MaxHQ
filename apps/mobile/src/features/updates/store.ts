@@ -6,15 +6,17 @@
 // in a file in the app's documents, as the dispatcher's do; whether a check
 // is running or failed lasts for this run only. The APK from GitHub
 // downloads its update into the cache and hands it to Android's installer.
+// What fails says so in a banner.
 
 import { t } from "@maxhq/shared/i18n";
 
 import Constants from "expo-constants";
 import { Directory, File, Paths } from "expo-file-system";
-import { Alert, Linking } from "react-native";
+import { Linking } from "react-native";
 import { createStore } from "zustand";
 
 import { platform } from "../../platform";
+import { notifyError } from "../../ui/notice";
 import { androidNative } from "../../platform/android-native";
 import {
 	afterCheck,
@@ -212,7 +214,7 @@ const installUpdate = async (apk: AndroidBuild): Promise<void> => {
 	try {
 		file = await downloaded(apk);
 	} catch (error) {
-		Alert.alert(t("Couldn't download the update."), reasonOf(error));
+		notifyError(t("Couldn't download the update."), reasonOf(error));
 		return;
 	} finally {
 		downloading.setState(null, true);
@@ -220,7 +222,7 @@ const installUpdate = async (apk: AndroidBuild): Promise<void> => {
 	try {
 		androidNative.install(file.contentUri);
 	} catch (error) {
-		Alert.alert(t("Couldn't open Android's installer."), reasonOf(error));
+		notifyError(t("Couldn't open Android's installer."), reasonOf(error));
 	}
 };
 
@@ -245,5 +247,5 @@ export const openUpdate = async (): Promise<void> => {
 			// The next link.
 		}
 	}
-	Alert.alert(t("Couldn't open TestFlight."));
+	notifyError(t("Couldn't open TestFlight."));
 };

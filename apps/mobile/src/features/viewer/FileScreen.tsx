@@ -7,7 +7,8 @@
 // for Show anyway. What it draws as is in file.ts. More holds Copy path, and
 // Share on iOS, where Save to Files is, or on Android both Share, which hands
 // it to another app, and Save, which puts it in a folder you pick, as a
-// visual's Save as .html does. A PDF draws through PdfPage, a web view on
+// visual's Save as .html does, with a toast once it's saved and a banner
+// when it isn't. A PDF draws through PdfPage, a web view on
 // iOS and the system's renderer on Android. A file the viewer hasn't
 // fetched whole, such as one too large to show, downloads first.
 // How far it has got shows in the note in the file's place, or under the
@@ -19,7 +20,7 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import * as Clipboard from "expo-clipboard";
 import { File, FileMode } from "expo-file-system";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BINARY_SNIFF, looksBinary, textLines } from "@maxhq/shared/agent-view/code-text";
@@ -49,6 +50,7 @@ import { Header, IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
 import { WholeButton } from "../../ui/Picture";
 import { MarkdownText } from "../../ui/MarkdownText";
+import { notify, notifyError } from "../../ui/notice";
 import { Zoomable } from "../../ui/Zoomable";
 import { CodeLines } from "./CodeLines";
 import { binaryNote, fileNote, headerSaveText, lookOf, mimeOf, noViewNote, saveText } from "./file";
@@ -81,9 +83,9 @@ const saveFile = async (url: string, path: string, way: Way, owned = false): Pro
 	const what = { file: new File(url), owned };
 	try {
 		if (way === "share") await shareAs(name, mimeOf(path), what);
-		else if (await saveAs(name, mimeOf(path), what)) Alert.alert(t("Saved"), name);
+		else if (await saveAs(name, mimeOf(path), what)) notify(t("Saved"), { detail: name });
 	} catch (error) {
-		Alert.alert(t("Couldn't save {{what}}", { what: name }), said(error));
+		notifyError(t("Couldn't save {{what}}", { what: name }), said(error));
 	}
 };
 
@@ -121,7 +123,7 @@ const useSave = (
 		// Forgotten either way, since the file moves on and a failure says why now.
 		cancelDownload(source, agent, path);
 		if (landed.state === "failed") {
-			Alert.alert(t("Couldn't save {{what}}", { what: nameOf(path) }), landed.reason);
+			notifyError(t("Couldn't save {{what}}", { what: nameOf(path) }), landed.reason);
 			return;
 		}
 		await saveFile(urlOf(landed.path), path, way, true);
