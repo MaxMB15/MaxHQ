@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The sheets the agent list opens, in the system's own sheet. A long press
+// The sheets the agent list opens, in the app's own sheet. A long press
 // on a row opens the inbox menu for the agent, Rename, Copy and Delete;
 // the selection's Actions opens the same menu for every agent picked, with
 // Delete for the ones MaxHQ holds. Delete asks first, and what goes wrong
@@ -30,7 +30,7 @@ const confirmDelete = (services: Services, agents: readonly Agent[]) => {
 		const { failures } = await deleteAgents(services.source, agents);
 		if (failures.length > 0) noticesOf(services).store.setState({ failures });
 	};
-	confirm(deleteQuestion(agents), t("Delete"), () => void remove());
+	confirm({ ...deleteQuestion(agents), icon: "delete" }, t("Delete"), () => void remove());
 };
 
 /** Opens a sheet with what there is to copy for `agent`: its path, branch and session ID. */

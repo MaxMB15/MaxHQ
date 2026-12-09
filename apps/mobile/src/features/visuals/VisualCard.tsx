@@ -6,10 +6,12 @@
 // page. The page runs once the card has its place. It draws as tall as it
 // is, up to most of the screen, and scrolls inside past that. Save as .html
 // goes through the share sheet on iOS, where Save to Files is, and into a
-// folder you pick on Android, whose share sheet takes no files. Add to note
-// is there in an agent's feed, for the notes of the agent's project. Tell
-// the agent, on the error bar, quotes the page's errors into the agent's
-// box, only for a card in that agent's own feed while the box shows.
+// folder you pick on Android, whose share sheet takes no files, and a toast
+// says it's saved. Add to note is there in an agent's feed, for the notes
+// of the agent's project, and a sheet after it offers Open and Undo. What
+// fails says why in a banner. Tell the agent, on the error bar, quotes the
+// page's errors into the agent's box, only for a card in that agent's own
+// feed while the box shows.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
@@ -17,7 +19,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Clipboard from "expo-clipboard";
 import { memo, useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import type { AgentId, NoteId, ProjectId } from "@maxhq/shared/bindings";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
@@ -40,6 +42,7 @@ import { type Services, useServices } from "../../services";
 import { color, radius, size, TOUCH } from "../../theme";
 import { choose } from "../../ui/choose";
 import { More } from "../../ui/Icon";
+import { notify, notifyError } from "../../ui/notice";
 import { useFeed } from "../agent/feed-context";
 import { cardCap, cardHeight, heightKey, knownHeight, sameVisual } from "./card";
 import { openVisual, type VisualToOpen, visualName } from "./visual";
@@ -54,15 +57,18 @@ const said = (error: unknown): string => (error instanceof Error ? error.message
 const saveHtml = async ({ html, title }: Visual): Promise<void> => {
 	const name = visualFileName(title);
 	try {
-		if (await saveAs(name, "text/html", { text: html })) Alert.alert(t("Saved"), name);
+		if (await saveAs(name, "text/html", { text: html })) notify(t("Saved"), { detail: name });
 	} catch (error) {
-		Alert.alert(t("Couldn't save {{what}}", { what: name }), said(error));
+		notifyError(t("Couldn't save {{what}}", { what: name }), said(error));
 	}
 };
 
 type Go = (project: ProjectId, note: NoteId, made: boolean) => void;
 
-/** Says a visual went into a note, with Undo, which takes out exactly that block, and Open. */
+/**
+ * Says a visual went into a note, in a sheet with Open and Undo, which
+ * takes out exactly that block. Closing it leaves the visual there.
+ */
 const showAdded = (
 	services: Services,
 	{
@@ -77,13 +83,16 @@ const showAdded = (
 	const undo = async () => {
 		const reach = remoteNotesReach(services.view.getState().view, project);
 		const why = await takeOutOfHead(services.source, reach, project, note, placed);
-		if (why) Alert.alert(why);
+		if (why) notifyError(why);
 	};
-	Alert.alert(t("Added to"), title, [
-		{ text: t("Undo"), style: "destructive", onPress: () => void undo() },
-		{ text: t("Open"), onPress: () => go(project, note, made) },
-		{ text: t("Done"), style: "cancel" },
-	]);
+	choose(
+		t("Added to"),
+		[
+			{ label: t("Open"), pick: () => go(project, note, made) },
+			{ label: t("Undo"), destructive: true, pick: () => void undo() },
+		],
+		title
+	);
 };
 
 /** Asks which of the project's notes takes the visual, or a new one, and puts it there. */
@@ -93,12 +102,12 @@ const addToNote = (services: Services, project: ProjectId, visual: Visual, go: G
 	const reach = remoteNotesReach(view, project);
 	const into = async (note: NoteId, title: string) => {
 		const added = await addToHead(source, reach, project, note, visual);
-		if ("failure" in added) Alert.alert(t("Add to note"), added.failure);
+		if ("failure" in added) notifyError(t("Add to note"), added.failure);
 		else showAdded(services, { project, note, title, made: false }, added.placed, go);
 	};
 	const intoNew = async () => {
 		const made = await addToNewNote(source, view, reach, project, visual);
-		if ("failure" in made) Alert.alert(t("Add to note"), made.failure);
+		if ("failure" in made) notifyError(t("Add to note"), made.failure);
 		else {
 			// The view may not list it yet, and it's named as it was made.
 			const title = untitled(view, project);

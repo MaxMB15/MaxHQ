@@ -11,7 +11,8 @@
 // around what you typed. A tap on a task box in the rendered note ticks it
 // and saves the same way. The menu opens the note's history, where an old
 // version reads as it was and Restore saves it as the newest, or deletes
-// the note. A note deleted elsewhere says so and offers it back.
+// the note after asking on a confirm card. What fails says why in a banner.
+// A note deleted elsewhere says so and offers it back.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -24,7 +25,6 @@ import {
 	type ComponentRef,
 } from "react";
 import {
-	Alert,
 	AppState,
 	FlatList,
 	KeyboardAvoidingView,
@@ -69,6 +69,7 @@ import { choose, confirm } from "../../ui/choose";
 import { Header, IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
 import { MarkdownText } from "../../ui/MarkdownText";
+import { notifyError } from "../../ui/notice";
 import { noteEditorTheme } from "./editor-theme";
 import {
 	type Loaded,
@@ -241,7 +242,7 @@ const NoteBody = ({
 		void saving.replace({ title: version.title, body: version.body }).then((failure) => {
 			setRestoring(false);
 			if (failure === null) setShowing({ kind: "note" });
-			else Alert.alert(t("Couldn't restore it."), failure);
+			else notifyError(t("Couldn't restore it."), failure);
 		});
 	};
 
@@ -280,12 +281,16 @@ const NoteBody = ({
 	}, [made]);
 
 	const remove = () =>
-		confirm(deleteNoteQuestion(shownTitle(state.title)), t("Delete"), () => {
-			void saving.replace({ deleted: true }).then((failure) => {
-				if (failure === null) onBack();
-				else Alert.alert(t("Couldn't delete the note"), failure);
-			});
-		});
+		confirm(
+			{ ...deleteNoteQuestion(shownTitle(state.title)), icon: "delete" },
+			t("Delete"),
+			() => {
+				void saving.replace({ deleted: true }).then((failure) => {
+					if (failure === null) onBack();
+					else notifyError(t("Couldn't delete the note"), failure);
+				});
+			}
+		);
 
 	const header = (
 		<Header

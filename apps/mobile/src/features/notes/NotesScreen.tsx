@@ -3,14 +3,15 @@
 
 // A project's notes, as the desktop lists them under the project: each
 // note's title, who changed it last and when. A tap opens the note, and a
-// long press offers Delete, which asks first. The plus makes a new note
-// and opens it. The phone reads and writes through a connected device
-// that has the project, from `remoteNotesReach`.
+// long press offers Delete, which asks first on a confirm card. The plus
+// makes a new note and opens it, and a banner says why when it can't. The
+// phone reads and writes through a connected device that has the project,
+// from `remoteNotesReach`.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useMemo } from "react";
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { NoteId, ProjectId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -30,6 +31,7 @@ import { color, size } from "../../theme";
 import { choose, confirm } from "../../ui/choose";
 import { Header, IconButton } from "../../ui/Header";
 import { Plus } from "../../ui/Icon";
+import { notifyError } from "../../ui/notice";
 
 /** Makes a note in the project and opens it, or says why it couldn't. */
 export const openNewNote = async (
@@ -39,16 +41,16 @@ export const openNewNote = async (
 ): Promise<void> => {
 	const { view } = services.view.getState();
 	const made = await makeNote(services.source, view, remoteNotesReach(view, project), project);
-	if ("failure" in made) Alert.alert(t("Couldn't make the note"), made.failure);
+	if ("failure" in made) notifyError(t("Couldn't make the note"), made.failure);
 	else open(made.note);
 };
 
 const askToDelete = (services: Services, project: ProjectId, row: NoteRow) =>
-	confirm(deleteNoteQuestion(shownTitle(row.title)), t("Delete"), () => {
+	confirm({ ...deleteNoteQuestion(shownTitle(row.title)), icon: "delete" }, t("Delete"), () => {
 		const reach = remoteNotesReach(services.view.getState().view, project);
 		void changeHead(services.source, reach, project, row.note, { deleted: true }).then(
 			(failure) => {
-				if (failure !== null) Alert.alert(t("Couldn't delete the note"), failure);
+				if (failure !== null) notifyError(t("Couldn't delete the note"), failure);
 			}
 		);
 	});
