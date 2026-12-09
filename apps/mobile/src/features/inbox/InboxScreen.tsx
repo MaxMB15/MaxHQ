@@ -6,9 +6,10 @@
 // Mac, then a box of the agents waiting on you with their answers, then
 // the skill changes waiting for you, then the filter, then the pinned
 // ones, then one group per project, then the hidden projects and the Working, snoozed and settled shelves. A
-// project's group has a ⋯ for its menu, and ends with its Notes row, which
+// project's group has a ⋯ for its menu, and opens with its Notes row, which
 // opens its notes, with a plus for a new one, while it has notes or a
-// connected device can take one, and its Workflows row while it has runs.
+// connected device can take one, then its Workflows row while it has runs,
+// above its agents, in the desktop's order.
 // A lead's row carries its latest run as a chip that opens it. A row
 // slides left to settle or snooze it where its device keeps inboxes, and a
 // long press opens the rest of its menu. Select, under More, picks
@@ -206,6 +207,10 @@ const itemsOf = (
 			hidden,
 		});
 		if (!open) return;
+		if (project && notes) items.push({ kind: "notes", key: `n:${key}`, project, ...notes });
+		if (project && runs.length > 0) {
+			items.push({ kind: "workflows", key: `w:${key}`, project, ...workflowsEntry(runs) });
+		}
 		for (const row of rows) items.push({ kind: "row", key: row.agent.id, row });
 		if (older.length > 0) {
 			const more = shown.has(key);
@@ -217,10 +222,6 @@ const itemsOf = (
 				open: more,
 			});
 			if (more) for (const row of older) items.push({ kind: "row", key: row.agent.id, row });
-		}
-		if (project && notes) items.push({ kind: "notes", key: `n:${key}`, project, ...notes });
-		if (project && runs.length > 0) {
-			items.push({ kind: "workflows", key: `w:${key}`, project, ...workflowsEntry(runs) });
 		}
 	};
 	group("pinned", t("Pinned"), list.pinned, []);
