@@ -45,6 +45,7 @@ import type {
 	PermissionMode,
 	Timestamp,
 } from "@maxhq/shared/bindings";
+import type { CommandOffers } from "@maxhq/shared/composer/commands";
 import { attempt } from "@maxhq/shared/composer/send";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { shownPulls } from "@maxhq/shared/pulls/links";
@@ -153,6 +154,21 @@ export const moreChoices = (view: ViewState, agent: Agent): MoreChoice[] => {
 	if (canEnd(agent)) choices.push("stop");
 	if (deletableAgents(view, [agent.id]).length > 0) choices.push("delete");
 	return choices;
+};
+
+/**
+ * The controls the composer's slash commands may open in the agent's own
+ * command's place: the pages More offers for it, so `/model` shows only
+ * where the Model page would, and New agent always.
+ */
+export const commandOffers = (view: ViewState, agent: Agent): CommandOffers => {
+	const choices = moreChoices(view, agent);
+	return {
+		model: choices.includes("model"),
+		effort: choices.includes("effort"),
+		permission: choices.includes("permission"),
+		newAgent: true,
+	};
 };
 
 /** What a choice on the More page does: runs once the sheet has closed, or opens a page in place. */

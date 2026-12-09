@@ -3,6 +3,8 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
 	useCallback,
 	useEffect,
@@ -31,12 +33,14 @@ import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type {
 	Agent,
 	AgentId,
+	CommandRun,
 	ControlUntil,
 	DeviceId,
 	Permission,
 	SendMode,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
+import { agentCommands } from "@maxhq/shared/composer/commands";
 import { imageNote } from "@maxhq/shared/composer/images";
 import {
 	attempt,
@@ -59,8 +63,9 @@ import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
 import { notePillBlocked } from "@maxhq/shared/view/notes";
 import { modelsOf } from "@maxhq/shared/view/select";
 
+import type { Screens } from "../../navigation";
 import { useServices, useView } from "../../services";
-import { color, size, TOUCH } from "../../theme";
+import { color, font, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose } from "../../ui/choose";
 import { Paperclip } from "../../ui/glyphs";
@@ -88,14 +93,24 @@ import { PillLevels } from "../composer/PillLevels";
 import { sendDraft } from "../composer/send";
 import { useLetsPhone } from "../phone/everything";
 import { askAutoDefault, autoConsent } from "./auto-consent";
-import { canSend, draftKey, otherSend, sendLabel, sendMode, stopsTurn } from "./compose";
+import {
+	canSend,
+	commandLine,
+	draftKey,
+	otherSend,
+	sendLabel,
+	sendMode,
+	stopsTurn,
+} from "./compose";
+import { useControlPages } from "./control-pages";
 import { MemoryStrip } from "./MemoryStrip";
+import { commandOffers } from "./more";
 import { QueuedList } from "./Queued";
 import { savedDrafts } from "./saved-drafts";
 import { busySendPref } from "./send-pref";
 
 /** The words that open a menu in the box, as on the desktop. */
-const KINDS: readonly TriggerKind[] = ["path", "git-item", "skill"];
+const KINDS: readonly TriggerKind[] = ["path", "git-item", "skill", "command"];
 
 const CLIP = 32;
 
@@ -115,7 +130,10 @@ const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
  * you type, a second button beside it steers or queues, whichever the send
  * button doesn't, while a turn runs, and skips the prompt while one waits.
  * The paperclip adds photos and files, which show in a strip above the
- * words, and `@`, `#` and `$` put in pills as the desktop's box does. What
+ * words, and `@`, `#` and `$` put in pills as the desktop's box does. `/`
+ * as the first word lists the agent's own commands; `/model`, `/effort`
+ * and `/permissions` open the pages More opens, and `/clear` or `/new`
+ * opens New agent. What
  * you write stays with the agent until it goes, pills and files too, and
  * the phone saves it, so it comes back after a restart.
  */
@@ -201,6 +219,17 @@ export const Composer = ({
 	const levelsOf = (segments: readonly Segment[]): PillLevel[] =>
 		pillLevels(services.view.getState().view, segments, holder, language);
 	const inputRef = useRef<TextInputInstance>(null);
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	const controlPages = useControlPages(agent);
+	// The commands the agent's CLI offers, and the pages More opens in place
+	// of its own `/model`, `/effort` and `/permissions`, so MaxHQ and the CLI
+	// keep the same setting.
+	const commands = useMemo(() => agentCommands(view, agent.id), [view, agent.id]);
+	const offers = useMemo(() => commandOffers(view, agent), [view, agent]);
+	const onCommand = (run: Exclude<CommandRun, "text">) => {
+		if (run !== "new_agent") return controlPages.open(run);
+		navigation.navigate("NewAgent", ownProject === null ? undefined : { project: ownProject });
+	};
 	const field = usePillField({
 		ref: inputRef,
 		segments: draft.segments,
@@ -225,6 +254,9 @@ export const Composer = ({
 		notes: notePillBlocked(view, on) === null ? { own: ownProject, only: false } : null,
 		agentPill: (other) => agentPillOf(view, other, on),
 		controls: controlPills(levels),
+		commands,
+		offers,
+		onCommand,
 	});
 
 	// Quotes sent here from a message, now and later, go in at the caret.
@@ -456,6 +488,7 @@ export const Composer = ({
 		? imageNote(account, agent.model, modelsOf(view, account))
 		: null;
 	const busy = !open || sending;
+	const picked = commandLine(markedText(draft.segments), commands.commands);
 
 	return (
 		<View style={styles.bar}>
@@ -532,8 +565,13 @@ export const Composer = ({
 					>
 						<Paperclip size={18} strokeWidth={1.8} color={color.mutedForeground} />
 					</Pressable>
-					<Text style={styles.hint} numberOfLines={1}>
-						{waitingFiles ? t("Sends when the files are ready") : (hint ?? "")}
+					<Text
+						style={[styles.hint, !waitingFiles && picked !== null && styles.picked]}
+						numberOfLines={1}
+					>
+						{waitingFiles
+							? t("Sends when the files are ready")
+							: (picked ?? hint ?? "")}
 					</Text>
 					{other ? (
 						<Button
@@ -553,6 +591,7 @@ export const Composer = ({
 					/>
 				</View>
 			</View>
+			{controlPages.effortDialog}
 		</View>
 	);
 };
@@ -589,6 +628,7 @@ const styles = StyleSheet.create({
 	pressed: { backgroundColor: color.accent },
 	off: { opacity: 0.4 },
 	hint: { flex: 1, color: color.subtleForeground, fontSize: size.tiny },
+	picked: { fontFamily: font.mono },
 	note: { color: color.mutedForeground, fontSize: size.tiny },
 	failed: { color: color.errorText, fontSize: size.meta },
 });

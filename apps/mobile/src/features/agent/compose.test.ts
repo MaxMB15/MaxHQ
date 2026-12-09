@@ -4,10 +4,12 @@
 import { describe, expect, it } from "vitest";
 
 import { clearKept, keep, keptValue } from "@maxhq/shared/agent-view/kept";
+import type { SlashCommand } from "@maxhq/shared/bindings";
 import { agent } from "@maxhq/shared/test/build";
 
 import {
 	canSend,
+	commandLine,
 	continueTone,
 	draftKey,
 	hasComposer,
@@ -116,5 +118,26 @@ describe("draftKey", () => {
 		keep(draftKey("a1"), "Fix the meter");
 		expect(keptValue(draftKey("a2"), "")).toBe("");
 		expect(keptValue(draftKey("a1"), "")).toBe("Fix the meter");
+	});
+});
+
+describe("commandLine", () => {
+	const commands: SlashCommand[] = [
+		{
+			name: "review",
+			description: "",
+			source: "built_in",
+			run: "text",
+			hint: "[instructions]",
+		},
+		{ name: "status", description: "", source: "built_in", run: "text" },
+	];
+
+	it("says what a picked command takes until you type after it", () => {
+		expect(commandLine("/review ", commands)).toBe("/review [instructions]");
+		expect(commandLine("  /review ", commands)).toBe("/review [instructions]");
+		expect(commandLine("/review the parser", commands)).toBeNull();
+		expect(commandLine("/status ", commands)).toBeNull();
+		expect(commandLine("/review ", null)).toBeNull();
 	});
 });
