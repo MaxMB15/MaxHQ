@@ -6,13 +6,13 @@
 // Resume starts it again on the same conversation, and so does sending it
 // a message. A local ACP agent that needs a sign-in gets the sign-in card
 // instead: the ways it says it signs in, its command to copy for a terminal
-// on its device, and Try again.
+// on its device, which a toast says is copied, and Try again.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { failureOf, type SendState } from "@maxhq/shared/agent-view/answer";
 import { resumeWording, showsResume } from "@maxhq/shared/agent-view/resume";
@@ -23,6 +23,7 @@ import { deviceName } from "@maxhq/shared/view/select";
 import { useServices, useView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { notify, notifyError } from "../../ui/notice";
 
 export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
@@ -58,8 +59,8 @@ export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 	};
 	const copy = (text: string) =>
 		void Clipboard.setStringAsync(text).then(
-			() => Alert.alert(t("Copied"), text),
-			() => Alert.alert(t("Couldn't copy"))
+			() => notify(t("Copied"), { detail: text }),
+			() => notifyError(t("Couldn't copy"))
 		);
 
 	return (

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The snooze choices, in the system's own sheet: this phone's snooze
+// The snooze choices, in the app's own sheet: this phone's snooze
 // options from Settings, "Until the limit resets" when the agent is at its
 // limit, and Custom… for a date and time or a duration.
 

@@ -4,7 +4,7 @@
 // Whether you confirmed Auto mode on this phone. It stays in a file in the
 // app's documents, so the phone asks once per install. A message to an
 // agent in an Auto you didn't pick asks too, with Ask first instead as the
-// other answer.
+// other answer, on the app's confirm card.
 
 import { File, Paths } from "expo-file-system";
 
@@ -26,7 +26,7 @@ export const autoConsent = keptConsent({
 	write: (value) => kept().write(value),
 });
 
-/** Asks `AUTO_DEFAULT_QUESTION` in the system's alert. */
+/** Asks `AUTO_DEFAULT_QUESTION` on the app's confirm card. */
 export const askAutoDefault = async (): Promise<AutoChoice | null> => {
 	const pressed = await answer(AUTO_DEFAULT_QUESTION);
 	if (pressed === null) return null;

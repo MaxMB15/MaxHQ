@@ -14,7 +14,7 @@ import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
 import * as Clipboard from "expo-clipboard";
 import { useEffect } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useStore } from "zustand";
 
 import { accessChip } from "@maxhq/shared/agent-access/grant";
@@ -40,6 +40,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ActivityDot } from "../../ui/Dot";
 import { Copy } from "../../ui/glyphs";
 import { Header, IconButton } from "../../ui/Header";
+import { notify, notifyError } from "../../ui/notice";
 import { askRevoke } from "./AgentMore";
 import { loadPermissions, permissions, useHeldPermission } from "./permissions";
 import { useShownTitle } from "./renames";
@@ -47,11 +48,11 @@ import { openPortCount, showsPorts } from "./running";
 import { hasSubAgents, subAgentCount } from "./sub-agents";
 import { tc } from "../macs/wording";
 
-/** Copies `text`, and says so. */
+/** Copies `text`, and says so in a toast. */
 const copy = (text: string) =>
 	void Clipboard.setStringAsync(text).then(
-		() => Alert.alert(t("Copied"), text),
-		() => Alert.alert(t("Couldn't copy"))
+		() => notify(t("Copied"), { detail: text }),
+		() => notifyError(t("Couldn't copy"))
 	);
 
 /**

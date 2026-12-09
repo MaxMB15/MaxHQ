@@ -47,7 +47,7 @@
 	"Continue in MaxHQ": "Doorgaan in MaxHQ",
 	"Copies it": "Kopieert het",
 	"Copy": "Kopiëren",
-	"Copy and export…": "Kopiëren en exporteren…",
+	"Copy and export": "Kopiëren en exporteren",
 	"Copy the reply as Markdown": "Antwoord kopiëren als Markdown",
 	"Couldn't change the model. {{reason}}": "Kon het model niet wijzigen. {{reason}}",
 	"Couldn't change the permission mode. {{reason}}": "Kon de machtigingsmodus niet wijzigen. {{reason}}",
@@ -622,5 +622,9 @@
 	"Change test devices on the Mac._linux": "Wijzig testapparaten op de computer.",
 	"Remove one early on the Mac.": "Verwijder er eerder een op de Mac.",
 	"Remove one early on the Mac._windows": "Verwijder er eerder een op de pc.",
-	"Remove one early on the Mac._linux": "Verwijder er eerder een op de computer."
+	"Remove one early on the Mac._linux": "Verwijder er eerder een op de computer.",
+	"Move to another plan": "Naar een ander abonnement verplaatsen",
+	"{{count}} ports": "{{count, number}} poorten",
+	"{{count}} ports_one": "{{count, number}} poort",
+	"{{count}} ports_other": "{{count, number}} poorten"
 }

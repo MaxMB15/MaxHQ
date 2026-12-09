@@ -82,7 +82,7 @@ export const projectMenu = (
 	return choices;
 };
 
-/** Opens the project's menu in the system's sheet. */
+/** Opens the project's menu in the app's sheet. */
 export const openProjectMenu = (
 	services: Services,
 	navigation: Navigation,

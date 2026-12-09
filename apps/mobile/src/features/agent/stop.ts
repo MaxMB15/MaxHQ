@@ -18,5 +18,5 @@ export const askToStop = (
 	stop: () => void
 ): void => {
 	const question = stopQuestion(agent.title, process);
-	confirm(question, question.action, stop);
+	confirm({ ...question, icon: "stop" }, question.action, stop);
 };
