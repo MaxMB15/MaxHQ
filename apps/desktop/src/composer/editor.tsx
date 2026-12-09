@@ -42,6 +42,7 @@ import {
 	segmentsOfFragment,
 } from "./doc";
 import { CodeColors } from "./code-colors";
+import { CommandHint, setCommandHint } from "./command-hint";
 import { dropTimelineFile } from "./file-drop";
 import type { GitPillsStore } from "@maxhq/shared/pills/git-pills";
 import { type GitHover, gitHoverAt, GitPills } from "./git-pills";
@@ -164,6 +165,8 @@ type PromptEditorProps = PromptEditorEvents & {
 	readonly gitPills: GitPillsStore;
 	/** ARIA attributes that tie the box to its open menu. */
 	readonly menuAttributes?: Readonly<Record<string, string>>;
+	/** What a picked slash command takes, shown dimmed after it while the box holds `text`. */
+	readonly commandHint?: { readonly text: string; readonly hint: string } | null;
 	/**
 	 * What the box holds as it opens, such as the draft kept from when its
 	 * pane closed. It's read once, and goes in with the caret at the end,
@@ -275,6 +278,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		CaretPlaced,
 		PillDrag,
 		PLACEHOLDER,
+		CommandHint,
 		...PILL_EXTENSIONS,
 		GitPills.configure({ store: gitPills }),
 		PastedLinks,
@@ -470,6 +474,16 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		placeholders.set(editor, placeholder);
 		if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta("placeholder", true));
 	}, [editor, placeholder]);
+
+	const hintText = props.commandHint?.text ?? null;
+	const hint = props.commandHint?.hint ?? null;
+	useEffect(() => {
+		if (editor.isDestroyed) return;
+		setCommandHint(
+			editor.view,
+			hintText === null || hint === null ? null : { text: hintText, hint }
+		);
+	}, [editor, hint, hintText]);
 
 	useImperativeHandle(ref, () => {
 		return {

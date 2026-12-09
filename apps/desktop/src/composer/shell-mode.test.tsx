@@ -283,6 +283,23 @@ describe("shell mode", () => {
 			clearKept();
 		}
 	});
+
+	it("leaves a / in a command alone, as a path and not the agent's commands", async () => {
+		const { upsert } = renderShell();
+		const textbox = await findTextbox();
+		upsert([
+			{
+				entity: "agent_commands",
+				agent: AGENT,
+				commands: [{ name: "compact", description: "", source: "built_in", run: "text" }],
+			},
+		]);
+		bang(textbox);
+		typeCommand(await commandField(), "/comp");
+
+		await act(async () => {});
+		expect(screen.queryByRole("listbox", { name: /commands/i })).toBeNull();
+	});
 });
 
 describe("running a command", () => {

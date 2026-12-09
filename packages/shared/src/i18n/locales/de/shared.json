@@ -1962,5 +1962,11 @@
 	"setting {{name}} to compact at {{point}}": "{{name}} bei {{point}} komprimieren lassen",
 	"Enter a point from {{min}} to {{max}}.": "Gib einen Punkt von {{min}} bis {{max}} ein.",
 	"Thousands of tokens, from {{min}} to {{max}}.": "Tausende Tokens, von {{min}} bis {{max}}.",
-	"Tokens": "Tokens"
+	"Tokens": "Tokens",
+	"Commands": "Befehle",
+	"No commands match": "Keine passenden Befehle",
+	"User": "Benutzer",
+	"MCP": "MCP",
+	"Commands show once the agent has started": "Befehle erscheinen, sobald der Agent gestartet ist",
+	"From an earlier session": "Aus einer früheren Sitzung"
 }

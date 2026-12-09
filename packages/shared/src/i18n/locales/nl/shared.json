@@ -1962,5 +1962,11 @@
 	"setting {{name}} to compact at {{point}}": "{{name}} laten compacteren bij {{point}}",
 	"Enter a point from {{min}} to {{max}}.": "Voer een punt in van {{min}} tot {{max}}.",
 	"Thousands of tokens, from {{min}} to {{max}}.": "Duizenden tokens, van {{min}} tot {{max}}.",
-	"Tokens": "Tokens"
+	"Tokens": "Tokens",
+	"Commands": "Opdrachten",
+	"No commands match": "Geen overeenkomende opdrachten",
+	"User": "Gebruiker",
+	"MCP": "MCP",
+	"Commands show once the agent has started": "Opdrachten verschijnen zodra de agent is gestart",
+	"From an earlier session": "Uit een eerdere sessie"
 }

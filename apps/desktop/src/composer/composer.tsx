@@ -113,6 +113,7 @@ import type { DraggedFile } from "@/agent-view/file-drag";
 import { AgentIcon } from "@/agent-view/icons";
 import { askForRequest } from "@/agent-view/request";
 import { useServices, useView } from "@/app/services";
+import { openNewAgent } from "@/new-agent/store";
 import { agreedSend, pickMode } from "@/settings/auto-consent";
 import { useTerminalActions } from "@/terminal";
 import { TerminalButton } from "@/terminal/button";
@@ -139,6 +140,7 @@ import {
 	type ExcerptFailure,
 	intakeFailure,
 } from "./failure";
+import { agentCommands, type CommandOffers, commandHint } from "@maxhq/shared/composer/commands";
 import { EXCERPT_BUDGET } from "@maxhq/shared/composer/copies";
 import { pictureExtension, pictureMime, pictureName } from "@maxhq/shared/composer/images";
 import { nameOf } from "@maxhq/shared/folders/path";
@@ -260,7 +262,13 @@ const dropFiles = (files: AttachmentsStore) => {
 const walkKey = (agent: AgentId) => `history:${agent}`;
 
 /** Every word that opens a menu, as the composer's text box has them all. */
-const ALL_TRIGGERS: readonly TriggerKind[] = ["path", "git-item", "skill"];
+const ALL_TRIGGERS: readonly TriggerKind[] = ["path", "git-item", "skill", "command"];
+
+/** The words a shell command opens a menu for, where `/` starts a path, not a command. */
+const SHELL_TRIGGERS: readonly TriggerKind[] = ["path", "git-item", "skill"];
+
+/** The footer pickers a slash command can open. */
+type Opened = "model" | "effort" | "permission";
 
 /** An agent's excerpt a send took: its chip, or why it couldn't be taken. */
 type Excerpt = { readonly key: string } | { readonly error: string | null };
@@ -1308,6 +1316,36 @@ const ComposerBody = ({
 		};
 	};
 
+	const models = modelsOf(view, account);
+	const moves = movesOf(view, agent);
+	const effortShows = canSetEffort(view, agent, device, models);
+	// The commands the agent's CLI offers, and the footer pickers its own
+	// `/model`, `/effort` and `/permissions` open in their place, so MaxHQ
+	// and the CLI keep the same setting.
+	const commands = useMemo(() => agentCommands(view, agent.id), [view, agent.id]);
+	const offersModel = account !== undefined && (models.length > 0 || moves.length > 0);
+	const offersPermission = agent.permission !== null && agent.permission !== undefined;
+	// Kept as one object while the answers stay, so the menu isn't worked out anew each render.
+	const offers = useMemo(
+		(): CommandOffers => ({
+			model: offersModel,
+			effort: effortShows,
+			permission: offersPermission,
+			newAgent: true,
+		}),
+		[offersModel, effortShows, offersPermission]
+	);
+	const [opened, setOpened] = useState<Opened | null>(null);
+	const opens = (picker: Opened) => ({
+		open: opened === picker,
+		onOpenChange: (open: boolean) =>
+			setOpened((now) => (open ? picker : now === picker ? null : now)),
+	});
+	const hint =
+		shell.mode === "message" && commands.commands
+			? commandHint(draft.text, commands.commands)
+			: null;
+
 	// The menu for the word at the caret, unless Escape closed it.
 	const pillMenu = usePillMenu({
 		editor,
@@ -1316,7 +1354,7 @@ const ComposerBody = ({
 		shut: draft === EMPTY_CHANGE ? markedText(initial) : draft.text,
 		caret: draft.caret,
 		agent: agent.id,
-		kinds: ALL_TRIGGERS,
+		kinds: shell.mode === "message" ? ALL_TRIGGERS : SHELL_TRIGGERS,
 		// The path is relative to the folder the search looked in, which only
 		// the agent's device knows, so it stages from there.
 		onPath: (path) =>
@@ -1326,6 +1364,12 @@ const ComposerBody = ({
 		notes: notesBlocked === null ? { own: ownProject, only: false } : null,
 		gitPills,
 		agentPill: agentRef,
+		commands,
+		offers,
+		onCommand: (run) => {
+			if (run === "new_agent") openNewAgent(services, ownProject);
+			else setOpened(run);
+		},
 	});
 
 	const pills = useMemo(
@@ -1371,8 +1415,6 @@ const ComposerBody = ({
 				: turn === "waiting"
 					? "queue"
 					: "send";
-	const models = modelsOf(view, account);
-	const effortShows = canSetEffort(view, agent, device, models);
 	const attached: Attached | null =
 		placed.length > 0
 			? { length: placed.length, count: chipCount(placed), summary: chipSummary(placed) }
@@ -1479,6 +1521,7 @@ const ComposerBody = ({
 						label={translate("Message {{title}}", { title: agent.title })}
 						placeholder={placeholderFor(agent.activity, agent.title, where)}
 						menuAttributes={pillMenu.attributes}
+						commandHint={hint === null ? null : { text: draft.text, hint }}
 						initial={initial}
 						onEnter={(withModifier) =>
 							void send(sendModeFor(turn, busySend, withModifier))
@@ -1553,9 +1596,10 @@ const ComposerBody = ({
 									model={agent.model}
 									account={account}
 									choices={models}
-									moves={movesOf(view, agent)}
+									moves={moves}
 									local={localMenu(services, view, device)}
 									folded={folded.has("model")}
+									opens={opens("model")}
 									onPick={(model, to) =>
 										void run("model", () =>
 											source.setModel(agent.id, model, to)
@@ -1568,6 +1612,7 @@ const ComposerBody = ({
 										model={agent.model}
 										choices={models}
 										folded={folded.has("effort")}
+										opens={opens("effort")}
 										onPick={(effort) =>
 											void run("effort", () =>
 												source.setEffort(agent.id, effort)
@@ -1581,6 +1626,7 @@ const ComposerBody = ({
 										acp={account?.acp}
 										permission={agent.permission}
 										folded={folded.has("permission")}
+										opens={opens("permission")}
 										onPick={(mode) =>
 											pickMode(
 												services,

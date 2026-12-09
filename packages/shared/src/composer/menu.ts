@@ -8,14 +8,15 @@
 // agent of its own finds no pull requests either. `#` finds pull requests
 // and issues in the agent's repository, and with the caret in a shown
 // `#123` it offers Keep as text too. `$` lists the skills the agent's CLI
-// offers there, from the last scan. A lookup waits for a short pause in
+// offers there, from the last scan, and `/` at the start the slash commands
+// it offers, as commands.ts ranks them. A lookup waits for a short pause in
 // typing, an answer for a word that has changed since is dropped, and the
 // last answer narrows while the next is on its way. Each app draws the
 // menu its own way.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { Agent, AgentId, EffectiveSkill } from "../bindings";
+import type { Agent, AgentId, CommandRun, EffectiveSkill, SlashCommand } from "../bindings";
 import type { DataSource, GitItemSearch, PathMatch } from "../data/source";
 import { formatList, t } from "../i18n";
 import type { AgentRef, GitItemRef, Segment } from "../pills/draft";
@@ -24,6 +25,7 @@ import { detectTrigger, type Trigger } from "../pills/trigger";
 import type { SkillFeed } from "../skills/feed";
 import { skillHint, skillLabel, skillMenu } from "../skills/menu";
 import { sentence } from "../status/format";
+import { type CommandFeed, type CommandOffers, commandMenu, NO_COMMANDS } from "./commands";
 import type { NoteChoice } from "../view/notes";
 
 /** How long typing pauses before a menu looks its word up. */
@@ -42,10 +44,11 @@ export type MenuOption =
 	| { readonly kind: "note"; readonly note: NoteChoice }
 	| { readonly kind: "git"; readonly item: GitItemRef }
 	| { readonly kind: "keep"; readonly number: number }
-	| { readonly kind: "skill"; readonly skill: EffectiveSkill };
+	| { readonly kind: "skill"; readonly skill: EffectiveSkill }
+	| { readonly kind: "command"; readonly command: SlashCommand };
 
 /** The menus that look their word up on the device. */
-type LookupKind = Exclude<Trigger["kind"], "skill">;
+type LookupKind = Exclude<Trigger["kind"], "skill" | "command">;
 
 /** What the last lookup found, for which kind of menu. */
 export type MenuFound =
@@ -60,6 +63,8 @@ export type MenuContents = {
 	readonly loading: boolean;
 	/** Why there's nothing to find, such as an agent with no GitHub repository. */
 	readonly notice: string | null;
+	/** True when the `/` menu shows another agent's commands until this one's own come. */
+	readonly borrowed?: boolean;
 };
 
 /** Whether each character of the query shows up in the text, in order. */
@@ -85,6 +90,17 @@ export type MenuInputs = {
 	readonly keep: number | null;
 	/** What the `$` menu lists from. */
 	readonly skills: SkillFeed;
+	/** What the `/` menu lists from, and which of MaxHQ's controls its commands can open. */
+	readonly commands?: CommandFeed;
+	readonly offers?: CommandOffers;
+};
+
+/** A box with no MaxHQ controls, whose `/` menu lists only commands sent as text. */
+const NO_CONTROLS: CommandOffers = {
+	model: false,
+	effort: false,
+	permission: false,
+	newAgent: false,
 };
 
 /** Whether the open menu looks its word up on the agent's device. */
@@ -94,6 +110,7 @@ export const menuLooks = ({ agent, files = true, trigger }: MenuInputs): boolean
 /** What the open menu offers, from the last lookup's answer. */
 export const menuContents = (inputs: MenuInputs, found: MenuFound | null): MenuContents => {
 	const { agent, agents, notes = [], trigger, keep, skills } = inputs;
+	const { commands = NO_COMMANDS, offers = NO_CONTROLS } = inputs;
 	const kind = trigger?.kind ?? null;
 	const query = trigger?.query ?? "";
 	const looks = menuLooks(inputs);
@@ -106,6 +123,18 @@ export const menuContents = (inputs: MenuInputs, found: MenuFound | null): MenuC
 			})),
 			loading: skills.loading,
 			notice: skills.notice,
+		};
+	}
+	if (kind === "command") {
+		const list = commands.commands;
+		return {
+			options: (list ? commandMenu(list, query, offers) : []).map((command): MenuOption => ({
+				kind: "command",
+				command,
+			})),
+			loading: false,
+			notice: list === null ? t("Commands show once the agent has started") : null,
+			borrowed: commands.borrowed,
 		};
 	}
 	const failed = looks && found?.kind === "failed" && found.for === kind;
@@ -147,7 +176,7 @@ export const menuContents = (inputs: MenuInputs, found: MenuFound | null): MenuC
 
 /** What the open menu offers, looking its word up after a pause in typing. */
 export const useMenuContents = (inputs: MenuInputs & { source: DataSource }): MenuContents => {
-	const { source, agent, agents, notes, files, trigger, keep, skills } = inputs;
+	const { source, agent, agents, notes, files, trigger, keep, skills, commands, offers } = inputs;
 	const [found, setFound] = useState<MenuFound | null>(null);
 	const asked = useRef(0);
 	const kind = trigger?.kind ?? null;
@@ -177,10 +206,20 @@ export const useMenuContents = (inputs: MenuInputs & { source: DataSource }): Me
 	return useMemo(
 		() =>
 			menuContents(
-				{ agent, agents, notes, files, trigger: kind && { kind, query }, keep, skills },
+				{
+					agent,
+					agents,
+					notes,
+					files,
+					trigger: kind && { kind, query },
+					keep,
+					skills,
+					commands,
+					offers,
+				},
 				found
 			),
-		[agent, agents, files, found, keep, kind, notes, query, skills]
+		[agent, agents, commands, files, found, keep, kind, notes, offers, query, skills]
 	);
 };
 
@@ -202,9 +241,11 @@ export type MenuPick = {
 	readonly seed: GitItemRef | null;
 	/** A number to keep as text, which also shuts the menu. */
 	readonly keep: number | null;
+	/** One of MaxHQ's own controls to open, the command's word gone from the box. */
+	readonly run: Exclude<CommandRun, "text"> | null;
 };
 
-const NOTHING: MenuPick = { segments: null, spaced: false, seed: null, keep: null };
+const NOTHING: MenuPick = { segments: null, spaced: false, seed: null, keep: null, run: null };
 
 /**
  * What picking `option` does. `onPath` makes a picked file or folder's
@@ -248,6 +289,14 @@ export const menuPick = (
 				segments: [{ type: "text", text: `$${option.skill.name}` }],
 				spaced: true,
 			};
+		case "command": {
+			const { name, run } = option.command;
+			// A command sent as text goes in as `/name ` for what follows it,
+			// and one MaxHQ runs takes its word out and opens its control.
+			return run === "text"
+				? { ...NOTHING, segments: [{ type: "text", text: `/${name}` }], spaced: true }
+				: { ...NOTHING, segments: [], run };
+		}
 	}
 };
 
@@ -269,6 +318,8 @@ export const optionText = (option: MenuOption): { label: string; detail?: string
 			return { label: t("Keep #{{number}} as text", { number: String(option.number) }) };
 		case "skill":
 			return { label: skillLabel(option.skill), detail: skillHint(option.skill) };
+		case "command":
+			return { label: `/${option.command.name}`, detail: option.command.description };
 	}
 };
 
@@ -281,6 +332,7 @@ export const groupName = (kind: MenuOption["kind"]): string =>
 		git: () => t("Pull requests and issues"),
 		keep: () => t("This number"),
 		skill: () => t("Skills"),
+		command: () => t("Commands"),
 	})[kind]();
 
 /** A run of options of one kind, with the index its first has in the whole list. */
@@ -333,7 +385,20 @@ export const menuStatus = (
 			return t("No pull requests or issues match");
 		case "skill":
 			return t("No skills match");
+		case "command":
+			return t("No commands match");
 	}
+};
+
+/**
+ * What a group's heading shows on its other side, or null for nothing: the
+ * `/` menu counts its commands, and says when they're from an earlier
+ * session because the agent hasn't listed its own yet.
+ */
+export const groupAside = (kind: MenuOption["kind"], contents: MenuContents): string | null => {
+	if (kind !== "command") return null;
+	const count = t("{{count, number}} commands", { count: contents.options.length });
+	return contents.borrowed ? `${t("From an earlier session")} · ${count}` : count;
 };
 
 /** What a screen reader calls the open menu. */
@@ -345,5 +410,7 @@ export const menuLabel = (kind: Trigger["kind"], finds: MenuFinds = FINDS_EVERYT
 			return t("Pull requests and issues");
 		case "skill":
 			return t("Skills");
+		case "command":
+			return t("Commands");
 	}
 };

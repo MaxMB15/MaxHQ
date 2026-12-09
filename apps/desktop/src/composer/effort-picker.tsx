@@ -18,7 +18,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/component
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-import { FOLDED, GROUP_LABEL, MENU_POPUP, TRIGGER } from "./pickers";
+import { FOLDED, GROUP_LABEL, MENU_POPUP, type PickerOpen, TRIGGER } from "./pickers";
 
 /** Picks the effort level from what the agent's model lists. */
 export const EffortPicker = ({
@@ -26,16 +26,20 @@ export const EffortPicker = ({
 	model,
 	choices,
 	folded = false,
+	opens,
 	onPick,
 }: {
 	effort: string | null;
 	model: string | null;
 	choices: readonly ModelChoice[];
 	folded?: boolean;
+	opens?: PickerOpen;
 	onPick: (effort: string) => void;
 }) => {
 	useI18n();
-	const [open, setOpen] = useState(false);
+	const [ownOpen, setOwnOpen] = useState(false);
+	const open = opens?.open ?? ownOpen;
+	const setOpen = opens?.onOpenChange ?? setOwnOpen;
 	const thumb = useRef<HTMLDivElement>(null);
 	const levels = effortChoices(effort, model, choices);
 	const level = effortLevel(effort, model, choices);

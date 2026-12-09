@@ -53,7 +53,32 @@ describe("detectTrigger", () => {
 		expect(at("a#12|")).toBeNull();
 		expect(at("|@src")).toBeNull();
 		expect(at(`${OBJECT_MARK}@src|`)).toBeNull();
-		expect(at("/help|")).toBeNull();
+	});
+
+	it("opens the commands menu for / only as the message's first word", () => {
+		expect(at("/|")).toEqual({ kind: "command", query: "", rangeStart: 0, rangeEnd: 1 });
+		expect(at("/comp|")).toEqual({
+			kind: "command",
+			query: "comp",
+			rangeStart: 0,
+			rangeEnd: 5,
+		});
+		expect(at("  \n /rev|")).toEqual({
+			kind: "command",
+			query: "rev",
+			rangeStart: 4,
+			rangeEnd: 8,
+		});
+		expect(at("/re|view the parser")).toEqual({
+			kind: "command",
+			query: "review",
+			rangeStart: 0,
+			rangeEnd: 7,
+		});
+		expect(at("look at /comp|")).toBeNull();
+		expect(at("/review the /pars|")).toBeNull();
+		expect(at("/usr/bin|")).toBeNull();
+		expect(at("`/comp|`")).toBeNull();
 	});
 
 	it("opens the skills menu for any currency sign, but not for money", () => {
