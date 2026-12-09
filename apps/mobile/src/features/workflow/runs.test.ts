@@ -91,7 +91,7 @@ describe("runMenu", () => {
 		const menu = runMenu({ open, stop, copy });
 		expect(menu.map((choice) => choice.label)).toEqual(["Open", "Stop run…", "Copy run ID"]);
 		expect(menu[1]?.destructive).toBe(true);
-		menu[1]?.pick();
+		menu[1]?.pick?.();
 		expect(stop).toHaveBeenCalledOnce();
 	});
 

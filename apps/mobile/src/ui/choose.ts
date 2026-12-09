@@ -1,73 +1,64 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A short list of choices in a sheet: the system's own on iOS, and on
-// Android, whose alert holds three buttons at most, the app's sheet with
-// every choice (ChooseSheet). Back or a tap outside closes it as Cancel
-// would. `confirm` asks before something that can't be undone, and `answer`
-// asks between two answers.
+// The app's own sheet and confirm card, the same on iOS and Android
+// (ChooseSheet draws both). `choose` shows a short list of choices, and
+// `showSheet` a richer page with tiles, groups, values and pages that open
+// in place. `confirm` asks before something that can't be undone, and
+// `answer` asks between two answers. The close button, a tap outside, a
+// swipe down and Android's back close either as Cancel would.
 
-import { t } from "@maxhq/shared/i18n";
+import {
+	type Answer,
+	ask,
+	askCard,
+	type Choice,
+	type SheetIcon,
+	type SheetPage,
+	type SheetSection,
+	showSheet,
+} from "./choose-sheet";
 
-import { ActionSheetIOS, Alert, Platform } from "react-native";
-
-import { ask, type Choice } from "./choose-sheet";
-
-export type { Choice };
+export type { Answer, Choice, SheetIcon, SheetPage, SheetSection };
+export { showSheet };
 
 /** Shows `choices` under `title` and `message`; a pick runs its `pick`, Cancel nothing. */
-export const choose = (title: string, choices: readonly Choice[], message?: string): void => {
-	if (Platform.OS === "ios") {
-		ActionSheetIOS.showActionSheetWithOptions(
-			{
-				title,
-				message,
-				options: [...choices.map((c) => c.label), t("Cancel")],
-				cancelButtonIndex: choices.length,
-				destructiveButtonIndex: choices.flatMap((c, i) => (c.destructive ? [i] : [])),
-				disabledButtonIndices: choices.flatMap((c, i) => (c.disabled ? [i] : [])),
-			},
-			(index) => choices[index]?.pick()
-		);
-		return;
-	}
+export const choose = (title: string, choices: readonly Choice[], message?: string): void =>
 	ask(title, choices, message);
+
+/** What a confirm card asks, and the icon over it (a warning sign unless set). */
+export type Question = {
+	readonly title: string;
+	readonly detail: string;
+	readonly icon?: SheetIcon;
 };
 
-/** Asks `question` with Cancel and a red `action`; a tap on `action` runs `run`. */
-export const confirm = (
-	question: { readonly title: string; readonly detail: string },
-	action: string,
-	run: () => void
-): void =>
-	Alert.alert(
-		question.title,
-		question.detail,
-		[
-			{ text: t("Cancel"), style: "cancel" },
-			{ text: action, style: "destructive", onPress: run },
-		],
-		{ cancelable: true }
-	);
+/** Asks `question` with a red `action` and Cancel; a tap on `action` runs `run`. */
+export const confirm = (question: Question, action: string, run: () => void): void =>
+	askCard({
+		icon: question.icon ?? "alert",
+		title: question.title,
+		detail: question.detail,
+		action,
+		answered: (pressed) => {
+			if (pressed === "action") run();
+		},
+	});
 
 /**
  * Asks `question` with its `other` answer and a red `action`, and gives
- * which you tapped, or null when Android's alert is dismissed.
+ * which you tapped, or null when the card was closed another way.
  */
-export const answer = (question: {
-	readonly title: string;
-	readonly detail: string;
-	readonly action: string;
-	readonly other: string;
-}): Promise<"action" | "other" | null> =>
+export const answer = (
+	question: Question & { readonly action: string; readonly other: string }
+): Promise<Answer> =>
 	new Promise((resolve) =>
-		Alert.alert(
-			question.title,
-			question.detail,
-			[
-				{ text: question.other, onPress: () => resolve("other") },
-				{ text: question.action, style: "destructive", onPress: () => resolve("action") },
-			],
-			{ cancelable: true, onDismiss: () => resolve(null) }
-		)
+		askCard({
+			icon: question.icon ?? "alert",
+			title: question.title,
+			detail: question.detail,
+			action: question.action,
+			other: question.other,
+			answered: resolve,
+		})
 	);

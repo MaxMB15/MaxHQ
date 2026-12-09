@@ -47,7 +47,7 @@
 	"Continue in MaxHQ": "Continuar en MaxHQ",
 	"Copies it": "Lo copia",
 	"Copy": "Copiar",
-	"Copy and export…": "Copiar y exportar…",
+	"Copy and export": "Copiar y exportar",
 	"Copy the reply as Markdown": "Copiar la respuesta como Markdown",
 	"Couldn't change the model. {{reason}}": "No se ha podido cambiar el modelo. {{reason}}",
 	"Couldn't change the permission mode. {{reason}}": "No se ha podido cambiar el modo de permisos. {{reason}}",
@@ -643,5 +643,10 @@
 	"Change test devices on the Mac._linux": "Cambia los dispositivos de prueba en el equipo.",
 	"Remove one early on the Mac.": "Quita uno antes de tiempo en el Mac.",
 	"Remove one early on the Mac._windows": "Quita uno antes de tiempo en el PC.",
-	"Remove one early on the Mac._linux": "Quita uno antes de tiempo en el equipo."
+	"Remove one early on the Mac._linux": "Quita uno antes de tiempo en el equipo.",
+	"Move to another plan": "Mover a otro plan",
+	"{{count}} ports": "{{count, number}} puertos",
+	"{{count}} ports_one": "{{count, number}} puerto",
+	"{{count}} ports_other": "{{count, number}} puertos",
+	"{{count}} ports_many": "{{count, number}} puertos"
 }

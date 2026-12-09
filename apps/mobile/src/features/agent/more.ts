@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The More button on an agent's screen: what its sheet offers, the sheets
-// its Permission, Model, Effort and Copy and export open, and the small
-// dialog its Rename opens on the agent's name. The sheets list what the
-// desktop's pickers and header menu list. Save sends the name through the
-// shared renames, as the desktop's field does, and Cancel closes it with
-// nothing sent.
+// The More button on an agent's screen: the page its sheet shows, the pages
+// its Permission, Model and Copy and export open in place, the levels its
+// Effort dialog lists, and the small dialog its Rename opens on the agent's
+// name. The page puts the everyday actions in tiles and the rest in groups,
+// with what the agent runs now beside Permission, Model and Effort. The
+// pages list what the desktop's pickers and header menu list. Save sends
+// the name through the shared renames, as the desktop's field does, and
+// Cancel closes it with nothing sent. Everything here is plain data, so the
+// pages can be tested without drawing them.
 
 import { t } from "@maxhq/shared/i18n";
 
@@ -35,22 +38,29 @@ import {
 	effortShown,
 } from "@maxhq/shared/agent-view/effort";
 import { canMove } from "@maxhq/shared/agent-view/move-agent";
-import type { AccountId, Agent, AgentPermission, PermissionMode } from "@maxhq/shared/bindings";
+import type {
+	AccountId,
+	Agent,
+	AgentPermission,
+	PermissionMode,
+	Timestamp,
+} from "@maxhq/shared/bindings";
 import { attempt } from "@maxhq/shared/composer/send";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { shownPulls } from "@maxhq/shared/pulls/links";
-import { AUTO_NOTE, type AutoConsent, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
+import { type AutoConsent, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
 import { needsSwitch } from "@maxhq/shared/settings/phones";
+import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import { accountName } from "@maxhq/shared/status/usage";
 import { deletableAgents } from "@maxhq/shared/ui/delete-agents";
 import { type Renames, renameAgent, shownTitle } from "@maxhq/shared/ui/rename-agent";
 import type { ViewState } from "@maxhq/shared/view/replica";
-import { type Move, modelsOf, movesOf } from "@maxhq/shared/view/select";
+import { deviceName, type Move, modelsOf, movesOf } from "@maxhq/shared/view/select";
 
-import type { Choice } from "../../ui/choose";
-import { showsLimits } from "./limits";
-import { showsPorts } from "./running";
-import { hasSubAgents } from "./sub-agents";
+import type { Choice, SheetIcon, SheetPage } from "../../ui/choose";
+import { chipLook, showsLimits } from "./limits";
+import { openPortCount, showsPorts } from "./running";
+import { hasSubAgents, subAgentCount } from "./sub-agents";
 import { tc } from "../macs/wording";
 
 /** What the More sheet can offer. */
@@ -85,11 +95,32 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
 	subAgents: "Sub-agents",
 	running: "Ports and processes",
 	usage: "Memory and CPU",
-	copyOut: "Copy and export…",
+	// It opens a page in place, which its chevron says, so no ellipsis.
+	copyOut: "Copy and export",
 	access: "Agent access",
 	move: "Move to…",
 	stop: STOP_AGENT.label,
 	delete: "Delete agent",
+};
+
+/** Each choice's icon, as the desktop's menus draw them. */
+export const MORE_ICON: Record<MoreChoice, SheetIcon> = {
+	find: "find",
+	prompts: "prompts",
+	rename: "rename",
+	permission: "permission",
+	model: "model",
+	effort: "effort",
+	link: "link",
+	details: "details",
+	subAgents: "subAgents",
+	running: "running",
+	usage: "usage",
+	copyOut: "share",
+	access: "access",
+	move: "move",
+	stop: "stop",
+	delete: "delete",
 };
 
 /**
@@ -101,7 +132,8 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
  * is known, Memory and CPU for a lead MaxHQ holds on a device that
  * measures it, Copy and export, Agent access, which shows what it reaches
  * and who reaches it, Move for one that can move, Stop agent while MaxHQ
- * can end its process, and Delete for one MaxHQ holds.
+ * can end its process, and Delete for one MaxHQ holds. `morePage` only
+ * arranges these.
  */
 export const moreChoices = (view: ViewState, agent: Agent): MoreChoice[] => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
@@ -123,59 +155,155 @@ export const moreChoices = (view: ViewState, agent: Agent): MoreChoice[] => {
 	return choices;
 };
 
+/** What a choice on the More page does: runs once the sheet has closed, or opens a page in place. */
+export type MorePick = { readonly pick: () => void } | { readonly page: () => SheetPage };
+
+// The four everyday actions sit in tiles over the groups; the tile has room
+// for a word less.
+const TILES: readonly MoreChoice[] = ["find", "prompts", "rename", "details"];
+const TILE_LABEL: Partial<Record<MoreChoice, string>> = { prompts: "Prompts" };
+
+// The groups under the tiles: what the agent runs, what it holds, where its
+// conversation goes, and the two that end it.
+const GROUPS: readonly (readonly MoreChoice[])[] = [
+	["permission", "model", "effort"],
+	["subAgents", "running", "usage", "access"],
+	["link", "copyOut", "move"],
+	["stop", "delete"],
+];
+
+/** Every choice has a place on the page; a test holds this. */
+export const MORE_PLACES: readonly MoreChoice[] = [...TILES, ...GROUPS.flat()];
+
+/**
+ * What a row shows on its right: the mode, model and level the agent runs
+ * at, how many sub-agents it has and ports it opened, and the memory its
+ * chip shows. These are the counts the view already holds; the rest show
+ * nothing.
+ */
+const moreValue = (
+	view: ViewState,
+	agent: Agent,
+	choice: MoreChoice
+): Pick<Choice, "value" | "count"> => {
+	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
+	switch (choice) {
+		case "permission":
+			return agent.permission
+				? { value: permissionLabel(runningMode(agent.permission)) }
+				: {};
+		case "model":
+			return { value: modelLabel(agent.model, modelsOf(view, account)) };
+		case "effort": {
+			const level = effortShown(agent.effort ?? null, agent.model, modelsOf(view, account));
+			return level ? { value: level } : {};
+		}
+		case "subAgents":
+			return { count: subAgentCount(view, agent.id) };
+		case "running": {
+			const count = openPortCount(view, agent.id);
+			return count > 0 ? { value: t("{{count}} ports", { count }) } : {};
+		}
+		case "usage": {
+			const chip = chipLook(agent.usage);
+			return chip ? { value: chip.text } : {};
+		}
+		default:
+			return {};
+	}
+};
+
+/**
+ * The More sheet's page for `agent` under its shown `title`: the agent's
+ * dot, what it's doing, its model and its device on the line under the
+ * title, the tiles, then the groups, each with the choices `moreChoices`
+ * offers. `picks` says what each one does.
+ */
+export const morePage = (
+	view: ViewState,
+	agent: Agent,
+	title: string,
+	picks: Record<MoreChoice, MorePick>,
+	now: Timestamp
+): SheetPage => {
+	const offered = new Set(moreChoices(view, agent));
+	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
+	const workspace = view.tables.workspace.get(agent.workspace);
+	const choice = (what: MoreChoice, label: string): Choice => ({
+		label: t(label),
+		icon: MORE_ICON[what],
+		destructive: what === "stop" || what === "delete",
+		...moreValue(view, agent, what),
+		...picks[what],
+	});
+	return {
+		title,
+		subtitle: [
+			agentStatusText(agent, now),
+			...(agent.model ? [modelLabel(agent.model, modelsOf(view, account))] : []),
+			...(workspace ? [deviceName(view, workspace.device)] : []),
+		].join(" · "),
+		status: agentLook(agent, now),
+		tiles: TILES.filter((what) => offered.has(what)).map((what) =>
+			choice(what, TILE_LABEL[what] ?? MORE_LABEL[what])
+		),
+		sections: GROUPS.map((group) => ({
+			choices: group
+				.filter((what) => offered.has(what))
+				.map((what) => choice(what, MORE_LABEL[what])),
+		})).filter((section) => section.choices.length > 0),
+	};
+};
+
 /** What Copy and export offers. */
 export type CopyOut = "session" | "file" | "copy";
 
 /**
- * The Copy and export sheet, as the desktop's header menu offers it: Copy
- * the ID the CLI resumes the session by, when it has one, which the sheet's
- * line shows, then Export as Markdown and Copy as Markdown.
+ * The Copy and export page, as the desktop's header menu offers it: Copy
+ * the ID the CLI resumes the session by, when it has one, which the line
+ * under the title shows, then Export as Markdown and Copy as Markdown.
  */
-export const copyOutSheet = (
-	agent: Agent,
-	pick: (what: CopyOut) => void
-): { readonly message: string | undefined; readonly choices: readonly Choice[] } => {
+export const copyOutSheet = (agent: Agent, pick: (what: CopyOut) => void): SheetPage => {
 	const id = agent.vendor_session_id;
 	return {
-		message: id ?? undefined,
-		choices: [
-			...(id
-				? [
-						{
-							label: t("Copy {{sessionIdName}}", {
-								sessionIdName: sessionIdName(agent),
-							}),
-							pick: () => pick("session"),
-						},
-					]
-				: []),
-			{ label: t("Export as Markdown…"), pick: () => pick("file") },
-			{ label: t("Copy as Markdown"), pick: () => pick("copy") },
+		title: t("Copy and export"),
+		...(id ? { subtitle: id } : {}),
+		sections: [
+			{
+				choices: [
+					...(id
+						? [
+								{
+									label: t("Copy {{sessionIdName}}", {
+										sessionIdName: sessionIdName(agent),
+									}),
+									icon: "copy" as const,
+									pick: () => pick("session"),
+								},
+							]
+						: []),
+					{ label: t("Export as Markdown…"), icon: "export", pick: () => pick("file") },
+					{ label: t("Copy as Markdown"), icon: "copy", pick: () => pick("copy") },
+				],
+			},
 		],
 	};
 };
-
-/** A sheet of choices, with a line under its title. */
-export type Sheet = {
-	readonly title: string;
-	readonly message: string;
-	readonly choices: readonly Choice[];
-};
-
-/** Why Auto and Full access are grayed out while the switch is off. */
-const NEEDS_SWITCH = "Needs the switch";
 
 /** The line that says where to turn the switch on. */
 const SWITCH_LINE =
 	"To pick Auto or Full access from the phone, turn on Let this phone do everything for this device in the Mac's Settings, under Phones.";
 
+/** Why Auto and Full access are grayed out while the switch is off. */
+const NEEDS_SWITCH = "Needs the switch";
+
 /**
- * The permission sheet: the modes the desktop's picker lists, with the one
- * the agent runs in, and those its CLI can't run in, grayed out. Unless the
- * agent's device `lets` this phone do everything, Auto and Full access are
- * grayed out too, since that device refuses them. A sheet shows no line
- * under each mode, so its message says what Auto runs, or where to turn
- * the switch on.
+ * The permission page: the modes the desktop's picker lists, each with
+ * what it does on its second line, and the one the agent runs in checked.
+ * A mode its CLI can't run in is grayed out and says so in place of that
+ * line. Unless the agent's device `lets` this phone do everything, Auto and
+ * Full access are grayed out too, since that device refuses them, and the
+ * footer says where to turn the switch on.
  */
 export const permissionSheet = (
 	view: ViewState,
@@ -183,7 +311,7 @@ export const permissionSheet = (
 	permission: AgentPermission,
 	pick: (mode: PermissionMode) => void,
 	lets = true
-): Sheet => {
+): SheetPage => {
 	const running = runningMode(permission);
 	const acp = agent.account ? view.tables.account.get(agent.account)?.acp : undefined;
 	const choices = permissionChoices(agent.vendor, acp).map((choice) => ({
@@ -194,25 +322,31 @@ export const permissionSheet = (
 				? NEEDS_SWITCH
 				: null,
 	}));
-	const runs =
-		permissionNote(permission) ?? t("Runs as {{mode}}.", { mode: permissionLabel(running) });
-	const auto = choices.some((m) => m.mode === "auto" && m.reason === null);
 	const held = choices.some((m) => m.reason === NEEDS_SWITCH);
 	return {
 		title: t("Permission mode"),
-		message: [runs, ...(auto ? [t(AUTO_NOTE)] : []), ...(held ? [tc(SWITCH_LINE)] : [])].join(
-			" "
-		),
-		choices: choices.map(({ mode, label, reason }) => ({
-			label: reason ? t("{{label}} ({{reason}})", { label, reason: t(reason) }) : label,
-			disabled: reason !== null || mode === running,
-			pick: () => pick(mode),
-		})),
+		subtitle:
+			permissionNote(permission) ??
+			t("Runs as {{mode}}.", { mode: permissionLabel(running) }),
+		sections: [
+			{
+				choices: choices.map(({ mode, label, detail, reason }) => ({
+					label,
+					...(reason === NOT_OFFERED ? {} : { detail }),
+					...(reason ? { note: t(reason) } : {}),
+					checked: mode === running,
+					disabled: reason !== null,
+					// The mode it runs in is the one picked already.
+					pick: mode === running ? () => {} : () => pick(mode),
+				})),
+			},
+		],
+		...(held ? { footer: tc(SWITCH_LINE) } : {}),
 	};
 };
 
 /**
- * What picking a mode in the permission sheet does: `set` switches to it,
+ * What picking a mode in the permission page does: `set` switches to it,
  * and Auto runs `ask` first, until you confirm it once on this phone.
  */
 export const pickPermission =
@@ -221,42 +355,53 @@ export const pickPermission =
 		whenModeAllowed(mode, consent, ask, () => set(mode));
 
 /**
- * The model sheet: the models the agent's account can run, with the one
- * it runs grayed out and the default named, then a Move to each account it
- * can move to, which opens that account's models through `open`.
+ * The model page: the models the agent's account can run, with the one it
+ * runs checked and the default marked, then the accounts it can move to in
+ * a group of their own. Each of those opens its models in place.
  */
 export const modelSheet = (
 	view: ViewState,
 	agent: Agent,
-	pick: (model: string, account?: AccountId) => void,
-	open: (sheet: Sheet) => void
-): Sheet => {
+	pick: (model: string, account?: AccountId) => void
+): SheetPage => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const models = modelsOf(view, account);
 	const current = currentModel(agent.model, models);
 	const runs = modelLabel(agent.model, models);
+	const moves = movesOf(view, agent);
 	return {
 		title: t("Model"),
-		message: account
+		subtitle: account
 			? t("Runs {{model}} on {{account}}.", {
 					model: runs,
 					account: accountName(account, view.tables.model_server),
 				})
 			: t("Runs {{model}}.", { model: runs }),
-		choices: [
-			...models.map((choice) => ({
-				label: choice.default
-					? t("{{model}} (default)", { model: choice.label })
-					: choice.label,
-				disabled: choice.id === current,
-				pick: () => pick(choice.id),
-			})),
-			...movesOf(view, agent).map((move) => ({
-				label: t("Move to {{account}}", {
-					account: accountName(move.account, view.tables.model_server),
-				}),
-				pick: () => open(moveSheet(view, move, pick)),
-			})),
+		sections: [
+			...(models.length > 0
+				? [
+						{
+							choices: models.map((choice) => ({
+								label: choice.label,
+								...(choice.default ? { note: t("Default") } : {}),
+								checked: choice.id === current,
+								pick: choice.id === current ? () => {} : () => pick(choice.id),
+							})),
+						},
+					]
+				: []),
+			...(moves.length > 0
+				? [
+						{
+							title: t("Move to another plan"),
+							choices: moves.map((move) => ({
+								label: accountName(move.account, view.tables.model_server),
+								detail: t("The conversation moves with the agent."),
+								page: () => moveSheet(view, move, pick),
+							})),
+						},
+					]
+				: []),
 		],
 	};
 };
@@ -289,23 +434,28 @@ export const moveSheet = (
 	view: ViewState,
 	move: Move,
 	pick: (model: string, account?: AccountId) => void
-): Sheet => ({
+): SheetPage => ({
 	title: t("Move to {{account}}", {
 		account: accountName(move.account, view.tables.model_server),
 	}),
-	message: t("The conversation moves with the agent."),
-	choices: moveModels(move).map((choice) => ({
-		label: choice.label,
-		pick: () => pick(choice.id, move.account.id),
-	})),
+	subtitle: t("The conversation moves with the agent."),
+	sections: [
+		{
+			choices: moveModels(move).map((choice) => ({
+				label: choice.label,
+				pick: () => pick(choice.id, move.account.id),
+			})),
+		},
+	],
 });
 
-/** What Stop agent asks first, in the desktop's words. */
+/** What Stop agent asks first, in the desktop's words, under a stop sign. */
 export const stopQuestion = (
 	title: string
-): { readonly title: string; readonly detail: string } => ({
+): { readonly title: string; readonly detail: string; readonly icon: SheetIcon } => ({
 	title: t('Stop agent "{{title}}"?', { title }),
 	detail: STOP_AGENT.detail,
+	icon: "stop",
 });
 
 /**

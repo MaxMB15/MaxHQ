@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The More button in an agent's header. Its sheet opens find over the
-// feed and the list of your prompts, renames the agent in a small dialog,
-// picks its permission mode and model in sheets of their own and its effort
-// level on a slider in a small dialog, as the desktop's composer does,
-// links a pull request to it in a sheet, opens its details, its sub-agents
-// and its ports and processes, copies its session ID and exports the
-// conversation, opens its agent access and the Move sheet, and stops it or
-// deletes one MaxHQ holds after asking. The screen goes back to the agents
-// once it's gone, and a control that fails says why in an alert.
+// The More button in an agent's header. Its sheet (`morePage`) opens find
+// over the feed and the list of your prompts, renames the agent in a small
+// dialog, picks its permission mode and model on pages that slide into the
+// same sheet and its effort level on a slider in a small dialog, as the
+// desktop's composer does, links a pull request to it in a sheet, opens its
+// details, its sub-agents and its ports and processes, copies its session
+// ID and exports the conversation from a page of its own, opens its agent
+// access and the Move screen, and stops it or deletes one MaxHQ holds after
+// asking on a confirm card. The screen goes back to the agents once it's
+// gone. A copy says so in a toast, and a control that fails says why in a
+// banner.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
@@ -17,7 +19,6 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
-import { Alert } from "react-native";
 
 import { STOP_AGENT } from "@maxhq/shared/agent-view/controls";
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
@@ -31,32 +32,30 @@ import type { Screens } from "../../navigation";
 import { useLetsEach } from "../phone/everything";
 import { LinkPullSheet } from "../pulls";
 import { useServices } from "../../services";
-import { choose, confirm } from "../../ui/choose";
+import { confirm, showSheet } from "../../ui/choose";
 import { IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
+import { notify, notifyError } from "../../ui/notice";
 import { autoConsent } from "./auto-consent";
 import type { ExportTo } from "./ExportConversation";
 import {
 	type CopyOut,
 	copyOutSheet,
 	createRenameDialog,
-	MORE_LABEL,
 	type MoreChoice,
+	type MorePick,
 	effortPick,
 	modelSheet,
-	moreChoices,
+	morePage,
 	permissionSheet,
 	pickPermission,
 	runControl,
-	type Sheet,
 	stopQuestion,
 } from "./more";
 import { EffortDialog } from "./EffortDialog";
 import { type PermissionSource, permissions, revokeHeld, revokeQuestion } from "./permissions";
 import { RenameDialog } from "./RenameDialog";
 import { renamesOf, useShownTitle } from "./renames";
-
-const show = (sheet: Sheet) => choose(sheet.title, sheet.choices, sheet.message);
 
 /** Asks first, then revokes `held` and says why when it didn't. */
 export const askRevoke = (source: PermissionSource, view: ViewState, held: Permission): void =>
@@ -65,7 +64,7 @@ export const askRevoke = (source: PermissionSource, view: ViewState, held: Permi
 		t("Revoke"),
 		() =>
 			void revokeHeld(permissions, source, held).then((why) => {
-				if (why) Alert.alert(why);
+				if (why) notifyError(why);
 			})
 	);
 
@@ -96,85 +95,77 @@ export const AgentMore = ({
 
 	const run = (what: string, action: () => Promise<ActionResult>) =>
 		void runControl(what, action).then((why) => {
-			if (why) Alert.alert(why);
+			if (why) notifyError(why);
 		});
 	const remove = async () => {
 		const { deleted, failures } = await deleteAgents(source, [agent]);
 		if (deleted.has(agent.id)) onDeleted();
-		else if (failures.length > 0) Alert.alert(failures.join(" "));
+		else if (failures.length > 0) notifyError(failures.join(" "));
 	};
-	const confirmDelete = () => confirm(deleteQuestion([agent]), t("Delete"), () => void remove());
+	const confirmDelete = () =>
+		confirm({ ...deleteQuestion([agent]), icon: "delete" }, t("Delete"), () => void remove());
 	const confirmStop = () =>
 		confirm(stopQuestion(title), STOP_AGENT.label, () =>
 			run("stop the agent", () => source.stopAgent(agent.id))
 		);
 	const askAuto = (yes: () => void) => confirm(AUTO_QUESTION, AUTO_QUESTION.action, yes);
-	const copyOut = (now: Agent) => {
-		const sheet = copyOutSheet(now, (what: CopyOut) => {
+	const copyOut = (now: Agent) =>
+		copyOutSheet(now, (what: CopyOut) => {
 			if (what !== "session") return onExport(what);
 			const id = now.vendor_session_id;
 			if (id)
 				void Clipboard.setStringAsync(id).then(
-					() => Alert.alert(t("Copied"), id),
-					() => Alert.alert(t("Couldn't copy"))
+					() => notify(t("Copied"), { detail: id }),
+					() => notifyError(t("Couldn't copy"))
 				);
 		});
-		choose(title, sheet.choices, sheet.message);
-	};
-	// The sheets read the view as it is when you tap, so they list what's there now.
+	// The pages read the view as it is when you tap, so they list what's there now.
 	const open = () => {
 		const view = services.view.getState().view;
 		const now = view.tables.agent.get(agent.id) ?? agent;
 		const device = agentDevice(view, now);
-		const picks: Record<MoreChoice, () => void> = {
-			find: onFind,
-			prompts: onPrompts,
-			rename: () => dialog.open(now),
-			permission: () =>
-				now.permission &&
-				show(
-					permissionSheet(
-						view,
-						now,
-						now.permission,
-						pickPermission(autoConsent, askAuto, (mode) =>
-							run("change the permission mode", () =>
-								source.setPermission(now.id, mode)
-							)
-						),
-						device !== null && lets(device)
-					)
-				),
-			model: () =>
-				show(
-					modelSheet(
-						view,
-						now,
-						(model, to) =>
-							run("change the model", () => source.setModel(now.id, model, to)),
-						show
-					)
-				),
-			effort: () => setEffortOpen(true),
-			link: () => setLinking(true),
-			details: () => navigation.navigate("AgentInfo", { agent: now.id }),
-			subAgents: () => navigation.navigate("SubAgents", { agent: now.id }),
-			running: () => navigation.navigate("Running", { agent: now.id }),
-			usage: () => navigation.navigate("AgentLimits", { agent: now.id }),
-			copyOut: () => copyOut(now),
-			access: () => navigation.navigate("AgentAccess", { agent: now.id }),
-			move: () => navigation.navigate("MoveAgent", { agent: now.id }),
-			stop: confirmStop,
-			delete: confirmDelete,
+		const permission = now.permission;
+		const go = (pick: () => void): MorePick => ({ pick });
+		const picks: Record<MoreChoice, MorePick> = {
+			find: go(onFind),
+			prompts: go(onPrompts),
+			rename: go(() => dialog.open(now)),
+			// The page offers Permission only for an agent that has a mode.
+			permission: permission
+				? {
+						page: () =>
+							permissionSheet(
+								view,
+								now,
+								permission,
+								pickPermission(autoConsent, askAuto, (mode) =>
+									run("change the permission mode", () =>
+										source.setPermission(now.id, mode)
+									)
+								),
+								device !== null && lets(device)
+							),
+					}
+				: go(() => {}),
+			model: {
+				page: () =>
+					modelSheet(view, now, (model, to) =>
+						run("change the model", () => source.setModel(now.id, model, to))
+					),
+			},
+			effort: go(() => setEffortOpen(true)),
+			link: go(() => setLinking(true)),
+			details: go(() => navigation.navigate("AgentInfo", { agent: now.id })),
+			subAgents: go(() => navigation.navigate("SubAgents", { agent: now.id })),
+			running: go(() => navigation.navigate("Running", { agent: now.id })),
+			usage: go(() => navigation.navigate("AgentLimits", { agent: now.id })),
+			copyOut: { page: () => copyOut(now) },
+			access: go(() => navigation.navigate("AgentAccess", { agent: now.id })),
+			move: go(() => navigation.navigate("MoveAgent", { agent: now.id })),
+			stop: go(confirmStop),
+			delete: go(confirmDelete),
 		};
-		choose(
-			title,
-			moreChoices(view, now).map((choice) => ({
-				label: t(MORE_LABEL[choice]),
-				destructive: choice === "delete",
-				pick: picks[choice],
-			}))
-		);
+		showSheet(morePage(view, now, title, picks, Date.now()));
 	};
 
 	return (

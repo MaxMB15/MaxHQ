@@ -3,26 +3,38 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type Agent, AGENT_LIMITS_SINCE, type AgentId, EFFORT_SINCE } from "@maxhq/shared/bindings";
+import {
+	type Agent,
+	AGENT_LIMITS_SINCE,
+	type AgentId,
+	EFFORT_SINCE,
+	type Entity,
+	type ListeningPort,
+} from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { keptConsent } from "@maxhq/shared/settings/auto-mode";
 import { pullLink } from "@maxhq/shared/test/pulls";
-import { account, agent, entities, link, workspace } from "@maxhq/shared/test/build";
+import { account, agent, device, entities, link, NOW, workspace } from "@maxhq/shared/test/build";
 import { createRenames, shownTitle } from "@maxhq/shared/ui/rename-agent";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 import { createViewStore } from "@maxhq/shared/view/store";
 
+import type { Choice, SheetPage } from "../../ui/choose";
+import { chipLook } from "./limits";
 import {
 	copyOutSheet,
 	createRenameDialog,
 	effortPick,
 	MORE_LABEL,
+	MORE_PLACES,
+	type MoreChoice,
+	type MorePick,
 	modelSheet,
 	moreChoices,
+	morePage,
 	permissionSheet,
 	pickPermission,
 	runControl,
-	type Sheet,
 	stopQuestion,
 } from "./more";
 
@@ -36,29 +48,47 @@ const held = agent({
 	model: "opus",
 	permission: { requested: "ask", effective: null },
 });
-const controls = (over: Partial<Agent> = {}) => {
+const controls = (over: Partial<Agent> = {}, more: Entity[] = []) => {
 	const target = { ...held, ...over };
 	const view = applySnapshot({
 		seq: 1,
-		entities: entities({
-			agents: [target],
-			workspaces: [workspace({ id: "w1" })],
-			accounts: [
-				account({
-					id: "claude",
-					models: [
-						{ id: "sonnet", label: "Sonnet", default: true },
-						{ id: "opus", label: "Opus", default: false },
-					],
-				}),
-				account({ id: "codex", vendor: "codex", label: "Codex", plan: "plus" }),
-			],
-		}),
+		entities: [
+			...entities({
+				agents: [target],
+				workspaces: [workspace({ id: "w1" })],
+				devices: [device({ id: "dev-mac", name: "devbox" })],
+				accounts: [
+					account({
+						id: "claude",
+						models: [
+							{ id: "sonnet", label: "Sonnet", default: true },
+							{ id: "opus", label: "Opus", default: false },
+						],
+					}),
+					account({ id: "codex", vendor: "codex", label: "Codex", plan: "plus" }),
+				],
+			}),
+			...more,
+		],
 	});
 	return { view, agent: target };
 };
-const labels = (sheet: Sheet) =>
-	sheet.choices.map((c) => (c.disabled ? `${c.label}, grayed` : c.label));
+
+// The rows of a page, across its groups.
+const rows = (page: SheetPage): Choice[] =>
+	page.sections.flatMap((section) => [...section.choices]);
+// A row as a short line: its label, its chip, and whether it's checked or grayed.
+const line = (c: Choice) =>
+	`${c.label}${c.note ? ` [${c.note}]` : ""}${c.checked ? ", checked" : ""}${c.disabled ? ", grayed" : ""}`;
+const labels = (page: SheetPage) => rows(page).map(line);
+
+// What each choice on the More page does, as plain picks that say which ran.
+const plainPicks = (ran: MoreChoice[]): Record<MoreChoice, MorePick> => {
+	const picks = {} as Record<MoreChoice, MorePick>;
+	for (const what of Object.keys(MORE_LABEL) as MoreChoice[])
+		picks[what] = { pick: () => void ran.push(what) };
+	return picks;
+};
 
 const setup = (answer: ActionResult = { status: "ok", data: { status: "done" } }) => {
 	const calls: [AgentId, string][] = [];
@@ -117,6 +147,21 @@ const atEffort = (protocol: number) => {
 	return { view, agent: target };
 };
 
+// A port the held agent opened, as the view lists it.
+const port = (id: string, number: number, over: Partial<ListeningPort> = {}): Entity => ({
+	entity: "listening_port",
+	id,
+	workspace: "w1",
+	agent: held.id,
+	port: number,
+	bind: { type: "any" },
+	process: { pid: 412, name: "vite", command: "pnpm dev" },
+	url_hint: null,
+	first_seen: NOW - 4000,
+	gone_since: null,
+	...over,
+});
+
 describe("the More sheet", () => {
 	it("offers Effort where the model lists levels and the maxd sets them", () => {
 		const now = atEffort(EFFORT_SINCE);
@@ -155,7 +200,7 @@ describe("the More sheet", () => {
 			"Link a pull request",
 			"Details",
 			"Ports and processes",
-			"Copy and export…",
+			"Copy and export",
 			"Agent access",
 			"Move to…",
 			"Stop agent",
@@ -221,23 +266,21 @@ describe("the More sheet", () => {
 
 	it("copies the session ID when the CLI gave one, then exports or copies the conversation", () => {
 		const picked: string[] = [];
-		const sheet = copyOutSheet({ ...held, vendor_session_id: "abc-123" }, (what) =>
+		const page = copyOutSheet({ ...held, vendor_session_id: "abc-123" }, (what) =>
 			picked.push(what)
 		);
-		expect(sheet.message).toBe("abc-123");
-		expect(sheet.choices.map((c) => c.label)).toEqual([
-			"Copy session ID",
-			"Export as Markdown…",
-			"Copy as Markdown",
+		expect(page.title).toBe("Copy and export");
+		expect(page.subtitle).toBe("abc-123");
+		expect(rows(page).map((c) => [c.label, c.icon])).toEqual([
+			["Copy session ID", "copy"],
+			["Export as Markdown…", "export"],
+			["Copy as Markdown", "copy"],
 		]);
-		for (const choice of sheet.choices) choice.pick();
+		for (const choice of rows(page)) choice.pick?.();
 		expect(picked).toEqual(["session", "file", "copy"]);
 		const none = copyOutSheet({ ...held, vendor_session_id: null }, () => {});
-		expect(none.message).toBeUndefined();
-		expect(none.choices.map((c) => c.label)).toEqual([
-			"Export as Markdown…",
-			"Copy as Markdown",
-		]);
+		expect(none.subtitle).toBeUndefined();
+		expect(labels(none)).toEqual(["Export as Markdown…", "Copy as Markdown"]);
 	});
 
 	it("offers Link a pull request only while no PR shows on the agent", () => {
@@ -267,40 +310,43 @@ describe("the More sheet", () => {
 		]);
 	});
 
-	it("lists the permission modes the desktop lists, the running one grayed", () => {
+	it("lists the permission modes the desktop lists, with what each does and the running one checked", () => {
 		const { view, agent: target } = controls();
 		const picked: string[] = [];
-		const sheet = permissionSheet(view, target, target.permission!, (mode) =>
-			picked.push(mode)
-		);
-		expect(sheet.title).toBe("Permission mode");
-		expect(sheet.message).toBe(
-			"Runs as Ask first. Auto runs the repo's own test, build and lint scripts without asking. Use it on repos you trust."
-		);
-		expect(labels(sheet)).toEqual([
-			"Ask first, grayed",
+		const page = permissionSheet(view, target, target.permission!, (mode) => picked.push(mode));
+		expect(page.title).toBe("Permission mode");
+		expect(page.subtitle).toBe("Runs as Ask first.");
+		expect(page.footer).toBeUndefined();
+		expect(labels(page)).toEqual([
+			"Ask first, checked",
 			"Accept edits",
 			"Auto",
 			"Plan only",
 			"Full access",
 		]);
-		sheet.choices[2]!.pick();
+		// Each says what it does, and Auto that it runs the repo's own scripts.
+		expect(rows(page).every((c) => c.detail)).toBe(true);
+		expect(rows(page)[2]!.detail).toMatch(/test, build and lint scripts/);
+		// The one it runs in is picked already, so picking it sends nothing.
+		rows(page)[0]!.pick?.();
+		rows(page)[2]!.pick?.();
 		expect(picked).toEqual(["auto"]);
 	});
 
 	it("grays Auto and Full access, and says where to turn them on, while the switch is off", () => {
 		const { view, agent: target } = controls();
-		const sheet = permissionSheet(view, target, target.permission!, () => {}, false);
-		expect(sheet.message).toBe(
-			"Runs as Ask first. To pick Auto or Full access from the phone, turn on Let this phone do everything for this device in the Mac's Settings, under Phones."
-		);
-		expect(labels(sheet)).toEqual([
-			"Ask first, grayed",
+		const page = permissionSheet(view, target, target.permission!, () => {}, false);
+		expect(page.subtitle).toBe("Runs as Ask first.");
+		expect(labels(page)).toEqual([
+			"Ask first, checked",
 			"Accept edits",
-			"Auto (Needs the switch), grayed",
+			"Auto [Needs the switch], grayed",
 			"Plan only",
-			"Full access (Needs the switch), grayed",
+			"Full access [Needs the switch], grayed",
 		]);
+		expect(page.footer).toBe(
+			"To pick Auto or Full access from the phone, turn on Let this phone do everything for this device in the Mac's Settings, under Phones."
+		);
 	});
 
 	it("grays the modes Codex can't run in and says when the CLI runs another", () => {
@@ -309,9 +355,12 @@ describe("the More sheet", () => {
 			account: "codex",
 			permission: { requested: "plan", effective: "ask" },
 		});
-		const sheet = permissionSheet(view, target, target.permission!, () => {});
-		expect(sheet.message).toMatch(/^Runs as Ask first\. You asked for Plan only\./);
-		expect(labels(sheet)).toContain("Plan only (Not in Codex), grayed");
+		const page = permissionSheet(view, target, target.permission!, () => {});
+		expect(page.subtitle).toMatch(/^Runs as Ask first\. You asked for Plan only\./);
+		const plan = rows(page).find((c) => c.label === "Plan only")!;
+		expect(line(plan)).toBe("Plan only [Not in Codex], grayed");
+		// The chip says why, in place of what it would do.
+		expect(plan.detail).toBeUndefined();
 	});
 
 	it("asks before Auto the first time, and not once you said yes", () => {
@@ -328,53 +377,56 @@ describe("the More sheet", () => {
 		const ask = vi.fn((yes: () => void) => {
 			if (answer) yes();
 		});
-		const sheet = permissionSheet(
+		const page = permissionSheet(
 			view,
 			target,
 			target.permission!,
 			pickPermission(consent, ask, (mode) => set.push(mode))
 		);
-		const auto = sheet.choices[2]!;
-		auto.pick();
+		const auto = rows(page)[2]!;
+		auto.pick?.();
 		expect(ask).toHaveBeenCalledTimes(1);
 		expect(set).toEqual([]);
 		answer = true;
-		auto.pick();
-		auto.pick();
-		sheet.choices[1]!.pick();
+		auto.pick?.();
+		auto.pick?.();
+		rows(page)[1]!.pick?.();
 		expect(ask).toHaveBeenCalledTimes(2);
 		expect(set).toEqual(["auto", "auto", "accept_edits"]);
 	});
 
-	it("lists the account's models and the accounts to move to", () => {
+	it("lists the account's models, then the plans to move to as a group that opens their models", () => {
 		const { view, agent: target } = controls();
 		const picked: [string, string | undefined][] = [];
-		const opened: Sheet[] = [];
-		const sheet = modelSheet(
-			view,
-			target,
-			(model, to) => picked.push([model, to]),
-			(next) => opened.push(next)
-		);
-		expect(sheet.message).toBe("Runs Opus on Claude Max.");
-		expect(labels(sheet)).toEqual(["Sonnet (default)", "Opus, grayed", "Move to Codex Plus"]);
-
-		sheet.choices[0]!.pick();
-		sheet.choices[2]!.pick();
-		expect(opened.map((s) => [s.title, labels(s)])).toEqual([
-			["Move to Codex Plus", ["Default model"]],
+		const page = modelSheet(view, target, (model, to) => picked.push([model, to]));
+		expect(page.title).toBe("Model");
+		expect(page.subtitle).toBe("Runs Opus on Claude Max.");
+		expect(page.sections.map((s) => [s.title, s.choices.map(line)])).toEqual([
+			[undefined, ["Sonnet [Default]", "Opus, checked"]],
+			["Move to another plan", ["Codex Plus"]],
 		]);
-		opened[0]!.choices[0]!.pick();
+		const [models, moves] = page.sections;
+		const codex = moves!.choices[0]!;
+		expect(codex.detail).toBe("The conversation moves with the agent.");
+		expect(codex.pick).toBeUndefined();
+		const moveTo = codex.page!();
+		expect([moveTo.title, labels(moveTo)]).toEqual(["Move to Codex Plus", ["Default model"]]);
+
+		// The model it runs is picked already, so picking it sends nothing.
+		models!.choices[1]!.pick?.();
+		models!.choices[0]!.pick?.();
+		rows(moveTo)[0]!.pick?.();
 		expect(picked).toEqual([
 			["sonnet", undefined],
 			["", "codex"],
 		]);
 	});
 
-	it("asks before Stop agent in the desktop's words", () => {
+	it("asks before Stop agent in the desktop's words, under a stop sign", () => {
 		expect(stopQuestion("Fix the flaky test")).toEqual({
 			title: 'Stop agent "Fix the flaky test"?',
 			detail: "Ends its process. The conversation stays.",
+			icon: "stop",
 		});
 	});
 
@@ -390,6 +442,120 @@ describe("the More sheet", () => {
 		expect(
 			await runControl("change the model", () => Promise.reject(new Error("Timed out")))
 		).toBe("Couldn't change the model. Timed out");
+	});
+});
+
+describe("the More page", () => {
+	it("gives every choice one place on the page", () => {
+		expect([...MORE_PLACES].sort()).toEqual(Object.keys(MORE_LABEL).sort());
+		expect(new Set(MORE_PLACES).size).toBe(MORE_PLACES.length);
+	});
+
+	it("puts the everyday actions in tiles and the rest in groups, with what the agent runs", () => {
+		const { view, agent: target } = controls();
+		const ran: MoreChoice[] = [];
+		const page = morePage(view, target, "Fix the flaky test", plainPicks(ran), NOW);
+		expect(page.title).toBe("Fix the flaky test");
+		expect(page.subtitle).toBe("Idle · Opus · devbox");
+		expect(page.status).toBeDefined();
+		expect(page.tiles!.map((c) => [c.label, c.icon])).toEqual([
+			["Find", "find"],
+			["Prompts", "prompts"],
+			["Rename", "rename"],
+			["Details", "details"],
+		]);
+		expect(page.sections.map((s) => s.choices.map((c) => c.label))).toEqual([
+			["Permission", "Model"],
+			["Ports and processes", "Agent access"],
+			["Link a pull request", "Copy and export", "Move to…"],
+			["Stop agent", "Delete agent"],
+		]);
+		const row = (label: string) => rows(page).find((c) => c.label === label)!;
+		expect(row("Permission").value).toBe("Ask first");
+		expect(row("Model").value).toBe("Opus");
+		expect(row("Copy and export").icon).toBe("share");
+		expect(
+			rows(page)
+				.filter((c) => c.destructive)
+				.map((c) => c.label)
+		).toEqual(["Stop agent", "Delete agent"]);
+
+		page.tiles![1]!.pick?.();
+		row("Delete agent").pick?.();
+		expect(ran).toEqual(["prompts", "delete"]);
+	});
+
+	it("opens a page in place where its pick is a page", () => {
+		const { view, agent: target } = controls();
+		const picks = plainPicks([]);
+		const page = morePage(
+			view,
+			target,
+			"Fix the flaky test",
+			{ ...picks, copyOut: { page: () => copyOutSheet(target, () => {}) } },
+			NOW
+		);
+		const copyOut = rows(page).find((c) => c.label === "Copy and export")!;
+		expect(copyOut.pick).toBeUndefined();
+		expect(copyOut.page?.().title).toBe("Copy and export");
+	});
+
+	it("leaves out the groups an agent it watches has nothing in", () => {
+		const { view, agent: target } = controls({
+			control: "observed",
+			permission: null,
+			session: null,
+			model: null,
+		});
+		const page = morePage(view, target, "Watched", plainPicks([]), NOW);
+		expect(page.subtitle).toBe("Idle · devbox");
+		expect(page.sections.map((s) => s.choices.map((c) => c.label))).toEqual([
+			["Ports and processes", "Agent access"],
+			["Link a pull request", "Copy and export"],
+		]);
+	});
+
+	it("shows the effort level beside Effort", () => {
+		const { view, agent: target } = atEffort(EFFORT_SINCE);
+		const page = morePage(view, target, "x", plainPicks([]), NOW);
+		const effort = rows(page).find((c) => c.label === "Effort")!;
+		expect(effort.value).toBe("High");
+		expect(rows(page).find((c) => c.label === "Model")!.value).toBe("GPT Sol");
+	});
+
+	it("counts the sub-agents and the open ports, and shows the memory chip", () => {
+		const sub = agent({ id: "sub", parent: held.id, control: "held" });
+		const { view, agent: target } = controls({}, [
+			{ entity: "agent", ...sub },
+			port("p1", 5173),
+			port("p2", 9229),
+			port("p3", 8080, { gone_since: NOW - 1000 }),
+		]);
+		const page = morePage(view, target, "Lead", plainPicks([]), NOW);
+		const row = (label: string) => rows(page).find((c) => c.label === label)!;
+		expect(row("Sub-agents").count).toBe(1);
+		expect(row("Ports and processes").value).toBe("2 ports");
+
+		const one = controls({}, [port("p1", 5173)]);
+		const single = morePage(one.view, one.agent, "Lead", plainPicks([]), NOW);
+		expect(rows(single).find((c) => c.label === "Ports and processes")!.value).toBe("1 port");
+		const none = morePage(controls().view, held, "Lead", plainPicks([]), NOW);
+		expect(rows(none).find((c) => c.label === "Ports and processes")!.value).toBeUndefined();
+
+		const GB = 1024 * 1024 * 1024;
+		const busy = { ...held, usage: { memory: 2 * GB, cli: GB, cpu: 5 } };
+		const measured = applySnapshot({
+			seq: 1,
+			entities: entities({
+				agents: [busy],
+				workspaces: [workspace({ id: "w1" })],
+				links: [link({ id: "local", device: "dev-mac", protocol: AGENT_LIMITS_SINCE })],
+			}),
+		});
+		const usage = rows(morePage(measured, busy, "Lead", plainPicks([]), NOW)).find(
+			(c) => c.label === "Memory and CPU"
+		)!;
+		expect(usage.value).toBe(chipLook(busy.usage)!.text);
 	});
 });
 
