@@ -43,11 +43,12 @@ export const mathHtml = (source: string, display: boolean): string | null => {
 
 /**
  * A formula, in the sentence or on its own lines. Its source stands for it
- * until KaTeX loads, and for a reader. Find and quotes leave it out.
+ * until KaTeX loads, for a reader, and in a copy. Find and quotes leave it out.
  */
 export const MathView = ({ source, display = false }: { source: string; display?: boolean }) => {
 	const [, setLoaded] = useState(false);
 	const html = mathHtml(source, display);
+	const kind = display ? "display" : "inline";
 	useEffect(() => {
 		if (html !== null) return;
 		let current = true;
@@ -61,17 +62,26 @@ export const MathView = ({ source, display = false }: { source: string; display?
 
 	if (html === null)
 		return display ? (
-			<div data-find-skip className="font-mono text-[11.5px] text-muted-foreground">
+			<div
+				data-find-skip
+				data-math={kind}
+				className="font-mono text-[11.5px] text-muted-foreground"
+			>
 				{source}
 			</div>
 		) : (
-			<code data-find-skip className="font-mono text-[11.5px] text-muted-foreground">
+			<code
+				data-find-skip
+				data-math={kind}
+				className="font-mono text-[11.5px] text-muted-foreground"
+			>
 				{source}
 			</code>
 		);
 	return display ? (
 		<div
 			data-find-skip
+			data-math={kind}
 			role="img"
 			aria-label={source}
 			className="overflow-x-auto py-1 [&_.katex-display]:m-0"
@@ -79,7 +89,13 @@ export const MathView = ({ source, display = false }: { source: string; display?
 			<div aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
 		</div>
 	) : (
-		<span data-find-skip role="img" aria-label={source} className="formula-box">
+		<span
+			data-find-skip
+			data-math={kind}
+			role="img"
+			aria-label={source}
+			className="formula-box"
+		>
 			<span aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
 		</span>
 	);

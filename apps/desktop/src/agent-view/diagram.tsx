@@ -4,7 +4,8 @@
 // A Mermaid diagram in a message: a picture with its source a click away. It
 // shows its source while the text is still streaming in, and draws once it's
 // near the visible part of the window. Its height is known before the picture
-// decodes, so the feed doesn't shift. Find and quotes leave it out.
+// decodes, so the feed doesn't shift. Find and quotes leave it out, and a
+// copy takes its source.
 
 import { useEffect, useReducer, useState } from "react";
 
@@ -90,7 +91,7 @@ const DiagramSource = ({
 }) => {
 	useI18n();
 	return (
-		<div data-find-skip className={cn("flex flex-col gap-1", className)}>
+		<div data-find-skip data-diagram={text} className={cn("flex flex-col gap-1", className)}>
 			<CodeBlock code={text} lang="mermaid" live={live} />
 			{failure === undefined ? null : (
 				<div className="flex items-center gap-1.5">
@@ -166,6 +167,7 @@ export const Diagram = ({
 		<div
 			ref={ref}
 			data-find-skip
+			data-diagram={text}
 			className={cn(
 				"overflow-hidden rounded-lg border border-border bg-subpanel select-none",
 				className

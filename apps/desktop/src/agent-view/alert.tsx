@@ -168,7 +168,7 @@ export const AlertTitle = ({ kind, children }: { kind: string; children: ReactNo
 	const { label, icon: Icon, tone } = lookOf(kind);
 	const titled = Array.isArray(children) ? children.length > 0 : Boolean(children);
 	return (
-		<div className={cn("flex items-center gap-1.5 font-semibold", INKS[tone])}>
+		<div data-alert-title className={cn("flex items-center gap-1.5 font-semibold", INKS[tone])}>
 			<Icon aria-hidden size={14} strokeWidth={2} className="shrink-0" />
 			{titled ? <span>{children}</span> : <span data-find-skip>{label}</span>}
 		</div>

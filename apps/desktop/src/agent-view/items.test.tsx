@@ -437,6 +437,30 @@ describe("item renderers", () => {
 		}
 	});
 
+	it("copy a finished reply as its Markdown and the plain HTML it shows", async () => {
+		const write = vi.fn().mockResolvedValue(undefined);
+		class Item {
+			constructor(readonly types: Record<string, Blob>) {}
+		}
+		Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
+		vi.stubGlobal("ClipboardItem", Item);
+		try {
+			const text = "Pushed the fix to **dev**.";
+			show(item({ kind: "assistant_message", text, streaming: false }));
+			fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+			expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+			const [[copied]] = write.mock.calls as [[Item[]]];
+			const { "text/plain": plain, "text/html": html } = copied[0]!.types;
+			expect(await plain!.text()).toBe(text);
+			expect(await html!.text()).toBe(
+				'<meta charset="utf-8"><p>Pushed the fix to <strong>dev</strong>.</p>'
+			);
+		} finally {
+			vi.unstubAllGlobals();
+			Reflect.deleteProperty(navigator, "clipboard");
+		}
+	});
+
 	it("show a message still queued with its place in the queue", () => {
 		show(
 			item(

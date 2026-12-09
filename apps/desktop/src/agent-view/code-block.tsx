@@ -3,7 +3,7 @@
 
 // A fenced code block in a message: a header with the language, a copy
 // button and, for commands in a reply, Run, then the code, plain at first
-// and highlighted once Shiki has it.
+// and highlighted once Shiki has it. The code keeps its language for a copy.
 
 import { useEffect, useState } from "react";
 
@@ -68,7 +68,10 @@ export const CodeBlock = ({
 				<CopyButton text={text} />
 				{live ? null : <RunMenu code={text} lang={lang} />}
 			</div>
-			<pre className="overflow-x-auto px-3 py-2.5 font-mono text-[11.5px] leading-[1.6] text-terminal select-text">
+			<pre
+				data-lang={lang ?? undefined}
+				className="overflow-x-auto px-3 py-2.5 font-mono text-[11.5px] leading-[1.6] text-terminal select-text"
+			>
 				<code>
 					{lines
 						? lines.map((line, i) => (

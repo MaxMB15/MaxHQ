@@ -10,7 +10,7 @@
 // keeps working shows as a card with a primary edge.
 
 import { File, FileText, Folder, Image } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useStore } from "zustand";
 
 import type { AttachmentId, AttachmentRef } from "@maxhq/shared/bindings";
@@ -18,6 +18,7 @@ import { sentMessage } from "@maxhq/shared/pills/sent";
 import { useView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { ActivityDot } from "@/components/status/dots";
+import { renderedHtml } from "@/agent-view/copy-markdown";
 import { cn } from "@/lib/utils";
 import { formatClock } from "@maxhq/shared/status/format";
 import { type VisualOrigin, VisualOriginContext } from "@maxhq/shared/visuals/origin";
@@ -240,11 +241,33 @@ const useOrigin = (item: ItemOf<"assistant_message">): VisualOrigin | null => {
 	);
 };
 
+// The reply goes on the clipboard as its Markdown, and as plain HTML of what
+// shows for an app that pastes formatting. A webview without ClipboardItem
+// takes the Markdown alone.
+const writeReply = (text: string, shown: Element | null | undefined) => {
+	if (
+		!shown ||
+		typeof ClipboardItem !== "function" ||
+		typeof navigator.clipboard.write !== "function"
+	) {
+		return navigator.clipboard.writeText(text);
+	}
+	return navigator.clipboard.write([
+		new ClipboardItem({
+			"text/plain": new Blob([text], { type: "text/plain" }),
+			"text/html": new Blob([renderedHtml(shown)], { type: "text/html" }),
+		}),
+	]);
+};
+
 /** The agent's reply, and once it has finished, a button that copies its Markdown. */
 export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }) => {
 	useI18n();
 	const origin = useOrigin(item);
 	const { timeline } = useRow();
+	const reply = useRef<HTMLDivElement>(null);
+	const write = (text: string) =>
+		writeReply(text, reply.current?.querySelector('[data-find="markdown"]'));
 	// A reply with no words in a turn that showed a visual says nothing, so
 	// it doesn't show at all.
 	const blank = item.text.trim() === "";
@@ -263,7 +286,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 	}
 	// The reply keeps its place in the tree when it finishes, so it doesn't draw again.
 	return (
-		<div className="group/reply flex flex-col gap-1">
+		<div ref={reply} className="group/reply flex flex-col gap-1">
 			<VisualOriginContext value={origin}>
 				<Markdown
 					text={item.text}
@@ -275,6 +298,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 				<div className={REPLY_ACTIONS}>
 					<CopyButton
 						text={item.text}
+						write={write}
 						title={translate("Copy the reply as Markdown")}
 						className={COPY_LOOK}
 					/>

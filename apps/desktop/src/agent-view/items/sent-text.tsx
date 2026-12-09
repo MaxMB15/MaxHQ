@@ -26,6 +26,7 @@ import {
 import { deviceName } from "@maxhq/shared/view/select";
 import { type ClipboardEvent, useMemo, useState } from "react";
 
+import { within } from "@/agent-view/copy-markdown";
 import { jumpToQuote } from "@/agent-view/jump";
 import { Markdown } from "@/agent-view/markdown";
 import { BLOCK_SELECTOR } from "@/agent-view/selection";
@@ -262,19 +263,6 @@ const piecesIn = (node: Node, pieces: readonly SentPiece[]): SentPiece[] => {
 	if (node instanceof Element && node.tagName === "BR") return [LINE_BREAK];
 	const inner = Array.from(node.childNodes, (child) => piecesIn(child, pieces)).flat();
 	return node instanceof Element && node.matches(BLOCK_SELECTOR) ? [...inner, LINE_BREAK] : inner;
-};
-
-/**
- * The part of a selected range inside `root`, or null when the range holds
- * text outside it too. A triple click selects up to the next line, which
- * holds none.
- */
-const within = (root: Element, range: Range): Range | null => {
-	if (!range.intersectsNode(root)) return null;
-	const clipped = range.cloneRange();
-	if (!root.contains(clipped.startContainer)) clipped.setStart(root, 0);
-	if (!root.contains(clipped.endContainer)) clipped.setEnd(root, root.childNodes.length);
-	return clipped.toString() === range.toString() ? clipped : null;
 };
 
 /**
