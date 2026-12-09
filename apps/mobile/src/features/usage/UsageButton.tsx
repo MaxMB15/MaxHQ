@@ -11,8 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { formatPercent } from "@maxhq/shared/status/format";
 import { type MeterRow, meterRows } from "@maxhq/shared/status/usage";
-import { meterRowLabel } from "@maxhq/shared/status/usage-text";
-import { accounts } from "@maxhq/shared/view/select";
+import { meterRowLabel, usageAccounts } from "@maxhq/shared/status/usage-text";
 
 import { useView } from "../../services";
 import { color, radius, size } from "../../theme";
@@ -39,7 +38,7 @@ export const UsageButton = ({ onPress }: { onPress: () => void }) => {
 	const { t } = useI18n();
 
 	const view = useView((s) => s.view);
-	const rows = meterRows(accounts(view));
+	const rows = meterRows(usageAccounts(view));
 	return (
 		<Pressable
 			accessibilityRole="button"

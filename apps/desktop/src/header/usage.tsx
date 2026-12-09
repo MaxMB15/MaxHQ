@@ -61,14 +61,11 @@ import {
 	planNote,
 	resetText,
 	resetTitle,
+	usageAccounts,
 	weekNote,
 } from "@maxhq/shared/status/usage-text";
 import type { ViewState } from "@maxhq/shared/view/replica";
-import {
-	accounts as accountList,
-	fullestContexts,
-	newestUsageCheck,
-} from "@maxhq/shared/view/select";
+import { fullestContexts, newestUsageCheck } from "@maxhq/shared/view/select";
 
 /** A context window this full turns its bar yellow. */
 const CONTEXT_FULL = 90;
@@ -528,7 +525,7 @@ const UsageDetails = ({ view }: { view: ViewState }) => {
 	useEffect(() => {
 		void source.usageOpened();
 	}, [source]);
-	const list = useMemo(() => subscriptions(accountList(view)), [view]);
+	const list = useMemo(() => subscriptions(usageAccounts(view)), [view]);
 	const checked = newestUsageCheck(view);
 	return (
 		<>
@@ -578,7 +575,7 @@ export const UsageMeter = () => {
 	const { t } = useI18n();
 
 	const view = useView((s) => s.view);
-	const rows = useMemo(() => meterRows(accountList(view)), [view]);
+	const rows = useMemo(() => meterRows(usageAccounts(view)), [view]);
 	return (
 		<Popover>
 			<PopoverTrigger

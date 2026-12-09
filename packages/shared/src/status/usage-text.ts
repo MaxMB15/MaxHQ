@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import type { Account, Timestamp } from "../bindings";
 import type { CommandResult } from "../data/source";
 import { errorText } from "../timeline/store";
+import { installed } from "../settings/accounts";
 import type { ViewState } from "../view/replica";
 import { accounts, agentsOnAccount, deviceName, waitingOnAccount } from "../view/select";
 
@@ -168,13 +169,31 @@ export const usageCheckFailure = (result: CommandResult): string | null =>
 			});
 
 /**
+ * The logins the usage views show. A device makes a Claude or Codex login
+ * whenever it finds the CLI's config folder, so a folder the CLI left
+ * behind reads "claude not found" on every check. Once the device reports
+ * that the CLI isn't on it, that login stays out, so the views list only
+ * what you can run. Tokens and sign-ins a device keeps for its containers
+ * stay, and so does every login on a device that hasn't reported its CLIs.
+ */
+export const usageAccounts = (view: ViewState): Account[] =>
+	accounts(view).filter(
+		(account) =>
+			!(
+				(account.vendor === "claude" || account.vendor === "codex") &&
+				(account.login ?? "config_dir") === "config_dir" &&
+				installed(view, account.device, account.vendor, true) === false
+			)
+	);
+
+/**
  * The plans the phone's Usage card lists: Claude and Codex, and Cursor once
  * its device's Cursor usage switch is on. The phone has no dashboard link to
  * fall back on, so a Cursor login without it stays out.
  */
 export const usagePlans = (view: ViewState): Subscription[] =>
 	subscriptions(
-		accounts(view).filter(
+		usageAccounts(view).filter(
 			(account) =>
 				account.vendor === "claude" ||
 				account.vendor === "codex" ||
