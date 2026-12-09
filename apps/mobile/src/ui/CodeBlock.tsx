@@ -12,6 +12,7 @@ import { Fragment, memo, useMemo } from "react";
 import { Text } from "react-native";
 
 import { CodeCard, CodeText, CopyButton } from "./CodeCard";
+import { coloredChunks, plainChunks } from "./code-chunks";
 import { languageOf, type Lines, tokenStyle, useHighlight } from "./highlight";
 
 const Colored = ({ lines }: { lines: Lines }) =>
@@ -33,9 +34,16 @@ export const CodeBlock = memo(
 		const { t } = useI18n();
 		const language = useMemo(() => languageOf(lang), [lang]);
 		const lines = useHighlight(code, language, !live);
+		const runs = useMemo(
+			() =>
+				lines
+					? coloredChunks(lines).map((run, i) => <Colored key={i} lines={run} />)
+					: plainChunks(code),
+			[lines, code]
+		);
 		return (
 			<CodeCard name={lang ?? t("Code")} buttons={<CopyButton text={code} />}>
-				<CodeText>{lines ? <Colored lines={lines} /> : code}</CodeText>
+				<CodeText runs={runs} />
 			</CodeCard>
 		);
 	}
