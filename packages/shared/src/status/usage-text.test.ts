@@ -3,13 +3,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { DeviceSettings, UsageWindow } from "../bindings";
+import type { DeviceSettings, ToolInfo, UsageWindow } from "../bindings";
 import { mockSource } from "../data/mock-source";
 import { CLAUDE, CODEX, CURSOR, DEVBOX, DEVBOX_CLAUDE, DEVBOX_CODEX, MAC } from "../data/mock-view";
 import { account, agent, entities, MIN, NOW } from "../test/build";
 import { applySnapshot, type ViewState } from "../view/replica";
 import { subscriptions } from "./subscriptions";
-import { accountWindows, cycleWindows, FIVE_HOURS, WEEK } from "./usage";
+import { accountWindows, cycleWindows, FIVE_HOURS, meterRows, WEEK } from "./usage";
 import {
 	accountStatus,
 	meterRowLabel,
@@ -18,6 +18,7 @@ import {
 	resetTitle,
 	usageCheckFailure,
 	usageFailureNote,
+	usageAccounts,
 	usagePlans,
 	weekNote,
 } from "./usage-text";
@@ -224,6 +225,93 @@ describe("usagePlans", () => {
 		await source.setDeviceSettings(on);
 		const after = applySnapshot(await source.snapshot());
 		expect(usagePlans(after).map((p) => p.account.id)).toEqual([CLAUDE, CODEX, CURSOR]);
+	});
+});
+
+/** A CLI as a device reports it, found on its host unless `over` says. */
+const tool = (over: Partial<ToolInfo>): ToolInfo => ({
+	kind: { type: "agent", tool: "claude" },
+	place: { type: "host" },
+	path: "/usr/local/bin/claude",
+	version: "2.1.40",
+	latest: null,
+	owner: "user",
+	method: "native",
+	update: { type: "needs_tick" },
+	state: { type: "idle" },
+	...over,
+});
+
+const MISSING = { path: null, version: null };
+
+describe("usageAccounts", () => {
+	/**
+	 * A Mac with a Claude CLI and a Codex folder but no Codex CLI, a server
+	 * with a Codex token for its containers, and a box that hasn't said
+	 * which CLIs it has.
+	 */
+	const view = (tools: ToolInfo[]) =>
+		applySnapshot({
+			seq: 1,
+			entities: [
+				...entities({
+					accounts: [
+						account({ id: "mac-claude", usage: usage([window(300, 20, null)]) }),
+						account({
+							id: "mac-codex",
+							vendor: "codex",
+							label: "Codex",
+							login: "config_dir",
+							email: "other@example.com",
+							plan: null,
+							usage_failure: { at: NOW, reason: "codex not found" } as never,
+						}),
+						account({
+							id: "srv-codex",
+							device: "dev-srv",
+							vendor: "codex",
+							label: "Codex",
+							login: "chat_gpt_sign_in",
+						}),
+						account({
+							id: "box-codex",
+							device: "dev-box",
+							vendor: "codex",
+							label: "Codex",
+							email: "box@example.com",
+						}),
+					],
+				}),
+				{ entity: "device_tools", device: "dev-mac", tools },
+				{
+					entity: "device_tools",
+					device: "dev-srv",
+					tools: [tool({ kind: { type: "agent", tool: "codex" }, ...MISSING })],
+				},
+			],
+		});
+
+	it("leaves out a login whose CLI isn't on its device", () => {
+		const v = view([tool({}), tool({ kind: { type: "agent", tool: "codex" }, ...MISSING })]);
+		expect(usageAccounts(v).map((a) => a.id)).toEqual(["mac-claude", "box-codex", "srv-codex"]);
+		expect(meterRows(usageAccounts(v).filter((a) => a.device === "dev-mac"))).toEqual([
+			expect.objectContaining({ vendor: "claude" }),
+		]);
+		expect(usagePlans(v).map((p) => p.account.id)).not.toContain("mac-codex");
+	});
+
+	it("keeps it once the CLI is there, and counts only the device's own copy", () => {
+		const there = view([tool({}), tool({ kind: { type: "agent", tool: "codex" } })]);
+		expect(usageAccounts(there).map((a) => a.id)).toContain("mac-codex");
+
+		const inContainer = view([
+			tool({}),
+			tool({
+				kind: { type: "agent", tool: "codex" },
+				place: { type: "workspace", workspace: "ws-1" },
+			}),
+		]);
+		expect(usageAccounts(inContainer).map((a) => a.id)).not.toContain("mac-codex");
 	});
 });
 

@@ -67,12 +67,14 @@ const VENDORS: readonly (Vendor & LoginView)[] = ["claude", "codex", "cursor"];
 
 /**
  * Whether `vendor`'s CLI is on a device: true or false once the device
- * reports its CLIs, and undefined before.
+ * reports its CLIs, and undefined before. With `hostOnly`, a copy in one of
+ * its container workspaces doesn't count.
  */
 export const installed = (
 	view: ViewState,
 	device: DeviceId,
-	vendor: Vendor
+	vendor: Vendor,
+	hostOnly = false
 ): boolean | undefined => {
 	const tools = view.tables.device_tools.get(device)?.tools;
 	if (!tools) return undefined;
@@ -80,6 +82,7 @@ export const installed = (
 		(tool) =>
 			tool.kind.type === "agent" &&
 			tool.kind.tool === vendor &&
+			(!hostOnly || tool.place.type === "host") &&
 			(tool.path !== null || tool.version !== null)
 	);
 };
