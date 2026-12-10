@@ -173,7 +173,6 @@ const Group = ({
 						<AgentRow
 							key={agent.id}
 							agent={agent}
-							view={view}
 							now={now}
 							selected={lookingAt(agent)}
 						/>
@@ -200,7 +199,6 @@ const Group = ({
 										<AgentRow
 											key={agent.id}
 											agent={agent}
-											view={view}
 											now={now}
 											selected={lookingAt(agent)}
 										/>
@@ -314,7 +312,7 @@ export const ProjectList = ({ now }: { now: Timestamp }) => {
 			aria-multiselectable
 			className="flex shrink-0 grow flex-col gap-px"
 		>
-			<PinnedList agents={pinned} view={view} now={now} />
+			<PinnedList agents={pinned} now={now} />
 			{lists.groups.map((group, i) => (
 				<Group key={group.key} group={group} view={view} now={now} first={i === 0} />
 			))}

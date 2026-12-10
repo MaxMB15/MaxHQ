@@ -19,7 +19,7 @@ import type {
 	Timestamp,
 } from "../bindings";
 
-import { type ClaimNames, heldConnection } from "../ui/link-claim";
+import { type ClaimNames, heldConnection, heldLook } from "../ui/link-claim";
 
 import type { Check, CheckId, CheckState, Fact, HoverCard } from "./card";
 import { formatAgo, formatWhen, ordinal, plural, sentence } from "./format";
@@ -421,6 +421,23 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 const brokenJumpHost = (ctx: LinkContext): DeviceLink | undefined =>
 	ctx.jumpHosts?.find((j) => j.state.state === "unreachable" || j.state.state === "connecting");
 
+/** The dot of a link no claim holds, sharing a broken jump host's problem. */
+const openLinkLook = (ctx: LinkContext): Exclude<ConnectionLook, "asleep"> => {
+	const look = lookOfLink(ctx.link);
+	const jump = brokenJumpHost(ctx);
+	if (jump && look === "unknown")
+		return jump.state.state === "unreachable" ? "unreachable" : "connecting";
+	return look;
+};
+
+/**
+ * The device's dot alone, the same as {@link deviceConnection}'s. Lists that
+ * redraw often use it and build the hover only when it opens, since the hover's
+ * words and times cost far more than the dot.
+ */
+export const deviceLook = (ctx: LinkContext): ConnectionLook =>
+	heldLook(ctx.link) ?? openLinkLook(ctx);
+
 /**
  * The device's own dot and hover. A device behind a jump host that can't be
  * reached shares that host's problem.
@@ -433,9 +450,7 @@ export const deviceConnection = (ctx: LinkContext, now: Timestamp): Connection =
 	const facts: Fact[] = [{ label: t("Route"), value: routeText(link, ctx.machine) }];
 	if (link.via.length > 0) facts.push({ label: t("Through"), value: link.via.join(", ") });
 	const jump = brokenJumpHost(ctx);
-	let look = lookOfLink(link);
-	if (jump && look === "unknown")
-		look = jump.state.state === "unreachable" ? "unreachable" : "connecting";
+	const look = openLinkLook(ctx);
 	const state = link.state;
 
 	switch (look) {
@@ -576,6 +591,20 @@ export const deviceConnection = (ctx: LinkContext, now: Timestamp): Connection =
 const agentLinkLook = (link: AgentLink): ConnectionLook =>
 	link.state === "live" ? "live" : link.state === "down" ? "agent_down" : "unknown";
 
+/** The agent's own part of its dot, once its device is connected. */
+const agentLook = (agent: Agent): ConnectionLook =>
+	agent.link.state === "live" && agent.asleep ? "asleep" : agentLinkLook(agent.link);
+
+/**
+ * The agent's dot alone, the same as {@link agentConnection}'s, for lists that
+ * redraw often. See {@link deviceLook}.
+ */
+export const agentConnectionLook = (agent: Agent, ctx: LinkContext | undefined): ConnectionLook => {
+	if (!ctx) return "unknown";
+	const device = deviceLook(ctx);
+	return device === "live" ? agentLook(agent) : device;
+};
+
 /** The agent's dot and hover, from its device's link and its own. */
 export const agentConnection = (
 	agent: Agent,
@@ -596,7 +625,7 @@ export const agentConnection = (
 	if (device.look !== "live") return device;
 
 	const name = ctx.link.name;
-	const look = agentLinkLook(agent.link);
+	const look = agentLook(agent);
 	const facts: Fact[] = [
 		{ label: t("Device"), value: name },
 		...device.card.facts.filter((f) => f.label !== "Since"),
@@ -604,9 +633,9 @@ export const agentConnection = (
 	if (agent.pid !== null) facts.push({ label: t("Process"), value: String(agent.pid) });
 	switch (agent.link.state) {
 		case "live":
-			return agent.asleep
+			return look === "asleep"
 				? {
-						look: "asleep",
+						look,
 						card: {
 							title: t("Asleep"),
 							body: t(

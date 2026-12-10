@@ -26,15 +26,7 @@ import { useFilterFold } from "./filter";
 const ICON = { "aria-hidden": true, size: 11, strokeWidth: 2.2, className: "shrink-0" } as const;
 
 /** The pinned agents, above every project. Hidden when none are pinned. */
-export const PinnedList = ({
-	agents,
-	view,
-	now,
-}: {
-	agents: readonly Agent[];
-	view: ViewState;
-	now: Timestamp;
-}) => {
+export const PinnedList = ({ agents, now }: { agents: readonly Agent[]; now: Timestamp }) => {
 	const { t } = useI18n();
 
 	const lookingAt = useLookingAt();
@@ -49,7 +41,6 @@ export const PinnedList = ({
 				<AgentRow
 					key={agent.id}
 					agent={agent}
-					view={view}
 					now={now}
 					selected={lookingAt(agent)}
 					pinned
@@ -115,13 +106,7 @@ const ShelfSection = ({
 				</span>
 			</button>
 			{rows.map((agent) => (
-				<AgentRow
-					key={agent.id}
-					agent={agent}
-					view={view}
-					now={now}
-					selected={lookingAt(agent)}
-				/>
+				<AgentRow key={agent.id} agent={agent} now={now} selected={lookingAt(agent)} />
 			))}
 			{hidden > 0 ? (
 				<button

@@ -3,7 +3,9 @@
 
 // An agent's two dots with their hovers, and a device's dot with its hover.
 // Each reads what its card needs from the view, so a row only passes the
-// agent or the device.
+// agent or the device. A row that redraws only when what it shows changes
+// passes a way to read the latest view, so an open card still follows every
+// change.
 
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { agentKindLabel } from "@maxhq/shared/local-models/select";
@@ -11,13 +13,20 @@ import { activityCard, agentLook, agentStatusText } from "@maxhq/shared/status/a
 import {
 	type LinkContext,
 	agentConnection,
+	agentConnectionLook,
 	deviceConnection,
+	deviceLook,
 } from "@maxhq/shared/status/connection";
 import { agentLinkContext, attentionOf, childrenOf } from "@maxhq/shared/view/select";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { ActivityDot, ConnectionDot, type ConnectionDotSize } from "./dots";
 import { StatusHover } from "./status-hover";
+
+/** The view, or a way to read the latest one when a card is built. */
+type ViewSource = ViewState | (() => ViewState);
+
+const read = (source: ViewSource): ViewState => (typeof source === "function" ? source() : source);
 
 /** The activity dot for an agent, with its hover. */
 export const AgentActivityDot = ({
@@ -27,7 +36,7 @@ export const AgentActivityDot = ({
 	className,
 }: {
 	agent: Agent;
-	view: ViewState;
+	view: ViewSource;
 	now: Timestamp;
 	className?: string;
 }) => {
@@ -36,17 +45,18 @@ export const AgentActivityDot = ({
 		<StatusHover
 			className={className}
 			dot={<ActivityDot look={look} decorative />}
-			card={(at) =>
-				activityCard({
+			card={(at) => {
+				const latest = read(view);
+				return activityCard({
 					agent,
-					account: agent.account ? view.tables.account.get(agent.account) : undefined,
-					localLabel: agentKindLabel(view, agent),
-					servers: view.tables.model_server,
-					attention: attentionOf(view, agent),
-					children: childrenOf(view, agent.id),
+					account: agent.account ? latest.tables.account.get(agent.account) : undefined,
+					localLabel: agentKindLabel(latest, agent),
+					servers: latest.tables.model_server,
+					attention: attentionOf(latest, agent),
+					children: childrenOf(latest, agent.id),
 					now: at,
-				})
-			}
+				});
+			}}
 		>
 			<ActivityDot look={look} label={agentStatusText(agent, now)} />
 		</StatusHover>
@@ -57,20 +67,17 @@ export const AgentActivityDot = ({
 export const AgentConnectionDot = ({
 	agent,
 	view,
-	now,
 	size = 6,
 }: {
 	agent: Agent;
-	view: ViewState;
-	now: Timestamp;
+	view: ViewSource;
 	size?: ConnectionDotSize;
 }) => {
-	const ctx = agentLinkContext(view, agent);
-	const { look } = agentConnection(agent, ctx, now);
+	const look = agentConnectionLook(agent, agentLinkContext(read(view), agent));
 	return (
 		<StatusHover
 			dot={<ConnectionDot look={look} size={10} decorative />}
-			card={(at) => agentConnection(agent, ctx, at).card}
+			card={(at) => agentConnection(agent, agentLinkContext(read(view), agent), at).card}
 		>
 			<ConnectionDot look={look} size={size} />
 		</StatusHover>
@@ -80,14 +87,12 @@ export const AgentConnectionDot = ({
 /** The connection dot for a device, with its hover. */
 export const DeviceConnectionDot = ({
 	ctx,
-	now,
 	size = 10,
 }: {
 	ctx: LinkContext;
-	now: Timestamp;
 	size?: ConnectionDotSize;
 }) => {
-	const { look } = deviceConnection(ctx, now);
+	const look = deviceLook(ctx);
 	return (
 		<StatusHover
 			dot={<ConnectionDot look={look} size={10} decorative />}

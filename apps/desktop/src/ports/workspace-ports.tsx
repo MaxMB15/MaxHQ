@@ -168,7 +168,7 @@ export const WorkspacePorts = ({
 				title={folded ? label : undefined}
 				className="inline-flex h-[26px] min-w-0 shrink cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-secondary-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-secondary data-popup-open:shadow-[inset_0_0_0_1px_var(--input)]"
 			>
-				<AgentConnectionDot agent={agent} view={view} now={now} />
+				<AgentConnectionDot agent={agent} view={view} />
 				{folded ? (
 					<DeviceIcon remote={remote} />
 				) : (

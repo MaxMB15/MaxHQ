@@ -138,7 +138,7 @@ const DeviceRow = ({
 						: "hover:bg-accent"
 				)}
 			>
-				<DeviceConnectionDot ctx={node.ctx} now={now} />
+				<DeviceConnectionDot ctx={node.ctx} />
 				<span
 					className={cn(
 						"min-w-0 flex-1 truncate text-[12.5px]",

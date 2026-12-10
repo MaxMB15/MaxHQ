@@ -11,7 +11,7 @@ import { t } from "../i18n";
 
 import type { ClaimedLink, DeviceLink, LinkClaimDetails, Timestamp } from "../bindings";
 import type { Fact } from "../status/card";
-import type { Connection } from "../status/connection";
+import type { Connection, ConnectionLook } from "../status/connection";
 import { formatWhen } from "../status/format";
 import { all, type ViewState } from "../view/replica";
 
@@ -176,16 +176,21 @@ export const forgetNote = (link: string, device: string): string =>
 		device: device,
 	}) + t("when another link knows the device it names.");
 
+/** A held link's dot alone, or undefined when it isn't held. */
+export const heldLook = (link: DeviceLink): ConnectionLook | undefined =>
+	link.claim ? (link.claim.state === "different" ? "unreachable" : "connecting") : undefined;
+
 /** A held link's dot and hover, or undefined when it isn't held. */
 export const heldConnection = (
 	link: DeviceLink,
 	names: ClaimNames | undefined
 ): Connection | undefined => {
-	if (!link.claim) return undefined;
+	const look = heldLook(link);
+	if (!look) return undefined;
 	const device = names?.device ?? t("a device you have");
-	if (link.claim.state === "different") {
+	if (look === "unreachable") {
 		return {
-			look: "unreachable",
+			look,
 			card: {
 				title: t("{{link_name}} is cut off", { link_name: link.name }),
 				body: t("You said it isn't {{device}}, so nothing goes through it.", {
@@ -199,7 +204,7 @@ export const heldConnection = (
 		};
 	}
 	return {
-		look: "connecting",
+		look,
 		card: {
 			title: t("{{link_name}} waits for your answer", { link_name: link.name }),
 			body: t(
