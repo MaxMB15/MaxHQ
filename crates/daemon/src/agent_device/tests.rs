@@ -84,6 +84,29 @@ async fn health() -> u16 {
     port
 }
 
+/// A loopback server that answers every request with 503, standing in for
+/// a daemon that's gone. It keeps its port for the rest of the run: a port
+/// that's only freed can go to another test's health server, which would
+/// answer 200 and make the gone daemon look healthy.
+async fn gone() -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer).await;
+                let _ = stream
+                    .write_all(
+                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+            });
+        }
+    });
+    port
+}
+
 pub(crate) struct Fixture {
     pub dir: TempDir,
     pub config: Config,
@@ -520,9 +543,7 @@ async fn commands_reuse_a_healthy_daemon_and_restart_a_gone_one() {
     };
     assert_eq!(starts(&fixture.log()), 1);
     // The daemon died and left its file behind.
-    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = dead.local_addr().unwrap().port();
-    drop(dead);
+    let port = gone().await;
     fs::write(
         fixture.config.state.join("daemon.json"),
         format!(r#"{{"httpPort":{port},"token":"old"}}"#),
