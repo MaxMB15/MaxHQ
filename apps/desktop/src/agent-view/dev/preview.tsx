@@ -5,10 +5,21 @@
 // of the app. Only the dev server serves this page, at
 // /src/agent-view/dev/preview.html. Add `?agents=a,b` to pick the views, or
 // `?bench` to open eight and run the benchmark, with `&runs=2` to run it
-// twice and `&report=<url>` to post the results there.
+// twice, `&only=resizing` to run only the phases with that in their names,
+// and `&report=<url>` to post the results there. `&dock` lays the views out
+// in dockview panes, as the app does, instead of a plain grid, and
+// `&deferred` leaves their layout to dockview alone, a frame late, to compare.
 
 import { formatNumber } from "@maxhq/shared/i18n";
-import { StrictMode, useEffect, useState } from "react";
+import {
+	DockviewReact,
+	type DockviewApi,
+	type DockviewReadyEvent,
+	type IDockviewPanelProps,
+} from "dockview-react";
+import "dockview-react/dist/styles/dockview.css";
+import { initInline as loadQuietmark } from "quietmark/inline";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { ServicesProvider, useView } from "@/app/services";
@@ -20,8 +31,10 @@ import {
 	STREAMING,
 } from "@maxhq/shared/data/mock-timeline";
 import type { DataSource } from "@maxhq/shared/data/source";
-import type { Entity } from "@maxhq/shared/bindings";
+import type { Delta, Entity } from "@maxhq/shared/bindings";
 import "@/styles/globals.css";
+import "@/main-area/panes.css";
+import { useDockSize } from "@/main-area/dock-size";
 
 import { AgentView } from "../agent-view";
 import { type BenchResult, reportErrors, runBench } from "./bench";
@@ -62,26 +75,59 @@ const adjust = (entity: Entity, now: number): Entity => {
 	return entity;
 };
 
+// While an agent streams, the manager sends it up to four times a second, for
+// its context, and the sample data only every few seconds. The preview sends
+// the streaming agent that often, so the views pay for each send as in the app.
+const PACE_MS = 250;
+
 const previewSource = (): DataSource => {
 	const base = mockSource();
 	const timelines = createMockTimelines({ now: Date.now, stream: true });
+	// The preview numbers the deltas itself, since it adds its own.
+	let seq = 0;
+	let streaming: Entity | undefined;
+	const shown = (entity: Entity): Entity => {
+		const shown = adjust(entity, Date.now());
+		if (shown.entity === "agent" && shown.id === STREAMING) streaming = shown;
+		return shown;
+	};
 	return {
 		...base,
 		snapshot: async () => {
 			const snapshot = await base.snapshot();
-			return { ...snapshot, entities: snapshot.entities.map((e) => adjust(e, Date.now())) };
+			return { ...snapshot, seq, entities: snapshot.entities.map(shown) };
 		},
-		subscribe: (onDelta) =>
-			base.subscribe((delta) =>
-				onDelta({
-					...delta,
-					changes: delta.changes.map((change) =>
-						change.op === "upsert"
-							? { ...change, value: adjust(change.value, Date.now()) }
-							: change
-					),
-				})
-			),
+		subscribe: async (onDelta) => {
+			const send = (changes: Delta["changes"]) => {
+				seq += 1;
+				onDelta({ seq, changes });
+			};
+			const stop = await base.subscribe((delta) =>
+				send(
+					delta.changes.map((change) =>
+						change.op === "upsert" ? { ...change, value: shown(change.value) } : change
+					)
+				)
+			);
+			const pace = setInterval(() => {
+				if (streaming?.entity !== "agent" || !streaming.context) return;
+				const context = {
+					...streaming.context,
+					used_tokens: streaming.context.used_tokens + 40,
+				};
+				// A copy, as each send from the manager is parsed afresh.
+				const value: Entity = structuredClone({
+					...streaming,
+					context,
+					last_activity_at: Date.now(),
+				});
+				send([{ op: "upsert", value: shown(value) }]);
+			}, PACE_MS);
+			return () => {
+				clearInterval(pace);
+				stop();
+			};
+		},
 		openTimeline: async (agent, onUpdate) => timelines.open(agent, onUpdate),
 		loadOlder: async (agent, before) => timelines.older(agent, before),
 		answer: async (attention, answer) => {
@@ -94,13 +140,57 @@ const previewSource = (): DataSource => {
 const Pane = ({ id }: { id: string }) => {
 	const agent = useView((s) => s.view.tables.agent.get(id));
 	return (
-		<div data-agent={id} className="min-h-0 min-w-0 bg-background">
+		<div data-agent={id} className="h-full min-h-0 min-w-0 bg-background">
 			{agent ? (
 				<AgentView agent={agent} />
 			) : (
 				<p className="p-4 text-[12px] text-muted-foreground">No agent {id}</p>
 			)}
 		</div>
+	);
+};
+
+const DockPane = ({ params }: IDockviewPanelProps<{ id: string }>) => <Pane id={params.id} />;
+
+// The views in dockview panes, four to a row, the way the app splits them.
+// `deferred` leaves the layout to dockview alone, a frame late, to compare.
+const Dock = ({
+	ids,
+	columns,
+	deferred,
+}: {
+	ids: readonly string[];
+	columns: number;
+	deferred: boolean;
+}) => {
+	const [api, setApi] = useState<DockviewApi | null>(null);
+	const root = useRef<HTMLDivElement>(null);
+	useDockSize(deferred ? null : api, root);
+	const onReady = ({ api }: DockviewReadyEvent) => {
+		setApi(api);
+		ids.forEach((id, n) => {
+			const above = n >= columns ? ids[n - columns] : undefined;
+			const left = n % columns > 0 ? ids[n - 1] : undefined;
+			api.addPanel({
+				id,
+				component: "agent",
+				params: { id },
+				title: id,
+				position: above
+					? { referencePanel: above, direction: "below" }
+					: left
+						? { referencePanel: left, direction: "right" }
+						: undefined,
+			});
+		});
+	};
+	return (
+		<DockviewReact
+			ref={root}
+			theme={{ name: "maxhq", className: "dockview-theme-maxhq", gap: 4 }}
+			components={{ agent: DockPane }}
+			onReady={onReady}
+		/>
 	);
 };
 
@@ -114,6 +204,7 @@ const Results = ({ results }: { results: readonly BenchResult[] }) => (
 				<th>p95 ms</th>
 				<th>Max ms</th>
 				<th>Dropped</th>
+				<th>Stale</th>
 			</tr>
 		</thead>
 		<tbody>
@@ -140,6 +231,7 @@ const Results = ({ results }: { results: readonly BenchResult[] }) => (
 						})}
 					</td>
 					<td>{r.dropped}</td>
+					<td>{r.stale ?? ""}</td>
 				</tr>
 			))}
 		</tbody>
@@ -154,7 +246,8 @@ const Preview = ({ bench }: { bench: boolean }) => {
 	useEffect(() => {
 		if (!bench) return;
 		let stopped = false;
-		void runBench(params.get("report"), Number(params.get("runs") ?? 1)).then((r) => {
+		const runs = Number(params.get("runs") ?? 1);
+		void runBench(params.get("report"), runs, params.get("only")).then((r) => {
 			if (!stopped) setResults(r);
 		});
 		return () => {
@@ -166,8 +259,16 @@ const Preview = ({ bench }: { bench: boolean }) => {
 
 	const columns = Math.min(ids.length, 4);
 	const rows = Math.ceil(ids.length / columns);
+	if (params.has("dock"))
+		return (
+			<div data-bench-area className="relative h-full bg-background">
+				<Dock ids={ids} columns={columns} deferred={params.has("deferred")} />
+				{results ? <Results results={results} /> : null}
+			</div>
+		);
 	return (
 		<div
+			data-bench-area
 			className="relative grid h-full gap-px bg-border"
 			style={{
 				gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
@@ -181,6 +282,10 @@ const Preview = ({ bench }: { bench: boolean }) => {
 		</div>
 	);
 };
+
+// The text boxes draw Markdown with Quietmark, whose core has to load before
+// anything draws, as in the app.
+loadQuietmark();
 
 const source = previewSource();
 const bench = new URLSearchParams(location.search).has("bench");

@@ -40,7 +40,7 @@ import type { AttachmentRef, FileEdit, ItemStatus } from "@maxhq/shared/bindings
 import { plural } from "@maxhq/shared/status/format";
 import { editPath, shownCounts } from "@maxhq/shared/timeline/diff";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { useRow } from "@maxhq/shared/agent-view/context";
 import { AnsiLines, ansiLines } from "../ansi-text";
 import { DiffView } from "../diff-view";
@@ -458,7 +458,7 @@ const Section = ({ label, text }: { label: string; text: string }) => {
 // bug on devbox" or "Waiting on 2 agents".
 const AgentToolCallRow = ({ item }: { item: ItemOf<"tool_call"> }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const line = agentToolLine(item, viewNames(view));
 	return line ? (
 		<CallRow

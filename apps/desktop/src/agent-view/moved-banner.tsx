@@ -8,7 +8,7 @@
 import { MonitorDown, MonitorUp } from "lucide-react";
 
 import { openAgent } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { movedBanner } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -20,7 +20,7 @@ export const movedAway = (agent: Agent): boolean => Boolean(agent.moved?.to);
 export const MovedBanner = ({ agent }: { agent: Agent }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const banner = movedBanner(view, agent);
 	if (banner?.way !== "to") return null;
 	const { other } = banner;
@@ -62,7 +62,7 @@ export const MovedBanner = ({ agent }: { agent: Agent }) => {
 export const MovedFrom = ({ agent }: { agent: Agent }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const banner = movedBanner(view, agent);
 	if (banner?.way !== "from") return null;
 	const { other } = banner;

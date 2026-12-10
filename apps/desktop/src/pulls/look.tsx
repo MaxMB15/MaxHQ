@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/tasks/activity";
 import type { ChecksState, DeviceId, PullSnapshot, ReviewState } from "@maxhq/shared/bindings";
@@ -132,7 +132,7 @@ export const UnknownChecksBanner = ({
 }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const url = useMemo(
 		() => appInstallUrl(device ? githubAppOn(view, device) : undefined),
 		[view, device]

@@ -52,7 +52,7 @@ import {
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { type KeyName, keyHint, plainHint, SHORTCUTS } from "@/layout/shortcuts";
 import { withParts } from "@/lib/parts";
 import { FolderBrowserDialog } from "@/paths/folder-browser";
@@ -142,7 +142,7 @@ export const useShellMode = ({
 	useI18n();
 	const services = useServices();
 	const actions = useTerminalActions();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const supported = supportsTerminals(view, device);
 	const sessions = supported && supportsSessions(view, device);
 	const place = useMemo(() => runPlace(view, agent), [view, agent]);

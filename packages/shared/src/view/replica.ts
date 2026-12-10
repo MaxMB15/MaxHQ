@@ -240,3 +240,56 @@ export const lookup = <K extends EntityKind>(
 export const all = <K extends EntityKind>(view: ViewState, kind: K): EntityOf<K>[] => [
 	...(view.tables[kind].values() as Iterable<EntityOf<K>>),
 ];
+
+// Whether two values read from the wire hold the same data. Each send is
+// parsed afresh, so an unchanged part of an entity is still a new object.
+const sameData = (a: unknown, b: unknown): boolean => {
+	if (a === b) return true;
+	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+	if (Array.isArray(a) !== Array.isArray(b)) return false;
+	const keys = Object.keys(a);
+	if (keys.length !== Object.keys(b).length) return false;
+	return keys.every(
+		(key) =>
+			Object.hasOwn(b, key) &&
+			sameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])
+	);
+};
+
+type Agent = EntityOf<"agent">;
+
+/** `agent` with the paced fields `was` holds, where it can take them. */
+const withPaceOf = (agent: Agent, was: Agent): Agent => ({
+	...agent,
+	last_activity_at: was.last_activity_at,
+	context:
+		agent.context && was.context
+			? { ...agent.context, used_tokens: was.context.used_tokens }
+			: agent.context,
+});
+
+/**
+ * Whether `next` holds what `view` holds apart from agents' last activity
+ * time and the tokens in their context. While an agent streams, the manager
+ * sends it up to four times a second with only those changed
+ * (crates/daemon/src/session/pace.rs), so a part that shows neither, for
+ * any agent it reads from the view, can let those sends pass. A context
+ * that appears, goes or changes its window still counts as a change.
+ */
+export const samePastPace = (view: ViewState, next: ViewState): boolean => {
+	if (view === next) return true;
+	if (view.seq === null || next.seq === null) return false;
+	for (const kind of KINDS) {
+		if (kind !== "agent" && view.tables[kind] !== next.tables[kind]) return false;
+	}
+	const before = view.tables.agent;
+	const after = next.tables.agent;
+	if (before === after) return true;
+	if (before.size !== after.size) return false;
+	for (const [id, agent] of after) {
+		const was = before.get(id);
+		if (was === agent) continue;
+		if (was === undefined || !sameData(was, withPaceOf(agent, was))) return false;
+	}
+	return true;
+};

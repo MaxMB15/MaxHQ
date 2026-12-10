@@ -54,7 +54,7 @@ import {
 import { homeShort, programOf } from "@maxhq/shared/terminal/shell";
 import { deviceName } from "@maxhq/shared/view/select";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { takeSessionBack, useSessionHeld } from "@/composer/held-pills";
 import { MENU_ITEM, MENU_POPUP } from "@/composer/pickers";
@@ -123,7 +123,7 @@ export const UserSessionCard = ({ item }: { item: UserSessionItem }) => {
 	const row = useRow();
 	const services = useServices();
 	const actions = useTerminalActions();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const { busySend } = useTypingPrefs();
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);

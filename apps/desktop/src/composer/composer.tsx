@@ -112,7 +112,7 @@ import { useStore } from "zustand";
 import type { DraggedFile } from "@/agent-view/file-drag";
 import { AgentIcon } from "@/agent-view/icons";
 import { askForRequest } from "@/agent-view/request";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { openNewAgent } from "@/new-agent/store";
 import { agreedSend, pickMode } from "@/settings/auto-consent";
 import { useTerminalActions } from "@/terminal";
@@ -429,7 +429,7 @@ const ComposerBody = ({
 	const terminalActions = useTerminalActions();
 	const native = useComposerNative();
 	const paneFiles = usePaneFiles();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const kind = agentKind(agent, view.tables.account);
 	const where = deviceName(view, device);

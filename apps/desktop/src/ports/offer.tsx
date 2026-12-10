@@ -17,7 +17,7 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { ChevronDown, ChevronUp, Plug, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Spinner } from "@/agent-view/icons";
 import type { Agent, ListeningPort } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
@@ -352,7 +352,7 @@ export const PortOffers = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 
 	const { view: store } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const dismissed = usePorts((s) => s.dismissed);
 	const closed = usePorts((s) => s.closed);
 	const shown = usePortPrompts();

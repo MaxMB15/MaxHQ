@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { openCliSignIn } from "@/settings/cli-sign-in";
 import { openSettings } from "@/settings/store";
@@ -45,7 +45,7 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 const SignInAgain = ({ account }: { account: AccountId }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const action = signInAction(view, account);
 	if (!action) return null;
 	return (

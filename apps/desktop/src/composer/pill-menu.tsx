@@ -21,7 +21,7 @@ import { noteChoices } from "@maxhq/shared/view/notes";
 import { type ReactNode, type RefObject, useId, useMemo, useState } from "react";
 import { useStore } from "zustand";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 
 import type { MenuKey, PromptEditorHandle } from "./editor";
 import { ComposerMenu, type MenuOption, optionId, useMenuContents } from "./menu";
@@ -74,7 +74,7 @@ export type PillMenu = {
 export const usePillMenu = (setup: PillMenuSetup): PillMenu => {
 	const { editor, text, caret, agent, kinds, onPath, agentsOn, gitPills, agentPill } = setup;
 	const { source } = useServices();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const gitState = useStore(gitPills);
 	const id = useId();
 	/**

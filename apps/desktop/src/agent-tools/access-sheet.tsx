@@ -14,7 +14,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Plus, TriangleAlert, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -222,7 +222,7 @@ const AddPick = ({
 	onAdd: (target: PickTarget) => void;
 }) => {
 	const { t } = useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [open, setOpen] = useState(false);
 	const choices = open ? pickChoices(view, holder, draft.picks) : [];
 	return (
@@ -275,7 +275,7 @@ const TimedRights = ({
 	onChange: (change: Partial<ReachDraft>) => void;
 }) => {
 	const { t } = useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const rows = timedRows(view, draft.timed, now);
 	if (rows.length === 0) return null;
 	return (
@@ -316,7 +316,7 @@ const Form = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const refresh = useRefreshAgentTools();
 	const [id] = useState(() => held?.id ?? crypto.randomUUID());
 	const [draft, setDraft] = useState(() =>
@@ -687,7 +687,7 @@ export const AccessSheet = ({
 }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const permissions = usePermissions();
 	const defaults = useAgentDefaults();
 	const ready = permissions.data?.status === "ok" && defaults.data;

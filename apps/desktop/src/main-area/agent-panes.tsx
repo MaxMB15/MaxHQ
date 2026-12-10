@@ -81,6 +81,7 @@ import { noteSummary } from "@maxhq/shared/view/notes";
 import { runAt } from "@maxhq/shared/workflow/select";
 import { FileText, NotebookText, Workflow } from "lucide-react";
 
+import { useDockSize } from "./dock-size";
 import { Empty } from "./empty";
 import { NoPane } from "./no-pane";
 
@@ -739,6 +740,8 @@ export const AgentPanes = ({ hidden }: { hidden: boolean }) => {
 
 	const services = useServices();
 	const [api, setApi] = useState<DockviewApi | null>(null);
+	const root = useRef<HTMLDivElement>(null);
+	useDockSize(api, root);
 	const [label] = useState(windowLabel);
 	const tabMenu = useMemo(() => tabMenuFor(panesOf(services)), [services]);
 	const scheme = useTheme();
@@ -754,6 +757,7 @@ export const AgentPanes = ({ hidden }: { hidden: boolean }) => {
 			inert={hidden}
 		>
 			<DockviewReact
+				ref={root}
 				theme={theme}
 				dndStrategy="pointer"
 				floatingGroupDragHandle="tabbar"

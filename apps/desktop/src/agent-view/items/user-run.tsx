@@ -65,7 +65,7 @@ import { freshNote } from "@maxhq/shared/terminal/session";
 import { homeShort, programOf } from "@maxhq/shared/terminal/shell";
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
-import { type Services, useServices, useView } from "@/app/services";
+import { type Services, useServices, useSteadyView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { takeOutputBack, useOutputHeld } from "@/composer/held-pills";
 import { MENU_ITEM, MENU_POPUP } from "@/composer/pickers";
@@ -337,7 +337,7 @@ export const sendAlone = async (
 
 /** The card for a command you ran with `!`. */
 export const UserRunCard = ({ item }: { item: UserRunItem }) => {
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const terminal = terminalById(view, item.terminal);
 	const status = runStatus(terminal, item) ?? item.process;
 	const moved = item.moved || terminal?.moved === true;
@@ -408,7 +408,7 @@ const RunCard = ({
 	const row = useRow();
 	const services = useServices();
 	const actions = useTerminalActions();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const { busySend } = useTypingPrefs();
 	const card = useRef<HTMLElement>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -799,7 +799,7 @@ export const EndedChip = ({
 const FreshLine = ({ item, device }: { item: UserRunItem; device: string }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const note = freshNote(item.fresh);
 	if (!note) return null;
 	const linked = linkForDevice(view, item.device)?.device ?? null;

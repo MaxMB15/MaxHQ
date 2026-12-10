@@ -26,13 +26,13 @@ import { ControlChips, useControlChipCount } from "@/agent-tools/control-chips";
 import { ReachersSheet, useReachers } from "@/agent-tools/reachers-sheet";
 import { confirmAndDelete } from "@/app/delete-agents";
 import { renamesOf, useShownTitle } from "@/app/rename";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
 import { RenameInput } from "@/components/rename-input";
 import { ModelPicker } from "@/composer";
 import { localMenu } from "@/composer/local-menu";
 import type { ActionResult } from "@maxhq/shared/data/source";
-import type { Agent, AgentId } from "@maxhq/shared/bindings";
+import type { Agent, AgentId, Permission } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { useFold } from "@/lib/use-fold";
 import { cn } from "@/lib/utils";
@@ -151,6 +151,34 @@ const BranchChip = ({ branch, folded }: { branch: string; folded: boolean }) => 
 	);
 };
 
+/**
+ * The chip for an agent that may run or reach agents itself. Its tooltip
+ * counts down the limits, so it reads the clock here: in the header it would
+ * render every header, and all it holds, once a second.
+ */
+const HeldChip = ({
+	held,
+	folded,
+	onClick,
+}: {
+	held: Permission;
+	folded: boolean;
+	onClick: () => void;
+}) => {
+	const now = useNow(1000);
+	return (
+		<button
+			type="button"
+			title={limitsLine(held.limits, now)}
+			onClick={onClick}
+			className="inline-flex h-[22px] shrink-0 items-center gap-[5px] rounded-md border border-track bg-secondary px-[7px] text-[11.5px] whitespace-nowrap text-secondary-foreground hover:bg-accent"
+		>
+			<Bot aria-hidden size={12} strokeWidth={2} />
+			<span className={folded ? "sr-only" : undefined}>{accessChip(held)}</span>
+		</button>
+	);
+};
+
 /** Why the last action from the header failed, for the agent it was on. */
 type Failure = { readonly agent: AgentId; readonly text: string };
 
@@ -159,8 +187,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	useI18n();
 	const services = useServices();
 	const { source } = services;
-	const view = useView((s) => s.view);
-	const now = useNow(1000);
+	const view = useSteadyView();
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const workspace = view.tables.workspace.get(agent.workspace);
@@ -246,7 +273,6 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 				<HeaderActivityDot
 					agent={agent}
 					view={view}
-					now={now}
 					onShowRunning={workspace ? () => setPortsOpen(true) : undefined}
 				/>
 				{renaming === agent.id ? (
@@ -303,17 +329,11 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 				{/* The chips give up room before the labels on the right and the menu. */}
 				<div className="flex min-w-0 shrink items-center gap-2.5 overflow-hidden">
 					{allows && held ? (
-						<button
-							type="button"
-							title={limitsLine(held.limits, now)}
+						<HeldChip
+							held={held}
+							folded={folded.has("account")}
 							onClick={() => setAllowing(true)}
-							className="inline-flex h-[22px] shrink-0 items-center gap-[5px] rounded-md border border-track bg-secondary px-[7px] text-[11.5px] whitespace-nowrap text-secondary-foreground hover:bg-accent"
-						>
-							<Bot aria-hidden size={12} strokeWidth={2} />
-							<span className={folded.has("account") ? "sr-only" : undefined}>
-								{accessChip(held)}
-							</span>
-						</button>
+						/>
 					) : null}
 					<ControlChips
 						agent={agent}

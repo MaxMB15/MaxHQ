@@ -46,7 +46,7 @@ import {
 	type ViewStore,
 	type ViewStoreState,
 } from "@maxhq/shared/view/store";
-import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
+import { type EntityKind, samePastPace, type ViewState } from "@maxhq/shared/view/replica";
 import { openAgent } from "./open-agent";
 
 /** What every component reaches through `useServices`. */
@@ -164,6 +164,38 @@ export const useViewOf = (kinds: readonly EntityKind[]): ViewState => {
 		return now;
 	};
 	return useSyncExternalStore(store.subscribe, get, get);
+};
+
+/**
+ * The view, kept the same while the only changes are agents' last activity
+ * time and context tokens. A streaming agent's manager sends those up to
+ * four times a second, and each send would otherwise render every part
+ * that reads the whole view in every pane. Only for parts that show
+ * neither, for any agent they read from the view: a part that shows them
+ * reads its agent on its own.
+ */
+export const useSteadyView = (): ViewState => {
+	const store = useServices().view;
+	const get = () => steadyView(store);
+	return useSyncExternalStore(store.subscribe, get, get);
+};
+
+// Each store keeps one steady view for every part that reads it, so a send
+// is compared once rather than once per part in every pane. `seen` is the
+// last view looked at and `shown` the one handed out. Each view is compared
+// with the one just before it, so drift adds up only in the paced fields.
+const steadyViews = new WeakMap<ViewStore, { seen: ViewState; shown: ViewState }>();
+
+const steadyView = (store: ViewStore): ViewState => {
+	const now = store.getState().view;
+	const held = steadyViews.get(store);
+	if (held && held.seen === now) return held.shown;
+	if (held && samePastPace(held.seen, now)) {
+		held.seen = now;
+		return held.shown;
+	}
+	steadyViews.set(store, { seen: now, shown: now });
+	return now;
 };
 
 /** Reads from the window's store. */

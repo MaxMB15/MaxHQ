@@ -175,11 +175,39 @@ export const useI18n = () => {
 };
 
 const locale = () => i18n.language ?? "en";
-export const formatNumber = (value: number, options?: Intl.NumberFormatOptions): string =>
-	new Intl.NumberFormat(locale(), options).format(value);
+
+// Making a formatter takes far longer than using one, and a status dot
+// formats a few dates each time it renders, in every pane while an agent
+// streams. So each language and set of options keeps its formatter. The
+// set starts over once a minute, which keeps it small and picks up a new
+// time zone on the device, which a date formatter fixes when it's made.
+const FORMATTERS_FOR_MS = 60_000;
+const formatters = new Map<string, unknown>();
+let formattersSince = 0;
+
+const formatter = <T>(kind: string, at: string, options: object | undefined, make: () => T): T => {
+	const now = Date.now();
+	if (now - formattersSince > FORMATTERS_FOR_MS) {
+		formatters.clear();
+		formattersSince = now;
+	}
+	const key = `${kind} ${at} ${options ? JSON.stringify(options) : ""}`;
+	const held = formatters.get(key) as T | undefined;
+	if (held !== undefined) return held;
+	const made = make();
+	formatters.set(key, made);
+	return made;
+};
+
+export const formatNumber = (value: number, options?: Intl.NumberFormatOptions): string => {
+	const at = locale();
+	return formatter("number", at, options, () => new Intl.NumberFormat(at, options)).format(value);
+};
 /** A date formatter in the interface language, to reuse for many dates. */
-export const dateFormatter = (options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
-	new Intl.DateTimeFormat(locale(), options);
+export const dateFormatter = (options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
+	const at = locale();
+	return formatter("date", at, options, () => new Intl.DateTimeFormat(at, options));
+};
 export const formatDate = (
 	value: Date | number | string,
 	options?: Intl.DateTimeFormatOptions
@@ -188,6 +216,16 @@ export const formatRelativeTime = (
 	value: number,
 	unit: Intl.RelativeTimeFormatUnit,
 	options?: Intl.RelativeTimeFormatOptions
-): string => new Intl.RelativeTimeFormat(locale(), options).format(value, unit);
-export const formatList = (values: readonly string[], options?: Intl.ListFormatOptions): string =>
-	new Intl.ListFormat(locale() === "en" ? "en-GB" : locale(), options).format(values);
+): string => {
+	const at = locale();
+	return formatter(
+		"relative",
+		at,
+		options,
+		() => new Intl.RelativeTimeFormat(at, options)
+	).format(value, unit);
+};
+export const formatList = (values: readonly string[], options?: Intl.ListFormatOptions): string => {
+	const at = locale() === "en" ? "en-GB" : locale();
+	return formatter("list", at, options, () => new Intl.ListFormat(at, options)).format(values);
+};

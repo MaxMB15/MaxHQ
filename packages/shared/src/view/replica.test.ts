@@ -3,9 +3,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Delta, Entity, Snapshot } from "../bindings";
+import type { Agent, Delta, Entity, Snapshot } from "../bindings";
+import { NOW, agent } from "../test/build";
 
-import { EMPTY_VIEW, all, applyDelta, applySnapshot, lookup } from "./replica";
+import { EMPTY_VIEW, all, applyDelta, applySnapshot, lookup, samePastPace } from "./replica";
 
 const project = (id: string, name: string): Entity => ({
 	entity: "project",
@@ -159,5 +160,74 @@ describe("applyDelta", () => {
 		});
 		if (gone.kind !== "applied") throw new Error("expected applied");
 		expect(all(gone.view, "acp_agent")).toEqual([]);
+	});
+});
+
+describe("samePastPace", () => {
+	const streaming = (over: Partial<Agent> = {}): Entity => ({
+		entity: "agent",
+		...agent({
+			id: "a1",
+			activity: { state: "busy" },
+			context: { used_tokens: 1000, window_tokens: 200_000 },
+			...over,
+		}),
+	});
+	const start = applySnapshot(snapshot(5, [device("d1"), streaming(), project("p1", "One")]));
+	const next = (...changes: Delta["changes"]) => {
+		const applied = applyDelta(start, { seq: 6, changes });
+		if (applied.kind !== "applied") throw new Error("expected applied");
+		return applied.view;
+	};
+
+	it("lets a send with only the paced fields changed pass", () => {
+		const later = streaming({
+			last_activity_at: NOW,
+			context: { used_tokens: 2000, window_tokens: 200_000 },
+		});
+		expect(samePastPace(start, next({ op: "upsert", value: later }))).toBe(true);
+	});
+
+	it("lets a send of the same agent pass, a fresh object each time", () => {
+		expect(samePastPace(start, next({ op: "upsert", value: streaming() }))).toBe(true);
+	});
+
+	it("sees any other change to an agent", () => {
+		const changes: Partial<Agent>[] = [
+			{ title: "Renamed" },
+			{ activity: { state: "idle" } },
+			{ context: null },
+			{ context: { used_tokens: 1000, window_tokens: 1_000_000 } },
+			{ pulls: [] },
+		];
+		for (const over of changes) {
+			expect(samePastPace(start, next({ op: "upsert", value: streaming(over) }))).toBe(false);
+		}
+	});
+
+	it("sees a context that appears", () => {
+		const bare = applySnapshot(snapshot(5, [streaming({ context: null })]));
+		const applied = applyDelta(bare, {
+			seq: 6,
+			changes: [{ op: "upsert", value: streaming() }],
+		});
+		if (applied.kind !== "applied") throw new Error("expected applied");
+		expect(samePastPace(bare, applied.view)).toBe(false);
+	});
+
+	it("sees an agent added or removed", () => {
+		const added: Entity = { entity: "agent", ...agent({ id: "a2" }) };
+		expect(samePastPace(start, next({ op: "upsert", value: added }))).toBe(false);
+		const removed = next({ op: "remove", key: { entity: "agent", id: "a1" } });
+		expect(samePastPace(start, removed)).toBe(false);
+	});
+
+	it("sees a change to any other kind", () => {
+		const renamed = next({ op: "upsert", value: project("p1", "Renamed") });
+		expect(samePastPace(start, renamed)).toBe(false);
+	});
+
+	it("sees the first snapshot", () => {
+		expect(samePastPace(EMPTY_VIEW, start)).toBe(false);
 	});
 });

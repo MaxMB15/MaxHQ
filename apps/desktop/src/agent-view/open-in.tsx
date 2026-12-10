@@ -32,7 +32,7 @@ import {
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { panesOf } from "@/layout/panes";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { useTerminalActions } from "@/terminal";
@@ -460,7 +460,7 @@ const POSITIONER = { side: "bottom", align: "end", sideOffset: 6, className: "z-
 const TerminalItem = ({ agent }: { agent: AgentId }) => {
 	useI18n();
 	const actions = useTerminalActions();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const place = runPlace(view, agent);
 	return (
 		<Menu.Item

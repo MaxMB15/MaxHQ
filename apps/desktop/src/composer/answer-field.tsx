@@ -53,7 +53,7 @@ import {
 	useState,
 } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 
 import { agentDrops, draggedAgentsOf, draggedNoteOf } from "./agent-drop";
@@ -138,7 +138,7 @@ export const AnswerField = (props: AnswerFieldProps) => {
 	const services = useServices();
 	const native = useComposerNative();
 	const paneFiles = usePaneFiles();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const now = useNow(PILL_CLOCK_MS);
 	// An answer holds no files, but the pills' views read their store.
 	const [attachments] = useState(createAttachments);
