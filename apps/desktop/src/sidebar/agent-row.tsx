@@ -18,15 +18,21 @@
 // level. More than two collapse into one summary row, which a click, Enter
 // or Space opens and closes. While it's closed, the ones that need input,
 // have failed, are open or are picked keep their own rows.
+//
+// A row reads what it shows from the view itself and redraws only when that
+// changes. A busy agent changes the view several times a second, and
+// redrawing every row for each change kept WebKit from painting the rows
+// that scroll into sight.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { AlarmClock, Check, CloudUpload } from "lucide-react";
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, memo, useRef, useState } from "react";
+import { shallow } from "zustand/shallow";
 
 import { openAgent } from "@/app/open-agent";
 import { renamesOf, useShownTitle } from "@/app/rename";
-import { useServices, useUi } from "@/app/services";
+import { useServices, useUi, useView } from "@/app/services";
 import { useQuoteDrop } from "@/composer/quote-drop";
 import { RenameInput } from "@/components/rename-input";
 import { AgentActivityDot, AgentConnectionDot } from "@/components/status/agent-dots";
@@ -36,16 +42,24 @@ import { cn } from "@/lib/utils";
 import { SmallPullChips } from "@/pulls/chip";
 import { RowRunChipFor } from "@/workflow/containers";
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
-import { localLoading } from "@maxhq/shared/local-models/running";
+import { type LocalLoading, localLoading } from "@maxhq/shared/local-models/running";
 import { loadingText } from "@maxhq/shared/local-models/wording";
-import { agentLook, agentRowMeta } from "@maxhq/shared/status/activity";
+import { type RowMeta, agentLook, agentRowMeta } from "@maxhq/shared/status/activity";
+import { type ConnectionLook, agentConnectionLook } from "@maxhq/shared/status/connection";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { renameAgent } from "@maxhq/shared/ui/rename-agent";
 import { foldKey, shownRows } from "@maxhq/shared/ui/rows";
 import { inboxOf, isSnoozed } from "@maxhq/shared/view/inbox";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { slideLead } from "@maxhq/shared/ui/store";
-import { foldStarted, startedOpenKey, startedRows, waitingFor } from "@maxhq/shared/view/select";
+import {
+	type StartedRow,
+	agentLinkContext,
+	foldStarted,
+	startedOpenKey,
+	startedRows,
+	waitingFor,
+} from "@maxhq/shared/view/select";
 import { snoozeWakeLabel } from "@maxhq/shared/view/snooze";
 
 import { pressAgent } from "./drag";
@@ -99,10 +113,28 @@ const GUIDE_AT = 25;
 
 const ROW = "relative flex h-6 w-full shrink-0 items-center gap-2 rounded-md pr-2 pl-[22px]";
 
+/**
+ * Reads `select` from the view and keeps the last result while `same` finds
+ * the new one equal, so a view change that leaves it alone redraws nothing.
+ */
+const useViewKept = <T,>(select: (view: ViewState) => T, same: (a: T, b: T) => boolean): T => {
+	const last = useRef<{ value: T } | null>(null);
+	return useView((s) => {
+		const next = select(s.view);
+		const held = last.current;
+		if (held !== null && same(held.value, next)) return held.value;
+		last.current = { value: next };
+		return next;
+	});
+};
+
+const sameStarted = (a: readonly StartedRow[], b: readonly StartedRow[]): boolean =>
+	a.length === b.length &&
+	a.every((row, i) => row.agent === b[i]?.agent && row.level === b[i]?.level);
+
 /** One agent in a project group, the pins or a shelf, and the agents it started. */
-export const AgentRow = (props: {
+const AgentRowView = (props: {
 	agent: Agent;
-	view: ViewState;
 	now: Timestamp;
 	selected: boolean;
 	/** Whether it sits among the pins, where dragging reorders them. */
@@ -118,11 +150,11 @@ export const AgentRow = (props: {
 	const [open, toggle] = useFilterFold(foldKey("started", props.agent.id), stored, () =>
 		toggleFold(openKey)
 	);
-	const fold = foldStarted(
-		startedRows(props.view, props.agent.id, props.now),
-		open,
-		(agent) => lookingAt(agent) || picked.has(agent.id)
+	const started = useViewKept(
+		(view) => startedRows(view, props.agent.id, props.now),
+		sameStarted
 	);
+	const fold = foldStarted(started, open, (agent) => lookingAt(agent) || picked.has(agent.id));
 	return (
 		<>
 			<Row {...props} />
@@ -144,7 +176,6 @@ export const AgentRow = (props: {
 				<Row
 					key={agent.id}
 					agent={agent}
-					view={props.view}
 					now={props.now}
 					selected={lookingAt(agent)}
 					level={level}
@@ -153,6 +184,8 @@ export const AgentRow = (props: {
 		</>
 	);
 };
+
+export const AgentRow = memo(AgentRowView);
 
 /**
  * The faint lines beside a started row, one for each level it sits below
@@ -169,16 +202,37 @@ const Guides = ({ level }: { level: number }) =>
 		/>
 	));
 
-const Row = ({
+/** What a row shows from the rest of the view. */
+type RowFacts = {
+	readonly meta: RowMeta;
+	readonly loading: LocalLoading | null;
+	/** The link an inbox change waits to go out through, by name. */
+	readonly waiting: string | undefined;
+	/** The connection dot's look, which the dot reads again as it draws. */
+	readonly connection: ConnectionLook;
+};
+
+const rowFacts = (view: ViewState, agent: Agent, now: Timestamp): RowFacts => ({
+	meta: agentRowMeta(view, agent, now),
+	loading: localLoading(view, agent),
+	waiting: waitingFor(view, agent.id)?.name,
+	connection: agentConnectionLook(agent, agentLinkContext(view, agent)),
+});
+
+const sameFacts = (a: RowFacts, b: RowFacts): boolean =>
+	shallow(a.meta, b.meta) &&
+	shallow(a.loading, b.loading) &&
+	a.waiting === b.waiting &&
+	a.connection === b.connection;
+
+const RowView = ({
 	agent,
-	view,
 	now,
 	selected,
 	pinned = false,
 	level = 0,
 }: {
 	agent: Agent;
-	view: ViewState;
 	now: Timestamp;
 	selected: boolean;
 	pinned?: boolean;
@@ -189,12 +243,13 @@ const Row = ({
 	const services = useServices();
 	const picked = useUi((s) => s.picked.has(agent.id));
 	const look = agentLook(agent, now);
-	const meta = agentRowMeta(view, agent, now);
-	const loading = localLoading(view, agent);
+	const { meta, loading, waiting } = useViewKept((view) => rowFacts(view, agent, now), sameFacts);
+	// The dots read the latest view. The row redraws when the connection dot's
+	// look changes, and an open card follows every change on its own clock.
+	const latest = () => services.view.getState().view;
 	const inbox = inboxOf(agent);
 	const snoozedUntil = isSnoozed(inbox, now) ? inbox.snoozed_until : null;
 	const woke = inbox.woke_at !== null && snoozedUntil === null && inbox.settled === null;
-	const waiting = waitingFor(view, agent.id);
 	// A quote dragged from a timeline onto the row goes to its composer.
 	const quoteDrop = useQuoteDrop<HTMLButtonElement>(
 		agent.control === "observed" ? null : agent.id
@@ -234,7 +289,7 @@ const Row = ({
 		return (
 			<div style={indent} className={cn(ROW, "bg-accent")}>
 				<Guides level={level} />
-				<AgentActivityDot agent={agent} view={view} now={now} />
+				<AgentActivityDot agent={agent} view={latest} now={now} />
 				<RenameInput
 					title={title}
 					label={t("Agent name")}
@@ -288,7 +343,7 @@ const Row = ({
 						style={{ left: 6 + level * LEVEL_INDENT }}
 					/>
 				) : null}
-				<AgentActivityDot agent={agent} view={view} now={now} />
+				<AgentActivityDot agent={agent} view={latest} now={now} />
 				{/* The usage chip shows whole or not at all: once the title would
 				    drop below 40% of the row the chip wraps onto a second line this
 				    box hides, and the title takes its room. */}
@@ -356,17 +411,19 @@ const Row = ({
 				{waiting ? (
 					// The change shows already, but the device hasn't taken it.
 					<span
-						title={t("Waiting for {{name}}", { name: waiting.name })}
+						title={t("Waiting for {{name}}", { name: waiting })}
 						className="shrink-0 text-muted-foreground"
 					>
 						<CloudUpload aria-hidden size={11} strokeWidth={2.2} />
 						<span className="sr-only">
-							{t(", waiting for {{name}}", { name: waiting.name })}
+							{t(", waiting for {{name}}", { name: waiting })}
 						</span>
 					</span>
 				) : null}
-				<AgentConnectionDot agent={agent} view={view} now={now} />
+				<AgentConnectionDot agent={agent} view={latest} />
 			</button>
 		</RowMenu>
 	);
 };
+
+const Row = memo(RowView);

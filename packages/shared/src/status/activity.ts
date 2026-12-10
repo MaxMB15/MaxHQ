@@ -23,7 +23,7 @@ import { agentLinkContext, childrenOf } from "../view/select";
 import { commandWaits } from "../terminal/select";
 
 import type { Fact, HoverCard } from "./card";
-import { agentConnection, type ConnectionLook } from "./connection";
+import { agentConnectionLook, type ConnectionLook } from "./connection";
 import {
 	askTitle,
 	formatAgo,
@@ -609,7 +609,7 @@ export const agentRowMeta = (view: ViewState, agent: Agent, now: Timestamp): Row
 				agent,
 				childrenOf(view, agent.id),
 				now,
-				agentConnection(agent, agentLinkContext(view, agent), now).look
+				agentConnectionLook(agent, agentLinkContext(view, agent))
 			);
 
 /** A sub-agent's status in the slide-out panel. */

@@ -8,8 +8,10 @@ import { agent, device, link, MIN, network, NOW } from "../test/build";
 
 import {
 	agentConnection,
+	agentConnectionLook,
 	CONNECTION_LABEL,
 	deviceConnection,
+	deviceLook,
 	linkChecks,
 	networkAddress,
 	worstLook,
@@ -198,6 +200,47 @@ describe("agent connection", () => {
 			agentConnection(agent({ id: "a", asleep: true }), ctx, NOW).look,
 		]);
 		expect([...looks].sort()).toEqual(Object.keys(CONNECTION_LABEL).sort());
+	});
+});
+
+describe("the dot alone", () => {
+	// Lists that redraw often take the dot without its hover, so the two must
+	// never disagree.
+	const bastion = (state: LinkState) => link({ id: "bastion", state });
+	const contexts = [
+		...states.map(([state]) => ({ link: nl(state) })),
+		{
+			link: link({ id: "inner", state: { state: "unknown" } }),
+			jumpHosts: [bastion({ state: "unreachable", reason: "offline", last_seen: null })],
+		},
+		{
+			link: link({ id: "inner", state: { state: "unknown" } }),
+			jumpHosts: [bastion({ state: "connecting", step: "dialing", attempt: 1 })],
+		},
+		...(["asking", "different"] as const).map((claim) => ({
+			link: {
+				...nl({ state: "connected", since: NOW - MIN }),
+				claim: { device: "dev-nl", known_by: null, state: claim, since: NOW - MIN },
+			},
+		})),
+	];
+	const agents = [
+		agent({ id: "a" }),
+		agent({ id: "a", asleep: true }),
+		agent({ id: "a", link: { state: "down", reason: "exited", since: null } }),
+		agent({ id: "a", link: { state: "unknown" } }),
+	];
+
+	it("matches the device's dot with its hover", () => {
+		for (const ctx of contexts) expect(deviceLook(ctx)).toBe(deviceConnection(ctx, NOW).look);
+	});
+
+	it("matches the agent's dot with its hover", () => {
+		for (const a of agents) {
+			expect(agentConnectionLook(a, undefined)).toBe(agentConnection(a, undefined, NOW).look);
+			for (const ctx of contexts)
+				expect(agentConnectionLook(a, ctx)).toBe(agentConnection(a, ctx, NOW).look);
+		}
 	});
 });
 
