@@ -563,6 +563,24 @@ fn simple() {
 }
 
 #[test]
+fn the_session_update_lists_the_agents_commands() {
+    let mut run = Run::turning(PROMPTS[0]);
+    run.feed_all(&live_turns()[0]);
+    let fx = run.take();
+    let [(agent, commands)] = fx.commands.as_slice() else {
+        panic!("one list: {:?}", fx.commands);
+    };
+    assert_eq!(*agent, lead());
+    assert_eq!(
+        commands
+            .iter()
+            .map(|command| command.name.as_str())
+            .collect::<Vec<_>>(),
+        ["review", "simplify"]
+    );
+}
+
+#[test]
 fn recorded_tools_and_a_permission() {
     let mut run = Run::turning(PROMPTS[0]);
     run.feed_all(&live_turns()[0]);

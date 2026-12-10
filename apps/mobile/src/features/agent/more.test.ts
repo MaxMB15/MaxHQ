@@ -22,6 +22,7 @@ import { createViewStore } from "@maxhq/shared/view/store";
 import type { Choice, SheetPage } from "../../ui/choose";
 import { chipLook } from "./limits";
 import {
+	commandOffers,
 	copyOutSheet,
 	createRenameDialog,
 	effortPick,
@@ -597,5 +598,24 @@ describe("the rename dialog", () => {
 			"Couldn't rename Fix the flaky test. Couldn't store the name."
 		);
 		expect(shownTitle(renames.store.getState(), current())).toBe("Fix the flaky test");
+	});
+});
+
+describe("commandOffers", () => {
+	it("lets `/` open the pages More offers for the agent, and New agent always", () => {
+		const { view, agent: target } = controls();
+		expect(commandOffers(view, target)).toEqual({
+			model: true,
+			effort: false,
+			permission: true,
+			newAgent: true,
+		});
+		const now = atEffort(EFFORT_SINCE);
+		expect(commandOffers(now.view, now.agent).effort).toBe(true);
+		const watched = controls({ control: "observed", permission: null, session: null });
+		expect(commandOffers(watched.view, watched.agent)).toMatchObject({
+			model: false,
+			permission: false,
+		});
 	});
 });

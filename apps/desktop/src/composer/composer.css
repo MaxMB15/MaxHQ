@@ -31,6 +31,13 @@
 	pointer-events: none;
 }
 
+/* What a picked slash command takes, dimmed after it until you type. */
+.composer-editor .composer-command-hint {
+	color: var(--subtle-foreground);
+	pointer-events: none;
+	user-select: none;
+}
+
 /* A pill in text that can change takes a press to drag it somewhere else. */
 .composer-editor[contenteditable="true"] .pill-host .pill {
 	cursor: grab;

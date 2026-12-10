@@ -4,19 +4,21 @@
 
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: finding the menu
 // trigger in a draft. The
-// `@`, `#` and `$` menus are kept, since MaxHQ has no slash menu yet, and a
-// menu never opens inside code. Any currency sign opens the skills menu,
-// unless the word is an amount of money or has a second sign, as `$$` and
-// `$x^2$` do, which are math. The range covers the whole word, so with the
-// caret inside `#123` the menu replaces all of it.
+// `@`, `#` and `$` menus are kept, `/` opens the agent's commands only as
+// the message's first word, and a menu never opens inside code. Any
+// currency sign opens the skills menu, unless the word is an amount of
+// money or has a second sign, as `$$` and `$x^2$` do, which are math. The
+// range covers the whole word, so with the caret inside `#123` the menu
+// replaces all of it.
 
 import { codeSpans, inCode } from "./draft";
 
 /**
  * Which menu a word opens: `@` for files, folders and agents, `#` for pull
- * requests and issues, and `$` for skills.
+ * requests and issues, `$` for skills, and `/` at the start for the
+ * agent's commands.
  */
-export type TriggerKind = "path" | "git-item" | "skill";
+export type TriggerKind = "path" | "git-item" | "skill" | "command";
 
 /** The word that opens a menu, and what it asks for. */
 export type Trigger = {
@@ -70,5 +72,12 @@ export const detectTrigger = (text: string, cursorInput: number): Trigger | null
 	}
 	if (word.startsWith("@"))
 		return { kind: "path", query: word.slice(1), rangeStart: start, rangeEnd: end };
+	// A command is the message's first word, as the CLI reads it, and a
+	// second slash makes it a path such as `/usr/bin`.
+	if (word.startsWith("/") && text.slice(0, start).trim() === "") {
+		const query = word.slice(1);
+		if (query.includes("/")) return null;
+		return { kind: "command", query, rangeStart: start, rangeEnd: end };
+	}
 	return null;
 };

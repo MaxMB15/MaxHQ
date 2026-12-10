@@ -352,6 +352,9 @@ impl Manager {
         for (account, models) in fx.models {
             self.hub.set_models(account, models);
         }
+        for (agent, commands) in fx.commands {
+            self.hub.set_commands(agent, commands);
+        }
         for (account, features) in fx.features {
             crate::acp_agents::found(account, features);
         }

@@ -56,7 +56,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 86 as const;
+export const PROTOCOL_VERSION = 87 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -1067,6 +1067,20 @@ export type AgentAt = {
 	device: DeviceId,
 	/**  The agent. */
 	agent: AgentId,
+};
+
+/**
+ *  The slash commands one agent's CLI offers, in the CLI's order. Since
+ *  [`crate::message::SLASH_COMMANDS_SINCE`].
+ */
+export type AgentCommands = {
+	/**  The agent. */
+	agent: AgentId,
+	/**
+	 *  What it offers. One this build can't read, such as one that runs a
+	 *  newer kind of action, is left out.
+	 */
+	commands: SlashCommand[],
 };
 
 /**
@@ -4548,6 +4562,43 @@ export type CommandRules = {
 	edits?: EditKind[],
 };
 
+/**  What picking a slash command does. */
+export type CommandRun = 
+/**
+ *  Its name goes in the box as `/name `, and it's sent as a message
+ *  with whatever you type after it.
+ */
+"text" | 
+/**
+ *  Opens the model picker, which keeps MaxHQ's choice and the CLI's in
+ *  step.
+ */
+"model" | 
+/**  Opens the effort picker. */
+"effort" | 
+/**  Opens the permission mode picker. */
+"permission" | 
+/**
+ *  Starts a new agent in the project. The CLI's own would start a
+ *  session this agent doesn't follow.
+ */
+"new_agent";
+
+/**  Where a slash command comes from. */
+export type CommandSource = 
+/**  The CLI's own. */
+"built_in" | 
+/**  The project's, from a file in its folder. */
+"project" | 
+/**  Yours, from your home folder. */
+"user" | 
+/**  A plugin's. */
+"plugin" | 
+/**  A skill the CLI offers as a command. */
+"skill" | 
+/**  A prompt an MCP server offers. */
+"mcp";
+
 /**  How far a connection attempt has got. */
 export type ConnectStep = 
 /**  Opening the transport. */
@@ -5853,7 +5904,14 @@ export type Entity =
  */
 {
 	entity: "agent_controls",
-} & AgentControls;
+} & AgentControls | 
+/**
+ *  The slash commands an agent's CLI offers. Since
+ *  [`crate::message::SLASH_COMMANDS_SINCE`].
+ */
+{
+	entity: "agent_commands",
+} & AgentCommands;
 
 /**  Names one entity, for removal and lookup. */
 export type EntityKey = 
@@ -5961,7 +6019,9 @@ export type EntityKey =
 /**  A device's local models, named by the device. */
 { entity: "local_models"; id: DeviceId } | 
 /**  A device's control grants, named by the device. */
-{ entity: "agent_controls"; id: DeviceId };
+{ entity: "agent_controls"; id: DeviceId } | 
+/**  An agent's slash commands, named by the agent. */
+{ entity: "agent_commands"; id: AgentId };
 
 /**  What a [`ManifestEntry`] is. */
 export type EntryKind = 
@@ -12443,6 +12503,22 @@ export type SkillSource = {
 
 /**  A git repo or local folder the skill library takes skills from. */
 export type SkillSourceId = string;
+
+/**  One slash command. */
+export type SlashCommand = {
+	/**  Its name without the slash, such as `compact`. */
+	name: string,
+	/**  Other names the CLI takes for it, which the menu matches too. */
+	aliases?: string[],
+	/**  What it does, as the CLI says, cut short when the CLI says a lot. */
+	description: string,
+	/**  What it takes after its name, such as `[instructions]`, or none. */
+	hint?: string | null,
+	/**  Where it comes from. */
+	source: CommandSource,
+	/**  What picking it does. */
+	run: CommandRun,
+};
 
 /**  The whole state at one sequence number. */
 export type Snapshot = {

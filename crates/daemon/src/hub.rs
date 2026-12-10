@@ -36,6 +36,7 @@ use maxhq_protocol::model::{
     DEFAULT_MEMORY_ITEMS, DEFAULT_RESET_NOTICE_HOURS,
 };
 use maxhq_protocol::pulls::{PullKey, PullLink};
+use maxhq_protocol::slash::{AgentCommands, SlashCommand};
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey, Seq, Snapshot};
 use maxhq_protocol::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -315,7 +316,7 @@ impl Hub {
     /// here is held from then on, until it's removed here.
     pub fn apply_held(&self, changes: impl IntoIterator<Item = Change>) {
         let mut state = self.lock();
-        let changes: Vec<Change> = changes
+        let mut changes: Vec<Change> = changes
             .into_iter()
             .map(|change| {
                 match &change {
@@ -335,6 +336,19 @@ impl Hub {
                 state.rewrite(change)
             })
             .collect();
+        // An agent's commands go with it.
+        let gone: Vec<Change> = changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::Remove {
+                    key: EntityKey::Agent(agent),
+                } => Some(Change::Remove {
+                    key: EntityKey::AgentCommands(*agent),
+                }),
+                _ => None,
+            })
+            .collect();
+        changes.extend(gone);
         let delta = state.store.apply(changes);
         self.publish(delta);
     }
@@ -491,6 +505,19 @@ impl Hub {
         }
         state.from_clis.entry(account).or_default().models = models;
         self.refresh_account(&mut state, account);
+    }
+
+    /// Shows the slash commands an agent's CLI offers, in place of what it
+    /// offered before. Nothing shows for an agent you deleted.
+    pub fn set_commands(&self, agent: AgentId, commands: Vec<SlashCommand>) {
+        let mut state = self.lock();
+        if state.deleted.contains(&agent) {
+            return;
+        }
+        let delta = state.store.apply([Change::Upsert {
+            value: Entity::AgentCommands(AgentCommands { agent, commands }),
+        }]);
+        self.publish(delta);
     }
 
     /// Puts back the models each account's CLI listed before `maxd`
@@ -1069,6 +1096,7 @@ fn is_deleted(deleted: &HashSet<AgentId>, entity: &Entity) -> bool {
             deleted.contains(&agent.id) || agent.parent.is_some_and(|lead| deleted.contains(&lead))
         }
         Entity::Attention(event) => deleted.contains(&event.agent),
+        Entity::AgentCommands(commands) => deleted.contains(&commands.agent),
         _ => false,
     }
 }

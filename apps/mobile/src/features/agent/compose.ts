@@ -13,7 +13,8 @@
 import { t } from "@maxhq/shared/i18n";
 
 import { SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
-import type { Activity, Agent, AgentId, SendMode } from "@maxhq/shared/bindings";
+import type { Activity, Agent, AgentId, SendMode, SlashCommand } from "@maxhq/shared/bindings";
+import { commandHint } from "@maxhq/shared/composer/commands";
 import {
 	BUSY_SEND_WORDS,
 	type BusySend,
@@ -86,6 +87,19 @@ export const otherSend = (
 	return mode === "interrupt"
 		? { mode, label: SKIP_WORDS.sendNow, hint: SKIP_WORDS.sendNowTip }
 		: { mode, label: BUSY_SEND_WORDS[mode].label, hint: BUSY_SEND_WORDS[mode].line };
+};
+
+/**
+ * The line under the box after a picked command, `/review [instructions]`,
+ * which says what it takes until you type after it. A text field can't
+ * dim part of its own text, so the hint shows where the send hint goes.
+ */
+export const commandLine = (
+	text: string,
+	commands: readonly SlashCommand[] | null
+): string | null => {
+	const hint = commands ? commandHint(text, commands) : null;
+	return hint === null ? null : `${text.trim()} ${hint}`;
 };
 
 /** Where the box keeps what you typed for an agent, so it stays with that agent. */

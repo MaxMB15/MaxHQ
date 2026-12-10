@@ -30,6 +30,7 @@ use maxhq_protocol::ids::{
 };
 use maxhq_protocol::message::{ActionOutcome, AgentSpec, SendMode};
 use maxhq_protocol::model::{Agent, CommandRule, EditKind, ModelChoice, PermissionMode, Usage};
+use maxhq_protocol::slash::SlashCommand;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{AttachmentRef, ItemId, TimelineEvent, TimelineItem};
 use maxhq_protocol::Secret;
@@ -42,6 +43,7 @@ pub mod cursor;
 pub mod local;
 pub mod pictures;
 pub mod programs;
+pub mod slash;
 
 /// A process for the holder to start.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -477,6 +479,9 @@ pub struct Effects {
     pub models: Vec<(AccountId, Vec<ModelChoice>)>,
     /// What an ACP agent's CLI said it can do, for its account.
     pub features: Vec<(AccountId, AcpFeatures)>,
+    /// The slash commands an agent's CLI offers, replacing what it offered
+    /// before.
+    pub commands: Vec<(AgentId, Vec<SlashCommand>)>,
     /// Outcomes for actions, by the client's key.
     pub results: Vec<(IdempotencyKey, ActionOutcome)>,
     /// Calls to MaxHQ's own tools to run off the loop. Each one's outcome

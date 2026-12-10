@@ -7,10 +7,12 @@
 // opens the menu the desktop's box opens for it, above the keyboard, and a
 // pick puts the pill in its place. The composer, the answer fields and the
 // dispatcher's box each say which words open a menu, whose folder and repo
-// it searches, which agents and notes `@` names, and what a picked file
-// becomes, as the desktop's pill-menu.tsx takes them.
+// it searches, which agents and notes `@` names, what a picked file
+// becomes, and which commands `/` lists and what the ones MaxHQ runs do,
+// as the desktop's pill-menu.tsx takes them.
 
-import type { Agent, AgentId, DeviceId, ProjectId } from "@maxhq/shared/bindings";
+import type { Agent, AgentId, CommandRun, DeviceId, ProjectId } from "@maxhq/shared/bindings";
+import type { CommandFeed, CommandOffers } from "@maxhq/shared/composer/commands";
 import { menuPick, type MenuOption, menuWord, useMenuContents } from "@maxhq/shared/composer/menu";
 import {
 	type AgentRef,
@@ -87,6 +89,12 @@ export type PillFieldSetup = {
 	readonly agentPill: (agent: Agent) => AgentRef | null;
 	/** The agent pills that go at Control, which show in their own shade. */
 	readonly controls?: ReadonlySet<PlacedPill>;
+	/** The commands `/` lists, where `kinds` has it. */
+	readonly commands?: CommandFeed;
+	/** The controls a command MaxHQ runs may open; the rest stay out of the list. */
+	readonly offers?: CommandOffers;
+	/** Runs a picked command MaxHQ runs in the CLI's place, once its word is gone. */
+	readonly onCommand?: (run: Exclude<CommandRun, "text">) => void;
 };
 
 export type PillField = {
@@ -133,6 +141,9 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 		agentsOn,
 		agentPill,
 		controls,
+		commands,
+		offers,
+		onCommand,
 	} = setup;
 	const { source } = useServices();
 	const view = useView((state) => state.view);
@@ -242,6 +253,8 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 		trigger: menu,
 		keep,
 		skills,
+		commands,
+		offers,
 	});
 
 	const pick = (option: MenuOption) => {
@@ -265,6 +278,7 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 					chosen.spaced
 				)
 			);
+		if (chosen.run) onCommand?.(chosen.run);
 	};
 
 	const insert = (inserted: readonly Segment[]) => {

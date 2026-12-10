@@ -2019,5 +2019,11 @@
 	"setting {{name}} to compact at {{point}}": "hacer que {{name}} compacte en {{point}}",
 	"Enter a point from {{min}} to {{max}}.": "Introduce un punto de {{min}} a {{max}}.",
 	"Thousands of tokens, from {{min}} to {{max}}.": "Miles de tokens, de {{min}} a {{max}}.",
-	"Tokens": "Tokens"
+	"Tokens": "Tokens",
+	"Commands": "Comandos",
+	"No commands match": "Ningún comando coincide",
+	"User": "Usuario",
+	"MCP": "MCP",
+	"Commands show once the agent has started": "Los comandos aparecen cuando el agente haya empezado",
+	"From an earlier session": "De una sesión anterior"
 }

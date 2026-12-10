@@ -140,6 +140,15 @@ export type PickerSearch = {
 	readonly empty: ReactNode;
 };
 
+/**
+ * A picker's menu opened from outside it, such as by a slash command, with
+ * what it says as it opens and shuts. Left out, the picker opens itself.
+ */
+export type PickerOpen = {
+	readonly open: boolean;
+	readonly onOpenChange: (open: boolean) => void;
+};
+
 const SEARCH_FIELD =
 	"mb-[5px] h-7 w-full shrink-0 rounded-[6px] border border-input bg-card px-2 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus:border-ring";
 
@@ -150,6 +159,7 @@ export const Picker = ({
 	fold = null,
 	tip = null,
 	search = null,
+	opens,
 	children,
 }: {
 	/** Its accessible name, which says what the trigger shows in full. */
@@ -161,11 +171,12 @@ export const Picker = ({
 	tip?: ReactNode;
 	/** A search field at the top of its menu, or null for none. */
 	search?: PickerSearch | null;
+	opens?: PickerOpen;
 	children: ReactNode;
 }) => {
 	useI18n();
 	const menu = (
-		<Menu.Root>
+		<Menu.Root open={opens?.open} onOpenChange={opens?.onOpenChange}>
 			<Tooltip content={tip}>
 				<Menu.Trigger
 					className={cn(
@@ -340,6 +351,7 @@ export const ModelPicker = ({
 	place = "footer",
 	folded = false,
 	local,
+	opens,
 	onPick,
 }: {
 	kind: AgentKind;
@@ -350,6 +362,7 @@ export const ModelPicker = ({
 	place?: PickerPlace;
 	folded?: boolean;
 	local?: LocalMenu;
+	opens?: PickerOpen;
 	onPick?: (model: string, account?: AccountId) => void;
 }) => {
 	useI18n();
@@ -425,6 +438,7 @@ export const ModelPicker = ({
 			place={place}
 			fold={cut ? "shrink" : null}
 			tip={tip}
+			opens={opens}
 			search={
 				searching
 					? {
@@ -499,12 +513,14 @@ export const PermissionPicker = ({
 	acp,
 	permission,
 	folded = false,
+	opens,
 	onPick,
 }: {
 	vendor: Vendor;
 	acp?: AcpFeatures | null;
 	permission: AgentPermission;
 	folded?: boolean;
+	opens?: PickerOpen;
 	onPick: (mode: PermissionMode) => void;
 }) => {
 	useI18n();
@@ -516,6 +532,7 @@ export const PermissionPicker = ({
 			label={label}
 			fold={folded ? "icon" : null}
 			tip={folded ? label : null}
+			opens={opens}
 			trigger={
 				<>
 					<Shield aria-hidden className="size-[13px]" strokeWidth={2} />

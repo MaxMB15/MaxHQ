@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { AgentId, NoteId, ProjectId } from "../bindings";
+import type { AgentId, NoteId, ProjectId, SlashCommand } from "../bindings";
 import type { AgentRef, GitItemRef } from "../pills/draft";
 import type { SkillFeed } from "../skills/feed";
 import { agent } from "../test/build";
@@ -11,6 +11,7 @@ import type { NoteChoice } from "../view/notes";
 
 import {
 	FINDS_EVERYTHING,
+	groupAside,
 	groupName,
 	menuContents,
 	type MenuInputs,
@@ -100,6 +101,39 @@ describe("menuContents", () => {
 		]);
 	});
 
+	it("offers the agent's commands for /, without those whose control the box hasn't", () => {
+		const commands: SlashCommand[] = [
+			{ name: "compact", description: "Compact", source: "built_in", run: "text" },
+			{ name: "model", description: "Set the model", source: "built_in", run: "model" },
+		];
+		const contents = menuContents(
+			inputs({
+				trigger: { kind: "command", query: "" },
+				commands: { commands, borrowed: false },
+				offers: { model: false, effort: false, permission: false, newAgent: false },
+			}),
+			null
+		);
+		expect(contents).toEqual({
+			options: [{ kind: "command", command: commands[0] }],
+			loading: false,
+			notice: null,
+			borrowed: false,
+		});
+		expect(groupAside("command", contents)).toBe("1 command");
+		expect(groupAside("command", { ...contents, borrowed: true })).toBe(
+			"From an earlier session · 1 command"
+		);
+		expect(groupAside("skill", contents)).toBeNull();
+		expect(menuLooks(inputs({ trigger: { kind: "command", query: "" } }))).toBe(false);
+	});
+
+	it("says commands come once the agent has started", () => {
+		const contents = menuContents(inputs({ trigger: { kind: "command", query: "" } }), null);
+		expect(contents.options).toEqual([]);
+		expect(contents.notice).toBe("Commands show once the agent has started");
+	});
+
 	it("offers nothing with no menu open", () => {
 		expect(menuContents(inputs({ trigger: null }), null).options).toEqual([]);
 	});
@@ -148,6 +182,27 @@ describe("menuPick", () => {
 		expect(chosen.segments).toBeNull();
 	});
 
+	it("puts a command in as text, spaced, or runs MaxHQ's control and takes the word out", () => {
+		const text: SlashCommand = {
+			name: "compact",
+			description: "",
+			source: "built_in",
+			run: "text",
+		};
+		expect(menuPick({ kind: "command", command: text }, ways)).toEqual({
+			segments: [{ type: "text", text: "/compact" }],
+			spaced: true,
+			seed: null,
+			keep: null,
+			run: null,
+		});
+		const model: SlashCommand = { ...text, name: "model", run: "model" };
+		expect(menuPick({ kind: "command", command: model }, ways)).toMatchObject({
+			segments: [],
+			run: "model",
+		});
+	});
+
 	it("keeps a number as text", () => {
 		expect(menuPick({ kind: "keep", number: 7 }, ways)).toMatchObject({
 			segments: null,
@@ -186,5 +241,8 @@ describe("menu words", () => {
 		expect(menuStatus("path", empty, { files: false, notes: false })).toBe("No agents match");
 		expect(menuStatus("skill", { ...empty, loading: true })).toBe("Searching");
 		expect(menuLabel("path", FINDS_EVERYTHING)).toBe("Files, folders, agents and notes");
+		expect(menuStatus("command", empty)).toBe("No commands match");
+		expect(menuLabel("command", FINDS_EVERYTHING)).toBe("Commands");
+		expect(groupName("command")).toBe("Commands");
 	});
 });

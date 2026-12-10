@@ -6,9 +6,12 @@
 // which words open a menu, whose folder and repo it searches, which agents
 // and notes `@` names, and what a picked file becomes. Escape shuts the
 // menu for its word, which stays shut until the word changes. What each
-// menu offers, and what a pick puts in, are shared with the phone.
+// menu offers, and what a pick puts in, are shared with the phone. A slash
+// command MaxHQ runs itself takes its word out and hands its control to
+// the box, which opens it.
 
-import type { Agent, AgentId, DeviceId, ProjectId } from "@maxhq/shared/bindings";
+import type { Agent, AgentId, CommandRun, DeviceId, ProjectId } from "@maxhq/shared/bindings";
+import type { CommandFeed, CommandOffers } from "@maxhq/shared/composer/commands";
 import { menuPick, menuWord } from "@maxhq/shared/composer/menu";
 import { type AgentRef, gitKey, type Segment } from "@maxhq/shared/pills/draft";
 import { type GitPillsStore, shownItem } from "@maxhq/shared/pills/git-pills";
@@ -48,6 +51,10 @@ export type PillMenuSetup = {
 	readonly agentPill: (agent: Agent) => AgentRef | null;
 	/** Whether the menu opens below the box. */
 	readonly below?: boolean;
+	/** What the `/` menu lists, which of MaxHQ's controls its commands open, and what opens one. */
+	readonly commands?: CommandFeed;
+	readonly offers?: CommandOffers;
+	readonly onCommand?: (run: Exclude<CommandRun, "text">) => void;
 };
 
 export type PillMenu = {
@@ -121,6 +128,8 @@ export const usePillMenu = (setup: PillMenuSetup): PillMenu => {
 		trigger: menu,
 		keep,
 		skills,
+		commands: setup.commands,
+		offers: setup.offers,
 	});
 	const menuKey = `${word}:${contents.options.length}`;
 	const activeIndex = active?.menu === menuKey ? active.index : 0;
@@ -138,6 +147,7 @@ export const usePillMenu = (setup: PillMenuSetup): PillMenu => {
 			setDismissed(word);
 		}
 		if (chosen.segments) editor.current.replaceRange(from, to, chosen.segments, chosen.spaced);
+		if (chosen.run) setup.onCommand?.(chosen.run);
 	};
 
 	const onKey = (key: MenuKey): boolean => {

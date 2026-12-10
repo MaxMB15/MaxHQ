@@ -3347,6 +3347,27 @@
         "agent"
       ]
     },
+    "AgentCommands": {
+      "description": "The slash commands one agent's CLI offers, in the CLI's order. Since\n[`crate::message::SLASH_COMMANDS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "commands": {
+          "description": "What it offers. One this build can't read, such as one that runs a\nnewer kind of action, is left out.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SlashCommand"
+          }
+        }
+      },
+      "required": [
+        "agent",
+        "commands"
+      ]
+    },
     "AgentControls": {
       "description": "The control grants a device holds for the agents it runs, one entity\nper device. The holder's device publishes a grant, and so does the\ntarget's when it runs on another one. Since\n[`crate::message::AGENT_ACCESS_SINCE`].",
       "type": "object",
@@ -5453,6 +5474,71 @@
         "project",
         "device",
         "rules"
+      ]
+    },
+    "CommandRun": {
+      "description": "What picking a slash command does.",
+      "oneOf": [
+        {
+          "description": "Its name goes in the box as `/name `, and it's sent as a message\nwith whatever you type after it.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "Opens the model picker, which keeps MaxHQ's choice and the CLI's in\nstep.",
+          "type": "string",
+          "const": "model"
+        },
+        {
+          "description": "Opens the effort picker.",
+          "type": "string",
+          "const": "effort"
+        },
+        {
+          "description": "Opens the permission mode picker.",
+          "type": "string",
+          "const": "permission"
+        },
+        {
+          "description": "Starts a new agent in the project. The CLI's own would start a\nsession this agent doesn't follow.",
+          "type": "string",
+          "const": "new_agent"
+        }
+      ]
+    },
+    "CommandSource": {
+      "description": "Where a slash command comes from.",
+      "oneOf": [
+        {
+          "description": "The CLI's own.",
+          "type": "string",
+          "const": "built_in"
+        },
+        {
+          "description": "The project's, from a file in its folder.",
+          "type": "string",
+          "const": "project"
+        },
+        {
+          "description": "Yours, from your home folder.",
+          "type": "string",
+          "const": "user"
+        },
+        {
+          "description": "A plugin's.",
+          "type": "string",
+          "const": "plugin"
+        },
+        {
+          "description": "A skill the CLI offers as a command.",
+          "type": "string",
+          "const": "skill"
+        },
+        {
+          "description": "A prompt an MCP server offers.",
+          "type": "string",
+          "const": "mcp"
+        }
       ]
     },
     "ConnectStep": {
@@ -8425,6 +8511,20 @@
           "required": [
             "entity"
           ]
+        },
+        {
+          "description": "The slash commands an agent's CLI offers. Since\n[`crate::message::SLASH_COMMANDS_SINCE`].",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "agent_commands"
+            }
+          },
+          "$ref": "#/$defs/AgentCommands",
+          "required": [
+            "entity"
+          ]
         }
       ]
     },
@@ -9174,6 +9274,23 @@
             },
             "id": {
               "$ref": "#/$defs/DeviceId"
+            }
+          },
+          "required": [
+            "entity",
+            "id"
+          ]
+        },
+        {
+          "description": "An agent's slash commands, named by the agent.",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "agent_commands"
+            },
+            "id": {
+              "$ref": "#/$defs/AgentId"
             }
           },
           "required": [
@@ -19020,6 +19137,48 @@
       "description": "A git repo or local folder the skill library takes skills from.",
       "type": "string",
       "format": "uuid"
+    },
+    "SlashCommand": {
+      "description": "One slash command.",
+      "type": "object",
+      "properties": {
+        "aliases": {
+          "description": "Other names the CLI takes for it, which the menu matches too.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "description": "What it does, as the CLI says, cut short when the CLI says a lot.",
+          "type": "string"
+        },
+        "hint": {
+          "description": "What it takes after its name, such as `[instructions]`, or none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Its name without the slash, such as `compact`.",
+          "type": "string"
+        },
+        "run": {
+          "description": "What picking it does.",
+          "$ref": "#/$defs/CommandRun"
+        },
+        "source": {
+          "description": "Where it comes from.",
+          "$ref": "#/$defs/CommandSource"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "source",
+        "run"
+      ]
     },
     "Snapshot": {
       "description": "The whole state at one sequence number.",

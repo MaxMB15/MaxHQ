@@ -9,6 +9,7 @@ import {
 	NOTE_PILLS_SINCE,
 	type NoteSummary,
 	type NoteVersion,
+	type SlashCommand,
 } from "@maxhq/shared/bindings";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { type GitItemRef, type NoteRef, OBJECT_MARK as MARK } from "@maxhq/shared/pills/draft";
@@ -192,12 +193,6 @@ describe("the @ menu", () => {
 		await new Promise((done) => setTimeout(done, 250));
 		expect(screen.queryByRole("listbox")).toBeNull();
 		expect(source.findPaths).not.toHaveBeenCalled();
-	});
-
-	it("leaves / as text", async () => {
-		const { textbox } = await setup();
-		await type(textbox, "/review");
-		expect(screen.queryByRole("listbox")).toBeNull();
 	});
 });
 
@@ -506,5 +501,105 @@ describe("the $ menu", () => {
 			"This agent's device doesn't list skills"
 		);
 		expect(scan).not.toHaveBeenCalled();
+	});
+});
+
+const slash = (name: string, over: Partial<SlashCommand> = {}): SlashCommand => ({
+	name,
+	description: "",
+	source: "built_in",
+	run: "text",
+	...over,
+});
+
+/** What the agent's CLI says it offers. */
+const COMMANDS: SlashCommand[] = [
+	slash("compact", { description: "Clear the history but keep a summary", hint: "[focus]" }),
+	slash("context", { description: "Show what fills the context" }),
+	slash("permissions", { run: "permission", description: "Set what the agent may do" }),
+	slash("review-pr", { source: "project", description: "Review a pull request" }),
+];
+
+/** The composer once the agent's CLI has listed its commands. */
+const setupCommands = async () => {
+	const composer = await setup();
+	composer.upsert([{ entity: "agent_commands", agent: AGENT, commands: COMMANDS }]);
+	return composer;
+};
+
+describe("the / menu", () => {
+	it("lists the agent's own commands, tagging the ones it didn't ship with", async () => {
+		const { textbox } = await setupCommands();
+		await type(textbox, "/");
+		const list = await menu(/^Commands$/);
+		expect(options(list)).toEqual([
+			"/compact[focus]Clear the history but keep a summary",
+			"/contextShow what fills the context",
+			"/permissionsSet what the agent may do",
+			"/review-prReview a pull requestProject",
+		]);
+		expect(within(list).getByText("4 commands")).toBeInTheDocument();
+	});
+
+	it("narrows as you type, by name before description", async () => {
+		const { textbox } = await setupCommands();
+		await type(textbox, "/con");
+		const list = await menu(/^Commands$/);
+		expect(options(list)).toEqual(["/contextShow what fills the context"]);
+		await type(textbox, "zz");
+		await waitFor(() =>
+			expect(within(list).getByRole("status")).toHaveTextContent("No commands match")
+		);
+		expect(within(list).queryAllByRole("option")).toEqual([]);
+	});
+
+	it("puts the pick in as /name and shows what it takes until you type", async () => {
+		const { textbox } = await setupCommands();
+		await type(textbox, "/");
+		await menu(/^Commands$/);
+		key(textbox, "ArrowDown");
+		key(textbox, "ArrowUp");
+		key(textbox, "Enter");
+		await waitFor(() => expect(textIn(textbox)).toBe("/compact "));
+		expect(screen.queryByRole("listbox")).toBeNull();
+		await waitFor(() =>
+			expect(textbox.querySelector(".composer-command-hint")).toHaveTextContent("[focus]")
+		);
+		await type(textbox, "the tests");
+		await waitFor(() => expect(textbox.querySelector(".composer-command-hint")).toBeNull());
+	});
+
+	it("opens the footer's picker for a command MaxHQ runs, and clears the slash", async () => {
+		const { textbox } = await setupCommands();
+		await type(textbox, "/perm");
+		await menu(/^Commands$/);
+		key(textbox, "Tab");
+		expect(await screen.findByRole("menu")).toBeInTheDocument();
+		expect(textIn(textbox)).toBe("");
+	});
+
+	it("closes on Escape and leaves the text", async () => {
+		const { textbox } = await setupCommands();
+		await type(textbox, "/comp");
+		await menu(/^Commands$/);
+		key(textbox, "Escape");
+		expect(screen.queryByRole("listbox")).toBeNull();
+		expect(textIn(textbox)).toBe("/comp");
+	});
+
+	it("opens only as the message's first word", async () => {
+		const { textbox } = await setupCommands();
+		await type(textbox, "look at /comp");
+		await new Promise((done) => setTimeout(done, 100));
+		expect(screen.queryByRole("listbox")).toBeNull();
+	});
+
+	it("says when the commands come once the agent has started", async () => {
+		const { textbox } = await setup();
+		await type(textbox, "/");
+		const list = await menu(/^Commands$/);
+		expect(within(list).getByRole("status")).toHaveTextContent(
+			"Commands show once the agent has started"
+		);
 	});
 });

@@ -49,6 +49,7 @@ mod raw;
 pub mod schema;
 pub mod secret;
 pub mod skills;
+pub mod slash;
 pub mod spelling;
 pub mod state;
 pub mod tasks;
@@ -85,7 +86,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 86;
+pub const PROTOCOL_VERSION: u32 = 87;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;
