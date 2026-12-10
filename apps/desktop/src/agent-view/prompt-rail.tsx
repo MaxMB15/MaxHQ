@@ -217,16 +217,20 @@ export const PromptRail = ({ steps }: { steps: PromptSteps }) => {
 				onFocus={(event) => show(hintText, event)}
 				onPointerLeave={hide}
 				onBlur={hide}
-				className="grid h-3.5 w-3 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground/50 hover:text-primary focus-visible:text-primary aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-muted-foreground/50"
+				className="pointer-events-auto grid h-3.5 w-3 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground/50 hover:text-primary focus-visible:text-primary aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-muted-foreground/50"
 			>
 				<Icon aria-hidden size={11} strokeWidth={2.2} />
 			</button>
 		);
 	};
+	// The rail spans the list's whole height over its right edge, and in a
+	// narrow pane text and wide blocks reach under it. Only its buttons take
+	// the pointer, so a click, a drag to select or a wheel anywhere else on
+	// the rail goes to the text and the list below it.
 	return (
 		<nav
 			aria-label={translate("Your prompts")}
-			className="absolute top-2 right-4 bottom-2 z-10 flex w-3 flex-col items-center"
+			className="pointer-events-none absolute top-2 right-4 bottom-2 z-10 flex w-3 flex-col items-center"
 		>
 			{cap(-1)}
 			<div className="relative my-1.5 w-full flex-1">
@@ -248,7 +252,7 @@ export const PromptRail = ({ steps }: { steps: PromptSteps }) => {
 							onPointerLeave={hide}
 							onBlur={hide}
 							style={{ top: `${(ticks[index] ?? 0) * 100}%` }}
-							className="group absolute left-0 grid h-2 w-3 -translate-y-1/2 cursor-pointer place-items-center"
+							className="group pointer-events-auto absolute left-0 grid h-2 w-3 -translate-y-1/2 cursor-pointer place-items-center"
 						>
 							<span
 								className={cn(
