@@ -67,7 +67,7 @@ describe("the stream over the backend", () => {
 		channel!.onmessage(record(4, 4, "two "));
 		expect(got).toEqual([]);
 		answer(4);
-		await attached;
+		await expect(attached).resolves.toBe("attached");
 		channel!.onmessage(record(4, 8, "three"));
 		expect(got).toEqual(["one ", "two ", "three"]);
 		expect(mocks.invoke).toHaveBeenCalledWith("terminal_attach", {
@@ -75,6 +75,16 @@ describe("the stream over the backend", () => {
 			terminal: "t-1",
 			after: null,
 		});
+	});
+
+	it("says a terminal is gone when the backend has no number for it, and rejects a failure", async () => {
+		const stream = tauriStream(() => {});
+		mocks.invoke.mockResolvedValueOnce(null);
+		await expect(stream.attach("t-1", null)).resolves.toBe("gone");
+		mocks.invoke.mockRejectedValueOnce("maxd on devbox is too old for this; update it");
+		await expect(stream.attach("t-1", null)).rejects.toThrow(
+			"maxd on devbox is too old for this; update it"
+		);
 	});
 
 	it("sends what you type as a raw body that names the terminal in a header", () => {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type FakeView, fakeView } from "@/test/fake-term-view";
 import type { TerminalId } from "@maxhq/shared/bindings";
-import type { TerminalEvent, TerminalStream } from "@maxhq/shared/terminal/stream";
+import type { Attached, TerminalEvent, TerminalStream } from "@maxhq/shared/terminal/stream";
 
 import { createRegistry } from "./registry";
 import { xtermView } from "./term-view-xterm";
@@ -14,7 +14,7 @@ import { xtermView } from "./term-view-xterm";
 const fakeStream = () => {
 	const listeners = new Map<TerminalId, Set<(event: TerminalEvent) => void>>();
 	const stream = {
-		attach: vi.fn<TerminalStream["attach"]>(() => Promise.resolve()),
+		attach: vi.fn<TerminalStream["attach"]>(() => Promise.resolve<Attached>("attached")),
 		detach: vi.fn(),
 		resize: vi.fn(),
 		input: vi.fn(),
@@ -40,6 +40,7 @@ const setup = (
 		answersOf?: (terminal: TerminalId) => boolean;
 		gpuBudget?: number;
 		detachedLimit?: number;
+		onFailure?: (terminal: TerminalId, message: string) => void;
 	} = {}
 ) => {
 	const { stream, emit, output } = fakeStream();
@@ -58,6 +59,7 @@ const setup = (
 		detachAfter: 30_000,
 		gpuBudget: over.gpuBudget,
 		detachedLimit: over.detachedLimit,
+		onFailure: over.onFailure,
 	});
 	return { registry, stream, emit, output, views };
 };
@@ -160,8 +162,8 @@ describe("the terminal registry", () => {
 		let replayed = () => {};
 		stream.attach.mockImplementationOnce(
 			() =>
-				new Promise<void>((done) => {
-					replayed = done;
+				new Promise<Attached>((done) => {
+					replayed = () => done("attached");
 				})
 		);
 		registry.place("t-1", host(), { interactive: true });
@@ -176,6 +178,38 @@ describe("the terminal registry", () => {
 		view.type("\x1b[2;3R");
 		const sent = stream.input.mock.calls.map(([, bytes]) => new TextDecoder().decode(bytes));
 		expect(sent).toEqual(["ls\r", "\x1b[A", "\x1b[2;3R"]);
+	});
+
+	it("shows no failure for a terminal gone before its attach got there, nor detaches it", async () => {
+		const onFailure = vi.fn();
+		// The command ended and its device let go of it, while the card
+		// that showed it running still mounted.
+		let there = true;
+		const { registry, stream, views } = setup({ exists: () => there, onFailure });
+		stream.attach.mockResolvedValueOnce("gone");
+		const leave = registry.place("t-1", host(), { interactive: false, maxRows: 24 });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(onFailure).not.toHaveBeenCalled();
+		there = false;
+		leave();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(stream.detach).not.toHaveBeenCalled();
+		expect(views[0]!.disposed()).toBe(true);
+		expect(registry.view("t-1")).toBeNull();
+	});
+
+	it("still says why an attach failed for any other reason", async () => {
+		const onFailure = vi.fn();
+		const { registry, stream } = setup({ onFailure });
+		stream.attach.mockRejectedValueOnce(
+			new Error("maxd on devbox is too old for this; update it")
+		);
+		registry.place("t-1", host(), { interactive: true });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(onFailure).toHaveBeenCalledExactlyOnceWith(
+			"t-1",
+			"maxd on devbox is too old for this; update it"
+		);
 	});
 
 	it("drops the view of a terminal that's gone, instead of only detaching", () => {

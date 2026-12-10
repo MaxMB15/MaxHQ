@@ -320,6 +320,19 @@ describe("an open session card", () => {
 		expect(within(blockOf(found, 5)).getByRole("textbox")).toBeInTheDocument();
 	});
 
+	it("attaches to no shell the view no longer holds, though a block still says it runs", async () => {
+		const running = block(5, {
+			command: "pnpm dev",
+			process: { state: "running" },
+			duration_ms: null,
+		});
+		renderCard(card({ blocks: [...BLOCKS, running] }), { terminal: null });
+		const found = await findCard();
+
+		expect(within(blockOf(found, 5)).queryByTestId("live-terminal")).toBeNull();
+		expect(seam.live).toEqual([]);
+	});
+
 	describe("a command that runs in it", () => {
 		const python = block(5, {
 			command: "python3",

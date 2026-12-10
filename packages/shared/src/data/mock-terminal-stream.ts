@@ -987,7 +987,7 @@ export const mockTerminalStream = ({
 		},
 		attach: async (id, after) => {
 			const state = stateOf(id);
-			if (!state || !find(id)) throw new Error("This terminal is gone.");
+			if (!state || !find(id)) return "gone";
 			state.attached = true;
 			const first = state.chunks[0]?.offset ?? state.end;
 			const from = after === null ? first : Math.max(after + 1, first);
@@ -1001,6 +1001,7 @@ export const mockTerminalStream = ({
 					bytes: chunk.bytes.subarray(Math.max(0, from - chunk.offset)),
 				});
 			}
+			return "attached";
 		},
 		detach: (id) => {
 			const state = stateOf(id);

@@ -75,7 +75,10 @@ export type RegistryOptions = {
 	 * as the device says, so its view leaves those questions to it.
 	 */
 	readonly answersOf?: (terminal: TerminalId) => boolean;
-	/** Hears that an attach failed, with a sentence to show. */
+	/**
+	 * Hears that an attach failed, with a sentence to show. A terminal that's
+	 * gone is no failure, so it never comes here.
+	 */
 	readonly onFailure?: (terminal: TerminalId, message: string) => void;
 	readonly detachAfter?: number;
 	readonly gpuBudget?: number;
@@ -268,8 +271,19 @@ export const createRegistry = ({
 		entry.attached = true;
 		entry.replaying = true;
 		stream.attach(entry.terminal, lastByte(entry.end)).then(
-			// The replay is in once the view took in all written before this.
-			() => entry.view.write(new Uint8Array(), undefined, () => (entry.replaying = false)),
+			(attached) => {
+				// The terminal went before the attach got there, as a command
+				// that just ended does. Its place says it ended once the view
+				// catches up, so there's no failure to show, and nothing to
+				// detach later.
+				if (attached === "gone") {
+					entry.attached = false;
+					entry.replaying = false;
+					return;
+				}
+				// The replay is in once the view took in all written before this.
+				entry.view.write(new Uint8Array(), undefined, () => (entry.replaying = false));
+			},
 			(error: unknown) => {
 				entry.attached = false;
 				entry.replaying = false;

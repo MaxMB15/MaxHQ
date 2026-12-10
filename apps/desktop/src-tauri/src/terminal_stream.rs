@@ -34,7 +34,8 @@ type RecordChannelName = ChannelName<Vec<u8>>;
 
 /// Attaches a terminal to this window from byte `after` of its output on,
 /// and gives the window's number for it, which its records carry. The
-/// output comes through `channel`, the window's one terminal channel.
+/// output comes through `channel`, the window's one terminal channel. Null
+/// when the terminal is gone, so the page can tell that from a failure.
 #[tauri::command]
 pub async fn terminal_attach(
     webview: Webview,
@@ -42,7 +43,7 @@ pub async fn terminal_attach(
     channel: RecordChannelName,
     terminal: TerminalId,
     after: Option<u64>,
-) -> Result<u32, String> {
+) -> Result<Option<u32>, String> {
     let label = webview.label().to_owned();
     let sink = Arc::new(RecordChannel::new(channel, webview));
     app.attach_terminal(&label, sink, terminal, after)
