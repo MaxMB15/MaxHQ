@@ -73,12 +73,21 @@ export const CodeCard = ({
 	</View>
 );
 
-/** Code as a card shows it, selectable, scrolling sideways. */
-export const CodeText = ({ children }: { children: ReactNode }) => (
+/**
+ * Code as a card shows it, scrolling sideways: each run of lines from
+ * code-chunks.ts as its own selectable text, so no one text grows too large
+ * to draw. A selection stays within one run; Copy takes the whole block.
+ */
+export const CodeText = ({ runs }: { runs: readonly ReactNode[] }) => (
 	<ScrollView horizontal showsHorizontalScrollIndicator={false}>
-		<Text selectable style={styles.code}>
-			{children}
-		</Text>
+		<View style={styles.code}>
+			{runs.map((run, i) => (
+				// Runs have no identity but their place in the code.
+				<Text key={i} selectable style={styles.codeText}>
+					{run}
+				</Text>
+			))}
+		</View>
 	</ScrollView>
 );
 
@@ -121,9 +130,10 @@ const styles = StyleSheet.create({
 		fontSize: size.tiny,
 	},
 	pressed: { backgroundColor: color.accent },
-	code: {
-		paddingHorizontal: 12,
-		paddingVertical: 10,
+	// Each run as wide as its own lines: stretched to the widest run, every
+	// run would draw as wide as the block's longest line.
+	code: { alignItems: "flex-start", paddingHorizontal: 12, paddingVertical: 10 },
+	codeText: {
 		color: color.terminal,
 		fontFamily: font.mono,
 		fontSize: size.tiny,

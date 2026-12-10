@@ -14,6 +14,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, size } from "../../theme";
 import { CodeCard, CodeText, CopyButton, cardStyles, HeaderButton } from "../../ui/CodeCard";
+import { plainChunks } from "../../ui/code-chunks";
 import { Spinner } from "../../ui/Dot";
 import { DiagramWhole, type DrawnDrawing } from "./DiagramWhole";
 import { useDrawing } from "./drawings";
@@ -93,7 +94,7 @@ export const Diagram = ({ source, live = false }: { source: string; live?: boole
 				{drawn && !showSource ? (
 					<Picture drawing={drawn} source={text} />
 				) : (
-					<CodeText>{text}</CodeText>
+					<CodeText runs={plainChunks(text)} />
 				)}
 			</CodeCard>
 			{failed ? (
