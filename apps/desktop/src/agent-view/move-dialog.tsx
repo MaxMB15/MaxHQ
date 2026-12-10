@@ -14,7 +14,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { AGENT_FIELD } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
@@ -41,7 +41,7 @@ import { Spinner } from "./icons";
 const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(30_000);
 	const [choices, setChoices] = useState<MoveChoices>(NO_MOVE_CHOICES);
 	const [busy, setBusy] = useState(false);

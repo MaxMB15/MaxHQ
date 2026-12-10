@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 import { useStore } from "zustand";
 
 import { openAgent } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { waitingMessages } from "@/composer";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import type { Account, AgentId, TimelineItem } from "@maxhq/shared/bindings";
@@ -182,7 +182,7 @@ const Actions = ({
 export const LimitWaitCard = ({ item }: { item: ItemOf<"limit_wait"> }) => {
 	useI18n();
 	const { agent, timeline, readOnly } = useRow();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const queued = useStore(timeline, (s) => s.queued);
 	const now = useNow(1000);
 	const waiting = useMemo(() => waitingMessages(queued, NONE_HIDDEN), [queued]);

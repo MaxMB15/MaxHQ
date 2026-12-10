@@ -4,8 +4,9 @@
 // The header's activity dot. While the agent waits on something, or is
 // done but left something running, a click opens the Running list.
 
-import type { Agent, Timestamp } from "@maxhq/shared/bindings";
+import type { Agent } from "@maxhq/shared/bindings";
 import { t } from "@maxhq/shared/i18n";
+import { useNow } from "@maxhq/shared/lib/clock";
 import { servingOf, waitOf } from "@maxhq/shared/status/running";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -14,15 +15,15 @@ import { AgentActivityDot } from "@/components/status/agent-dots";
 export const HeaderActivityDot = ({
 	agent,
 	view,
-	now,
 	onShowRunning,
 }: {
 	agent: Agent;
 	view: ViewState;
-	now: Timestamp;
 	/** Opens the Running list, when the header has one. */
 	onShowRunning?: () => void;
 }) => {
+	// The dot reads the clock itself, so a tick renders the dot, not the header.
+	const now = useNow(1000);
 	const dot = <AgentActivityDot agent={agent} view={view} now={now} />;
 	const runs = waitOf(agent, now) !== null || servingOf(agent, now) !== null;
 	if (!onShowRunning || !runs) return dot;

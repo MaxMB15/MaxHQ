@@ -13,7 +13,7 @@ import { ChevronRight, Link2 } from "lucide-react";
 import { useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { SECONDARY } from "@/settings/controls";
 import type { Agent, ControlGrant } from "@maxhq/shared/bindings";
@@ -43,7 +43,7 @@ const ControlChip = ({
 	const { t } = useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [open, setOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -128,7 +128,7 @@ const ControlChip = ({
 
 /** How many control chips `agent`'s header shows, so it can fold its labels. */
 export const useControlChipCount = (agent: Agent): number => {
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	return controlsHeldBy(view, agent.id).length + controlsOver(view, agent.id).length;
 };
 
@@ -143,7 +143,7 @@ export const ControlChips = ({
 	onReachers?: () => void;
 }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	return (
 		<>
 			{controlsHeldBy(view, agent.id).map((grant) => (

@@ -12,7 +12,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Picker } from "@/new-agent/picker";
 import { Label, PRIMARY, SECONDARY } from "@/settings/controls";
 import type { AccessLevel, Agent } from "@maxhq/shared/bindings";
@@ -40,7 +40,7 @@ import { useAgentDefaults, useKeys, usePermissionList, useRefreshAgentTools } fr
 
 /** The agents, keys and tasks that reach `agent`, for its menu's count. */
 export const useReachers = (agent: Agent): Reacher[] => {
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const permissions = usePermissionList();
 	const now = useNow(60_000);
 	return reachersOf(view, permissions, agent, now);
@@ -50,7 +50,7 @@ const Body = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const permissions = usePermissionList();
 	const defaults = useAgentDefaults().data;
 	const keys = useKeys().data;

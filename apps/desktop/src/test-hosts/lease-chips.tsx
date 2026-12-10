@@ -7,7 +7,7 @@
 import { MonitorSmartphone } from "lucide-react";
 import { useState } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import type { AgentId, LeaseId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { leaseChip, leaseLine } from "@maxhq/shared/test-hosts/format";
@@ -16,7 +16,7 @@ import { leasesOf } from "@maxhq/shared/test-hosts/hosts";
 import { LeaseView } from "./lease-view";
 
 export const LeaseChips = ({ agent }: { agent: AgentId }) => {
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(30_000);
 	const [open, setOpen] = useState<LeaseId | null>(null);
 	const leases = leasesOf(view, { kind: "agent", agent });

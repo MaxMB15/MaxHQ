@@ -10,7 +10,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useEffect, useState } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -101,7 +101,7 @@ const Automation = ({
 export const Automations = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [editing, setEditing] = useState<Editing | null>(null);
 	const homed = tasksTargeting(view, agent.id);
 	if (homed.length === 0) return null;

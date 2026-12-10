@@ -13,7 +13,7 @@ import type { NoteRef } from "@maxhq/shared/pills/draft";
 import { firstLines, noteSummary, notesReach, savedBy } from "@maxhq/shared/view/notes";
 import type { ComponentProps } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { type PillRecord, presentPill } from "@/pills/registry";
 import { ShownPill } from "@/pills/shown";
 
@@ -51,7 +51,7 @@ const NoteLines = ({
 
 /** What a note's pill knows of the note now. */
 export const useNoteRecord = (ref: NoteRef): Extract<PillRecord, { kind: "note" }> => {
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const found = noteSummary(view, ref.project, ref.note);
 	const note = found && !found.deleted ? found : null;
 	return {

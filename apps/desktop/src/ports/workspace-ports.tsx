@@ -15,12 +15,12 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { Box, ExternalLink, Folder, Laptop, Plug, Server, Unplug } from "lucide-react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { AgentConnectionDot } from "@/components/status/agent-dots";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { Agent, Forward, ListeningPort, Workspace } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { all } from "@maxhq/shared/view/replica";
+import { all, type ViewState } from "@maxhq/shared/view/replica";
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
 import { type PortActions, usePortActions } from "./actions";
@@ -99,6 +99,14 @@ const DeviceIcon = ({ remote }: { remote: boolean }) => {
 	return <Icon size={12} strokeWidth={2} aria-hidden className="shrink-0" />;
 };
 
+// The dot shows how long ago the device was last heard from, so it ticks
+// each second. It keeps its own clock so the tick renders only the dot,
+// not the whole place in every pane's header.
+const PlaceDot = ({ agent, view }: { agent: Agent; view: ViewState }) => {
+	const now = useNow(1000);
+	return <AgentConnectionDot agent={agent} view={view} now={now} />;
+};
+
 /**
  * The header's place for an agent, which opens its workspace's ports. A
  * `folded` place shows the device's icon for its name and container, with
@@ -120,12 +128,9 @@ export const WorkspacePorts = ({
 }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
-	const now = useNow(1000);
+	const view = useSteadyView();
 	const actions = usePortActions();
 	const remote = isRemoteDevice(view, workspace.device);
-	const forwards = forwardsPorts(view, workspace.device);
-	const offline = remote && isUnreachable(view, workspace.device, now);
 	const device = deviceName(view, workspace.device);
 	const place = placeName(workspace);
 	const { location } = workspace;
@@ -136,22 +141,7 @@ export const WorkspacePorts = ({
 		const forward = forwardOf(view, port.id);
 		return forward ? [{ port, forward }] : [];
 	});
-	const rest = ports.filter((port) => !forwarded.some((f) => f.port === port));
-	const listening = rest.filter((port) => port.agent !== null);
-	const others = rest.filter((port) => port.agent === null);
 	const count = forwarded.length;
-
-	const link = linkForDevice(view, workspace.device);
-	const network = link?.network ? view.tables.network.get(link.network) : undefined;
-	const where = remote
-		? t("On {{device}}, over {{value2}}.", {
-				device: device,
-				value2: network?.kind.type === "tailscale" ? "Tailscale" : "SSH",
-			})
-		: t("On this Mac.");
-	const agents = all(view, "agent").filter(
-		(a) => a.workspace === workspace.id && a.parent === null
-	).length;
 	const label = [
 		t("Workspace {{place}} on {{device}}", { place: place, device: device }),
 		count > 0
@@ -168,7 +158,7 @@ export const WorkspacePorts = ({
 				title={folded ? label : undefined}
 				className="inline-flex h-[26px] min-w-0 shrink cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-secondary-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-secondary data-popup-open:shadow-[inset_0_0_0_1px_var(--input)]"
 			>
-				<AgentConnectionDot agent={agent} view={view} now={now} />
+				<PlaceDot agent={agent} view={view} />
 				{folded ? (
 					<DeviceIcon remote={remote} />
 				) : (
@@ -191,93 +181,153 @@ export const WorkspacePorts = ({
 				) : null}
 			</PopoverTrigger>
 			<PopoverPopup side="bottom" align="end" sideOffset={6} className="w-[404px] p-0">
-				<div className="px-3.5 pt-3 pb-2.5">
-					<div className="flex items-center gap-2">
-						{container ? (
-							<Box
-								aria-hidden
-								size={13}
-								strokeWidth={2}
-								className="text-muted-foreground"
-							/>
-						) : (
-							<Folder
-								aria-hidden
-								size={13}
-								strokeWidth={2}
-								className="text-muted-foreground"
-							/>
-						)}
-						<PopoverTitle className="truncate text-[13px] font-[650] text-foreground-strong">
-							{place}
-						</PopoverTitle>
-						<span className="text-[11px] text-muted-foreground">
-							{container ? t("Incus container") : t("Folder")}
-						</span>
-					</div>
-					<p className="mt-1.5 text-[11.5px] text-muted-foreground">
-						{t("{{where}} {{countText}} agents work here.", {
-							where,
-							count: agents,
-							countText: formatNumber(agents),
-						})}
-						{remote && !forwards
-							? t(" {{device}} doesn't forward ports.", { device: device })
-							: null}
-						{forwards && offline
-							? t(
-									" {{device}} can't be reached right now. Forwards pick up again once it's back.",
-									{ device: device }
-								)
-							: null}
-					</p>
-				</div>
-				{forwarded.length > 0 ? (
-					<Section title={t("Forwarded ports")}>
-						{forwarded.map(({ port, forward }) => (
-							<ForwardedRow
-								key={port.id}
-								port={port}
-								forward={forward}
-								actions={actions}
-							/>
-						))}
-					</Section>
-				) : null}
-				{listening.length > 0 ? (
-					<Section title={remote ? t("Listening, not forwarded") : t("Listening")}>
-						{listening.map((port) => (
-							<ListeningRow
-								key={port.id}
-								port={port}
-								remote={remote}
-								forwards={forwards && !offline}
-								actions={actions}
-							/>
-						))}
-					</Section>
-				) : null}
-				{others.length > 0 ? (
-					<Section title={t("Other ports")}>
-						{others.map((port) => (
-							<ListeningRow
-								key={port.id}
-								port={port}
-								remote={remote}
-								forwards={forwards && !offline}
-								quiet
-								actions={actions}
-							/>
-						))}
-					</Section>
-				) : null}
-				{ports.length === 0 ? (
-					<p className="border-t border-secondary px-3.5 py-3 text-[12px] text-muted-foreground">
-						{t("Nothing listens on a port here yet.")}
-					</p>
-				) : null}
-				<Running agent={agent.id} view={view} live={!offline} />
+				<PlacePorts
+					agent={agent}
+					workspace={workspace}
+					view={view}
+					actions={actions}
+					ports={ports}
+					forwarded={forwarded}
+				/>
 			</PopoverPopup>
 		</Popover>
+	);
+};
+
+/**
+ * What the place opens: the workspace, its ports and what the agent runs.
+ * Whether the device can be reached changes with the time, so the clock
+ * for it lives here, where it ticks only while the popover is open.
+ */
+const PlacePorts = ({
+	agent,
+	workspace,
+	view,
+	actions,
+	ports,
+	forwarded,
+}: {
+	agent: Agent;
+	workspace: Workspace;
+	view: ViewState;
+	actions: PortActions;
+	ports: readonly ListeningPort[];
+	forwarded: readonly { port: ListeningPort; forward: Forward }[];
+}) => {
+	const { t } = useI18n();
+
+	const now = useNow(1000);
+	const remote = isRemoteDevice(view, workspace.device);
+	const forwards = forwardsPorts(view, workspace.device);
+	const offline = remote && isUnreachable(view, workspace.device, now);
+	const device = deviceName(view, workspace.device);
+	const place = placeName(workspace);
+	const container = workspace.location.type === "container";
+
+	const rest = ports.filter((port) => !forwarded.some((f) => f.port === port));
+	const listening = rest.filter((port) => port.agent !== null);
+	const others = rest.filter((port) => port.agent === null);
+
+	const link = linkForDevice(view, workspace.device);
+	const network = link?.network ? view.tables.network.get(link.network) : undefined;
+	const where = remote
+		? t("On {{device}}, over {{value2}}.", {
+				device: device,
+				value2: network?.kind.type === "tailscale" ? "Tailscale" : "SSH",
+			})
+		: t("On this Mac.");
+	const agents = all(view, "agent").filter(
+		(a) => a.workspace === workspace.id && a.parent === null
+	).length;
+
+	return (
+		<>
+			<div className="px-3.5 pt-3 pb-2.5">
+				<div className="flex items-center gap-2">
+					{container ? (
+						<Box
+							aria-hidden
+							size={13}
+							strokeWidth={2}
+							className="text-muted-foreground"
+						/>
+					) : (
+						<Folder
+							aria-hidden
+							size={13}
+							strokeWidth={2}
+							className="text-muted-foreground"
+						/>
+					)}
+					<PopoverTitle className="truncate text-[13px] font-[650] text-foreground-strong">
+						{place}
+					</PopoverTitle>
+					<span className="text-[11px] text-muted-foreground">
+						{container ? t("Incus container") : t("Folder")}
+					</span>
+				</div>
+				<p className="mt-1.5 text-[11.5px] text-muted-foreground">
+					{t("{{where}} {{countText}} agents work here.", {
+						where,
+						count: agents,
+						countText: formatNumber(agents),
+					})}
+					{remote && !forwards
+						? t(" {{device}} doesn't forward ports.", { device: device })
+						: null}
+					{forwards && offline
+						? t(
+								" {{device}} can't be reached right now. Forwards pick up again once it's back.",
+								{ device: device }
+							)
+						: null}
+				</p>
+			</div>
+			{forwarded.length > 0 ? (
+				<Section title={t("Forwarded ports")}>
+					{forwarded.map(({ port, forward }) => (
+						<ForwardedRow
+							key={port.id}
+							port={port}
+							forward={forward}
+							actions={actions}
+						/>
+					))}
+				</Section>
+			) : null}
+			{listening.length > 0 ? (
+				<Section title={remote ? t("Listening, not forwarded") : t("Listening")}>
+					{listening.map((port) => (
+						<ListeningRow
+							key={port.id}
+							port={port}
+							remote={remote}
+							forwards={forwards && !offline}
+							actions={actions}
+						/>
+					))}
+				</Section>
+			) : null}
+			{others.length > 0 ? (
+				<Section title={t("Other ports")}>
+					{others.map((port) => (
+						<ListeningRow
+							key={port.id}
+							port={port}
+							remote={remote}
+							forwards={forwards && !offline}
+							quiet
+							actions={actions}
+						/>
+					))}
+				</Section>
+			) : null}
+			{ports.length === 0 ? (
+				<p className="border-t border-secondary px-3.5 py-3 text-[12px] text-muted-foreground">
+					{t("Nothing listens on a port here yet.")}
+				</p>
+			) : null}
+			<Running agent={agent.id} view={view} live={!offline} />
+		</>
 	);
 };

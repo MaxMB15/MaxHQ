@@ -17,7 +17,7 @@ import { type ControlAsk, loopLine } from "@maxhq/shared/agent-access/pill-level
 import { modeRisk } from "@maxhq/shared/agent-access/reach-card";
 import { deviceName } from "@maxhq/shared/view/select";
 import type { ViewState } from "@maxhq/shared/view/replica";
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { PrimaryButton, SecondaryButton } from "@/agent-view/items/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SEG, SEG_ITEM } from "@/settings/controls";
@@ -75,7 +75,7 @@ export const ControlConfirm = ({
 	onAnswer: (answer: ControlAnswer) => void;
 }) => {
 	useI18n();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const [until, setUntil] = useState<ControlUntil>("revoked");
 	const [ticked, setTicked] = useState<ReadonlySet<AgentId>>(
 		() => new Set(asks.map((ask) => ask.ref.agent))
