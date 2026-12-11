@@ -1,0 +1,117 @@
+{
+	"version": 1,
+	"days": [
+		{
+			"date": "2026-12-05",
+			"totals": {
+				"installer": 45,
+				"update": 44,
+				"maxd": 35,
+				"updateCheck": 187,
+				"phoneUpdateCheck": 44
+			},
+			"platforms": {
+				"macos": 35,
+				"windows": 4,
+				"linux": 6,
+				"android": 0
+			}
+		},
+		{
+			"date": "2026-12-06",
+			"totals": {
+				"installer": 45,
+				"update": 44,
+				"maxd": 35,
+				"updateCheck": 193,
+				"phoneUpdateCheck": 47
+			},
+			"platforms": {
+				"macos": 35,
+				"windows": 4,
+				"linux": 6,
+				"android": 0
+			}
+		},
+		{
+			"date": "2026-12-07",
+			"totals": {
+				"installer": 45,
+				"update": 45,
+				"maxd": 35,
+				"updateCheck": 199,
+				"phoneUpdateCheck": 49
+			},
+			"platforms": {
+				"macos": 35,
+				"windows": 4,
+				"linux": 6,
+				"android": 0
+			}
+		},
+		{
+			"date": "2026-12-08",
+			"totals": {
+				"installer": 45,
+				"update": 45,
+				"maxd": 35,
+				"updateCheck": 204,
+				"phoneUpdateCheck": 49
+			},
+			"platforms": {
+				"macos": 35,
+				"windows": 4,
+				"linux": 6,
+				"android": 0
+			}
+		},
+		{
+			"date": "2026-12-09",
+			"totals": {
+				"installer": 45,
+				"update": 45,
+				"maxd": 35,
+				"updateCheck": 215,
+				"phoneUpdateCheck": 51
+			},
+			"platforms": {
+				"macos": 35,
+				"windows": 4,
+				"linux": 6,
+				"android": 0
+			}
+		},
+		{
+			"date": "2026-12-10",
+			"totals": {
+				"installer": 69,
+				"update": 52,
+				"maxd": 43,
+				"updateCheck": 228,
+				"phoneUpdateCheck": 61
+			},
+			"platforms": {
+				"macos": 39,
+				"windows": 12,
+				"linux": 18,
+				"android": 0
+			}
+		},
+		{
+			"date": "2026-12-11",
+			"totals": {
+				"installer": 69,
+				"update": 52,
+				"maxd": 43,
+				"updateCheck": 236,
+				"phoneUpdateCheck": 61
+			},
+			"platforms": {
+				"macos": 39,
+				"windows": 12,
+				"linux": 18,
+				"android": 0
+			}
+		}
+	]
+}
