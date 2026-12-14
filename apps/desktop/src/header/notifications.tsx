@@ -10,9 +10,12 @@
 // Dismiss take the rows out of Now, waiting and failed agents too, while
 // each agent keeps its card. Now also lists each process an agent let run
 // away, newest first, and the bell and the Dock count those rows too: they
-// go the same way, and on every device, as `maxd` keeps their clears. A
-// notice about an account, as before a banked reset expires, opens Accounts
-// in Settings.
+// go the same way, and on every device, as `maxd` keeps their clears. Then
+// comes a row for each run that waits for your review, which opens the
+// run's card in the sidebar and stays until the run moves on. A notice
+// about an account, as before a banked reset expires, opens Accounts in
+// Settings, and one about a run opens the card of the newest run that
+// still waits.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
@@ -37,7 +40,10 @@ import {
 	type InboxRow,
 	nowRows,
 } from "@maxhq/shared/notices/inbox";
+import { openRunGates } from "@maxhq/shared/run-gates/gates";
+import { runGateOfRow, runGateRows } from "@maxhq/shared/run-gates/rows";
 import { formatAgoShort } from "@maxhq/shared/status/format";
+import { showRunGate } from "@/sidebar/run-gate-store";
 
 /** What the bell's screen reader label says, with no count while the badge is off. */
 export const bellLabel = (count: number | null): string => {
@@ -174,8 +180,12 @@ export const NotificationBell = () => {
 	const [open, setOpen] = useState(false);
 
 	const runaways = useRunawayRows(view, now, services.source);
+	const gates = useMemo(() => runGateRows(view, now), [view, now]);
 	const notices = useMemo(() => nowRows(view, now, counts), [view, now, counts]);
-	const current = useMemo(() => [...runaways.rows, ...notices], [runaways.rows, notices]);
+	const current = useMemo(
+		() => [...runaways.rows, ...gates, ...notices],
+		[runaways.rows, gates, notices]
+	);
 	const earlier = useMemo(
 		() => earlierRows(view, page?.notices ?? [], now, counts),
 		[view, page, now, counts]
@@ -188,6 +198,18 @@ export const NotificationBell = () => {
 	};
 	const openRow = (row: InboxRow) => {
 		setOpen(false);
+		const gate = runGateOfRow(row);
+		if (gate !== null) {
+			showRunGate(services, gate);
+			return;
+		}
+		if (row.kind === "run_gate") {
+			// A run's notice names no gate, so the newest that still waits
+			// opens; one that moved on has nothing left to show.
+			const newest = openRunGates(view).at(-1);
+			if (newest) showRunGate(services, newest.id);
+			return;
+		}
 		if (row.agent === null) {
 			openSettings(services, { kind: "page", at: "accounts" });
 			return;

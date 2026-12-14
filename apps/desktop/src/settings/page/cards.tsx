@@ -32,6 +32,7 @@ import {
 import { APNS_LOGIN_TERMS } from "../apns-login";
 import { APP_KEYS_TERMS, AppKeysCard } from "../app-keys";
 import { APPEARANCE_TERMS, AppearanceSettingsPage } from "../appearance-settings";
+import { APPROVALS_TERMS, ApprovalsSettings } from "../approvals-settings";
 import { CLAUDE_LOGIN_TERMS } from "../claude-login";
 import { CODEX_LOGIN_TERMS } from "../codex-login";
 import { CURSOR_LOGIN_TERMS } from "../cursor-login";
@@ -216,6 +217,14 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: PROMPTS_TERMS,
 		Body: PromptsSettings,
+	},
+	{
+		card: "approvals",
+		group: "notifications",
+		title: "Approvals",
+		scope: "every",
+		terms: APPROVALS_TERMS,
+		Body: ApprovalsSettings,
 	},
 	{
 		card: "accounts",

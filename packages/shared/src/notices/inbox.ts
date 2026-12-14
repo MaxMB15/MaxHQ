@@ -74,6 +74,12 @@ export type InboxRow = {
 	readonly stays?: string;
 	/** Whether the agent is gone, so the row can't open it. */
 	readonly gone: boolean;
+	/**
+	 * What the notice under Earlier was about, so a row about no agent
+	 * opens the right place: Accounts for a reset, the run's card for a
+	 * run that waits for your review.
+	 */
+	readonly kind?: NoticeKind;
 };
 
 /** What each kind of notice says happened. */
@@ -229,6 +235,7 @@ export const earlierRows = (
 			dismissible: false,
 			stays: waits(notice) ? t("Still waiting on you in the agent") : undefined,
 			gone: notice.agent !== null && !view.tables.agent.has(notice.agent),
+			kind: notice.kind,
 		}));
 };
 

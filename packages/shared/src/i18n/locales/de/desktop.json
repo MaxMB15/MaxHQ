@@ -1544,5 +1544,13 @@
 	"Asked by {{agent}}": "Gefragt von {{agent}}",
 	"Time before the fallback": "Zeit bis zur Alternative",
 	"Press Done when it's done.": "Drück auf Fertig, wenn es erledigt ist.",
-	"For {{caller}}": "Für {{caller}}"
+	"For {{caller}}": "Für {{caller}}",
+	"Ref": "Ref",
+	"Commit": "Commit",
+	"Environment": "Umgebung",
+	"reviewers: {{reviewers}}": "Prüfer: {{reviewers}}",
+	"Jobs": "Jobs",
+	"{{duration}}, on {{device}}": "{{duration}}, auf {{device}}",
+	"{{countText}} runs waiting for your review_one": "{{countText}} Lauf, der auf deine Prüfung wartet",
+	"{{countText}} runs waiting for your review_other": "{{countText}} Läufe, die auf deine Prüfung warten"
 }

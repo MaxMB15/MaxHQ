@@ -38,6 +38,7 @@ export const PAGE_CARDS = [
 	"notifications",
 	"badge",
 	"prompts",
+	"approvals",
 	"accounts",
 	"cursor-usage",
 	"other-agents",

@@ -1544,5 +1544,13 @@
 	"Asked by {{agent}}": "Asked by {{agent}}",
 	"Time before the fallback": "Time before the fallback",
 	"Press Done when it's done.": "Press Done when it's done.",
-	"For {{caller}}": "For {{caller}}"
+	"For {{caller}}": "For {{caller}}",
+	"Ref": "Ref",
+	"Commit": "Commit",
+	"Environment": "Environment",
+	"reviewers: {{reviewers}}": "reviewers: {{reviewers}}",
+	"Jobs": "Jobs",
+	"{{duration}}, on {{device}}": "{{duration}}, on {{device}}",
+	"{{countText}} runs waiting for your review_one": "{{countText}} run waiting for your review",
+	"{{countText}} runs waiting for your review_other": "{{countText}} runs waiting for your review"
 }

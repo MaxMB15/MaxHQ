@@ -1544,5 +1544,13 @@
 	"Asked by {{agent}}": "Gevraagd door {{agent}}",
 	"Time before the fallback": "Tijd tot het alternatief",
 	"Press Done when it's done.": "Druk op Klaar als het gedaan is.",
-	"For {{caller}}": "Voor {{caller}}"
+	"For {{caller}}": "Voor {{caller}}",
+	"Ref": "Ref",
+	"Commit": "Commit",
+	"Environment": "Omgeving",
+	"reviewers: {{reviewers}}": "beoordelaars: {{reviewers}}",
+	"Jobs": "Jobs",
+	"{{duration}}, on {{device}}": "{{duration}}, op {{device}}",
+	"{{countText}} runs waiting for your review_one": "{{countText}} run die op jouw beoordeling wacht",
+	"{{countText}} runs waiting for your review_other": "{{countText}} runs die op jouw beoordeling wachten"
 }
