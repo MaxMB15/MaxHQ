@@ -8,7 +8,9 @@
 //! its key in on the other devices in its book, each when it's next
 //! connected. A device with network access answers with a one-time code,
 //! which the Mac puts in the phone's book until the phone has its token
-//! there. A code lasts minutes, so the Mac can have those devices make
+//! there. The book keeps an address such a device stops listing for a
+//! while, so a phone away doesn't lose its way back while, say, Tailscale
+//! is off. A code lasts minutes, so the Mac can have those devices make
 //! new ones for a phone that didn't trade them in time. Remove takes the
 //! phone off every device that has it, again each when it's next
 //! connected. The switch that lets a phone do everything reaches each
@@ -39,6 +41,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use zeroize::Zeroizing;
 
+use self::remembered::{with_remembered, Sightings};
 use super::peers::{find, Known, PeerFacts};
 use super::{device_links, failed, lock, Connector, Core, Devices, LinkControl};
 use crate::fleet::{check_can, Needs};
@@ -62,6 +65,10 @@ const APPROVED: &str = "phone_approved";
 
 /// The setting the switch you want for each phone is kept under.
 const EVERYTHING: &str = "phone_everything";
+
+/// The setting the addresses each device's network access listed are kept
+/// under, for the books to keep them a while after.
+const SIGHTINGS: &str = "phone_sightings";
 
 /// How long after its code stops working the Mac waits for a pairing's
 /// phone, since the phone may pair while the Mac is away.
@@ -428,12 +435,23 @@ impl<L: LinkControl> Core<L> {
                 switched.insert((id, device));
             }
         }
+        let mut seen: Sightings = self.read_setting(SIGHTINGS);
+        let was = seen.clone();
+        let at = Timestamp::now();
         let books = {
             let mut codes = lock(&self.phone_codes);
             let named = lock(&self.phone_named);
-            self.view
-                .read(|merge| books_due(merge, &removals, &approved, &mut codes, &named))
+            self.view.read(|merge| {
+                books_due(
+                    merge, &removals, &approved, &mut codes, &named, &mut seen, at,
+                )
+            })
         };
+        if seen != was
+            && let Err(error) = lock(&self.registry).set_setting(SIGHTINGS, &seen)
+        {
+            tracing::error!(%error, "couldn't keep the addresses for the phones");
+        }
         for due in books {
             let action = ClientMessage::SetPhoneBook {
                 key: IdempotencyKey::generate(),
@@ -796,15 +814,19 @@ fn holders(merge: &Merge, phone: PhoneId) -> BTreeSet<DeviceId> {
 /// it publishes: while it's on, with its pin and at least one host. A
 /// device that publishes none is from before network access, so it's off.
 fn network_of(merge: &Merge, device: DeviceId) -> Option<PhoneNetwork> {
+    network_now(merge, device).filter(|network| !network.hosts.is_empty())
+}
+
+/// The network access `device` publishes, while it's on with its pin, with
+/// the hosts it lists now, which may be none.
+fn network_now(merge: &Merge, device: DeviceId) -> Option<PhoneNetwork> {
     match merge.store().get(&EntityKey::NetworkAccess(device)) {
-        Some(Entity::NetworkAccess(access)) if access.on && !access.hosts.is_empty() => {
-            Some(PhoneNetwork {
-                hosts: access.hosts.clone(),
-                port: access.port,
-                pin: access.pin.clone()?,
-                code: None,
-            })
-        }
+        Some(Entity::NetworkAccess(access)) if access.on => Some(PhoneNetwork {
+            hosts: access.hosts.clone(),
+            port: access.port,
+            pin: access.pin.clone()?,
+            code: None,
+        }),
         _ => None,
     }
 }
@@ -926,18 +948,22 @@ struct BookDue {
 
 /// The books to send, each to the connected device that keeps it, for an
 /// approved phone that isn't on its way out: each entry's network part as its
-/// device publishes it now, with the code `codes` or the book has for it
+/// device publishes it now, followed by the addresses it listed lately as
+/// `seen` has them at `at`, with the code `codes` or the book has for it
 /// until that device lists a session for the phone. An entry with no other
 /// way in keeps the network part it had, and so does a device the phone
-/// wasn't approved for. Takes the codes that are done with out of `codes`.
-/// A book that names no Mac, or this Mac by an old name, gets this Mac's
-/// name, unless it went with it already this run as `named` says.
+/// wasn't approved for. Takes the codes that are done with out of `codes`,
+/// and notes in `seen` what each connected device lists now. A book that
+/// names no Mac, or this Mac by an old name, gets this Mac's name, unless it
+/// went with it already this run as `named` says.
 fn books_due(
     merge: &Merge,
     removals: &Removals,
     approved: &Approved,
     codes: &mut Codes,
     named: &BTreeSet<(PhoneId, DeviceId)>,
+    seen: &mut Sightings,
+    at: Timestamp,
 ) -> Vec<BookDue> {
     let me = this_mac(merge);
     let sessions: BTreeSet<(PhoneId, DeviceId)> = merge
@@ -949,6 +975,17 @@ fn books_due(
         })
         .collect();
     codes.retain(|key, _| !sessions.contains(key) && !removals.contains_key(&key.0));
+    // A device no book lists any more has no addresses to keep.
+    let listed: BTreeSet<DeviceId> = merge
+        .store()
+        .entities()
+        .filter_map(|entity| match entity {
+            Entity::PhoneBook(book) => Some(book.devices.iter().map(|entry| entry.device)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    seen.retain(|device, _| listed.contains(device));
     let mut due = Vec::new();
     for entity in merge.store().entities() {
         let Entity::PhoneBook(book) = entity else {
@@ -971,7 +1008,11 @@ fn books_due(
                 let kept = entry.network.as_ref().and_then(|net| net.code.clone());
                 let mut entry = entry.clone();
                 if super::device_connected(merge, entry.device) {
-                    let now = network_of(merge, entry.device);
+                    // An address the device stopped listing stays a while,
+                    // since the phone may be away and need it to come back.
+                    let now = network_now(merge, entry.device).and_then(|now| {
+                        with_remembered(seen, entry.device, now, entry.network.as_ref(), at)
+                    });
                     if now.is_some() || !entry.routes.is_empty() {
                         entry.network = now;
                     }
@@ -1126,6 +1167,8 @@ fn renewals(
     }
     Some(renewals)
 }
+
+mod remembered;
 
 #[cfg(test)]
 mod tests;

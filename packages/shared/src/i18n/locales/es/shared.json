@@ -2037,5 +2037,7 @@
 	"User": "Usuario",
 	"MCP": "MCP",
 	"Commands show once the agent has started": "Los comandos aparecen cuando el agente haya empezado",
-	"From an earlier session": "De una sesión anterior"
+	"From an earlier session": "De una sesión anterior",
+	"Phones can't reach {{name}} over the tailnet until Tailscale is connected.": "Los teléfonos no pueden acceder a {{name}} por el tailnet hasta que Tailscale esté conectado.",
+	"Phones can't reach {{name}} over the tailnet until Tailscale is connected. Connecting adds {{addresses}}.": "Los teléfonos no pueden acceder a {{name}} por el tailnet hasta que Tailscale esté conectado. Al conectarse se añade {{addresses}}."
 }

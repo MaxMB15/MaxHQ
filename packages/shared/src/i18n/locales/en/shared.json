@@ -1980,5 +1980,7 @@
 	"User": "User",
 	"MCP": "MCP",
 	"Commands show once the agent has started": "Commands show once the agent has started",
-	"From an earlier session": "From an earlier session"
+	"From an earlier session": "From an earlier session",
+	"Phones can't reach {{name}} over the tailnet until Tailscale is connected.": "Phones can't reach {{name}} over the tailnet until Tailscale is connected.",
+	"Phones can't reach {{name}} over the tailnet until Tailscale is connected. Connecting adds {{addresses}}.": "Phones can't reach {{name}} over the tailnet until Tailscale is connected. Connecting adds {{addresses}}."
 }
