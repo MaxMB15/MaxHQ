@@ -23,6 +23,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_specta::Event;
 
+use crate::fleet_signature;
 use crate::native::NativeError;
 
 /// How long a look for an update may take.
@@ -251,15 +252,20 @@ fn tell(app: &AppHandle, status: &UpdateStatus) {
 }
 
 /// Looks for an update a little after the app starts and every few hours
-/// after, while your setting lets it.
+/// after, while your setting lets it. Under the same setting it fetches
+/// the fleet's signature from the release while it's missing, even for a
+/// copy that doesn't update itself.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK_AFTER).await;
         loop {
             let updates = app.state::<Updates>();
-            if updates.offered.is_ok() && updates.lock().prefs.auto_check {
-                updates.check(&app).await;
+            if updates.lock().prefs.auto_check {
+                if updates.offered.is_ok() {
+                    updates.check(&app).await;
+                }
+                fleet_signature::fetch(&app).await;
             }
             tokio::time::sleep(CHECK_EVERY).await;
         }
@@ -281,15 +287,23 @@ pub fn app_update(app: AppHandle, updates: State<'_, Updates>) -> AppUpdate {
 
 /// Where the updater's first endpoint says the releases are.
 fn release_notes(app: &AppHandle) -> Option<String> {
-    let endpoint = app
-        .config()
+    releases_page(first_endpoint(app)?)
+}
+
+/// Where the release of `version` keeps its files, from the same endpoint.
+pub fn release_files(app: &AppHandle, version: &str) -> Option<String> {
+    release_files_for(first_endpoint(app)?, version)
+}
+
+/// The updater's first endpoint, which the release build writes in.
+fn first_endpoint(app: &AppHandle) -> Option<&str> {
+    app.config()
         .plugins
         .0
         .get("updater")?
         .get("endpoints")?
         .get(0)?
-        .as_str()?;
-    releases_page(endpoint)
+        .as_str()
 }
 
 /// The releases page behind a `.../releases/latest/download/<file>` link.
@@ -297,6 +311,12 @@ fn releases_page(endpoint: &str) -> Option<String> {
     let (base, _file) = endpoint.split_once("/releases/latest/download/")?;
     base.starts_with("https://")
         .then(|| format!("{base}/releases"))
+}
+
+/// The download folder of the release of `version`, beside the releases
+/// page behind `endpoint`.
+fn release_files_for(endpoint: &str, version: &str) -> Option<String> {
+    releases_page(endpoint).map(|page| format!("{page}/download/v{version}"))
 }
 
 /// Looks for a newer version now, whatever the setting says.
@@ -348,6 +368,22 @@ mod tests {
         assert_eq!(releases_page("https://example.com/latest.json"), None);
         assert_eq!(
             releases_page("http://example.com/releases/latest/download/latest.json"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_releases_files_sit_beside_the_releases_page() {
+        assert_eq!(
+            release_files_for(
+                "https://github.com/OWNER/REPO/releases/latest/download/latest-v2.json",
+                "0.2.0"
+            )
+            .as_deref(),
+            Some("https://github.com/OWNER/REPO/releases/download/v0.2.0")
+        );
+        assert_eq!(
+            release_files_for("https://example.com/latest.json", "0.2.0"),
             None
         );
     }

@@ -17,8 +17,8 @@
 // debug build CI's desktop-linux and desktop-windows jobs pack and check.
 //
 // --fleet is the folder fleet-manifest.sh made: both Linux maxd, each
-// Windows maxd that built, SHA256SUMS, maxd-release.json and its .sig, as
-// fleet-files.mjs checks them. They go into the app's resource folder under
+// Windows maxd that built, SHA256SUMS, maxd-release.json, and its .sig when
+// the folder has one, as fleet-files.mjs checks them. They go into the app's resource folder under
 // the names the Mac app's Resources gives them, which Tauri puts in
 // /usr/lib/MaxHQ for the deb and rpm, usr/lib/MaxHQ inside the AppImage,
 // and the install folder beside the program on Windows. The app looks there
@@ -26,13 +26,15 @@
 // they run a binary. linuxdeploy, which makes the AppImage, changes a
 // static-pie maxd there, so the script puts the fleet's bytes back and packs
 // the AppImage again (repackAppImage). Without --fleet the app carries only
-// its own maxd and can't set up other devices. With MAXHQ_UNSIGNED_UPDATES=1
-// the .sig may be missing, and Update everything then asks before it sends
-// those builds.
+// its own maxd and can't set up other devices. A release's fleet has no
+// .sig: sign-desktop signs the manifest after the builds and uploads both
+// beside the installers, and the app fetches them from its release. A local
+// build whose manifest no release has asks before Update everything sends
+// its builds.
 //
 // The environment is package-macos.sh's, read by updater-config.mjs: the
 // updater's endpoint and key. No signing key reaches the build, which runs
-// every package's scripts: sign-fleet signed the manifest before it.
+// every package's scripts.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -184,12 +186,7 @@ const main = () => {
 		if (!existsSync(values.maxd)) throw new Error(`there's no maxd at ${values.maxd}`);
 		// Checked before the build starts, and staged fresh each time, so an
 		// earlier build's files never ride along.
-		const fleet = values.fleet
-			? fleetFiles(values.fleet, {
-					version: repoVersion(),
-					unsigned: process.env.MAXHQ_UNSIGNED_UPDATES === "1",
-				})
-			: [];
+		const fleet = values.fleet ? fleetFiles(values.fleet, { version: repoVersion() }) : [];
 		const stage = join(DESKTOP, "src-tauri", FLEET_STAGE);
 		rmSync(stage, { recursive: true, force: true });
 		const { config, notes, warning } = tauriConfig(process.env, {

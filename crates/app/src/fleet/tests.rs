@@ -688,6 +688,51 @@ fn a_windows_or_linux_install_offers_the_fleet_beside_its_program() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A Windows or Linux release carries its manifest without the signature,
+/// which the app fetches from the release and keeps only for the manifest
+/// it carries.
+#[cfg(feature = "desktop")]
+#[test]
+fn a_manifest_without_its_signature_takes_the_one_fetched_for_it() {
+    let dir = tempdir();
+    let path = dir.join(format!("maxd-{TARGET}"));
+    std::fs::write(&path, "a release's maxd").unwrap();
+    // Text no other test carries, since what's fetched lasts the process.
+    let carried = format!("the manifest in {}", dir.display());
+    std::fs::write(dir.join(RELEASE_MANIFEST), &carried).unwrap();
+    let dirs = BinaryDirs::new(vec![dir.clone()]);
+    assert_eq!(dirs.unsigned_manifest().as_deref(), Some(carried.as_str()));
+    assert_eq!(dirs.find(UpdateKind::Maxd, TARGET).unwrap().release, None);
+    assert!(!dirs.bundled()[0].signed);
+
+    // Another release's manifest, as a build from source would fetch.
+    assert!(!keep_fetched_signature(&carried, "{}", "other".into()));
+    assert_eq!(dirs.find(UpdateKind::Maxd, TARGET).unwrap().release, None);
+
+    assert!(keep_fetched_signature(&carried, &carried, "fetched".into()));
+    assert_eq!(
+        dirs.find(UpdateKind::Maxd, TARGET).unwrap().release,
+        Some(SignedRelease {
+            manifest: carried.clone(),
+            signature: "fetched".into(),
+        })
+    );
+    assert!(dirs.bundled()[0].signed);
+    assert_eq!(dirs.unsigned_manifest(), None);
+
+    // One the folder carries wins over the one fetched.
+    std::fs::write(dir.join(RELEASE_SIGNATURE), "carried").unwrap();
+    assert_eq!(
+        dirs.find(UpdateKind::Maxd, TARGET)
+            .unwrap()
+            .release
+            .unwrap()
+            .signature,
+        "carried"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_maxd_build_is_the_first_16_hex_characters() {
     assert_eq!(binary("maxd").build(), NEW);

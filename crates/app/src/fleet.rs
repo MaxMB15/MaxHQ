@@ -142,7 +142,9 @@ pub trait Binaries: Send + Sync {
 /// and serves as the guest too, so it stands in for a missing guest file.
 /// A folder with a `SHA256SUMS` must list the file with the same sum. A
 /// folder with [`RELEASE_MANIFEST`] and [`RELEASE_SIGNATURE`] sends both
-/// with its binaries, for the device to check.
+/// with its binaries, for the device to check. A folder with the manifest
+/// alone sends it with the signature fetched for it
+/// ([`keep_fetched_signature`]), once there is one.
 #[cfg(feature = "desktop")]
 pub struct BinaryDirs {
     dirs: Vec<PathBuf>,
@@ -252,6 +254,45 @@ impl BinaryDirs {
             })
             .collect()
     }
+
+    /// The manifest a folder holds without a signature, carried or
+    /// fetched: the one to fetch a signature for. None when every folder's
+    /// manifest has one, as the Mac app's always does, or there's none.
+    pub fn unsigned_manifest(&self) -> Option<String> {
+        self.dirs.iter().find_map(|dir| {
+            let manifest = std::fs::read_to_string(dir.join(RELEASE_MANIFEST)).ok()?;
+            release_in(dir).is_none().then_some(manifest)
+        })
+    }
+}
+
+/// Signatures fetched from the release, by the text of the manifest they
+/// sign. The Windows and Linux installers are built before the release
+/// signs anything, so that one approval starts every job that holds a key,
+/// and they carry [`RELEASE_MANIFEST`] without its signature. The release
+/// uploads both beside the installers, and the shell fetches them from the
+/// release of this app's version. They last until the app quits.
+#[cfg(feature = "desktop")]
+static FETCHED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+#[cfg(feature = "desktop")]
+fn fetched() -> std::sync::MutexGuard<'static, BTreeMap<String, String>> {
+    FETCHED.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// Keeps `signature`, fetched with `published`, the manifest the release
+/// put beside it, when that is the same text as `carried`, the one this app
+/// carries. A build from source carries another one, and its `maxd` still
+/// goes out only once you agree to send it unsigned. Says whether it kept
+/// it. The device checks the signature either way, so the app only carries
+/// it.
+#[cfg(feature = "desktop")]
+pub fn keep_fetched_signature(carried: &str, published: &str, signature: String) -> bool {
+    if carried != published {
+        return false;
+    }
+    fetched().insert(carried.to_owned(), signature);
+    true
 }
 
 /// A `maxd` build the app carries.
@@ -289,12 +330,16 @@ impl Binaries for BinaryDirs {
 /// It's made in the target folder, and still counts as the source tree.
 pub const DEV_BUNDLE: &str = "MaxHQ Dev.app";
 
-/// The signed manifest in `dir`, when both it and its signature are there.
-/// The device checks them, so the app only carries them.
+/// The signed manifest in `dir`, when it's there with its signature, or
+/// with one fetched for it. The device checks them, so the app only carries
+/// them.
 #[cfg(feature = "desktop")]
 fn release_in(dir: &Path) -> Option<SignedRelease> {
     let manifest = std::fs::read_to_string(dir.join(RELEASE_MANIFEST)).ok()?;
-    let signature = std::fs::read_to_string(dir.join(RELEASE_SIGNATURE)).ok()?;
+    let signature = match std::fs::read_to_string(dir.join(RELEASE_SIGNATURE)) {
+        Ok(signature) => signature,
+        Err(_) => fetched().get(&manifest)?.clone(),
+    };
     Some(SignedRelease {
         manifest,
         signature,

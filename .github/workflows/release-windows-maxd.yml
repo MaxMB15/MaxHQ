@@ -3,8 +3,8 @@
 
 # The release's Windows maxd, for x64 and arm64, as artifacts named
 # windows-maxd-<target>. release.yml calls it, and so does the dry run.
-# sign-fleet lists them in the fleet the Windows and Linux apps carry, and
-# the release publishes them for Windows devices.
+# The fleet job lists them in the fleet the Windows and Linux apps carry,
+# and the release publishes them for Windows devices.
 #
 # The artifacts aren't named release-maxd-*, which sign-macos puts into the
 # Mac app, so a Windows build never changes the Mac's.

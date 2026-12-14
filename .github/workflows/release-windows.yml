@@ -3,13 +3,14 @@
 
 # The release's Windows app, for x64 and arm64: the NSIS and MSI installers,
 # unsigned, as desktop-build-<target>. release.yml calls it, and so does the
-# dry run, both after sign-fleet: each installer carries the fleet artifact
-# it made (release-windows-maxd.yml's and release-linux-maxd.yml's maxd,
-# SHA256SUMS and the signed maxd-release.json), its own CPU's maxd as this
+# dry run, both after their fleet job: each installer carries the fleet
+# artifact it made (release-windows-maxd.yml's and release-linux-maxd.yml's
+# maxd, SHA256SUMS and maxd-release.json), its own CPU's maxd as this
 # computer's service, and the rest so the app can add and update other
 # devices. Nothing here holds a secret or a token it could write with:
-# sign-desktop signs the installers for the updater, and Windows code
-# signing is for later (.github/RELEASING.md).
+# sign-desktop signs the installers for the updater, and maxd-release.json,
+# whose signature the app fetches from the release. Windows code signing is
+# for later (.github/RELEASING.md).
 
 name: Release Windows
 
@@ -68,8 +69,8 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      # Every maxd, SHA256SUMS and the signed maxd-release.json, as
-      # sign-fleet wrote them.
+      # Every maxd, SHA256SUMS and maxd-release.json, as the fleet job wrote
+      # them.
       - name: Download the fleet
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -89,7 +90,7 @@ jobs:
             --maxd "$RUNNER_TEMP/fleet/maxd-$TARGET" --fleet "$RUNNER_TEMP/fleet" --out out
 
       # Both installers put the fleet beside the program, where the app
-      # looks for it, with the bytes sign-fleet signed. The MSI is unpacked
+      # looks for it, with the bytes sign-desktop signs. The MSI is unpacked
       # with an administrative install, which runs nothing; the NSIS setup
       # installs for this runner's user, as in CI's desktop-windows job.
       - name: Check the installers carry the fleet

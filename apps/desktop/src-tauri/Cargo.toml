@@ -24,6 +24,10 @@ maxhq-app = { workspace = true, features = ["desktop"] }
 maxhq-core = { workspace = true }
 maxhq-os = { workspace = true }
 maxhq-protocol = { workspace = true }
+# Fetches the fleet's signature from the release, as fleet_signature.rs
+# says. Both are already in the build through the updater plugin.
+reqwest = { workspace = true }
+rustls = { workspace = true }
 serde = { workspace = true }
 # The plugins block in tauri.conf.json is built into the app as JSON.
 serde_json = { workspace = true }

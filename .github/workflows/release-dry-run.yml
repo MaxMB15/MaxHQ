@@ -3,12 +3,12 @@
 
 # The release's Windows, Linux and Android builds, run as release.yml runs
 # them, then signed and written up as the signing and publishing jobs would,
-# with throwaway keys: one for sign-fleet's maxd-release.json, which the
-# Windows and Linux installers must carry, the updater's two, a current and
-# a next one as in a key change, and an Android upload key. It makes no
-# release, uses no environment and holds no secret. What a release would
-# upload ends up in the dry-run-release artifact, and the fleet the
-# installers carry in the fleet artifact.
+# with throwaway keys: the updater's two, a current and a next one as in a
+# key change, which also sign the fleet's maxd-release.json as sign-desktop
+# does, and an Android upload key. It makes no release, uses no environment
+# and holds no secret. What a release would upload ends up in the
+# dry-run-release artifact, and the fleet the installers carry, without its
+# signature, in the fleet artifact.
 #
 # It runs on pushes to dev that change a release file, and on demand.
 
@@ -43,10 +43,10 @@ jobs:
     permissions:
       contents: read
 
-  # sign-fleet's steps, with a throwaway update key made here, which the
-  # check job's keys don't share. As in a release, it needs both Linux maxd
-  # and leaves out a Windows maxd that failed.
-  sign-fleet:
+  # The release's fleet job: the fleet the Windows and Linux apps carry,
+  # without a signature. As in a release, it needs both Linux maxd and leaves
+  # out a Windows maxd that failed.
+  fleet:
     needs: [linux-maxd, windows-maxd]
     if: ${{ !cancelled() && needs.linux-maxd.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -57,10 +57,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # The packages, for the Tauri CLI that makes the throwaway key. The
-      # release's sign-fleet installs none.
-      - name: Set up the frontend
-        uses: ./.github/actions/setup-frontend
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
 
       - name: Download the Linux maxd
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -76,14 +75,8 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/fleet
 
-      - name: Write and sign maxd-release.json
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/keys"
-          pnpm --filter ./apps/desktop exec tauri signer generate --ci -w "$RUNNER_TEMP/keys/fleet" > /dev/null
-          export TAURI_SIGNING_PRIVATE_KEY_PATH="$RUNNER_TEMP/keys/fleet"
-          node scripts/release/sign.mjs --check --expect "$(cat "$RUNNER_TEMP/keys/fleet.pub")"
-          sh scripts/release/fleet-manifest.sh "$RUNNER_TEMP/fleet"
+      - name: Write maxd-release.json
+        run: sh scripts/release/fleet-manifest.sh --unsigned "$RUNNER_TEMP/fleet"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -93,16 +86,12 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      - name: Remove the key
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/keys"
-
   # The manifest a release from now on has the app read. The key stays
   # tauri.conf.json's, as in a release without a key change. Each build
   # checks its installers carry the fleet.
   build-windows:
-    needs: [sign-fleet]
-    if: ${{ !cancelled() && needs.sign-fleet.result == 'success' }}
+    needs: [fleet]
+    if: ${{ !cancelled() && needs.fleet.result == 'success' }}
     uses: ./.github/workflows/release-windows.yml
     permissions:
       contents: read
@@ -110,8 +99,8 @@ jobs:
       update-manifest: latest-v2.json
 
   build-linux:
-    needs: [sign-fleet]
-    if: ${{ !cancelled() && needs.sign-fleet.result == 'success' }}
+    needs: [fleet]
+    if: ${{ !cancelled() && needs.fleet.result == 'success' }}
     uses: ./.github/workflows/release-linux.yml
     permissions:
       contents: read
@@ -128,7 +117,7 @@ jobs:
   # What sign-desktop, sign-android and publish-latest-json do with the
   # builds, run on whatever built, with throwaway keys made here.
   check:
-    needs: [linux-maxd, windows-maxd, sign-fleet, build-windows, build-linux, build-android]
+    needs: [linux-maxd, windows-maxd, fleet, build-windows, build-linux, build-android]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -228,6 +217,23 @@ jobs:
           node scripts/release/sign.mjs --check --expect "$CURRENT_PUBKEY"
           node scripts/release/sign.mjs --next --check --expect "$NEXT_PUBKEY"
           sh scripts/release/sign-desktop.sh "$RUNNER_TEMP/desktop"
+
+      # sign-desktop's too: maxd-release.json written again from the maxd
+      # builds and signed with the current key. It must be the list the
+      # installers carry, since the apps fetch its signature, and it's
+      # staged with its .sig as the release uploads them.
+      - name: Sign the fleet
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signed-fleet" "$RELEASE"
+          cp "$RUNNER_TEMP"/maxd/maxd-* "$RUNNER_TEMP/signed-fleet/"
+          sh scripts/release/fleet-manifest.sh "$RUNNER_TEMP/signed-fleet" > /dev/null
+          if ! cmp "$RUNNER_TEMP/fleet/maxd-release.json" "$RUNNER_TEMP/signed-fleet/maxd-release.json"; then
+            echo "::error::The installers carry another maxd-release.json than the maxd builds give."
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/signed-fleet/maxd-release.json" "$RUNNER_TEMP/signed-fleet/maxd-release.json.sig" \
+            "$RELEASE/"
 
       # publish-latest-json's: the bridge release's two manifests, written by
       # the release's write-manifests.sh, and SHA256SUMS for the maxd
