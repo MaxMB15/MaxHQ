@@ -280,21 +280,27 @@ async fn listening(served: &Served, dir: &TempDir) -> (Access, NetworkAccess) {
 
 /// The same, with the listener holding at most `caps` connections.
 async fn listening_with(served: &Served, dir: &TempDir, caps: Caps) -> (Access, NetworkAccess) {
-    let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let hub = served.hub.clone();
     let me = hub.device().id;
-    let Some(Entity::DeviceSettings(mut settings)) = hub.get(&EntityKey::DeviceSettings(me)) else {
-        panic!("the device has settings");
+    // Turns network access on with a port the system just had free.
+    let free_port = || {
+        let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let Some(Entity::DeviceSettings(mut settings)) = hub.get(&EntityKey::DeviceSettings(me))
+        else {
+            panic!("the device has settings");
+        };
+        settings.network.on = true;
+        settings.network.port = port;
+        hub.apply([Change::Upsert {
+            value: Entity::DeviceSettings(settings),
+        }]);
+        port
     };
-    settings.network.on = true;
-    settings.network.port = port;
-    hub.apply([Change::Upsert {
-        value: Entity::DeviceSettings(settings),
-    }]);
+    let mut port = free_port();
     let access = Access::open(hub.clone(), served.db.clone(), Arc::new(SystemClock));
     let mut deltas = hub.subscribe(None).deltas;
     tokio::spawn(listener::run(Parts {
@@ -304,17 +310,30 @@ async fn listening_with(served: &Served, dir: &TempDir, caps: Caps) -> (Access, 
         caps,
         addresses: Arc::new(|| vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]),
     }));
-    let state = timeout(WAIT, async {
-        loop {
-            if let Some(Entity::NetworkAccess(state)) = hub.get(&EntityKey::NetworkAccess(me)) {
-                return state;
+    // A port that's only freed can go to another test's listener before
+    // this one binds it, and this test would then talk to that listener and
+    // its certificate. So it waits until its own listener holds the port,
+    // and moves to another one when the listener says it couldn't.
+    for _ in 0..10 {
+        let state = timeout(WAIT, async {
+            loop {
+                if let Some(Entity::NetworkAccess(state)) = hub.get(&EntityKey::NetworkAccess(me))
+                    && state.port == port
+                    && (!state.hosts.is_empty() || state.problem.is_some())
+                {
+                    return state;
+                }
+                let _ = deltas.recv().await;
             }
-            let _ = deltas.recv().await;
+        })
+        .await
+        .unwrap();
+        if !state.hosts.is_empty() {
+            return (access, state);
         }
-    })
-    .await
-    .unwrap();
-    (access, state)
+        port = free_port();
+    }
+    panic!("network access found no free port to listen on");
 }
 
 /// A fake device that shows its own certificate can carry a phone's
