@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The workspace, copy, editor, login, transfer, forward, process, lookup,
-// fleet, agent tools, scheduled task, dispatcher, PR and terminal calls
-// for a hand-made source in a test that doesn't use them. Each one says
+// fleet, agent tools, scheduled task, dispatcher, PR, terminal and action
+// Later calls for a hand-made source in a test that doesn't use them. Each one says
 // it's done, git knows no identity, this Mac has no editors, no workspace
 // reaches one over SSH, the lookups find nothing, no agent runs a process,
 // no device holds a permission or a key, no device has a task or PR, and
@@ -121,6 +121,7 @@ type RemoteCalls = Pick<
 	| "removeAppKey"
 	| "rotateAppKey"
 	| "answerAdmission"
+	| "actionLater"
 	| "agentDefaults"
 	| "setAgentDefaults"
 	| "askDispatcher"
@@ -274,6 +275,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	removeAppKey: done,
 	rotateAppKey: async () => OK,
 	answerAdmission: done,
+	actionLater: done,
 	agentDefaults: async () => AGENT_DEFAULTS,
 	setAgentDefaults: async () => OK,
 	askDispatcher: done,

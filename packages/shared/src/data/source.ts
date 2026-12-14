@@ -11,6 +11,7 @@ import type {
 	AcpAgent,
 	AcpAgentId,
 	AcpEnvValue,
+	ActionChange,
 	AdmissionId,
 	AgentDefaults,
 	ActionOutcome,
@@ -485,6 +486,12 @@ export type DataSource = HelperCalls & {
 		answer: AttentionAnswer,
 		refs?: readonly InlineRef[]
 	) => Promise<ActionResult>;
+	/**
+	 * Puts an open action off until a time, brings it back, or makes an
+	 * optional one required. None of these answer it, and the agent isn't
+	 * told.
+	 */
+	readonly actionLater: (event: AttentionId, change: ActionChange) => Promise<ActionResult>;
 	/**
 	 * Readies files or folders on a device to send, one result for each path.
 	 * `agent` is who they're for, so a picture fits its vendor's limits.
