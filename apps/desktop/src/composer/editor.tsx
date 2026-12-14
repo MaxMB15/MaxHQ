@@ -55,6 +55,7 @@ import { deletePill, type Direction, stepOverPill, writeDraftClipboard } from ".
 import { CaretPlaced, dropPosition, pillWithSpace, placeSegments } from "./placing";
 import { dropQuote, dropVisual } from "./quote-drop";
 import { heldFileKeys } from "./retained";
+import { registerRawTarget } from "@/raw-clipboard/targets";
 import { Spelling } from "./spelling";
 import { useEditorTyping, useSpellingSwitch } from "./typing-prefs";
 
@@ -468,6 +469,31 @@ export const PromptEditor = (props: PromptEditorProps) => {
 	}, [editor, initial]);
 
 	useSpellingSwitch(editor, typing.mode);
+
+	// Copy, cut and paste as raw text, see raw-clipboard: a copy is the
+	// lines as typed with each pill as its words, and a paste types the
+	// text as it is, with no pills, files or links made of it.
+	useEffect(() => {
+		if (editor.isDestroyed) return;
+		const { view } = editor;
+		return registerRawTarget(view.dom, {
+			selected: () => {
+				const { from, to, empty } = view.state.selection;
+				if (empty) return null;
+				const segments = segmentsOfFragment(view.state.doc.slice(from, to).content);
+				const text = segments.some((segment) => segment.type === "pill")
+					? latest.current.onCopy(segments).plain
+					: view.state.doc.textBetween(from, to, "\n");
+				return text === "" ? null : text;
+			},
+			editable: () => view.editable,
+			remove: () => view.dispatch(view.state.tr.deleteSelection().scrollIntoView()),
+			insert: (text) => {
+				insertText(view, text);
+				view.focus();
+			},
+		});
+	}, [editor]);
 
 	// The placeholder follows the agent's state, so redraw it when it changes.
 	useEffect(() => {

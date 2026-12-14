@@ -13,6 +13,7 @@ import { type KeyboardEvent } from "react";
 
 import { useServices } from "@/app/services";
 import { useTypingPrefs } from "@/composer/typing-prefs";
+import { useRawKeys } from "@/raw-clipboard/prefs";
 import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
@@ -81,8 +82,9 @@ export const ShortcutList = () => {
 	const { t } = useI18n();
 
 	const { busySend } = useTypingPrefs();
+	const raw = useRawKeys();
 	const groups = (() => {
-		const rows = shortcutRows(busySend);
+		const rows = shortcutRows(busySend, raw);
 		return SHORTCUT_GROUPS.flatMap((group) => {
 			const inGroup = rows.filter((row) => row.group === group);
 			return inGroup.length > 0 ? [[group, inGroup] as const] : [];

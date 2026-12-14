@@ -55,6 +55,7 @@ objc2-app-kit = { workspace = true, features = [
     "objc2-core-graphics",
     "NSApplication",
     "NSBitmapImageRep",
+    "NSEvent",
     "NSImageRep",
     "NSMenu",
     "NSMenuItem",

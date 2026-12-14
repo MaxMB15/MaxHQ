@@ -5,7 +5,8 @@
 // find shortcuts come from `SHORTCUTS`, so one added there shows up without
 // a change here, under Other until it gets words. The keys that other parts
 // of the app listen for, such as Cmd+N and the composer's keys, are written
-// out here. Enter and Cmd+Enter read as this Mac's pick for a working agent.
+// out here. Enter and Cmd+Enter read as this Mac's pick for a working agent,
+// and the raw text keys as they're set in Settings.
 
 import { type BusySend, DEFAULT_BUSY_SEND } from "@maxhq/shared/composer/send";
 import { t } from "@maxhq/shared/i18n";
@@ -20,6 +21,7 @@ import {
 	terminalFind,
 } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
+import { chordHint, DEFAULT_RAW_KEYS, type RawKeys } from "@/raw-clipboard/keys";
 
 /** The groups, in the order the list shows them. */
 export const SHORTCUT_GROUPS = [
@@ -82,10 +84,14 @@ const NEW_AGENT: Shortcut = { label: "N", code: "KeyN" };
 const ATTACH: Shortcut = { label: "U", code: "KeyU" };
 
 // The list in order. The projects-only shortcuts are the ones `commandFor`
-// checks after the mode, and the panes' arrows and numbers.
-const lines = (pick: BusySend): readonly Line[] => [
+// checks after the mode, and the panes' arrows and numbers. The raw text
+// keys are the ones set in Settings.
+const lines = (pick: BusySend, raw: RawKeys): readonly Line[] => [
 	{ what: t("Show keyboard shortcuts"), group: "General", id: "shortcuts" },
 	{ what: t("Open settings"), group: "General", id: "settings" },
+	{ what: t("Copy as raw text"), group: "General", keys: [chordHint(raw.copy)] },
+	{ what: t("Cut as raw text"), group: "General", keys: [chordHint(raw.cut)] },
+	{ what: t("Paste as raw text"), group: "General", keys: [chordHint(raw.paste)] },
 	{ what: t("New agent"), group: "Agents", keys: [keyHint(NEW_AGENT)], anywhere: NEW_AGENT },
 	{ what: t("Open the next agent waiting on you"), group: "Agents", id: "nextWaiting" },
 	{ what: t("Start the agent, in the New agent form"), group: "Agents", keys: [command(ENTER)] },
@@ -227,12 +233,16 @@ const nameOf = (id: string): string => {
 
 /**
  * Every shortcut, by group, each group in the order its lines are written.
- * `pick` is what Enter does while an agent works.
+ * `pick` is what Enter does while an agent works, and `raw` the raw text
+ * keys set on this computer.
  */
-export const shortcutRows = (pick: BusySend = DEFAULT_BUSY_SEND): readonly ShortcutRow[] => {
+export const shortcutRows = (
+	pick: BusySend = DEFAULT_BUSY_SEND,
+	raw: RawKeys = DEFAULT_RAW_KEYS
+): readonly ShortcutRow[] => {
 	const all = Object.entries(SHORTCUTS) as [Id, Shortcut][];
 	const used = new Set<Id>();
-	const rows: ShortcutRow[] = lines(pick).map((line) => {
+	const rows: ShortcutRow[] = lines(pick, raw).map((line) => {
 		const row = { what: line.what, group: line.group, projectsOnly: !!line.projectsOnly };
 		const found =
 			"id" in line

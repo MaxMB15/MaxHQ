@@ -39,7 +39,8 @@ const inlineNodes = (value: string, plain: PiecePlain): TreeNode[] =>
 			: [{ type: "text", value: part }];
 	});
 
-const plainCode = (value: string, plain: PiecePlain): string =>
+/** `value` with each pill's mark as the pill's plain text, as code shows it and a raw copy takes it. */
+export const plainCode = (value: string, plain: PiecePlain): string =>
 	value.replace(MARKS, (mark) => plain(pieceIndexOf(mark) ?? -1) ?? mark);
 
 // A formula also keeps its text where it goes on to render from.

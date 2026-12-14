@@ -23,6 +23,9 @@ import type { Node as ProseNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { rawMenuOf, runRaw } from "@/raw-clipboard/actions";
+import { rawBoxAround } from "@/raw-clipboard/targets";
+
 import {
 	browserNative,
 	type ComposerNative,
@@ -356,17 +359,24 @@ const spellView = (
 	};
 
 	// The native menu stands in for the webview's everywhere in the text,
-	// with guesses on an underline and only Cut, Copy and Paste elsewhere.
-	// Off, the webview's own menu shows.
+	// with guesses on an underline and only Cut, Copy and Paste elsewhere,
+	// then the raw text items when the editor has them. Off, the page's own
+	// edit menu shows, see native/context-guard.ts.
 	const onContextMenu = (event: MouseEvent) => {
 		if (!active()) return;
 		event.preventDefault();
 		const hit = painted.find(({ range }) => under(range, event.clientX, event.clientY));
-		native
-			.spellingMenu(hit?.found.misspelling ?? null, { x: event.clientX, y: event.clientY })
-			.then((choice) => {
-				if (hit) choose(choice, hit.found);
-			}, console.error);
+		const misspelling = hit?.found.misspelling ?? null;
+		const at = { x: event.clientX, y: event.clientY };
+		const raw = rawBoxAround(view.dom);
+		(raw
+			? native.spellingMenu(misspelling, at, rawMenuOf(raw))
+			: native.spellingMenu(misspelling, at)
+		).then((choice) => {
+			if (choice.kind === "raw") {
+				if (raw && !destroyed) void runRaw(choice.edit, raw).catch(console.error);
+			} else if (hit) choose(choice, hit.found);
+		}, console.error);
 	};
 
 	const onBlur = () => {

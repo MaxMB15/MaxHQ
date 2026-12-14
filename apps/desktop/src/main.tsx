@@ -13,6 +13,8 @@ import { ComposerNativeProvider } from "./composer";
 import * as native from "./native";
 import { watchContextMenu, watchReloadKeys } from "./native/context-guard";
 import { appOs } from "./native/platform";
+import { watchRawClipboard } from "./raw-clipboard/actions";
+import { watchRawKeys } from "./raw-clipboard/prefs";
 import "./styles/globals.css";
 
 // Before anything draws, so the first frame already has this system's fonts,
@@ -30,6 +32,9 @@ watchLanguage();
 watchContextMenu();
 watchReloadKeys();
 watchWindowScroll();
+// Before anything else listens for keys, so the raw text keys come first.
+watchRawKeys();
+watchRawClipboard();
 
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>

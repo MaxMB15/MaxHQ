@@ -106,7 +106,7 @@ const codeText = (node: Element | DocumentFragment): string => {
 
 // What only lays the page out or works it: a code block's header, a
 // picture's frame, buttons, icons, and what only a screen reader hears.
-const LEFT_OUT =
+export const LEFT_OUT =
 	"[data-find-skip], [data-footnote-backref], [aria-hidden=true], [hidden], .select-none, .sr-only, button, svg, img, script, style, template";
 
 // The elements that keep their tag. Every other one stands for what it holds.
@@ -403,6 +403,9 @@ export const copiedMarkdown = (root: Element): MarkdownCopy | null => {
 	const range = within(root, selection.getRangeAt(0));
 	return range ? copyOf(range, root) : null;
 };
+
+/** The Markdown of `range`, a part of what `root` shows, such as a part of one block. */
+export const rangeMarkdown = (range: Range, root: Element): string => copyOf(range, root).markdown;
 
 /** What `root` shows, whole, as plain HTML. */
 export const renderedHtml = (root: Element): string => htmlOf(rootOf(childrenOf(root)));

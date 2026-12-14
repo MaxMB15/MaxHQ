@@ -15,7 +15,7 @@ use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{AppHandle, LogicalPosition, Manager, Runtime, Webview};
 
 use super::super::spelling::{self, Edit, Entry, Picked};
-use super::super::{blocking, NativeError, SpellingMenuLabels};
+use super::super::{blocking, NativeError, RawEdit, SpellingMenuLabels};
 use super::os;
 
 /// What an item stands for.
@@ -47,6 +47,9 @@ pub fn id(shown: u64, chosen: Chosen) -> String {
         Chosen::Picked(Picked::Guess(index)) => format!("guess-{index}"),
         Chosen::Picked(Picked::Ignore) => "ignore".to_owned(),
         Chosen::Picked(Picked::Learn) => "learn".to_owned(),
+        Chosen::Picked(Picked::Raw(RawEdit::Copy)) => "raw-copy".to_owned(),
+        Chosen::Picked(Picked::Raw(RawEdit::Cut)) => "raw-cut".to_owned(),
+        Chosen::Picked(Picked::Raw(RawEdit::Paste)) => "raw-paste".to_owned(),
         Chosen::Edit(Edit::Cut) => "cut".to_owned(),
         Chosen::Edit(Edit::Copy) => "copy".to_owned(),
         Chosen::Edit(Edit::Paste) => "paste".to_owned(),
@@ -62,6 +65,9 @@ fn parse(id: &str) -> Option<(u64, Chosen)> {
         "none" => Chosen::Picked(Picked::Nothing),
         "ignore" => Chosen::Picked(Picked::Ignore),
         "learn" => Chosen::Picked(Picked::Learn),
+        "raw-copy" => Chosen::Picked(Picked::Raw(RawEdit::Copy)),
+        "raw-cut" => Chosen::Picked(Picked::Raw(RawEdit::Cut)),
+        "raw-paste" => Chosen::Picked(Picked::Raw(RawEdit::Paste)),
         "cut" => Chosen::Edit(Edit::Cut),
         "copy" => Chosen::Edit(Edit::Copy),
         "paste" => Chosen::Edit(Edit::Paste),
@@ -156,6 +162,19 @@ fn item<R: Runtime>(
         .kind(),
         Entry::Separator => PredefinedMenuItem::separator(app)?.kind(),
         Entry::Edit(text, edit) => os::edit_item(app, &id(shown, Chosen::Edit(edit)), text, edit)?,
+        // The keys only show: the page listens for them itself. Keys the
+        // Mac's menu couldn't show are left off here too, so a menu never
+        // fails over an accelerator Tauri can't read.
+        Entry::Raw(raw, edit) => MenuItem::with_id(
+            app,
+            id(shown, Chosen::Picked(Picked::Raw(edit))),
+            &raw.text,
+            raw.enabled,
+            raw.keys
+                .as_deref()
+                .filter(|keys| spelling::key_equivalent(keys).is_some()),
+        )?
+        .kind(),
     })
 }
 
@@ -185,6 +204,9 @@ mod tests {
             Chosen::Picked(Picked::Guess(5)),
             Chosen::Picked(Picked::Ignore),
             Chosen::Picked(Picked::Learn),
+            Chosen::Picked(Picked::Raw(RawEdit::Copy)),
+            Chosen::Picked(Picked::Raw(RawEdit::Cut)),
+            Chosen::Picked(Picked::Raw(RawEdit::Paste)),
             Chosen::Edit(Edit::Cut),
             Chosen::Edit(Edit::Copy),
             Chosen::Edit(Edit::Paste),

@@ -3,8 +3,23 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { RawMenu, SpellingChoice } from "@maxhq/shared/bindings";
+
 const menu = vi.hoisted(() => ({ contextMenu: vi.fn(() => true) }));
 vi.mock("./menu", () => menu);
+
+const spelling = vi.hoisted(() => ({
+	spellingMenu: vi.fn<(word: unknown, at: unknown, raw?: RawMenu) => Promise<SpellingChoice>>(
+		async () => ({ kind: "none" })
+	),
+}));
+vi.mock("./spelling", () => spelling);
+
+const clipboard = vi.hoisted(() => ({
+	readClipboardText: vi.fn(async (): Promise<string | null> => "pasted"),
+	writeClipboardText: vi.fn<(text: string) => Promise<void>>(async () => {}),
+}));
+vi.mock("./clipboard", () => clipboard);
 
 import { guardContextMenu, guardReloadKey, watchReloadKeys } from "./context-guard";
 
@@ -33,6 +48,8 @@ describe("the right-click guard", () => {
 		window.removeEventListener("contextmenu", listener);
 		window.getSelection()?.removeAllRanges();
 		menu.contextMenu.mockClear();
+		spelling.spellingMenu.mockClear();
+		clipboard.writeClipboardText.mockClear();
 		vi.restoreAllMocks();
 	});
 
@@ -41,9 +58,45 @@ describe("the right-click guard", () => {
 		expect(menu.contextMenu).not.toHaveBeenCalled();
 	});
 
-	it("lets text fields keep their own menu", () => {
-		expect(rightClick(document.getElementById("field")!).defaultPrevented).toBe(false);
-		expect(rightClick(document.getElementById("note")!).defaultPrevented).toBe(false);
+	it("gives a text field the edit menu, with the raw text items and their keys", async () => {
+		const field = document.getElementById("field") as HTMLInputElement;
+		field.value = "one two";
+		field.setSelectionRange(0, 3);
+		spelling.spellingMenu.mockResolvedValueOnce({ kind: "raw", edit: "cut" });
+		expect(rightClick(field).defaultPrevented).toBe(true);
+		const [word, at, raw] = spelling.spellingMenu.mock.calls[0]!;
+		expect(word).toBeNull();
+		expect(at).toEqual({ x: 5, y: 5 });
+		expect(raw).toEqual({
+			copy: { text: "Copy as raw text", keys: "Control+Shift+KeyC", enabled: true },
+			cut: { text: "Cut as raw text", keys: "Control+Shift+KeyX", enabled: true },
+			paste: { text: "Paste as raw text", keys: "Control+Shift+KeyV", enabled: true },
+		});
+		await vi.waitFor(() => expect(field.value).toBe(" two"));
+		expect(clipboard.writeClipboardText).toHaveBeenCalledWith("one");
+	});
+
+	it("dims the items that can't apply, and leaves the system's Cut, Copy and Paste to it", () => {
+		const field = document.getElementById("field") as HTMLInputElement;
+		field.readOnly = true;
+		rightClick(field);
+		const raw = spelling.spellingMenu.mock.calls[0]![2]!;
+		expect([raw.copy.enabled, raw.cut.enabled, raw.paste.enabled]).toEqual([
+			false,
+			false,
+			false,
+		]);
+		// An editor that isn't one of the app's can only copy.
+		rightClick(document.getElementById("note")!);
+		const other = spelling.spellingMenu.mock.calls[1]![2]!;
+		expect(other.paste.enabled).toBe(false);
+	});
+
+	it("leaves the webview's menu on a field it checks the spelling of, for its guesses", () => {
+		const field = document.getElementById("field") as HTMLInputElement;
+		field.spellcheck = true;
+		expect(rightClick(field).defaultPrevented).toBe(false);
+		expect(spelling.spellingMenu).not.toHaveBeenCalled();
 	});
 
 	it("leaves a menu a component showed alone", () => {
@@ -53,7 +106,7 @@ describe("the right-click guard", () => {
 		expect(menu.contextMenu).not.toHaveBeenCalled();
 	});
 
-	it("offers Copy on selected text under the click", () => {
+	it("offers Copy and Copy as raw text on selected text under the click", () => {
 		const text = document.getElementById("text")!;
 		const range = document.createRange();
 		range.selectNodeContents(text);
@@ -62,10 +115,18 @@ describe("the right-click guard", () => {
 			{ left: 0, right: 10, top: 0, bottom: 10 },
 		] as unknown as DOMRectList);
 		expect(rightClick(text).defaultPrevented).toBe(true);
-		expect(menu.contextMenu).toHaveBeenCalledWith([{ kind: "copy", text: "Some words" }], {
-			x: 5,
-			y: 5,
-		});
+		expect(menu.contextMenu).toHaveBeenCalledWith(
+			[
+				{ kind: "copy", text: "Some words" },
+				expect.objectContaining({
+					kind: "item",
+					text: "Copy as raw text",
+					accelerator: "Control+Shift+KeyC",
+					enabled: true,
+				}),
+			],
+			{ x: 5, y: 5 }
+		);
 	});
 
 	it("lets the webview's menu through with Option held in a development build", () => {

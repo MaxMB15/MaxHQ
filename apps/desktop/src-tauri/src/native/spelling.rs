@@ -3,11 +3,13 @@
 
 //! The spelling menu every platform shows: what's on it, in which order,
 //! and what happens once you pick. Each platform only draws the menu and
-//! talks to its own spell checker.
+//! talks to its own spell checker. The menu doubles as the edit menu of
+//! the app's text fields, so it can end with the raw text items, which the
+//! page carries out itself.
 
 use std::future::Future;
 
-use super::{blocking, NativeError, SpellingChoice, SpellingMenuLabels};
+use super::{blocking, NativeError, RawEdit, RawItem, SpellingChoice, SpellingMenuLabels};
 
 /// How many guesses the menu offers at most.
 pub const MAX_GUESSES: usize = 6;
@@ -24,6 +26,8 @@ pub enum Picked {
     Ignore,
     /// Learn Spelling.
     Learn,
+    /// Copy, Cut or Paste as raw text.
+    Raw(RawEdit),
 }
 
 /// An edit command for the focused text.
@@ -45,6 +49,8 @@ pub enum Entry<'a> {
     Separator,
     /// Cut, Copy or Paste.
     Edit(&'a str, Edit),
+    /// Copy, Cut or Paste as raw text, with the keys it shows.
+    Raw(&'a RawItem, RawEdit),
 }
 
 /// The menu's lines, the way any Mac text field lays them out. `guesses`
@@ -77,7 +83,90 @@ pub fn entries<'a>(
         Entry::Edit(&labels.copy, Edit::Copy),
         Entry::Edit(&labels.paste, Edit::Paste),
     ]);
+    if let Some(raw) = &labels.raw {
+        entries.extend([
+            Entry::Separator,
+            Entry::Raw(&raw.copy, RawEdit::Copy),
+            Entry::Raw(&raw.cut, RawEdit::Cut),
+            Entry::Raw(&raw.paste, RawEdit::Paste),
+        ]);
+    }
     entries
+}
+
+/// A menu item's keys the way a Mac menu takes them: the character and
+/// the modifiers held with it. Tauri's menus elsewhere take the
+/// accelerator as it's written, once it reads here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only the Mac's menu reads the parts")
+)]
+pub struct KeyEquivalent {
+    /// The key's character, lowercase for a letter.
+    pub key: String,
+    pub control: bool,
+    pub option: bool,
+    pub shift: bool,
+    pub command: bool,
+}
+
+/// The character a punctuation key's `KeyboardEvent.code` stands for.
+fn punctuation(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "Backquote" => "`",
+        "Backslash" => "\\",
+        "BracketLeft" => "[",
+        "BracketRight" => "]",
+        "Comma" => ",",
+        "Equal" => "=",
+        "Minus" => "-",
+        "Period" => ".",
+        "Quote" => "'",
+        "Semicolon" => ";",
+        "Slash" => "/",
+        _ => return None,
+    })
+}
+
+/// Reads an accelerator such as `Control+Shift+KeyC`, with the key as its
+/// `KeyboardEvent.code`, which the page writes for the raw text items.
+/// Only letters, digits and the punctuation keys a shortcut may use read,
+/// and anything else shows no keys.
+pub fn key_equivalent(keys: &str) -> Option<KeyEquivalent> {
+    let mut parts: Vec<&str> = keys.split('+').collect();
+    let code = parts.pop()?;
+    let single = |rest: &str, valid: fn(&char) -> bool| {
+        let mut chars = rest.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) if valid(&c) => Some(c.to_ascii_lowercase().to_string()),
+            _ => None,
+        }
+    };
+    let key = if let Some(letter) = code.strip_prefix("Key") {
+        single(letter, char::is_ascii_alphabetic)?
+    } else if let Some(digit) = code.strip_prefix("Digit") {
+        single(digit, char::is_ascii_digit)?
+    } else {
+        punctuation(code)?.to_owned()
+    };
+    let mut found = KeyEquivalent {
+        key,
+        control: false,
+        option: false,
+        shift: false,
+        command: false,
+    };
+    for part in parts {
+        match part {
+            "Control" => found.control = true,
+            "Alt" => found.option = true,
+            "Shift" => found.shift = true,
+            "Super" => found.command = true,
+            _ => return None,
+        }
+    }
+    Some(found)
 }
 
 /// Shows the spelling menu for `word`, or for no word, and carries out
@@ -113,6 +202,7 @@ where
             blocking(move || learn(&word)).await?;
             SpellingChoice::Learned
         }
+        (Picked::Raw(edit), _) => SpellingChoice::Raw { edit },
         _ => SpellingChoice::None,
     };
     Ok(choice)
@@ -132,6 +222,15 @@ mod tests {
             cut: "Cut".to_owned(),
             copy: "Copy".to_owned(),
             paste: "Paste".to_owned(),
+            raw: None,
+        }
+    }
+
+    fn raw_item(text: &str, keys: &str, enabled: bool) -> RawItem {
+        RawItem {
+            text: text.to_owned(),
+            keys: Some(keys.to_owned()),
+            enabled,
         }
     }
 
@@ -174,6 +273,55 @@ mod tests {
                 Entry::Edit("Paste", Edit::Paste),
             ]
         );
+    }
+
+    #[test]
+    fn the_raw_items_follow_the_edit_commands() {
+        let mut labels = labels();
+        let raw = super::super::RawMenu {
+            copy: raw_item("Copy as raw text", "Control+Shift+KeyC", true),
+            cut: raw_item("Cut as raw text", "Control+Shift+KeyX", false),
+            paste: raw_item("Paste as raw text", "Control+Shift+KeyV", true),
+        };
+        labels.raw = Some(raw.clone());
+        assert_eq!(
+            entries(None, &labels),
+            [
+                Entry::Edit("Cut", Edit::Cut),
+                Entry::Edit("Copy", Edit::Copy),
+                Entry::Edit("Paste", Edit::Paste),
+                Entry::Separator,
+                Entry::Raw(&raw.copy, RawEdit::Copy),
+                Entry::Raw(&raw.cut, RawEdit::Cut),
+                Entry::Raw(&raw.paste, RawEdit::Paste),
+            ]
+        );
+    }
+
+    #[test]
+    fn keys_read_as_a_mac_menu_takes_them() {
+        assert_eq!(
+            key_equivalent("Control+Shift+KeyC"),
+            Some(KeyEquivalent {
+                key: "c".to_owned(),
+                control: true,
+                option: false,
+                shift: true,
+                command: false,
+            })
+        );
+        assert_eq!(
+            key_equivalent("Super+Alt+Digit4").map(|k| (k.key, k.command, k.option)),
+            Some(("4".to_owned(), true, true))
+        );
+        assert_eq!(
+            key_equivalent("Control+Slash").map(|k| k.key),
+            Some("/".to_owned())
+        );
+        assert_eq!(key_equivalent("Control+F5"), None);
+        assert_eq!(key_equivalent("Hyper+KeyC"), None);
+        assert_eq!(key_equivalent("Control+KeyCC"), None);
+        assert_eq!(key_equivalent(""), None);
     }
 
     /// Runs the menu for `word`, picking `picked`, and returns the choice
@@ -222,5 +370,15 @@ mod tests {
             (SpellingChoice::None, vec![])
         );
         assert_eq!(pick(None, Picked::Learn), (SpellingChoice::None, vec![]));
+        // A raw item comes back for the page, with or without a word.
+        assert_eq!(
+            pick(None, Picked::Raw(RawEdit::Paste)),
+            (
+                SpellingChoice::Raw {
+                    edit: RawEdit::Paste
+                },
+                vec![]
+            )
+        );
     }
 }

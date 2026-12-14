@@ -29,6 +29,7 @@ export const PAGE_CARDS = [
 	"appearance",
 	"updates",
 	"memory",
+	"keyboard",
 	"composer",
 	"open-in",
 	"above-conversation",

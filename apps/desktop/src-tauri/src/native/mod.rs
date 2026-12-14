@@ -3,7 +3,8 @@
 
 //! The native pieces the composer needs: spell check that follows macOS,
 //! the spelling menu, a picker that takes files and folders together, files
-//! and images from the clipboard, a description and thumbnail for each
+//! and images from the clipboard, plain text to and from it for the raw
+//! copy, cut and paste, a description and thumbnail for each
 //! attachment, moving a picked file to the Trash, showing a download in
 //! Finder, and saving a conversation's export where you pick.
 //!
@@ -72,6 +73,39 @@ pub struct SpellingMenuLabels {
     pub cut: String,
     pub copy: String,
     pub paste: String,
+    /// The raw text items that follow Cut, Copy and Paste. Left out, the
+    /// menu has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub raw: Option<RawMenu>,
+}
+
+/// Copy, cut or paste as raw text, which the page does itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RawEdit {
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// One raw text item on the spelling menu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RawItem {
+    pub text: String,
+    /// The keys it shows, as an accelerator such as `Control+Shift+KeyC`.
+    /// The page listens for them itself.
+    pub keys: Option<String>,
+    /// Whether it can be picked now, such as Cut with text selected.
+    pub enabled: bool,
+}
+
+/// The raw text items on the spelling menu, in the order they show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RawMenu {
+    pub copy: RawItem,
+    pub cut: RawItem,
+    pub paste: RawItem,
 }
 
 /// The interface labels on the attachment picker.
@@ -145,6 +179,11 @@ pub enum SpellingChoice {
     /// The word is now in your dictionary, so check the text again. On
     /// macOS and Windows that's the system's own, which other apps share.
     Learned,
+    /// Copy, cut or paste as raw text, for the page to do.
+    Raw {
+        /// Which one you picked.
+        edit: RawEdit,
+    },
 }
 
 /// A language you use that no installed dictionary checks, and the package
@@ -243,8 +282,9 @@ pub async fn missing_dictionaries(app: AppHandle) -> Result<Vec<MissingDictionar
 
 /// Shows the spelling menu at a point in the webview. With a misspelled
 /// word the menu offers guesses, Ignore Spelling and Learn Spelling, and it
-/// always offers Cut, Copy and Paste. Resolves once the menu closes.
-/// Ignore and Learn are already done by then.
+/// always offers Cut, Copy and Paste, then the raw text items when the
+/// labels have them. Resolves once the menu closes. Ignore and Learn are
+/// already done by then, and a raw item comes back for the page to do.
 #[tauri::command]
 #[specta::specta]
 pub async fn spelling_menu(
@@ -284,6 +324,24 @@ pub async fn read_clipboard_files(
     let copies = pasted_copies(&handle);
     let files = blocking(move || platform::clipboard_files(&copies)).await?;
     Ok(hand_over(app.offered(), files))
+}
+
+/// The plain text on the clipboard, or none when it holds no text. Paste
+/// as raw text reads it here, since the webview hands the page the
+/// clipboard only inside a paste event.
+#[tauri::command]
+#[specta::specta]
+pub async fn read_clipboard_text() -> Result<Option<String>, NativeError> {
+    blocking(platform::clipboard_text).await
+}
+
+/// Puts `text` on the clipboard as plain text and nothing else, for Copy
+/// as raw text. The webview's own clipboard calls need a click or a key in
+/// the page, which a native menu's pick isn't.
+#[tauri::command]
+#[specta::specta]
+pub async fn write_clipboard_text(text: String) -> Result<(), NativeError> {
+    blocking(move || platform::set_clipboard_text(&text)).await?
 }
 
 /// Where copies of pasted files out of reach go, in the app's cache.

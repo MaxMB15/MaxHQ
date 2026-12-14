@@ -119,8 +119,9 @@ export const commands = {
 	/**
 	 *  Shows the spelling menu at a point in the webview. With a misspelled
 	 *  word the menu offers guesses, Ignore Spelling and Learn Spelling, and it
-	 *  always offers Cut, Copy and Paste. Resolves once the menu closes.
-	 *  Ignore and Learn are already done by then.
+	 *  always offers Cut, Copy and Paste, then the raw text items when the
+	 *  labels have them. Resolves once the menu closes. Ignore and Learn are
+	 *  already done by then, and a raw item comes back for the page to do.
 	 */
 	spellingMenu: (word: string | null, language: string | null, at: WebviewPoint, labels: SpellingMenuLabels) => typedError<SpellingChoice, NativeError>(__TAURI_INVOKE("spelling_menu", { word, language, at, labels })),
 	/**
@@ -142,6 +143,18 @@ export const commands = {
 	 *  original.
 	 */
 	readClipboardFiles: () => typedError<string[], NativeError>(__TAURI_INVOKE("read_clipboard_files")),
+	/**
+	 *  The plain text on the clipboard, or none when it holds no text. Paste
+	 *  as raw text reads it here, since the webview hands the page the
+	 *  clipboard only inside a paste event.
+	 */
+	readClipboardText: () => typedError<string | null, NativeError>(__TAURI_INVOKE("read_clipboard_text")),
+	/**
+	 *  Puts `text` on the clipboard as plain text and nothing else, for Copy
+	 *  as raw text. The webview's own clipboard calls need a click or a key in
+	 *  the page, which a native menu's pick isn't.
+	 */
+	writeClipboardText: (text: string) => typedError<null, NativeError>(__TAURI_INVOKE("write_clipboard_text", { text })),
 	/**
 	 *  Describes dropped, pasted or picked paths for their chips, in the same
 	 *  order.

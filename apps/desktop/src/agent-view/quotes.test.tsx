@@ -77,6 +77,7 @@ describe("TimelineQuotes", () => {
 			"Add to chat in",
 			"separator",
 			"the part",
+			"Copy as raw text",
 		]);
 
 		const add = entries[0]!;
@@ -84,6 +85,20 @@ describe("TimelineQuotes", () => {
 		add.action();
 		expect(quoteInbox.take("a1")).toEqual([{ quote: picked, focus: true }]);
 		expect(document.getSelection()?.isCollapsed ?? true).toBe(true);
+	});
+
+	it("offers Copy as raw text with its keys, which copies the text read as the menu opened", async () => {
+		const writeText = vi.fn(async () => {});
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		const { text, contextMenu } = setup();
+		fireEvent.contextMenu(text.parentElement!, { clientX: 40, clientY: 10 });
+		const raw = contextMenu.mock.calls[0]![0].at(-1)!;
+		if (raw.kind !== "item") throw new Error("Copy as raw text isn't an item");
+		expect(raw.accelerator).toBe("Control+Shift+KeyC");
+		expect(raw.enabled).toBe(true);
+		document.getSelection()?.removeAllRanges();
+		raw.action();
+		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("the part"));
 	});
 
 	it("leaves a right click off the selection to the webview", () => {
@@ -102,6 +117,7 @@ describe("TimelineQuotes", () => {
 			"Add to chat in",
 			"separator",
 			"the part",
+			"Copy as raw text",
 		]);
 	});
 
