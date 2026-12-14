@@ -170,6 +170,22 @@ describe("uploads", () => {
 		expect(source.upload).toHaveBeenCalledTimes(2);
 	});
 
+	it("says in plain words when the system wouldn't let this Mac read the file", async () => {
+		const { store, source, context } = setup();
+		source.upload.mockResolvedValueOnce([
+			{
+				status: "error",
+				error: { kind: "failed", message: "Operation not permitted (os error 1)" },
+			},
+		]);
+		store.getState().addPaths(context, ["/Users/max/Library/Group Containers/a/IMG_1.png"]);
+		await store.getState().settled();
+
+		expect(chipDetail(only(store))).toBe(
+			"macOS didn't let MaxHQ read this file. Add it again, or save it to a folder first and attach it from there."
+		);
+	});
+
 	it("cancels every upload at once", async () => {
 		const { store, source, context } = setup();
 		const upload = held();

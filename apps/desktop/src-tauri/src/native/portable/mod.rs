@@ -145,8 +145,9 @@ fn closed() -> NativeError {
 }
 
 /// The files on the clipboard: its `text/uri-list` on Linux, or its file
-/// drop list on Windows.
-pub fn clipboard_files() -> Vec<PathBuf> {
+/// drop list on Windows. Both name files the app can open, so nothing is
+/// copied into `_copies` as it is on a Mac.
+pub fn clipboard_files(_copies: &Path) -> Vec<PathBuf> {
     read_clipboard(|clipboard| clipboard.get().file_list()).unwrap_or_default()
 }
 

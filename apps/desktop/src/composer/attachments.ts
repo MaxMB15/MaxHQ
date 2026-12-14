@@ -206,11 +206,28 @@ const starting = (bytes: number | null): ChipUpload => ({
 	state: "uploading",
 });
 
-/** A chip that failed, with Retry or without. */
+/**
+ * Whether a failure is the system refusing to let a file on this machine be
+ * read, such as one in another app's protected folder. The raw error names
+ * only an OS error code. A refused write on the device is something else.
+ */
+const refusedRead = (error: string): boolean =>
+	/operation not permitted|permission denied|access is denied/i.test(error) &&
+	!/\bwrite\b/i.test(error);
+
+/**
+ * A chip that failed, with Retry or without. A file on this machine the
+ * system wouldn't let MaxHQ read says so in plain words, with what to do.
+ */
 const failed = (chip: Chip, error: string, retryable: boolean): Chip => ({
 	...chip,
 	state: "failed",
-	error,
+	error:
+		chip.source !== null && refusedRead(error)
+			? translate(
+					"macOS didn't let MaxHQ read this file. Add it again, or save it to a folder first and attach it from there."
+				)
+			: error,
 	retryable,
 	upload: chip.upload && { ...chip.upload, state: "failed" },
 });

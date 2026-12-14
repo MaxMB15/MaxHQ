@@ -84,6 +84,51 @@ describe("attachments", () => {
 		expect(stagedIds(store.getState().chips)).toEqual([]);
 	});
 
+	it("says in plain words when the system wouldn't let a file be read", async () => {
+		const { store, source, context } = setup();
+		const path =
+			"/Users/max/Library/Group Containers/group.com.apple.coreservices.useractivityd/shared-pasteboard/items/92C5/IMG_1114.png";
+		source.stageAttachments.mockResolvedValueOnce([
+			{
+				status: "ok",
+				data: {
+					status: "refused",
+					reason: `can't read ${path}: Operation not permitted (os error 1)`,
+				},
+			},
+		]);
+
+		store.getState().addPaths(context, [path]);
+		await store.getState().settled();
+
+		const [chip] = store.getState().chips;
+		expect(chip!.state).toBe("failed");
+		expect(chipDetail(chip!)).toBe(
+			"macOS didn't let MaxHQ read this file. Add it again, or save it to a folder first and attach it from there."
+		);
+	});
+
+	it("keeps the device's own words for a refused write", async () => {
+		const { store, source, context } = setup();
+		const reason = "can't write the staged copy: Permission denied (os error 13)";
+		source.stageAttachments.mockResolvedValueOnce([
+			{ status: "ok", data: { status: "refused", reason } },
+		]);
+		source.stagePasted.mockResolvedValueOnce({
+			status: "ok",
+			data: { status: "refused", reason },
+		});
+
+		store.getState().addPaths(context, ["/Users/max/notes.txt"]);
+		store.getState().addBytes(context, "pasted-text.txt", "text/plain", new Uint8Array(3));
+		await store.getState().settled();
+
+		expect(store.getState().chips.map(chipDetail)).toEqual([
+			"Can't write the staged copy: Permission denied (os error 13)",
+			"Can't write the staged copy: Permission denied (os error 13)",
+		]);
+	});
+
 	it("stages what the @ menu found on the agent's device, without uploading", async () => {
 		const { store, source, native, context } = setup();
 		source.stageFound.mockResolvedValueOnce([

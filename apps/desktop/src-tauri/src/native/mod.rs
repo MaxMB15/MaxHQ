@@ -271,12 +271,27 @@ pub async fn pick_attachments(
 }
 
 /// The files on the clipboard, such as ones copied in Finder. Empty when
-/// it holds none.
+/// it holds none. On a Mac a file only the system may read, such as a
+/// photo copied on a phone, comes as a copy in the app's cache made from
+/// the bytes the clipboard holds for it, since maxd can't open the
+/// original.
 #[tauri::command]
 #[specta::specta]
-pub async fn read_clipboard_files(app: State<'_, App>) -> Result<Vec<String>, NativeError> {
-    let files = blocking(platform::clipboard_files).await?;
+pub async fn read_clipboard_files(
+    handle: AppHandle,
+    app: State<'_, App>,
+) -> Result<Vec<String>, NativeError> {
+    let copies = pasted_copies(&handle);
+    let files = blocking(move || platform::clipboard_files(&copies)).await?;
     Ok(hand_over(app.offered(), files))
+}
+
+/// Where copies of pasted files out of reach go, in the app's cache.
+fn pasted_copies(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("maxhq"))
+        .join("pasted")
 }
 
 /// Remembers paths and turns them into strings for the webview.
@@ -539,8 +554,8 @@ pub async fn pick_path(
 
 /// The image on the clipboard as PNG, JPEG or HEIC bytes, or an empty body
 /// when there's none. A clipboard holding files counts as having no image,
-/// since Finder puts the files' icons there too, unless it's one picture
-/// file out of reach, such as a photo copied on a phone.
+/// since Finder puts the files' icons there too. A photo copied on a phone
+/// comes through [`read_clipboard_files`] instead.
 ///
 /// It answers with raw bytes, which the generated bindings can't describe,
 /// so `src/native/files.ts` wraps it by hand.

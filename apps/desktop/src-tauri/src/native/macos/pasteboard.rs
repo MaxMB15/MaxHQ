@@ -4,25 +4,42 @@
 //! Files and images on the clipboard, read straight from `NSPasteboard`.
 //! The webview's paste event names copied files without their paths, and
 //! Tauri's clipboard plugin hands over images as raw pixels.
+//!
+//! Universal Clipboard hands over what you copied on a phone as files in
+//! its own group container, which macOS lets no other app read: maxd gets
+//! "Operation not permitted" opening one. Each pasteboard item still holds
+//! its file's bytes, which the pasteboard server fetches for whoever asks,
+//! so a file out of reach is copied from those into the app's cache, and
+//! the copy's path goes to the composer in its place.
 
-// Reading objects of a class and encoding a bitmap take untyped arguments.
+// Reading objects of a class, encoding a bitmap and looking up a file
+// type take untyped arguments.
 #![allow(unsafe_code)]
 
-use std::fs::File;
-use std::io::ErrorKind;
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use objc2::rc::autoreleasepool;
-use objc2::runtime::AnyObject;
-use objc2::ClassType;
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::{AnyClass, AnyObject};
+use objc2::{msg_send, ClassType};
 use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeTIFF,
-    NSPasteboardURLReadingFileURLsOnlyKey,
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardItem,
+    NSPasteboardTypeFileURL, NSPasteboardTypeTIFF, NSPasteboardURLReadingFileURLsOnlyKey,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 
+// `UTType`, which names the type of a file from its extension. AppKit
+// loads it too, but the class lookup shouldn't depend on that.
+#[link(name = "UniformTypeIdentifiers", kind = "framework")]
+unsafe extern "C" {}
+
 /// The picture types a pasteboard holds as they are, each with the
-/// extensions of a file of that type.
+/// extensions of a file of that type. A copy renamed to fit its type takes
+/// the first.
 const PICTURES: [(&str, &[&str]); 6] = [
     ("public.jpeg", &["jpg", "jpeg"]),
     ("public.heic", &["heic"]),
@@ -32,23 +49,48 @@ const PICTURES: [(&str, &[&str]); 6] = [
     ("org.webmproject.webp", &["webp"]),
 ];
 
-/// The files on the general clipboard.
-pub fn clipboard_files() -> Vec<PathBuf> {
-    autoreleasepool(|_| file_paths(&NSPasteboard::generalPasteboard()))
+/// What a photo copied on a phone may come as besides its own type, since
+/// a phone may send it in another format than its name says.
+const PHOTO_KINDS: [&str; 3] = ["public.jpeg", "public.heic", "public.png"];
+
+/// Types that describe a copied file without holding it: Finder puts the
+/// file's icon and name on the pasteboard next to its path. Never TIFF,
+/// then, which is how Finder hands over the icon.
+const DESCRIBING: [&str; 5] = [
+    "public.tiff",
+    "com.apple.icns",
+    "public.utf8-plain-text",
+    "public.plain-text",
+    "public.file-url",
+];
+
+/// How long a copy stays in the cache. The composer stages it at once,
+/// and a day leaves room for a slow upload and its retries.
+const KEEP_COPIES: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The files on the general clipboard. One out of reach, such as a photo
+/// copied on a phone, comes as a copy in `copies` made from the bytes the
+/// pasteboard holds for it, wherever it holds them.
+pub fn clipboard_files(copies: &Path) -> Vec<PathBuf> {
+    autoreleasepool(|_| {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        let paths = file_paths(&pasteboard);
+        let items = file_items(&pasteboard);
+        within_reach(paths, &items, copies)
+    })
 }
 
 /// The image on the general clipboard, in its own format where that's PNG,
 /// JPEG or HEIC. A clipboard holding files has none, since Finder puts
-/// their icons there too, with one exception: Universal Clipboard hands
-/// over a photo copied on a phone as one file only the system may read, so
-/// its bytes come from the clipboard instead.
+/// their icons there too. A file out of reach comes through
+/// [`clipboard_files`] as a copy instead.
 pub fn clipboard_image() -> Option<Vec<u8>> {
     autoreleasepool(|_| {
         let pasteboard = NSPasteboard::generalPasteboard();
-        match file_paths(&pasteboard).as_slice() {
-            [] => image(&pasteboard),
-            [path] => picture_of(&pasteboard, path),
-            _ => None,
+        if file_paths(&pasteboard).is_empty() {
+            image(&pasteboard)
+        } else {
+            None
         }
     })
 }
@@ -72,24 +114,147 @@ fn file_paths(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
         .collect()
 }
 
-/// A copied picture file's bytes from the pasteboard when the file is out
-/// of reach: its own type first, then JPEG, HEIC or PNG, since a phone may
-/// send a photo in another format than its name says. Never TIFF, which is
-/// how Finder hands over a file's icon.
-fn picture_of(pasteboard: &NSPasteboard, path: &Path) -> Option<Vec<u8>> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    let own = PICTURES
+/// What a clipboard item holds besides its file's path.
+trait Held {
+    /// The types it holds, without fetching their bytes, which a phone
+    /// sends only when asked.
+    fn kinds(&self) -> Vec<String>;
+    /// Writes its bytes of type `kind` to a new file at `to`.
+    fn write(&self, kind: &str, to: &Path) -> io::Result<()>;
+}
+
+/// An item on a pasteboard.
+struct Item(Retained<NSPasteboardItem>);
+
+impl Held for Item {
+    fn kinds(&self) -> Vec<String> {
+        self.0.types().iter().map(|kind| kind.to_string()).collect()
+    }
+
+    fn write(&self, kind: &str, to: &Path) -> io::Result<()> {
+        let data = self
+            .0
+            .dataForType(&NSString::from_str(kind))
+            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "the clipboard no longer has it"))?;
+        // SAFETY: Nothing changes the data while it's written out. Writing
+        // from the pasteboard's own buffer keeps a large file from sitting
+        // in memory twice.
+        fs::write(to, unsafe { data.as_bytes_unchecked() })
+    }
+}
+
+/// Each item on a pasteboard that names a file, by that file's path.
+fn file_items(pasteboard: &NSPasteboard) -> HashMap<PathBuf, Item> {
+    // SAFETY: An AppKit type constant.
+    let file_url = unsafe { NSPasteboardTypeFileURL };
+    pasteboard
+        .pasteboardItems()
         .iter()
-        .find(|(_, extensions)| extensions.contains(&extension.as_str()))?
-        .0;
-    let kind = held(
-        pasteboard,
-        &[own, "public.jpeg", "public.heic", "public.png"],
-    )?;
-    if !out_of_reach(path) {
+        .flat_map(|items| items.iter())
+        .filter_map(|item| {
+            let url = NSURL::URLWithString(&*item.stringForType(file_url)?)?;
+            Some((url.to_file_path()?, Item(item)))
+        })
+        .collect()
+}
+
+/// `paths` with each one out of reach swapped for a copy in `copies` of
+/// the bytes its item holds. A path stays as it is when it's within reach,
+/// when its item holds no bytes for it, or when the copy fails, and then
+/// staging it says why.
+fn within_reach(
+    paths: Vec<PathBuf>,
+    items: &HashMap<PathBuf, impl Held>,
+    copies: &Path,
+) -> Vec<PathBuf> {
+    let mut pruned = false;
+    paths
+        .into_iter()
+        .map(|path| {
+            let Some(item) = items.get(&path) else {
+                return path;
+            };
+            // What the item holds is checked first, so a file copied in
+            // Finder, whose item holds only its icon and name, is never
+            // opened here and can't ask you for access.
+            let Some((kind, name)) = content_of(item, &path) else {
+                return path;
+            };
+            if !out_of_reach(&path) {
+                return path;
+            }
+            if !pruned {
+                prune(copies);
+                pruned = true;
+            }
+            copy_into(copies, &name, |to| item.write(&kind, to)).unwrap_or(path)
+        })
+        .collect()
+}
+
+/// The type of the bytes `item` holds for the file at `path`, and the name
+/// a copy of them takes: the file's own type first, then for a picture
+/// JPEG, HEIC or PNG under a name renamed to fit. Never a type that only
+/// describes the file.
+fn content_of(item: &impl Held, path: &Path) -> Option<(String, String)> {
+    let name = path.file_name()?.to_str()?;
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let held = item.kinds();
+    let holds = |kind: &str| !DESCRIBING.contains(&kind) && held.iter().any(|each| each == kind);
+    if let Some(own) = own_kind(&extension)
+        && holds(&own)
+    {
+        return Some((own, name.to_owned()));
+    }
+    let picture = PICTURES
+        .iter()
+        .any(|(_, extensions)| extensions.contains(&extension.as_str()));
+    if !picture {
         return None;
     }
-    Some(pasteboard.dataForType(&NSString::from_str(kind))?.to_vec())
+    let kind = PHOTO_KINDS.into_iter().find(|kind| holds(kind))?;
+    Some((kind.to_owned(), fitted_name(name, kind)))
+}
+
+/// The type of a file with `extension`, such as `com.adobe.pdf` for `pdf`.
+fn own_kind(extension: &str) -> Option<String> {
+    if extension.is_empty() {
+        return None;
+    }
+    let class = AnyClass::get(c"UTType")?;
+    let extension = NSString::from_str(extension);
+    // SAFETY: `typeWithFilenameExtension:` takes a string and returns a
+    // type, or nil when the extension is no use.
+    let kind: Option<Retained<AnyObject>> =
+        unsafe { msg_send![class, typeWithFilenameExtension: &*extension] };
+    // SAFETY: A type's identifier is a string.
+    let identifier: Retained<NSString> = unsafe { msg_send![&*kind?, identifier] };
+    Some(identifier.to_string())
+}
+
+/// `name` with the usual extension for the picture type `kind`, such as a
+/// copied `IMG_1070.HEIC` whose bytes came as JPEG.
+fn fitted_name(name: &str, kind: &str) -> String {
+    let Some((_, extensions)) = PICTURES.iter().find(|(each, _)| *each == kind) else {
+        return name.to_owned();
+    };
+    let path = Path::new(name);
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    if extension.is_some_and(|extension| extensions.contains(&extension.as_str())) {
+        return name.to_owned();
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(name);
+    format!("{stem}.{}", extensions[0])
 }
 
 /// Whether a copied file is one the app, and so maxd, can't open. A file
@@ -104,8 +269,67 @@ fn out_of_reach(path: &Path) -> bool {
         || matches!(File::open(path), Err(err) if err.kind() == ErrorKind::PermissionDenied)
 }
 
-/// The first of `kinds` the pasteboard holds, without fetching its bytes,
-/// which a phone sends only when asked.
+/// Writes a file called `name` with `write` into a new folder of its own
+/// in `copies`, so two copies of the same name never meet. Gives the
+/// file's path, or none when it can't, and then leaves nothing behind.
+fn copy_into(
+    copies: &Path,
+    name: &str,
+    write: impl FnOnce(&Path) -> io::Result<()>,
+) -> Option<PathBuf> {
+    let folder = match new_folder(copies) {
+        Ok(folder) => folder,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't make a folder for a pasted file");
+            return None;
+        }
+    };
+    let copy = folder.join(name);
+    match write(&copy) {
+        Ok(()) => Some(copy),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't copy a pasted file from the clipboard");
+            let _ = fs::remove_dir_all(&folder);
+            None
+        }
+    }
+}
+
+/// A new, empty folder in `copies`.
+fn new_folder(copies: &Path) -> io::Result<PathBuf> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    fs::create_dir_all(copies)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    loop {
+        let folder = copies.join(format!("{now}-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        match fs::create_dir(&folder) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            made => return made.map(|()| folder),
+        }
+    }
+}
+
+/// Deletes the copies made over [`KEEP_COPIES`] ago, which nothing reads
+/// anymore.
+fn prune(copies: &Path) {
+    let Ok(entries) = fs::read_dir(copies) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP_COPIES));
+        if old {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// The first of `kinds` the pasteboard holds, without fetching its bytes.
 fn held<'a>(pasteboard: &NSPasteboard, kinds: &[&'a str]) -> Option<&'a str> {
     let types: Vec<String> = pasteboard
         .types()?
@@ -137,9 +361,10 @@ fn image(pasteboard: &NSPasteboard) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use objc2::msg_send;
-    use objc2::rc::Retained;
-    use objc2_app_kit::{NSPasteboardTypeFileURL, NSPasteboardTypePNG};
+    use std::cell::RefCell;
+
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::{NSPasteboardTypePNG, NSPasteboardWriting};
     use objc2_foundation::NSData;
 
     use super::*;
@@ -162,6 +387,25 @@ mod tests {
         }
     }
 
+    /// A folder of its own under the system's temporary folder, deleted
+    /// when dropped.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("maxhq-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// A tiny PNG, one red pixel.
     const PIXEL: &[u8] = &[
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
@@ -170,6 +414,168 @@ mod tests {
         0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
         0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
     ];
+
+    const JPEG: &[u8] = b"\xff\xd8\xff\xe0 a photo";
+
+    /// Where Universal Clipboard puts a file copied on a phone.
+    fn phone(name: &str) -> PathBuf {
+        PathBuf::from(format!(
+            "/Users/someone/Library/Group Containers/group.example/shared-pasteboard/items/1F2E/{name}"
+        ))
+    }
+
+    /// An item that holds `bytes` under each of `kinds`, and remembers
+    /// what it was asked for.
+    struct Fake {
+        kinds: Vec<String>,
+        bytes: Option<&'static [u8]>,
+        asked: RefCell<Vec<String>>,
+    }
+
+    impl Fake {
+        fn new(kinds: &[&str], bytes: Option<&'static [u8]>) -> Self {
+            Self {
+                kinds: kinds.iter().map(|kind| (*kind).to_owned()).collect(),
+                bytes,
+                asked: RefCell::default(),
+            }
+        }
+    }
+
+    impl Held for Fake {
+        fn kinds(&self) -> Vec<String> {
+            self.kinds.clone()
+        }
+
+        fn write(&self, kind: &str, to: &Path) -> io::Result<()> {
+            self.asked.borrow_mut().push(kind.to_owned());
+            let bytes = self
+                .bytes
+                .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "gone"))?;
+            fs::write(to, bytes)
+        }
+    }
+
+    #[test]
+    fn copies_each_file_out_of_reach_from_the_bytes_its_item_holds() {
+        let copies = Folder::new("pasted-copies");
+        let readable = Folder::new("pasted-readable");
+        let mine = readable.0.join("IMG_1071.jpeg");
+        fs::write(&mine, JPEG).unwrap();
+        let paths = vec![
+            phone("IMG_1113.png"),
+            phone("IMG_1114.HEIC"),
+            mine.clone(),
+            phone("notes.pdf"),
+            phone("IMG_1115.tiff"),
+        ];
+        let items = HashMap::from([
+            (
+                phone("IMG_1113.png"),
+                Fake::new(&["public.file-url", "public.png"], Some(PIXEL)),
+            ),
+            // A phone may send a HEIC photo as JPEG, and the copy's name
+            // then says so.
+            (
+                phone("IMG_1114.HEIC"),
+                Fake::new(&["public.file-url", "public.jpeg"], Some(JPEG)),
+            ),
+            (
+                mine.clone(),
+                Fake::new(&["public.file-url", "public.jpeg"], Some(JPEG)),
+            ),
+            (
+                phone("notes.pdf"),
+                Fake::new(&["public.file-url", "com.adobe.pdf"], Some(b"%PDF-1.7")),
+            ),
+            // Only an icon, as Finder hands over, which is no copy of the file.
+            (
+                phone("IMG_1115.tiff"),
+                Fake::new(&["public.file-url", "public.tiff"], Some(PIXEL)),
+            ),
+        ]);
+
+        let pasted = within_reach(paths, &items, &copies.0);
+
+        assert_eq!(pasted.len(), 5);
+        let copied = |at: usize, name: &str, bytes: &[u8]| {
+            let path = &pasted[at];
+            assert!(
+                path.starts_with(&copies.0),
+                "{} isn't a copy",
+                path.display()
+            );
+            assert_eq!(path.file_name().unwrap(), name);
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        };
+        copied(0, "IMG_1113.png", PIXEL);
+        copied(1, "IMG_1114.jpg", JPEG);
+        // A file the app can open goes by its path, and nothing reads its
+        // bytes from the clipboard.
+        assert_eq!(pasted[2], mine);
+        assert!(items[&mine].asked.borrow().is_empty());
+        copied(3, "notes.pdf", b"%PDF-1.7");
+        assert_eq!(pasted[4], phone("IMG_1115.tiff"));
+        assert!(items[&phone("IMG_1115.tiff")].asked.borrow().is_empty());
+        // Each copy has a folder of its own.
+        assert_ne!(pasted[0].parent(), pasted[1].parent());
+    }
+
+    #[test]
+    fn a_file_out_of_reach_without_bytes_keeps_its_path_and_leaves_nothing_behind() {
+        let copies = Folder::new("pasted-gone");
+        let paths = vec![
+            phone("IMG_1116.png"),
+            phone("IMG_1117.png"),
+            phone("other.png"),
+        ];
+        let items = HashMap::from([
+            // The clipboard changed after the paste asked for it.
+            (phone("IMG_1116.png"), Fake::new(&["public.png"], None)),
+            (
+                phone("IMG_1117.png"),
+                Fake::new(&["public.file-url"], Some(PIXEL)),
+            ),
+        ]);
+
+        let pasted = within_reach(paths.clone(), &items, &copies.0);
+
+        assert_eq!(pasted, paths);
+        assert_eq!(
+            *items[&phone("IMG_1116.png")].asked.borrow(),
+            ["public.png"]
+        );
+        assert_eq!(fs::read_dir(&copies.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn copies_made_over_a_day_ago_are_deleted() {
+        let copies = Folder::new("pasted-prune");
+        let old = copies.0.join("1-0");
+        let new = copies.0.join("2-0");
+        for folder in [&old, &new] {
+            fs::create_dir(folder).unwrap();
+            fs::write(folder.join("IMG_1.png"), PIXEL).unwrap();
+        }
+        let then = SystemTime::now() - KEEP_COPIES - Duration::from_secs(60);
+        File::open(&old).unwrap().set_modified(then).unwrap();
+
+        prune(&copies.0);
+
+        assert!(!old.exists());
+        assert!(new.join("IMG_1.png").exists());
+    }
+
+    #[test]
+    fn names_a_file_type_from_its_extension() {
+        assert_eq!(own_kind("png").as_deref(), Some("public.png"));
+        assert_eq!(own_kind("heic").as_deref(), Some("public.heic"));
+        assert_eq!(own_kind("pdf").as_deref(), Some("com.adobe.pdf"));
+        assert_eq!(own_kind(""), None);
+        assert_eq!(fitted_name("IMG_1070.HEIC", "public.jpeg"), "IMG_1070.jpg");
+        assert_eq!(fitted_name("IMG_1070.JPEG", "public.jpeg"), "IMG_1070.JPEG");
+        assert_eq!(fitted_name("IMG_1070", "public.png"), "IMG_1070.png");
+    }
 
     #[test]
     #[ignore = "talks to the macOS pasteboard server"]
@@ -198,13 +604,12 @@ mod tests {
             .setData_forType(Some(&NSData::with_bytes(PIXEL)), png));
         assert_eq!(image(&scratch.0).as_deref(), Some(PIXEL));
 
-        let jpeg: &[u8] = b"\xff\xd8\xff\xe0 a photo";
         scratch.0.clearContents();
         assert!(scratch.0.setData_forType(
-            Some(&NSData::with_bytes(jpeg)),
+            Some(&NSData::with_bytes(JPEG)),
             &NSString::from_str("public.jpeg")
         ));
-        assert_eq!(image(&scratch.0).as_deref(), Some(jpeg));
+        assert_eq!(image(&scratch.0).as_deref(), Some(JPEG));
 
         let bitmap = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(PIXEL)).unwrap();
         let tiff_data = bitmap.TIFFRepresentation().unwrap();
@@ -225,74 +630,53 @@ mod tests {
 
     #[test]
     #[ignore = "talks to the macOS pasteboard server"]
-    fn hands_over_a_phone_photo_only_the_system_may_read() {
+    fn copies_photos_copied_on_a_phone_from_each_pasteboard_item() {
         let scratch = Scratch::new();
-        let jpeg: &[u8] = b"\xff\xd8\xff\xe0 a photo";
-        let copy = |path: &str| {
+        let copies = Folder::new("pasteboard-copies");
+        // SAFETY: An AppKit type constant.
+        let file_url = unsafe { NSPasteboardTypeFileURL };
+        let item = |path: &Path, kind: &str, bytes: &[u8]| {
+            let item = NSPasteboardItem::new();
             let url = NSURL::from_file_path(path).unwrap();
-            scratch.0.clearContents();
-            // SAFETY: An AppKit type constant.
-            let file_url = unsafe { NSPasteboardTypeFileURL };
-            assert!(scratch
-                .0
-                .setString_forType(&url.absoluteString().unwrap(), file_url));
-            assert!(scratch.0.setData_forType(
-                Some(&NSData::with_bytes(jpeg)),
-                &NSString::from_str("public.jpeg")
-            ));
+            assert!(item.setString_forType(&url.absoluteString().unwrap(), file_url));
+            assert!(item.setData_forType(&NSData::with_bytes(bytes), &NSString::from_str(kind)));
+            ProtocolObject::<dyn NSPasteboardWriting>::from_retained(item)
         };
+        let first = phone("IMG_1113.png");
+        let second = phone("IMG_1114.HEIC");
+        scratch.0.clearContents();
+        assert!(scratch.0.writeObjects(&NSArray::from_retained_slice(&[
+            item(&first, "public.png", PIXEL),
+            item(&second, "public.jpeg", JPEG),
+        ])));
 
-        let phone = "/Users/someone/Library/Group Containers/group.example/items/IMG_1070.jpeg";
-        copy(phone);
-        assert_eq!(
-            picture_of(&scratch.0, Path::new(phone)).as_deref(),
-            Some(jpeg)
-        );
-        // A phone may send a HEIC photo as JPEG.
-        let heic = phone.replace(".jpeg", ".HEIC");
-        copy(&heic);
-        assert_eq!(
-            picture_of(&scratch.0, Path::new(&heic)).as_deref(),
-            Some(jpeg)
-        );
+        let pasted = within_reach(file_paths(&scratch.0), &file_items(&scratch.0), &copies.0);
 
-        // A file the app can read goes by its path, and so does one that
-        // isn't a picture.
-        let dir = std::env::temp_dir().join(format!("maxhq-pasteboard-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let readable = dir.join("IMG_1071.jpeg");
-        std::fs::write(&readable, jpeg).unwrap();
-        copy(readable.to_str().unwrap());
-        assert_eq!(picture_of(&scratch.0, &readable), None);
-        let notes = phone.replace("IMG_1070.jpeg", "notes.txt");
-        copy(&notes);
-        assert_eq!(picture_of(&scratch.0, Path::new(&notes)), None);
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(pasted.len(), 2);
+        assert_eq!(pasted[0].file_name().unwrap(), "IMG_1113.png");
+        assert_eq!(fs::read(&pasted[0]).unwrap(), PIXEL);
+        assert_eq!(pasted[1].file_name().unwrap(), "IMG_1114.jpg");
+        assert_eq!(fs::read(&pasted[1]).unwrap(), JPEG);
     }
 
     #[test]
     fn a_file_in_a_group_container_or_one_it_may_not_open_is_out_of_reach() {
-        assert!(out_of_reach(Path::new(
-            "/Users/someone/Library/Group Containers/group.example/shared/IMG_1070.jpeg"
-        )));
+        assert!(out_of_reach(&phone("IMG_1070.jpeg")));
         assert!(!out_of_reach(Path::new(
             "/Users/someone/Group Containers/a.jpeg"
         )));
 
-        let dir = std::env::temp_dir().join(format!("maxhq-reach-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let open = dir.join("open.png");
-        std::fs::write(&open, PIXEL).unwrap();
+        let dir = Folder::new("reach");
+        let open = dir.0.join("open.png");
+        fs::write(&open, PIXEL).unwrap();
         assert!(!out_of_reach(&open));
-        assert!(!out_of_reach(&dir.join("gone.png")));
+        assert!(!out_of_reach(&dir.0.join("gone.png")));
 
-        let locked = dir.join("locked.png");
-        std::fs::write(&locked, PIXEL).unwrap();
-        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000))
-            .unwrap();
+        let locked = dir.0.join("locked.png");
+        fs::write(&locked, PIXEL).unwrap();
+        fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
         // Root opens anything, so the check only means something for you.
         let denied = File::open(&locked).is_err();
         assert_eq!(out_of_reach(&locked), denied);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1168,32 +1168,31 @@ describe("attachments", () => {
 		).toBeInTheDocument();
 	});
 
-	it("pastes a photo copied on a phone from its bytes, since maxd may not read its file", async () => {
+	it("pastes photos copied on a phone by the copies the native side made of them", async () => {
 		const native = fakeNative();
-		// Universal Clipboard's file sits in a folder only the system may
-		// read, so the native side hands over the photo's bytes as well.
-		native.native.readClipboardFiles.mockResolvedValueOnce([
-			"/Users/max/Library/Group Containers/group.com.apple.coreservices.useractivityd/shared-pasteboard/items/1F2E/IMG_1070.jpeg",
-		]);
-		const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
-		native.native.readClipboardImage.mockResolvedValueOnce(jpeg);
+		// Universal Clipboard's files sit in a folder only the system may
+		// read, so the native side copies each from the bytes the clipboard
+		// holds and hands over the copies' paths.
+		const copies = [
+			"/Users/max/Library/Caches/app/pasted/1-0/IMG_1113.png",
+			"/Users/max/Library/Caches/app/pasted/1-1/IMG_1114.jpg",
+		];
+		native.native.readClipboardFiles.mockResolvedValueOnce(copies);
 		const { source } = renderComposer({ native });
 		const textbox = await findTextbox();
 
 		fireEvent.paste(textbox, { clipboardData: clipboard({ types: ["Files"] }) });
 
 		await waitFor(() =>
-			expect(source.stagePasted).toHaveBeenCalledWith(
-				DEVICE,
-				"IMG_1070.jpeg",
-				"image/jpeg",
-				jpeg,
-				AGENT
-			)
+			expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, copies, AGENT)
 		);
-		expect(source.stageAttachments).not.toHaveBeenCalled();
+		expect(native.native.readClipboardImage).not.toHaveBeenCalled();
+		expect(source.stagePasted).not.toHaveBeenCalled();
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-		expect(pillsIn(textbox)).toEqual([expect.stringContaining("IMG_1070.jpeg")]);
+		expect(pillsIn(textbox)).toEqual([
+			expect.stringContaining("IMG_1113.png"),
+			expect.stringContaining("IMG_1114.jpg"),
+		]);
 	});
 
 	it("names a pasted image by its format", async () => {
