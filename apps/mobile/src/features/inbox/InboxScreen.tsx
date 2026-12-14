@@ -36,6 +36,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type {
 	Admission,
 	Agent,
+	AttentionId,
 	NodeStatus,
 	Project,
 	ProjectId,
@@ -45,7 +46,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { searchWords } from "@maxhq/shared/lib/words";
 import { skillProposals } from "@maxhq/shared/skills/library";
 import { agentLook } from "@maxhq/shared/status/activity";
-import { formatAgoShort, plural } from "@maxhq/shared/status/format";
+import { formatAgoShort, formatClock, plural } from "@maxhq/shared/status/format";
 import { deviceReach } from "@maxhq/shared/status/reach";
 import {
 	changeInbox,
@@ -72,14 +73,16 @@ import { choose } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ActivityDot, ConnectionDot } from "../../ui/Dot";
 import { Header, IconButton } from "../../ui/Header";
-import { CircleCheck } from "../../ui/glyphs";
+import { CircleCheck, ClipboardCheck } from "../../ui/glyphs";
 import { Chevron, Close, Gear, More, Plus, Search } from "../../ui/Icon";
 import { Pill } from "../../ui/Pill";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { type SwipeAction, SwipeRow } from "../../ui/SwipeRow";
+import { ActionEventCard } from "../attention/ActionCard";
 import { AdmissionCard } from "../attention/AdmissionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfEvent } from "../attention/prompt";
+import { usePromptTones } from "../attention/prompt-prefs";
 import { chipLook } from "../agent/limits";
 import { createRenameDialog } from "../agent/more";
 import { tagOf } from "../macs/macs";
@@ -111,7 +114,13 @@ import { tc } from "../macs/wording";
 /** One entry of the list, top to bottom. */
 type Item =
 	| { readonly kind: "admission"; readonly key: string; readonly admission: Admission }
-	| { readonly kind: "needs"; readonly key: string; readonly items: readonly NeedsYouItem[] }
+	| {
+			readonly kind: "needs";
+			readonly key: string;
+			readonly items: readonly NeedsYouItem[];
+			/** The actions you put off with Later, folded under one line. */
+			readonly later: readonly NeedsYouItem[];
+	  }
 	| {
 			readonly kind: "skills";
 			readonly key: string;
@@ -180,7 +189,8 @@ const itemsOf = (
 	for (const admission of openAdmissions(view)) {
 		items.push({ kind: "admission", key: `a:${admission.id}`, admission });
 	}
-	if (list.waiting.length > 0) items.push({ kind: "needs", key: "needs", items: list.waiting });
+	if (list.waiting.length + list.later.length > 0)
+		items.push({ kind: "needs", key: "needs", items: list.waiting, later: list.later });
 	const proposals = skillProposals(view);
 	if (proposals.length > 0) items.push({ kind: "skills", key: "skills", proposals });
 	if (filtering || view.tables.agent.size > 0) items.push({ kind: "filter", key: "filter" });
@@ -294,11 +304,14 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 		status.state !== "loading" &&
 		(view === whole ? devices : deviceReach(whole, now)).length === 0;
 
-	const open = (agent: Agent) =>
+	// Opened for a prompt, the agent's screen waits at its card: the one
+	// given, as an action's, or else the one its agent waits on.
+	const open = (agent: Agent, attention?: AttentionId) =>
 		navigation.navigate("Agent", {
 			agent: agent.id,
 			attention:
-				agent.activity.state === "needs_input" ? agent.activity.attention : undefined,
+				attention ??
+				(agent.activity.state === "needs_input" ? agent.activity.attention : undefined),
 		});
 
 	const change = (steps: readonly InboxStep[]) => void changeInbox(notices, steps);
@@ -348,6 +361,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				return (
 					<NeedsYou
 						items={item.items}
+						later={item.later}
 						placeOf={placeOf}
 						tagOf={tagFor}
 						onOpen={open}
@@ -657,33 +671,58 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 	);
 };
 
-/** The green box of agents waiting on you, each with its prompt when the view has it. */
+/**
+ * The green box of agents waiting on you, each with its prompt when the
+ * view has it: the questions first, then each action an agent asked you to
+ * do, and last a Later line that opens the actions you put off.
+ */
 const NeedsYou = ({
 	items,
+	later,
 	placeOf,
 	tagOf,
 	onOpen,
 	now,
 }: {
 	items: readonly NeedsYouItem[];
+	later: readonly NeedsYouItem[];
 	placeOf: (agent: Agent) => string;
 	tagOf: (agent: Agent) => string | null;
-	onOpen: (agent: Agent) => void;
+	onOpen: (agent: Agent, attention?: AttentionId) => void;
 	now: number;
 }) => {
 	const { t } = useI18n();
+	const [laterOpen, setLaterOpen] = useState(false);
+	const tones = usePromptTones();
+	// Each action counts, as each gets its own card.
+	const count = items.reduce((sum, item) => sum + Math.max(1, item.actions.length), 0);
 	return (
 		<View style={styles.needs} accessibilityLabel={t("Needs you")}>
 			<View style={styles.needsHead}>
 				<Text accessibilityRole="header" style={styles.needsTitle}>
 					{t("Needs you")}
 				</Text>
-				<View style={styles.needsCount}>
-					<Text style={styles.needsCountText}>{formatNumber(items.length)}</Text>
-				</View>
+				{count > 0 ? (
+					<View style={styles.needsCount}>
+						<Text style={styles.needsCountText}>{formatNumber(count)}</Text>
+					</View>
+				) : null}
 			</View>
-			{items.map(({ agent, attention }) => {
+			{items.map(({ agent, attention, kind, actions }) => {
 				const tag = tagOf(agent);
+				if (kind === "action") {
+					return actions.map((event) => (
+						<ActionEventCard
+							key={event.id}
+							event={event}
+							agent={agent.id}
+							vendor={agent.vendor}
+							title={agent.title}
+							tag={tag ? <MacTag name={tag} /> : undefined}
+							onOpen={() => onOpen(agent, event.id)}
+						/>
+					));
+				}
 				return attention ? (
 					<AttentionCard
 						key={agent.id}
@@ -721,6 +760,53 @@ const NeedsYou = ({
 					</Pressable>
 				);
 			})}
+			{later.length > 0 ? (
+				<Pressable
+					accessibilityRole="button"
+					accessibilityState={{ expanded: laterOpen }}
+					onPress={() => setLaterOpen((open) => !open)}
+					style={({ pressed }) => [styles.laterLine, pressed && styles.pressed]}
+				>
+					<Chevron dir={laterOpen ? "down" : "right"} size={11} />
+					<Text style={styles.laterLabel}>{t("Later")}</Text>
+					<Text style={styles.groupCount}>
+						{formatNumber(later.reduce((sum, item) => sum + item.actions.length, 0))}
+					</Text>
+				</Pressable>
+			) : null}
+			{laterOpen
+				? later.flatMap(({ agent, actions }) =>
+						actions.map((event) => (
+							<Pressable
+								key={event.id}
+								accessibilityRole="link"
+								onPress={() => onOpen(agent, event.id)}
+								style={({ pressed }) => [styles.ask, pressed && styles.pressed]}
+							>
+								<ClipboardCheck
+									size={14}
+									color={tones.action.accent}
+									strokeWidth={2}
+								/>
+								<View style={styles.text}>
+									<Text style={styles.title} numberOfLines={1}>
+										{event.summary}
+									</Text>
+									<Text style={styles.laterSub} numberOfLines={1}>
+										{agent.title}
+									</Text>
+								</View>
+								{event.action?.clock.later_until != null ? (
+									<Text style={styles.meta}>
+										{t("Until {{time}}", {
+											time: formatClock(event.action.clock.later_until),
+										})}
+									</Text>
+								) : null}
+							</Pressable>
+						))
+					)
+				: null}
 		</View>
 	);
 };
@@ -991,6 +1077,16 @@ const styles = StyleSheet.create({
 		borderRadius: radius.sm,
 	},
 	askSub: { color: color.readyText, fontSize: size.meta },
+	laterLine: {
+		minHeight: 32,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 6,
+		paddingHorizontal: 8,
+		borderRadius: radius.sm,
+	},
+	laterLabel: { color: color.mutedForeground, fontSize: size.meta, fontWeight: "500" },
+	laterSub: { color: color.mutedForeground, fontSize: size.meta },
 	// The project's ⋯ keeps its 44 pt width and overhangs the shorter line.
 	groupLine: { height: GROUP, flexDirection: "row", alignItems: "center" },
 	group: {

@@ -4,7 +4,10 @@
 // Deny from a notification's button, or a request's Allow once or For 1
 // hour, answered in place through the same first-answer-wins path as the card. With the app in the background, the
 // links come back up for the answer and go again after. One whose answer
-// can't reach the device leaves a note to open MaxHQ instead.
+// can't reach the device leaves a note to open MaxHQ instead. An action's
+// buttons answer the same way, with what you typed in the notification:
+// a value that fails its check, or an answer the device turns down,
+// leaves a note saying why.
 //
 // On an iPhone, the app's push listener calls `answerInPlace`. On Android
 // the push module runs the task registered here instead (DenyTask.kt), in
@@ -18,6 +21,7 @@ import NetInfo from "@react-native-community/netinfo";
 import * as Notifications from "expo-notifications";
 import { AppRegistry, AppState } from "react-native";
 
+import { answerActionButton, isActionButton } from "@maxhq/shared/push/action-buttons";
 import {
 	answerPushButton,
 	DENY_ACTION,
@@ -55,14 +59,37 @@ const wakeLinks = async (phone: PhoneCalls) => {
 	if (kind) phone.networkChanged(kind);
 };
 
-/** Answers what `target` is about with the button `action`, through `services`. */
+/** Shows a note at once, on Android in the prompts' channel, that opens `target`. */
+const note = (target: PushTarget, body?: string) =>
+	Notifications.scheduleNotificationAsync({
+		content: {
+			title: t(UNREACHED_TITLE),
+			...(body ? { body } : {}),
+			data: targetPayload(target),
+		},
+		trigger: { channelId: PROMPT_CHANNEL },
+	});
+
+/**
+ * Answers what `target` is about with the button `action`, through
+ * `services`, with `text` typed in its field, for an action's button that
+ * has one.
+ */
 export const answerInPlace = async (
 	services: Services,
 	target: PushTarget,
-	action: string
+	action: string,
+	text?: string | null
 ): Promise<void> => {
 	const { source, phone } = services;
 	if (phone && AppState.currentState !== "active") await wakeLinks(phone);
+	if (isActionButton(action)) {
+		const outcome = await answerActionButton(action, text, target, source, Date.now());
+		if (outcome.outcome === "unreached") await note(target);
+		if (outcome.outcome === "refused") await note(target, outcome.reason);
+		if (phone && AppState.currentState !== "active") phone.appState("background");
+		return;
+	}
 	const inView = () => {
 		// The core hears one view at a time, the newest, so a screen that
 		// opens meanwhile has the view the task's own stopped hearing.
@@ -74,13 +101,7 @@ export const answerInPlace = async (
 	const outcome = await answerPushButton(action, target, inView, (id, answer) =>
 		source.answer(id, answer)
 	);
-	if (outcome === "unreached") {
-		// Shown at once, on Android in the prompts' channel.
-		await Notifications.scheduleNotificationAsync({
-			content: { title: t(UNREACHED_TITLE), data: targetPayload(target) },
-			trigger: { channelId: PROMPT_CHANNEL },
-		});
-	}
+	if (outcome === "unreached") await note(target);
 	// Lets the links go again, as when the app leaves the screen.
 	if (phone && AppState.currentState !== "active") phone.appState("background");
 };
@@ -109,24 +130,28 @@ const parsed = (data: unknown): unknown => {
 
 /**
  * The task: `data` is the notification's data as JSON, as the push module
- * sends it, and `action` the button, Deny unless it says otherwise.
+ * sends it, `action` the button, Deny unless it says otherwise, and `text`
+ * what was typed in the button's field, for an action's.
  */
 const denyFromTask = async ({
 	data,
 	action,
+	text,
 }: {
 	data?: unknown;
 	action?: unknown;
+	text?: unknown;
 }): Promise<void> => {
 	const target = pushTarget(parsed(data));
 	if (!target) return;
 	const button = typeof action === "string" && action ? action : DENY_ACTION;
-	if (held) return answerInPlace(held, target, button);
+	const typed = typeof text === "string" ? text : null;
+	if (held) return answerInPlace(held, target, button, typed);
 	const { source, phone } = createSource();
 	const view = createViewStore();
 	const stop = connectView(view, source);
 	try {
-		await answerInPlace({ source, phone, view }, target, button);
+		await answerInPlace({ source, phone, view }, target, button, typed);
 	} finally {
 		stop();
 	}

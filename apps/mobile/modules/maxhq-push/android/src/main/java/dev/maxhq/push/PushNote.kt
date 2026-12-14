@@ -11,11 +11,13 @@ import org.json.JSONObject
  * What a push from maxd shows, worked out from its FCM data. maxd sends
  * every value as a string: the sealed message under "c", the request
  * under "e", the agent under "t", the kind under "k", "permission" under
- * "a" when the push gets its Deny button, and the notification's id under
- * "n". A permission push whose choices are a reach request's gets Allow
- * once beside Deny, and one whose choices are an access request's gets For
- * 1 hour too. The app reads the same keys as an iPhone's push, with what opened
- * under "m", so one set of listeners serves both.
+ * "a" when the push gets its Deny button, or an action's category, and the
+ * notification's id under "n". A permission push whose choices are a reach
+ * request's gets Allow once beside Deny, and one whose choices are an
+ * access request's gets For 1 hour too. An action's push keeps the
+ * category maxd picked by what the action asks. The app reads the same
+ * keys as an iPhone's push, with what opened under "m", so one set of
+ * listeners serves both.
  */
 data class PushNote(
   /** The notification's id, so a reminder takes the place of the first. */
@@ -63,6 +65,13 @@ data class PushNote(
     /** An access request's three choices, which maxd sends and nothing else. */
     private val ACCESS_CHOICES = setOf("allow_once", "allow_for:60", "deny")
 
+    /**
+     * The categories of an action's push, as maxd and the app name them:
+     * Done, a field for a plain value, Open for a secret, and the fallback
+     * for an optional action.
+     */
+    private val ACTIONS = setOf("action", "action-value", "action-secret", "action-optional")
+
     private val CLEAR = listOf("e", "t", "k", "a", "n")
 
     /**
@@ -99,9 +108,11 @@ data class PushNote(
      * The category for a push maxd marks [a], with its [opened] message:
      * [REACH] for a permission push whose choices are a reach request's,
      * [ACCESS] for one whose choices are an access request's, [PERMISSION]
-     * for another permission push, and none for the rest.
+     * for another permission push, an action's as maxd marks it, and none
+     * for the rest.
      */
     internal fun categoryOf(a: String?, opened: JSONObject?): String? {
+      if (a in ACTIONS) return a
       if (a != PERMISSION) return null
       val options = opened?.optJSONArray("options") ?: return PERMISSION
       val ids = (0 until options.length()).map { options.optJSONObject(it)?.optString("id") }
@@ -141,10 +152,36 @@ data class PushNote(
           }
           kept.put("options", choices)
         }
+        if (!read.isNull("action")) {
+          kept.put("action", action(read.get("action") as? JSONObject ?: return null) ?: return null)
+        }
         return kept
       } catch (_: JSONException) {
         return null
       }
+    }
+
+    /**
+     * What an action's push says of it, as the iPhone's extension keeps it:
+     * whether the agent waits for it, its fallback, and the value it asks
+     * for, or null when a field is of the wrong type. The app checks a
+     * value typed in the notification against its kind before it goes.
+     */
+    private fun action(read: JSONObject): JSONObject? {
+      val kept = JSONObject().put("need", read.get("need") as? String ?: return null)
+      if (!read.isNull("fallback")) kept.put("fallback", read.get("fallback") as? String ?: return null)
+      if (!read.isNull("value")) {
+        val value = read.get("value") as? JSONObject ?: return null
+        val asked =
+          JSONObject()
+            .put("label", value.get("label") as? String ?: return null)
+            .put("kind", value.get("kind") as? String ?: return null)
+        if (!value.isNull("placeholder")) {
+          asked.put("placeholder", value.get("placeholder") as? String ?: return null)
+        }
+        kept.put("value", asked)
+      }
+      return kept
     }
   }
 }

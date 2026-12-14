@@ -12,6 +12,7 @@
 
 import { t } from "@maxhq/shared/i18n";
 
+import { waitsOnAction } from "@maxhq/shared/actions/actions";
 import { SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
 import type { Activity, Agent, AgentId, SendMode, SlashCommand } from "@maxhq/shared/bindings";
 import { commandHint } from "@maxhq/shared/composer/commands";
@@ -22,6 +23,7 @@ import {
 	sendKeys,
 	turnOf,
 } from "@maxhq/shared/composer/send";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 import type { Tone } from "../attention/buttons";
 
@@ -34,6 +36,17 @@ export const hasComposer = (agent: Agent): boolean => agent.control !== "observe
  * looks like it can be pressed.
  */
 export const continueTone = (ended: boolean): Tone => (ended ? "primary" : "secondary");
+
+/**
+ * The activity the box sends by: idle for an agent that shows it needs
+ * you only because it waits on an action you do. No turn runs then, so a
+ * message goes in at once as a new turn, the action stays open, and
+ * there's nothing to Stop or to skip with Send now.
+ */
+export const composeActivity = (view: ViewState, agent: Agent): Activity =>
+	waitsOnAction(view, agent) ? IDLE : agent.activity;
+
+const IDLE: Activity = { state: "idle" };
 
 /** Whether the agent can take a message now. */
 export const canSend = (activity: Activity): boolean => turnOf(activity) !== "offline";

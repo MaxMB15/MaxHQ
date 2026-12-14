@@ -46,6 +46,7 @@ import { PatchView } from "../agent/PatchView";
 import { AccessBlock } from "./AccessBlock";
 import { ConsentBlock } from "./ConsentBlock";
 import { DETAIL_LINES, moreBelow, type Prompt } from "./prompt";
+import { usePromptTones } from "./prompt-prefs";
 import { ReachBlock } from "./ReachBlock";
 
 // How much of a row each button takes, as the desktop's: the yes, the
@@ -88,6 +89,7 @@ export const AttentionCard = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
+	const tone = usePromptTones().question;
 	const now = useNow(60_000);
 	const send = useCallback(
 		(answer: AttentionAnswer) => source.answer(prompt.attention, answer),
@@ -136,7 +138,17 @@ export const AttentionCard = ({
 
 	return (
 		<View
-			style={[styles.card, inbox ? styles.inboxCard : styles.feedCard]}
+			style={[
+				styles.card,
+				inbox ? styles.inboxCard : styles.feedCard,
+				// Questions take the color picked for them in Settings.
+				inbox
+					? { borderColor: tint(tone.accent, 0.4) }
+					: {
+							borderColor: tint(tone.accent, 0.45),
+							backgroundColor: tint(tone.accent, 0.07),
+						},
+			]}
 			accessibilityLabel={prompt.permission ? t("Permission request") : t("Question")}
 		>
 			<Pressable
@@ -153,7 +165,9 @@ export const AttentionCard = ({
 						{title ?? prompt.title}
 					</Text>
 					{tag}
-					{open ? <Text style={styles.waiting}>{waiting}</Text> : null}
+					{open ? (
+						<Text style={[styles.waiting, { color: tone.text }]}>{waiting}</Text>
+					) : null}
 				</View>
 				{prompt.reason ? <Why text={prompt.reason} /> : null}
 				{inbox && prompt.detail === null ? (
@@ -414,18 +428,8 @@ const QuestionBlock = ({
 
 const styles = StyleSheet.create({
 	card: { borderWidth: StyleSheet.hairlineWidth, gap: 10 },
-	inboxCard: {
-		borderRadius: radius.md,
-		borderColor: tint(color.ready, 0.4),
-		backgroundColor: color.card,
-		padding: 10,
-	},
-	feedCard: {
-		borderRadius: 10,
-		borderColor: tint(color.ready, 0.45),
-		backgroundColor: tint(color.ready, 0.07),
-		padding: 12,
-	},
+	inboxCard: { borderRadius: radius.md, backgroundColor: color.card, padding: 10 },
+	feedCard: { borderRadius: 10, padding: 12 },
 	top: { gap: 6 },
 	head: { flexDirection: "row", alignItems: "center", gap: 9 },
 	title: {
@@ -435,7 +439,7 @@ const styles = StyleSheet.create({
 		fontSize: size.body,
 		fontWeight: "600",
 	},
-	waiting: { color: color.readyText, fontSize: size.tiny },
+	waiting: { fontSize: size.tiny },
 	summary: { color: color.foreground, fontSize: size.small },
 	why: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
 	detail: {

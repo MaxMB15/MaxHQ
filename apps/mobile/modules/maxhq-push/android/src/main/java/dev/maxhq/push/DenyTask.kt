@@ -10,10 +10,12 @@ import com.facebook.react.HeadlessJsTaskService
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import expo.modules.notifications.notifications.model.NotificationResponse
+import expo.modules.notifications.notifications.model.TextInputNotificationResponse
 
 /**
  * Answers a Deny pressed on a notification while the app is closed or in
- * the background, or a reach request's Allow once. It runs the app's JavaScript task of the same name,
+ * the background, a reach request's Allow once, or an action's button with
+ * what was typed in its field. It runs the app's JavaScript task of the same name,
  * starting the app's code without a screen when it isn't running, and
  * the task answers through the core as the iPhone's background answer
  * does. The service stops once the task ends, or after a minute.
@@ -46,8 +48,10 @@ class DenyTask : HeadlessJsTaskService() {
         Intent(context, DenyTask::class.java).apply {
           putExtra("id", request.identifier)
           putExtra("data", request.content.body?.toString() ?: "{}")
-          // Deny, Allow once, or an access request's For 1 hour.
+          // Deny, Allow once, an access request's For 1 hour, or an action's button.
           putExtra("action", response.actionIdentifier)
+          // A value, or why you can't, typed in the notification's field.
+          (response as? TextInputNotificationResponse)?.userText?.let { putExtra("text", it) }
         }
       return try {
         context.startService(intent) ?: return false

@@ -121,6 +121,44 @@ class PushNoteTest {
   }
 
   @Test
+  fun anActionKeepsTheCategoryMaxdPicked() {
+    for (category in listOf("action", "action-value", "action-secret", "action-optional")) {
+      assertEquals(category, PushNote.categoryOf(category, null))
+    }
+    assertNull(PushNote.categoryOf("action-other", null))
+    val note = PushNote.of(data + ("a" to "action-value"), "fallback", key)
+    assertEquals("action-value", note.category)
+    assertTrue(note.prompt)
+  }
+
+  @Test
+  fun aMessageKeepsWhatAnActionAsks() {
+    val whole = """"title":"T","body":"B","agent":"A","device":"D""""
+    val message =
+      PushNote.message(
+        """{$whole,"action":{"need":"optional","fallback":"use the emulator","extra":1,
+          "value":{"label":"Printer IP address","kind":"ip","placeholder":"192.168.1.40","x":2}}}"""
+      )!!
+    assertEquals(
+      mapOf(
+        "need" to "optional",
+        "fallback" to "use the emulator",
+        "value" to mapOf("label" to "Printer IP address", "kind" to "ip", "placeholder" to "192.168.1.40"),
+      ),
+      plain(message.getJSONObject("action")),
+    )
+    val bare = PushNote.message("""{$whole,"action":{"need":"required","fallback":null,"value":null}}""")!!
+    assertEquals(mapOf("need" to "required"), plain(bare.getJSONObject("action")))
+    assertFalse(PushNote.message("""{$whole,"action":null}""")!!.has("action"))
+    assertNull(PushNote.message("""{$whole,"action":"required"}"""))
+    assertNull(PushNote.message("""{$whole,"action":{"fallback":"x"}}"""))
+    assertNull(PushNote.message("""{$whole,"action":{"need":"required","value":{"label":"L"}}}"""))
+    assertNull(
+      PushNote.message("""{$whole,"action":{"need":"required","value":{"label":"L","kind":"ip","placeholder":3}}}""")
+    )
+  }
+
+  @Test
   fun aMessageKeepsOnlyWhatTheIphoneKeeps() {
     val message =
       PushNote.message(

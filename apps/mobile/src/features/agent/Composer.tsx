@@ -96,6 +96,7 @@ import { askAutoDefault, autoConsent } from "./auto-consent";
 import {
 	canSend,
 	commandLine,
+	composeActivity,
 	draftKey,
 	otherSend,
 	sendLabel,
@@ -152,6 +153,9 @@ export const Composer = ({
 	const services = useServices();
 	const { source } = services;
 	const view = useView((state) => state.view);
+	// An agent that waits only on an action you do has no turn to queue
+	// behind or skip, so a message goes in at once as a new turn.
+	const activity = composeActivity(view, agent);
 	// Where the agent runs, where its files stage and its pills point.
 	const home = agentDevice(view, agent);
 	const on = home ?? ("" as DeviceId);
@@ -201,14 +205,12 @@ export const Composer = ({
 	const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
 	const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
 	const waiting = useMemo(() => waitingMessages(queued, hidden), [queued, hidden]);
-	const open = canSend(agent.activity);
+	const open = canSend(activity);
 	const pick = useStore(busySendPref, (s) => s.pick);
 	const full = filled(draft);
-	const stop = stopsTurn(agent.activity, full);
-	const other = otherSend(agent.activity, pick, full);
-	const { label, hint } = stop
-		? { label: t("Stop"), hint: null }
-		: sendLabel(agent.activity, pick);
+	const stop = stopsTurn(activity, full);
+	const other = otherSend(activity, pick, full);
+	const { label, hint } = stop ? { label: t("Stop"), hint: null } : sendLabel(activity, pick);
 
 	const ownProject = view.tables.workspace.get(agent.workspace)?.project ?? null;
 	const factsOf = (key: string) => {
@@ -462,7 +464,7 @@ export const Composer = ({
 
 	/** Steers a queued message into the turn, or sends it now past the prompts that wait. */
 	const steerNow = async (message: QueuedMessage) => {
-		const mode = nowMode(turnOf(agent.activity));
+		const mode = nowMode(turnOf(activity));
 		if (mode === null) return;
 		const action = mode === "steer" ? "steer" : "send";
 		mark(message.id, true, setPending);
@@ -495,7 +497,7 @@ export const Composer = ({
 			<MemoryStrip agent={agent} />
 			<QueuedList
 				messages={waiting}
-				now={nowMode(turnOf(agent.activity))}
+				now={nowMode(turnOf(activity))}
 				pending={pending}
 				onSteer={(message) => void steerNow(message)}
 				onEdit={(message) => void edit(message)}
@@ -543,7 +545,7 @@ export const Composer = ({
 					onSelectionChange={field.input.onSelectionChange}
 					editable={!busy}
 					multiline
-					placeholder={placeholderFor(agent.activity, agent.title, device)}
+					placeholder={placeholderFor(activity, agent.title, device)}
 					placeholderTextColor={color.subtleForeground}
 					accessibilityLabel={t("Message")}
 				>
@@ -587,7 +589,7 @@ export const Composer = ({
 						tone={stop ? "secondary" : "primary"}
 						small
 						disabled={busy || (!stop && !full)}
-						onPress={() => void press(sendMode(agent.activity, pick))}
+						onPress={() => void press(sendMode(activity, pick))}
 					/>
 				</View>
 			</View>

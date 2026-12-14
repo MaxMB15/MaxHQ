@@ -19,6 +19,8 @@ import { answerPlace } from "@maxhq/shared/pills/answer";
 import { cardChanges, type FeedCard } from "@maxhq/shared/timeline/output";
 
 import { useView } from "../../services";
+import { actionOfItem, type ActionItem, isActionCall } from "../attention/action";
+import { ActionCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfItem } from "../attention/prompt";
 import { useLetsPhone } from "../phone/everything";
@@ -72,6 +74,20 @@ const Card = ({ item }: { item: FeedCard }) => {
 	);
 };
 
+// An action the agent asked you to do, with the clocks of its event while it's open.
+const Action = ({ item }: { item: ActionItem }) => {
+	const { agent, vendor, readOnly } = useFeed();
+	const event = useView((s) => s.view.tables.attention.get(item.attention));
+	return (
+		<ActionCard
+			data={actionOfItem(item, event)}
+			agent={agent}
+			vendor={vendor}
+			readOnly={readOnly}
+		/>
+	);
+};
+
 const Body = ({ item }: { item: TimelineItem }) => {
 	switch (item.kind) {
 		case "user_message":
@@ -101,6 +117,8 @@ const Body = ({ item }: { item: TimelineItem }) => {
 		case "approval":
 		case "question":
 			return <Card item={item} />;
+		case "action":
+			return <Action item={item} />;
 		case "error":
 			return <ErrorRow item={item} />;
 		case "limit_wait":
@@ -141,6 +159,8 @@ export const FeedItem = memo(
 		if (!item) return null;
 		// A reply that ended up with nothing to say.
 		if (item.kind === "assistant_message" && item.text === "" && !item.streaming) return null;
+		// The agent asking for an action shows as the action's card.
+		if (isActionCall(item)) return null;
 		return (
 			// The space sits outside the find mark, which reaches past the row.
 			<View style={{ marginTop: gap }}>
