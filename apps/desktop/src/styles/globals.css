@@ -83,12 +83,16 @@
 	--status-connecting: #f08a3c;
 	--status-error: #f0616d;
 	--status-off: #5b6472;
+	/* An action an agent asks you to do, apart from a question's green and
+	   a busy agent's amber. */
+	--status-action: #f27b35;
 
 	/* Text that sits on a tint of a status color. */
 	--status-ready-text: #9fd9bc;
 	--status-busy-text: #e9d9a0;
 	--status-connecting-text: #f5b88a;
 	--status-error-text: #f4a3aa;
+	--status-action-text: #f8bd94;
 
 	/* A diff's marks and line numbers on its added and removed lines. */
 	--diff-added: var(--status-ready);
@@ -268,11 +272,13 @@
 	--status-connecting: #bc4c00;
 	--status-error: #cf222e;
 	--status-off: #7d8695;
+	--status-action: #c25100;
 
 	--status-ready-text: #116539;
 	--status-busy-text: #7a5200;
 	--status-connecting-text: #953800;
 	--status-error-text: #a40e26;
+	--status-action-text: #8f3a00;
 
 	--diff-added: var(--status-ready-text);
 	--diff-removed: var(--status-error-text);
@@ -453,6 +459,8 @@
 	--color-status-connecting: var(--status-connecting);
 	--color-status-error: var(--status-error);
 	--color-status-off: var(--status-off);
+	--color-status-action: var(--status-action);
+	--color-status-action-text: var(--status-action-text);
 	--color-status-ready-text: var(--status-ready-text);
 	--color-status-busy-text: var(--status-busy-text);
 	--color-status-connecting-text: var(--status-connecting-text);

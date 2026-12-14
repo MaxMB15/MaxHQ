@@ -228,6 +228,22 @@ const SAMPLES: Record<ItemBody["kind"], [ItemBody, string | RegExp, ItemStatus?]
 		"Which branch should I merge into?",
 		"waiting",
 	],
+	action: [
+		{
+			kind: "action",
+			attention: "att-sample-a",
+			ask: {
+				title: "Plug your iPhone into this Mac",
+				why: "To install the build",
+				need: "required",
+				device: "dev-mac",
+				device_name: "Mac",
+			},
+			clock: { alerted_at: NOW },
+		},
+		"Asked you to: Plug your iPhone into this Mac",
+		"waiting",
+	],
 	error: [
 		{ kind: "error", message: "The API returned 529, overloaded.", retrying: true },
 		"The API returned 529, overloaded.",

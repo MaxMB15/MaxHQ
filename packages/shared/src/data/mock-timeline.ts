@@ -673,6 +673,25 @@ const usagePopover = (now: Timestamp): TimelineItem[] => {
 		message: "The header tests pass. **Next:** the weekly row.",
 		attachments: [],
 	});
+	s.add(
+		{
+			kind: "action",
+			attention: "act-popover-iphone",
+			ask: {
+				title: "Plug your iPhone into this Mac",
+				why: "The popover's layout needs checking on a real phone.",
+				steps: "1. Unlock the iPhone.\n2. Tap **Trust** when it asks about this Mac.",
+				need: "required",
+				device: MAC,
+				device_name: "Mac",
+				check: { check: "usb_device", platform: "ios" },
+				key: "iphone-usb",
+			},
+			clock: { alerted_at: now - 26 * MIN, expires_at: now + 3 * DAY },
+			end: { state: "done", at: now - 24 * MIN, saw: "an iPhone 16 Pro on USB" },
+		},
+		{ took: 2 * MIN }
+	);
 	s.add({
 		kind: "error",
 		message: "The API is overloaded. Claude retries in 8 s, attempt 2 of 10.",
@@ -1007,6 +1026,24 @@ const hdrToneMapping = (now: Timestamp): TimelineItem[] => {
 		message: "The HDR sample is in place. The plugin tests run next.",
 		attachments: [],
 	});
+	s.add(
+		{
+			kind: "action",
+			attention: "act-hdr-tv",
+			ask: {
+				title: "Give the TV's address",
+				why: "The plugin streams the sample to the living room TV.",
+				need: "optional",
+				fallback: "test on the desktop player instead",
+				device: DEVBOX,
+				device_name: "devbox",
+				value: { label: "TV IP address", kind: "ip", placeholder: "192.168.1.40" },
+			},
+			clock: { alerted_at: now - 40 * MIN, fallback_at: now - 10 * MIN },
+			end: { state: "fell_back", at: now - 10 * MIN },
+		},
+		{ took: 30 * MIN }
+	);
 	s.add({
 		kind: "error",
 		message: "stream disconnected before completion. Reconnecting, 1 of 5.",
@@ -1874,7 +1911,7 @@ const settle = (items: TimelineItem[]): TimelineItem[] =>
 const answersFor = (item: Extract<TimelineItem, { kind: "question" }>, answer: AttentionAnswer) => {
 	if (answer.type === "questions") return answer.answers;
 	const first = item.questions[0];
-	if (!first || answer.type === "dismiss") return [];
+	if (!first || answer.type === "dismiss" || answer.type === "action") return [];
 	return [{ id: first.id, values: [answer.type === "text" ? answer.text : answer.id] }];
 };
 

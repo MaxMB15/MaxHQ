@@ -77,6 +77,34 @@
       ]
     },
     {
+      "description": "Puts an open action off, brings it back, or makes an optional one\nrequired. None of these answer it, and the agent isn't told. Since\n[`ACTIONS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "change": {
+          "description": "What to change.",
+          "$ref": "#/$defs/ActionChange"
+        },
+        "event": {
+          "description": "The action's attention event.",
+          "$ref": "#/$defs/AttentionId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "action_later"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "event",
+        "change"
+      ]
+    },
+    {
       "description": "Says you've seen an agent's finished turn, which clears\n[`crate::model::Activity::DoneUnread`].",
       "type": "object",
       "properties": {
@@ -5873,6 +5901,55 @@
         }
       ]
     },
+    "ActionChange": {
+      "description": "A change to an open action that isn't an answer, sent with\n[`crate::ClientMessage::ActionLater`].",
+      "oneOf": [
+        {
+          "description": "Puts the action off until then: its reminders wait, it leaves the\nbadge, and it comes back with one reminder. An optional action's\nfallback doesn't move. The agent isn't told.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "later"
+            },
+            "until": {
+              "description": "When it comes back.",
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "change",
+            "until"
+          ]
+        },
+        {
+          "description": "Brings an action you put off back now.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "back"
+            }
+          },
+          "required": [
+            "change"
+          ]
+        },
+        {
+          "description": "Makes an optional action required, so the agent waits for you\ninstead of taking its fallback.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "wait_for_me"
+            }
+          },
+          "required": [
+            "change"
+          ]
+        }
+      ]
+    },
     "ActionOutcome": {
       "description": "What an action came to. A repeated key gets the first outcome again.",
       "oneOf": [
@@ -7322,6 +7399,156 @@
         }
       ]
     },
+    "ActionResponse": {
+      "description": "Your answer to an action, in\n[`crate::attention::AttentionAnswer::Action`].",
+      "oneOf": [
+        {
+          "description": "You did it. An optional action that already took its fallback\ntakes this for a while after, as Done anyway.",
+          "type": "object",
+          "properties": {
+            "did": {
+              "type": "string",
+              "const": "done"
+            },
+            "note": {
+              "description": "What you'd like the agent to know.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "description": "The value the action asks for. `maxd` checks it against its\nkind and refuses it with a reason.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "did"
+          ]
+        },
+        {
+          "description": "You can't, and why. The agent hears at once and doesn't ask again.",
+          "type": "object",
+          "properties": {
+            "did": {
+              "type": "string",
+              "const": "cant"
+            },
+            "reason": {
+              "description": "Why not.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "did",
+            "reason"
+          ]
+        },
+        {
+          "description": "Use the fallback now, for an optional action.",
+          "type": "object",
+          "properties": {
+            "did": {
+              "type": "string",
+              "const": "fallback"
+            }
+          },
+          "required": [
+            "did"
+          ]
+        }
+      ]
+    },
+    "ActionSettings": {
+      "description": "The values `maxd` acts on for actions, kept with the device's\nsettings. A `maxd` from before [`crate::message::ACTIONS_SINCE`] leaves\nthem out, which reads as the defaults.",
+      "type": "object",
+      "properties": {
+        "check_seconds": {
+          "description": "Seconds between MaxHQ's own checks while an action that has one is\nopen.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 5,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "expiry_hours": {
+          "description": "Hours after which a required action nobody did closes quietly, or\n0 for never.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 72,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "fallback_minutes": {
+          "description": "Minutes an optional action waits for you before its fallback, when\nthe agent doesn't say.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 30,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "fallback_reminder_minutes": {
+          "description": "Minutes before an optional action's fallback at which it reminds\nyou once, when its wait is at least three times as long. 0 for\nnone.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 5,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "hold_seconds": {
+          "description": "Seconds the agent's call waits for a quick answer when it asks for\na value, so a typed value lands in the same turn. 0 answers at once.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 60,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "max_open": {
+          "description": "How many actions one agent may have open at once.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 3,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "remember_hours": {
+          "description": "Hours an action with a key is remembered, so asking again returns\nits answer without a card.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 12,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "reminders": {
+          "description": "Minutes after it's asked at which a waiting action reminds you\nagain, in order. Empty for no reminders.",
+          "type": "array",
+          "default": [
+            30,
+            240
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "secret_hours": {
+          "description": "Hours a secret's file lasts. It goes sooner when the agent stops.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 24,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
+    },
     "Actor": {
       "description": "Who calls the agent tools: an agent MaxHQ holds, a tool outside it\nwith an access key, or a scheduled task.",
       "oneOf": [
@@ -8139,7 +8366,7 @@
           ]
         },
         {
-          "description": "Turns the request down without an answer and ends the turn, as Esc\ndoes in the CLI, so a message you queued starts the next turn. Its\nitem ends [`crate::timeline::ItemStatus::Declined`] with nothing\ndecided or answered. A `maxd` from before\n[`crate::message::DISMISS_SINCE`] can't read it.",
+          "description": "Turns the request down without an answer and ends the turn, as Esc\ndoes in the CLI, so a message you queued starts the next turn. Its\nitem ends [`crate::timeline::ItemStatus::Declined`] with nothing\ndecided or answered. A `maxd` from before\n[`crate::message::DISMISS_SINCE`] can't read it. On an action it\ncloses the card without waking the agent, which hears with your\nnext message.",
           "type": "object",
           "properties": {
             "type": {
@@ -8149,6 +8376,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Answers an [`AttentionKind::Action`]. A `maxd` from before\n[`crate::message::ACTIONS_SINCE`] can't read it.",
+          "type": "object",
+          "properties": {
+            "reply": {
+              "description": "What you did.",
+              "$ref": "#/$defs/ActionResponse"
+            },
+            "type": {
+              "type": "string",
+              "const": "action"
+            }
+          },
+          "required": [
+            "type",
+            "reply"
           ]
         }
       ]
@@ -9371,6 +9616,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::actions`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "actions"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/ActionSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -9378,6 +9641,10 @@
       "description": "Settings `maxd` keeps for its device.",
       "type": "object",
       "properties": {
+        "actions": {
+          "description": "What `maxd` does with the actions agents here ask you to do: the\nreminders, an optional action's fallback, a required one's expiry,\nthe hold for a quick answer, a secret's life, how often its checks\nlook, and how many may be open. A `maxd` from before\n[`crate::message::ACTIONS_SINCE`] leaves it out, which reads as the\ndefaults.",
+          "$ref": "#/$defs/ActionSettings"
+        },
         "agent_limits": {
           "description": "What `maxd` does when memory runs short, and the caps on what all\nagents use together. A `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as\nthe defaults: [`crate::limits::MemoryMode::Gentle`] and no caps.",
           "$ref": "#/$defs/AgentLimits"
@@ -12788,6 +13055,21 @@
           "description": "The agent posted an update while it keeps working, which the\nsummary holds. Since [`crate::message::STATUSES_SINCE`]; an older\nclient gets none from the log.",
           "type": "string",
           "const": "update"
+        },
+        {
+          "description": "The agent asked you to do something, or an action it asked\nreminded you, which the summary names. Since\n[`crate::message::ACTIONS_SINCE`], as the two below; an older\nclient gets none of them from the log.",
+          "type": "string",
+          "const": "action"
+        },
+        {
+          "description": "A required action nobody did closed by itself.",
+          "type": "string",
+          "const": "action_expired"
+        },
+        {
+          "description": "An optional action nobody did ended, and its agent took its\nfallback.",
+          "type": "string",
+          "const": "action_fell_back"
         }
       ]
     },

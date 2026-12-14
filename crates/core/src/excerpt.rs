@@ -22,6 +22,7 @@
 use std::borrow::{Borrow, Cow};
 use std::ops::Range;
 
+use maxhq_protocol::actions::ActionState;
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::context::{GitItemKind, GitItemState, InlineRef, REF_MARK};
 use maxhq_protocol::find::AgentExcerpt;
@@ -608,6 +609,18 @@ fn steps_of(body: &ItemBody, status: ItemStatus) -> Vec<String> {
             ))
         }
         ItemBody::NewSession => line("Started a fresh session for a task's run.".to_owned()),
+        ItemBody::Action { ask, end, .. } => {
+            let how = match end.as_deref().map(|end| end.state) {
+                None => "waiting",
+                Some(ActionState::Done) => "done",
+                Some(ActionState::Cant) => "the user can't",
+                Some(ActionState::FellBack) => "took the fallback",
+                Some(ActionState::Expired) => "expired",
+                Some(ActionState::Withdrawn) => "withdrawn",
+                Some(ActionState::Dismissed) => "closed",
+            };
+            line(format!("Asked the user to: {} ({how})", ask.title.trim()))
+        }
         ItemBody::UserMessage { .. }
         | ItemBody::AssistantMessage { .. }
         | ItemBody::Plan { .. }

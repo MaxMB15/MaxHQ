@@ -3,13 +3,15 @@
 
 // The quieter items: errors, compaction, a stopped turn, a fresh session,
 // the line that ends a turn, notices from the CLI, a move to another vendor,
-// and anything MaxHQ doesn't know how to show yet.
+// an action an agent asked you to do until its card draws it, and anything
+// MaxHQ doesn't know how to show yet.
 
 import {
 	ArrowRight,
 	ArrowRightLeft,
 	CircleAlert,
 	CircleStop,
+	ClipboardCheck,
 	Info,
 	RotateCcw,
 	Shrink,
@@ -173,6 +175,24 @@ export const TurnSummaryRow = ({ item }: { item: ItemOf<"turn_summary"> }) => {
 		<Divider icon={null}>
 			{parts.length > 0 ? parts.join(", ") : translate("Turn ended")}
 		</Divider>
+	);
+};
+
+/** An action an agent asked you to do, as one line. */
+export const ActionLine = ({ item }: { item: ItemOf<"action"> }) => {
+	useI18n();
+	return (
+		<div className="flex items-center gap-2 px-1.5 text-[12.5px] text-muted-foreground">
+			<ClipboardCheck
+				size={14}
+				strokeWidth={1.9}
+				aria-hidden
+				className="shrink-0 text-status-action"
+			/>
+			<span data-find="plain" className="min-w-0 truncate select-text">
+				{translate("Asked you to: {{title}}", { title: item.ask.title })}
+			</span>
+		</div>
 	);
 };
 

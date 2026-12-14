@@ -149,6 +149,7 @@ impl Session {
             accepts_text: false,
             created_at: self.status_changed_at(),
             expires_at: None,
+            action: None,
         })
     }
 }

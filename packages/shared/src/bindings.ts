@@ -4,6 +4,10 @@
 /* Constants */
 export const ACCESS_ASK_SINCE = 84 as const;
 
+export const ACTIONS_SINCE = 89 as const;
+
+export const ACTION_DEFAULTS = {"check_seconds":5,"expiry_hours":72,"fallback_minutes":30,"fallback_reminder_minutes":5,"hold_seconds":60,"max_open":3,"remember_hours":12,"reminders":[30,240],"secret_hours":24} as const;
+
 export const AGENT_ACCESS_SINCE = 82 as const;
 
 export const AGENT_LIMITS_SINCE = 77 as const;
@@ -56,7 +60,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 88 as const;
+export const PROTOCOL_VERSION = 89 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -304,6 +308,159 @@ export type AcpSkills =
 "agents" | 
 /**  It reads none. */
 "none";
+
+/**  What an agent asked you to do. */
+export type ActionAsk = {
+	/**  A short imperative, such as "Plug your iPhone into this Mac". */
+	title: string,
+	/**  What it unblocks, shown as "Why: …". */
+	why: string,
+	/**  The steps or details, as Markdown. Empty when there are none. */
+	steps?: string,
+	/**  Whether the agent can go on without it. */
+	need: ActionNeed,
+	/**  What the agent does without it, for an optional action. */
+	fallback?: string | null,
+	/**  The machine you act on, which the card always names. */
+	device: DeviceId,
+	/**  That machine's name when the agent asked. */
+	device_name: string,
+	/**  The value it asks you to type, if any. */
+	value?: ValueAsk | null,
+	/**  The check MaxHQ runs by itself, if any. */
+	check?: ActionCheck | null,
+	/**
+	 *  The sub-agent that asked, when it isn't the agent whose feed shows
+	 *  the card.
+	 */
+	asked_by?: AgentId | null,
+	/**  The name the agent gave it, so asking again finds it. */
+	key?: string | null,
+};
+
+/**
+ *  A change to an open action that isn't an answer, sent with
+ *  [`crate::ClientMessage::ActionLater`].
+ */
+export type ActionChange = 
+/**
+ *  Puts the action off until then: its reminders wait, it leaves the
+ *  badge, and it comes back with one reminder. An optional action's
+ *  fallback doesn't move. The agent isn't told.
+ */
+{ change: "later"; 
+/**  When it comes back. */
+until: Timestamp } | 
+/**  Brings an action you put off back now. */
+{ change: "back" } | 
+/**
+ *  Makes an optional action required, so the agent waits for you
+ *  instead of taking its fallback.
+ */
+{ change: "wait_for_me" };
+
+/**
+ *  One check `maxd` runs by itself, which finishes the action once it
+ *  passes.
+ */
+export type ActionCheck = 
+/**  A phone is plugged into the action's device over USB. */
+{ check: "usb_device"; 
+/**  Which phones count. */
+platform: UsbPlatform } | 
+/**  Another device's `maxd` answers. */
+{ check: "device_online"; 
+/**  The device. */
+device: DeviceId } | 
+/**  A test host of this kind is ready on the action's device. */
+{ check: "test_host"; 
+/**  The kind. */
+kind: TestKind } | 
+/**  Something listens on this address. */
+{ check: "port_open"; 
+/**  The host name or address. */
+host: string; 
+/**  The port. */
+port: number } | 
+/**  A file or folder exists on the action's device. */
+{ check: "path_exists"; 
+/**  The absolute path. */
+path: string };
+
+/**  How MaxHQ's own check stands. */
+export type ActionCheckState = 
+/**  It looks every few seconds and hasn't seen it yet. */
+{ state: "watching" } | 
+/**  It can't look now, so you press Done when it's done. */
+{ state: "unavailable"; 
+/**  Why, such as "Can't reach build-box right now". */
+why: string };
+
+/**  An action's clocks, as `maxd` keeps them. */
+export type ActionClock = {
+	/**  When an optional action's fallback starts, if it's optional. */
+	fallback_at?: Timestamp | null,
+	/**  When a required action closes quietly, or none for never. */
+	expires_at?: Timestamp | null,
+	/**
+	 *  Until when you put it off with Later. Its reminders wait, and it
+	 *  leaves the badge until then.
+	 */
+	later_until?: Timestamp | null,
+	/**
+	 *  When it last alerted: when it was asked, or its newest reminder.
+	 *  A client alerts once for each new value, and only while it's
+	 *  fresh, so a restart doesn't alert again.
+	 */
+	alerted_at: Timestamp,
+	/**  When its newest reminder went, if one did. */
+	reminded_at?: Timestamp | null,
+};
+
+/**  An action's end, as its card shows it. */
+export type ActionEnd = {
+	/**  How it ended. */
+	state: ActionState,
+	/**  When. */
+	at: Timestamp,
+	/**  The client whose answer ended it, if one did. */
+	by?: ClientId | null,
+	/**  Your note with Done, or your reason with Can't do this. */
+	note?: string | null,
+	/**  The value you typed, unless it was a secret. */
+	value?: string | null,
+	/**  Set when you sent a secret, which the card shows only as sent. */
+	secret?: boolean,
+	/**  What MaxHQ's check saw, such as "an iPhone 16 Pro on USB". */
+	saw?: string | null,
+	/**  Why it was withdrawn, such as "the agent stopped". */
+	reason?: string | null,
+};
+
+/**  What an open action's attention event carries besides the summary. */
+export type ActionMark = {
+	/**  What the agent asked. */
+	ask: ActionAsk,
+	/**  Its clocks. */
+	clock: ActionClock,
+	/**  Its card in the agent's timeline. */
+	item: ItemId,
+	/**  How MaxHQ's check stands, when the action has one. */
+	checking?: ActionCheckState | null,
+};
+
+/**  Whether the agent can go on without you. */
+export type ActionNeed = 
+/**
+ *  The agent can't go on without it. It ends its turn and waits, and
+ *  never times out into guessing.
+ */
+"required" | 
+/**
+ *  The agent has a fallback it takes at [`ActionClock::fallback_at`]
+ *  if you haven't acted by then.
+ */
+"optional";
 
 /**  What an action came to. A repeated key gets the first outcome again. */
 export type ActionOutcome = 
@@ -736,6 +893,93 @@ data: ActionOutcome } |
 { status: "error"; 
 /**  Why. */
 error: CommandError };
+
+/**
+ *  Your answer to an action, in
+ *  [`crate::attention::AttentionAnswer::Action`].
+ */
+export type ActionResponse = 
+/**
+ *  You did it. An optional action that already took its fallback
+ *  takes this for a while after, as Done anyway.
+ */
+{ did: "done"; 
+/**  What you'd like the agent to know. */
+note?: string | null; 
+/**
+ *  The value the action asks for. `maxd` checks it against its
+ *  kind and refuses it with a reason.
+ */
+value?: Secret | null } | 
+/**  You can't, and why. The agent hears at once and doesn't ask again. */
+{ did: "cant"; 
+/**  Why not. */
+reason: string } | 
+/**  Use the fallback now, for an optional action. */
+{ did: "fallback" };
+
+/**
+ *  The values `maxd` acts on for actions, kept with the device's
+ *  settings. A `maxd` from before [`crate::message::ACTIONS_SINCE`] leaves
+ *  them out, which reads as the defaults.
+ */
+export type ActionSettings = {
+	/**
+	 *  Minutes after it's asked at which a waiting action reminds you
+	 *  again, in order. Empty for no reminders.
+	 */
+	reminders?: number[],
+	/**
+	 *  Minutes an optional action waits for you before its fallback, when
+	 *  the agent doesn't say.
+	 */
+	fallback_minutes?: number,
+	/**
+	 *  Minutes before an optional action's fallback at which it reminds
+	 *  you once, when its wait is at least three times as long. 0 for
+	 *  none.
+	 */
+	fallback_reminder_minutes?: number,
+	/**
+	 *  Hours after which a required action nobody did closes quietly, or
+	 *  0 for never.
+	 */
+	expiry_hours?: number,
+	/**
+	 *  Seconds the agent's call waits for a quick answer when it asks for
+	 *  a value, so a typed value lands in the same turn. 0 answers at once.
+	 */
+	hold_seconds?: number,
+	/**  Hours a secret's file lasts. It goes sooner when the agent stops. */
+	secret_hours?: number,
+	/**
+	 *  Seconds between MaxHQ's own checks while an action that has one is
+	 *  open.
+	 */
+	check_seconds?: number,
+	/**  How many actions one agent may have open at once. */
+	max_open?: number,
+	/**
+	 *  Hours an action with a key is remembered, so asking again returns
+	 *  its answer without a card.
+	 */
+	remember_hours?: number,
+};
+
+/**  How an action ended. */
+export type ActionState = 
+/**  You did it, or MaxHQ saw it done. */
+"done" | 
+/**  You said you can't. */
+"cant" | 
+/**  An optional action's agent took its fallback. */
+"fell_back" | 
+/**  A required action nobody did closed quietly. */
+"expired" | 
+/**  The agent withdrew it, or stopped. */
+"withdrawn" | 
+/**  You closed it without an answer. */
+"dismissed";
 
 /**  What an agent is doing. Decision N-1 lists the states and how each looks. */
 export type Activity = 
@@ -1458,6 +1702,15 @@ answered_by: ClientId } |
 /**  `maxd` has no event with that ID. */
 { status: "unknown_event" } | 
 /**
+ *  `maxd` didn't take the answer, such as a value that isn't the kind
+ *  an action asks for, and says why. The event stays open. Since
+ *  [`crate::message::ACTIONS_SINCE`]; an older client reads it as
+ *  [`AnswerOutcome::Unknown`].
+ */
+{ status: "refused"; 
+/**  Why, for a person to read. */
+reason: string } | 
+/**
  *  An outcome from a newer `maxd`. The answer arrived, and what it came
  *  to needs a newer app to show.
  */
@@ -1737,9 +1990,18 @@ answers: QuestionAnswer[] } |
  *  does in the CLI, so a message you queued starts the next turn. Its
  *  item ends [`crate::timeline::ItemStatus::Declined`] with nothing
  *  decided or answered. A `maxd` from before
- *  [`crate::message::DISMISS_SINCE`] can't read it.
+ *  [`crate::message::DISMISS_SINCE`] can't read it. On an action it
+ *  closes the card without waking the agent, which hears with your
+ *  next message.
  */
-{ type: "dismiss" };
+{ type: "dismiss" } | 
+/**
+ *  Answers an [`AttentionKind::Action`]. A `maxd` from before
+ *  [`crate::message::ACTIONS_SINCE`] can't read it.
+ */
+{ type: "action"; 
+/**  What you did. */
+reply: ActionResponse };
 
 /**  Something an agent needs from you. */
 export type AttentionEvent = {
@@ -1762,6 +2024,12 @@ export type AttentionEvent = {
 	 *  times out.
 	 */
 	expires_at: Timestamp | null,
+	/**
+	 *  What an [`AttentionKind::Action`] asks, with its clocks. None for
+	 *  every other kind, and from a `maxd` from before
+	 *  [`crate::message::ACTIONS_SINCE`].
+	 */
+	action?: ActionMark | null,
 };
 
 /**  Something an agent needs from you, such as a permission prompt. */
@@ -1776,7 +2044,15 @@ export type AttentionKind =
 /**  Finished a turn. */
 "done" | 
 /**  Stopped on an error. */
-"error";
+"error" | 
+/**
+ *  Asks you to do something outside the chat, such as plug a phone in
+ *  or type an address, with its [`AttentionEvent::action`]. Since
+ *  [`crate::message::ACTIONS_SINCE`]; an older client gets
+ *  [`AttentionKind::Question`] instead, as
+ *  [`AttentionEvent::for_protocol`] shapes it.
+ */
+"action";
 
 /**  One answer you can pick. */
 export type AttentionOption = {
@@ -2236,6 +2512,18 @@ answer: AttentionAnswer;
  *  before [`ANSWER_PILLS_SINCE`].
  */
 refs?: InlineRef[] }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; input?: never; instance?: never; item?: never; items?: never; key?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never } | 
+/**
+ *  Puts an open action off, brings it back, or makes an optional one
+ *  required. None of these answer it, and the agent isn't told. Since
+ *  [`ACTIONS_SINCE`].
+ */
+({ type: "action_later"; 
+/**  Makes a resend after a dropped connection safe. */
+key: IdempotencyKey; 
+/**  The action's attention event. */
+event: AttentionId; 
+/**  What to change. */
+change: ActionChange }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never } | 
 /**
  *  Says you've seen an agent's finished turn, which clears
  *  [`crate::model::Activity::DoneUnread`].
@@ -5337,7 +5625,11 @@ value: MissingAccess } |
 /**  See [`DeviceSettings::unmarked_work`]. */
 { field: "unmarked_work"; 
 /**  What it becomes. */
-value: UnmarkedWork };
+value: UnmarkedWork } | 
+/**  See [`DeviceSettings::actions`]. */
+{ field: "actions"; 
+/**  What it becomes. */
+value: ActionSettings };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -5538,6 +5830,15 @@ export type DeviceSettings = {
 	 *  reads as [`UnmarkedWork::LeftRunning`].
 	 */
 	unmarked_work?: UnmarkedWork,
+	/**
+	 *  What `maxd` does with the actions agents here ask you to do: the
+	 *  reminders, an optional action's fallback, a required one's expiry,
+	 *  the hold for a quick answer, a secret's life, how often its checks
+	 *  look, and how many may be open. A `maxd` from before
+	 *  [`crate::message::ACTIONS_SINCE`] leaves it out, which reads as the
+	 *  defaults.
+	 */
+	actions?: ActionSettings,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -7313,6 +7614,24 @@ attention: AttentionId;
 questions: Question[]; 
 /**  Your answers, once you've given them. */
 answers: QuestionAnswer[] | null } | 
+/**
+ *  Something the agent asked you to do outside the chat, with MaxHQ's
+ *  request_action tool: its card, waiting while the action is open and
+ *  ended once it isn't. `maxd` owns it, so it stays where it came
+ *  through a history read. An older app shows it as an item it doesn't
+ *  know. Since [`crate::message::ACTIONS_SINCE`].
+ */
+{ kind: "action"; 
+/**  The attention event you answer while it's open. */
+attention: AttentionId; 
+/**  What the agent asked. */
+ask: ActionAsk; 
+/**  Its clocks. */
+clock: ActionClock; 
+/**  How MaxHQ's own check stands, while it's open and has one. */
+checking?: ActionCheckState | null; 
+/**  How it ended, once it has. */
+end?: ActionEnd | null } | 
 /**  Something went wrong. */
 { kind: "error"; 
 /**  What went wrong, for a person to read. */
@@ -9048,7 +9367,21 @@ export type NoticeKind =
  *  summary holds. Since [`crate::message::STATUSES_SINCE`]; an older
  *  client gets none from the log.
  */
-"update";
+"update" | 
+/**
+ *  The agent asked you to do something, or an action it asked
+ *  reminded you, which the summary names. Since
+ *  [`crate::message::ACTIONS_SINCE`], as the two below; an older
+ *  client gets none of them from the log.
+ */
+"action" | 
+/**  A required action nobody did closed by itself. */
+"action_expired" | 
+/**
+ *  An optional action nobody did ended, and its agent took its
+ *  fallback.
+ */
+"action_fell_back";
 
 /**  How much a notice matters. */
 export type NoticeLevel = 
@@ -13792,6 +14125,13 @@ export type UsageWindow = {
 	spend?: UsageSpend | null,
 };
 
+/**  Which phones a USB check looks for. */
+export type UsbPlatform = 
+/**  An iPhone or iPad. */
+"ios" | 
+/**  An Android phone or tablet. */
+"android";
+
 /**  What `maxd` and everything it started used over one stretch of time. */
 export type UseBucket = {
 	/**  When the stretch starts. */
@@ -13820,6 +14160,38 @@ export type UserInput = {
 	 */
 	refs?: InlineRef[],
 };
+
+/**  A value an action asks you to type. */
+export type ValueAsk = {
+	/**  What the field is for, such as "Printer IP address". */
+	label: string,
+	/**  What it takes. */
+	kind: ValueKind,
+	/**  An example shown in the empty field, if the agent gave one. */
+	placeholder?: string | null,
+};
+
+/**
+ *  What kind of value an action asks for, which sets how it's checked,
+ *  the keyboard, and whether a push may take it.
+ */
+export type ValueKind = 
+/**  Any text. */
+"text" | 
+/**  An IPv4 or IPv6 address, with or without a port. */
+"ip" | 
+/**  An http or https URL. */
+"url" | 
+/**  An absolute path. */
+"path" | 
+/**  A number. */
+"number" | 
+/**
+ *  A password, key or token. It never goes into the agent's prompt or
+ *  the timeline: `maxd` writes it to a file only your user can read
+ *  and tells the agent the file's path. No push asks for one.
+ */
+"secret";
 
 /**  The company behind an agent CLI. */
 export type Vendor = 

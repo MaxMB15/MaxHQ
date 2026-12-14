@@ -256,7 +256,14 @@ impl Manager {
         } else {
             self.hub.subagents(agent.id)
         };
-        let all = || std::iter::once(&agent.activity).chain(subs.iter().map(|sub| &sub.activity));
+        // An agent that only waits on an action you do is idle: settling or
+        // moving it withdraws the action.
+        let on_action = |activity: &&Activity| matches!(activity, Activity::NeedsInput { attention } if self.is_action(*attention));
+        let all = || {
+            std::iter::once(&agent.activity)
+                .chain(subs.iter().map(|sub| &sub.activity))
+                .filter(|activity| !on_action(activity))
+        };
         if all().any(|activity| matches!(activity, Activity::NeedsInput { .. })) {
             Some(Busy::NeedsInput)
         } else if all().any(in_turn) {
@@ -411,6 +418,10 @@ impl Manager {
     /// stopped it. Returns true when a driver stops it, which answers `key`
     /// once it has; an agent MaxHQ doesn't hold is left alone.
     pub(super) fn stop_lead(&mut self, key: IdempotencyKey, lead: AgentId) -> bool {
+        if !self.held.contains_key(&lead) {
+            return false;
+        }
+        self.withdraw_actions(lead, "the agent stopped");
         let Some(held) = self.held.get(&lead) else {
             return false;
         };

@@ -1199,6 +1199,81 @@ async fn call_tool(inbox: &mut Inbox, tool: &str) -> ToolAnswer {
 }
 
 #[tokio::test]
+async fn a_cursor_agent_asks_for_actions_with_its_session_key_and_an_outside_key_cant() {
+    let mut h = Harness::new();
+    h.cursor_account(LoginKind::ConfigDir);
+    let spec = h.spec(Vendor::Cursor, Some("Fix the build"));
+    let agent = started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);
+    let session = h.holders.last();
+    eventually("the first message", || {
+        h.sent(session).contains(&"Fix the build".to_owned())
+    })
+    .await;
+    let file = h
+        .dir
+        .path()
+        .join("keys")
+        .join("agents")
+        .join(format!("{agent}.key"));
+    let secret = crate::agents::read_key(&file).expect("the key file is private");
+    let mut cli = Inbox::new(&h.sessions, ClientId::derive("cursor mcp"));
+    assert_eq!(sign_in(&mut cli, secret).await, ActionOutcome::Done);
+    let ask = |key| ClientMessage::CallTool {
+        key,
+        call: ToolCall {
+            tool: "request_action".into(),
+            arguments: json!({"title": "Plug the phone in", "why": "To test", "wait_seconds": 0}),
+        },
+    };
+    let key = IdempotencyKey::generate();
+    cli.send(ask(key));
+    let ActionOutcome::Tool { answer } = cli.result(key).await else {
+        panic!("not a tool answer");
+    };
+    assert!(!answer.failed, "{}", answer.text);
+    assert!(answer.text.contains("waiting"), "{}", answer.text);
+    eventually("the card", || {
+        h.hub
+            .pick(|entity| match entity {
+                Entity::Attention(event) if event.is_action() && event.agent == agent => Some(()),
+                _ => None,
+            })
+            .len()
+            == 1
+    })
+    .await;
+
+    // A tool outside MaxHQ has no card to ask on.
+    let given = permission(
+        Actor::Agent {
+            agent: AgentId::derive("anyone"),
+        },
+        Limits::default(),
+    );
+    let outcome = h
+        .act(|key| ClientMessage::MintKey {
+            key,
+            name: "ci bot".into(),
+            permission: Box::new(given),
+        })
+        .await;
+    assert!(
+        matches!(outcome, ActionOutcome::KeyMinted { .. }),
+        "{outcome:?}"
+    );
+    let file = h.dir.path().join("keys").join("ci-bot.key");
+    let secret = crate::agents::read_key(&file).expect("the key file is private");
+    let mut tool = Inbox::new(&h.sessions, ClientId::derive("ci"));
+    assert_eq!(sign_in(&mut tool, secret).await, ActionOutcome::Done);
+    let key = IdempotencyKey::generate();
+    tool.send(ask(key));
+    let ActionOutcome::Tool { answer } = tool.result(key).await else {
+        panic!("not a tool answer");
+    };
+    assert!(answer.failed, "{}", answer.text);
+}
+
+#[tokio::test]
 async fn a_cursor_agent_calls_the_agent_tools_as_itself_with_its_session_key() {
     let mut h = Harness::new();
     h.cursor_account(LoginKind::ConfigDir);

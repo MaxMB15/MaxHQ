@@ -17,6 +17,7 @@ import {
 	STATUSES_SINCE,
 	WINDOWS_SHELL_SINCE,
 } from "@maxhq/shared/bindings";
+import { DEFAULT_ACTION_SETTINGS } from "@maxhq/shared/actions/settings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
 import { NO_LIMIT_WARNING } from "@maxhq/shared/settings/memory";
 import { filledPictures } from "@maxhq/shared/settings/pictures";
@@ -177,6 +178,7 @@ describe("device settings", () => {
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
+			actions: DEFAULT_ACTION_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -218,6 +220,7 @@ describe("device settings", () => {
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
+			actions: DEFAULT_ACTION_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -283,6 +286,7 @@ describe("device settings", () => {
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
+			actions: DEFAULT_ACTION_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -410,6 +414,7 @@ describe("device settings", () => {
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
+			actions: DEFAULT_ACTION_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -456,6 +461,7 @@ describe("device settings", () => {
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
+			actions: DEFAULT_ACTION_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -516,6 +522,7 @@ describe("device settings", () => {
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
+			actions: DEFAULT_ACTION_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -587,6 +594,7 @@ describe("device settings", () => {
 			chat_gap_minutes: 30,
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
+			actions: DEFAULT_ACTION_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],

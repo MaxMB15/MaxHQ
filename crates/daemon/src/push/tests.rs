@@ -16,8 +16,9 @@ use hyper::server::conn::http2;
 use hyper::service::service_fn;
 use hyper::{Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use maxhq_protocol::actions::{ActionAsk, ActionClock, ActionMark};
 use maxhq_protocol::attention::{AttentionEvent, AttentionKind, AttentionOption};
-use maxhq_protocol::ids::{AgentId, AttentionId, PhoneId, WorkspaceId};
+use maxhq_protocol::ids::{AgentId, AttentionId, DeviceId, PhoneId, WorkspaceId};
 use maxhq_protocol::limits::{AgentUsage, UsageProcess};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{
@@ -322,6 +323,7 @@ pub(crate) fn prompt(
                 accepts_text: false,
                 created_at: Timestamp(3),
                 expires_at: None,
+                action: None,
             }),
         },
         agent(Activity::NeedsInput {
@@ -423,6 +425,99 @@ async fn push_waits_its_hold_then_goes_sealed_with_only_the_placeholder_in_the_c
     let sealed = STANDARD.decode(one.body["c"].as_str().unwrap()).unwrap();
     assert!(open(&phone_private(phone("phone-b")), &sealed).is_err());
     opened(&got[1], phone("phone-b"));
+}
+
+/// An action the agent asked, alerting at `alerted`, with what the
+/// phone's buttons need.
+fn action(alerted: Timestamp, need: ActionNeed, value: Option<ValueAsk>) -> Change {
+    Change::Upsert {
+        value: Entity::Attention(AttentionEvent {
+            id: attention_id(),
+            agent: agent_id(),
+            kind: AttentionKind::Action,
+            summary: "Give the printer's address".into(),
+            options: Vec::new(),
+            accepts_text: value.is_some(),
+            created_at: alerted,
+            expires_at: None,
+            action: Some(Box::new(ActionMark {
+                ask: ActionAsk {
+                    title: "Give the printer's address".into(),
+                    why: "To print".into(),
+                    steps: String::new(),
+                    need,
+                    fallback: (need == ActionNeed::Optional).then(|| "print to PDF".into()),
+                    device: DeviceId::derive("nl"),
+                    device_name: "devbox".into(),
+                    value,
+                    check: None,
+                    asked_by: None,
+                    key: None,
+                },
+                clock: ActionClock {
+                    fallback_at: None,
+                    expires_at: None,
+                    later_until: None,
+                    alerted_at: alerted,
+                    reminded_at: None,
+                },
+                item: maxhq_protocol::timeline::ItemId("maxhq-action-1".into()),
+                checking: None,
+            })),
+        }),
+    }
+}
+
+#[tokio::test]
+async fn an_action_pushes_with_the_buttons_it_needs_and_no_three_minute_reminder() {
+    let mut h = Harness::new().await;
+    h.tokens(&[PushKind::NeedsInput]);
+    let mut watch = h.watch();
+    watch.observe(vec![agent(Activity::Busy)]);
+    let value = ValueAsk {
+        label: "Printer IP".into(),
+        kind: ValueKind::Ip,
+        placeholder: Some("192.168.1.20".into()),
+    };
+    watch.observe(vec![action(
+        Timestamp::now(),
+        ActionNeed::Optional,
+        Some(value),
+    )]);
+    h.clock.advance(HOLD);
+    assert_eq!(h.send_all(&mut watch).await, [Sent::Done, Sent::Done]);
+    let got = h.fake.take();
+    let aps = &got[0].body["aps"];
+    assert_eq!(aps["category"], "action-value");
+    assert_eq!(
+        aps["interruption-level"], "active",
+        "an optional one isn't urgent"
+    );
+    assert_eq!(aps["sound"], "default");
+    assert_eq!(got[0].body["e"], attention_id().to_string());
+    let sealed = opened(&got[0], phone("phone-a"));
+    assert_eq!(sealed["title"], "Give the printer's address");
+    assert_eq!(sealed["action"]["need"], "optional");
+    assert_eq!(sealed["action"]["fallback"], "print to PDF");
+    assert_eq!(sealed["action"]["value"]["kind"], "ip");
+    h.clock.advance(REMIND);
+    assert!(watch.due().is_empty(), "no 3-minute reminder");
+}
+
+#[tokio::test]
+async fn an_old_action_pushes_nothing_when_the_watch_starts() {
+    let h = Harness::new().await;
+    h.tokens(&[PushKind::NeedsInput]);
+    let mut watch = h.watch();
+    let long_ago = Timestamp(Timestamp::now().0 - 60 * 60 * 1000);
+    watch.observe(vec![
+        action(long_ago, ActionNeed::Required, None),
+        agent(Activity::NeedsInput {
+            attention: attention_id(),
+        }),
+    ]);
+    h.clock.advance(HOLD);
+    assert!(watch.due().is_empty());
 }
 
 #[tokio::test]

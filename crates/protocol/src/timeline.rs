@@ -287,6 +287,25 @@ pub enum ItemBody {
         /// Your answers, once you've given them.
         answers: Option<Vec<QuestionAnswer>>,
     },
+    /// Something the agent asked you to do outside the chat, with MaxHQ's
+    /// request_action tool: its card, waiting while the action is open and
+    /// ended once it isn't. `maxd` owns it, so it stays where it came
+    /// through a history read. An older app shows it as an item it doesn't
+    /// know. Since [`crate::message::ACTIONS_SINCE`].
+    Action {
+        /// The attention event you answer while it's open.
+        attention: AttentionId,
+        /// What the agent asked.
+        ask: Box<crate::actions::ActionAsk>,
+        /// Its clocks.
+        clock: crate::actions::ActionClock,
+        /// How MaxHQ's own check stands, while it's open and has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checking: Option<crate::actions::ActionCheckState>,
+        /// How it ended, once it has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<Box<crate::actions::ActionEnd>>,
+    },
     /// Something went wrong.
     Error {
         /// What went wrong, for a person to read.

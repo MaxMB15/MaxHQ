@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::actions::{ActionMark, ActionResponse};
 use crate::ids::{AgentId, AttentionId, ClientId};
 use crate::time::Timestamp;
 use crate::timeline::QuestionAnswer;
@@ -53,6 +54,12 @@ pub enum AttentionKind {
     Done,
     /// Stopped on an error.
     Error,
+    /// Asks you to do something outside the chat, such as plug a phone in
+    /// or type an address, with its [`AttentionEvent::action`]. Since
+    /// [`crate::message::ACTIONS_SINCE`]; an older client gets
+    /// [`AttentionKind::Question`] instead, as
+    /// [`AttentionEvent::for_protocol`] shapes it.
+    Action,
 }
 
 /// One answer you can pick.
@@ -91,6 +98,34 @@ pub struct AttentionEvent {
     /// When the question stops mattering, such as when the CLI's own prompt
     /// times out.
     pub expires_at: Option<Timestamp>,
+    /// What an [`AttentionKind::Action`] asks, with its clocks. None for
+    /// every other kind, and from a `maxd` from before
+    /// [`crate::message::ACTIONS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<Box<ActionMark>>,
+}
+
+impl AttentionEvent {
+    /// Shapes the event for a client speaking `protocol`, which can't read
+    /// a newer kind: an older one would drop the whole event. An action
+    /// reads as a question there that takes a typed answer, which `maxd`
+    /// takes as Done with a note.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol >= crate::message::ACTIONS_SINCE {
+            return;
+        }
+        if self.kind == AttentionKind::Action {
+            self.kind = AttentionKind::Question;
+            self.accepts_text = true;
+            self.action = None;
+        }
+    }
+
+    /// Whether it's an action an agent asked you to do.
+    #[must_use]
+    pub fn is_action(&self) -> bool {
+        self.kind == AttentionKind::Action
+    }
 }
 
 /// Your answer to an event.
@@ -117,8 +152,16 @@ pub enum AttentionAnswer {
     /// does in the CLI, so a message you queued starts the next turn. Its
     /// item ends [`crate::timeline::ItemStatus::Declined`] with nothing
     /// decided or answered. A `maxd` from before
-    /// [`crate::message::DISMISS_SINCE`] can't read it.
+    /// [`crate::message::DISMISS_SINCE`] can't read it. On an action it
+    /// closes the card without waking the agent, which hears with your
+    /// next message.
     Dismiss,
+    /// Answers an [`AttentionKind::Action`]. A `maxd` from before
+    /// [`crate::message::ACTIONS_SINCE`] can't read it.
+    Action {
+        /// What you did.
+        reply: ActionResponse,
+    },
 }
 
 /// What happened to an answer.
@@ -138,6 +181,14 @@ pub enum AnswerOutcome {
     Expired,
     /// `maxd` has no event with that ID.
     UnknownEvent,
+    /// `maxd` didn't take the answer, such as a value that isn't the kind
+    /// an action asks for, and says why. The event stays open. Since
+    /// [`crate::message::ACTIONS_SINCE`]; an older client reads it as
+    /// [`AnswerOutcome::Unknown`].
+    Refused {
+        /// Why, for a person to read.
+        reason: String,
+    },
     /// An outcome from a newer `maxd`. The answer arrived, and what it came
     /// to needs a newer app to show.
     Unknown,

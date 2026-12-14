@@ -845,6 +845,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             .then(|| session::dispatcher::home(&hub, &data))
             .flatten(),
         terminals,
+        checks: Arc::new(session::SystemChecker),
     });
     // The terminals a previous maxd left come back once the manager runs,
     // so it hears of the runs that ended meanwhile.

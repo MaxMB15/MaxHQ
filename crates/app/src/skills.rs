@@ -445,6 +445,7 @@ mod tests {
             reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
+            actions: Default::default(),
         }
     }
 

@@ -25,13 +25,22 @@
 //! A device names the agents its restart cut off, the ones that were working
 //! or waiting on you, and they get one notification between them.
 //!
+//! An action an agent asked you to do alerts by its own clock, which its
+//! device keeps: once when it's asked and once for each reminder, while
+//! that moment is fresh, so a restart or an app that starts late doesn't
+//! alert again for one it had. An agent shown as needing you because it
+//! waits on an action doesn't alert for that, and isn't news once the
+//! action closes. An action you put off with Later leaves the screen until
+//! it comes back.
+//!
 //! The rules live in [`Notifier`], and a [`NotificationSender`] puts the
 //! result on screen or on its way to a phone, so tests check the rules
 //! with a fake sender.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use maxhq_protocol::attention::{show_hidden, AttentionKind};
+use maxhq_protocol::actions::{ActionMark, ActionNeed};
+use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind};
 use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId};
 use maxhq_protocol::model::{Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Vendor};
 use maxhq_protocol::phones::PushKind;
@@ -104,11 +113,18 @@ pub enum Alert {
     Resume,
     /// The agent posted an update you haven't looked at.
     Update,
+    /// The agent asked you to do something, or that action reminded you.
+    Action(AttentionId),
 }
 
 /// How long after an update's alert a later one from the same agent takes
 /// its place quietly, in milliseconds.
 pub const UPDATE_QUIET: u64 = 2 * 60 * 1000;
+
+/// How old an action's newest alert may be, in milliseconds, and still
+/// show: one older went out when it was new, before a restart or before
+/// the app started.
+pub const ACTION_FRESH: u64 = 5 * 60 * 1000;
 
 /// How old a restart's report may be, in milliseconds, and still show the
 /// first time the app sees its device. The app starts with the Mac, so it
@@ -121,7 +137,7 @@ impl Alert {
     pub fn kind(self, attention: Option<AttentionKind>) -> PushKind {
         match (self, attention) {
             (Self::NeedsInput(_), Some(AttentionKind::Error)) => PushKind::Error,
-            (Self::NeedsInput(_), _) => PushKind::NeedsInput,
+            (Self::NeedsInput(_) | Self::Action(_), _) => PushKind::NeedsInput,
             (Self::Done, _) => PushKind::Finished,
             (Self::Limit | Self::Resume, _) => PushKind::Limit,
             (Self::Update, _) => PushKind::Update,
@@ -137,6 +153,7 @@ impl Alert {
             Self::Limit => format!("limit:{agent}"),
             Self::Resume => format!("resume:{agent}"),
             Self::Update => format!("update:{agent}"),
+            Self::Action(attention) => format!("action:{attention}"),
         }
     }
 
@@ -151,6 +168,8 @@ impl Alert {
             Self::Limit => matches!(activity, Activity::WaitingForLimitReset { .. }),
             Self::Resume => working(activity),
             Self::Update => agent.update.is_some(),
+            // Its event's removal or a Later takes it off.
+            Self::Action(_) => true,
         }
     }
 }
@@ -169,7 +188,8 @@ impl Panes {
     /// waits on you, so it still alerts unless its pane has focus.
     fn cover(&self, agent: AgentId, alert: Alert) -> bool {
         self.focused == Some(agent)
-            || (!matches!(alert, Alert::NeedsInput(_)) && self.visible.contains(&agent))
+            || (!matches!(alert, Alert::NeedsInput(_) | Alert::Action(_))
+                && self.visible.contains(&agent))
     }
 }
 
@@ -193,6 +213,12 @@ pub struct Notifier {
     /// The agents last seen waiting for a usage limit to reset, until they
     /// work again or do something else.
     limited: HashSet<AgentId>,
+    /// Each open action the app could see, with the newest moment it
+    /// alerted for then.
+    actions: HashMap<AttentionId, Timestamp>,
+    /// Actions that closed while their agent may still show it waits on
+    /// them, until it shows something else.
+    closed: HashSet<AttentionId>,
 }
 
 impl Notifier {
@@ -208,6 +234,8 @@ impl Notifier {
             restarts: HashMap::new(),
             updates: HashMap::new(),
             limited: HashSet::new(),
+            actions: HashMap::new(),
+            closed: HashSet::new(),
         }
     }
 
@@ -222,14 +250,26 @@ impl Notifier {
                 Change::Remove {
                     key: EntityKey::Agent(agent),
                 } => {
-                    self.seen.remove(agent);
+                    if let Some((Activity::NeedsInput { attention }, _)) = self.seen.remove(agent) {
+                        self.closed.remove(&attention);
+                    }
                     self.updates.remove(agent);
                     self.limited.remove(agent);
                     self.clear(|id, _| id == *agent);
                 }
                 Change::Remove {
                     key: EntityKey::Attention(attention),
-                } => self.clear(|_, alert| alert == Alert::NeedsInput(*attention)),
+                } => {
+                    if self.actions.remove(attention).is_some() {
+                        self.closed.insert(*attention);
+                    }
+                    self.clear(|_, alert| {
+                        alert == Alert::NeedsInput(*attention) || alert == Alert::Action(*attention)
+                    });
+                }
+                Change::Upsert {
+                    value: Entity::Attention(event),
+                } if event.is_action() => self.action(event, store, panes),
                 Change::Upsert {
                     value: Entity::Account(account),
                 } => self.account(account, store),
@@ -269,6 +309,25 @@ impl Notifier {
         let was = self
             .seen
             .insert(agent.id, (now.clone(), agent.last_activity_at));
+        // An agent waits on an action you do, which alerts by its own
+        // clock, so it neither alerts for the wait nor ends a turn when the
+        // action closes.
+        let waits_on_action = |activity: &Activity| {
+            matches!(activity, Activity::NeedsInput { attention }
+                if self.actions.contains_key(attention)
+                    || self.closed.contains(attention)
+                    || is_action(store, *attention))
+        };
+        let was_action = was.as_ref().is_some_and(|(was, _)| waits_on_action(was));
+        let now_action = waits_on_action(now);
+        if let Some((Activity::NeedsInput { attention }, _)) = &was
+            && now
+                != &(Activity::NeedsInput {
+                    attention: *attention,
+                })
+        {
+            self.closed.remove(attention);
+        }
         self.clear(|id, alert| id == agent.id && !alert.holds(agent));
         self.update(agent, store, panes);
 
@@ -277,7 +336,9 @@ impl Notifier {
         // a resume or a reconnect, and shows the state it had before it
         // went down, has nothing new to say, however long ago that state
         // came.
-        let news = |was: &Activity, at: Timestamp| in_turn(was) || agent.last_activity_at > at;
+        let news = |was: &Activity, at: Timestamp| {
+            (in_turn(was) && !was_action) || agent.last_activity_at > at
+        };
         // A limit's wait ends once the agent works again, which may follow a
         // start when its CLI stopped meanwhile. A start alone isn't the end,
         // since a restart shows one before the agent waits again.
@@ -296,7 +357,9 @@ impl Notifier {
         let alert = match (was.as_ref(), now) {
             // A prompt alerts even the first time the app sees it, such as
             // one already waiting when the app starts.
-            (was, Activity::NeedsInput { attention }) if was.map(|(was, _)| was) != Some(now) => {
+            (was, Activity::NeedsInput { attention })
+                if was.map(|(was, _)| was) != Some(now) && !now_action =>
+            {
                 Some(Alert::NeedsInput(*attention))
             }
             // The rest are changes, so an agent the app has only just seen
@@ -338,6 +401,40 @@ impl Notifier {
         if new && !panes.cover(agent.id, Alert::Update) {
             self.show(Alert::Update, agent, store, quiet);
         }
+    }
+
+    /// Alerts for an action whose newest alert moment the app hasn't seen,
+    /// while that moment is fresh. One you put off leaves the screen.
+    fn action(&mut self, event: &AttentionEvent, store: &Store, panes: &Panes) {
+        let Some(mark) = event.action.as_deref() else {
+            return;
+        };
+        let stamp = mark.clock.alerted_at;
+        let was = self.actions.insert(event.id, stamp);
+        let now = Timestamp::now();
+        let alert = Alert::Action(event.id);
+        if mark.clock.later_until.is_some_and(|until| until > now) {
+            self.clear(|_, shown| shown == alert);
+            return;
+        }
+        let fresh = now.0.saturating_sub(stamp.0) <= ACTION_FRESH;
+        if was == Some(stamp) || !fresh || panes.cover(event.agent, alert) {
+            return;
+        }
+        let Some(Entity::Agent(agent)) = store.get(&EntityKey::Agent(event.agent)) else {
+            return;
+        };
+        let notification = Notification {
+            id: alert.id(agent.id),
+            agent: agent.id,
+            title: show_hidden(mark.ask.title.trim()),
+            subtitle: place(agent, store).as_deref().map(show_hidden),
+            body: show_hidden(&action_body(agent, mark)),
+            sound: true,
+        };
+        self.sender
+            .alert(&notification, alert, alert.kind(Some(event.kind)));
+        self.shown.insert(notification.id, (agent.id, alert));
     }
 
     /// Shows the notice an account's device sent before one of its banked
@@ -443,6 +540,32 @@ impl Notifier {
         }
         self.sender.remove(&ids);
     }
+}
+
+/// Whether `attention` is an action an agent asked you to do, as far as
+/// the view knows it.
+fn is_action(store: &Store, attention: AttentionId) -> bool {
+    matches!(
+        store.get(&EntityKey::Attention(attention)),
+        Some(Entity::Attention(event)) if event.is_action()
+    )
+}
+
+/// What an action's notification says under its title: the agent, the
+/// device to act on, and whether the agent waits for it.
+pub fn action_body(agent: &Agent, mark: &ActionMark) -> String {
+    let need = match mark.ask.need {
+        ActionNeed::Required => "Required".to_owned(),
+        ActionNeed::Optional => match mark.ask.fallback.as_deref() {
+            Some(fallback) => format!("Optional, else {}", fallback.trim()),
+            None => "Optional".to_owned(),
+        },
+    };
+    format!(
+        "{} · {} · {need}",
+        title(agent),
+        mark.ask.device_name.trim()
+    )
 }
 
 /// Whether the agent is working on a turn.
@@ -614,6 +737,12 @@ fn body(alert: Alert, agent: &Agent, store: &Store) -> String {
             Some(update) => format!("Update: {}", update.message.trim()),
             None => "Posted an update".to_owned(),
         },
+        Alert::Action(id) => match store.get(&EntityKey::Attention(id)) {
+            Some(Entity::Attention(AttentionEvent {
+                action: Some(mark), ..
+            })) => action_body(agent, mark),
+            _ => "Asks you to do something".to_owned(),
+        },
     }
 }
 
@@ -769,6 +898,7 @@ mod tests {
             accepts_text: false,
             created_at: Timestamp(3),
             expires_at: None,
+            action: None,
         };
         (
             id,
@@ -824,6 +954,110 @@ mod tests {
         fn focus(&mut self, agent: Option<AgentId>) {
             self.look(agent, agent.as_slice());
         }
+    }
+
+    /// An action `name` asked at `asked`, alerting last at `alerted`.
+    fn action(name: &str, asked: Timestamp, alerted: Timestamp) -> (AttentionId, Change) {
+        use maxhq_protocol::actions::{ActionAsk, ActionClock, ActionMark};
+        use maxhq_protocol::timeline::ItemId;
+        let id = AttentionId::derive(name);
+        let event = AttentionEvent {
+            id,
+            agent: id_of_a(),
+            kind: AttentionKind::Action,
+            summary: format!("Plug in {name}"),
+            options: Vec::new(),
+            accepts_text: false,
+            created_at: asked,
+            expires_at: None,
+            action: Some(Box::new(ActionMark {
+                ask: ActionAsk {
+                    title: format!("Plug in {name}"),
+                    why: "To test".into(),
+                    steps: String::new(),
+                    need: ActionNeed::Required,
+                    fallback: None,
+                    device: DeviceId::derive("nl"),
+                    device_name: "devbox".into(),
+                    value: None,
+                    check: None,
+                    asked_by: None,
+                    key: None,
+                },
+                clock: ActionClock {
+                    fallback_at: None,
+                    expires_at: None,
+                    later_until: None,
+                    alerted_at: alerted,
+                    reminded_at: None,
+                },
+                item: ItemId(format!("maxhq-action-{name}")),
+                checking: None,
+            })),
+        };
+        (
+            id,
+            Change::Upsert {
+                value: Entity::Attention(event),
+            },
+        )
+    }
+
+    fn id_of_a() -> AgentId {
+        AgentId::derive("a")
+    }
+
+    #[test]
+    fn an_action_alerts_when_asked_and_at_each_reminder_but_not_for_its_wait() {
+        let mut h = harness();
+        h.to(Activity::Busy);
+        let now = Timestamp::now();
+        let (attention, asked) = action("phone", now, now);
+        h.apply(vec![asked]);
+        let sent = h.sender.take();
+        let [Sent::Deliver(shown)] = sent.as_slice() else {
+            panic!("one alert: {sent:?}");
+        };
+        assert_eq!(shown.id, format!("action:{attention}"));
+        assert_eq!(shown.title, "Plug in phone");
+        assert_eq!(shown.body, "Fix the merge · devbox · Required");
+        assert!(shown.sound);
+
+        // Ending its turn waiting on it, the agent alerts for nothing, and
+        // once the action closes its turn isn't news.
+        h.to(needs(attention));
+        assert_eq!(h.sender.delivered(), Vec::<String>::new());
+        h.apply(vec![Change::Remove {
+            key: EntityKey::Attention(attention),
+        }]);
+        h.to(Activity::DoneUnread);
+        assert_eq!(h.sender.delivered(), Vec::<String>::new());
+
+        // The same moment reported again doesn't alert; a reminder does.
+        let (_, again) = action("phone", now, now);
+        h.apply(vec![again]);
+        assert_eq!(h.sender.delivered(), vec![format!("action:{attention}")]);
+        let (_, same) = action("phone", now, now);
+        h.apply(vec![same]);
+        assert_eq!(h.sender.delivered(), Vec::<String>::new());
+        let later = Timestamp(now.0 + 1);
+        let (_, reminded) = action("phone", now, later);
+        h.apply(vec![reminded]);
+        assert_eq!(h.sender.delivered(), vec![format!("action:{attention}")]);
+    }
+
+    #[test]
+    fn an_action_from_long_ago_doesnt_alert_at_startup() {
+        let mut h = harness();
+        let old = Timestamp(Timestamp::now().0 - ACTION_FRESH - 1);
+        let (attention, asked) = action("phone", old, old);
+        h.apply(vec![
+            asked,
+            Change::Upsert {
+                value: Entity::Agent(agent(needs(attention))),
+            },
+        ]);
+        assert_eq!(h.sender.take(), Vec::<Sent>::new());
     }
 
     #[test]

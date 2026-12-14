@@ -219,6 +219,7 @@ impl Manager {
             accepts_text: false,
             created_at: now,
             expires_at: None,
+            action: None,
         };
         let choice = |label: &str, description: &str| QuestionOption {
             label: label.to_owned(),

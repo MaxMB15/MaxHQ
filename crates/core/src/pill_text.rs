@@ -61,7 +61,9 @@ pub fn answer(answer: AttentionAnswer, refs: &[InlineRef], to: AgentId) -> Atten
             }
             AttentionAnswer::Questions { answers }
         }
-        other @ (AttentionAnswer::Option { .. } | AttentionAnswer::Dismiss) => other,
+        other @ (AttentionAnswer::Option { .. }
+        | AttentionAnswer::Dismiss
+        | AttentionAnswer::Action { .. }) => other,
     }
 }
 

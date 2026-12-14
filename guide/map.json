@@ -1352,6 +1352,15 @@
       "title": "Post an update"
     },
     {
+      "agents": true,
+      "description": "Ask the user to do something only they can, outside the chat: plug a phone into a computer, type an IP address or a password, sign in somewhere, switch a device on.",
+      "dispatcher": false,
+      "id": "tool/request_action",
+      "link": "maxhq://settings/permissions",
+      "name": "request_action",
+      "title": "Ask the user to do something"
+    },
+    {
       "agents": false,
       "description": "Lists the open pull requests in a project's GitHub repository: each one's number, title, author's login, whether it's a draft, when it last changed and its link, then each author once.",
       "dispatcher": true,

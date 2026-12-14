@@ -230,6 +230,24 @@ Claude Code and Codex agents get two tools of their own for this, which need no 
 
 An agent with an update counts on the bell and the badge until you open it, while **Updates** is picked under **Badge** in Settings. A command the agent runs in the background without marking it counts as left running. To have such commands keep it **Waiting**, set **Background commands it didn't mark** to **Waiting** under **Agent status** in the device's **Inbox** card.
 
+## Do what an agent asks of you
+<!-- id: agents-composer/actions -->
+<!-- covers: tool/request_action -->
+
+Sometimes an agent needs you to do something outside the chat: plug a phone into a computer, type an IP address or a password, or sign in somewhere. It asks with **Ask the user to do something**, a tool every agent has that needs no permission. The ask shows as an **Action for you** card in its conversation, in **Needs you** after the questions, in the bell, and as a notification on your computer and phones. The card says what to do, why, which machine to do it on, and the steps.
+
+- **Done** tells the agent, with a note if you add one. When the card asks for a value, type it first: an address, a URL, a path, a number or plain text is checked as you type.
+- **Can't do this** tells the agent why, and it finds another way.
+- **Later** puts the action off until a time you pick. It leaves the badge, and comes back with one reminder.
+
+Most actions are required: the agent ends its turn and waits, which costs nothing, and MaxHQ wakes it when you act. If you type a value within a minute of the ask, it lands in the same turn. A required action reminds you after 30 minutes and after 4 hours. If nobody does it within 3 days, it closes quietly, and the agent hears with your next message.
+
+An optional action names what the agent does without it, such as "use the emulator", and when. The card counts down. **Use the fallback now** sends the agent ahead, and **Wait for me** makes it required. When the time runs out, MaxHQ wakes the agent to take its fallback, and **Done** still reaches it for a day after.
+
+When MaxHQ can see the result itself, such as an iPhone or an Android phone on USB, a test host that's ready, a port that answers or a file that exists, it looks every few seconds and finishes the action for you. A password or key you type never goes into the chat: MaxHQ writes it to a file only your user can read, tells the agent where it is, and deletes it when the agent stops or after 24 hours.
+
+An action closes when its agent withdraws it, stops or is settled, and when you stop the turn that asked it. Each of these timings is a setting of the agent's device, and the cards' colors are settings of the app.
+
 ## Snooze an agent
 <!-- id: agents-composer/snooze -->
 <!-- covers: settings/sidebar -->

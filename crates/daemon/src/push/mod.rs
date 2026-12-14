@@ -14,6 +14,12 @@
 //! - **Quiet updates:** an update that takes the place of one pushed
 //!   within [`maxhq_core::notify::UPDATE_QUIET`] goes passive, so the
 //!   phone shows it without alerting again.
+//! - **Actions:** an action an agent asked you to do pushes when it's asked
+//!   and at each reminder its device keeps, with no 3-minute reminder. A
+//!   required one is time-sensitive and an optional one isn't. Its
+//!   category picks the phone's buttons: `action`, `action-value` with a
+//!   text field, `action-secret`, which only opens the app, and
+//!   `action-optional`. What the buttons need goes in the sealed part.
 //! - **Runaways:** a process that runs away with an agent's memory or CPU
 //!   pushes once, not time-sensitive, under the limit switch. One cleared
 //!   inside the hold goes nowhere.
@@ -42,6 +48,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use maxhq_core::notify::{place, title, Alert, Notification, NotificationSender, Notifier, Panes};
 use maxhq_core::store::Store;
+use maxhq_protocol::actions::{ActionNeed, ValueAsk, ValueKind};
 use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind, AttentionOption};
 use maxhq_protocol::ids::{AgentId, AttentionId, DeviceId, PhoneId};
 use maxhq_protocol::limits::{Runaway, RunawayKind};
@@ -310,13 +317,15 @@ impl Push {
             device,
             attention: None,
             options: Vec::new(),
+            action: None,
         };
         let pushed = Pushed {
             kind,
             plaintext: message.fit(),
             thread: about,
             prompt: None,
-            permission: false,
+            category: None,
+            urgent: false,
             quiet: false,
             collapse: notification.id.clone(),
         };
@@ -383,7 +392,7 @@ impl Push {
                         e: pushed.prompt.map(|prompt| prompt.to_string()),
                         t: pushed.thread.clone(),
                         k: pushed.kind,
-                        a: pushed.permission.then_some("permission"),
+                        a: pushed.category,
                         n: collapse,
                     },
                 },
@@ -409,7 +418,13 @@ struct Pushed {
     /// The agent's ID, or what stands for it, to group by.
     thread: String,
     prompt: Option<AttentionId>,
-    permission: bool,
+    /// The category that picks the phone's buttons, if it has any:
+    /// `permission` for a request the push may deny, or one of an
+    /// action's.
+    category: Option<&'static str>,
+    /// Whether it breaks through Focus as time-sensitive, as a prompt and
+    /// a required action do.
+    urgent: bool,
     /// Whether it takes the place of one that alerted, without alerting.
     quiet: bool,
     collapse: String,
@@ -707,7 +722,7 @@ impl Watch {
             return Vec::new();
         }
         let prompt = match held.about {
-            About::Alert(Alert::NeedsInput(id)) => Some(id),
+            About::Alert(Alert::NeedsInput(id) | Alert::Action(id)) => Some(id),
             _ => None,
         };
         let attention = match prompt.map(|id| self.store.get(&EntityKey::Attention(id))) {
@@ -734,17 +749,28 @@ impl Watch {
             device,
             attention: prompt,
             options: attention.map(options).unwrap_or_default(),
+            action: attention.and_then(sealed_action),
         };
+        // A request only its card may answer comes with no options, and its
+        // push with no Deny button.
+        let permission = attention.is_some_and(|event| {
+            event.kind == AttentionKind::Permission && !event.options.is_empty()
+        });
+        let category = match attention {
+            Some(event) if event.is_action() => Some(action_category(event)),
+            _ if permission => Some("permission"),
+            _ => None,
+        };
+        let optional = attention
+            .and_then(|event| event.action.as_deref())
+            .is_some_and(|mark| mark.ask.need == ActionNeed::Optional);
         let pushed = Pushed {
             kind,
             plaintext: message.fit(),
             thread: agent.to_string(),
             prompt,
-            // A request only its card may answer comes with no options,
-            // and its push with no Deny button.
-            permission: attention.is_some_and(|event| {
-                event.kind == AttentionKind::Permission && !event.options.is_empty()
-            }),
+            category,
+            urgent: prompt.is_some() && !optional,
             quiet: held.quiet,
             collapse: notification.id.clone(),
         };
@@ -806,6 +832,54 @@ struct Message {
     attention: Option<AttentionId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     options: Vec<AttentionOption>,
+    /// What an action's buttons need.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    action: Option<SealedAction>,
+}
+
+/// What a phone needs to answer an action from its push: whether the agent
+/// waits for it, its fallback, and the value it asks for. A secret's field
+/// is never in a push, so its kind only says to open the app.
+#[derive(Serialize)]
+struct SealedAction {
+    need: ActionNeed,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fallback: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<ValueAsk>,
+}
+
+/// What an action's push carries for its buttons.
+fn sealed_action(event: &AttentionEvent) -> Option<SealedAction> {
+    let mark = event.action.as_deref()?;
+    Some(SealedAction {
+        need: mark.ask.need,
+        fallback: mark
+            .ask
+            .fallback
+            .as_deref()
+            .map(|text| clip(text, LINE_MAX)),
+        value: mark.ask.value.clone().map(|value| ValueAsk {
+            label: clip(&value.label, OPTION_MAX),
+            placeholder: value.placeholder.map(|text| clip(&text, OPTION_MAX)),
+            ..value
+        }),
+    })
+}
+
+/// The category whose buttons an action's push shows: a field for a plain
+/// value, only Open for a secret, Use the fallback for an optional one,
+/// and Done otherwise.
+fn action_category(event: &AttentionEvent) -> &'static str {
+    let Some(mark) = event.action.as_deref() else {
+        return "action";
+    };
+    match (&mark.ask.value, mark.ask.need) {
+        (Some(value), _) if value.kind == ValueKind::Secret => "action-secret",
+        (Some(_), _) => "action-value",
+        (None, ActionNeed::Optional) => "action-optional",
+        (None, ActionNeed::Required) => "action",
+    }
 }
 
 impl Message {
@@ -821,6 +895,14 @@ impl Message {
                 self.body = clip(&self.body, self.body.len() / 2);
             } else if !self.options.is_empty() {
                 self.options.clear();
+            } else if self
+                .action
+                .as_ref()
+                .is_some_and(|action| action.fallback.is_some())
+            {
+                if let Some(action) = &mut self.action {
+                    action.fallback = None;
+                }
             } else if self.subtitle.take().is_none() {
                 self.title = clip(&self.title, self.title.len() / 2);
             }
@@ -882,11 +964,11 @@ fn payload(pushed: &Pushed, sealed: &str) -> String {
     let Pushed {
         thread,
         prompt,
-        permission,
+        category,
+        urgent,
         quiet,
         ..
     } = pushed;
-    let (prompt, permission) = (*prompt, *permission);
     let mut aps = json!({
         "alert": { "title": TITLE, "body": BODY },
         "mutable-content": 1,
@@ -897,11 +979,15 @@ fn payload(pushed: &Pushed, sealed: &str) -> String {
     }
     if prompt.is_some() {
         aps["sound"] = json!("default");
-        aps["interruption-level"] = json!("time-sensitive");
-        aps["relevance-score"] = json!(1);
+        if *urgent {
+            aps["interruption-level"] = json!("time-sensitive");
+            aps["relevance-score"] = json!(1);
+        } else {
+            aps["interruption-level"] = json!("active");
+        }
     }
-    if permission {
-        aps["category"] = json!("permission");
+    if let Some(category) = category {
+        aps["category"] = json!(category);
     }
     let mut payload = json!({ "aps": aps, "c": sealed });
     if let Some(prompt) = prompt {

@@ -1051,6 +1051,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         reset_notice_hours: DEFAULT_RESET_NOTICE_HOURS,
         local_models: Default::default(),
         claude_artifacts: true,
+        actions: Default::default(),
     }
 }
 
@@ -1554,6 +1555,7 @@ mod tests {
             accepts_text: true,
             created_at: Timestamp(5),
             expires_at: None,
+            action: None,
         };
         hub.replace(
             observed,
@@ -1597,6 +1599,7 @@ mod tests {
             accepts_text: true,
             created_at: Timestamp(5),
             expires_at: None,
+            action: None,
         };
         let reports = || {
             [

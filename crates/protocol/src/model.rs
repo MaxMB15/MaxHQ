@@ -1457,6 +1457,17 @@ pub struct DeviceSettings {
     /// reads as [`UnmarkedWork::LeftRunning`].
     #[serde(default, skip_serializing_if = "UnmarkedWork::is_left_running")]
     pub unmarked_work: UnmarkedWork,
+    /// What `maxd` does with the actions agents here ask you to do: the
+    /// reminders, an optional action's fallback, a required one's expiry,
+    /// the hold for a quick answer, a secret's life, how often its checks
+    /// look, and how many may be open. A `maxd` from before
+    /// [`crate::message::ACTIONS_SINCE`] leaves it out, which reads as the
+    /// defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::actions::ActionSettings::is_default"
+    )]
+    pub actions: crate::actions::ActionSettings,
 }
 
 impl DeviceSettings {
@@ -1502,6 +1513,7 @@ impl DeviceSettings {
             pictures,
             missing_access,
             unmarked_work,
+            actions,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1669,6 +1681,11 @@ impl DeviceSettings {
                 value: *unmarked_work,
             });
         }
+        if differs(&|old| old.actions == *actions) {
+            changes.push(Change::Actions {
+                value: actions.clone(),
+            });
+        }
         changes
     }
 
@@ -1713,6 +1730,7 @@ impl DeviceSettings {
             DeviceSettingChange::Pictures { value } => self.pictures = value,
             DeviceSettingChange::MissingAccess { value } => self.missing_access = value,
             DeviceSettingChange::UnmarkedWork { value } => self.unmarked_work = value,
+            DeviceSettingChange::Actions { value } => self.actions = value,
         }
     }
 
@@ -1722,6 +1740,7 @@ impl DeviceSettings {
     pub fn clamped(mut self) -> Self {
         self.memory_items = items_in_range(self.memory_items);
         self.history_mib = mib_in_range(self.history_mib);
+        self.actions = self.actions.in_range();
         self
     }
 
@@ -1808,6 +1827,7 @@ impl DeviceSettingChange {
             Self::Pictures { .. } => crate::message::PICTURE_SETTINGS_SINCE,
             Self::MissingAccess { .. } => crate::message::ACCESS_ASK_SINCE,
             Self::UnmarkedWork { .. } => crate::message::STATUSES_SINCE,
+            Self::Actions { .. } => crate::message::ACTIONS_SINCE,
             _ => 26,
         }
     }
@@ -2000,6 +2020,11 @@ pub enum DeviceSettingChange {
     UnmarkedWork {
         /// What it becomes.
         value: UnmarkedWork,
+    },
+    /// See [`DeviceSettings::actions`].
+    Actions {
+        /// What it becomes.
+        value: crate::actions::ActionSettings,
     },
 }
 

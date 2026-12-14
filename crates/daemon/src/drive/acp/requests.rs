@@ -783,7 +783,8 @@ impl AcpSession {
                     values: vec![value],
                 }])
             }
-            AttentionAnswer::Dismiss => None,
+            // The manager answers actions itself.
+            AttentionAnswer::Dismiss | AttentionAnswer::Action { .. } => None,
         };
         let decided = Decided {
             answer,
@@ -997,5 +998,6 @@ fn event(
         accepts_text: true,
         created_at: at,
         expires_at: None,
+        action: None,
     }
 }

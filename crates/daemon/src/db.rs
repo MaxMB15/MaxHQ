@@ -271,6 +271,16 @@ pub fn migrations() -> Migrations<'static> {
             "CREATE TABLE reset_notices (account TEXT NOT NULL, expires_at INTEGER NOT NULL, \
              hours INTEGER NOT NULL, PRIMARY KEY (account, expires_at, hours)) WITHOUT ROWID;",
         ),
+        // The actions agents asked you to do, open or closed lately, with
+        // their clocks and answers, so a restart keeps them and an agent
+        // asking again by key gets the earlier answer. A closed one goes
+        // once nothing needs it any more, and every one goes with its
+        // agent.
+        M::up(
+            "CREATE TABLE actions (id TEXT PRIMARY KEY, agent TEXT NOT NULL, \
+             open INTEGER NOT NULL, at INTEGER NOT NULL, record TEXT NOT NULL); \
+             CREATE INDEX actions_by_agent ON actions (agent);",
+        ),
     ])
 }
 
@@ -826,6 +836,60 @@ impl Db {
             "INSERT INTO user_runs (agent, item, after, at, record) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (agent, item) DO UPDATE SET record = excluded.record",
             params![agent.to_string(), item, after, at, record],
+        )?;
+        Ok(())
+    }
+
+    /// Keeps an action an agent asked, open or closed, as `record`.
+    pub fn put_action(
+        &self,
+        id: AttentionId,
+        agent: AgentId,
+        open: bool,
+        at: Timestamp,
+        record: &impl Serialize,
+    ) -> Result<(), RecordError> {
+        let record = serde_json::to_string(record)?;
+        let at = i64::try_from(at.0).unwrap_or(i64::MAX);
+        self.lock().execute(
+            "INSERT INTO actions (id, agent, open, at, record) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (id) DO UPDATE SET open = excluded.open, record = excluded.record",
+            params![id.to_string(), agent.to_string(), open, at, record],
+        )?;
+        Ok(())
+    }
+
+    /// Every action kept, oldest first. A row that doesn't parse is
+    /// skipped.
+    pub fn actions<T: DeserializeOwned>(&self) -> rusqlite::Result<Vec<T>> {
+        let conn = self.lock();
+        let mut query = conn.prepare("SELECT id, record FROM actions ORDER BY at, rowid")?;
+        let rows = query.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut actions = Vec::new();
+        for row in rows {
+            let (id, record) = row?;
+            match serde_json::from_str(&record) {
+                Ok(record) => actions.push(record),
+                Err(err) => tracing::warn!(id, %err, "skipping an action that doesn't parse"),
+            }
+        }
+        Ok(actions)
+    }
+
+    /// Forgets one action.
+    pub fn remove_action(&self, id: AttentionId) -> rusqlite::Result<()> {
+        self.lock()
+            .execute("DELETE FROM actions WHERE id = ?1", params![id.to_string()])?;
+        Ok(())
+    }
+
+    /// Forgets every action of an agent.
+    pub fn remove_actions_of(&self, agent: AgentId) -> rusqlite::Result<()> {
+        self.lock().execute(
+            "DELETE FROM actions WHERE agent = ?1",
+            params![agent.to_string()],
         )?;
         Ok(())
     }
@@ -2276,6 +2340,7 @@ mod tests {
             reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
+            actions: Default::default(),
         }
     }
 
