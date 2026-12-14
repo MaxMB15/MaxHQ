@@ -50,6 +50,8 @@ By default the phone reaches a device over SSH. Turn on Network access on a devi
 
 Each signed-in phone has Revoke on the card. The phone has to pair again to reach that device.
 
+When the phone can't reach a device this way, the device's page on the phone names the route, such as Tailnet or Local network, and shows where the connection stops: the phone's own network, then Network access, maxd and Agents. When nothing answers at the device's address, it says what to check: Tailscale connected on both the device and the phone for a tailnet address, or the phone on the same network for a local one.
+
 ## Set the address a phone dials
 <!-- id: phones/address -->
 <!-- covers: settings/device/connection -->

@@ -18,6 +18,7 @@ import {
 	listInWords,
 	showHidden,
 	sentence,
+	tryText,
 } from "./format";
 
 describe("format", () => {
@@ -98,5 +99,34 @@ describe("format", () => {
 	it("leaves what shows as itself", () => {
 		const shown = "one\ntwo\r\n\tthree caf\u00e9 \u05d0 \u4e2d \u2764\ufe0f \u{1f600}";
 		expect(showHidden(shown)).toBe(shown);
+	});
+
+	it("says which try an attempt is, for any count", () => {
+		expect([1, 2, 3, 7, 11, 21, 22].map(tryText)).toEqual([
+			"First try",
+			"2nd try",
+			"3rd try",
+			"7th try",
+			"11th try",
+			"21st try",
+			"22nd try",
+		]);
+	});
+
+	it("says which try an attempt is in other languages", () => {
+		const tries = () => [1, 2, 3, 7].map(tryText);
+		setLanguageChoice("nl");
+		expect(tries()).toEqual(["Eerste poging", "2e poging", "3e poging", "7e poging"]);
+		setLanguageChoice("de");
+		expect(tries()).toEqual(["Erster Versuch", "2. Versuch", "3. Versuch", "7. Versuch"]);
+		setLanguageChoice("fr");
+		expect(tries()).toEqual([
+			"Première tentative",
+			"2e tentative",
+			"3e tentative",
+			"7e tentative",
+		]);
+		setLanguageChoice("es");
+		expect(tries()).toEqual(["Primer intento", "2.º intento", "3.º intento", "7.º intento"]);
 	});
 });

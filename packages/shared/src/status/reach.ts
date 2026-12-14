@@ -12,14 +12,14 @@ import {
 	type DeviceLink,
 	PROTOCOL_VERSION,
 	type Route,
-	type RouteChoice,
 	type Timestamp,
 } from "../bindings";
 import { all, type ViewState } from "../view/replica";
 import { linkContext, linkForDevice } from "../view/select";
 
-import { type ConnectionLook, deviceConnection, networkAddress } from "./connection";
+import { type ConnectionLook, deviceConnection } from "./connection";
 import { formatAgo, plural } from "./format";
+import { linkRoutes, networkAddress, networkRouteLabel } from "./routes";
 import { wslLabel } from "./wsl";
 
 /** What a phone's link says once a device ends its sign-in, as the client says it. */
@@ -39,24 +39,15 @@ const saysPairAgain = (reason: string): boolean =>
 	reason === SIGN_IN_ENDED || NOT_KNOWN.test(reason);
 
 /**
- * A route in words, such as "dev@devbox:22", "Network, 192.168.1.20" or
- * "On this device".
+ * A route in words, such as "dev@devbox:22", "Local network, 192.168.1.20"
+ * or "On this device".
  */
 export const routeLabel = (route: Route): string => {
 	if (route.type === "local") return t("On this device");
 	if (route.type === "wsl") return wslLabel(route);
 	const address = networkAddress(route.host);
-	return address === null
-		? route.host.replace(/^ssh:\/\//, "")
-		: t("Network, {{address}}", { address: address });
+	return address === null ? route.host.replace(/^ssh:\/\//, "") : networkRouteLabel(address);
 };
-
-/**
- * A link's routes in the order they're tried. A link that lists none, or
- * an empty list, has just the one it's on.
- */
-export const linkRoutes = (link: DeviceLink): readonly RouteChoice[] =>
-	link.routes?.length ? link.routes : [{ route: link.route, last_good_here: false }];
 
 /**
  * A note when the device's `maxd` speaks a newer or older protocol than this

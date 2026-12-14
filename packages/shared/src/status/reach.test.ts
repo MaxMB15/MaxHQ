@@ -11,7 +11,6 @@ import {
 	agentSynced,
 	connectionBanner,
 	deviceReach,
-	linkRoutes,
 	linkSynced,
 	NO_LONGER_KNOWN,
 	routeLabel,
@@ -32,30 +31,16 @@ describe("routeLabel", () => {
 		expect(routeLabel({ type: "local" })).toBe("On this device");
 	});
 
-	it("names a device's network access by its address", () => {
+	it("names a device's network access by where its address is", () => {
 		expect(routeLabel({ type: "ssh", host: "wss://192.168.1.20:7466" })).toBe(
-			"Network, 192.168.1.20"
+			"Local network, 192.168.1.20"
 		);
-		expect(routeLabel({ type: "ssh", host: "wss://[fd00::7]:7466" })).toBe("Network, fd00::7");
-	});
-});
-
-describe("linkRoutes", () => {
-	const route = { type: "ssh", host: "ssh://dev@devbox:22" } as const;
-	const other = { type: "ssh", host: "ssh://dev@ws-alpha:22" } as const;
-
-	it("falls back to the link's route when it lists none", () => {
-		const one = [{ route, last_good_here: false }];
-		expect(linkRoutes(link({ id: "a", route }))).toEqual(one);
-		expect(linkRoutes(link({ id: "a", route, routes: [] }))).toEqual(one);
-	});
-
-	it("keeps the routes it lists, in order", () => {
-		const routes = [
-			{ route: other, last_good_here: true },
-			{ route, last_good_here: false },
-		];
-		expect(linkRoutes(link({ id: "a", route, routes }))).toEqual(routes);
+		expect(routeLabel({ type: "ssh", host: "wss://[fd00::7]:7466" })).toBe(
+			"Local network, fd00::7"
+		);
+		expect(routeLabel({ type: "ssh", host: "wss://100.101.102.103:7466" })).toBe(
+			"Tailnet, 100.101.102.103"
+		);
 	});
 });
 
