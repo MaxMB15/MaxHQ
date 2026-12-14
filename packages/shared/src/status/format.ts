@@ -204,7 +204,10 @@ export const askTitle = (title: string): string => {
 	return named ? t("{{name}} asks to use a tool", { name: named[1] }) : title;
 };
 
-/** Spells small counts as words, such as "Second" for a second attempt. */
-export const ordinal = (n: number): string =>
-	[t("First"), t("Second"), t("Third"), t("Fourth"), t("Fifth")][n - 1] ??
-	t("Attempt {{n}}", { n: n });
+/**
+ * Which try an attempt is, such as "First try" or "7th try". It's a whole
+ * phrase in each language, since an ordinal's ending and gender follow the
+ * noun it goes with.
+ */
+export const tryText = (attempt: number): string =>
+	attempt <= 1 ? t("First try") : t("{{count}} try", { count: attempt, ordinal: true });

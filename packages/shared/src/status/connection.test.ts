@@ -3,9 +3,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { AgentLink, LinkState, NetworkState } from "../bindings";
+import type { AgentLink, LinkState, NetworkState, Route } from "../bindings";
 import { agent, device, link, MIN, network, NOW } from "../test/build";
 
+import type { Check } from "./card";
 import {
 	agentConnection,
 	agentConnectionLook,
@@ -13,7 +14,6 @@ import {
 	deviceConnection,
 	deviceLook,
 	linkChecks,
-	networkAddress,
 	worstLook,
 	type ConnectionLook,
 } from "./connection";
@@ -113,18 +113,22 @@ describe("device connection", () => {
 		const ssh = link({ id: "devbox", route: { type: "ssh", host: "max@devbox" } });
 		const route = (l: typeof phone) =>
 			deviceConnection({ link: l }, NOW).card.facts?.find((f) => f.label === "Route")?.value;
-		expect(route(phone)).toBe("Network, 192.168.1.20");
+		expect(route(phone)).toBe("Local network, 192.168.1.20");
 		expect(route(ssh)).toBe("SSH as max@devbox");
 	});
-});
 
-describe("networkAddress", () => {
-	it("reads the address out of a network route alone", () => {
-		expect(networkAddress("wss://192.168.1.20:7466")).toBe("192.168.1.20");
-		expect(networkAddress("wss://[fd00::7]:7466")).toBe("fd00::7");
-		expect(networkAddress("wss://devbox.example.ts.net:7466")).toBe("devbox.example.ts.net");
-		expect(networkAddress("ssh://dev@devbox:22")).toBeNull();
-		expect(networkAddress("max@devbox")).toBeNull();
+	it("says which try it is at any count", () => {
+		const body = (attempt: number) =>
+			deviceConnection(
+				{
+					link: link({
+						id: "devbox",
+						state: { state: "connecting", step: "dialing", attempt },
+					}),
+				},
+				NOW
+			).card.body;
+		expect([1, 2, 3, 7].map(body)).toEqual(["First try.", "2nd try.", "3rd try.", "7th try."]);
 	});
 });
 
@@ -392,5 +396,117 @@ describe("linkChecks", () => {
 			NOW
 		);
 		expect(checks.map((c) => c.id)).toEqual(["maxd", "agents"]);
+	});
+
+	it("says which SSH try it is at any count", () => {
+		const detail = (attempt: number) =>
+			linkChecks(
+				{
+					link: link({
+						id: "devbox",
+						state: { state: "connecting", step: "dialing", attempt },
+					}),
+				},
+				NOW
+			).find((c) => c.id === "ssh")?.detail;
+		expect([1, 2, 3, 7].map(detail)).toEqual([
+			"Connecting as max@devbox. First try",
+			"Connecting as max@devbox. 2nd try",
+			"Connecting as max@devbox. 3rd try",
+			"Connecting as max@devbox. 7th try",
+		]);
+	});
+});
+
+describe("linkChecks on a phone", () => {
+	const TAILNET = { type: "ssh", host: "wss://100.101.102.103:7466" } as const;
+	const LAN = { type: "ssh", host: "wss://192.168.1.20:7466" } as const;
+	const mac = (state: LinkState, ...routes: Route[]) =>
+		link({
+			id: "mac",
+			name: "Home Mac",
+			route: routes[0] ?? TAILNET,
+			routes: routes.map((route) => ({ route, last_good_here: false })),
+			state,
+		});
+	const rows = (checks: Check[]) => checks.map((c) => [c.title, c.state, c.detail]);
+	const timedOut: LinkState = {
+		state: "unreachable",
+		reason: "the connection timed out",
+		last_seen: NOW - 5 * MIN,
+	};
+
+	it("runs every row it shows on a route to network access, with no SSH or ping", () => {
+		const dialing: LinkState = { state: "connecting", step: "dialing", attempt: 7 };
+		const checks = linkChecks({ link: mac(dialing, TAILNET), phoneNetwork: "cellular" }, NOW);
+		expect(rows(checks)).toEqual([
+			["This phone's network", "passed", "Online, on cellular"],
+			["Network access", "running", "Connecting to 100.101.102.103:7466. 7th try"],
+			["maxd", "not_run", "Not run"],
+			["Agents", "unknown", "Unknown"],
+		]);
+		expect(checks.map((c) => c.short)).toEqual(["Net", "Access", "maxd", "Agent"]);
+	});
+
+	it("names Tailscale when nothing answers at a tailnet address", () => {
+		const checks = linkChecks({ link: mac(timedOut, TAILNET), phoneNetwork: "wifi" }, NOW);
+		expect(checks.find((c) => c.id === "ssh")).toMatchObject({
+			title: "Network access",
+			state: "failed",
+			detail: "The connection timed out. No answer at Home Mac's tailnet address. Check that Tailscale is connected on Home Mac and on this phone. Last worked at 14:43.",
+		});
+	});
+
+	it("asks for the same network when nothing answers at a local address", () => {
+		const checks = linkChecks({ link: mac(timedOut, LAN), phoneNetwork: "wifi" }, NOW);
+		const detail = checks.find((c) => c.id === "ssh")?.detail;
+		expect(detail).toBe(
+			"The connection timed out. No answer at Home Mac's local network address. This phone must be on the same network as Home Mac. Last worked at 14:43."
+		);
+		expect(detail).not.toContain("Tailscale");
+	});
+
+	it("gives no hint when the address answered", () => {
+		const refused: LinkState = {
+			state: "unreachable",
+			reason: "the device showed a different certificate",
+			last_seen: null,
+		};
+		const checks = linkChecks({ link: mac(refused, TAILNET), phoneNetwork: "wifi" }, NOW);
+		expect(checks.find((c) => c.id === "ssh")?.detail).toBe(
+			"The device showed a different certificate"
+		);
+	});
+
+	it("stops at the phone's own network while it's offline", () => {
+		const checks = linkChecks({ link: mac(timedOut, TAILNET), phoneNetwork: "none" }, NOW);
+		expect(rows(checks).slice(0, 3)).toEqual([
+			[
+				"This phone's network",
+				"failed",
+				"Offline. Connect this phone to Wi-Fi or cellular data",
+			],
+			["Network access", "not_run", "Not run"],
+			["maxd", "not_run", "Not run"],
+		]);
+	});
+
+	it("starts an SSH route at the phone's network, with no ping", () => {
+		const ssh = link({ id: "devbox", route: { type: "ssh", host: "ssh://dev@devbox:22" } });
+		const checks = linkChecks({ link: ssh, phoneNetwork: "wifi" }, NOW);
+		expect(checks.map((c) => [c.id, c.title])).toEqual([
+			["net", "This phone's network"],
+			["ssh", "SSH"],
+			["maxd", "maxd"],
+			["agents", "Agents"],
+		]);
+	});
+
+	it("words a connected route to network access", () => {
+		const checks = linkChecks(
+			{ link: mac({ state: "connected", since: NOW - MIN }, LAN), phoneNetwork: "wifi" },
+			NOW
+		);
+		expect(checks.find((c) => c.id === "ssh")?.detail).toBe("Connected to 192.168.1.20:7466");
 	});
 });

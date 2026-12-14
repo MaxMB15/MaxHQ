@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { device, entities, link, MIN, network, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
 import { deviceNode } from "../view/select";
-import { deviceChips, splitDetail } from "./device-page";
+import { deviceChips, splitDetail, sshCommand } from "./device-page";
 
 const view = applySnapshot({
 	seq: 1,
@@ -33,6 +33,12 @@ const view = applySnapshot({
 				device: "dev-box",
 				state: { state: "unreachable", reason: "timed out", last_seen: NOW - MIN },
 			}),
+			link({
+				id: "phone",
+				name: "Home Mac",
+				device: "dev-mac",
+				route: { type: "ssh", host: "wss://100.101.102.103:7466" },
+			}),
 		],
 	}),
 });
@@ -51,6 +57,22 @@ describe("deviceChips", () => {
 
 	it("says the version is from when it was last seen", () => {
 		expect(chips("gone").at(-1)).toBe("maxd 0.1.0 when last seen");
+	});
+
+	it("names a phone's route to network access by its address, not as SSH", () => {
+		expect(chips("phone")[0]).toBe("Tailnet, 100.101.102.103");
+	});
+});
+
+describe("sshCommand", () => {
+	it("copies only a route SSH reaches", () => {
+		expect(sshCommand({ type: "ssh", host: "dev@devbox" })).toBe("ssh dev@devbox");
+		expect(sshCommand({ type: "ssh", host: "ssh://dev@devbox:22" })).toBe(
+			"ssh ssh://dev@devbox:22"
+		);
+		expect(sshCommand({ type: "ssh", host: "wss://192.168.1.20:7466" })).toBeNull();
+		expect(sshCommand({ type: "local" })).toBeNull();
+		expect(sshCommand({ type: "wsl", distro: "Ubuntu", via: null })).toBeNull();
 	});
 });
 

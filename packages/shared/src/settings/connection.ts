@@ -8,7 +8,8 @@
 
 import type { DeviceId } from "../bindings";
 import { t } from "../i18n";
-import { OS_NAME } from "../status/device-page";
+import { routeText } from "../status/connection";
+import { OS_NAME, sshCommand } from "../status/device-page";
 import { wslLabel, wslMachine } from "../status/wsl";
 import { all, type ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
@@ -28,7 +29,7 @@ export const connectionFacts = (view: ViewState, device: DeviceId): readonly Con
 		add(
 			t("Reached by"),
 			link.route.type === "ssh"
-				? `ssh ${link.route.host}`
+				? (sshCommand(link.route) ?? routeText(link))
 				: link.route.type === "wsl"
 					? wslLabel(link.route, wslMachine(all(view, "device_link"), link.route))
 					: t("This Mac")

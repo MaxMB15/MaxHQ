@@ -11,6 +11,7 @@
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
+import { useNetInfo } from "@react-native-community/netinfo";
 import { memo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
@@ -24,9 +25,11 @@ import {
 	DEFAULT_WIND_DOWN_MINUTES,
 	deviceChips,
 	splitDetail,
+	sshCommand,
 	WIND_DOWN_MINUTES,
 } from "@maxhq/shared/status/device-page";
 import { formatDuration, formatWhen } from "@maxhq/shared/status/format";
+import { phoneNetworkOf } from "@maxhq/shared/status/phone-network";
 import { versionNote } from "@maxhq/shared/status/reach";
 import { wslCommand } from "@maxhq/shared/status/wsl";
 import { accountName, VENDOR_NAME } from "@maxhq/shared/status/usage";
@@ -439,6 +442,7 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 	const { source } = useServices();
 	const view = useView((s) => s.view);
 	const now = useNow(5000);
+	const phoneNetwork = phoneNetworkOf(useNetInfo());
 	const link = view.tables.device_link.get(route.params.link);
 	const back = { label: t("Back"), onPress: () => navigation.goBack() };
 	if (!link) {
@@ -453,7 +457,9 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 	}
 	const node = deviceNode(view, link, now);
 	const connection = deviceConnection(node.ctx, now);
-	const checks = linkChecks(node.ctx, now);
+	// The chain starts at the phone's own network, which only the page reads.
+	const checks = linkChecks({ ...node.ctx, phoneNetwork }, now);
+	const ssh = sshCommand(link.route);
 	const live = connection.look === "live";
 	const until = node.ctx.device?.winding_down_until ?? null;
 	const version = versionNote(link);
@@ -495,11 +501,8 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 							small
 							onPress={() => void source.refreshLinks(link.id)}
 						/>
-						{link.route.type === "ssh" ? (
-							<CopyTextButton
-								label={t("Copy SSH command")}
-								text={`ssh ${link.route.host}`}
-							/>
+						{ssh !== null ? (
+							<CopyTextButton label={t("Copy SSH command")} text={ssh} />
 						) : link.route.type === "wsl" ? (
 							<CopyTextButton
 								label={t("Copy WSL command")}

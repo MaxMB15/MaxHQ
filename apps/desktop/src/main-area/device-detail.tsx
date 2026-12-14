@@ -32,6 +32,7 @@ import {
 	DEFAULT_WIND_DOWN_MINUTES,
 	deviceChips,
 	splitDetail,
+	sshCommand,
 	WIND_DOWN_MINUTES,
 } from "@maxhq/shared/status/device-page";
 import { formatDuration, formatWhen } from "@maxhq/shared/status/format";
@@ -202,6 +203,7 @@ const Actions = ({ node }: { node: DeviceNode }) => {
 	const { source } = services;
 	const route = node.link.route;
 	const start = route.type === "local" && node.link.state.state !== "connected";
+	const ssh = sshCommand(route);
 	const device = node.link.device;
 	return (
 		<div className="flex shrink-0 gap-2">
@@ -223,9 +225,9 @@ const Actions = ({ node }: { node: DeviceNode }) => {
 					{t("Settings")}
 				</button>
 			) : null}
-			{route.type === "ssh" ? (
+			{ssh !== null ? (
 				<CopyButton
-					text={`ssh ${route.host}`}
+					text={ssh}
 					label={t("Copy SSH command")}
 					icon={false}
 					className={cn(

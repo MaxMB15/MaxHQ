@@ -7,7 +7,7 @@
 // identity asks again when another link knows the device.
 
 import type { DeviceLink, LinkClaimDetails, LinkId } from "../bindings";
-import { linkRoutes } from "../status/reach";
+import { linkRoutes } from "../status/routes";
 import { WHERE_TO_CHANGE } from "../ui/link-claim";
 import type { FleetContext } from "./mock-fleet";
 import type { CommandResult, DataSource } from "./source";

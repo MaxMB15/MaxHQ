@@ -15,7 +15,7 @@ import { useServices } from "@/app/services";
 import { FIELD, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
 import { failureOf, type Note } from "@/settings/result";
 import type { LinkId, Route } from "@maxhq/shared/bindings";
-import { linkRoutes } from "@maxhq/shared/status/reach";
+import { linkRoutes } from "@maxhq/shared/status/routes";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 /** The SSH hosts a link tries, to reorder, add to and take from. */
