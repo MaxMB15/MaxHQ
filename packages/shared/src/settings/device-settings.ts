@@ -7,7 +7,12 @@
 // device's settings page shares between apps: whether two sets are the
 // same, the placement and keep-awake choices, and why a part can't change.
 
-import { actionSettingsOf, filledActionSettings, sameActionSettings } from "../actions/settings";
+import {
+	actionSettingsOf,
+	filledActionSettings,
+	keepsActionSettings,
+	sameActionSettings,
+} from "../actions/settings";
 import { agentLimitsOf, keepsAgentLimits } from "../agent-limits/settings";
 import { setsEffort } from "../agent-view/effort";
 import { type DeviceId, FCM_SINCE } from "../bindings";
@@ -274,6 +279,8 @@ export type SettingsWhy = {
 	readonly unmarked: string | null;
 	/** Where Claude Code and Codex agents compact their conversation. */
 	readonly compactAt: string | null;
+	/** The timings for actions agents ask you to do, which need a `maxd` that has them. */
+	readonly actions: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -318,5 +325,6 @@ export const settingsWhy = (
 		access: tooOld(knowsMissingAccess(view, device), false),
 		unmarked: tooOld(knowsUnmarkedWork(view, device), false),
 		compactAt: tooOld(knowsCompactAt(view, device), false),
+		actions: tooOld(keepsActionSettings(view, device), true),
 	};
 };

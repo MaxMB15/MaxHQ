@@ -241,7 +241,7 @@ const SAMPLES: Record<ItemBody["kind"], [ItemBody, string | RegExp, ItemStatus?]
 			},
 			clock: { alerted_at: NOW },
 		},
-		"Asked you to: Plug your iPhone into this Mac",
+		"Plug your iPhone into this Mac",
 		"waiting",
 	],
 	error: [

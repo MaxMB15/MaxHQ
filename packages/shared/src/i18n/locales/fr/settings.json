@@ -1440,5 +1440,17 @@
 	"Agent status on {{name}}": "Statut des agents sur {{name}}",
 	"Background commands it didn't mark": "Commandes en arrière-plan qu'il n'a pas marquées",
 	"Left running by default": "Laissé en marche par défaut",
-	"Context window, {{text}} used. {{compacts}}": "Fenêtre de contexte, {{text}} utilisés. {{compacts}}"
+	"Context window, {{text}} used. {{compacts}}": "Fenêtre de contexte, {{text}} utilisés. {{compacts}}",
+	"Which runner should the login test use?": "Quel lanceur le test de connexion doit-il utiliser ?",
+	"Plug your iPhone into this Mac": "Branche ton iPhone sur ce Mac",
+	"Green and orange by default": "Vert et orange par défaut",
+	"Preview": "Aperçu",
+	"seconds": "secondes",
+	"Type a whole number.": "Tape un nombre entier.",
+	"Pick from {{least, number}} to {{most, number}}.": "Choisis entre {{least, number}} et {{most, number}}.",
+	"OK": "OK",
+	"Remove {{time}}": "Supprimer {{time}}",
+	"Action timing": "Délais des actions",
+	"Kept by each device's maxd": "Gardés par le maxd de chaque appareil",
+	"Connect a device to change these.": "Connecte un appareil pour les modifier."
 }

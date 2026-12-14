@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Pieces the approval and question cards share: the green frame of a card
-// that waits on you, its header, and the quiet card it becomes once it's
-// answered.
+// Pieces the approval, question and action cards share: the frame of a
+// card that waits on you, in the color Settings picked for its kind, its
+// header, and the quiet card it becomes once it's answered.
 
 import type { KeyboardEvent, ReactNode } from "react";
 
@@ -29,7 +29,7 @@ export const CodeTitle = ({ text }: { text: string }) => {
 						// Parts of one fixed string, so their place is their identity.
 						<code
 							key={i}
-							className="rounded-[4px] border border-status-ready/30 bg-background/60 px-[5px] py-px font-mono text-[12px] font-medium text-foreground"
+							className="rounded-[4px] border border-prompt-question/30 bg-background/60 px-[5px] py-px font-mono text-[12px] font-medium text-foreground"
 						>
 							{part}
 						</code>
@@ -45,6 +45,23 @@ export const CodeTitle = ({ text }: { text: string }) => {
 const waited = (ms: number): string =>
 	formatDuration(ms < 60_000 ? ms : Math.floor(ms / 60_000) * 60_000);
 
+/** What a waiting card asks for: an answer, or something you do. */
+export type Accent = "question" | "action";
+
+/** Each kind's frame, mark and words, in the colors Settings picked. */
+export const ACCENT: Record<Accent, { frame: string; mark: string; text: string }> = {
+	question: {
+		frame: "border-prompt-question/45 bg-prompt-question/7 focus:border-prompt-question focus:ring-prompt-question/25",
+		mark: "text-prompt-question",
+		text: "text-prompt-question-text",
+	},
+	action: {
+		frame: "border-prompt-action/45 bg-prompt-action/7 focus:border-prompt-action focus:ring-prompt-action/25",
+		mark: "text-prompt-action",
+		text: "text-prompt-action-text",
+	},
+};
+
 /**
  * The frame of a card that waits on you. Going to the request focuses it,
  * so the keys it handles work without a click.
@@ -57,6 +74,10 @@ export const WaitingCard = ({
 	since,
 	children,
 	onKeyDown,
+	accent = "question",
+	lead,
+	status,
+	still = false,
 }: {
 	label: string;
 	icon: ReactNode;
@@ -66,30 +87,71 @@ export const WaitingCard = ({
 	since: Timestamp | null;
 	children: ReactNode;
 	onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+	/** Whether it asks for an answer, the default, or for something you do. */
+	accent?: Accent;
+	/** A small line above the title that says what kind of card it is. */
+	lead?: string;
+	/** What the header says on the right, in place of how long the agent waited. */
+	status?: ReactNode;
+	/** Set for a card that only shows, as a preview does: nothing in it selects or takes the focus. */
+	still?: boolean;
 }) => {
 	useI18n();
+	const look = ACCENT[accent];
 	return (
 		<section
 			aria-label={label}
-			tabIndex={-1}
-			data-waiting-card=""
+			tabIndex={still ? undefined : -1}
+			data-waiting-card={still ? undefined : ""}
+			data-accent={accent}
 			onKeyDown={onKeyDown}
-			className="group/card flex flex-col gap-2.5 rounded-lg border border-status-ready/45 bg-status-ready/7 p-3 outline-none focus:border-status-ready focus:ring-2 focus:ring-status-ready/25"
+			className={cn(
+				"group/card flex flex-col gap-2.5 rounded-lg border p-3 outline-none focus:ring-2",
+				look.frame
+			)}
 		>
 			<header className="flex items-start gap-[9px]">
-				<span className="grid h-5 shrink-0 place-items-center text-status-ready">
+				<span className={cn("grid h-5 shrink-0 place-items-center", look.mark)}>
 					{icon}
 				</span>
-				<h3 className="min-w-0 flex-1 text-[13px] leading-5 font-semibold break-words text-foreground-strong select-text">
-					{title}
-				</h3>
-				<span className="shrink-0 pt-px text-[11.5px] leading-5 whitespace-nowrap text-status-ready-text tabular-nums">
-					{name} {translate(" is waiting")}
-					{since !== null ? (
+				<h3
+					className={cn(
+						"min-w-0 flex-1 text-[13px] leading-5 font-semibold break-words text-foreground-strong",
+						!still && "select-text"
+					)}
+				>
+					{lead ? (
 						<>
-							, <Elapsed since={since} format={waited} />
+							<span
+								className={cn(
+									"block text-[11px] leading-[14px] font-medium",
+									look.text
+								)}
+							>
+								{lead}
+							</span>
+							<span>{title}</span>
 						</>
-					) : null}
+					) : (
+						title
+					)}
+				</h3>
+				<span
+					className={cn(
+						"shrink-0 pt-px text-[11.5px] leading-5 whitespace-nowrap tabular-nums",
+						look.text
+					)}
+				>
+					{status ?? (
+						<>
+							{name} {translate(" is waiting")}
+							{since !== null ? (
+								<>
+									, <Elapsed since={since} format={waited} />
+								</>
+							) : null}
+						</>
+					)}
 				</span>
 			</header>
 			{children}
@@ -216,7 +278,7 @@ export const SendNote = ({
 	}
 	if (state.state === "sent") {
 		return (
-			<p role="status" className="text-[11.5px] text-status-ready-text">
+			<p role="status" className="text-[11.5px] text-prompt-question-text">
 				{translate("Answer sent. Waiting for ")}
 				{name} {translate(" to pick it up.")}
 			</p>

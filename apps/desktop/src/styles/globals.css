@@ -94,6 +94,15 @@
 	--status-error-text: #f4a3aa;
 	--status-action-text: #f8bd94;
 
+	/* The cards and rows that wait on you, in the colors picked in
+	   Settings: a question's and an action's, each with its text tone.
+	   The app sets the --pick- values only for a color other than these
+	   defaults, so the defaults keep the status tones above. */
+	--prompt-question: var(--pick-question-dark, var(--status-ready));
+	--prompt-question-text: var(--pick-question-text-dark, var(--status-ready-text));
+	--prompt-action: var(--pick-action-dark, var(--status-action));
+	--prompt-action-text: var(--pick-action-text-dark, var(--status-action-text));
+
 	/* A diff's marks and line numbers on its added and removed lines. */
 	--diff-added: var(--status-ready);
 	--diff-removed: var(--destructive);
@@ -280,6 +289,11 @@
 	--status-error-text: #a40e26;
 	--status-action-text: #8f3a00;
 
+	--prompt-question: var(--pick-question-light, var(--status-ready));
+	--prompt-question-text: var(--pick-question-text-light, var(--status-ready-text));
+	--prompt-action: var(--pick-action-light, var(--status-action));
+	--prompt-action-text: var(--pick-action-text-light, var(--status-action-text));
+
 	--diff-added: var(--status-ready-text);
 	--diff-removed: var(--status-error-text);
 
@@ -461,6 +475,10 @@
 	--color-status-off: var(--status-off);
 	--color-status-action: var(--status-action);
 	--color-status-action-text: var(--status-action-text);
+	--color-prompt-question: var(--prompt-question);
+	--color-prompt-question-text: var(--prompt-question-text);
+	--color-prompt-action: var(--prompt-action);
+	--color-prompt-action-text: var(--prompt-action-text);
 	--color-status-ready-text: var(--status-ready-text);
 	--color-status-busy-text: var(--status-busy-text);
 	--color-status-connecting-text: var(--status-connecting-text);
@@ -626,13 +644,17 @@
 	}
 }
 
+/* The ring of a row that waits on you, in its prompt's color: a
+   question's unless the row sets --pulse to an action's. */
 @keyframes mx-pulse {
 	0%,
 	100% {
-		box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-ready) 55%, transparent);
+		box-shadow: 0 0 0 0
+			color-mix(in srgb, var(--pulse, var(--prompt-question)) 55%, transparent);
 	}
 	50% {
-		box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-ready) 0%, transparent);
+		box-shadow: 0 0 0 4px
+			color-mix(in srgb, var(--pulse, var(--prompt-question)) 0%, transparent);
 	}
 }
 

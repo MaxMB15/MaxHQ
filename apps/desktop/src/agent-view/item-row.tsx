@@ -6,6 +6,7 @@
 import type { ItemBody, TimelineItem } from "@maxhq/shared/bindings";
 
 import { TOOL_KINDS } from "@maxhq/shared/agent-view/format";
+import { ActionCard } from "./items/action";
 import { ApprovalCard } from "./items/approval";
 import { LimitWaitCard } from "./items/limit-wait";
 import { AgentAttachments, AgentUpdate, AssistantMessage, UserMessage } from "./items/message";
@@ -18,7 +19,6 @@ import {
 	NoticeRow,
 	TurnSummaryRow,
 	UnknownRow,
-	ActionLine,
 } from "./items/notices";
 import { PlanCard, TodosCard } from "./items/plan";
 import { QuestionCard } from "./items/question";
@@ -46,6 +46,7 @@ export const estimateHeight = (kind: Kind): number => {
 	switch (kind) {
 		case "approval":
 		case "question":
+		case "action":
 		case "todos":
 		case "plan":
 			return 160;
@@ -101,7 +102,7 @@ export const ItemBodyView = ({ item }: { item: TimelineItem }) => {
 		case "question":
 			return <QuestionCard item={item} />;
 		case "action":
-			return <ActionLine item={item} />;
+			return <ActionCard item={item} />;
 		case "error":
 			return <ErrorRow item={item} />;
 		case "limit_wait":

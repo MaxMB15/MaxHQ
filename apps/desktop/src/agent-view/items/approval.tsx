@@ -358,7 +358,7 @@ const DecidedApproval = ({ item, decided }: { item: ItemOf<"approval">; decided:
 						size={14}
 						strokeWidth={1.9}
 						aria-hidden
-						className="text-status-ready"
+						className="text-prompt-question"
 					/>
 				)
 			}

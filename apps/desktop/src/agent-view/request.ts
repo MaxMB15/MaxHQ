@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Going to the request an agent waits on: the approval or question card in
-// its timeline. The composer's "Go to the request", ⌘J and the bell ask for
-// it. The agent's list scrolls to the card and focuses it, so Enter answers
-// an approval and 1 to 9 pick a question's options. A list that isn't
+// Going to the request an agent waits on: the approval, question or action
+// card in its timeline. The composer's "Go to the request" and "Go to the
+// action", ⌘J, the bell and a notification's click ask for it. The agent's
+// list scrolls to the card and focuses it, so Enter answers an approval or
+// does an action and 1 to 9 pick a question's options. A list that isn't
 // mounted yet takes the ask when it mounts, if that's soon.
 
 import type { AgentId, AttentionId, ItemId, TimelineItem } from "@maxhq/shared/bindings";
@@ -59,12 +60,13 @@ export const clearRequests = () => {
 	listeners.clear();
 };
 
-type Request = Extract<TimelineItem, { kind: "approval" | "question" }>;
+type Request = Extract<TimelineItem, { kind: "approval" | "question" | "action" }>;
 
 const waits = (item: TimelineItem): item is Request =>
 	isOpen(item.status) &&
 	((item.kind === "approval" && item.decided === null) ||
-		(item.kind === "question" && item.answers === null));
+		(item.kind === "question" && item.answers === null) ||
+		(item.kind === "action" && !item.end));
 
 /**
  * The card waiting on you: the one for `attention`, or else the newest that

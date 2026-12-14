@@ -1539,5 +1539,10 @@
 	"It leases the kinds you tick, from the devices that host them.": "It leases the kinds you tick, from the devices that host them.",
 	"It asks you again once the time is up.": "It asks you again once the time is up.",
 	"{{what}}. It asks you again once the time is up.": "{{what}}. It asks you again once the time is up.",
-	"Quick picks": "Quick picks"
+	"Quick picks": "Quick picks",
+	"{{agent}} asked {{time}} ago": "{{agent}} asked {{time}} ago",
+	"Asked by {{agent}}": "Asked by {{agent}}",
+	"Time before the fallback": "Time before the fallback",
+	"Press Done when it's done.": "Press Done when it's done.",
+	"For {{caller}}": "For {{caller}}"
 }

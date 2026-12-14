@@ -85,7 +85,7 @@ const Body = ({ consent }: { consent: Consent }) => {
 			</p>
 			{consent.changes.length > 0 ? (
 				<div className="flex flex-col gap-0.5">
-					<span className="text-[11.5px] font-medium text-status-ready-text">
+					<span className="text-[11.5px] font-medium text-prompt-question-text">
 						{translate("What changed since you last allowed them")}
 					</span>
 					<ul className="flex flex-col text-[12px] text-secondary-foreground">

@@ -9,7 +9,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import type { ReactNode } from "react";
 
-import { openAgent, openNextWaiting } from "@/app/open-agent";
+import { goToWaiting, openAgent, openNextWaiting } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { panesOf } from "@/layout/panes";
 import { ariaKeys, keyHint, SHORTCUTS, type Shortcut } from "@/layout/shortcuts";
@@ -97,17 +97,36 @@ export const NoPane = () => {
 							<button
 								key={item.agent.id}
 								type="button"
-								onClick={() => openAgent(services, item.agent.id)}
+								onClick={() => {
+									openAgent(services, item.agent.id);
+									goToWaiting(
+										services,
+										item.agent.id,
+										item.attention?.id ?? null
+									);
+								}}
 								className={ROW}
 							>
 								<span
 									aria-hidden
-									className="size-[7px] shrink-0 rounded-full bg-status-ready"
+									className={cn(
+										"size-[7px] shrink-0 rounded-full",
+										item.kind === "action"
+											? "bg-prompt-action"
+											: "bg-prompt-question"
+									)}
 								/>
 								<span className="min-w-0 flex-1 truncate text-foreground-strong">
 									{item.agent.title}
 								</span>
-								<span className="shrink-0 text-[11px] text-status-ready-text">
+								<span
+									className={cn(
+										"shrink-0 text-[11px]",
+										item.kind === "action"
+											? "text-prompt-action-text"
+											: "text-prompt-question-text"
+									)}
+								>
 									{item.ask}
 								</span>
 							</button>

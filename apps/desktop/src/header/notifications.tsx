@@ -20,8 +20,7 @@ import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
 
-import { askForRequest } from "@/agent-view/request";
-import { openAgent } from "@/app/open-agent";
+import { goToWaiting, openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -194,9 +193,7 @@ export const NotificationBell = () => {
 			return;
 		}
 		openAgent(services, row.agent);
-		const agent = view.tables.agent.get(row.agent);
-		if (agent?.activity.state === "needs_input")
-			askForRequest(agent.id, agent.activity.attention);
+		goToWaiting(services, row.agent);
 	};
 	// Rows that can go make both buttons work, though no notice is unread.
 	const dismissible = current.some((row) => row.dismissible);

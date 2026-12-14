@@ -63,6 +63,7 @@ import { OPENROUTER_LOGIN_TERMS } from "../openrouter-login";
 import { NOTIFICATIONS_TERMS, NotificationsSettingsPage } from "../notifications-settings";
 import { PHONES_TERMS } from "../phones-settings";
 import { PORT_PROMPTS_TERMS, PortPromptsSection } from "../port-prompts-settings";
+import { PROMPTS_TERMS, PromptsSettings } from "../prompts-settings";
 import { PROJECT_TERMS } from "../project-settings";
 import { SCHEDULED_TASKS_TERMS } from "../scheduled-tasks-settings";
 import { SIDEBAR_TERMS, SidebarSettingsPage } from "../sidebar-settings";
@@ -207,6 +208,14 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: DOCK_BADGE_TERMS,
 		Body: DockBadgeSection,
+	},
+	{
+		card: "prompts",
+		group: "notifications",
+		title: "Prompts",
+		scope: "mac",
+		terms: PROMPTS_TERMS,
+		Body: PromptsSettings,
 	},
 	{
 		card: "accounts",

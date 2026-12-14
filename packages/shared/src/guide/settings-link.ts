@@ -37,6 +37,7 @@ export const PAGE_CARDS = [
 	"dispatcher",
 	"notifications",
 	"badge",
+	"prompts",
 	"accounts",
 	"cursor-usage",
 	"other-agents",

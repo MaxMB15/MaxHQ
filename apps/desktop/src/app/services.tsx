@@ -47,7 +47,7 @@ import {
 	type ViewStoreState,
 } from "@maxhq/shared/view/store";
 import { type EntityKind, samePastPace, type ViewState } from "@maxhq/shared/view/replica";
-import { openAgent } from "./open-agent";
+import { goToWaiting, openAgent } from "./open-agent";
 
 /** What every component reaches through `useServices`. */
 export type Services = {
@@ -87,7 +87,11 @@ export const ServicesProvider = ({
 		let stopped = false;
 		let stop: (() => void) | undefined;
 		services.source
-			.onFocusAgent((agent) => openAgent(services, agent))
+			.onFocusAgent((agent) => {
+				openAgent(services, agent);
+				// A notification about something it waits on opens at that card.
+				goToWaiting(services, agent);
+			})
 			.then((unsubscribe) => {
 				if (stopped) unsubscribe();
 				else stop = unsubscribe;

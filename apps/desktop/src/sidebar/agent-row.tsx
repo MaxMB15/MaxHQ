@@ -3,7 +3,8 @@
 
 // One agent's row in the projects view: the activity dot, the title, a chip
 // for its CPU or memory once either runs high, its PR chips when it has a PR
-// linked, its latest workflow run's chip, a few words on the right, or a
+// linked, its latest workflow run's chip, a To do chip while actions it
+// asked of you wait, a few words on the right, or a
 // muted Asleep once its idle CLI stopped, a cloud while an inbox change
 // waits for the device, and the connection dot. A click
 // opens it, and Option opens it beside the focused pane. Command adds it to
@@ -31,6 +32,7 @@ import { type MouseEvent, memo, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
 
 import { openAgent } from "@/app/open-agent";
+import { isPutOff, openActions, toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
 import { renamesOf, useShownTitle } from "@/app/rename";
 import { useServices, useUi, useView } from "@/app/services";
 import { useQuoteDrop } from "@/composer/quote-drop";
@@ -210,6 +212,10 @@ type RowFacts = {
 	readonly waiting: string | undefined;
 	/** The connection dot's look, which the dot reads again as it draws. */
 	readonly connection: ConnectionLook;
+	/** How many actions it asked of you that you haven't put off. */
+	readonly toDo: number;
+	/** Whether what it waits on is an action, which its To do chip says for it. */
+	readonly onAction: boolean;
 };
 
 const rowFacts = (view: ViewState, agent: Agent, now: Timestamp): RowFacts => ({
@@ -217,13 +223,17 @@ const rowFacts = (view: ViewState, agent: Agent, now: Timestamp): RowFacts => ({
 	loading: localLoading(view, agent),
 	waiting: waitingFor(view, agent.id)?.name,
 	connection: agentConnectionLook(agent, agentLinkContext(view, agent)),
+	toDo: openActions(view, agent.id).filter((event) => !isPutOff(event, now)).length,
+	onAction: waitsOnAction(view, agent),
 });
 
 const sameFacts = (a: RowFacts, b: RowFacts): boolean =>
 	shallow(a.meta, b.meta) &&
 	shallow(a.loading, b.loading) &&
 	a.waiting === b.waiting &&
-	a.connection === b.connection;
+	a.connection === b.connection &&
+	a.toDo === b.toDo &&
+	a.onAction === b.onAction;
 
 const RowView = ({
 	agent,
@@ -243,7 +253,10 @@ const RowView = ({
 	const services = useServices();
 	const picked = useUi((s) => s.picked.has(agent.id));
 	const look = agentLook(agent, now);
-	const { meta, loading, waiting } = useViewKept((view) => rowFacts(view, agent, now), sameFacts);
+	const { meta, loading, waiting, toDo, onAction } = useViewKept(
+		(view) => rowFacts(view, agent, now),
+		sameFacts
+	);
 	// The dots read the latest view. The row redraws when the connection dot's
 	// look changes, and an open card follows every change on its own clock.
 	const latest = () => services.view.getState().view;
@@ -370,11 +383,17 @@ const RowView = ({
 				</span>
 				<SmallPullChips agent={agent} />
 				<RowRunChipFor agent={agent.id} />
-				{meta.kind === "input" ? (
-					<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-status-ready/16 px-[5px] text-[10.5px] font-semibold text-status-ready-text">
+				{toDo > 0 ? (
+					// Actions it asked of you, beside its spinner while it works on.
+					<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-action/16 px-[5px] text-[10.5px] font-semibold text-prompt-action-text">
+						{toDoText(toDo)}
+					</span>
+				) : null}
+				{meta.kind === "input" && !onAction ? (
+					<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-question/16 px-[5px] text-[10.5px] font-semibold text-prompt-question-text">
 						{t("Input")}
 					</span>
-				) : woke ? (
+				) : meta.kind === "input" ? null : woke ? (
 					// Back from a snooze, until you open it.
 					<span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-status-connecting-text">
 						<AlarmClock aria-hidden size={11} strokeWidth={2.2} />

@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { setInterfaceOs } from "@maxhq/shared/i18n";
 import App from "./App";
 import { watchLanguage } from "./app/language";
+import { watchPromptPrefs } from "./app/prompt-prefs";
 import { watchTheme } from "./app/theme";
 import { watchWindowScroll } from "./app/window-scroll";
 import { ComposerNativeProvider } from "./composer";
@@ -28,6 +29,7 @@ setInterfaceOs(appOs());
 loadQuietmark();
 
 watchTheme();
+watchPromptPrefs();
 watchLanguage();
 watchContextMenu();
 watchReloadKeys();
