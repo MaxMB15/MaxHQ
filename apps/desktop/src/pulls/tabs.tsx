@@ -16,7 +16,7 @@ import { SECONDARY } from "@/settings/controls";
 import type { PullCheck, PullFile } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { CHECK_GROUPS, CHECK_STATE, checksLabel, FILE_STATUS } from "@maxhq/shared/pulls/look";
-import { pullUrl } from "@maxhq/shared/pulls/urls";
+import { pullUrl } from "@maxhq/shared/forge/forges";
 import { formatWhen } from "@maxhq/shared/status/format";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
@@ -92,7 +92,7 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 	const listed = files.data?.pages.flatMap((page) => page.files);
 	return (
 		<div className="flex flex-col gap-3">
-			<OutLink href={`${pullUrl(shown.key)}/files`}>{t("Open on GitHub")}</OutLink>
+			<OutLink href={pullUrl(shown.key, "files")}>{t("Open on GitHub")}</OutLink>
 			{!listed ? (
 				<Status error={files.error} what="files" />
 			) : listed.length === 0 ? (

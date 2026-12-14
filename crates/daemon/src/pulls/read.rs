@@ -5,6 +5,7 @@
 //! snapshot, its checks, its reviews and what was said on it. The watcher
 //! and the app's requests both read PRs through here.
 
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::{
     CheckState, ChecksState, Mergeable, PullCheck, PullComment, PullSnapshot, PullState,
     ReviewState,
@@ -13,7 +14,7 @@ use maxhq_protocol::time::Timestamp;
 
 use super::source::{CheckRuns, Comment, Pull, PullSource, Review, Runs, Statuses, User};
 use crate::observe::claude::time::parse_iso8601;
-use crate::secrets::{GithubError, RepoName};
+use crate::secrets::GithubError;
 
 /// Whether a PR is open, merged or closed without merging.
 pub fn state(pull: &Pull) -> PullState {
@@ -73,7 +74,7 @@ pub fn from_fork(pull: &Pull) -> bool {
 /// them, and none of a kind the server doesn't have.
 pub async fn head_checks(
     source: &dyn PullSource,
-    repo: &RepoName,
+    repo: &RepoRef,
     pull: &Pull,
 ) -> Result<Option<Vec<PullCheck>>, GithubError> {
     let sha = pull.head.sha.as_str();

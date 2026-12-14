@@ -103,9 +103,9 @@ impl Db {
     }
 
     /// The webhook this device made on a repository, by its
-    /// [`RepoName::key`].
+    /// [`RepoRef::key`].
     ///
-    /// [`RepoName::key`]: crate::secrets::RepoName::key
+    /// [`RepoRef::key`]: maxhq_core::forge::RepoRef::key
     pub fn github_hook(&self, repo: &str) -> rusqlite::Result<Option<u64>> {
         let hook: Option<i64> = self
             .lock()

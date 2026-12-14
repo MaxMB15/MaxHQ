@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
-use super::{GithubError, RepoName};
+use super::{GithubError, RepoRef};
 use crate::secrets::http::{self, describe, form_post};
 
 /// GitHub's API.
@@ -371,7 +371,7 @@ impl Api {
     pub async fn repo_installation(
         &self,
         jwt: &Secret,
-        repo: &RepoName,
+        repo: &RepoRef,
     ) -> Result<Option<Installation>, GithubError> {
         let path = format!("/repos/{}/{}/installation", repo.owner(), repo.name());
         match self.call(self.request(Method::GET, &path, jwt)?).await {

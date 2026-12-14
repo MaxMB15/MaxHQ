@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::cache::Reader;
-use super::{lock, GithubError, RepoName, UserToken};
+use super::{lock, GithubError, RepoRef, UserToken};
 use crate::pulls::source::{
     CheckRuns, Comment, File, Pacing, Pull, PullSource, RepoSettings, Review, Runs, Statuses,
 };
@@ -72,7 +72,7 @@ impl Secrets {
     /// `GET path` on `repo` through the cache, read as `T`.
     async fn pull_read<T: DeserializeOwned>(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         path: &str,
         ttl: impl Fn(&Value) -> Duration,
     ) -> Result<T, GithubError> {
@@ -109,10 +109,7 @@ impl Secrets {
 }
 
 impl PullSource for Secrets {
-    fn open_list<'a>(
-        &'a self,
-        repo: &'a RepoName,
-    ) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
+    fn open_list<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
         Box::pin(async move {
             let (owner, name) = (repo.owner(), repo.name());
             let path = format!(
@@ -124,7 +121,7 @@ impl PullSource for Secrets {
 
     fn pull<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Pull, GithubError>> {
         Box::pin(async move {
@@ -136,7 +133,7 @@ impl PullSource for Secrets {
 
     fn settings<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
     ) -> BoxFuture<'a, Result<RepoSettings, GithubError>> {
         Box::pin(async move {
             let path = format!("/repos/{}/{}", repo.owner(), repo.name());
@@ -146,7 +143,7 @@ impl PullSource for Secrets {
 
     fn branches<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
     ) -> BoxFuture<'a, Result<Vec<String>, GithubError>> {
         Box::pin(async move {
             let (owner, name) = (repo.owner(), repo.name());
@@ -158,7 +155,7 @@ impl PullSource for Secrets {
 
     fn checks<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<CheckRuns, GithubError>> {
         Box::pin(async move {
@@ -175,7 +172,7 @@ impl PullSource for Secrets {
 
     fn statuses<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<Statuses, GithubError>> {
         Box::pin(async move {
@@ -190,7 +187,7 @@ impl PullSource for Secrets {
 
     fn runs<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<Runs, GithubError>> {
         Box::pin(async move {
@@ -207,7 +204,7 @@ impl PullSource for Secrets {
 
     fn reviews<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<Review>, GithubError>> {
         Box::pin(async move {
@@ -219,7 +216,7 @@ impl PullSource for Secrets {
 
     fn comments<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<Comment>, GithubError>> {
         Box::pin(async move {
@@ -231,7 +228,7 @@ impl PullSource for Secrets {
 
     fn files<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         page: u32,
     ) -> BoxFuture<'a, Result<(Vec<File>, bool), GithubError>> {
@@ -252,7 +249,7 @@ impl PullSource for Secrets {
     fn merge<'a>(
         &'a self,
         user: &'a UserToken,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         method: MergeMethod,
         sha: &'a str,
@@ -273,7 +270,7 @@ impl PullSource for Secrets {
     fn approve<'a>(
         &'a self,
         user: &'a UserToken,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>> {
@@ -285,7 +282,7 @@ impl PullSource for Secrets {
         })
     }
 
-    fn pacing(&self, repo: &RepoName) -> Pacing {
+    fn pacing(&self, repo: &RepoRef) -> Pacing {
         let paced = lock(&self.inner.github.pacing)
             .get(&repo.key())
             .copied()
@@ -307,7 +304,7 @@ impl PullSource for Secrets {
         Some(format!("{slug}[bot]"))
     }
 
-    fn forget(&self, repo: &RepoName, number: Option<u64>) {
+    fn forget(&self, repo: &RepoRef, number: Option<u64>) {
         let base = format!("/repos/{}/{}", repo.owner(), repo.name()).to_ascii_lowercase();
         let list = format!("{base}/pulls?");
         let numbered = number.map(|number| {

@@ -354,7 +354,7 @@ async fn polls_a_repo_with_its_token_and_githubs_interval() {
         state.events = vec![json!({ "id": "1", "type": "PushEvent" })];
         state.poll_interval = Some(90);
     }
-    let repo = RepoName::parse("octo/maxhq").unwrap();
+    let repo = RepoRef::parse("octo/maxhq").unwrap();
     let path = "/repos/octo/maxhq/events?per_page=100";
     let (fetched, poll_after) = rig
         .secrets
@@ -384,7 +384,7 @@ async fn polls_a_repo_with_its_token_and_githubs_interval() {
     assert_eq!(poll_after, None);
     assert_eq!(rig.fake.repo_mints().len(), 1);
 
-    let elsewhere = RepoName::parse("octo/elsewhere").unwrap();
+    let elsewhere = RepoRef::parse("octo/elsewhere").unwrap();
     let refused = rig
         .secrets
         .github_poll::<Value>(&elsewhere, "/repos/octo/elsewhere/events", None)
@@ -641,7 +641,7 @@ async fn checking_again_with_no_app_says_so() {
 
 #[test]
 fn reads_repo_names_and_clone_urls() {
-    let want = RepoName::parse("octo/maxhq").unwrap();
+    let want = RepoRef::parse("octo/maxhq").unwrap();
     assert_eq!(want.owner(), "octo");
     assert_eq!(want.name(), "maxhq");
     assert_eq!(want.to_string(), "octo/maxhq");
@@ -655,9 +655,9 @@ fn reads_repo_names_and_clone_urls() {
         "git@github.com:octo/maxhq.git",
         "ssh://git@github.com/octo/maxhq.git",
     ] {
-        assert_eq!(RepoName::parse(text).as_ref(), Some(&want), "{text}");
+        assert_eq!(RepoRef::parse(text).as_ref(), Some(&want), "{text}");
     }
-    assert!(RepoName::parse("octo/max.hq_2-x").is_some());
+    assert!(RepoRef::parse("octo/max.hq_2-x").is_some());
 
     let long = format!("{}/maxhq", "a".repeat(40));
     for text in [
@@ -674,7 +674,7 @@ fn reads_repo_names_and_clone_urls() {
         "https://someone@github.com/octo/maxhq",
         long.as_str(),
     ] {
-        assert_eq!(RepoName::parse(text), None, "{text}");
+        assert_eq!(RepoRef::parse(text), None, "{text}");
     }
 }
 

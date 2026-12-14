@@ -21,6 +21,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::find::GitItemSearch;
 use maxhq_protocol::guest::TokenReply;
@@ -56,7 +57,7 @@ mod tests;
 
 pub use apns::ApnsKey;
 pub use fcm::FcmKey;
-pub use github::{Fetched, GithubError, GithubToken, RepoName, UserToken, NOT_GITHUB};
+pub use github::{Fetched, GithubError, GithubToken, UserToken, NOT_GITHUB};
 
 /// The store's folder under `maxd`'s data folder.
 pub const DIR: &str = "secrets";
@@ -474,7 +475,7 @@ pub fn pull_source() -> Option<&'static dyn PullSource> {
 /// `repo`, asking only for a change since `etag`, and how long GitHub asks
 /// a poller to wait. The GitHub event pollers read with it.
 pub async fn github_poll<T: DeserializeOwned>(
-    repo: &RepoName,
+    repo: &RepoRef,
     path: &str,
     etag: Option<&str>,
 ) -> Result<(Fetched<T>, Option<Duration>), GithubError> {
@@ -491,7 +492,7 @@ pub async fn find_git_items(repo: &str, query: &str) -> GitItemSearch {
     match STORE.get() {
         Some(store) => store.find_git_items(repo, query).await,
         None => GitItemSearch {
-            repo: github::RepoName::parse(repo).map(|repo| repo.to_string()),
+            repo: RepoRef::parse(repo).map(|repo| repo.to_string()),
             items: Vec::new(),
             unavailable: Some(GithubError::NoApp.to_string()),
         },
@@ -503,7 +504,7 @@ pub async fn find_git_items(repo: &str, query: &str) -> GitItemSearch {
 /// between the repo a session asks for and its project's before it calls
 /// [`github`].
 pub fn same_repo(a: &str, b: &str) -> bool {
-    match (github::RepoName::parse(a), github::RepoName::parse(b)) {
+    match (RepoRef::parse(a), RepoRef::parse(b)) {
         (Some(a), Some(b)) => a == b,
         _ => false,
     }

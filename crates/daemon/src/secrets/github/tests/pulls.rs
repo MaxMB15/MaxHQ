@@ -12,8 +12,8 @@ use crate::secrets::github::fake::GhLogin;
 
 const USER_TOKEN: &str = "ghu_test-not-a-real-user-token";
 
-fn repo() -> RepoName {
-    RepoName::parse("octo/maxhq").unwrap()
+fn repo() -> RepoRef {
+    RepoRef::parse("octo/maxhq").unwrap()
 }
 
 fn pull(number: u64, author: &str, sha: &str) -> Value {

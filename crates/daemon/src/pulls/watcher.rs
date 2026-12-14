@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::{self, cadence, watch};
 use maxhq_protocol::ids::{AgentId, ProjectId, WorkspaceId};
 use maxhq_protocol::pulls::{
@@ -30,16 +31,16 @@ use super::read;
 use super::source::{Pacing, Pull, PullSource};
 use crate::github_events::poll::{poll_loop, Polled};
 use crate::hub::Hub;
-use crate::secrets::{Fetched, GithubError, RepoName};
+use crate::secrets::{Fetched, GithubError};
 use crate::session::clock::Clock;
 
-/// The repositories to read at the next pass, by [`RepoName::key`].
+/// The repositories to read at the next pass, by [`RepoRef::key`].
 #[derive(Clone, Default)]
 pub struct Due(Arc<Mutex<HashSet<String>>>);
 
 impl Due {
     /// Marks a repository, which may have changed on GitHub.
-    pub fn mark(&self, repo: &RepoName) {
+    pub fn mark(&self, repo: &RepoRef) {
         self.lock().insert(repo.key());
     }
 
@@ -161,7 +162,7 @@ impl Next {
 
     /// Forgets the repositories no longer watched, and the PRs no longer
     /// read on a timer: only a linked PR that may still be open is.
-    fn forget(&mut self, repos: &BTreeMap<String, (RepoName, Vec<Watched>)>) {
+    fn forget(&mut self, repos: &BTreeMap<String, (RepoRef, Vec<Watched>)>) {
         let open: HashSet<&PullKey> = repos
             .values()
             .flat_map(|(_, agents)| agents)
@@ -253,7 +254,7 @@ impl Watcher {
     }
 
     /// Reads what's due in one repository.
-    async fn pass_repo(&self, repo: &RepoName, agents: &[Watched], due: bool) -> RepoPass {
+    async fn pass_repo(&self, repo: &RepoRef, agents: &[Watched], due: bool) -> RepoPass {
         let now = self.clock.now();
         let wall = self.clock.wall();
         let key = repo.key();
@@ -334,7 +335,7 @@ impl Watcher {
     /// Reads one PR, or none when nothing about it changed since `before`.
     async fn read_pull(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         number: u64,
         before: Option<&PullSnapshot>,
         watch: Option<&PullWatch>,
@@ -404,12 +405,12 @@ impl Watcher {
 }
 
 /// The repositories of the lead agents whose PRs are watched, by
-/// [`RepoName::key`], with those agents.
-fn watched(hub: &Hub, now: Timestamp) -> BTreeMap<String, (RepoName, Vec<Watched>)> {
-    let repos: HashMap<ProjectId, RepoName> = hub
+/// [`RepoRef::key`], with those agents.
+fn watched(hub: &Hub, now: Timestamp) -> BTreeMap<String, (RepoRef, Vec<Watched>)> {
+    let repos: HashMap<ProjectId, RepoRef> = hub
         .pick(|entity| match entity {
             Entity::Project(project) => {
-                Some((project.id, RepoName::parse(project.repo.as_deref()?)?))
+                Some((project.id, RepoRef::parse(project.repo.as_deref()?)?))
             }
             _ => None,
         })
@@ -422,7 +423,7 @@ fn watched(hub: &Hub, now: Timestamp) -> BTreeMap<String, (RepoName, Vec<Watched
         })
         .into_iter()
         .collect();
-    let mut watched: BTreeMap<String, (RepoName, Vec<Watched>)> = BTreeMap::new();
+    let mut watched: BTreeMap<String, (RepoRef, Vec<Watched>)> = BTreeMap::new();
     for agent in hub.leads() {
         if !cadence::watched(&agent, now) {
             continue;
@@ -465,14 +466,14 @@ fn linked<'a>(key: &str, agents: &'a [Watched]) -> BTreeMap<u64, Linked<'a>> {
 /// The open PRs whose head branch, in the repository itself, is an
 /// agent's branch, for each agent that doesn't link them yet. One you
 /// unlinked stays unlinked.
-fn branch_matches(repo: &RepoName, agents: &[Watched], listed: &[Pull]) -> Vec<(AgentId, u64)> {
+fn branch_matches(repo: &RepoRef, agents: &[Watched], listed: &[Pull]) -> Vec<(AgentId, u64)> {
     let mut matches = Vec::new();
     for pull in listed {
         let head = &pull.head;
         let here = head
             .repo
             .as_ref()
-            .and_then(|head| RepoName::parse(&head.full_name))
+            .and_then(|head| RepoRef::parse(&head.full_name))
             .is_some_and(|head| head == *repo);
         if !here || head.branch == pull.base.branch {
             continue;
@@ -532,7 +533,7 @@ mod tests {
 
     #[test]
     fn only_linked_prs_that_may_be_open_keep_their_next_read() {
-        let repo = RepoName::parse("owner/app").unwrap();
+        let repo = RepoRef::parse("owner/app").unwrap();
         let agent = Watched {
             id: AgentId::generate(),
             branch: None,

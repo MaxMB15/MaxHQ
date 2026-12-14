@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use maxhq_core::forge::RepoRef;
 use maxhq_core::inbox;
 use maxhq_core::pulls::{self, settle, watch};
 use maxhq_core::tools::pulls::Numbered;
@@ -30,7 +31,6 @@ use super::{refused, Input, Manager};
 use crate::drive;
 use crate::pulls::source::PullSource;
 use crate::pulls::watcher::{self, Found, ReadPull};
-use crate::secrets::RepoName;
 
 /// The refusal for a repository that doesn't parse.
 const NOT_A_REPO: &str = "That isn't a GitHub repository.";
@@ -81,7 +81,7 @@ impl Manager {
 
     /// Answers `PullsDue`.
     pub(super) fn pulls_due(&mut self, repo: &str) -> ActionOutcome {
-        let Some(repo) = RepoName::parse(repo) else {
+        let Some(repo) = RepoRef::parse(repo) else {
             return refused(NOT_A_REPO);
         };
         self.pulls_due.mark(&repo);
@@ -106,7 +106,7 @@ impl Manager {
         repo: &str,
         number: u64,
     ) -> ActionOutcome {
-        let Some(repo) = RepoName::parse(repo) else {
+        let Some(repo) = RepoRef::parse(repo) else {
             return refused(NOT_A_REPO);
         };
         self.unlink(self.lead_of(agent), pulls::key(&repo.key(), number));
@@ -414,10 +414,10 @@ impl Manager {
     }
 
     /// The repository of a lead agent's project.
-    fn agent_repo(&self, lead: AgentId) -> Option<RepoName> {
+    fn agent_repo(&self, lead: AgentId) -> Option<RepoRef> {
         let Some(Entity::Agent(agent)) = self.hub.get(&EntityKey::Agent(lead)) else {
             return None;
         };
-        RepoName::parse(&self.project_repo(agent.workspace)?)
+        RepoRef::parse(&self.project_repo(agent.workspace)?)
     }
 }

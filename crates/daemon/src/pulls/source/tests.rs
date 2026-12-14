@@ -8,8 +8,8 @@ use serde_json::json;
 use super::fake::FakePulls;
 use super::*;
 
-fn repo() -> RepoName {
-    RepoName::parse("owner/repo").unwrap()
+fn repo() -> RepoRef {
+    RepoRef::parse("owner/repo").unwrap()
 }
 
 fn octocat() -> UserToken {

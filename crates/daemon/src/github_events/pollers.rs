@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use maxhq_core::forge::RepoRef;
 use maxhq_core::github_activity::{
     happened, listed, listings, pull_opened, pull_synchronized, review_submitted, reviews_path,
     time, uncovered, Listing, REVIEWS,
@@ -37,7 +38,7 @@ use super::seen::Heard;
 use super::{EventSource, HookStates};
 use crate::db::Db;
 use crate::hooks::{Deliver, Request};
-use crate::secrets::{Fetched, GithubError, RepoName};
+use crate::secrets::{Fetched, GithubError};
 use crate::session::clock::Clock;
 use crate::tasks::Tasks;
 
@@ -59,7 +60,7 @@ pub const BACKSTOP: Duration = Duration::from_secs(15 * 60);
 const NUDGED_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// Why each repository's last poll fell short, or else why its last read
-/// of an event's details did, by [`RepoName::key`]. A repository whose
+/// of an event's details did, by [`RepoRef::key`]. A repository whose
 /// poll and reads worked has no entry.
 pub type Problems = BTreeMap<String, String>;
 
@@ -73,7 +74,7 @@ struct Shared {
     problems: watch::Sender<Problems>,
     /// How each repository's webhook stands, which paces its polls.
     hooks: watch::Sender<HookStates>,
-    /// Each running poller, by [`RepoName::key`].
+    /// Each running poller, by [`RepoRef::key`].
     pollers: Mutex<HashMap<String, Arc<Poller>>>,
 }
 
@@ -117,13 +118,13 @@ impl Pollers {
 
     /// Whether `repo` has a poller running, which a webhook's events go
     /// through.
-    pub fn polls(&self, repo: &RepoName) -> bool {
+    pub fn polls(&self, repo: &RepoRef) -> bool {
         self.poller(repo).is_some()
     }
 
     /// Hands `event`, built from a webhook delivery in the events API's
     /// shape, to the tasks that watch `repo`, as a poll would.
-    pub async fn ring(&self, repo: &RepoName, event: &Value) {
+    pub async fn ring(&self, repo: &RepoRef, event: &Value) {
         let Some(poller) = self.poller(repo) else {
             return;
         };
@@ -134,14 +135,14 @@ impl Pollers {
 
     /// Puts `repo`'s polls back to their usual pace for a few minutes, so
     /// an event its webhook rang for that only a poll reads comes soon.
-    pub fn nudge(&self, repo: &RepoName) {
+    pub fn nudge(&self, repo: &RepoRef) {
         if let Some(poller) = self.poller(repo) {
             *lock(&poller.nudged) = Some(self.shared.clock.now() + NUDGED_FOR);
             poller.wake.notify_one();
         }
     }
 
-    fn poller(&self, repo: &RepoName) -> Option<Arc<Poller>> {
+    fn poller(&self, repo: &RepoRef) -> Option<Arc<Poller>> {
         lock(&self.shared.pollers).get(&repo.key()).cloned()
     }
 }
@@ -187,13 +188,13 @@ async fn run(shared: Arc<Shared>, mut tasks: watch::Receiver<Arc<[Task]>>) {
     }
 }
 
-/// The repositories enabled tasks watch, by [`RepoName::key`].
-fn watched(tasks: &[Task]) -> HashMap<String, RepoName> {
+/// The repositories enabled tasks watch, by [`RepoRef::key`].
+fn watched(tasks: &[Task]) -> HashMap<String, RepoRef> {
     tasks
         .iter()
         .filter(|task| task.enabled)
         .filter_map(|task| match &task.trigger {
-            Trigger::GithubEvents { repo, .. } => RepoName::parse(repo),
+            Trigger::GithubEvents { repo, .. } => RepoRef::parse(repo),
             _ => None,
         })
         .map(|repo| (repo.key(), repo))
@@ -202,7 +203,7 @@ fn watched(tasks: &[Task]) -> HashMap<String, RepoName> {
 
 /// Whether `task` takes webhook `event`, events API type `kind`, from
 /// `repo`.
-fn takes(task: &Task, repo: &RepoName, event: &str, kind: &str) -> bool {
+fn takes(task: &Task, repo: &RepoRef, event: &str, kind: &str) -> bool {
     let Trigger::GithubEvents {
         repo: watched,
         events,
@@ -212,7 +213,7 @@ fn takes(task: &Task, repo: &RepoName, event: &str, kind: &str) -> bool {
         return false;
     };
     task.enabled
-        && RepoName::parse(watched).as_ref() == Some(repo)
+        && RepoRef::parse(watched).as_ref() == Some(repo)
         && events
             .iter()
             .any(|listed| listed == event || listed == kind)
@@ -232,7 +233,7 @@ struct Lookups {
 /// One repository's poller.
 struct Poller {
     shared: Arc<Shared>,
-    repo: RepoName,
+    repo: RepoRef,
     key: String,
     /// Where it got to.
     cursor: Mutex<Cursor>,
@@ -253,7 +254,7 @@ type Found = (Value, u64);
 
 impl Poller {
     /// A poller for `repo`, from its stored cursor if it has one.
-    fn new(shared: Arc<Shared>, repo: RepoName) -> Arc<Self> {
+    fn new(shared: Arc<Shared>, repo: RepoRef) -> Arc<Self> {
         let key = repo.key();
         let cursor = shared.db.github_cursor(&key).unwrap_or_else(|err| {
             warn!(repo = key, "couldn't read a GitHub cursor: {err}");
@@ -428,7 +429,7 @@ impl Poller {
             .filter(|task| task.enabled)
             .filter_map(|task| match &task.trigger {
                 Trigger::GithubEvents { repo, events, .. }
-                    if RepoName::parse(repo).as_ref() == Some(&self.repo) =>
+                    if RepoRef::parse(repo).as_ref() == Some(&self.repo) =>
                 {
                     Some(events)
                 }

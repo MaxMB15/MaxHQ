@@ -295,26 +295,8 @@ fn lists_pulls(code: &str) -> bool {
 
 /// The PR a line's URL names, as `https://github.com/owner/repo/pull/12`.
 fn pull_url(line: &str) -> Option<PullKey> {
-    if line.contains(char::is_whitespace) {
-        return None;
-    }
-    let rest = line
-        .strip_prefix("https://")
-        .or_else(|| line.strip_prefix("http://"))?;
-    let (host, path) = rest.split_once('/')?;
-    if !host.eq_ignore_ascii_case("github.com") {
-        return None;
-    }
-    let mut parts = path.splitn(4, '/');
-    let (owner, name, pull, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    let end = number
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(number.len());
-    let (digits, after) = number.split_at(end);
-    let tail_ok = after.is_empty() || after.starts_with(['/', '?', '#']);
-    let number: u64 = digits.parse().ok().filter(|number| *number > 0)?;
-    (pull == "pull" && !owner.is_empty() && !name.is_empty() && tail_ok)
-        .then(|| super::key(&format!("{owner}/{name}"), number))
+    let (repo, number) = crate::forge::pull_link(line)?;
+    Some(super::key(&repo.key(), number))
 }
 
 /// Whether `text` names PR `number` as a word of its own, as `#12`,

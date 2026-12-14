@@ -13,7 +13,7 @@ import { useEffect } from "react";
 
 import { useServices } from "@/app/services";
 import type { ShownPull } from "@maxhq/shared/ui/store";
-import { pullUrl } from "@maxhq/shared/pulls/urls";
+import { pullUrl } from "@maxhq/shared/forge/forges";
 
 import { PullStateBadge, OutLink } from "./look";
 import { usePull } from "./queries";

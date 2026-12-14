@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use futures::future::BoxFuture;
 use hyper::StatusCode;
+use maxhq_core::forge::RepoRef;
 use maxhq_core::github_events::{hook_events, rung_event, Rung};
 use maxhq_core::hooks::dedupe::REPLAY_MS;
 use maxhq_core::hooks::verify::verify;
@@ -35,7 +36,6 @@ use super::HookStates;
 use crate::agents::{hash, same_hash};
 use crate::db::Db;
 use crate::hooks::{Counter, Doorbell, Slot};
-use crate::secrets::RepoName;
 use crate::session::clock::Clock;
 
 /// How many deliveries a repository's webhook may ring with a minute.
@@ -181,7 +181,7 @@ impl GithubDoorbell {
         let named = rung
             .repository
             .as_ref()
-            .and_then(|repository| RepoName::parse(&repository.full_name));
+            .and_then(|repository| RepoRef::parse(&repository.full_name));
         if named.as_ref() != Some(&repo) {
             return (StatusCode::BAD_REQUEST, "wrong_repository");
         }
@@ -225,11 +225,7 @@ impl GithubDoorbell {
 
     /// The repository whose webhook signed `body`, by key and name, when
     /// the hook is this device's and the signature is its secret's.
-    fn signed(
-        &self,
-        headers: &BTreeMap<String, String>,
-        body: &[u8],
-    ) -> Option<(String, RepoName)> {
+    fn signed(&self, headers: &BTreeMap<String, String>, body: &[u8]) -> Option<(String, RepoRef)> {
         let hook: u64 = headers.get(HOOK_ID)?.trim().parse().ok()?;
         let key = self.db.github_hook_repo(hook).ok()??;
         let secret = self.github.secret(hook)?;
@@ -242,12 +238,12 @@ impl GithubDoorbell {
         if !verify(&check, secret.expose().as_bytes(), headers, body) {
             return None;
         }
-        let repo = RepoName::parse(&key)?;
+        let repo = RepoRef::parse(&key)?;
         Some((key, repo))
     }
 
     /// The webhook events the enabled tasks on `repo` want.
-    fn watched(&self, repo: &RepoName) -> Vec<&'static str> {
+    fn watched(&self, repo: &RepoRef) -> Vec<&'static str> {
         let tasks = self.tasks.borrow();
         let listed = tasks
             .iter()
@@ -257,7 +253,7 @@ impl GithubDoorbell {
                     repo: watched,
                     events,
                     ..
-                } if RepoName::parse(watched).as_ref() == Some(repo) => Some(events),
+                } if RepoRef::parse(watched).as_ref() == Some(repo) => Some(events),
                 _ => None,
             })
             .flatten()

@@ -6,73 +6,45 @@
 
 use std::fmt;
 
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::names;
 use maxhq_protocol::ids::{DeviceId, ProjectId};
 
 use crate::recipe::WORK;
 
-/// A repository on github.com.
+/// A repository on github.com, the only forge a container clones from,
+/// with the GitHub App's token.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Repo {
-    owner: String,
-    name: String,
-}
-
-/// The URL forms a github.com remote takes, up to the owner.
-const PREFIXES: &[&str] = &[
-    "https://github.com/",
-    "http://github.com/",
-    "ssh://git@github.com/",
-    "git://github.com/",
-    "git@github.com:",
-    "github.com/",
-];
+pub struct Repo(RepoRef);
 
 impl Repo {
     /// Reads a clone URL or `owner/name`. None for a remote that isn't on
     /// github.com.
     pub fn parse(text: &str) -> Option<Self> {
-        let text = text.trim();
-        let rest = PREFIXES
-            .iter()
-            .find_map(|prefix| text.strip_prefix(prefix))
-            .or_else(|| (!text.contains(':')).then_some(text))?;
-        let rest = rest.trim_end_matches('/');
-        let rest = rest.strip_suffix(".git").unwrap_or(rest);
-        let (owner, name) = rest.split_once('/')?;
-        let allowed = |part: &str| {
-            !part.is_empty()
-                && part != "."
-                && part != ".."
-                && part
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        };
-        (allowed(owner) && allowed(name)).then(|| Self {
-            owner: owner.to_owned(),
-            name: name.to_owned(),
-        })
+        RepoRef::parse(text)
+            .filter(|repo| repo.forge() == Forge::Github)
+            .map(Self)
     }
 
     /// The name after the owner, as GitHub shows it.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn name(&self) -> &str {
-        &self.name
+        self.0.name()
     }
 
     /// `owner/name`, which the GitHub App mints tokens for.
     pub fn path(&self) -> String {
-        format!("{}/{}", self.owner, self.name)
+        self.0.path().to_owned()
     }
 
     /// The URL the container clones.
     pub fn clone_url(&self) -> String {
-        format!("https://github.com/{}/{}.git", self.owner, self.name)
+        self.0.clone_url()
     }
 
     /// The checkout's folder in the container.
     pub fn dir(&self) -> String {
-        format!("{WORK}/{}", self.name)
+        format!("{WORK}/{}", self.0.name())
     }
 
     /// The project every checkout of this repository belongs to, as the
@@ -89,7 +61,7 @@ impl Repo {
 
 impl fmt::Display for Repo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.owner, self.name)
+        self.0.fmt(f)
     }
 }
 

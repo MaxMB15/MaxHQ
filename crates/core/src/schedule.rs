@@ -23,6 +23,7 @@ use maxhq_protocol::time::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::forge::{Forge, RepoRef};
 use crate::github_events::REPO_PEOPLE;
 use crate::hooks::dedupe;
 
@@ -453,16 +454,11 @@ fn check_rules(rules: &HookRules) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `repo` is owner/name, as GitHub spells them.
+/// Whether `repo` is a GitHub repository's owner/name and nothing else,
+/// not a URL to one.
 fn is_repo(repo: &str) -> bool {
-    let part = |part: &str| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    };
-    repo.split_once('/')
-        .is_some_and(|(owner, name)| part(owner) && part(name))
+    RepoRef::parse(repo)
+        .is_some_and(|parsed| parsed.forge() == Forge::Github && parsed.path() == repo)
 }
 
 #[cfg(test)]

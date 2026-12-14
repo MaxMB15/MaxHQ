@@ -9,10 +9,11 @@
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::MergeMethod;
 use serde::Deserialize;
 
-use crate::secrets::{GithubError, RepoName, UserToken};
+use crate::secrets::{GithubError, UserToken};
 
 /// An account on GitHub.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -272,60 +273,57 @@ pub struct Pacing {
 /// request GitHub doesn't count.
 pub trait PullSource: Send + Sync {
     /// The repository's open PRs, one page.
-    fn open_list<'a>(&'a self, repo: &'a RepoName)
-        -> BoxFuture<'a, Result<Vec<Pull>, GithubError>>;
+    fn open_list<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>>;
 
     /// One PR, with whether it merges.
     fn pull<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Pull, GithubError>>;
 
     /// The repository's merge settings.
     fn settings<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
     ) -> BoxFuture<'a, Result<RepoSettings, GithubError>>;
 
     /// The repository's branches by name, one page.
-    fn branches<'a>(
-        &'a self,
-        repo: &'a RepoName,
-    ) -> BoxFuture<'a, Result<Vec<String>, GithubError>>;
+    fn branches<'a>(&'a self, repo: &'a RepoRef)
+        -> BoxFuture<'a, Result<Vec<String>, GithubError>>;
 
     /// The latest check runs on a commit.
     fn checks<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<CheckRuns, GithubError>>;
 
     /// The statuses on a commit.
     fn statuses<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<Statuses, GithubError>>;
 
     /// The workflow runs on a commit, for a fork's PR.
     fn runs<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<Runs, GithubError>>;
 
     /// A PR's reviews.
     fn reviews<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<Review>, GithubError>>;
 
     /// A PR's conversation comments.
     fn comments<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<Comment>, GithubError>>;
 
@@ -333,7 +331,7 @@ pub trait PullSource: Send + Sync {
     /// more.
     fn files<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         page: u32,
     ) -> BoxFuture<'a, Result<(Vec<File>, bool), GithubError>>;
@@ -342,7 +340,7 @@ pub trait PullSource: Send + Sync {
     fn merge<'a>(
         &'a self,
         user: &'a UserToken,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         method: MergeMethod,
         sha: &'a str,
@@ -352,13 +350,13 @@ pub trait PullSource: Send + Sync {
     fn approve<'a>(
         &'a self,
         user: &'a UserToken,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>>;
 
     /// How fast the repository may be read now.
-    fn pacing(&self, repo: &RepoName) -> Pacing;
+    fn pacing(&self, repo: &RepoRef) -> Pacing;
 
     /// The login of the GitHub App's bot, such as "maxhq[bot]", which
     /// agents comment and review as. None while the device has no App or
@@ -367,7 +365,7 @@ pub trait PullSource: Send + Sync {
 
     /// Drops what's cached for the repository's list and, given a number,
     /// for that PR, so the next read asks GitHub.
-    fn forget(&self, repo: &RepoName, number: Option<u64>);
+    fn forget(&self, repo: &RepoRef, number: Option<u64>);
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures::stream::{BoxStream, StreamExt};
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_protocol::find::PathMatch;
 use maxhq_protocol::guest::{
     FolderScan, GuestPort, GuestToHost, HostToGuest, TokenReply, WatchedHolder, Worktree,
@@ -82,37 +83,9 @@ pub fn guest_binary() -> Option<PathBuf> {
 /// `git@github.com:o/n.git`, `ssh://git@github.com/o/n` and a bare `o/n`.
 /// None for anything else.
 pub fn github_repo(url: &str) -> Option<String> {
-    let url = url.trim();
-    let path = if let Some(rest) = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .or_else(|| url.strip_prefix("ssh://"))
-    {
-        let rest = rest.strip_prefix("git@").unwrap_or(rest);
-        let (host, path) = rest.split_once('/')?;
-        if !host.eq_ignore_ascii_case("github.com") {
-            return None;
-        }
-        path
-    } else if let Some(path) = url.strip_prefix("git@github.com:") {
-        path
-    } else if url.contains(':') {
-        return None;
-    } else {
-        url
-    };
-    let path = path.trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let (owner, name) = path.split_once('/')?;
-    let fine = |part: &str| {
-        !part.is_empty()
-            && part != "."
-            && part != ".."
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    };
-    (fine(owner) && fine(name)).then(|| format!("{owner}/{name}").to_ascii_lowercase())
+    RepoRef::parse(url)
+        .filter(|repo| repo.forge() == Forge::Github)
+        .map(|repo| repo.key())
 }
 
 /// XC's install of a new guest binary. It pushes the binary into the

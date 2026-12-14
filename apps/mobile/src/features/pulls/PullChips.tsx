@@ -25,7 +25,7 @@ import {
 	chipState,
 } from "@maxhq/shared/pulls/chip";
 import { shownPulls } from "@maxhq/shared/pulls/links";
-import { pullUrl } from "@maxhq/shared/pulls/urls";
+import { pullUrl } from "@maxhq/shared/forge/forges";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
 
 import type { Screens } from "../../navigation";

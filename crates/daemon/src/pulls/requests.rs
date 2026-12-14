@@ -11,6 +11,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use futures::stream::{self, StreamExt};
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::ids::{AgentId, ProjectId};
 use maxhq_protocol::message::{ActionOutcome, ClientMessage};
 use maxhq_protocol::pulls::{
@@ -24,7 +25,7 @@ use super::read;
 use super::source::{Pull, PullSource, Review};
 use crate::hub::Hub;
 use crate::observe::claude::time::parse_iso8601;
-use crate::secrets::{self, GithubError, RepoName, UserToken};
+use crate::secrets::{self, GithubError, UserToken};
 
 /// How many PRs of a list have their checks and reviews read at once.
 const AT_ONCE: usize = 8;
@@ -57,7 +58,7 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
             Some(repo) => branches(source, &repo).await,
             None => Err(GithubError::BadRepo),
         },
-        ClientMessage::GetPull { repo, number, .. } => match RepoName::parse(&repo) {
+        ClientMessage::GetPull { repo, number, .. } => match RepoRef::parse(&repo) {
             Some(repo) => {
                 detail(source, &repo, number, &links)
                     .await
@@ -69,19 +70,19 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
         },
         ClientMessage::PullFiles {
             repo, number, page, ..
-        } => match RepoName::parse(&repo) {
+        } => match RepoRef::parse(&repo) {
             Some(repo) => files(source, &repo, number, page)
                 .await
                 .map(|(files, more)| ActionOutcome::PullFiles { files, more }),
             None => Err(GithubError::BadRepo),
         },
-        ClientMessage::PullComments { repo, number, .. } => match RepoName::parse(&repo) {
+        ClientMessage::PullComments { repo, number, .. } => match RepoRef::parse(&repo) {
             Some(repo) => comments(source, &repo, number)
                 .await
                 .map(|comments| ActionOutcome::PullComments { comments }),
             None => Err(GithubError::BadRepo),
         },
-        ClientMessage::PullChecks { repo, number, .. } => match RepoName::parse(&repo) {
+        ClientMessage::PullChecks { repo, number, .. } => match RepoRef::parse(&repo) {
             Some(repo) => match source.pull(&repo, number).await {
                 Ok(pull) => {
                     let (state, checks) = shown_checks(source, &repo, &pull).await;
@@ -98,7 +99,7 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
             expect_sha,
             ..
         } => {
-            let Some(repo) = RepoName::parse(&repo) else {
+            let Some(repo) = RepoRef::parse(&repo) else {
                 return refused(&GithubError::BadRepo);
             };
             let user = secrets::github_user().await;
@@ -120,14 +121,14 @@ fn refused_in(reason: &str) -> ActionOutcome {
 }
 
 /// The repository of `project`, where it's on GitHub.
-fn project_repo(hub: &Hub, project: ProjectId) -> Option<RepoName> {
+fn project_repo(hub: &Hub, project: ProjectId) -> Option<RepoRef> {
     hub.get(&EntityKey::Project(project))
         .and_then(|entity| match entity {
             Entity::Project(project) => project.repo,
             _ => None,
         })
         .as_deref()
-        .and_then(RepoName::parse)
+        .and_then(RepoRef::parse)
 }
 
 /// Every PR linked to an agent on this device, and the agent.
@@ -143,15 +144,15 @@ fn links(hub: &Hub) -> Vec<(AgentId, PullLink)> {
 }
 
 /// Whether `key` is PR `number` in `repo`.
-fn is(key: &PullKey, repo: &RepoName, number: u64) -> bool {
-    key.number == number && RepoName::parse(&key.repo).as_ref() == Some(repo)
+fn is(key: &PullKey, repo: &RepoRef, number: u64) -> bool {
+    key.number == number && RepoRef::parse(&key.repo).as_ref() == Some(repo)
 }
 
 /// The agents PR `number` in `repo` is linked to, and the snapshot the
 /// watcher read of it last.
 fn linked<'a>(
     links: &'a [(AgentId, PullLink)],
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
 ) -> (Vec<AgentId>, Option<&'a PullSnapshot>) {
     let mut agents = Vec::new();
@@ -169,7 +170,7 @@ fn linked<'a>(
 /// and reviews, or the closed and merged ones linked to agents here.
 pub async fn list(
     source: &dyn PullSource,
-    repo: &RepoName,
+    repo: &RepoRef,
     state: PullListState,
     links: &[(AgentId, PullLink)],
 ) -> Result<Vec<PullSummary>, GithubError> {
@@ -231,7 +232,7 @@ pub async fn list(
 /// A PR for the viewer.
 pub async fn detail(
     source: &dyn PullSource,
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
     links: &[(AgentId, PullLink)],
 ) -> Result<PullDetail, GithubError> {
@@ -261,7 +262,7 @@ pub async fn detail(
 /// A page of the files a PR changes, and whether there are more.
 pub async fn files(
     source: &dyn PullSource,
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
     page: u32,
 ) -> Result<(Vec<PullFile>, bool), GithubError> {
@@ -291,7 +292,7 @@ pub async fn files(
 /// first.
 pub async fn comments(
     source: &dyn PullSource,
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
 ) -> Result<Vec<PullComment>, GithubError> {
     let (comments, reviews) =
@@ -303,7 +304,7 @@ pub async fn comments(
 /// branch where its settings can be read.
 pub async fn branches(
     source: &dyn PullSource,
-    repo: &RepoName,
+    repo: &RepoRef,
 ) -> Result<ActionOutcome, GithubError> {
     let (branches, settings) = tokio::join!(source.branches(repo), source.settings(repo));
     Ok(ActionOutcome::Branches {
@@ -317,7 +318,7 @@ pub async fn branches(
 pub async fn act(
     source: &dyn PullSource,
     user: Result<UserToken, GithubError>,
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
     action: PullAction,
     expect_sha: &str,
@@ -358,7 +359,7 @@ enum Acted {
 async fn merge(
     source: &dyn PullSource,
     user: &UserToken,
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
     method: MergeMethod,
     expect_sha: &str,
@@ -374,7 +375,7 @@ async fn merge(
 async fn approve(
     source: &dyn PullSource,
     user: &UserToken,
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
     expect_sha: &str,
 ) -> Result<Acted, String> {
@@ -399,7 +400,7 @@ async fn approve(
     }
 }
 
-fn key(repo: &RepoName, number: u64) -> PullKey {
+fn key(repo: &RepoRef, number: u64) -> PullKey {
     maxhq_core::pulls::key(&repo.key(), number)
 }
 
@@ -424,7 +425,7 @@ fn review(review: &Review) -> Option<PullReview> {
 /// they couldn't be read.
 pub async fn shown_checks(
     source: &dyn PullSource,
-    repo: &RepoName,
+    repo: &RepoRef,
     pull: &Pull,
 ) -> (ChecksState, Vec<PullCheck>) {
     match read::head_checks(source, repo, pull).await {

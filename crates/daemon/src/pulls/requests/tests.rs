@@ -12,8 +12,8 @@ use crate::pulls::source::{
     CheckRun, CheckRuns, Comment, File, RepoSettings, Run, Runs, Status, Statuses,
 };
 
-fn repo() -> RepoName {
-    RepoName::parse("owner/repo").unwrap()
+fn repo() -> RepoRef {
+    RepoRef::parse("owner/repo").unwrap()
 }
 
 fn you() -> Result<UserToken, GithubError> {
