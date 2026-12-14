@@ -25,6 +25,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::git::find_checkout;
 use maxhq_core::names;
 use maxhq_core::store::Store;
@@ -663,15 +664,19 @@ impl Hub {
         let project = names::project(device, &root, remote);
         self.apply([
             Change::Upsert {
-                value: Entity::Project(Project {
-                    id: project.id,
-                    name: project.name,
-                    repo: checkout.and_then(|c| c.remote),
-                    default_vendor: None,
-                    default_account: None,
-                    default_workspace: None,
-                    forge: None,
-                    web_url: None,
+                value: Entity::Project({
+                    let repo = checkout.and_then(|c| c.remote);
+                    let (forge, web_url) = forge_of(repo.as_deref());
+                    Project {
+                        id: project.id,
+                        name: project.name,
+                        repo,
+                        default_vendor: None,
+                        default_account: None,
+                        default_workspace: None,
+                        forge,
+                        web_url,
+                    }
                 }),
             },
             Change::Upsert {
@@ -943,6 +948,27 @@ impl Hub {
     /// What `pick` takes from each entity.
     pub fn pick<T>(&self, pick: impl FnMut(&Entity) -> Option<T>) -> Vec<T> {
         self.lock().store.entities().filter_map(pick).collect()
+    }
+
+    /// Shows each project's forge and page as this device reads its remote
+    /// now, such as once you signed in to a GitLab of your own here.
+    pub fn refresh_forges(&self) {
+        let changed: Vec<Change> = self.pick(|entity| match entity {
+            Entity::Project(project) => {
+                let (forge, web_url) = forge_of(project.repo.as_deref());
+                (project.forge != forge || project.web_url != web_url).then(|| Change::Upsert {
+                    value: Entity::Project(Project {
+                        forge,
+                        web_url,
+                        ..project.clone()
+                    }),
+                })
+            }
+            _ => None,
+        });
+        if !changed.is_empty() {
+            self.apply(changed);
+        }
     }
 
     /// Every lead agent, as [`Hub::reported`] gives it.
@@ -1353,9 +1379,62 @@ impl State {
     }
 }
 
+/// The forge a project's remote is on and its page there, as this device
+/// reads it, or none for a host it doesn't read.
+fn forge_of(repo: Option<&str>) -> (Option<Forge>, Option<String>) {
+    match repo.and_then(RepoRef::parse) {
+        Some(repo) => (Some(repo.forge()), Some(repo.web_url())),
+        None => (None, None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_names_its_forge_once_its_host_is_known() {
+        assert_eq!(
+            forge_of(Some("git@gitlab.com:group/app.git")),
+            (
+                Some(Forge::Gitlab),
+                Some("https://gitlab.com/group/app".to_owned())
+            )
+        );
+        assert_eq!(
+            forge_of(Some("https://github.com/octo/app.git")).0,
+            Some(Forge::Github)
+        );
+        let own = "git@code.hub-forges.test:team/app.git";
+        assert_eq!(forge_of(Some(own)), (None, None));
+        let hub = hub();
+        let project = ProjectId::derive("app");
+        hub.apply([Change::Upsert {
+            value: Entity::Project(Project {
+                id: project,
+                name: "app".into(),
+                repo: Some(own.into()),
+                default_vendor: None,
+                default_account: None,
+                default_workspace: None,
+                forge: None,
+                web_url: None,
+            }),
+        }]);
+        let known = maxhq_core::forge::Known::new();
+        known.set([
+            maxhq_core::forge::KnownHost::gitlab("https://code.hub-forges.test/gitlab").unwrap(),
+        ]);
+        hub.refresh_forges();
+        let Some(Entity::Project(project)) = hub.get(&EntityKey::Project(project)) else {
+            panic!("the project went");
+        };
+        assert_eq!(project.forge, Some(Forge::Gitlab));
+        assert_eq!(
+            project.web_url.as_deref(),
+            Some("https://code.hub-forges.test/gitlab/team/app")
+        );
+    }
     use maxhq_protocol::attention::{AttentionEvent, AttentionKind};
     use maxhq_protocol::ids::{AttentionId, BootId, DeviceId};
     use maxhq_protocol::model::{AgentLink, Control, Vendor};

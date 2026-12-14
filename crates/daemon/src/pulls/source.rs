@@ -6,7 +6,8 @@
 //! that forge's API and answers in MaxHQ's own terms, and [`Forges`] picks
 //! the one for a repository's forge. So the watcher, the app's requests and
 //! the agent tools work on a [`RepoRef`] and never name a forge. GitHub's
-//! source is [`super::github::Github`].
+//! source is [`super::github::Github`], and GitLab's is
+//! [`super::gitlab::Gitlab`].
 
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ use maxhq_protocol::pulls::{
 use maxhq_protocol::time::Timestamp;
 
 use super::github::{Github, GithubPulls};
+use super::gitlab::{Gitlab, GitlabReads};
 use crate::forge::{self, ForgeError};
 use crate::secrets::UserToken;
 
@@ -208,9 +210,25 @@ pub fn forges(github: Arc<dyn GithubPulls>) -> Arc<dyn PullSource> {
     })
 }
 
+/// The pull requests of GitHub, read through `github`, and of the GitLab
+/// hosts `gitlab` reads.
+pub fn forges_with(
+    github: Arc<dyn GithubPulls>,
+    gitlab: Arc<dyn GitlabReads>,
+) -> Arc<dyn PullSource> {
+    Arc::new(Forges {
+        github: Arc::new(Github(github)),
+        gitlab: Some(Arc::new(Gitlab(gitlab))),
+    })
+}
+
 /// This device's pull requests on every forge, once its secrets are open.
 pub fn here() -> Option<Arc<dyn PullSource>> {
-    crate::secrets::github_pulls().map(forges)
+    let github = crate::secrets::github_pulls()?;
+    Some(match crate::secrets::gitlab_reads() {
+        Some(gitlab) => forges_with(github, gitlab),
+        None => forges(github),
+    })
 }
 
 impl Forges {

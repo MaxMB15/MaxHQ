@@ -62,10 +62,9 @@ pub fn not_a_repo() -> ForgeError {
 pub async fn you(repo: &RepoRef) -> Result<UserToken, ForgeError> {
     match repo.forge() {
         Forge::Github => secrets::github_user().await.map_err(ForgeError::from),
-        Forge::Gitlab => Err(ForgeError::NoReader(format!(
-            "This device isn't signed in to {}. Sign in to it in Settings to merge and approve here.",
-            repo.host()
-        ))),
+        Forge::Gitlab => secrets::gitlab_user(repo.host())
+            .await
+            .map_err(ForgeError::from),
     }
 }
 
@@ -73,10 +72,7 @@ pub async fn you(repo: &RepoRef) -> Result<UserToken, ForgeError> {
 pub fn unread(repo: &RepoRef) -> ForgeError {
     match repo.forge() {
         Forge::Github => no_reader(),
-        Forge::Gitlab => ForgeError::NoReader(format!(
-            "This device isn't signed in to {}, and glab isn't either. Sign in to it in Settings.",
-            repo.host()
-        )),
+        Forge::Gitlab => secrets::GitlabError::NotSignedIn(repo.host().to_owned()).into(),
     }
 }
 

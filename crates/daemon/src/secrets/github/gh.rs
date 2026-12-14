@@ -206,12 +206,19 @@ fn command(program: &Path, args: &[String]) -> Command {
 
 /// Runs `program` and waits for it, up to `timeout`.
 async fn run(program: &Path, args: &[String], timeout: Duration) -> Result<Ran, RunError> {
-    let child = command(program, args)
-        .spawn()
-        .map_err(|err| match err.kind() {
-            std::io::ErrorKind::NotFound => RunError::Missing,
-            _ => RunError::Failed(format!("it wouldn't start: {err}")),
-        })?;
+    run_cli(command(program, args), timeout).await
+}
+
+/// Runs `command` and waits for it, up to `timeout`. `glab` runs this way
+/// too.
+pub(in crate::secrets) async fn run_cli(
+    mut command: Command,
+    timeout: Duration,
+) -> Result<Ran, RunError> {
+    let child = command.spawn().map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => RunError::Missing,
+        _ => RunError::Failed(format!("it wouldn't start: {err}")),
+    })?;
     // Dropping the child on a timeout stops it.
     let output = tokio::time::timeout(timeout, child.wait_with_output())
         .await
@@ -265,41 +272,53 @@ fn read(ran: &Ran) -> Result<Fetched<Value>, GithubError> {
     }))
 }
 
-/// A reply as `--include` prints it.
-struct Reply<'a> {
-    status: u16,
-    reason: &'a str,
+/// A reply as `--include` prints it, as `glab` does too.
+pub(in crate::secrets) struct Reply<'a> {
+    pub(in crate::secrets) status: u16,
+    pub(in crate::secrets) reason: &'a str,
     etag: Option<String>,
-    body: &'a [u8],
+    headers: Vec<(&'a str, &'a str)>,
+    pub(in crate::secrets) body: &'a [u8],
 }
 
 impl<'a> Reply<'a> {
     /// Splits `out` into its status line, headers and body, or none when
     /// it doesn't start with a status line.
-    fn split(out: &'a [u8]) -> Option<Self> {
+    pub(in crate::secrets) fn split(out: &'a [u8]) -> Option<Self> {
         let (first, mut rest) = line(out)?;
         let mut words = first.strip_prefix("HTTP/")?.splitn(3, ' ');
         let status = words.nth(1)?.parse().ok()?;
         let reason = words.next().unwrap_or_default();
         let mut etag = None;
+        let mut headers = Vec::new();
         loop {
             let (header, after) = line(rest)?;
             rest = after;
             if header.is_empty() {
                 break;
             }
-            if let Some((name, value)) = header.split_once(':')
-                && name.trim().eq_ignore_ascii_case("etag")
-            {
-                etag = Some(value.trim().to_owned());
+            if let Some((name, value)) = header.split_once(':') {
+                if name.trim().eq_ignore_ascii_case("etag") {
+                    etag = Some(value.trim().to_owned());
+                }
+                headers.push((name.trim(), value.trim()));
             }
         }
         Some(Self {
             status,
             reason,
             etag,
+            headers,
             body: rest,
         })
+    }
+
+    /// The value of the header `name`, whatever its case.
+    pub(in crate::secrets) fn header(&self, name: &str) -> Option<&'a str> {
+        self.headers
+            .iter()
+            .find(|(seen, _)| seen.eq_ignore_ascii_case(name))
+            .map(|(_, value)| *value)
     }
 }
 

@@ -27,6 +27,17 @@ pub fn client(proxies: bool) -> Result<Client, String> {
         .map_err(|err| describe(&err))
 }
 
+/// A client, as [`client`] builds it, that also trusts the CA certificate
+/// `ca`, as PEM, besides the system's roots.
+pub fn client_trusting(proxies: bool, ca: Option<&[u8]>) -> Result<Client, String> {
+    let mut builder = builder(proxies).http1_only();
+    if let Some(ca) = ca {
+        let certificate = reqwest::Certificate::from_pem(ca).map_err(|err| describe(&err))?;
+        builder = builder.tls_certs_merge([certificate]);
+    }
+    builder.build().map_err(|err| describe(&err))
+}
+
 /// A client that speaks only HTTP/2, as APNs does, through the proxy the
 /// environment names unless `proxies` is false.
 pub fn http2_client(proxies: bool) -> Result<Client, String> {

@@ -42,7 +42,16 @@ const NO_AGENT: &str = "Only an agent has pull requests.";
 
 /// A PR as its forge names it: "PR #12" on GitHub, "MR !12" on GitLab.
 fn named(repo: &RepoRef, number: u64) -> String {
-    match repo.forge() {
+    forge_named(repo.forge(), number)
+}
+
+/// The PR `key` names as its forge does.
+fn named_key(key: &PullKey) -> String {
+    forge_named(key.forge, key.number)
+}
+
+fn forge_named(forge: maxhq_core::forge::Forge, number: u64) -> String {
+    match forge {
         maxhq_core::forge::Forge::Github => format!("PR #{number}"),
         maxhq_core::forge::Forge::Gitlab => format!("MR !{number}"),
     }
@@ -285,8 +294,8 @@ impl Manager {
             if let Some(watching) = link.watch.take() {
                 let report = read.evaluate(&watching, link.snapshot.as_ref(), self.clock.wall());
                 if !report.changes.is_empty() {
-                    let text = watch::message(
-                        read.key.number,
+                    let text = watch::message_named(
+                        &named_key(&read.key),
                         &read.url,
                         &read.snapshot.base,
                         &read.snapshot.head_sha,

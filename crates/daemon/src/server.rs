@@ -988,15 +988,39 @@ impl Connection {
                 self.outcome(key, secrets::check_github_sign_in(sign_in))
                     .await
             }
-            ClientMessage::BeginForgeSignIn { key, .. }
-            | ClientMessage::CancelForgeSignIn { key, .. }
-            | ClientMessage::CheckForgeSignIn { key, .. }
-            | ClientMessage::SetForgeToken { key, .. }
-            | ClientMessage::ForgetForgeSignIn { key, .. } => {
-                let refused = ActionOutcome::Refused {
-                    reason: "This device doesn't sign in to GitLab yet.".to_owned(),
-                };
-                self.outcome(key, refused).await
+            ClientMessage::BeginForgeSignIn {
+                key,
+                forge,
+                host,
+                setup,
+            } => {
+                let begin = secrets::begin_forge_sign_in(forge, host, setup);
+                self.answer_when(key, tokio::spawn(begin));
+                Ok(())
+            }
+            ClientMessage::CancelForgeSignIn { key, sign_in } => {
+                self.outcome(key, secrets::cancel_forge_sign_in(sign_in))
+                    .await
+            }
+            ClientMessage::CheckForgeSignIn { key, sign_in } => {
+                self.outcome(key, secrets::check_forge_sign_in(sign_in))
+                    .await
+            }
+            ClientMessage::SetForgeToken {
+                key,
+                forge,
+                host,
+                token,
+                setup,
+            } => {
+                let set = secrets::set_forge_token(forge, host, token, setup);
+                self.answer_when(key, tokio::spawn(set));
+                Ok(())
+            }
+            ClientMessage::ForgetForgeSignIn { key, forge, host } => {
+                let forget = move || secrets::forget_forge_sign_in(forge, &host);
+                self.answer_when(key, tokio::task::spawn_blocking(forget));
+                Ok(())
             }
             // These read GitHub, or merge and approve as you, so they run
             // as tasks of their own.
@@ -2011,8 +2035,7 @@ impl Connection {
                 terminals: self.sessions.terminals().is_some(),
                 // Handles every model action once local models run.
                 local_models: crate::local_models::running(),
-                // On once GitLab's merge requests are read here.
-                gitlab: false,
+                gitlab: true,
             },
             challenge: self.challenge.map(|challenge| challenge.encode()),
         }
@@ -4542,6 +4565,7 @@ pub(crate) mod tests {
         let served = serve();
         let (mut client, hello) = TestClient::greeted(&served.socket).await;
         assert!(hello.capabilities.pulls && hello.capabilities.github_user);
+        assert!(hello.capabilities.gitlab);
         let asks = [
             ClientMessage::BeginGithubSignIn {
                 key: IdempotencyKey::derive("sign in"),
@@ -4553,11 +4577,17 @@ pub(crate) mod tests {
                 host: None,
                 number: 12,
             },
+            ClientMessage::BeginForgeSignIn {
+                key: IdempotencyKey::derive("gitlab"),
+                forge: maxhq_protocol::forge::Forge::Gitlab,
+                host: "gitlab.com".into(),
+                setup: maxhq_protocol::gitlab::ForgeHostSetup::default(),
+            },
         ];
-        // The sign-in waits for the secret store, which this test never
+        // The sign-ins wait for the secret store, which this test never
         // opens, and without it there's no App to read the PR with.
         let no_app = crate::secrets::GithubError::NoApp.to_string();
-        let reasons = ["not yet", no_app.as_str()];
+        let reasons = ["not yet", no_app.as_str(), "not yet"];
         for (ask, reason) in asks.iter().zip(reasons) {
             client.send(ask).await;
             let ServerMessage::ActionResult {
