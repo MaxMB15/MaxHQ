@@ -11,8 +11,10 @@
 // Done, Remind me in an hour, and Can't do it with a field for why; one
 // that asks for a value has a field for it in place of Done, one that asks
 // for a secret only opens the app, since a secret is never typed in a
-// notification, and an optional one offers its fallback. None of these
-// approves anything. Each button waits for the phone to be unlocked.
+// notification, and an optional one offers its fallback. A run that waits
+// for your review has no buttons yet: a tap opens its card, since a
+// notification shows only part of the run. None of these approves
+// anything. Each button waits for the phone to be unlocked.
 
 import { t } from "@maxhq/shared/i18n";
 
@@ -28,6 +30,9 @@ import {
 	PERMISSION_CATEGORY,
 	REACH_CATEGORY,
 } from "@maxhq/shared/push/push";
+
+/** The category maxd gives a push about a run that waits for your review. */
+export const RUN_GATE_CATEGORY = "run-gate";
 
 /** A category's ID and its buttons, as expo-notifications sets them. */
 export type PushCategory = {
@@ -83,6 +88,7 @@ export const pushCategories = (opensApp: boolean): PushCategory[] => {
 		{ id: ACTION_CATEGORIES.value, actions: [send, remind, cant] },
 		{ id: ACTION_CATEGORIES.secret, actions: [open, remind] },
 		{ id: ACTION_CATEGORIES.optional, actions: [done, fallback, remind] },
+		{ id: RUN_GATE_CATEGORY, actions: [] },
 	];
 };
 

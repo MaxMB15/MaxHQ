@@ -22,6 +22,7 @@ import {
 	type PushKind,
 	type PushService,
 	type PushToken,
+	RUN_GATES_SINCE,
 	type RunGateId,
 	type Timestamp,
 	type ValueAsk,
@@ -30,7 +31,7 @@ import {
 import { FOR_HOUR_ID } from "../agent-access/time-limit";
 import { approvalChoices } from "../agent-view/answer";
 import type { ActionResult } from "../data/source";
-import { agentSynced } from "../status/reach";
+import { agentSynced, linkSynced } from "../status/reach";
 import { inboxOf, isCleared } from "../view/inbox";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
@@ -505,11 +506,37 @@ const pushOver = (view: ViewState, id: string, target: PushTarget): boolean => {
 };
 
 /**
+ * Whether a run that waited for your review has moved on: its gate is gone
+ * from the view, and a device that watches has synced since, so the gate's
+ * absence is news rather than a link that hasn't caught up. With no device
+ * saying it watches, any whose maxd can watch counts.
+ */
+const gateOver = (view: ViewState, gate: RunGateId, now: Timestamp): boolean => {
+	if (view.tables.run_gate.has(gate)) return false;
+	const watching = all(view, "run_gate_watch")
+		.filter((watch) => watch.state === "watching")
+		.map((watch) => watch.device);
+	const devices =
+		watching.length > 0
+			? watching
+			: all(view, "device_link").flatMap((link) =>
+					link.device !== null && (link.protocol ?? 0) >= RUN_GATES_SINCE
+						? [link.device]
+						: []
+				);
+	return devices.some((device) => {
+		const link = linkForDevice(view, device);
+		return link !== undefined && linkSynced(link, now);
+	});
+};
+
+/**
  * The notifications that are done with: every one for the agent on
  * screen, and each whose prompt or finished turn is over, as the bell
- * clears them on any screen. It counts as over only once its agent's
- * device has synced, so a phone that can't reach the device, or hasn't
- * heard from it yet, keeps it.
+ * clears them on any screen, and each about a run that waited for your
+ * review once it moved on. It counts as over only once the device that
+ * would say otherwise has synced, so a phone that can't reach it, or
+ * hasn't heard from it yet, keeps it.
  */
 export const handledNotifications = (
 	presented: readonly Presented[],
@@ -519,6 +546,8 @@ export const handledNotifications = (
 ): string[] =>
 	presented.flatMap(({ id, target }) => {
 		if (!target) return [];
+		const gate = runGateOf(target);
+		if (gate !== null) return gateOver(view, gate, now) ? [id] : [];
 		if (target.agent === shown) return [id];
 		return pushOver(view, id, target) && agentSynced(view, target.agent, now) ? [id] : [];
 	});

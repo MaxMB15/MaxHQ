@@ -3,7 +3,8 @@
 
 // Push on the phone: gives the token to the core, tells the core which
 // agent and dispatcher conversation are on screen, and opens or answers
-// what a push is about.
+// what a push is about. A push about a run that waits for your review
+// opens the inbox at its card.
 // Deny, a reach request's Allow once, and an action's buttons with what
 // you typed in their field, answer in place, once the phone is unlocked
 // (deny.ts, categories.ts). iOS wakes
@@ -27,7 +28,6 @@ import { createStore } from "zustand";
 
 import type { AgentId } from "@maxhq/shared/bindings";
 import {
-	aboutAccount,
 	handledNotifications,
 	heardLive,
 	type Presented,
@@ -40,11 +40,13 @@ import {
 import { SYNC_GRACE_MS } from "@maxhq/shared/status/reach";
 
 import type { Screens } from "../navigation";
+import { focusGate } from "../features/attention/run-gate-focus";
 import { type Services, useServices } from "../services";
 import { platform } from "../platform";
 import { withBackgroundTime } from "./background";
 import { answersInPlace, pushCategories } from "./categories";
 import { makeChannels } from "./channels";
+import { pushOpens } from "./open-target";
 import { answerInPlace, holdServices } from "./deny";
 import { pushStore } from "./kinds";
 import { checkPermission, pushTopic } from "./permission";
@@ -64,14 +66,27 @@ const READY_TRIES = 50;
 const READY_EVERY_MS = 100;
 
 /**
- * Opens the agent once the navigation is up, as after a cold start, or
- * Usage for a push about an account.
+ * Opens the agent once the navigation is up, as after a cold start, Usage
+ * for a push about an account, or the inbox at a run gate's card for a
+ * push about a run that waits for your review.
  */
 const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 	if (pushNavigation.isReady()) {
-		const { agent, attention } = target;
-		if (aboutAccount(target)) pushNavigation.navigate("Usage");
-		else pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });
+		const opens = pushOpens(target);
+		switch (opens.screen) {
+			case "Inbox":
+				focusGate(opens.gate);
+				pushNavigation.navigate("Inbox");
+				break;
+			case "Usage":
+				pushNavigation.navigate("Usage");
+				break;
+			case "Agent": {
+				const { agent, attention } = opens;
+				pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });
+				break;
+			}
+		}
 	} else if (tries > 0) {
 		setTimeout(() => openAgent(target, tries - 1), READY_EVERY_MS);
 	}

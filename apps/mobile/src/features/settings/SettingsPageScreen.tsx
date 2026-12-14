@@ -4,15 +4,17 @@
 // A page Settings opens, as the desktop's App group has them: the agent
 // list's shelves and snooze options, the composer, the port prompts above
 // the conversation, notifications, the prompts' colors and timing, the
-// dispatcher, the agent tools, and memory. The agent list's, the prompts'
-// and memory's settings stay on this phone; the others keep where they
-// kept before.
+// runs that wait for your review, the dispatcher, the agent tools, and
+// memory. The agent list's, the prompts' and memory's settings stay on
+// this phone; Approvals saves on the devices that watch; the others keep
+// where they kept before.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { ScrollView, StyleSheet } from "react-native";
 
 import { PROMPT_PREF_WORDS } from "@maxhq/shared/actions/settings";
+import { RUN_GATE_SETTING_WORDS } from "@maxhq/shared/run-gates/settings";
 
 import type { Screens, ScreenProps } from "../../navigation";
 import { PushSection } from "../../push/PushSection";
@@ -26,6 +28,7 @@ import { SendSection } from "../agent/SendSection";
 import { DispatcherSection } from "../dispatcher/DispatcherSection";
 import { keepInboxPrefs, useInboxPrefs } from "../inbox/prefs";
 import { AgentToolsPage } from "./AgentTools";
+import { ApprovalsSection } from "./ApprovalsSection";
 import { LingerSection } from "./LingerSection";
 import { PromptsSection } from "./PromptsSection";
 import { SnoozeOptions } from "./SnoozeOptions";
@@ -48,6 +51,8 @@ export const settingsPageTitle = (
 			return t("Notifications");
 		case "prompts":
 			return PROMPT_PREF_WORDS.group;
+		case "approvals":
+			return RUN_GATE_SETTING_WORDS.group;
 		case "dispatcher":
 			return t("Dispatcher");
 		case "agent-tools":
@@ -93,6 +98,8 @@ const Body = ({ page }: { page: SettingsPage }) => {
 			return <PushSection />;
 		case "prompts":
 			return <PromptsSection />;
+		case "approvals":
+			return <ApprovalsSection />;
 		case "dispatcher":
 			return <DispatcherSection />;
 		case "agent-tools":

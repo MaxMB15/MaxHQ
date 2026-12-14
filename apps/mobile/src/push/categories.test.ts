@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { isAccessPush } from "@maxhq/shared/push/push";
 
-import { answersInPlace, pushCategories } from "./categories";
+import { answersInPlace, pushCategories, RUN_GATE_CATEGORY } from "./categories";
 
 describe("pushCategories", () => {
 	it("gives a permission push Deny, and a reach request Allow once and Deny", () => {
@@ -72,6 +72,11 @@ describe("pushCategories", () => {
 			["action-fallback", "Use the fallback now", undefined],
 			remind,
 		]);
+	});
+
+	it("gives a run that waits for your review no buttons, so a tap opens its card", () => {
+		const gate = pushCategories(false).find((category) => category.id === RUN_GATE_CATEGORY);
+		expect(gate).toEqual({ id: "run-gate", actions: [] });
 	});
 
 	it("waits for the unlock on every button, and opens the app where it must", () => {

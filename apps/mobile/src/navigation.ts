@@ -61,6 +61,7 @@ export type Screens = {
 			| "above-conversation"
 			| "notifications"
 			| "prompts"
+			| "approvals"
 			| "dispatcher"
 			| "agent-tools"
 			| "memory";

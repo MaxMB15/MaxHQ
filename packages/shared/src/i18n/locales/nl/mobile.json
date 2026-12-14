@@ -651,5 +651,21 @@
 	"A color as #rrggbb, such as {{sample}}.": "Een kleur als #rrggbb, zoals {{sample}}.",
 	"On this phone only. The Mac keeps its own.": "Alleen op deze telefoon. De Mac heeft zijn eigen.",
 	"Each device's own timing for actions is in its settings.": "De eigen tijden van elk apparaat voor acties staan in de instellingen ervan.",
-	"When Later's choice for tomorrow brings an action back.": "Wanneer de keuze voor morgen bij Later een actie terugbrengt."
+	"When Later's choice for tomorrow brings an action back.": "Wanneer de keuze voor morgen bij Later een actie terugbrengt.",
+	"+{{count, number}} more_one": "+{{count, number}} meer",
+	"+{{count, number}} more_other": "+{{count, number}} meer",
+	"Tag or branch": "Tag of branch",
+	"Commit": "Commit",
+	"Environment": "Omgeving",
+	"Reviewers": "Beoordelaars",
+	"Jobs": "Jobs",
+	"Waiting for": "Wacht al",
+	"Run waiting for your review: {{title}}": "Run die op jouw beoordeling wacht: {{title}}",
+	"Found by {{device}}": "Gevonden door {{device}}",
+	"Opens the run on GitHub, where you approve or reject it": "Opent de run op GitHub, waar je hem goedkeurt of afwijst",
+	"Now {{device}}, which holds your GitHub sign-in": "Nu {{device}}, dat je GitHub-aanmelding heeft",
+	"{{device}}: {{reason}}": "{{device}}: {{reason}}",
+	"No device here can watch for runs that wait yet. Update maxd first.": "Nog geen apparaat hier kan runs in de gaten houden die wachten. Werk eerst maxd bij.",
+	"{{hint}} On {{device}}.": "{{hint}} Op {{device}}.",
+	"Mute {{repo}}": "{{repo}} dempen"
 }
