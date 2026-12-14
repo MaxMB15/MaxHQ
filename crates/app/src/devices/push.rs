@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use maxhq_protocol::ids::{AgentId, IdempotencyKey, LinkId};
 use maxhq_protocol::link::LinkState;
-use maxhq_protocol::message::{ActionOutcome, STATUSES_SINCE};
+use maxhq_protocol::message::{ActionOutcome, RUN_GATES_SINCE, STATUSES_SINCE};
 use maxhq_protocol::phones::{PushKind, PushToken};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::ClientMessage;
@@ -182,13 +182,14 @@ impl<L: LinkControl> Core<L> {
         let (Some(mut push), Some(link)) = (token, self.link(id)) else {
             return;
         };
-        // A `maxd` from before updates refuses a token that asks for them.
-        if self
-            .view
-            .read(|merge| protocol(merge, id))
-            .is_some_and(|speaks| speaks < STATUSES_SINCE)
-        {
+        // A `maxd` from before updates, or before runs that wait on you,
+        // refuses a token that asks for them.
+        let speaks = self.view.read(|merge| protocol(merge, id));
+        if speaks.is_some_and(|speaks| speaks < STATUSES_SINCE) {
             push.kinds.retain(|kind| *kind != PushKind::Update);
+        }
+        if speaks.is_some_and(|speaks| speaks < RUN_GATES_SINCE) {
+            push.kinds.retain(|kind| *kind != PushKind::RunGate);
         }
         let action = ClientMessage::SetPushToken {
             key: IdempotencyKey::generate(),
@@ -431,6 +432,36 @@ mod tests {
             [
                 (false, Some(vec![PushKind::Finished, PushKind::Update])),
                 (true, Some(vec![PushKind::Finished])),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_maxd_from_before_run_gates_gets_the_token_without_them() {
+        use maxhq_protocol::message::RUN_GATES_SINCE;
+
+        let registry = Registry::in_memory().unwrap();
+        let old = registry.add("dev@devbox").unwrap();
+        let new = registry.add("dev@ws-alpha").unwrap();
+        let h = harness(registry, None);
+        for spec in [&old, &new] {
+            h.fake.record().up.insert(spec.id);
+        }
+        report_at(&h, &old, connected(), true, Some(RUN_GATES_SINCE - 1));
+        report_at(&h, &new, connected(), true, Some(RUN_GATES_SINCE));
+        h.devices
+            .set_push_token(token(vec![PushKind::NeedsInput, PushKind::RunGate]));
+        wait_until("the token never went", || h.fake.record().calls.len() == 2);
+        let mut given: Vec<_> = sent(&h)
+            .into_iter()
+            .map(|(id, message)| (id == old.id, kinds_of(&message)))
+            .collect();
+        given.sort_by_key(|(old, _)| *old);
+        assert_eq!(
+            given,
+            [
+                (false, Some(vec![PushKind::NeedsInput, PushKind::RunGate])),
+                (true, Some(vec![PushKind::NeedsInput])),
             ]
         );
     }

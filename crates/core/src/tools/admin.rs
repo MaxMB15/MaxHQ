@@ -343,7 +343,10 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // Refuse turns off the cards that let agents ask for more access.
         | S::MissingAccess { .. }
         // Its linked devices switch lets other devices use this one's models.
-        | S::LocalModels { .. } => Risk::Confirm,
+        | S::LocalModels { .. }
+        // Which device watches, and the mutes, decide whether you hear of
+        // a run that waits for your review.
+        | S::RunGates { .. } => Risk::Confirm,
         S::CursorUsage { .. }
         | S::Network { .. }
         | S::ClaudeSetupToken { .. }

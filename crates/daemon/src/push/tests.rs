@@ -633,6 +633,43 @@ async fn a_notice_about_no_agent_goes_at_once_by_the_limit_switch() {
 }
 
 #[tokio::test]
+async fn a_run_that_waits_on_you_goes_time_sensitive_by_its_own_switch() {
+    let mut h = Harness::new().await;
+    h.push
+        .set_token(phone("phone-a"), token(TOKEN_A, &[PushKind::RunGate]));
+    h.push
+        .set_token(phone("phone-b"), token(TOKEN_B, &[PushKind::NeedsInput]));
+    let notification = Notification {
+        id: "run-gate:gate".into(),
+        agent: AgentId::derive("run-gate:gate"),
+        title: "app v0.1.12 waits for macos-signing".into(),
+        subtitle: Some("devbox".into()),
+        body: "6 jobs · Release #58 · started by octo".into(),
+        sound: true,
+    };
+    let about = "run-gate:0199a7c2-0000-7000-8000-000000000009".to_owned();
+    let out = h.push.announced_as(
+        &notification,
+        about.clone(),
+        PushKind::RunGate,
+        Some("run-gate"),
+    );
+    assert_eq!(out.len(), 1, "only the phone that takes approvals");
+    for out in out {
+        assert_eq!(h.push.send(out).await, Sent::Done);
+    }
+    let got = h.fake.take();
+    assert_eq!(got[0].path, format!("/3/device/{TOKEN_A}"));
+    assert_eq!(got[0].headers["apns-collapse-id"], "run-gate:gate");
+    let aps = &got[0].body["aps"];
+    assert_eq!(aps["thread-id"], about);
+    assert_eq!(aps["category"], "run-gate");
+    assert_eq!(aps["sound"], "default");
+    assert_eq!(aps["interruption-level"], "time-sensitive");
+    assert!(got[0].body.get("e").is_none(), "no prompt to answer");
+}
+
+#[tokio::test]
 async fn push_follows_each_phones_switches() {
     let mut h = Harness::new().await;
     h.push

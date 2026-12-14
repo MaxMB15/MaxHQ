@@ -248,6 +248,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "ACTION_DEFAULTS",
             maxhq_protocol::actions::ActionSettings::default(),
         )
+        .constant("RUN_GATES_SINCE", maxhq_protocol::message::RUN_GATES_SINCE)
+        .constant(
+            "RUN_GATE_DEFAULTS",
+            maxhq_protocol::run_gates::RunGateSettings::default(),
+        )
+        .constant(
+            "RUN_GATE_EVERY_MIN",
+            maxhq_protocol::run_gates::RUN_GATE_EVERY.0,
+        )
+        .constant(
+            "RUN_GATE_EVERY_MAX",
+            maxhq_protocol::run_gates::RUN_GATE_EVERY.1,
+        )
 }
 
 /// The exporter settings for the generated file.

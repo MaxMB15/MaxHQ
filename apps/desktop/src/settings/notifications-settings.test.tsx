@@ -89,6 +89,7 @@ describe("the Notifications page", () => {
 		for (const name of [
 			"Show notifications",
 			"Needs input",
+			"Approvals",
 			"Error",
 			"Finished",
 			"Updates",
@@ -105,9 +106,13 @@ describe("the Notifications page", () => {
 		await renderPage();
 		await toggle("Finished");
 		await waitFor(() =>
-			expect(held.kinds).toEqual(["needs_input", "error", "update", "limit"])
+			expect(held.kinds).toEqual(["needs_input", "run_gate", "error", "update", "limit"])
 		);
 		await toggle("Updates");
+		await waitFor(() =>
+			expect(held.kinds).toEqual(["needs_input", "run_gate", "error", "limit"])
+		);
+		await toggle("Approvals");
 		await waitFor(() => expect(held.kinds).toEqual(["needs_input", "error", "limit"]));
 		await toggle("Sound for other alerts");
 		await waitFor(() => expect(held.other_sound).toBe(true));
@@ -132,7 +137,7 @@ describe("the Notifications page", () => {
 			expect(screen.getByRole("switch", { name })).toHaveAttribute("data-disabled");
 		}
 		// The kinds stay as they were, for when it comes back on.
-		expect(held.kinds).toHaveLength(5);
+		expect(held.kinds).toHaveLength(6);
 	});
 
 	it("sends a test notification", async () => {

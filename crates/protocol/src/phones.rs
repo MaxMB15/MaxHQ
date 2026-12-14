@@ -178,6 +178,11 @@ pub enum PushKind {
     /// before [`crate::message::STATUSES_SINCE`] never lists it, and a
     /// `maxd` from before refuses a token that does.
     Update,
+    /// A forge's run waits on your review, such as a release at its
+    /// signing step. A phone from before
+    /// [`crate::message::RUN_GATES_SINCE`] never lists it, and a `maxd`
+    /// from before refuses a token that does.
+    RunGate,
 }
 
 impl Phone {
@@ -186,6 +191,9 @@ impl Phone {
     pub fn for_protocol(&mut self, protocol: u32) {
         if protocol < crate::message::STATUSES_SINCE {
             self.push.retain(|kind| *kind != PushKind::Update);
+        }
+        if protocol < crate::message::RUN_GATES_SINCE {
+            self.push.retain(|kind| *kind != PushKind::RunGate);
         }
     }
 }

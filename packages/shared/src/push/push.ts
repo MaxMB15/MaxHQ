@@ -22,6 +22,7 @@ import {
 	type PushKind,
 	type PushService,
 	type PushToken,
+	type RunGateId,
 	type Timestamp,
 	type ValueAsk,
 	type ValueKind,
@@ -71,6 +72,17 @@ export const PUSH_KINDS: readonly PushKindInfo[] = [
 				: t(
 						"A permission, a question or a secret. Open it to answer. Deny also works from the lock screen."
 					);
+		},
+	},
+	{
+		kind: "run_gate",
+		get label() {
+			return t("Approvals");
+		},
+		get detail() {
+			return t(
+				"A run waits for your review on GitHub, such as a release at its signing step. Open it to see the run."
+			);
 		},
 	},
 	{
@@ -286,6 +298,13 @@ const ACCOUNT_PUSH = "account:";
 
 /** Whether a push is about an account rather than an agent, so a tap opens Usage. */
 export const aboutAccount = (target: PushTarget): boolean => target.agent.startsWith(ACCOUNT_PUSH);
+
+/** How maxd names what a push about a run that waits for your review points at. */
+const RUN_GATE_PUSH = "run-gate:";
+
+/** The run gate a push is about, so a tap opens its card, or null for one about something else. */
+export const runGateOf = (target: PushTarget): RunGateId | null =>
+	target.agent.startsWith(RUN_GATE_PUSH) ? target.agent.slice(RUN_GATE_PUSH.length) : null;
 
 /** The payload of the note that stands in for a button whose answer didn't go. */
 export const targetPayload = (target: PushTarget): Record<string, unknown> => ({

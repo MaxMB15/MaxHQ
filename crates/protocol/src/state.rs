@@ -22,7 +22,7 @@ use crate::hosts::{AcpRegistry, HostReport, Move, PendingLicense};
 use crate::ids::{
     AccountId, AcpAgentId, AdmissionId, AgentId, AppKeyId, AttentionId, CredentialId, DeviceId,
     ForwardId, LeaseId, LinkId, ModelServerId, MoveId, NetworkId, PhoneId, PhoneSessionId, PortId,
-    ProjectId, SkillProposalId, TerminalId, TestHostId, WorkflowRunId, WorkspaceId,
+    ProjectId, RunGateId, SkillProposalId, TerminalId, TestHostId, WorkflowRunId, WorkspaceId,
 };
 use crate::leases::{TestHost, TestLease};
 use crate::link::{DeviceLink, Network};
@@ -34,6 +34,7 @@ use crate::model::{
 use crate::netaccess::{NetworkAccess, PhoneSession};
 use crate::notes::ProjectNotes;
 use crate::phones::{Phone, PhoneBook};
+use crate::run_gates::{RunGate, RunGateWatch};
 use crate::skills::{ProjectSkills, SkillLibrary, SkillProposal};
 use crate::slash::AgentCommands;
 use crate::tasks::DeviceTasks;
@@ -161,6 +162,13 @@ pub enum Entity {
     /// The slash commands an agent's CLI offers. Since
     /// [`crate::message::SLASH_COMMANDS_SINCE`].
     AgentCommands(AgentCommands),
+    /// An environment a forge's run waits on for your review, as the
+    /// device that watches sees it. Since
+    /// [`crate::message::RUN_GATES_SINCE`].
+    RunGate(RunGate),
+    /// How a device's watch for runs that wait on you stands. Since
+    /// [`crate::message::RUN_GATES_SINCE`].
+    RunGateWatch(RunGateWatch),
 }
 
 /// Names one entity, for removal and lookup.
@@ -287,6 +295,10 @@ pub enum EntityKey {
     AgentControls(DeviceId),
     /// An agent's slash commands, named by the agent.
     AgentCommands(AgentId),
+    /// A run gate.
+    RunGate(RunGateId),
+    /// A device's watch for runs that wait, named by the device.
+    RunGateWatch(DeviceId),
 }
 
 impl Entity {
@@ -349,6 +361,8 @@ impl Entity {
             Self::LocalModels(models) => EntityKey::LocalModels(models.device),
             Self::AgentControls(controls) => EntityKey::AgentControls(controls.device),
             Self::AgentCommands(commands) => EntityKey::AgentCommands(commands.agent),
+            Self::RunGate(gate) => EntityKey::RunGate(gate.id),
+            Self::RunGateWatch(watch) => EntityKey::RunGateWatch(watch.device),
         }
     }
 
@@ -1272,6 +1286,7 @@ mod tests {
             local_models: Default::default(),
             claude_artifacts: true,
             actions: Default::default(),
+            run_gates: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(

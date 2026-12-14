@@ -2463,6 +2463,7 @@ async fn device_settings_are_stored_and_published() {
         claude_artifacts: true,
         unmarked_work: Default::default(),
         actions: Default::default(),
+        run_gates: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

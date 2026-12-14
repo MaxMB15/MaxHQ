@@ -54,9 +54,16 @@ const CODEX = [
 
 describe("kinds", () => {
 	it("starts with every kind on and keeps settings order", () => {
-		expect(readKinds(null)).toEqual(["needs_input", "error", "finished", "update", "limit"]);
+		expect(readKinds(null)).toEqual([
+			"needs_input",
+			"run_gate",
+			"error",
+			"finished",
+			"update",
+			"limit",
+		]);
 		const off = switchKind(DEFAULT_KINDS, "error", false);
-		expect(off).toEqual(["needs_input", "finished", "update", "limit"]);
+		expect(off).toEqual(["needs_input", "run_gate", "finished", "update", "limit"]);
 		expect(switchKind(off, "error", true)).toEqual(DEFAULT_KINDS);
 		expect(readKinds(writeKinds(["limit", "needs_input"]))).toEqual(["needs_input", "limit"]);
 		expect(readKinds(writeKinds([]))).toEqual([]);
@@ -65,13 +72,26 @@ describe("kinds", () => {
 	it("turns Updates on for kinds kept before there were updates", () => {
 		expect(readKinds(JSON.stringify(["limit", "needs_input", "nonsense"]))).toEqual([
 			"needs_input",
+			"run_gate",
 			"update",
 			"limit",
 		]);
-		expect(readKinds("[]")).toEqual(["update"]);
+		expect(readKinds("[]")).toEqual(["run_gate", "update"]);
 		// Kept since, with Updates off, it stays off.
 		const kept = writeKinds(switchKind(DEFAULT_KINDS, "update", false));
-		expect(readKinds(kept)).toEqual(["needs_input", "error", "finished", "limit"]);
+		expect(readKinds(kept)).toEqual(["needs_input", "run_gate", "error", "finished", "limit"]);
+	});
+
+	it("turns Approvals on for kinds kept before there were approvals", () => {
+		const before = JSON.stringify({
+			kinds: ["needs_input", "update"],
+			known: ["needs_input", "error", "finished", "update", "limit"],
+		});
+		expect(readKinds(before)).toEqual(["needs_input", "run_gate", "update"]);
+		// Kept since, with Approvals off, it stays off.
+		const kept = writeKinds(switchKind(DEFAULT_KINDS, "run_gate", false));
+		expect(readKinds(kept)).not.toContain("run_gate");
+		expect(PUSH_KINDS.find((each) => each.kind === "run_gate")?.label).toBe("Approvals");
 	});
 
 	it("says Finished waits until there's nothing left to wait for", () => {

@@ -90,6 +90,7 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	action: () => t("Asks you to do something"),
 	action_expired: () => t("An action closed after nobody did it"),
 	action_fell_back: () => t("Went with the fallback"),
+	run_gate: () => t("A run waits for your review"),
 };
 
 /**

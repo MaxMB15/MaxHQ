@@ -26,8 +26,8 @@ const settingsId = (project: string, device: string): string => `${project}/${de
 /**
  * The ID an entity is keyed by. Device settings, tools and tasks, the
  * skill library, the host report, the ACP registry, network access, hidden
- * projects, the dispatcher, local models and control grants use their
- * device's ID, project settings, skills, command rules and notes their
+ * projects, the dispatcher, local models, control grants and the watch
+ * for runs that wait use their device's ID, project settings, skills, command rules and notes their
  * project's and device's together, a phone its own and its device's, a
  * phone book its phone's, and a dispatcher's chat and an agent's slash
  * commands their agent's.
@@ -45,6 +45,7 @@ export const idOf = (entity: Entity): string => {
 		case "dispatcher":
 		case "local_models":
 		case "agent_controls":
+		case "run_gate_watch":
 			return entity.device;
 		case "project_settings":
 		case "project_skills":
@@ -158,6 +159,8 @@ const KINDS: readonly EntityKind[] = [
 	"local_models",
 	"agent_controls",
 	"agent_commands",
+	"run_gate",
+	"run_gate_watch",
 ];
 
 const HELD: ReadonlySet<string> = new Set(KINDS);

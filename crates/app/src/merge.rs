@@ -602,6 +602,9 @@ fn claim(entity: &Entity) -> Claim {
         Entity::ModelServer(server) => Claim::Device(server.device),
         Entity::LocalModels(models) => Claim::Device(models.device),
         Entity::AgentControls(controls) => Claim::Device(controls.device),
+        // The device that watches publishes the runs it found waiting.
+        Entity::RunGate(gate) => Claim::Device(gate.device),
+        Entity::RunGateWatch(watch) => Claim::Device(watch.device),
         // A guest's agents and ports come through its host, under the host's
         // ID, so these hang from a workspace that host reports.
         Entity::Agent(agent) => Claim::Through(

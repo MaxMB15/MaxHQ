@@ -31,6 +31,7 @@ use zeroize::Zeroizing;
 
 use self::api::{Access, Installation, Paced, Reads, Scope};
 pub use self::api::{Api, Fetched, GITHUB_API, GITHUB_LOGIN};
+pub use self::gates::GithubGates;
 pub use self::gh::Gh;
 pub use self::items::NOT_GITHUB;
 use self::key::AppKey;
@@ -42,6 +43,7 @@ mod api;
 mod cache;
 #[cfg(test)]
 pub(super) mod fake;
+mod gates;
 mod gh;
 mod items;
 pub(super) mod key;
@@ -245,6 +247,9 @@ struct Found {
     /// The installation that reaches each repository, by lowercase
     /// "owner/name".
     installations: HashMap<String, Reach>,
+    /// Whether the App asks to read Actions, which the watch for runs
+    /// that wait on you needs, none before the check read it.
+    asks_actions: Option<bool>,
     problem: Option<String>,
 }
 
@@ -702,6 +707,7 @@ impl Secrets {
                     found.client_id = seen.client_id;
                     found.repos = seen.repos;
                     found.installations = seen.installations;
+                    found.asks_actions = seen.asks_actions;
                 }
                 match first {
                     None => Some(
@@ -742,6 +748,7 @@ impl Secrets {
                 .filter(|owner| owner.kind == "Organization")
                 .map(|owner| owner.login),
             client_id: info.client_id,
+            asks_actions: Some(info.permissions.actions().is_some()),
             ..Found::default()
         };
         let mut without_issues = Vec::new();

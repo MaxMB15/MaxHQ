@@ -281,7 +281,7 @@ impl Secrets {
 
     /// Notes what a reply on `repo` said of how fast to read, keeping what
     /// it left out from before.
-    fn paced(&self, repo: &RepoRef, paced: Paced) {
+    pub(super) fn paced(&self, repo: &RepoRef, paced: Paced) {
         let mut pacing = lock(&self.inner.github.pacing);
         let kept = pacing.entry(repo.key()).or_default();
         *kept = Paced {

@@ -57,7 +57,7 @@ mod tests;
 
 pub use apns::ApnsKey;
 pub use fcm::FcmKey;
-pub use github::{Fetched, GithubError, GithubToken, UserToken, NOT_GITHUB};
+pub use github::{Fetched, GithubError, GithubGates, GithubToken, UserToken, NOT_GITHUB};
 
 /// The store's folder under `maxd`'s data folder.
 pub const DIR: &str = "secrets";

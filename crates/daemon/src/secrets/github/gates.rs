@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+//! GitHub's runs that wait on review, for the watch in
+//! [`crate::run_gates`]. The App's installation token lists a repository's
+//! environments, its runs that wait, with their ETag, and each run's jobs,
+//! all of which need Actions: Read on the App. What holds a run is read as
+//! you, so GitHub says whether you may review it; where your token can't
+//! read it, the App's token reads it and the reviewers say whether it
+//! names you.
+
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use maxhq_core::forge::RepoRef;
+use maxhq_core::pulls::cadence::Budget;
+use maxhq_protocol::run_gates::{GateKind, GateRun, MAX_GATE_JOBS};
+use maxhq_protocol::time::Timestamp;
+use serde::Deserialize;
+
+use super::api::Fetched;
+use super::{lock, GithubError};
+use crate::forge::ForgeError;
+use crate::observe::claude::time::parse_iso8601;
+use crate::run_gates::source::{GateSource, Held, Reach, Waiting};
+use crate::secrets::Secrets;
+
+/// Items per page.
+const PAGE: usize = 100;
+
+/// GitHub's runs that wait on review, read through this device's secrets.
+pub struct GithubGates(pub Secrets);
+
+/// `GET /repos/{owner}/{repo}/environments`.
+#[derive(Deserialize)]
+struct Environments {
+    #[serde(default)]
+    environments: Vec<Environment>,
+}
+
+/// One environment.
+#[derive(Deserialize)]
+struct Environment {
+    name: String,
+    #[serde(default)]
+    protection_rules: Vec<Rule>,
+}
+
+/// One of an environment's protection rules.
+#[derive(Deserialize)]
+struct Rule {
+    /// Such as `required_reviewers` or `wait_timer`.
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    reviewers: Vec<Reviewer>,
+}
+
+/// A required reviewer: a user or a team.
+#[derive(Deserialize)]
+struct Reviewer {
+    /// `User` or `Team`.
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    reviewer: Option<Named>,
+}
+
+/// A user's login, or a team's slug and name.
+#[derive(Deserialize)]
+struct Named {
+    #[serde(default)]
+    login: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    slug: Option<String>,
+}
+
+impl Reviewer {
+    fn team(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("team")
+    }
+
+    /// Whether it's the user `login`.
+    fn is(&self, login: &str) -> bool {
+        !self.team()
+            && self
+                .reviewer
+                .as_ref()
+                .and_then(|named| named.login.as_deref())
+                .is_some_and(|name| name.eq_ignore_ascii_case(login))
+    }
+
+    /// Its login or its team's name.
+    fn shown(&self) -> Option<String> {
+        let named = self.reviewer.as_ref()?;
+        let name = if self.team() {
+            named.name.as_deref().or(named.slug.as_deref())
+        } else {
+            named.login.as_deref()
+        };
+        name.map(str::to_owned)
+    }
+}
+
+/// Whether `reviewers` name `login`, or a team, which may hold it.
+fn names(reviewers: &[Reviewer], login: &str) -> bool {
+    reviewers
+        .iter()
+        .any(|reviewer| reviewer.team() || reviewer.is(login))
+}
+
+/// `GET /repos/{owner}/{repo}/actions/runs`.
+#[derive(Deserialize)]
+struct Runs {
+    #[serde(default)]
+    workflow_runs: Vec<RunReply>,
+}
+
+/// One workflow run.
+#[derive(Deserialize)]
+struct RunReply {
+    id: u64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    display_title: Option<String>,
+    #[serde(default)]
+    head_branch: Option<String>,
+    head_sha: String,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    run_number: u64,
+    #[serde(default = "first_attempt")]
+    run_attempt: u32,
+    #[serde(default)]
+    event: String,
+    #[serde(default)]
+    actor: Option<Login>,
+    #[serde(default)]
+    triggering_actor: Option<Login>,
+    html_url: String,
+    #[serde(default)]
+    updated_at: String,
+}
+
+fn first_attempt() -> u32 {
+    1
+}
+
+/// An account on GitHub.
+#[derive(Deserialize)]
+struct Login {
+    login: String,
+}
+
+impl RunReply {
+    fn run(self) -> Waiting {
+        let actor = self.triggering_actor.or(self.actor);
+        let workflow = self.name.unwrap_or_default();
+        Waiting {
+            run: GateRun {
+                id: self.id,
+                attempt: self.run_attempt.max(1),
+                number: self.run_number,
+                title: self.display_title.unwrap_or_else(|| workflow.clone()),
+                workflow,
+                path: self.path.filter(|path| !path.is_empty()),
+                sha: self.head_sha,
+                ref_name: self.head_branch.filter(|name| !name.is_empty()),
+                event: self.event,
+                actor: actor.map(|actor| actor.login),
+                url: self.html_url,
+            },
+            updated: self.updated_at,
+        }
+    }
+}
+
+/// One environment a run waits on, from `pending_deployments`.
+#[derive(Deserialize)]
+struct Pending {
+    environment: Named,
+    #[serde(default)]
+    current_user_can_approve: bool,
+    #[serde(default)]
+    reviewers: Vec<Reviewer>,
+}
+
+/// `GET .../runs/{id}/attempts/{attempt}/jobs`.
+#[derive(Deserialize)]
+struct Jobs {
+    #[serde(default)]
+    jobs: Vec<Job>,
+}
+
+/// One job of a run.
+#[derive(Deserialize)]
+struct Job {
+    name: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    started_at: Option<String>,
+}
+
+/// The jobs that wait, by name, at most [`MAX_GATE_JOBS`], how many wait,
+/// and when the first of them began to.
+fn waiting_jobs(jobs: Vec<Job>) -> (Vec<String>, u32, Option<Timestamp>) {
+    let waiting: Vec<Job> = jobs
+        .into_iter()
+        .filter(|job| job.status == "waiting")
+        .collect();
+    let since = waiting
+        .iter()
+        .filter_map(|job| {
+            job.created_at
+                .as_deref()
+                .or(job.started_at.as_deref())
+                .and_then(parse_iso8601)
+        })
+        .min();
+    let count = u32::try_from(waiting.len()).unwrap_or(u32::MAX);
+    let names = waiting
+        .into_iter()
+        .take(MAX_GATE_JOBS)
+        .map(|job| job.name)
+        .collect();
+    (names, count, since)
+}
+
+impl GithubGates {
+    /// `GET path` on `repo` with the App's token, read as `T`.
+    async fn get<T: serde::de::DeserializeOwned>(
+        &self,
+        repo: &RepoRef,
+        path: &str,
+        etag: Option<&str>,
+    ) -> Result<Fetched<T>, GithubError> {
+        let token = self.0.github(&repo.to_string()).await?;
+        let api = &self.0.inner.github.api;
+        let (fetched, paced) = api.get_paced(&token.value, path, etag).await?;
+        self.0.paced(repo, paced);
+        Ok(fetched)
+    }
+
+    /// `GET path` on `repo` with the App's token, in full.
+    async fn read<T: serde::de::DeserializeOwned>(
+        &self,
+        repo: &RepoRef,
+        path: &str,
+    ) -> Result<T, GithubError> {
+        match self.get(repo, path, None).await? {
+            Fetched::Fresh { value, .. } => Ok(value),
+            Fetched::Unchanged => Err(GithubError::BadReply),
+        }
+    }
+
+    /// What holds run `id` of `repo`: read as you, so GitHub says whether
+    /// you may review each, or with the App's token where yours can't read
+    /// it, which says you may not.
+    async fn pending(&self, repo: &RepoRef, id: u64) -> Result<Vec<Pending>, GithubError> {
+        let path = format!(
+            "/repos/{}/{}/actions/runs/{id}/pending_deployments",
+            repo.owner(),
+            repo.name()
+        );
+        let secrets = &self.0;
+        let api = &secrets.inner.github.api;
+        let path = path.as_str();
+        let as_you = match secrets.github_user().await {
+            Ok(user) => {
+                secrets
+                    .again_if_refused(user, |user| async move {
+                        match api.get_paced(&user.value, path, None).await? {
+                            (Fetched::Fresh { value, .. }, _) => Ok(value),
+                            (Fetched::Unchanged, _) => Err(GithubError::BadReply),
+                        }
+                    })
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        match as_you {
+            Err(GithubError::Refused {
+                status: 403 | 404, ..
+            })
+            | Err(GithubError::NotSignedIn) => self.read(repo, path).await,
+            read => read,
+        }
+    }
+}
+
+impl GateSource for GithubGates {
+    fn reach(&self) -> BoxFuture<'_, Reach> {
+        Box::pin(async move {
+            let login = self.0.github_user().await.ok().map(|user| user.login);
+            let Some(app) = self.0.inner.github.current() else {
+                return Reach {
+                    login,
+                    ..Reach::default()
+                };
+            };
+            let found = lock(&app.found).clone();
+            let mut reach = Reach {
+                reader: true,
+                asks_runs: found.asks_actions,
+                login,
+                ..Reach::default()
+            };
+            for name in &found.repos {
+                let Some(repo) = RepoRef::parse(name) else {
+                    continue;
+                };
+                // A repo the check hasn't reached since `maxd` started
+                // waits for it.
+                let Some(installed) = found.installations.get(&repo.key()) else {
+                    continue;
+                };
+                if installed.reads.actions {
+                    reach.repos.push(repo);
+                } else if !reach
+                    .not_granted
+                    .iter()
+                    .any(|account| account.eq_ignore_ascii_case(repo.owner()))
+                {
+                    reach.not_granted.push(repo.owner().to_owned());
+                }
+            }
+            reach
+        })
+    }
+
+    fn environments<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        login: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, ForgeError>> {
+        Box::pin(async move {
+            let path = format!(
+                "/repos/{}/{}/environments?per_page={PAGE}",
+                repo.owner(),
+                repo.name()
+            );
+            let listed: Environments = self.read(repo, &path).await?;
+            let mut names: Vec<String> = listed
+                .environments
+                .into_iter()
+                .filter(|environment| {
+                    environment.protection_rules.iter().any(|rule| {
+                        rule.kind == "required_reviewers" && names(&rule.reviewers, login)
+                    })
+                })
+                .map(|environment| environment.name)
+                .collect();
+            names.sort();
+            Ok(names)
+        })
+    }
+
+    fn waiting<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        etag: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Fetched<Vec<Waiting>>, ForgeError>> {
+        Box::pin(async move {
+            let path = format!(
+                "/repos/{}/{}/actions/runs?status=waiting&per_page={PAGE}",
+                repo.owner(),
+                repo.name()
+            );
+            Ok(match self.get::<Runs>(repo, &path, etag).await? {
+                Fetched::Unchanged => Fetched::Unchanged,
+                Fetched::Fresh { value, etag } => Fetched::Fresh {
+                    value: value.workflow_runs.into_iter().map(RunReply::run).collect(),
+                    etag,
+                },
+            })
+        })
+    }
+
+    fn held<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        run: &'a GateRun,
+        login: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Held>, ForgeError>> {
+        Box::pin(async move {
+            let pending = self.pending(repo, run.id).await?;
+            // A run held only by a wait timer names no one, and waits on no
+            // one.
+            let pending: Vec<Pending> = pending
+                .into_iter()
+                .filter(|pending| !pending.reviewers.is_empty())
+                .collect();
+            if pending.is_empty() {
+                return Ok(Vec::new());
+            }
+            let path = format!(
+                "/repos/{}/{}/actions/runs/{}/attempts/{}/jobs?per_page={PAGE}",
+                repo.owner(),
+                repo.name(),
+                run.id,
+                run.attempt
+            );
+            let jobs: Jobs = self.read(repo, &path).await?;
+            let (jobs, job_count, since) = waiting_jobs(jobs.jobs);
+            Ok(pending
+                .into_iter()
+                .filter_map(|pending| {
+                    let environment = pending.environment.name.clone()?;
+                    Some(Held {
+                        kind: GateKind::EnvironmentReview,
+                        for_you: pending.current_user_can_approve
+                            || names(&pending.reviewers, login),
+                        you_may_review: pending.current_user_can_approve,
+                        reviewers: pending
+                            .reviewers
+                            .iter()
+                            .filter_map(Reviewer::shown)
+                            .collect(),
+                        environment,
+                        jobs: jobs.clone(),
+                        job_count,
+                        since,
+                        url: run.url.clone(),
+                    })
+                })
+                .collect())
+        })
+    }
+
+    fn pacing(&self, repo: &RepoRef) -> Budget {
+        let paced = lock(&self.0.inner.github.pacing)
+            .get(&repo.key())
+            .copied()
+            .unwrap_or_default();
+        let now = self.0.now().0;
+        Budget {
+            poll_after: paced.poll_after,
+            remaining: paced.remaining,
+            limit: paced.limit,
+            resets_in: paced
+                .reset
+                .map(|reset| Duration::from_millis(reset.saturating_mul(1000).saturating_sub(now))),
+        }
+    }
+}

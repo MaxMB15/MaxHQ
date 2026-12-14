@@ -12,7 +12,12 @@
 //! Its `gh` stands in
 //! for the real one, answering `gh api` from the same lists as `gh` prints
 //! them. It also signs you in through the App's device flow and hands out
-//! user tokens such as `ghu_test-not-a-real-token-1`.
+//! user tokens such as `ghu_test-not-a-real-token-1`. Where the account
+//! granted reading Actions, a repo token lists environments, the runs
+//! that wait and their jobs, and a user token reads what holds each run,
+//! as GitHub would say it to that user.
+//!
+//! The run IDs a test gives are its own: every repo shares them.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -123,6 +128,20 @@ pub struct State {
     pub pings: Vec<u64>,
     /// The organization that owns the App, or none when a user does.
     pub app_org: Option<&'static str>,
+    /// Whether the App asks to read Actions.
+    pub app_actions: bool,
+    /// Each repo's environments, by lowercase "owner/name", as
+    /// `/environments` gives them.
+    pub environments: HashMap<String, Vec<Value>>,
+    /// Each repo's runs that wait, by lowercase "owner/name", as
+    /// `/actions/runs?status=waiting` gives them.
+    pub waiting: HashMap<String, Vec<Value>>,
+    /// What holds each run, by run ID, as `pending_deployments` gives it.
+    /// `current_user_can_approve` is what a user token reads; a repo token
+    /// reads false, as the App's bot can't review.
+    pub pending: HashMap<u64, Vec<Value>>,
+    /// Each run's jobs, by run ID.
+    pub jobs: HashMap<u64, Vec<Value>>,
     hook_ids: u64,
     /// What `gh` is on the device.
     pub gh: GhLogin,
@@ -274,6 +293,11 @@ impl Fake {
             hooks: Vec::new(),
             pings: Vec::new(),
             app_org: None,
+            app_actions: false,
+            environments: HashMap::new(),
+            waiting: HashMap::new(),
+            pending: HashMap::new(),
+            jobs: HashMap::new(),
             hook_ids: 0,
             gh: GhLogin::Missing,
             gh_runs: Vec::new(),
@@ -533,6 +557,9 @@ impl State {
         if let Some(reply) = self.sign_in(method, path, auth, &form) {
             return reply;
         }
+        if let Some(reply) = self.gates(method, &parts, query, auth) {
+            return reply;
+        }
         if let Some(login) = auth.and_then(|token| self.users.get(token)).cloned()
             && let Some(reply) = self.as_user(method, &parts, &login, body)
         {
@@ -579,6 +606,9 @@ impl State {
                 });
                 if let Some(issues) = self.app_issues {
                     permissions["issues"] = json!(issues);
+                }
+                if self.app_actions {
+                    permissions["actions"] = json!("read");
                 }
                 let owner = match self.app_org {
                     Some(org) => json!({ "login": org, "type": "Organization" }),
@@ -728,6 +758,86 @@ impl State {
                     ("issues", [number]) => numbered(&self.issues, &self.past_issues, number)
                         .map_or(missing, |issue| (200, issue)),
                     _ => missing,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// Answers what the watch for runs that wait reads: a repo's
+    /// environments, its runs that wait and a run's jobs, for a repo token
+    /// that may read Actions there, and what holds a run, for that or a
+    /// user token. None for any other request.
+    fn gates(
+        &self,
+        method: &str,
+        parts: &[&str],
+        query: &str,
+        auth: Option<&str>,
+    ) -> Option<(u16, Value)> {
+        if method != "GET" {
+            return None;
+        }
+        let ["repos", owner, name, rest @ ..] = parts else {
+            return None;
+        };
+        // Only what the watch reads: the PR viewer's runs by commit stay
+        // with the repo reads.
+        let waiting = query.split('&').any(|pair| pair == "status=waiting");
+        let ours = match rest {
+            ["environments"] | ["actions", "runs", _, "attempts", _, "jobs"] => true,
+            ["actions", "runs", _, "pending_deployments"] => true,
+            ["actions", "runs"] => waiting,
+            _ => false,
+        };
+        if !ours {
+            return None;
+        }
+        let key = format!("{owner}/{name}").to_ascii_lowercase();
+        let denied = (401, json!({ "message": "Bad credentials" }));
+        let forbidden = (
+            403,
+            json!({ "message": "Resource not accessible by integration" }),
+        );
+        let user = auth.is_some_and(|token| self.users.contains_key(token));
+        let reads = match auth.and_then(|token| self.repo_tokens.get(token)) {
+            Some((repo, grants)) if *repo == key => Some(grants.reads),
+            Some(_) => return Some((404, json!({ "message": "Not Found" }))),
+            None => None,
+        };
+        let reply = |list: Value| match reads {
+            None => denied.clone(),
+            Some(false) => forbidden.clone(),
+            Some(true) => (200, list),
+        };
+        Some(match rest {
+            ["environments"] => {
+                let environments = self.environments.get(&key).cloned().unwrap_or_default();
+                reply(json!({ "total_count": environments.len(), "environments": environments }))
+            }
+            ["actions", "runs"] => {
+                let runs = self.waiting.get(&key).cloned().unwrap_or_default();
+                reply(json!({ "total_count": runs.len(), "workflow_runs": runs }))
+            }
+            ["actions", "runs", id, "attempts", _, "jobs"] => {
+                let id: u64 = id.parse().unwrap_or(0);
+                let jobs = self.jobs.get(&id).cloned().unwrap_or_default();
+                reply(json!({ "total_count": jobs.len(), "jobs": jobs }))
+            }
+            ["actions", "runs", id, "pending_deployments"] => {
+                let id: u64 = id.parse().unwrap_or(0);
+                let pending = self.pending.get(&id).cloned().unwrap_or_default();
+                if user {
+                    (200, Value::Array(pending))
+                } else {
+                    let as_bot: Vec<Value> = pending
+                        .into_iter()
+                        .map(|mut each| {
+                            each["current_user_can_approve"] = json!(false);
+                            each
+                        })
+                        .collect();
+                    reply(Value::Array(as_bot))
                 }
             }
             _ => return None,

@@ -146,6 +146,10 @@ uuid_ids! {
     /// A model server a device's `maxd` runs or reaches: its own
     /// llama-server, or a server URL you gave it.
     ModelServerId;
+    /// One environment a forge's run waits on for your review, derived
+    /// from the device that watches, the repository, the run, its attempt
+    /// and the environment.
+    RunGateId;
 }
 
 /// The boot a device or container is on.

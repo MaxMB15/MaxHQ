@@ -5538,6 +5538,11 @@
           "type": "boolean",
           "default": false
         },
+        "run_gates": {
+          "description": "Watches for runs that wait on your review, publishes\n[`crate::run_gates::RunGate`] and [`crate::run_gates::RunGateWatch`],\nand keeps [`crate::model::DeviceSettings::run_gates`]. A `maxd` from\nbefore it leaves this out, and reads as false.",
+          "type": "boolean",
+          "default": false
+        },
         "scheduled_tasks": {
           "description": "Runs scheduled tasks and their webhooks, publishes\n[`crate::tasks::DeviceTasks`], and takes `SaveTask`, `DeleteTask`,\n`RunTaskNow`, `SetHookOn`, `RotateHookToken`, `SetHookSecret`,\n`SetHookAddress`, `ListRuns` and `ListDeliveries`. A `maxd` from before it leaves this\nout, and reads as false.",
           "type": "boolean",
@@ -7994,6 +7999,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::run_gates`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "run_gates"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/RunGateSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -8165,6 +8188,10 @@
           "default": 24,
           "maximum": 65535,
           "minimum": 0
+        },
+        "run_gates": {
+          "description": "Whether this device watches for runs that wait on your review, how\noften it looks, and which repositories it leaves out. A `maxd` from\nbefore [`crate::message::RUN_GATES_SINCE`] leaves it out, which\nreads as the defaults.",
+          "$ref": "#/$defs/RunGateSettings"
         },
         "shell_integration": {
           "description": "Whether terminals this device opens give zsh, bash and fish hooks\nthat mark each prompt and command, so MaxHQ can tell commands\napart. Off starts shells as their own startup files say. It applies\nto shells opened after it changes. A `maxd` from before\n[`crate::message::SHELL_MARKS_SINCE`] leaves it out and adds no\nhooks.",
@@ -9219,6 +9246,34 @@
           "required": [
             "entity"
           ]
+        },
+        {
+          "description": "An environment a forge's run waits on for your review, as the\ndevice that watches sees it. Since\n[`crate::message::RUN_GATES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "run_gate"
+            }
+          },
+          "$ref": "#/$defs/RunGate",
+          "required": [
+            "entity"
+          ]
+        },
+        {
+          "description": "How a device's watch for runs that wait on you stands. Since\n[`crate::message::RUN_GATES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "run_gate_watch"
+            }
+          },
+          "$ref": "#/$defs/RunGateWatch",
+          "required": [
+            "entity"
+          ]
         }
       ]
     },
@@ -9991,6 +10046,40 @@
             "entity",
             "id"
           ]
+        },
+        {
+          "description": "A run gate.",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "run_gate"
+            },
+            "id": {
+              "$ref": "#/$defs/RunGateId"
+            }
+          },
+          "required": [
+            "entity",
+            "id"
+          ]
+        },
+        {
+          "description": "A device's watch for runs that wait, named by the device.",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "run_gate_watch"
+            },
+            "id": {
+              "$ref": "#/$defs/DeviceId"
+            }
+          },
+          "required": [
+            "entity",
+            "id"
+          ]
         }
       ]
     },
@@ -10449,6 +10538,16 @@
         "truncated"
       ]
     },
+    "Forge": {
+      "description": "A service that hosts repositories and their pull requests.",
+      "oneOf": [
+        {
+          "description": "github.com.",
+          "type": "string",
+          "const": "github"
+        }
+      ]
+    },
     "Forward": {
       "description": "A client's local port that carries connections to a [`ListeningPort`].",
       "type": "object",
@@ -10600,6 +10699,101 @@
       },
       "required": [
         "reason"
+      ]
+    },
+    "GateKind": {
+      "description": "What holds a run for you.",
+      "oneOf": [
+        {
+          "description": "An environment that needs a reviewer before its jobs run, such as\nGitHub's required reviewers.",
+          "type": "string",
+          "const": "environment_review"
+        },
+        {
+          "description": "A job that waits for someone to start it, such as a GitLab manual\njob.",
+          "type": "string",
+          "const": "manual_job"
+        },
+        {
+          "description": "A kind from a newer `maxd`.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "GateRun": {
+      "description": "The run a gate holds.",
+      "type": "object",
+      "properties": {
+        "actor": {
+          "description": "Who started it, by login.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attempt": {
+          "description": "Which attempt of it this is, from 1.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "event": {
+          "description": "What started it, in the forge's words, such as `push`.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The forge's ID for the run. TypeScript sees a plain `number`, which\nis exact up to 2^53, far past GitHub's run IDs.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "number": {
+          "description": "Its number among the repository's runs, as the forge shows it.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "description": "The workflow's file, such as `.github/workflows/release.yml`, when\nthe forge says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref_name": {
+          "description": "The branch or tag it runs for, such as `v0.1.12`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha": {
+          "description": "The commit it runs on.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The run's title, often its commit's first line.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page on the forge.",
+          "type": "string"
+        },
+        "workflow": {
+          "description": "The workflow's name, such as `Release`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "attempt",
+        "number",
+        "workflow",
+        "title",
+        "sha",
+        "event",
+        "url"
       ]
     },
     "GitAuthor": {
@@ -14916,7 +15110,7 @@
       "type": "object",
       "properties": {
         "agent": {
-          "description": "The agent it was about, which may be gone since, or none for a\nnotice about an account, which only a client from\n[`crate::message::RESET_NOTICE_SINCE`] gets.",
+          "description": "The agent it was about, which may be gone since, or none for a\nnotice about an account or a run, which only a client from\n[`crate::message::RESET_NOTICE_SINCE`] gets.",
           "anyOf": [
             {
               "$ref": "#/$defs/AgentId"
@@ -15044,6 +15238,11 @@
           "description": "An optional action nobody did ended, and its agent took its\nfallback.",
           "type": "string",
           "const": "action_fell_back"
+        },
+        {
+          "description": "A forge's run waits on your review. It's about no agent: the title\nnames the repository and the summary the run and its environment.\nSince [`crate::message::RUN_GATES_SINCE`]; an older client gets none\nfrom the log.",
+          "type": "string",
+          "const": "run_gate"
         }
       ]
     },
@@ -17796,6 +17995,11 @@
           "description": "An agent posted an update while it keeps working. A phone from\nbefore [`crate::message::STATUSES_SINCE`] never lists it, and a\n`maxd` from before refuses a token that does.",
           "type": "string",
           "const": "update"
+        },
+        {
+          "description": "A forge's run waits on your review, such as a release at its\nsigning step. A phone from before\n[`crate::message::RUN_GATES_SINCE`] never lists it, and a `maxd`\nfrom before refuses a token that does.",
+          "type": "string",
+          "const": "run_gate"
         }
       ]
     },
@@ -18513,6 +18717,184 @@
           "type": "string",
           "const": "github"
         }
+      ]
+    },
+    "RunGate": {
+      "description": "One environment a run waits on for your review.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The device that watches, which publishes it.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "environment": {
+          "description": "The environment it waits on, such as `macos-signing`, or a manual\njob's name.",
+          "type": "string"
+        },
+        "forge": {
+          "description": "The forge the run is on.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host the repository is at, in lower case, such as `github.com`.",
+          "type": "string"
+        },
+        "id": {
+          "description": "From [`RunGate::id_for`].",
+          "$ref": "#/$defs/RunGateId"
+        },
+        "job_count": {
+          "description": "How many jobs wait, which may be more than `jobs` names.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jobs": {
+          "description": "The jobs that wait, by name, at most [`MAX_GATE_JOBS`]. GitHub\ndoesn't say which environment a job waits on, so while a run waits\non several, each of its gates names every job that waits.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "description": "What holds the run. One from a newer `maxd` reads as unknown, so\nthe card still shows.",
+          "$ref": "#/$defs/GateKind"
+        },
+        "repo": {
+          "description": "The repository's path on the host, as the forge spells it:\n`owner/name` on GitHub.",
+          "type": "string"
+        },
+        "reviewers": {
+          "description": "Who may review it, by login or team name.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "run": {
+          "description": "The run.",
+          "$ref": "#/$defs/GateRun"
+        },
+        "since": {
+          "description": "When it began to wait, as near as the forge says.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "url": {
+          "description": "Where you review it on the forge.",
+          "type": "string"
+        },
+        "you_may_review": {
+          "description": "Whether the forge says you may review it. False when, say, the\nenvironment doesn't let the person who started a run review it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "device",
+        "forge",
+        "host",
+        "repo",
+        "kind",
+        "environment",
+        "run",
+        "jobs",
+        "job_count",
+        "since",
+        "you_may_review",
+        "reviewers",
+        "url"
+      ]
+    },
+    "RunGateId": {
+      "description": "One environment a forge's run waits on for your review, derived\nfrom the device that watches, the repository, the run, its attempt\nand the environment.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "RunGateSettings": {
+      "description": "How a device watches for runs that wait on you. A `maxd` from before\n[`crate::message::RUN_GATES_SINCE`] leaves them out, which reads as the\ndefaults.",
+      "type": "object",
+      "properties": {
+        "every_seconds": {
+          "description": "Seconds between looks for runs that wait, within\n[`RUN_GATE_EVERY`]. A look that finds nothing new costs nothing\nagainst the forge's rate limit.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 60,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "muted": {
+          "description": "The repositories not watched, as [`muted_key`] names them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "watch": {
+          "description": "Whether this device watches. None leaves it to the default: it\nwatches while it holds your GitHub sign-in. Picking a device in\nSettings turns it on there and off everywhere else.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "RunGateWatch": {
+      "description": "A device's watch for runs that wait on you, which every device that can\nwatch publishes.",
+      "type": "object",
+      "properties": {
+        "checked_at": {
+          "description": "When it last looked for the repositories whose environments name\nyou, which it does every hour, none before its first look.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device": {
+          "description": "The device.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "login": {
+          "description": "Your login on GitHub, while the device holds your sign-in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "not_granted": {
+          "description": "The accounts whose installation of the App hasn't granted reading\nActions yet, so their repositories go unwatched.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "problem": {
+          "description": "What went wrong when it last looked, in the forge's words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repos": {
+          "description": "The repositories with an environment that names you as a reviewer,\nmuted ones too, sorted. Empty until its first look.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WatchedRepo"
+          }
+        },
+        "state": {
+          "description": "How its watch stands. One from a newer `maxd` reads as unknown.",
+          "$ref": "#/$defs/WatchState"
+        }
+      },
+      "required": [
+        "device",
+        "state",
+        "repos",
+        "not_granted"
       ]
     },
     "RunHeader": {
@@ -23551,6 +23933,77 @@
           "type": "string",
           "const": "stopped"
         }
+      ]
+    },
+    "WatchState": {
+      "description": "How a device's watch for runs that wait stands.",
+      "oneOf": [
+        {
+          "description": "It watches.",
+          "type": "string",
+          "const": "watching"
+        },
+        {
+          "description": "Its settings say it doesn't: another device watches, or you turned\nit off.",
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "description": "It would watch, but it holds no GitHub sign-in to tell who you are.",
+          "type": "string",
+          "const": "no_sign_in"
+        },
+        {
+          "description": "It holds no GitHub App to read runs with.",
+          "type": "string",
+          "const": "no_app"
+        },
+        {
+          "description": "The GitHub App doesn't ask to read Actions, which listing runs\nneeds.",
+          "type": "string",
+          "const": "no_actions"
+        },
+        {
+          "description": "A state from a newer `maxd`.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "WatchedRepo": {
+      "description": "A repository a device watches for runs that wait on you.",
+      "type": "object",
+      "properties": {
+        "environments": {
+          "description": "Its environments that name you as a reviewer, sorted.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "forge": {
+          "description": "The forge it's on.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host it's at, in lower case.",
+          "type": "string"
+        },
+        "muted": {
+          "description": "Whether you muted it, so no gate of it shows.",
+          "type": "boolean"
+        },
+        "repo": {
+          "description": "Its path on the host, as the forge spells it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "forge",
+        "host",
+        "repo",
+        "environments",
+        "muted"
       ]
     },
     "WebAction": {

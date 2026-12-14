@@ -235,3 +235,31 @@ fn an_update_notice_keeps_its_message_and_an_older_client_never_sees_one() {
     assert_eq!((older.total, older.unread), (1, 1));
     assert_eq!(older.notices[0].kind, NoticeKind::Finished);
 }
+
+#[test]
+fn a_run_gate_notice_has_no_agent_and_an_older_client_never_sees_one() {
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.lock();
+    record(&conn, &raised(agent_id(), 1, NoticeKind::Finished)).unwrap();
+    let gate = Raised::run_gate(
+        "app v0.1.12 waits for macos-signing".into(),
+        "6 jobs · Release #58 · started by octo".into(),
+        Timestamp(2),
+    );
+    record(&conn, &gate).unwrap();
+
+    let page_now = page(&conn, device(), 20, NOW).unwrap();
+    assert_eq!((page_now.total, page_now.unread), (2, 2));
+    let notice = &page_now.notices[0];
+    assert_eq!(notice.agent, None);
+    assert_eq!(notice.kind, NoticeKind::RunGate);
+    assert_eq!(notice.title, "app v0.1.12 waits for macos-signing");
+    assert_eq!(
+        notice.summary.as_deref(),
+        Some("6 jobs · Release #58 · started by octo")
+    );
+
+    let older = page(&conn, device(), 20, RUN_GATES_SINCE - 1).unwrap();
+    assert_eq!((older.total, older.unread), (1, 1));
+    assert_eq!(older.notices[0].kind, NoticeKind::Finished);
+}
