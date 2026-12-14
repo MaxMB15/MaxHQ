@@ -29,6 +29,7 @@ pub mod cursor_rules;
 pub mod dispatch;
 pub mod find;
 pub mod folders;
+pub mod forge;
 pub mod frame;
 pub mod guest;
 pub mod hosts;
