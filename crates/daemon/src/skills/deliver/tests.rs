@@ -28,6 +28,7 @@ fn hub() -> Hub {
             boot_id: BootId("b".into()),
             maxd_version: "0.1.0".into(),
             winding_down_until: None,
+            restart: None,
             workspace_host: None,
             build: None,
             target: None,

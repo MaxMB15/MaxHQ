@@ -289,6 +289,20 @@ impl Harness {
         self.host.boot_id = BootId(boot.into());
         self.boot();
     }
+
+    /// The device shuts down as a Mac does: `maxd` stops first, then each
+    /// holder stops its CLI and writes the end down, so its files still
+    /// offer it when `maxd` starts again with a new boot ID.
+    async fn shut_down_host(&mut self, boot: &str) {
+        self.stop().await;
+        for session in self.holders.sessions() {
+            if !self.holders.exited(session) {
+                self.holders.exit(session, Some(143), None);
+            }
+        }
+        self.host.boot_id = BootId(boot.into());
+        self.boot();
+    }
 }
 
 #[tokio::test]
@@ -1198,6 +1212,143 @@ async fn a_flag_older_than_twelve_hours_is_ignored() {
     tokio::time::sleep(QUIET).await;
     assert!(h.sent(resumed).is_empty());
     assert_eq!(h.flag(agent), None);
+}
+
+#[tokio::test]
+async fn a_shutdown_the_holders_wrote_down_comes_back_as_a_restart_not_a_crash() {
+    let mut h = Harness::new();
+    let (busy, s1) = h.start_claude(Some("Run the tests")).await;
+    let (idle, s2) = h.start_claude(Some("Fix the typo")).await;
+    let say = Say {
+        agents: vec![h.reported(busy, Activity::Busy)],
+        timeline: vec![upsert(
+            busy,
+            command(busy, "c1", "cargo test", ItemStatus::Running),
+        )],
+        ..Say::default()
+    };
+    h.say(s1, &say).await;
+    let say = Say {
+        agents: vec![h.reported(idle, Activity::Idle)],
+        ..Say::default()
+    };
+    h.say(s2, &say).await;
+
+    h.shut_down_host("boot-2").await;
+    let busy_now = h.moved(busy, s1).await;
+    let idle_now = h.moved(idle, s2).await;
+    eventually("the continue message", || !h.sent(busy_now).is_empty()).await;
+    let sent = h.sent(busy_now);
+    assert!(
+        sent[0].starts_with("Your session stopped because its machine restarted"),
+        "{}",
+        sent[0]
+    );
+    // Both ends are the machine's, which the drivers don't count as a CLI
+    // failing.
+    let ends: Vec<String> = h
+        .vendors
+        .log()
+        .into_iter()
+        .filter(|entry| entry.starts_with("exited "))
+        .collect();
+    assert_eq!(
+        ends, ["exited code=Some(143) signal=None with_machine=true"; 2],
+        "{ends:#?}"
+    );
+    // The idle one comes back with nothing sent and nothing said about a
+    // crash.
+    tokio::time::sleep(QUIET).await;
+    assert!(h.sent(idle_now).is_empty());
+    let (_, items, _) = reset(h.open(idle, None, 50).await);
+    assert!(
+        !items
+            .iter()
+            .any(|item| is_notice(item, "stopped unexpectedly")),
+        "{items:#?}"
+    );
+    let (_, items, _) = reset(h.open(busy, None, 50).await);
+    assert!(items
+        .iter()
+        .any(|item| is_notice(item, "machine restarted")));
+}
+
+#[tokio::test]
+async fn a_restart_names_the_agents_it_cut_off_on_the_device_once_theyre_back() {
+    let mut h = Harness::new();
+    let (busy, s1) = h.start_claude(Some("Run the tests")).await;
+    let (asking, s2) = h.start_claude(Some("Ask me first")).await;
+    let (idle, s3) = h.start_claude(Some("Fix the typo")).await;
+    let prompt = h.prompt(asking, "Run cargo test?");
+    let reports = [
+        (busy, s1, Activity::Busy),
+        (
+            asking,
+            s2,
+            Activity::NeedsInput {
+                attention: prompt.id,
+            },
+        ),
+        (idle, s3, Activity::Idle),
+    ];
+    for (agent, session, activity) in reports {
+        let say = Say {
+            agents: vec![h.reported(agent, activity)],
+            ..Say::default()
+        };
+        h.say(session, &say).await;
+    }
+    let shown = |h: &Harness| match h.hub.get(&EntityKey::Device(h.host.id)) {
+        Some(Entity::Device(device)) => device.restart,
+        other => panic!("the device isn't shown: {other:?}"),
+    };
+    assert_eq!(shown(&h), None);
+
+    h.shut_down_host("boot-2").await;
+    for (agent, old) in [(busy, s1), (asking, s2), (idle, s3)] {
+        h.moved(agent, old).await;
+    }
+    // The report waits until no more agents come back for a while.
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(shown(&h), None);
+    h.clock.advance(Duration::from_secs(10));
+    eventually("the restart's report", || shown(&h).is_some()).await;
+    let restart = shown(&h).expect("the report is on the device");
+    assert_eq!(restart.boot_id, BootId("boot-2".into()));
+    let resumed: HashSet<AgentId> = restart.resumed.iter().copied().collect();
+    assert_eq!(resumed, HashSet::from([busy, asking]));
+    assert!(restart.stopped.is_empty(), "{restart:?}");
+}
+
+#[tokio::test]
+async fn a_restart_reports_the_agents_that_cant_come_back_as_stopped() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(Some("Run the tests")).await;
+    let say = Say {
+        agents: vec![h.reported(agent, Activity::Busy)],
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+
+    // Its folder went while the machine was down, so its CLI can't start.
+    h.holders.fail_spawn_with("the folder /tmp/project is gone");
+    h.shut_down_host("boot-2").await;
+    eventually("the error", || {
+        matches!(
+            h.hub.get(&EntityKey::Agent(agent)),
+            Some(Entity::Agent(shown)) if matches!(shown.activity, Activity::Error { .. })
+        )
+    })
+    .await;
+    h.clock.advance(Duration::from_secs(10));
+    let shown = |h: &Harness| match h.hub.get(&EntityKey::Device(h.host.id)) {
+        Some(Entity::Device(device)) => device.restart,
+        _ => None,
+    };
+    eventually("the restart's report", || shown(&h).is_some()).await;
+    let restart = shown(&h).expect("the report is on the device");
+    assert_eq!(restart.stopped, [agent]);
+    assert!(restart.resumed.is_empty(), "{restart:?}");
 }
 
 #[tokio::test]

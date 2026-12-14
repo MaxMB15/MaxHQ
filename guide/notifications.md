@@ -46,6 +46,8 @@ The Alerts section of Settings › Notifications picks the kinds you get. They a
 
 Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. Click one to open the agent's pane.
 
+When a device restarts, its agents come back without alerting again for what they showed before it went down. The ones that were busy, working or waiting on you, get one Error alert between them, such as "Restarted while 3 agents were busy. 1 waits for you." Click it to open one of them. Your phones get the same single push.
+
 ## Choose alert sounds
 <!-- id: notifications/sounds -->
 <!-- covers: settings/notifications -->

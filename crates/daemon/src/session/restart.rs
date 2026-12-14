@@ -12,6 +12,11 @@
 //! once its limit resets. Stopping a container workspace flags each agent
 //! at work in it the same way, so once you start it again the agent hears
 //! what the stop cut off.
+//!
+//! The agents a restart of the device cut off, the ones that were working
+//! or waiting on you, go on the device's record once they're all back, so
+//! the app and the phones show one notification for them rather than one
+//! each.
 
 use std::collections::HashSet;
 use std::fs;
@@ -20,9 +25,11 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use maxhq_core::fs::{write_atomic, Atomic};
+use maxhq_core::notify::restart_notice;
 use maxhq_protocol::ids::{AgentId, BootId, IdempotencyKey, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, SendMode};
-use maxhq_protocol::model::{PauseReason, Vendor};
+use maxhq_protocol::model::{DeviceRestart, PauseReason, Vendor};
+use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::TimelineItem;
@@ -38,6 +45,11 @@ use crate::drive::Action;
 
 /// How long a flag counts after it's written.
 const FLAG_LIFE: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// How long after the last agent a restart cut off came back its report
+/// waits for more, so the agents come back first and one notification
+/// names them all.
+pub(super) const REPORT_WAIT: Duration = Duration::from_secs(10);
 
 /// What an agent that was working when its machine restarted is told, in
 /// its timeline.
@@ -79,6 +91,14 @@ pub struct Flag {
     /// The boot of the machine the agent ran on when it was written. A
     /// flag from the boot that's still running means no restart happened.
     pub boot_id: Option<BootId>,
+}
+
+/// The agents this device's restart cut off, gathered as they come back.
+pub(super) struct RestartReport {
+    /// The lead agents, in the order they came back.
+    pub agents: Vec<AgentId>,
+    /// When the report goes, unless another agent comes back first.
+    pub due: Instant,
 }
 
 /// A wind-down in progress.
@@ -133,6 +153,19 @@ impl Manager {
         }
         let wait = held.resume_after.filter(|at| *at > now);
         let flagged = flag.is_some();
+        // It was working or waiting on you when this device went down, so
+        // the restart's one notification names it.
+        if guest.is_none() && (cut.busy || flagged) {
+            let due = self.clock.now() + REPORT_WAIT;
+            let report = self.restart_report.get_or_insert_with(|| RestartReport {
+                agents: Vec::new(),
+                due,
+            });
+            if !report.agents.contains(&lead) {
+                report.agents.push(lead);
+            }
+            report.due = due;
+        }
         let downtime = match flag.as_ref().map(|flag| flag.kind) {
             None => Downtime::Restarted,
             Some(FlagKind::Stopped) => Downtime::Stopped,
@@ -184,6 +217,70 @@ impl Manager {
         } else {
             self.save(lead);
             self.publish(lead);
+        }
+    }
+
+    /// Puts the agents this device's restart cut off on its record, once
+    /// no more came back for [`REPORT_WAIT`], and pushes the one
+    /// notification for them to the phones. Those paused, or unable to
+    /// start again, wait for you; the rest carry on.
+    pub(super) fn report_restart(&mut self) {
+        if self
+            .restart_report
+            .as_ref()
+            .is_none_or(|report| report.due > self.clock.now())
+        {
+            return;
+        }
+        let Some(report) = self.restart_report.take() else {
+            return;
+        };
+        let (stopped, resumed): (Vec<AgentId>, Vec<AgentId>) = report
+            .agents
+            .into_iter()
+            .filter(|lead| self.held.contains_key(lead))
+            .partition(|lead| {
+                self.held
+                    .get(lead)
+                    .is_some_and(|held| held.paused.is_some() || held.fault.is_some())
+            });
+        if stopped.is_empty() && resumed.is_empty() {
+            return;
+        }
+        let mut device = match self.hub.get(&EntityKey::Device(self.device)) {
+            Some(Entity::Device(device)) => device,
+            _ => self.hub.device().clone(),
+        };
+        let boot_id = self.hub.device().boot_id.clone();
+        let mut restart = DeviceRestart {
+            boot_id: boot_id.clone(),
+            at: self.clock.wall(),
+            resumed: Vec::new(),
+            stopped: Vec::new(),
+        };
+        // Agents slow to come back make a later report, which names the
+        // earlier ones too.
+        if let Some(earlier) = device.restart.take().filter(|r| r.boot_id == boot_id) {
+            restart.resumed = earlier.resumed;
+            restart.stopped = earlier.stopped;
+        }
+        for (list, agents) in [
+            (&mut restart.resumed, resumed),
+            (&mut restart.stopped, stopped),
+        ] {
+            for agent in agents {
+                if !list.contains(&agent) {
+                    list.push(agent);
+                }
+            }
+        }
+        device.restart = Some(restart.clone());
+        self.hub.apply([Change::Upsert {
+            value: Entity::Device(device.clone()),
+        }]);
+        if let Some(notification) = restart_notice(&device, &restart) {
+            let about = notification.agent.to_string();
+            crate::push::announce(&notification, about, PushKind::Error);
         }
     }
 

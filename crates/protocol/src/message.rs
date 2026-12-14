@@ -3513,6 +3513,12 @@ pub const COMPACT_AT_SINCE: u32 = 86;
 /// commands show once the agent has started. Since protocol 87.
 pub const SLASH_COMMANDS_SINCE: u32 = 87;
 
+/// The protocol version whose `maxd` names the agents a restart of its
+/// device cut off, in [`crate::model::Device::restart`], so the app shows
+/// one notification for them all. An older one leaves it out, and the app
+/// shows none for its restarts. Since protocol 88.
+pub const RESTARTS_SINCE: u32 = 88;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

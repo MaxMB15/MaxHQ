@@ -417,6 +417,7 @@ mod tests {
                 boot_id: BootId("test".into()),
                 maxd_version: env!("CARGO_PKG_VERSION").into(),
                 winding_down_until: None,
+                restart: None,
                 workspace_host: None,
                 build: None,
                 target: None,

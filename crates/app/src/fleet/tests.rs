@@ -746,6 +746,7 @@ fn a_device_can_t_report_another_device_s_build() {
             boot_id: maxhq_protocol::ids::BootId("b".to_owned()),
             maxd_version: "1".to_owned(),
             winding_down_until: None,
+            restart: None,
             workspace_host: None,
             build: Some(build.to_owned()),
             target: None,

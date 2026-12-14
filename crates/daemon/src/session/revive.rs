@@ -334,6 +334,7 @@ impl Manager {
     /// started.
     async fn wire(&mut self, session: SessionId, connection: Connection, fresh: bool) {
         let now = self.clock.now();
+        let host_boot = self.hub.device().boot_id.clone();
         let Some(hold) = self.holds.get_mut(&session) else {
             return;
         };
@@ -344,6 +345,23 @@ impl Manager {
             ChildState::Running { pid } => Some(pid),
             ChildState::Exited(_) => None,
         };
+        // A shutdown stops each holder's CLI and gives the holder time to
+        // write the end down, so its files still offer it after the boot.
+        // A holder of this device from an earlier boot whose CLI ended went
+        // down with the machine all the same, so its agents come back as
+        // after a restart. Taken for a crash, the end would mark every
+        // agent as having news and resume each one as if its CLI failed.
+        if !fresh
+            && hold.pid.is_none()
+            && hold.record.workspace.is_none()
+            && hold
+                .record
+                .boot
+                .as_ref()
+                .is_some_and(|boot| *boot != host_boot)
+        {
+            hold.restarted = true;
+        }
         if fresh && hold.record.vendor == Vendor::Codex {
             hold.handshake_by = Some(now + HANDSHAKE_LIMIT);
         }
@@ -1874,7 +1892,9 @@ impl Manager {
             let guest = record.workspace;
             let listed = alive.as_ref().is_none_or(|alive| alive.contains(&session));
             // A holder on this device from an earlier boot died with it. A
-            // guest's holders are checked once its link is up.
+            // guest's holders are checked once its link is up. One that
+            // wrote its CLI's end down is still listed, and counts once it's
+            // reached and says its CLI ended.
             let restarted = guest.is_none()
                 && !alive.as_ref().is_some_and(|alive| alive.contains(&session))
                 && record.boot.as_ref().is_some_and(|boot| *boot != host_boot);

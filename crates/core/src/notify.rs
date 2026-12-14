@@ -14,8 +14,16 @@
 //! and each later one quietly takes the notification's place. `maxd` has
 //! no panes, so for it nothing covers an alert.
 //!
+//! An agent coming back from a restart shows as starting, then as it was.
+//! A finished turn or a limit it had before it went down isn't new, so it
+//! doesn't alert again: those alert only out of a turn, or with activity
+//! newer than what the app last saw.
+//!
 //! An account's device says when it sent a notice before one of the
 //! account's banked resets expires, and the app shows that notice too.
+//!
+//! A device names the agents its restart cut off, the ones that were working
+//! or waiting on you, and they get one notification between them.
 //!
 //! The rules live in [`Notifier`], and a [`NotificationSender`] puts the
 //! result on screen or on its way to a phone, so tests check the rules
@@ -24,8 +32,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
-use maxhq_protocol::ids::{AccountId, AgentId, AttentionId};
-use maxhq_protocol::model::{Account, Activity, Agent, ResetNotice, Vendor};
+use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId};
+use maxhq_protocol::model::{Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Vendor};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
@@ -102,6 +110,11 @@ pub enum Alert {
 /// its place quietly, in milliseconds.
 pub const UPDATE_QUIET: u64 = 2 * 60 * 1000;
 
+/// How old a restart's report may be, in milliseconds, and still show the
+/// first time the app sees its device. The app starts with the Mac, so it
+/// often first sees the Mac's report just after `maxd` makes it.
+pub const RESTART_FRESH: u64 = 10 * 60 * 1000;
+
 impl Alert {
     /// Which switch, on the phone or on the Mac, turns this alert off. A
     /// prompt that's an error is an error, and a resume is about a limit.
@@ -163,17 +176,23 @@ impl Panes {
 /// Decides which notifications to show and clear as the view changes.
 pub struct Notifier {
     sender: Box<dyn NotificationSender>,
-    /// Each agent's last activity the app could see. An agent on a link
-    /// that's down keeps the one from before, so its alerts neither clear
-    /// nor repeat while the link is down.
-    seen: HashMap<AgentId, Activity>,
+    /// Each agent's last activity the app could see, with its last activity
+    /// time then. An agent on a link that's down keeps the one from
+    /// before, so its alerts neither clear nor repeat while the link is
+    /// down.
+    seen: HashMap<AgentId, (Activity, Timestamp)>,
     /// What's on screen now, by ID.
     shown: BTreeMap<String, (AgentId, Alert)>,
     /// The last reset notice each account the app could see had.
     resets: HashMap<AccountId, Option<ResetNotice>>,
+    /// The last restart report each device the app could see had.
+    restarts: HashMap<DeviceId, Option<DeviceRestart>>,
     /// When each agent's newest update the app could see came, if it has
     /// one, and when the last one that alerted came.
     updates: HashMap<AgentId, (Option<Timestamp>, Option<Timestamp>)>,
+    /// The agents last seen waiting for a usage limit to reset, until they
+    /// work again or do something else.
+    limited: HashSet<AgentId>,
 }
 
 impl Notifier {
@@ -186,7 +205,9 @@ impl Notifier {
             seen: HashMap::new(),
             shown: BTreeMap::new(),
             resets: HashMap::new(),
+            restarts: HashMap::new(),
             updates: HashMap::new(),
+            limited: HashSet::new(),
         }
     }
 
@@ -203,6 +224,7 @@ impl Notifier {
                 } => {
                     self.seen.remove(agent);
                     self.updates.remove(agent);
+                    self.limited.remove(agent);
                     self.clear(|id, _| id == *agent);
                 }
                 Change::Remove {
@@ -215,6 +237,14 @@ impl Notifier {
                     key: EntityKey::Account(account),
                 } => {
                     self.resets.remove(account);
+                }
+                Change::Upsert {
+                    value: Entity::Device(device),
+                } => self.device(device),
+                Change::Remove {
+                    key: EntityKey::Device(device),
+                } => {
+                    self.restarts.remove(device);
                 }
                 _ => {}
             }
@@ -236,27 +266,52 @@ impl Notifier {
             return;
         }
         let now = &agent.activity;
-        let was = self.seen.insert(agent.id, now.clone());
+        let was = self
+            .seen
+            .insert(agent.id, (now.clone(), agent.last_activity_at));
         self.clear(|id, alert| id == agent.id && !alert.holds(agent));
         self.update(agent, store, panes);
 
+        // A turn ended, or a limit stopped one, only when the agent was in a
+        // turn or did something since. One that comes back from a restart,
+        // a resume or a reconnect, and shows the state it had before it
+        // went down, has nothing new to say, however long ago that state
+        // came.
+        let news = |was: &Activity, at: Timestamp| in_turn(was) || agent.last_activity_at > at;
+        // A limit's wait ends once the agent works again, which may follow a
+        // start when its CLI stopped meanwhile. A start alone isn't the end,
+        // since a restart shows one before the agent waits again.
+        let resumed = match now {
+            Activity::WaitingForLimitReset { .. } => {
+                self.limited.insert(agent.id);
+                false
+            }
+            Activity::Starting => false,
+            Activity::Busy | Activity::BusyInSubagents => self.limited.remove(&agent.id),
+            _ => {
+                self.limited.remove(&agent.id);
+                false
+            }
+        };
         let alert = match (was.as_ref(), now) {
             // A prompt alerts even the first time the app sees it, such as
             // one already waiting when the app starts.
-            (was, Activity::NeedsInput { attention }) if was != Some(now) => {
+            (was, Activity::NeedsInput { attention }) if was.map(|(was, _)| was) != Some(now) => {
                 Some(Alert::NeedsInput(*attention))
             }
             // The rest are changes, so an agent the app has only just seen
             // never alerts for them.
-            (Some(was), Activity::DoneUnread) if *was != Activity::DoneUnread => Some(Alert::Done),
-            (Some(was), Activity::WaitingForLimitReset { .. })
-                if !matches!(was, Activity::WaitingForLimitReset { .. }) =>
+            (Some((was, at)), Activity::DoneUnread)
+                if *was != Activity::DoneUnread && news(was, *at) =>
+            {
+                Some(Alert::Done)
+            }
+            (Some((was, at)), Activity::WaitingForLimitReset { .. })
+                if !matches!(was, Activity::WaitingForLimitReset { .. }) && news(was, *at) =>
             {
                 Some(Alert::Limit)
             }
-            (Some(Activity::WaitingForLimitReset { .. }), now) if working(now) => {
-                Some(Alert::Resume)
-            }
+            _ if resumed => Some(Alert::Resume),
             _ => None,
         };
         if let Some(alert) = alert
@@ -300,6 +355,26 @@ impl Notifier {
             };
             let notification = reset_notice(account, notice, device.as_deref(), Timestamp::now());
             self.sender.notice(&notification, PushKind::Limit);
+        }
+    }
+
+    /// Shows the one notification for the agents a device's restart cut
+    /// off, when the device names them anew. A report the device already
+    /// had when the app first saw it shows only while it's fresh: the app
+    /// starts with the Mac, often just before the Mac's `maxd` makes one,
+    /// but one from long ago went while the app wasn't looking.
+    fn device(&mut self, device: &Device) {
+        let now = device.restart.clone();
+        let was = self.restarts.insert(device.id, now.clone());
+        let Some(restart) = now else {
+            return;
+        };
+        let new = match was {
+            Some(was) => was.as_ref() != Some(&restart),
+            None => Timestamp::now().0.saturating_sub(restart.at.0) <= RESTART_FRESH,
+        };
+        if new && let Some(notification) = restart_notice(device, &restart) {
+            self.sender.notice(&notification, PushKind::Error);
         }
     }
 
@@ -375,6 +450,20 @@ fn working(activity: &Activity) -> bool {
     matches!(
         activity,
         Activity::Starting | Activity::Busy | Activity::BusyInSubagents
+    )
+}
+
+/// Whether a turn runs or holds: working, asking you, waiting on its own
+/// work or on a limit. Starting doesn't count, since an agent coming back
+/// shows it before it shows the state it had.
+fn in_turn(activity: &Activity) -> bool {
+    matches!(
+        activity,
+        Activity::Busy
+            | Activity::BusyInSubagents
+            | Activity::NeedsInput { .. }
+            | Activity::Waiting { .. }
+            | Activity::WaitingForLimitReset { .. }
     )
 }
 
@@ -455,6 +544,41 @@ pub fn reset_notice(
     }
 }
 
+/// The one notification for the agents `restart` names, which were
+/// working or waiting on you when `device` restarted, or none when it names
+/// none. A click opens one that waits for you, else one that carries on.
+pub fn restart_notice(device: &Device, restart: &DeviceRestart) -> Option<Notification> {
+    let agent = *restart.stopped.first().or(restart.resumed.first())?;
+    Some(Notification {
+        id: format!("restart:{}:{}", device.id, restart.boot_id.0),
+        agent,
+        title: show_hidden(&device.name),
+        subtitle: None,
+        body: restart_body(restart.resumed.len(), restart.stopped.len()),
+        sound: false,
+    })
+}
+
+/// What a restart's notification says, for `resumed` agents that carry on
+/// and `stopped` ones that wait for you.
+fn restart_body(resumed: usize, stopped: usize) -> String {
+    let total = resumed + stopped;
+    let busy = if total == 1 {
+        "an agent was".to_owned()
+    } else {
+        format!("{total} agents were")
+    };
+    let then = match (resumed, stopped) {
+        (_, 0) if total == 1 => "It carries on.".to_owned(),
+        (_, 0) => "They carry on.".to_owned(),
+        (0, 1) => "It waits for you.".to_owned(),
+        (0, _) => "They wait for you.".to_owned(),
+        (_, 1) => "1 waits for you.".to_owned(),
+        (_, stopped) => format!("{stopped} wait for you."),
+    };
+    format!("Restarted while {busy} busy. {then}")
+}
+
 /// `ms` in words, to the hour, or to the day from a day on.
 fn time_left(ms: u64) -> String {
     const HOUR: u64 = 60 * 60 * 1000;
@@ -526,7 +650,8 @@ mod tests {
     use maxhq_protocol::attention::AttentionEvent;
     use maxhq_protocol::ids::{BootId, DeviceId, ProjectId, WorkspaceId};
     use maxhq_protocol::model::{
-        AgentLink, Control, Device, Project, UpdateMark, Workspace, WorkspaceLocation,
+        AgentLink, Control, Device, DeviceRestart, PauseReason, Project, UpdateMark, Workspace,
+        WorkspaceLocation,
     };
     use maxhq_protocol::processes::{AgentRunning, AgentWait};
     use maxhq_protocol::time::Timestamp;
@@ -552,6 +677,7 @@ mod tests {
                     boot_id: BootId("b".into()),
                     maxd_version: "0.1.0".into(),
                     winding_down_until: None,
+                    restart: None,
                     workspace_host: None,
                     build: None,
                     target: None,
@@ -836,6 +962,7 @@ mod tests {
         h.focus(Some(AgentId::derive("other")));
         h.to(Activity::DoneUnread);
         h.focus(None);
+        h.to(Activity::Busy);
         h.to(limit());
         assert_eq!(
             h.sender.delivered(),
@@ -1172,6 +1299,266 @@ mod tests {
         h.to(Activity::NotAccessible);
         h.to(Activity::DoneUnread);
         assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
+    }
+
+    /// `agent` with its last activity at `at`.
+    fn active(mut agent: Agent, at: u64) -> Agent {
+        agent.last_activity_at = Timestamp(at);
+        agent
+    }
+
+    #[test]
+    fn agents_back_from_a_restart_dont_alert_again_for_what_they_had() {
+        let mut h = harness();
+        let b = AgentId::derive("b");
+        // Before the restart, one finished a turn nobody looked at and the
+        // other hit a limit.
+        h.to(Activity::Busy);
+        h.to(Activity::DoneUnread);
+        h.set(other(Activity::Busy));
+        h.set(other(limit()));
+        assert_eq!(
+            h.sender.delivered(),
+            [format!("done:{}", id()), format!("limit:{b}")]
+        );
+
+        // Each shows as starting while its CLI comes back, then as it was,
+        // with the same last activity.
+        h.to(Activity::Starting);
+        h.set(other(Activity::Starting));
+        h.to(Activity::DoneUnread);
+        h.set(other(limit()));
+        assert!(h.sender.delivered().is_empty(), "nothing new happened");
+
+        // A turn after that is news, even when the pace hides its start.
+        h.set(active(agent(Activity::Starting), 5));
+        h.set(active(agent(Activity::DoneUnread), 7));
+        assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
+    }
+
+    #[test]
+    fn an_app_that_starts_with_its_agents_coming_back_stays_quiet() {
+        let mut h = harness();
+        let b = AgentId::derive("b");
+        // The app starts with the Mac and first sees them starting.
+        h.to(Activity::Starting);
+        h.set(other(Activity::Starting));
+        h.to(Activity::DoneUnread);
+        h.set(other(limit()));
+        assert!(h.sender.delivered().is_empty(), "old news");
+
+        // What they do from there alerts as ever: a question, the limit
+        // resetting and the turn after it finishing.
+        let (attention, event) = prompt("tests");
+        h.apply(vec![
+            Change::Upsert {
+                value: Entity::Agent(active(agent(needs(attention)), 4)),
+            },
+            event,
+        ]);
+        h.set(active(other(Activity::Busy), 5));
+        h.set(active(other(Activity::DoneUnread), 6));
+        assert_eq!(
+            h.sender.delivered(),
+            [
+                format!("needs-input:{attention}"),
+                format!("resume:{b}"),
+                format!("done:{b}")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_turn_that_ends_with_no_newer_activity_still_alerts() {
+        let mut h = harness();
+        h.to(Activity::Busy);
+        h.to(Activity::DoneUnread);
+        h.to(waiting());
+        h.to(Activity::DoneUnread);
+        let (attention, _) = prompt("tests");
+        h.to(needs(attention));
+        h.to(Activity::DoneUnread);
+        assert_eq!(
+            h.sender.delivered(),
+            [
+                format!("done:{}", id()),
+                format!("done:{}", id()),
+                format!("needs-input:{attention}"),
+                format!("done:{}", id()),
+            ]
+        );
+    }
+
+    /// The test device with `restart` on its record.
+    fn restarted(restart: Option<DeviceRestart>) -> Change {
+        Change::Upsert {
+            value: Entity::Device(Device {
+                id: DeviceId::derive("nl"),
+                name: "devbox".into(),
+                os: "linux".into(),
+                boot_id: BootId("b2".into()),
+                maxd_version: "0.1.0".into(),
+                winding_down_until: None,
+                restart,
+                workspace_host: None,
+                build: None,
+                target: None,
+                wsl: None,
+                limits: None,
+            }),
+        }
+    }
+
+    /// A restart report from just now.
+    fn report(resumed: &[&str], stopped: &[&str]) -> DeviceRestart {
+        let ids = |names: &[&str]| names.iter().map(|name| AgentId::derive(name)).collect();
+        DeviceRestart {
+            boot_id: BootId("b2".into()),
+            at: Timestamp::now(),
+            resumed: ids(resumed),
+            stopped: ids(stopped),
+        }
+    }
+
+    /// `agent` under the ID `name` gives.
+    fn named(name: &str, agent: Agent) -> Agent {
+        Agent {
+            id: AgentId::derive(name),
+            ..agent
+        }
+    }
+
+    #[test]
+    fn a_restart_with_agents_in_every_state_notifies_once() {
+        let mut h = harness();
+        let names = ["a", "b", "c", "d", "e", "f"];
+        let (attention, event) = prompt("tests");
+        h.apply(vec![event]);
+        let paused = Activity::Paused {
+            reason: PauseReason::ByYou,
+        };
+        // What the app saw before: one asking you, one at work, one
+        // finished and unread, one at a limit, one idle for weeks, one
+        // paused.
+        let before = [
+            needs(attention),
+            Activity::Busy,
+            Activity::DoneUnread,
+            limit(),
+            Activity::Idle,
+            paused.clone(),
+        ];
+        for (name, activity) in names.iter().zip(before) {
+            h.set(named(name, agent(activity)));
+        }
+        h.sender.take();
+
+        // The device restarts: the prompt goes with the CLI, each agent
+        // shows as starting, then as it was, and the device names the two
+        // that were busy. The one that asked you waits for you now.
+        h.apply(vec![Change::Remove {
+            key: EntityKey::Attention(attention),
+        }]);
+        for name in names {
+            h.set(named(name, agent(Activity::Starting)));
+        }
+        let after = [
+            paused.clone(),
+            Activity::Starting,
+            Activity::DoneUnread,
+            limit(),
+            Activity::Idle,
+            paused,
+        ];
+        for (name, activity) in names.iter().zip(after) {
+            h.set(named(name, agent(activity)));
+        }
+        h.apply(vec![restarted(Some(report(&["b"], &["a"])))]);
+        // The same report again, as the device's record changes for other
+        // reasons, says nothing more.
+        h.apply(vec![restarted(Some(report(&["b"], &["a"])))]);
+        let shown: Vec<Sent> = h
+            .sender
+            .take()
+            .into_iter()
+            .filter(|sent| matches!(sent, Sent::Deliver(_)))
+            .collect();
+        assert_eq!(
+            shown,
+            [Sent::Deliver(Notification {
+                id: format!("restart:{}:b2", DeviceId::derive("nl")),
+                agent: AgentId::derive("a"),
+                title: "devbox".into(),
+                subtitle: None,
+                body: "Restarted while 2 agents were busy. 1 waits for you.".into(),
+                sound: false,
+            })]
+        );
+
+        // Real events after it alert as before.
+        h.set(named("b", active(agent(Activity::Busy), 9)));
+        h.set(named("b", active(agent(Activity::DoneUnread), 10)));
+        assert_eq!(
+            h.sender.delivered(),
+            [format!("done:{}", AgentId::derive("b"))]
+        );
+    }
+
+    #[test]
+    fn a_restart_report_from_long_ago_doesnt_show_when_the_app_starts() {
+        let mut h = harness();
+        let old = DeviceRestart {
+            at: Timestamp(Timestamp::now().0 - RESTART_FRESH - 1),
+            ..report(&["a"], &[])
+        };
+        h.apply(vec![restarted(Some(old.clone()))]);
+        assert!(h.sender.delivered().is_empty());
+
+        // One that comes while the app looks shows, and so does one just
+        // made the first time the app sees it.
+        h.apply(vec![restarted(None)]);
+        h.apply(vec![restarted(Some(old))]);
+        assert_eq!(
+            h.sender.delivered(),
+            [format!("restart:{}:b2", DeviceId::derive("nl"))]
+        );
+        let mut h = harness();
+        h.apply(vec![restarted(Some(report(&["a"], &[])))]);
+        assert_eq!(h.sender.delivered().len(), 1);
+    }
+
+    #[test]
+    fn a_restart_notice_says_what_became_of_the_agents() {
+        let Change::Upsert {
+            value: Entity::Device(device),
+        } = restarted(None)
+        else {
+            unreachable!("the device is an upsert");
+        };
+        let body = |resumed: &[&str], stopped: &[&str]| {
+            restart_notice(&device, &report(resumed, stopped)).map(|notice| notice.body)
+        };
+        assert_eq!(body(&[], &[]), None);
+        assert_eq!(
+            body(&["a"], &[]).as_deref(),
+            Some("Restarted while an agent was busy. It carries on.")
+        );
+        assert_eq!(
+            body(&["a", "b"], &[]).as_deref(),
+            Some("Restarted while 2 agents were busy. They carry on.")
+        );
+        assert_eq!(
+            body(&[], &["a"]).as_deref(),
+            Some("Restarted while an agent was busy. It waits for you.")
+        );
+        assert_eq!(
+            body(&[], &["a", "b"]).as_deref(),
+            Some("Restarted while 2 agents were busy. They wait for you.")
+        );
+        assert_eq!(
+            body(&["a"], &["b", "c"]).as_deref(),
+            Some("Restarted while 3 agents were busy. 2 wait for you.")
+        );
     }
 
     #[test]

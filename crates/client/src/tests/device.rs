@@ -28,6 +28,7 @@ fn this_device(winding_down_until: Option<Timestamp>) -> ServerMessage {
             boot_id: BootId("boot-1".into()),
             maxd_version: "0.1.0".into(),
             winding_down_until,
+            restart: None,
             workspace_host: None,
             build: None,
             target: None,
