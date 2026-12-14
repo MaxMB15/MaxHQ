@@ -3,15 +3,17 @@
 
 // The fleet folder the Windows and Linux apps carry, so they can add and
 // update other devices as the Mac does: each maxd-<target> build,
-// SHA256SUMS, maxd-release.json and its .sig. fleet-manifest.sh writes it in
-// the release's sign-fleet job, package-desktop.mjs --fleet checks it and
-// puts it into the installers, and the build jobs check each installer
-// carries it unchanged.
+// SHA256SUMS, maxd-release.json, and its .sig when the folder has one.
+// fleet-manifest.sh writes it in the release's fleet job,
+// package-desktop.mjs --fleet checks it and puts it into the installers,
+// and the build jobs check each installer carries it unchanged. A release's
+// fleet has no .sig: its installers are built before anything is signed,
+// and the app fetches the signature sign-desktop uploads beside them.
 //
 //   node scripts/release/fleet-files.mjs check <fleet dir> <dir>
 //
 // checks the fleet folder, then that <dir> holds each of its files with the
-// same bytes. With MAXHQ_UNSIGNED_UPDATES=1 the .sig may be missing.
+// same bytes.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,9 +43,9 @@ const readSums = (text) =>
 // The files of the fleet folder at `dir`, binaries first, once it's checked:
 // maxd-release.json is the manifest maxd-release.mjs writes for `version`
 // from the binaries beside it, SHA256SUMS lists the same binaries with the
-// same sums, both Linux maxd are there, and the .sig is there unless
-// `unsigned`.
-export const fleetFiles = (dir, { version, unsigned = false }) => {
+// same sums, and both Linux maxd are there. The .sig is among them when the
+// folder has it.
+export const fleetFiles = (dir, { version }) => {
 	const read = (name) => {
 		const path = join(dir, name);
 		if (!existsSync(path)) throw new Error(`${dir} has no ${name}`);
@@ -74,7 +76,6 @@ export const fleetFiles = (dir, { version, unsigned = false }) => {
 		if (!names.includes(name))
 			throw new Error(`${SUMS} lists ${name}, which ${MANIFEST} doesn't`);
 	const signed = existsSync(join(dir, SIGNATURE));
-	if (!signed && !unsigned) throw new Error(`${dir} has no ${SIGNATURE}`);
 	return [...names, SUMS, MANIFEST, ...(signed ? [SIGNATURE] : [])];
 };
 
@@ -90,10 +91,7 @@ const main = () => {
 	try {
 		if (command !== "check" || !fleet || !dir || rest.length)
 			throw new Error("usage: fleet-files.mjs check <fleet dir> <dir>");
-		const files = fleetFiles(fleet, {
-			version: repoVersion(),
-			unsigned: process.env.MAXHQ_UNSIGNED_UPDATES === "1",
-		});
+		const files = fleetFiles(fleet, { version: repoVersion() });
 		const wrong = differences(fleet, files, dir);
 		if (wrong.length)
 			throw new Error(`${dir} lacks these or holds other bytes: ${wrong.join(", ")}`);

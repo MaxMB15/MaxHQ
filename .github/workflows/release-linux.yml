@@ -3,12 +3,13 @@
 
 # The release's Linux app, for x64 and arm64, as an AppImage, a .deb and an
 # .rpm, in artifacts named desktop-build-<target>. release.yml calls it, and
-# so does the dry run, each after sign-fleet: the app runs the static maxd
-# from release-linux-maxd.yml as this computer's service, so it runs on
+# so does the dry run, each after their fleet job: the app runs the static
+# maxd from release-linux-maxd.yml as this computer's service, so it runs on
 # every distribution the app does, and carries the whole fleet artifact
-# sign-fleet made (every maxd, SHA256SUMS and the signed maxd-release.json)
-# to add and update other devices. Nothing here holds a secret or a token it
-# could write with: sign-desktop signs the packages for the updater.
+# (every maxd, SHA256SUMS and maxd-release.json) to add and update other
+# devices. Nothing here holds a secret or a token it could write with:
+# sign-desktop signs the packages for the updater, and maxd-release.json,
+# whose signature the app fetches from the release.
 
 name: Release Linux
 
@@ -76,8 +77,8 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      # Every maxd, SHA256SUMS and the signed maxd-release.json, as
-      # sign-fleet wrote them.
+      # Every maxd, SHA256SUMS and maxd-release.json, as the fleet job wrote
+      # them.
       - name: Download the fleet
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -97,7 +98,7 @@ jobs:
             --maxd "$RUNNER_TEMP/fleet/maxd-$MAXD" --fleet "$RUNNER_TEMP/fleet" --out out
 
       # The checks CI's desktop-linux job runs on its debug build, and that
-      # each package carries the fleet with the bytes sign-fleet signed.
+      # each package carries the fleet with the bytes sign-desktop signs.
       - name: Check the packages
         run: |
           bash scripts/release/check-linux-packages.sh "target/$TARGET/release/bundle" \

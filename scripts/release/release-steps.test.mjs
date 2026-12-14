@@ -338,15 +338,53 @@ test("fleet-manifest.sh needs the key, unless the build is unsigned", () => {
 	assert.equal(unsigned.status, 0, unsigned.stderr);
 	assert.match(unsigned.stderr, /MAXHQ_UNSIGNED_UPDATES=1, so maxd-release\.json has no \.sig/);
 	assert.ok(!unsigned.stdout.includes(SIGNATURE));
-	assert.throws(() => fleetFiles(out, { version: version() }), /has no maxd-release\.json\.sig/);
-	assert.equal(fleetFiles(out, { version: version(), unsigned: true }).length, 4);
+	// The installers carry a fleet without its .sig, which the app fetches.
+	assert.equal(fleetFiles(out, { version: version() }).length, 4);
 
 	rmSync(join(out, "maxd-aarch64-unknown-linux-musl"));
 	const short = sh("fleet-manifest.sh", [out], bare({ MAXHQ_UNSIGNED_UPDATES: "1" }));
 	assert.equal(short.status, 1);
 	assert.match(short.stderr, /has no maxd-aarch64-unknown-linux-musl/);
-	assert.match(sh("fleet-manifest.sh", []).stderr, /usage: fleet-manifest.sh <dir>/);
+	assert.match(
+		sh("fleet-manifest.sh", []).stderr,
+		/usage: fleet-manifest.sh \[--unsigned\] <dir>/
+	);
 });
+
+test(
+	"fleet-manifest.sh --unsigned writes the release's fleet, which sign-desktop signs as it is",
+	{ skip: !haveTauri },
+	() => {
+		const names = ["maxd-x86_64-unknown-linux-musl", "maxd-aarch64-unknown-linux-musl"];
+		const carried = folder("fleet-carried");
+		const signed = folder("fleet-signed");
+		for (const dir of [carried, signed])
+			for (const name of names) writeFileSync(join(dir, name), `binary ${name}`);
+		writeFileSync(join(carried, SIGNATURE), "stale");
+
+		// The fleet job: no key and no warning about it, and an earlier .sig
+		// goes.
+		const unsigned = sh("fleet-manifest.sh", ["--unsigned", carried]);
+		assert.equal(unsigned.status, 0, unsigned.stderr);
+		assert.doesNotMatch(unsigned.stderr, /has no \.sig/);
+		assert.deepEqual(unsigned.stdout.trim().split("\n"), [...names, "SHA256SUMS", MANIFEST]);
+		assert.ok(!existsSync(join(carried, SIGNATURE)));
+
+		// sign-desktop: the same binaries give the same manifest, now signed.
+		const key = throwaway("fleet-later-key");
+		const later = sh(
+			"fleet-manifest.sh",
+			[signed],
+			bare({ TAURI_SIGNING_PRIVATE_KEY_PATH: key.path })
+		);
+		assert.equal(later.status, 0, later.stderr);
+		assert.ok(
+			readFileSync(join(carried, MANIFEST)).equals(readFileSync(join(signed, MANIFEST)))
+		);
+		const signer = signatureKeyId(readFileSync(join(signed, SIGNATURE), "utf8"));
+		assert.ok(signer.equals(readPublicKey(key.pub).keyId), "signed by the key");
+	}
+);
 
 test(
 	"write-manifests.sh writes each key state's manifests, the installers only in the app's",
@@ -542,6 +580,8 @@ const release = (base, drop = []) => {
 		"MaxHQ_aarch64.dmg": "dmg",
 		"MaxHQ_x64.dmg": "dmg",
 		SHA256SUMS: `${maxd.map(sum).join("\n")}\n`,
+		[MANIFEST]: "{}",
+		[SIGNATURE]: "sig",
 		"model-catalog.json": "{}",
 		"model-catalog.json.sig": "sig",
 		"mobile.json": JSON.stringify({ android: { build: 1, apk_url: `${base}/MaxHQ.apk` } }),
@@ -565,24 +605,36 @@ test(
 		);
 		assert.match(good.stdout, /--- maxd\n(?: {2}.*: OK\n){3}/);
 		assert.match(good.stdout, /maxd-x86_64-pc-windows-msvc: OK/);
+		assert.match(good.stdout, /--- maxd-release.json\n {2}maxd-release.json.sig: OK/);
 		assert.match(good.stdout, /--- mobile.json, Android\n {2}MaxHQ.apk: OK\n {2}MaxHQ.aab: OK/);
 
 		const broken = await validate((base) =>
-			release(base, ["MaxHQ_x64.AppImage.sig", "maxd-x86_64-pc-windows-msvc", "MaxHQ.apk"])
+			release(base, [
+				"MaxHQ_x64.AppImage.sig",
+				"maxd-x86_64-pc-windows-msvc",
+				SIGNATURE,
+				"MaxHQ.apk",
+			])
 		);
 		assert.equal(broken.status, 1);
 		assert.match(broken.stdout, /\.sig: HTTP 404 .*MaxHQ_x64\.AppImage\.sig/);
 		assert.match(broken.stdout, /maxd-x86_64-pc-windows-msvc: HTTP 404/);
+		assert.match(broken.stdout, /maxd-release.json.sig: HTTP 404/);
 		assert.match(broken.stdout, /MaxHQ.apk: HTTP 404/);
 
+		// A release from before the fleet's signature moved out of the
+		// installers has neither file, and that's fine.
 		const noLinux = await validate((base) => {
 			const files = release(base);
 			files.SHA256SUMS = files.SHA256SUMS.split("\n").slice(1).join("\n");
 			delete files["mobile.json"];
+			delete files[MANIFEST];
+			delete files[SIGNATURE];
 			return files;
 		});
 		assert.equal(noLinux.status, 1);
 		assert.match(noLinux.stdout, /SHA256SUMS: has no maxd-x86_64-unknown-linux-musl/);
+		assert.match(noLinux.stdout, /--- maxd-release.json: none/);
 		assert.match(noLinux.stdout, /--- mobile.json: none/);
 	}
 );

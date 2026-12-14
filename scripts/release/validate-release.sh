@@ -6,8 +6,9 @@
 # and its .sig, the same for latest-v2.json when the release has one (after
 # a change of the update key), which lists the Windows and Linux installers
 # too, the versionless DMGs the README links to, SHA256SUMS and each maxd it
-# lists, both Linux ones among them, the model catalog and its .sig, and
-# mobile.json with the APK and App Bundle when it names an Android build.
+# lists, both Linux ones among them, maxd-release.json's .sig when the
+# release has the file, the model catalog and its .sig, and mobile.json with
+# the APK and App Bundle when it names an Android build.
 #
 #   sh scripts/release/validate-release.sh [<owner>/<repo>] [tag]
 #
@@ -118,6 +119,20 @@ while read -r sum name; do
 done <<EOF
 $sums
 EOF
+
+# The Windows and Linux apps' fleet manifest and its .sig, which those apps
+# fetch from here, since their installers are built before it's signed.
+# Releases from before that carry it signed inside the installers.
+code=$(curl -sL -o "$json" -w '%{http_code}' "$base/maxd-release.json")
+if [ "$code" = 200 ]; then
+	echo "--- maxd-release.json"
+	check maxd-release.json.sig "$base/maxd-release.json.sig"
+elif [ "$code" = 404 ]; then
+	echo "--- maxd-release.json: none (the installers carry it)"
+else
+	echo "--- maxd-release.json: HTTP $code"
+	failed=1
+fi
 
 # Releases from before the phone builds have no mobile.json.
 code=$(curl -sL -o "$json" -w '%{http_code}' "$base/mobile.json")

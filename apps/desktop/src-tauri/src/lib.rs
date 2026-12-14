@@ -8,6 +8,7 @@
 
 pub mod bindings;
 mod commands;
+mod fleet_signature;
 mod key_home;
 mod launch;
 mod native;

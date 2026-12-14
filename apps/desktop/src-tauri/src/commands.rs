@@ -217,12 +217,17 @@ pub fn set_heic_to_jpeg(app: State<'_, App>, on: bool) -> Result<(), NativeError
 #[tauri::command]
 #[specta::specta]
 pub async fn update_fleet(
+    handle: AppHandle,
     app: State<'_, App>,
     devices: Vec<DeviceId>,
     tools: bool,
     unsigned: bool,
     progress: Channel<FleetProgress>,
 ) -> Result<(), CommandError> {
+    // A Windows or Linux app that hasn't fetched its fleet's signature yet,
+    // because it doesn't look for updates by itself, fetches it now, so
+    // what it sends goes out signed.
+    crate::fleet_signature::fetch(&handle).await;
     let binaries = BinaryDirs::for_app();
     let report = move |step| {
         let _ = progress.send(step);
