@@ -4,11 +4,15 @@
 // Which device does what for PRs: the one holding your GitHub sign-in,
 // which merges and approves as you, the ones that could hold it, and the
 // one that reads a project's PRs. The app picks a project's device the
-// same way for `ListPulls`, so a read goes where the list came from.
+// same way for `ListPulls`, so a read goes where the list came from. On a
+// GitLab host, a device signed in there reads its merge requests, and one
+// whose sign-in doesn't only read merges and approves them as you.
 
 import { t } from "../i18n";
 
-import type { DeviceId, ProjectId, PullSummary, Timestamp } from "../bindings";
+import type { DeviceId, ProjectId, PullKey, PullSummary, Timestamp } from "../bindings";
+import { keyHost } from "../forge/forges";
+import { gitlabSignIns, projectRepoRef } from "../forge/sign-ins";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
 import { isLive } from "../workspaces/state";
@@ -40,6 +44,33 @@ export const signInReason = (signIn: GithubSignIn, act: "merge" | "approve"): st
 			signIn_name: signIn.name,
 		});
 	return null;
+};
+
+/**
+ * Where your sign-in that acts on a PR stands: your GitHub sign-in for a
+ * GitHub PR, and for a merge request a sign-in to its GitLab host that
+ * doesn't only read. `read_only` is a host every device only reads.
+ */
+export type PullSignIn = GithubSignIn | { readonly state: "read_only" };
+
+/**
+ * Why your sign-in can't merge or approve `key` now, or null when it can,
+ * in the words of the PR's forge.
+ */
+export const pullSignInReason = (
+	key: PullKey,
+	signIn: PullSignIn,
+	act: "merge" | "approve"
+): string | null => {
+	const host = keyHost(key);
+	if (signIn.state === "read_only")
+		return t(
+			"Your sign-in to {{host}} only reads. Sign in again without Read only to merge and approve here.",
+			{ host }
+		);
+	if (signIn.state === "none" && (key.forge ?? "github") !== "github")
+		return t("Sign in to {{host}} in Settings to merge and approve here.", { host });
+	return signInReason(signIn, act);
 };
 
 /** The GitHub login a device holds and when it stored it, if it holds one. */
@@ -76,6 +107,27 @@ export const githubSignIn = (view: ViewState, now: Timestamp): GithubSignIn => {
 	};
 };
 
+/**
+ * Your sign-in that acts on `key`'s PR: your GitHub sign-in for one on
+ * GitHub, else the sign-ins to its GitLab host that don't only read, from
+ * a live device first.
+ */
+export const pullSignIn = (view: ViewState, now: Timestamp, key: PullKey): PullSignIn => {
+	if ((key.forge ?? "github") === "github") return githubSignIn(view, now);
+	const host = keyHost(key);
+	const signedIn = gitlabSignIns(view).filter((signIn) => signIn.host === host);
+	const acting = signedIn.filter((signIn) => !signIn.readOnly);
+	const live = acting.find((signIn) => isLive(view, signIn.device, now));
+	const holder = live ?? acting[0];
+	if (!holder) return signedIn.length > 0 ? { state: "read_only" } : { state: "none" };
+	return {
+		state: live ? "ready" : "offline",
+		device: holder.device,
+		name: deviceName(view, holder.device),
+		login: holder.login,
+	};
+};
+
 /** The live devices whose `maxd` can hold your GitHub sign-in, by name. */
 export const signInDevices = (view: ViewState, now: Timestamp): SignInDevice[] =>
 	all(view, "device_link")
@@ -91,9 +143,21 @@ const holdsApp = (view: ViewState, device: DeviceId): boolean =>
 	all(view, "credential").some((c) => c.device === device && c.kind.type === "github_app");
 
 /**
+ * Whether a device holds what reads a project's PRs: a sign-in to its
+ * GitLab host for a project there, else a GitHub App.
+ */
+const readsProject = (view: ViewState, device: DeviceId, gitlabHost: string | null): boolean =>
+	gitlabHost === null
+		? holdsApp(view, device)
+		: gitlabSignIns(view).some(
+				(signIn) => signIn.device === device && signIn.host === gitlabHost
+			);
+
+/**
  * The device that reads a project's PRs: of those with a checkout of it, a
- * live one first, then one whose `maxd` reads PRs, then one with a GitHub
- * App. Undefined when no device has the project.
+ * live one first, then one whose `maxd` reads PRs, then one with what
+ * reads its forge, a GitHub App or a sign-in to its GitLab host. Undefined
+ * when no device has the project.
  */
 export const pullsDevice = (
 	view: ViewState,
@@ -105,11 +169,14 @@ export const pullsDevice = (
 			.filter((w) => w.project === project)
 			.map((w) => w.device)
 	);
+	const record = view.tables.project.get(project);
+	const repo = record ? projectRepoRef(view, record) : null;
+	const gitlabHost = repo?.forge === "gitlab" ? repo.host : null;
 	const rank = (device: DeviceId) =>
 		[
 			!isLive(view, device, now),
 			linkForDevice(view, device)?.capabilities?.pulls !== true,
-			!holdsApp(view, device),
+			!readsProject(view, device, gitlabHost),
 		].map(Number);
 	return [...devices].sort((a, b) => {
 		const [ra, rb] = [rank(a), rank(b)];

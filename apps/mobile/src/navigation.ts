@@ -157,11 +157,14 @@ export const leaseScreenId = ({ params }: { readonly params: Screens["Lease"] })
 	`${params.device}\n${params.lease}`;
 
 /**
- * The Pull screen's ID, so each PR gets its own entry in the stack. A
- * repository is the same in any case.
+ * The Pull screen's ID, so each PR gets its own entry in the stack, a
+ * merge request on a GitLab apart from a pull request of the same path on
+ * GitHub. A repository and a host are the same in any case.
  */
-export const pullScreenId = ({ params }: { readonly params: Screens["Pull"] }): string =>
-	`${params.device}\n${params.repo.toLowerCase()}#${params.number}`;
+export const pullScreenId = ({ params }: { readonly params: Screens["Pull"] }): string => {
+	const host = params.host ? `${params.host.toLowerCase()}/` : "";
+	return `${params.device}\n${host}${params.repo.toLowerCase()}#${params.number}`;
+};
 
 /** The Run screen's ID: one screen for each run. */
 export const runScreenId = ({ params }: { readonly params: Screens["Run"] }): string =>

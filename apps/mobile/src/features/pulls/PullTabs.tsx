@@ -3,9 +3,10 @@
 
 // A PR's Files, Checks and Conversation tabs, read only, as on the
 // desktop. Files come a page at a time, each with its diff in the phone's
-// diff view. Checks group as failing, pending, passing and skipped.
-// Replying and line reviews go through GitHub. Pulling a tab down reads it
-// again.
+// diff view. Checks group as failing, pending, passing and skipped; a
+// GitLab merge request has one per job of its pipeline. Replying and line
+// reviews go through the forge, in its own words. Pulling a tab down reads
+// it again.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
@@ -22,7 +23,8 @@ import {
 	pullFileEdit,
 } from "@maxhq/shared/pulls/look";
 import { readOf } from "@maxhq/shared/pulls/read";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
+import { termsFor } from "@maxhq/shared/forge/terms";
 import { formatWhen } from "@maxhq/shared/status/format";
 
 import { useServices } from "../../services";
@@ -32,7 +34,7 @@ import { MarkdownText } from "../../ui/MarkdownText";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { PatchView } from "../agent/PatchView";
 import { ChecksMark, OutLink, PullSize, UnknownChecksBanner } from "./look";
-import { pullId } from "./pulls";
+import { pullId, pullWords } from "./pulls";
 import { usePaged, usePullDrops, useRead } from "./read";
 
 /** A tab's loading line, or its failure in words. */
@@ -79,8 +81,11 @@ FileRow.displayName = "PullFileRow";
 
 type TabProps = { device: DeviceId; pull: PullKey };
 
+/** A tab that links to the PR's page: the page maxd read, where the PR came with one. */
+type PageProps = TabProps & { page?: string | null };
+
 /** The PR's changed files, a page at a time. */
-export const PullFilesTab = ({ device, pull }: TabProps) => {
+export const PullFilesTab = ({ device, pull, page }: PageProps) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
@@ -96,6 +101,7 @@ export const PullFilesTab = ({ device, pull }: TabProps) => {
 		usePullDrops()
 	);
 	const refresh = usePullToRefresh(files.reload);
+	const noDiff = pull.forge === "gitlab" ? pullWords(pull.forge).noDiff() : undefined;
 	return (
 		<FlatList
 			data={files.data ?? []}
@@ -103,9 +109,11 @@ export const PullFilesTab = ({ device, pull }: TabProps) => {
 			contentContainerStyle={styles.content}
 			refreshControl={refresh}
 			ListHeaderComponent={
-				<OutLink url={pullUrl(pull, "files")}>{t("Open on GitHub")}</OutLink>
+				<OutLink url={pullPage(pull, { url: page }, "files")}>
+					{termsFor(pull).open}
+				</OutLink>
 			}
-			renderItem={({ item }) => <FileRow file={item} />}
+			renderItem={({ item }) => <FileRow file={item} noPatch={noDiff} />}
 			ListEmptyComponent={
 				files.data ? (
 					<Quiet>{t("No files changed")}</Quiet>
@@ -157,7 +165,7 @@ const CheckRow = ({ check }: { check: PullCheck }) => {
 
 /** The PR's checks on its head, grouped by how each stands. */
 export const PullChecksTab = ({ device, pull }: TabProps) => {
-	const { t } = useI18n();
+	useI18n();
 
 	const { source } = useServices();
 	const checks = useRead(
@@ -176,8 +184,10 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 	const body = (): ReactNode => {
 		if (!checks.data) return <Status error={checks.error} what="checks" />;
 		const { state, checks: all } = checks.data;
-		if (state === "unknown") return <UnknownChecksBanner repo={pull.repo} device={device} />;
-		if (all.length === 0) return <Quiet>{t("No checks on this pull request")}</Quiet>;
+		// Only a GitHub App leaves checks unknown, until you accept its new permissions.
+		if (state === "unknown" && pull.forge !== "gitlab")
+			return <UnknownChecksBanner repo={pull.repo} device={device} />;
+		if (all.length === 0) return <Quiet>{pullWords(pull.forge).noChecks()}</Quiet>;
 		return (
 			<>
 				<View style={styles.overall}>
@@ -229,8 +239,8 @@ const CommentCard = memo(({ comment, now }: { comment: PullComment; now: number 
 });
 CommentCard.displayName = "PullCommentCard";
 
-/** The PR's conversation, oldest first, with a link to reply on GitHub. */
-export const PullConversationTab = ({ device, pull }: TabProps) => {
+/** The PR's conversation, oldest first, with a link to reply on its forge. */
+export const PullConversationTab = ({ device, pull, page }: PageProps) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
@@ -251,7 +261,11 @@ export const PullConversationTab = ({ device, pull }: TabProps) => {
 			keyExtractor={(comment) => String(comment.id)}
 			contentContainerStyle={styles.content}
 			refreshControl={refresh}
-			ListHeaderComponent={<OutLink url={pullUrl(pull)}>{t("Reply on GitHub")}</OutLink>}
+			ListHeaderComponent={
+				<OutLink url={pullPage(pull, { url: page })}>
+					{pullWords(pull.forge).reply()}
+				</OutLink>
+			}
 			renderItem={({ item }) => <CommentCard comment={item} now={now} />}
 			ListEmptyComponent={
 				comments.data ? (

@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Max Boksem
 
 // A PR's Summary tab, as on the desktop: its description, each reviewer's
-// latest verdict, whether it merges cleanly, and Merge and Approve as you.
-// Each action is disabled with its reason on a line under the buttons, and
-// the merge method is picked from a sheet. Merge asks first, since it
-// can't be undone; Approve doesn't. With no sign-in, or with the
-// device holding it offline, the two become one Open on GitHub button. A
-// merge or an approval drops what was read of every PR, so it reads again.
+// latest verdict, whether it merges cleanly, and Merge and Approve as you,
+// through your sign-in on the PR's forge: your GitHub sign-in, or a
+// device's sign-in to the merge request's GitLab host. Each action is
+// disabled with its reason on a line under the buttons, and the merge
+// method is picked from a sheet. Merge asks first, since it can't be
+// undone; Approve doesn't. With no sign-in, with the device holding it
+// offline, or with a GitLab sign-in that only reads, the two become one
+// button that opens the PR on its forge. A merge or an approval drops what
+// was read of every PR, so it reads again.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -22,7 +25,7 @@ import {
 	mergePull,
 	type PullActed,
 } from "@maxhq/shared/pulls/act";
-import { githubSignIn } from "@maxhq/shared/pulls/devices";
+import { pullSignIn } from "@maxhq/shared/pulls/devices";
 import {
 	allowedMergeMethods,
 	MERGE_METHODS,
@@ -30,6 +33,7 @@ import {
 } from "@maxhq/shared/pulls/merge";
 import { actedNote, latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
 import { pullPage } from "@maxhq/shared/forge/forges";
+import { termsFor } from "@maxhq/shared/forge/terms";
 
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
@@ -86,7 +90,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const services = useServices();
 	const view = useView((s) => s.view);
 	const now = useNow(5000);
-	const signIn = githubSignIn(view, now);
+	const signIn = pullSignIn(view, now, pr.summary.key);
 	const [busy, setBusy] = useState<"merge" | "approve" | null>(null);
 	const [picked, setPicked] = useState<MergeMethod | null>(null);
 	const [note, setNote] = useState<Note | null>(null);
@@ -97,10 +101,10 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const approveWhy = approveUnavailableReason(pr, signIn);
 	const at = { key: pr.summary.key, headSha: pr.summary.pull.head_sha };
 
-	const run = (act: "merge" | "approve", acting: () => Promise<PullActed>) => {
+	const run = (act: "merge" | "approve", doing: () => Promise<PullActed>) => {
 		setNote(null);
 		setBusy(act);
-		acting()
+		doing()
 			.then(
 				(acted) => setNote(actedNote(act, acted)),
 				(error: unknown) =>
@@ -138,12 +142,13 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 			method ? MERGE_METHODS[method].description : undefined
 		);
 
+	// A sign-in that only reads hides Merge and Approve, as no sign-in does.
 	if (signIn.state !== "ready") {
 		return (
 			<View style={styles.actions}>
 				<View style={styles.row}>
 					<Button
-						label={t("Open on GitHub")}
+						label={termsFor(pr.summary.key).open}
 						onPress={() => openOut(pullPage(pr.summary.key, pr.summary.pull))}
 					/>
 				</View>

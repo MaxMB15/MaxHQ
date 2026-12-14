@@ -46,6 +46,14 @@ describe("mergeability", () => {
 		);
 		expect(mergeability(withPull({ state: "merged" }))).toBeNull();
 	});
+
+	it("says GitLab is checking for a merge request", () => {
+		const pr = withPull({ mergeable: "unknown" });
+		const key = { ...pr.summary.key, host: "gitlab.com", forge: "gitlab" } as const;
+		expect(mergeability({ ...pr, summary: { ...pr.summary, key } })).toBe(
+			"GitLab is still checking for conflicts."
+		);
+	});
 });
 
 describe("actedNote", () => {

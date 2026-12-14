@@ -134,7 +134,6 @@ describe("on GitLab", () => {
 	it("sends nothing with no sign-in to the host or one that only reads", async () => {
 		for (const view of [
 			viewWith([githubUser("dev-mac")]),
-			viewWith([gitlabUser("dev-box", "gitlab.com", { read_only: true })]),
 			viewWith([gitlabUser("dev-box", "gitlab.example.com")]),
 		]) {
 			const s = source(DONE);
@@ -144,6 +143,46 @@ describe("on GitLab", () => {
 			});
 			expect(s.pullAction).not.toHaveBeenCalled();
 		}
+		const reads = source(DONE);
+		const readOnly = viewWith([gitlabUser("dev-box", "gitlab.com", { read_only: true })]);
+		expect(await approvePull(reads, readOnly, NOW, MR)).toEqual({
+			state: "refused",
+			reason: "Your sign-in to gitlab.com only reads. Sign in again without Read only to merge and approve here.",
+		});
+		expect(reads.pullAction).not.toHaveBeenCalled();
+	});
+
+	it("says the sign-in's device is offline rather than sending to it", async () => {
+		const s = source(DONE);
+		const away = viewWith([gitlabUser("dev-gone", "gitlab.com")]);
+		expect(await mergePull(s, away, NOW, MR, "merge")).toEqual({
+			state: "refused",
+			reason: "Merging needs Unknown device, which is offline.",
+		});
+		expect(s.pullAction).not.toHaveBeenCalled();
+	});
+
+	it("words a merge request's reasons as GitLab's and lets GitLab decide on your own", () => {
+		const ready: GithubSignIn = {
+			state: "ready",
+			device: "dev-mac",
+			name: "Mac",
+			login: "you",
+		};
+		const mr = (over: Parameters<typeof detail>[1] = {}) => {
+			const pr = detail(4, over);
+			return { ...pr, summary: { ...pr.summary, key: MR.key } };
+		};
+		expect(approveUnavailableReason(mr({ state: "merged" }), ready)).toBe(
+			"This MR isn't open anymore."
+		);
+		expect(approveUnavailableReason(mr({ author: "you" }), ready)).toBeNull();
+		expect(approveUnavailableReason(mr(), { state: "none" })).toBe(
+			"Sign in to gitlab.com in Settings to merge and approve here."
+		);
+		expect(approveUnavailableReason(mr(), { state: "read_only" })).toBe(
+			"Your sign-in to gitlab.com only reads. Sign in again without Read only to merge and approve here."
+		);
 	});
 });
 

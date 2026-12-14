@@ -5,10 +5,17 @@ import { describe, expect, it } from "vitest";
 
 import type { Entity, Project } from "../bindings";
 import { device, entities, link, NOW, project, workspace } from "../test/build";
-import { credential } from "../test/pulls";
+import { credential, gitlabUser } from "../test/pulls";
 import { applySnapshot } from "../view/replica";
 
-import { appInstallUrl, appReaches, type GithubApp, githubAppOn, projectRepo } from "./app";
+import {
+	appInstallUrl,
+	appReaches,
+	type GithubApp,
+	githubAppOn,
+	projectRepo,
+	pullsReach,
+} from "./app";
 
 const withRepo = (repo: string | null): Project => ({ ...project("p", "P"), repo });
 
@@ -80,6 +87,37 @@ describe("appReaches", () => {
 		const none = viewWith("github.com/owner/repo");
 		expect(githubAppOn(none, "dev-box")).toBeUndefined();
 		expect(appReaches(none, none.tables.project.get("p")!, NOW)).toBe(false);
+	});
+});
+
+describe("pullsReach", () => {
+	const reaches = (repo: string, extra: Entity[]) => {
+		const view = viewWith(repo, extra);
+		return pullsReach(view, view.tables.project.get("p")!, NOW);
+	};
+
+	it("goes by the App for a project on GitHub", () => {
+		expect(reaches("github.com/owner/repo", [credential("dev-box", APP)])).toBe(true);
+		expect(reaches("github.com/owner/repo", [gitlabUser("dev-box", "gitlab.com")])).toBe(false);
+	});
+
+	it("goes by a sign-in to the host for a project on GitLab, one that only reads too", () => {
+		expect(reaches("https://gitlab.com/group/sub/app.git", [])).toBe(false);
+		expect(
+			reaches("git@gitlab.com:group/sub/app.git", [gitlabUser("dev-box", "gitlab.com")])
+		).toBe(true);
+		expect(
+			reaches("https://code.example.test/group/app", [
+				gitlabUser("dev-box", "code.example.test", { method: "glab", read_only: true }),
+			])
+		).toBe(true);
+		expect(reaches("https://gitlab.com/group/app", [credential("dev-box", APP)])).toBe(false);
+	});
+
+	it("needs the sign-in on the device that reads the project", () => {
+		expect(
+			reaches("https://gitlab.com/group/app", [gitlabUser("dev-elsewhere", "gitlab.com")])
+		).toBe(false);
 	});
 });
 
