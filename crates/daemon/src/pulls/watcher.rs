@@ -18,20 +18,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use maxhq_core::forge::RepoRef;
-use maxhq_core::pulls::{self, cadence, watch};
+use maxhq_core::pulls::{self, cadence};
 use maxhq_protocol::ids::{AgentId, ProjectId, WorkspaceId};
-use maxhq_protocol::pulls::{
-    ChecksState, PullCheck, PullComment, PullKey, PullLink, PullSnapshot, PullState, PullWatch,
-};
+use maxhq_protocol::pulls::{PullKey, PullLink, PullSnapshot, PullState, PullWatch};
 use maxhq_protocol::state::Entity;
 use maxhq_protocol::time::Timestamp;
 use tracing::{debug, warn};
 
-use super::read;
-use super::source::{Pacing, Pull, PullSource};
+pub use super::source::ReadPull;
+use super::source::{Listed, PullSource};
+use crate::forge::ForgeError;
 use crate::github_events::poll::{poll_loop, Polled};
 use crate::hub::Hub;
-use crate::secrets::{Fetched, GithubError};
+use crate::secrets::Fetched;
 use crate::session::clock::Clock;
 
 /// The repositories to read at the next pass, by [`RepoRef::key`].
@@ -39,7 +38,7 @@ use crate::session::clock::Clock;
 pub struct Due(Arc<Mutex<HashSet<String>>>);
 
 impl Due {
-    /// Marks a repository, which may have changed on GitHub.
+    /// Marks a repository, which may have changed on its forge.
     pub fn mark(&self, repo: &RepoRef) {
         self.lock().insert(repo.key());
     }
@@ -64,48 +63,6 @@ pub enum Found {
     Missing(PullKey),
     /// A watched PR couldn't be read.
     Failed(PullKey),
-}
-
-/// A linked PR, as just read.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ReadPull {
-    /// Which PR.
-    pub key: PullKey,
-    /// Its page on GitHub.
-    pub url: String,
-    /// How it stands.
-    pub snapshot: PullSnapshot,
-    /// Each of its checks.
-    pub checks: Vec<PullCheck>,
-    /// Its remarks, read only while it's watched.
-    pub remarks: Vec<PullComment>,
-    /// The logins of its remarks with a role on the repository, or that are
-    /// bot accounts, whose words its agent reads.
-    pub known: Vec<String>,
-    /// The logins on the PR's own side, whose remarks don't wake: its
-    /// author and the App's bot, which agents comment and review as.
-    pub own: Vec<String>,
-}
-
-impl ReadPull {
-    /// What came of the read for `watch`, whose PR last read as `before`.
-    pub fn evaluate(
-        &self,
-        watch: &PullWatch,
-        before: Option<&PullSnapshot>,
-        now: Timestamp,
-    ) -> watch::Report {
-        let own: Vec<&str> = self.own.iter().map(String::as_str).collect();
-        watch::evaluate(
-            watch,
-            before,
-            &self.snapshot,
-            &self.checks,
-            &self.remarks,
-            &own,
-            now,
-        )
-    }
 }
 
 /// Starts the watcher. `found` gets what each pass found.
@@ -203,7 +160,7 @@ struct Linked<'a> {
 }
 
 /// What a pass found in one repository, or none when it read nothing.
-type RepoPass = Option<Result<Vec<Found>, GithubError>>;
+type RepoPass = Option<Result<Vec<Found>, ForgeError>>;
 
 impl Watcher {
     /// One pass over every watched repository. It fails only when every
@@ -225,9 +182,11 @@ impl Watcher {
                 Some(Err(err)) => {
                     read += 1;
                     failed += 1;
-                    // A device with no App reads nothing, and that's no news;
-                    // nor is the same error again on the next pass.
-                    if !matches!(err, GithubError::NoApp) && self.next().fresh(key, err.to_string())
+                    // A device with nothing to read the forge with, such as
+                    // no GitHub App, reads nothing, and that's no news; nor
+                    // is the same error again on the next pass.
+                    if !matches!(err, ForgeError::NoReader(_))
+                        && self.next().fresh(key, err.to_string())
                     {
                         warn!(%repo, "couldn't read the repo's PRs: {err}");
                     } else {
@@ -259,7 +218,7 @@ impl Watcher {
         let wall = self.clock.wall();
         let key = repo.key();
         let linked = linked(&key, agents);
-        let budget = budget(self.source.pacing(repo));
+        let budget = self.source.pacing(repo);
         let open = |link: &Linked| link.before.is_none_or(|s| s.state == PullState::Open);
         let (list_due, mut reads) = {
             let next = self.next();
@@ -318,7 +277,7 @@ impl Watcher {
             match self.read_pull(repo, number, before, watch).await {
                 Ok(Some(read)) => found.push(Found::Read(Box::new(read))),
                 Ok(None) => {}
-                Err(GithubError::Refused { status: 404, .. }) if before.is_none() => {
+                Err(ForgeError::Refused { status: 404, .. }) if before.is_none() => {
                     found.push(Found::Missing(pull_key));
                 }
                 Err(err) => {
@@ -339,56 +298,11 @@ impl Watcher {
         number: u64,
         before: Option<&PullSnapshot>,
         watch: Option<&PullWatch>,
-    ) -> Result<Option<ReadPull>, GithubError> {
-        let source = &*self.source;
-        let pull = source.pull(repo, number).await?;
-        let key = pulls::key(&repo.key(), number);
-        let (checks, checks_state, review, remarks, known) =
-            if read::state(&pull) == PullState::Open {
-                let checks = read::head_checks(source, repo, &pull).await?;
-                let checks_state = checks
-                    .as_deref()
-                    .map_or(ChecksState::Unknown, read::checks_state);
-                let reviews = source.reviews(repo, number).await?;
-                let (remarks, known) = match watch {
-                    Some(_) => {
-                        let comments = source.comments(repo, number).await?;
-                        (
-                            read::remarks(&reviews, &comments),
-                            read::known(&reviews, &comments),
-                        )
-                    }
-                    None => (Vec::new(), Vec::new()),
-                };
-                let checks = checks.unwrap_or_default();
-                (
-                    checks,
-                    checks_state,
-                    read::review_state(&reviews),
-                    remarks,
-                    known,
-                )
-            } else {
-                // An ended PR's checks and reviews are as they last were.
-                let checks = before.map_or(ChecksState::None, |before| before.checks);
-                let review = before.map_or(maxhq_protocol::pulls::ReviewState::None, |before| {
-                    before.review
-                });
-                (Vec::new(), checks, review, Vec::new(), Vec::new())
-            };
-        let snapshot = read::snapshot(&pull, checks_state, review, before);
-        let own = std::iter::once(snapshot.author.clone())
-            .chain(source.bot())
-            .collect();
-        let read = ReadPull {
-            key,
-            url: pull.html_url,
-            snapshot,
-            checks,
-            remarks,
-            known,
-            own,
-        };
+    ) -> Result<Option<ReadPull>, ForgeError> {
+        let read = self
+            .source
+            .read(repo, number, before, watch.is_some())
+            .await?;
         let wakes = watch.is_some_and(|watch| {
             let report = read.evaluate(watch, before, self.clock.wall());
             !report.changes.is_empty() || report.next != *watch
@@ -466,21 +380,15 @@ fn linked<'a>(key: &str, agents: &'a [Watched]) -> BTreeMap<u64, Linked<'a>> {
 /// The open PRs whose head branch, in the repository itself, is an
 /// agent's branch, for each agent that doesn't link them yet. One you
 /// unlinked stays unlinked.
-fn branch_matches(repo: &RepoRef, agents: &[Watched], listed: &[Pull]) -> Vec<(AgentId, u64)> {
+fn branch_matches(repo: &RepoRef, agents: &[Watched], listed: &[Listed]) -> Vec<(AgentId, u64)> {
     let mut matches = Vec::new();
     for pull in listed {
-        let head = &pull.head;
-        let here = head
-            .repo
-            .as_ref()
-            .and_then(|head| RepoRef::parse(&head.full_name))
-            .is_some_and(|head| head == *repo);
-        if !here || head.branch == pull.base.branch {
+        if !pull.here || pull.head == pull.base {
             continue;
         }
         let key = pulls::key(&repo.key(), pull.number);
         for agent in agents {
-            let on_it = agent.branch.as_deref() == Some(head.branch.as_str());
+            let on_it = agent.branch.as_deref() == Some(pull.head.as_str());
             if on_it && !agent.pulls.iter().any(|link| link.key == key) {
                 matches.push((agent.id, pull.number));
             }
@@ -489,19 +397,9 @@ fn branch_matches(repo: &RepoRef, agents: &[Watched], listed: &[Pull]) -> Vec<(A
     matches
 }
 
-/// What the cadence needs of a repository's pacing.
-fn budget(pacing: Pacing) -> cadence::Budget {
-    cadence::Budget {
-        poll_after: pacing.poll_after,
-        remaining: pacing.remaining,
-        limit: pacing.limit,
-        resets_in: pacing.resets_in,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use maxhq_protocol::pulls::{LinkSource, Mergeable, ReviewState};
+    use maxhq_protocol::pulls::{ChecksState, LinkSource, Mergeable, ReviewState};
 
     use super::*;
 

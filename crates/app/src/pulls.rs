@@ -4,9 +4,10 @@
 //! Pull requests. A project's list goes to a device with a checkout of
 //! it, the viewer's reads and `PullsDue` to the device the caller names,
 //! a link change to the agent's device, and a merge or an approval to the
-//! device holding your GitHub sign-in. Each comes back as the device's
-//! outcome, for the window to read.
+//! device holding your sign-in on the PR's forge. Each comes back as the
+//! device's outcome, for the window to read.
 
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, ProjectId};
 use maxhq_protocol::link::LinkState;
 use maxhq_protocol::message::ActionOutcome;
@@ -91,8 +92,8 @@ impl<C: Connector> App<C> {
             .await
     }
 
-    /// Merges or approves a PR as you, on the device holding your GitHub
-    /// sign-in, if the head is still `expect_sha`.
+    /// Merges or approves a PR as you, on the device holding your sign-in
+    /// on the PR's forge, if the head is still `expect_sha`.
     pub async fn pull_action(
         &self,
         repo: String,
@@ -100,11 +101,14 @@ impl<C: Connector> App<C> {
         action: PullAction,
         expect_sha: String,
     ) -> Result<ActionOutcome, CommandError> {
+        // A PR's key names no host yet, so one that doesn't parse goes where
+        // a GitHub one would, and that device says why it can't.
+        let forge = RepoRef::parse(&repo).map_or(Forge::Github, |repo| repo.forge());
         let holder = self.view.read(|merge| {
-            let holder = github_holder(merge).ok_or_else(|| CommandError::Failed {
+            let holder = sign_in_holder(merge, forge).ok_or_else(|| CommandError::Failed {
                 message: NO_SIGN_IN.to_owned(),
             })?;
-            check_can(merge, holder, Needs::GithubUser)?;
+            check_can(merge, holder, signed_in(forge))?;
             Ok::<_, CommandError>(holder)
         })?;
         let action = ClientMessage::PullAction {
@@ -162,16 +166,14 @@ fn project_device(merge: &Merge, project: ProjectId) -> Result<DeviceId, Command
         })
 }
 
-/// The device holding your GitHub sign-in, a connected one first, then this
-/// machine.
-fn github_holder(merge: &Merge) -> Option<DeviceId> {
+/// The device holding your sign-in on `forge`, a connected one first, then
+/// this machine. Whatever acts as you on a forge goes there.
+pub(crate) fn sign_in_holder(merge: &Merge, forge: Forge) -> Option<DeviceId> {
     let mut holders: Vec<DeviceId> = merge
         .store()
         .entities()
         .filter_map(|entity| match entity {
-            Entity::Credential(credential)
-                if matches!(credential.kind, CredentialKind::GithubUser { .. }) =>
-            {
+            Entity::Credential(credential) if signs_in(&credential.kind, forge) => {
                 Some(credential.device)
             }
             _ => None,
@@ -179,6 +181,20 @@ fn github_holder(merge: &Merge) -> Option<DeviceId> {
         .collect();
     holders.sort_by_key(|&device| (!connected(merge, device), !is_local(merge, device), device));
     holders.first().copied()
+}
+
+/// Whether a credential is your own sign-in on `forge`.
+fn signs_in(kind: &CredentialKind, forge: Forge) -> bool {
+    match forge {
+        Forge::Github => matches!(kind, CredentialKind::GithubUser { .. }),
+    }
+}
+
+/// What a device's `maxd` needs to act as you on `forge`.
+fn signed_in(forge: Forge) -> Needs {
+    match forge {
+        Forge::Github => Needs::GithubUser,
+    }
 }
 
 /// Whether a link to the device is connected.

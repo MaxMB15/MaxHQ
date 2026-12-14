@@ -34,7 +34,7 @@ use maxhq_protocol::Secret;
 use serde::de::DeserializeOwned;
 
 use crate::hub::Hub;
-use crate::pulls::source::PullSource;
+use crate::pulls::github::GithubPulls;
 use crate::server::not_yet;
 use crate::session::holders::Credentials;
 
@@ -467,8 +467,10 @@ pub async fn github_user() -> Result<UserToken, GithubError> {
 
 /// This device's pull requests on GitHub, read through its cache, once its
 /// secrets are open.
-pub fn pull_source() -> Option<&'static dyn PullSource> {
-    STORE.get().map(|store| store as &dyn PullSource)
+pub fn github_pulls() -> Option<Arc<dyn GithubPulls>> {
+    STORE
+        .get()
+        .map(|store| Arc::new(store.clone()) as Arc<dyn GithubPulls>)
 }
 
 /// `GET path` on GitHub's API with this device's GitHub App's token for

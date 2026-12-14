@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! A [`PullSource`] that answers from what a test puts in it, and keeps
+//! A [`GithubPulls`] that answers from what a test puts in it, and keeps
 //! what it was asked.
 
 use std::collections::HashMap;
@@ -11,8 +11,8 @@ use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::MergeMethod;
 
-use super::{
-    CheckRuns, Comment, File, Pacing, Pull, PullSource, RepoSettings, Review, Runs, Statuses,
+use super::rest::{
+    CheckRuns, Comment, File, GithubPulls, Pacing, Pull, RepoSettings, Review, Runs, Statuses,
 };
 use crate::secrets::{GithubError, UserToken};
 
@@ -43,9 +43,9 @@ pub struct State {
     pub comments: HashMap<Number, Vec<Comment>>,
     /// Changed files by PR.
     pub files: HashMap<Number, Vec<File>>,
-    /// What [`PullSource::pacing`] says.
+    /// What [`GithubPulls::pacing`] says.
     pub pacing: Pacing,
-    /// What [`PullSource::bot`] says.
+    /// What [`GithubPulls::bot`] says.
     pub bot: Option<String>,
     /// While set, every call fails with it.
     pub failing: Option<GithubError>,
@@ -106,7 +106,7 @@ fn find<'s>(
         .ok_or_else(not_found)
 }
 
-impl PullSource for FakePulls {
+impl GithubPulls for FakePulls {
     fn open_list<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
         self.answer(format!("open_list {repo}"), |state| {
             let pulls = state.pulls.get(&repo.key()).into_iter().flatten();

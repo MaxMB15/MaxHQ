@@ -19,8 +19,8 @@ use serde_json::{json, Value};
 
 use super::cache::Reader;
 use super::{lock, GithubError, RepoRef, UserToken};
-use crate::pulls::source::{
-    CheckRuns, Comment, File, Pacing, Pull, PullSource, RepoSettings, Review, Runs, Statuses,
+use crate::pulls::github::rest::{
+    CheckRuns, Comment, File, GithubPulls, Pacing, Pull, RepoSettings, Review, Runs, Statuses,
 };
 use crate::secrets::Secrets;
 
@@ -108,7 +108,7 @@ impl Secrets {
     }
 }
 
-impl PullSource for Secrets {
+impl GithubPulls for Secrets {
     fn open_list<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
         Box::pin(async move {
             let (owner, name) = (repo.owner(), repo.name());

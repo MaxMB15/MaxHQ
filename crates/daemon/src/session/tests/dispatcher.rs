@@ -22,8 +22,9 @@ use serde_json::{json, Value};
 use super::super::dispatcher_admin::LOOSENS;
 use super::moves::devbox;
 use super::*;
-use crate::pulls::source::fake::FakePulls;
-use crate::pulls::source::{Pull, User};
+use crate::pulls::github::fake::FakePulls;
+use crate::pulls::github::rest::{Pull, User};
+use crate::pulls::source::forges;
 
 /// What the dispatcher hears for a change made at once that Undo puts
 /// back.
@@ -765,7 +766,7 @@ async fn the_dispatcher_reads_projects_accounts_and_pr_authors() {
         repo.key(),
         vec![open(1, "octocat"), open(2, "hubot"), open(3, "octocat")],
     );
-    h.sessions.watch_pulls(pulls.clone());
+    h.sessions.watch_pulls(forges(pulls.clone()));
     let (dispatcher, session) = h.dispatch("Who opens PRs?").await;
 
     let targets = h
