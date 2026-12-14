@@ -37,6 +37,7 @@ import { watchLinger } from "@/settings/linger-prefs";
 import { noticesOf } from "@/sidebar/notices";
 import { loadShelves, watchShelves } from "@/sidebar/open-shelves";
 import { watchPrefs } from "@/sidebar/prefs";
+import { showRunGate } from "@/sidebar/run-gate-store";
 import { watchAutoSettles } from "@maxhq/shared/ui/inbox-notice";
 import { watchHandOver } from "@maxhq/shared/workflow/hand-over";
 import { type UiActions, type UiState, type UiStore, createUiStore } from "@maxhq/shared/ui/store";
@@ -88,6 +89,12 @@ export const ServicesProvider = ({
 		let stop: (() => void) | undefined;
 		services.source
 			.onFocusAgent((agent) => {
+				// A notification about a run that waits for your review names
+				// the run's gate where an agent would be, so it opens the card.
+				if (services.view.getState().view.tables.run_gate.has(agent)) {
+					showRunGate(services, agent);
+					return;
+				}
 				openAgent(services, agent);
 				// A notification about something it waits on opens at that card.
 				goToWaiting(services, agent);

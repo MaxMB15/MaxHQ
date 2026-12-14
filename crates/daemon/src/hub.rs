@@ -1052,6 +1052,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         local_models: Default::default(),
         claude_artifacts: true,
         actions: Default::default(),
+        run_gates: Default::default(),
     }
 }
 

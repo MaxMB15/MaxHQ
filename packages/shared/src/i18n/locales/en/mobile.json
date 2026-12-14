@@ -651,5 +651,21 @@
 	"A color as #rrggbb, such as {{sample}}.": "A color as #rrggbb, such as {{sample}}.",
 	"On this phone only. The Mac keeps its own.": "On this phone only. The Mac keeps its own.",
 	"Each device's own timing for actions is in its settings.": "Each device's own timing for actions is in its settings.",
-	"When Later's choice for tomorrow brings an action back.": "When Later's choice for tomorrow brings an action back."
+	"When Later's choice for tomorrow brings an action back.": "When Later's choice for tomorrow brings an action back.",
+	"+{{count, number}} more_one": "+{{count, number}} more",
+	"+{{count, number}} more_other": "+{{count, number}} more",
+	"Tag or branch": "Tag or branch",
+	"Commit": "Commit",
+	"Environment": "Environment",
+	"Reviewers": "Reviewers",
+	"Jobs": "Jobs",
+	"Waiting for": "Waiting for",
+	"Run waiting for your review: {{title}}": "Run waiting for your review: {{title}}",
+	"Found by {{device}}": "Found by {{device}}",
+	"Opens the run on GitHub, where you approve or reject it": "Opens the run on GitHub, where you approve or reject it",
+	"Now {{device}}, which holds your GitHub sign-in": "Now {{device}}, which holds your GitHub sign-in",
+	"{{device}}: {{reason}}": "{{device}}: {{reason}}",
+	"No device here can watch for runs that wait yet. Update maxd first.": "No device here can watch for runs that wait yet. Update maxd first.",
+	"{{hint}} On {{device}}.": "{{hint}} On {{device}}.",
+	"Mute {{repo}}": "Mute {{repo}}"
 }

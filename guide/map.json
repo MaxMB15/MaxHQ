@@ -120,6 +120,7 @@
         "System Settings",
         "Alerts",
         "Needs input",
+        "Approvals",
         "Error",
         "Finished",
         "Updates",
@@ -171,6 +172,21 @@
         "Reset to default"
       ],
       "title": "Prompts"
+    },
+    {
+      "id": "settings/approvals",
+      "link": "maxhq://settings/approvals",
+      "terms": [
+        "Approvals",
+        "Watching device",
+        "Automatic",
+        "Check every",
+        "Repositories",
+        "Mute",
+        "Custom…",
+        "Reset to default"
+      ],
+      "title": "Approvals"
     },
     {
       "id": "settings/accounts",

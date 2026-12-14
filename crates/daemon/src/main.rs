@@ -98,6 +98,7 @@ mod push;
 #[allow(dead_code)]
 mod recipe;
 mod reset_notice;
+mod run_gates;
 // XH's and XI's secret store. Nothing reads ChatGPT sign-ins from it
 // before XI's Codex broker.
 #[allow(dead_code)]
@@ -609,6 +610,17 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         "the reset notices",
         reset_notice::watch(hub.clone(), db.clone()),
     );
+    // A test instance holds no sign-in, so it never watches.
+    if !instance.test() {
+        spawn_task(
+            "the watch for runs that wait on you",
+            run_gates::watch(
+                hub.clone(),
+                db.clone(),
+                Arc::new(secrets::GithubGates(secrets.clone())),
+            ),
+        );
+    }
     let phones = start_phones(&hub, &db, &data, instance);
     let addresses: netaccess::listener::Addresses = if instance.test() {
         Arc::new(test_instance::loopback)

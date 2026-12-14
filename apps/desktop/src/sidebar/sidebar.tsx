@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Max Boksem
 
 // The left column: a switch between projects and devices, the programs
-// devices ask you to let in, the list for the one picked, and the buttons
-// at the bottom. In projects, a field above the list filters the agents,
-// the bar for the agents you selected and the inbox notice sit above the
-// buttons, and Escape ends the selection.
+// devices ask you to let in and the runs that wait for your review, the
+// list for the one picked, and the buttons at the bottom. In projects, a
+// field above the list filters the agents, the bar for the agents you
+// selected and the inbox notice sit above the buttons, and Escape ends the
+// selection.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
@@ -28,6 +29,7 @@ import { FilterField } from "./filter-field";
 import { SelectionBar } from "./inbox-menu";
 import { InboxNotice } from "./notice";
 import { NeedsYou, ProjectList } from "./projects";
+import { RunGates } from "./run-gates";
 import { SIDEBAR_ID } from "./toggle";
 import { UpdateCapsule } from "./update-capsule";
 
@@ -170,6 +172,7 @@ export const Sidebar = () => {
 		>
 			<ModeSwitch />
 			<Admissions />
+			<RunGates />
 			{mode === "projects" ? (
 				<>
 					<NeedsYou />

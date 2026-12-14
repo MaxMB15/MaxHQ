@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 //! The notification log: every alert about this device's own agents, by
-//! the rules the Mac's notifications and the phone pushes share, and each
-//! notice before a banked reset expires, kept in `maxd.db` so the app's
+//! the rules the Mac's notifications and the phone pushes share, each
+//! notice before a banked reset expires, and each run that waits on your
+//! review that this device watched, kept in `maxd.db` so the app's
 //! inbox can list what came before. The newest [`NOTICES_KEPT`] stay. A client lists, marks read and clears them with
 //! [`ClientMessage::Notices`](maxhq_protocol::ClientMessage::Notices).
 
@@ -13,7 +14,9 @@ use maxhq_core::notify::{project_name, Alert, Notification, NotificationSender, 
 use maxhq_core::store::Store;
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
 use maxhq_protocol::ids::{AgentId, DeviceId};
-use maxhq_protocol::message::{ActionOutcome, ACTIONS_SINCE, RESET_NOTICE_SINCE, STATUSES_SINCE};
+use maxhq_protocol::message::{
+    ActionOutcome, ACTIONS_SINCE, RESET_NOTICE_SINCE, RUN_GATES_SINCE, STATUSES_SINCE,
+};
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
@@ -70,6 +73,21 @@ impl Raised {
                 title: show_hidden(&maxhq_core::notify::title(agent)),
                 project: project.map(|name| show_hidden(&name)),
                 summary: summary.map(|summary| show_hidden(summary.trim())),
+            },
+        }
+    }
+
+    /// A notice that a run waits on your review: `title` names the run
+    /// and the environment, and `summary` its jobs and who started it.
+    pub fn run_gate(title: String, summary: String, at: Timestamp) -> Self {
+        Self {
+            agent: None,
+            at,
+            record: Record {
+                kind: NoticeKind::RunGate,
+                title: show_hidden(&title),
+                project: None,
+                summary: Some(show_hidden(&summary)),
             },
         }
     }
@@ -132,6 +150,9 @@ fn page(
         hidden.push(
             "json_extract(record, '$.kind') NOT IN ('action', 'action_expired', 'action_fell_back')",
         );
+    }
+    if protocol < RUN_GATES_SINCE {
+        hidden.push("json_extract(record, '$.kind') IS NOT 'run_gate'");
     }
     let only = match hidden.is_empty() {
         true => String::new(),

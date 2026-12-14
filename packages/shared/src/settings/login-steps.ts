@@ -194,11 +194,11 @@ export const LOGIN_STEPS: Record<LoginPage, LoginSteps> = {
 				),
 				t("Homepage URL: `https://github.com/<your GitHub login>`."),
 				t(
-					'Leave Callback URL empty. Leave "Request user authorization (OAuth) during installation" and "Enable Device Flow" unticked.'
+					'Leave Callback URL empty and "Request user authorization (OAuth) during installation" unticked. Tick "Enable Device Flow": it lets you sign in to GitHub on a device, so MaxHQ merges and approves as you there and watches for runs that wait for your review.'
 				),
 				t("Under Webhook, untick Active."),
 				t(
-					'Under Repository permissions, set Contents, Issues and Pull requests to "Read and write". Metadata becomes "Read-only" on its own. Leave every other repository, organization and account permission at "No access".'
+					'Under Repository permissions, set Contents, Issues and Pull requests to "Read and write". Set Actions to "Read-only", so MaxHQ sees runs that wait for your review, and Deployments to "Read and write", so a later version can approve or reject them as you. Metadata becomes "Read-only" on its own. Leave every other repository, organization and account permission at "No access".'
 				),
 				t(
 					'Under "Where can this GitHub App be installed?", choose "Only on this account".'
@@ -223,13 +223,16 @@ export const LOGIN_STEPS: Record<LoginPage, LoginSteps> = {
 		get after() {
 			return [
 				t(
-					"Each device stores the key as `secrets/github-app.pem`, 0600 in a 0700 folder, next to `github-app.json` with the App ID and the key's SHA-256. The device never sends the key back, logs show only its SHA-256, and workspaces never see it. Only one-hour tokens leave the device, each limited to one repo with `contents: write`, `issues: write`, `pull_requests: write` and `metadata: read`, and each sent only to a running session in a workspace whose project has that repo. It's handled like the Claude and Codex tokens: kept only on the device that uses it, never forwarded, never in a container. Forget deletes both files."
+					"Each device stores the key as `secrets/github-app.pem`, 0600 in a 0700 folder, next to `github-app.json` with the App ID and the key's SHA-256. The device never sends the key back, logs show only its SHA-256, and workspaces never see it. Only one-hour tokens leave the device, each limited to one repo with `contents: write`, `issues: write`, `pull_requests: write` and `metadata: read`, plus reading checks, statuses and Actions where the installation grants it, and each sent only to a running session in a workspace whose project has that repo. It's handled like the Claude and Codex tokens: kept only on the device that uses it, never forwarded, never in a container. Forget deletes both files."
 				),
 				t(
 					"A device without the App still finds pull requests and issues for `#` through `gh`, once you install it there and run `gh auth login`. MaxHQ only runs `gh api` reads, and `gh` keeps its own sign-in."
 				),
 				t(
 					'An App made before MaxHQ asked for Issues still works without it, and the check says so. To add it, open the App\'s Permissions & events page on GitHub, set Issues to "Read and write" and save. Then accept the request under Settings, Applications, Installed GitHub Apps, Configure.'
+				),
+				t(
+					'An App made before MaxHQ watched for runs that wait for your review still works without that. To add it, open the App\'s page on GitHub and tick "Enable Device Flow", then under Permissions & events set Actions to "Read-only" and Deployments to "Read and write", and save. Then accept the request under Settings, Applications, Installed GitHub Apps, Configure.'
 				),
 			];
 		},

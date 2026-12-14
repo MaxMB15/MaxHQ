@@ -52,6 +52,11 @@ pub enum NoticeKind {
     /// An optional action nobody did ended, and its agent took its
     /// fallback.
     ActionFellBack,
+    /// A forge's run waits on your review. It's about no agent: the title
+    /// names the repository and the summary the run and its environment.
+    /// Since [`crate::message::RUN_GATES_SINCE`]; an older client gets none
+    /// from the log.
+    RunGate,
 }
 
 /// One alert a device raised.
@@ -62,7 +67,7 @@ pub struct Notice {
     /// The device that raised it.
     pub device: DeviceId,
     /// The agent it was about, which may be gone since, or none for a
-    /// notice about an account, which only a client from
+    /// notice about an account or a run, which only a client from
     /// [`crate::message::RESET_NOTICE_SINCE`] gets.
     pub agent: Option<AgentId>,
     /// What it was about.

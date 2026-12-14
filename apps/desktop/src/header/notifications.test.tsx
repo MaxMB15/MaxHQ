@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
 import { setBadgePrefs } from "@/native/dock-badge";
+import { useSettings } from "@/settings/store";
+import { openRunGateNow, resetRunGateOpen } from "@/sidebar/run-gate-store";
+import { gate, GATE_TITLE, withGates } from "@/sidebar/run-gate-testing";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
@@ -17,7 +20,11 @@ import { NotificationBell } from "./notifications";
 beforeEach(() => {
 	localStorage.clear();
 	setBadgePrefs(DEFAULT_BADGE_PREFS);
+	resetRunGateOpen();
 });
+
+/** Says when Settings is open, so a test can tell a row opened it. */
+const SettingsProbe = () => (useSettings((state) => state.open) ? <p>Settings open</p> : null);
 
 /** The bell over the sample agents, once it counts the ones that need you. */
 const renderBell = async (source = mockSource({ now: () => NOW, tick: false })) => {
@@ -26,6 +33,7 @@ const renderBell = async (source = mockSource({ now: () => NOW, tick: false })) 
 			<FixedNow value={NOW}>
 				<ServicesProvider source={source} ui={createUiStore()}>
 					<NotificationBell />
+					<SettingsProbe />
 				</ServicesProvider>
 			</FixedNow>
 		);
@@ -153,5 +161,86 @@ describe("runaway rows", () => {
 		const now = screen.getByRole("region", { name: "Now" });
 		await waitFor(() => expect(within(now).queryByText(RELEASE)).toBeNull());
 		expect(within(now).queryByText(TIDY)).toBeNull();
+	});
+});
+
+describe("runs that wait for your review", () => {
+	const GATE_ID = gate().id;
+
+	/** The mock source with the sample gate, and a log holding a notice about a run. */
+	const source = (gates = [gate()]) => {
+		const mock = mockSource({ now: () => NOW, tick: false });
+		// The copy keeps the mock's own snapshot for the wrapper to read.
+		const snapshot = withGates({ ...mock }, gates).snapshot;
+		return Object.assign(mock, {
+			snapshot,
+			listNotices: async () => ({
+				status: "ok" as const,
+				data: {
+					notices: [
+						{
+							id: 9,
+							device: "dev-devbox",
+							agent: null,
+							kind: "run_gate" as const,
+							title: GATE_TITLE,
+							project: null,
+							summary: "6 jobs · Release #58 · started by octo",
+							at: NOW - 60_000,
+							read_at: null,
+						},
+					],
+					total: 1,
+					unread: 1,
+				},
+			}),
+		});
+	};
+
+	it("lists each in Now with no Dismiss, counts it, and opens its card", async () => {
+		const plain = Number((await renderBell()).textContent);
+		cleanup();
+		const bell = await renderBell(source());
+		expect(Number(bell.textContent)).toBe(plain + 1);
+		fireEvent.click(bell);
+		const now = await screen.findByRole("region", { name: "Now" });
+		const row = within(now)
+			.getAllByRole("listitem")
+			.find((item) => item.textContent?.includes(GATE_TITLE));
+		if (!row) throw new Error("No row for the gate");
+		expect(row).toHaveTextContent("Waits for your review · 6 jobs");
+		expect(within(row).queryByRole("button", { name: "Dismiss" })).toBeNull();
+		fireEvent.click(within(row).getAllByRole("button")[0]!);
+		expect(openRunGateNow()).toBe(GATE_ID);
+		expect(screen.queryByText("Settings open")).toBeNull();
+	});
+
+	it("keeps its rows through Mark all as read", async () => {
+		await renderBell(source());
+		fireEvent.click(screen.getByRole("button", { name: /needs? you$/ }));
+		await act(async () => {
+			fireEvent.click(await screen.findByRole("button", { name: "Mark all as read" }));
+		});
+		const now = screen.getByRole("region", { name: "Now" });
+		expect(within(now).getByText(GATE_TITLE)).toBeInTheDocument();
+	});
+
+	it("opens a run's card from Earlier rather than Accounts", async () => {
+		await renderBell(source());
+		fireEvent.click(screen.getByRole("button", { name: /needs? you$/ }));
+		const earlier = await screen.findByRole("region", { name: "Earlier" });
+		const row = await within(earlier).findByText(GATE_TITLE);
+		fireEvent.click(row);
+		expect(openRunGateNow()).toBe(GATE_ID);
+		expect(screen.queryByText("Settings open")).toBeNull();
+	});
+
+	it("does nothing from Earlier once the run moved on", async () => {
+		await renderBell(source([]));
+		fireEvent.click(screen.getByRole("button", { name: /needs? you$/ }));
+		const earlier = await screen.findByRole("region", { name: "Earlier" });
+		fireEvent.click(await within(earlier).findByText(GATE_TITLE));
+		expect(openRunGateNow()).toBeNull();
+		expect(screen.queryByText("Settings open")).toBeNull();
 	});
 });

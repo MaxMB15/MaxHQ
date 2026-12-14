@@ -23,6 +23,12 @@ import { localSettingsOf, sameLocalSettings } from "../local-models/models";
 import { runsLocalModels } from "../local-models/select";
 import type { Option } from "../new-agent/spec";
 import { sameTestHostSettings, testHostSettingsOf } from "../test-hosts/hosts";
+import {
+	filledRunGateSettings,
+	runGateSettingsOf,
+	runGateWire,
+	sameRunGateSettings,
+} from "../run-gates/settings";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
@@ -83,6 +89,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		missing_access: kept?.missing_access ?? "ask",
 		unmarked_work: kept?.unmarked_work ?? DEFAULT_UNMARKED_WORK,
 		actions: actionSettingsOf(view, device),
+		run_gates: runGateWire(runGateSettingsOf(view, device)),
 	};
 };
 
@@ -120,6 +127,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
+	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameLocalSettings(a.local_models, b.local_models) &&
 	a.skill_library === b.skill_library &&
 	a.network.on === b.network.on &&

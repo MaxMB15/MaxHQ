@@ -244,6 +244,35 @@ describe("the Earlier list", () => {
 		]);
 	});
 
+	it("says what each notice was about, so a run's opens its card", () => {
+		const rows = earlierRows(
+			viewOf([ask]),
+			[
+				notice({
+					id: 2,
+					agent: null,
+					kind: "run_gate",
+					title: "app v0.1.12 waits for macos-signing",
+					project: null,
+					summary: null,
+				}),
+				notice({
+					id: 1,
+					agent: null,
+					kind: "reset_expiring",
+					title: "Codex",
+					project: null,
+				}),
+			],
+			NOW,
+			BADGE_REASONS
+		);
+		expect(rows.map(({ kind, what }) => ({ kind, what }))).toEqual([
+			{ kind: "run_gate", what: "A run waits for your review" },
+			{ kind: "reset_expiring", what: "A banked Codex reset expires soon" },
+		]);
+	});
+
 	it("leaves out what an agent in Now still wants, and keeps what came before", () => {
 		const view = viewOf([ask, question, done, crashed]);
 		const notices = [

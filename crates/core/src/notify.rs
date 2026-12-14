@@ -33,6 +33,13 @@
 //! action closes. An action you put off with Later leaves the screen until
 //! it comes back.
 //!
+//! A run that waits on your review, as a release at its signing step,
+//! alerts once for each environment it waits on, when the device that
+//! watches first shows it. Gates a device already showed when the app
+//! first heard from it went out before, unless they're fresh, so a
+//! restart doesn't alert again. A gate that goes and comes back, as a run
+//! that asks again at a later job, alerts again.
+//!
 //! The rules live in [`Notifier`], and a [`NotificationSender`] puts the
 //! result on screen or on its way to a phone, so tests check the rules
 //! with a fake sender.
@@ -41,9 +48,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use maxhq_protocol::actions::{ActionMark, ActionNeed};
 use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind};
-use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId};
+use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId, RunGateId};
 use maxhq_protocol::model::{Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Vendor};
 use maxhq_protocol::phones::PushKind;
+use maxhq_protocol::run_gates::RunGate;
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 
@@ -125,6 +133,11 @@ pub const UPDATE_QUIET: u64 = 2 * 60 * 1000;
 /// show: one older went out when it was new, before a restart or before
 /// the app started.
 pub const ACTION_FRESH: u64 = 5 * 60 * 1000;
+
+/// How long a run may have waited, in milliseconds, and still alert the
+/// first time the app hears from the device that watches it. One older
+/// went out before the app started, and the bell and the badge hold it.
+pub const RUN_GATE_FRESH: u64 = 10 * 60 * 1000;
 
 /// How old a restart's report may be, in milliseconds, and still show the
 /// first time the app sees its device. The app starts with the Mac, so it
@@ -219,6 +232,11 @@ pub struct Notifier {
     /// Actions that closed while their agent may still show it waits on
     /// them, until it shows something else.
     closed: HashSet<AttentionId>,
+    /// The run gates the app knows of, so each alerts once.
+    gates: HashSet<RunGateId>,
+    /// The devices the app has heard of gates from, so those in a device's
+    /// first report count as known unless they're fresh.
+    gate_devices: HashSet<DeviceId>,
 }
 
 impl Notifier {
@@ -236,12 +254,15 @@ impl Notifier {
             limited: HashSet::new(),
             actions: HashMap::new(),
             closed: HashSet::new(),
+            gates: HashSet::new(),
+            gate_devices: HashSet::new(),
         }
     }
 
     /// Shows and clears notifications for a change to the view. `store` is
     /// the view after the change, and `panes` what the panes show.
     pub fn observe(&mut self, delta: &Delta, store: &Store, panes: &Panes) {
+        let mut gate_devices = Vec::new();
         for change in &delta.changes {
             match change {
                 Change::Upsert {
@@ -286,9 +307,46 @@ impl Notifier {
                 } => {
                     self.restarts.remove(device);
                 }
+                Change::Upsert {
+                    value: Entity::RunGate(gate),
+                } => {
+                    self.gate(gate, store);
+                    gate_devices.push(gate.device);
+                }
+                Change::Upsert {
+                    value: Entity::RunGateWatch(watch),
+                } => gate_devices.push(watch.device),
+                // Reviewed or gone, so its notification goes, and a run that
+                // asks again later alerts again.
+                Change::Remove {
+                    key: EntityKey::RunGate(gate),
+                } if self.gates.remove(gate) => {
+                    self.sender.remove(&[gate_notice_id(*gate)]);
+                }
                 _ => {}
             }
         }
+        self.gate_devices.extend(gate_devices);
+    }
+
+    /// Shows a gate the device that watches published, once. One in the
+    /// first report the app has from that device alerts only while it's
+    /// fresh.
+    fn gate(&mut self, gate: &RunGate, store: &Store) {
+        if !self.gates.insert(gate.id) {
+            return;
+        }
+        let heard = self.gate_devices.contains(&gate.device);
+        let fresh = Timestamp::now().0.saturating_sub(gate.since.0) <= RUN_GATE_FRESH;
+        if !heard && !fresh {
+            return;
+        }
+        let device = match store.get(&EntityKey::Device(gate.device)) {
+            Some(Entity::Device(device)) => Some(device.name.clone()),
+            _ => None,
+        };
+        let notification = run_gate_notice(gate, device.as_deref());
+        self.sender.notice(&notification, PushKind::RunGate);
     }
 
     /// Takes notifications off screen once the panes show what they were
@@ -664,6 +722,49 @@ pub fn reset_notice(
             time_left(left)
         ),
         sound: false,
+    }
+}
+
+/// What stands for a run gate where a notification names an agent: an ID
+/// no agent has, the gate's own, so a click can tell it's about the gate.
+pub fn gate_agent(gate: RunGateId) -> AgentId {
+    AgentId(gate.0)
+}
+
+/// The ID of a gate's notification.
+fn gate_notice_id(gate: RunGateId) -> String {
+    format!("run-gate:{gate}")
+}
+
+/// The notification that a run waits on your review at `gate`'s
+/// environment, from `device`, the one that watches. Its click opens the
+/// gate's card, which [`gate_agent`] names.
+pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
+    let name = gate.repo.rsplit('/').next().unwrap_or(&gate.repo);
+    let what = match gate.run.ref_name.as_deref().map(str::trim) {
+        Some(reference) if !reference.is_empty() => format!("{name} {reference}"),
+        _ => name.to_owned(),
+    };
+    let jobs = match gate.job_count {
+        0 => String::new(),
+        1 => "1 job · ".to_owned(),
+        count => format!("{count} jobs · "),
+    };
+    let by = match gate.run.actor.as_deref() {
+        Some(actor) if !actor.trim().is_empty() => format!(" · started by {}", actor.trim()),
+        _ => String::new(),
+    };
+    Notification {
+        id: gate_notice_id(gate.id),
+        agent: gate_agent(gate.id),
+        title: show_hidden(&format!("{what} waits for {}", gate.environment)),
+        subtitle: device.map(show_hidden),
+        body: show_hidden(&format!(
+            "{jobs}{} #{}{by}",
+            gate.run.workflow.trim(),
+            gate.run.number
+        )),
+        sound: true,
     }
 }
 
@@ -1955,6 +2056,113 @@ mod tests {
             at(0, 0).body,
             "A banked Codex reset expires in less than an hour"
         );
+    }
+
+    /// A gate on the test device, waiting since `since`.
+    fn run_gate(environment: &str, since: Timestamp) -> RunGate {
+        use maxhq_protocol::forge::Forge;
+        use maxhq_protocol::run_gates::{GateKind, GateRun};
+        let device = DeviceId::derive("nl");
+        RunGate {
+            id: RunGate::id_for(device, "github.com", "octo/app", 42, 1, environment),
+            device,
+            forge: Forge::Github,
+            host: "github.com".into(),
+            repo: "octo/app".into(),
+            kind: GateKind::EnvironmentReview,
+            environment: environment.into(),
+            run: GateRun {
+                id: 42,
+                attempt: 1,
+                number: 58,
+                workflow: "Release".into(),
+                path: None,
+                title: "chore(release): v0.1.12".into(),
+                sha: "4f1c2a9".into(),
+                ref_name: Some("v0.1.12".into()),
+                event: "push".into(),
+                actor: Some("octo".into()),
+                url: "https://github.com/octo/app/actions/runs/42".into(),
+            },
+            jobs: vec!["sign".into()],
+            job_count: 6,
+            since,
+            you_may_review: true,
+            reviewers: vec!["octo".into()],
+            url: "https://github.com/octo/app/actions/runs/42".into(),
+        }
+    }
+
+    fn gate_change(gate: &RunGate) -> Change {
+        Change::Upsert {
+            value: Entity::RunGate(gate.clone()),
+        }
+    }
+
+    #[test]
+    fn a_run_gate_alerts_once_and_goes_when_its_run_moves_on() {
+        let mut h = harness();
+        let gate = run_gate("macos-signing", Timestamp::now());
+        h.apply(vec![gate_change(&gate)]);
+        let sent = h.sender.take();
+        let [Sent::Deliver(note)] = sent.as_slice() else {
+            panic!("one notice: {sent:?}");
+        };
+        assert_eq!(note.id, format!("run-gate:{}", gate.id));
+        assert_eq!(note.agent, gate_agent(gate.id));
+        assert_eq!(note.title, "app v0.1.12 waits for macos-signing");
+        assert_eq!(note.subtitle.as_deref(), Some("devbox"));
+        assert_eq!(note.body, "6 jobs · Release #58 · started by octo");
+        assert!(note.sound);
+
+        // The same gate again says nothing.
+        let mut later = gate.clone();
+        later.job_count = 7;
+        h.apply(vec![gate_change(&later)]);
+        assert!(h.sender.take().is_empty());
+
+        // Once its run moves on, its notification goes, and the run asking
+        // again at a later job alerts again.
+        h.apply(vec![Change::Remove {
+            key: EntityKey::RunGate(gate.id),
+        }]);
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Remove(vec![format!("run-gate:{}", gate.id)])]
+        );
+        h.apply(vec![gate_change(&gate)]);
+        assert_eq!(h.sender.delivered(), [format!("run-gate:{}", gate.id)]);
+    }
+
+    #[test]
+    fn a_gate_that_waited_long_before_the_app_heard_doesnt_alert() {
+        let mut h = harness();
+        let old = Timestamp(Timestamp::now().0 - RUN_GATE_FRESH - 60_000);
+        // The first report from the device that watches: the old gate went
+        // out before, and a fresh one alerts.
+        let fresh = run_gate("production", Timestamp::now());
+        h.apply(vec![
+            gate_change(&run_gate("macos-signing", old)),
+            gate_change(&fresh),
+        ]);
+        assert_eq!(h.sender.delivered(), [format!("run-gate:{}", fresh.id)]);
+
+        // Once the app has heard from the device, a new gate alerts however
+        // long its run waited before it showed.
+        h.apply(vec![gate_change(&run_gate("staging", old))]);
+        assert_eq!(h.sender.delivered().len(), 1);
+    }
+
+    #[test]
+    fn a_run_gate_notice_leaves_out_what_its_run_doesnt_say() {
+        let mut gate = run_gate("signing", Timestamp(1));
+        gate.run.ref_name = None;
+        gate.run.actor = None;
+        gate.job_count = 1;
+        let note = run_gate_notice(&gate, None);
+        assert_eq!(note.title, "app waits for signing");
+        assert_eq!(note.body, "1 job · Release #58");
+        assert_eq!(note.subtitle, None);
     }
 
     #[test]

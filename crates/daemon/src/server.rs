@@ -1998,6 +1998,7 @@ impl Connection {
                 terminals: self.sessions.terminals().is_some(),
                 // Handles every model action once local models run.
                 local_models: crate::local_models::running(),
+                run_gates: true,
             },
             challenge: self.challenge.map(|challenge| challenge.encode()),
         }

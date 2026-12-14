@@ -106,6 +106,12 @@ impl Permissions {
         self.access("issues")
     }
 
+    /// What they allow on Actions: workflow runs, their jobs and the
+    /// environments that hold them.
+    pub fn actions(&self) -> Option<Access> {
+        self.access("actions")
+    }
+
     /// What they allow on `name`.
     fn access(&self, name: &str) -> Option<Access> {
         match self.0.get(name)?.as_str()? {

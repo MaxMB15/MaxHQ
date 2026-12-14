@@ -60,11 +60,19 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 89 as const;
+export const PROTOCOL_VERSION = 90 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
 export const RESTART_CLI_SINCE = 79 as const;
+
+export const RUN_GATES_SINCE = 90 as const;
+
+export const RUN_GATE_DEFAULTS = {"every_seconds":60} as const;
+
+export const RUN_GATE_EVERY_MAX = 3600 as const;
+
+export const RUN_GATE_EVERY_MIN = 15 as const;
 
 export const SESSIONS_SINCE = 48 as const;
 
@@ -2284,6 +2292,13 @@ export type Capabilities = {
 	 *  out, and reads as false.
 	 */
 	local_models?: boolean,
+	/**
+	 *  Watches for runs that wait on your review, publishes
+	 *  [`crate::run_gates::RunGate`] and [`crate::run_gates::RunGateWatch`],
+	 *  and keeps [`crate::model::DeviceSettings::run_gates`]. A `maxd` from
+	 *  before it leaves this out, and reads as false.
+	 */
+	run_gates?: boolean,
 };
 
 /**  One quantized file of a catalog model. */
@@ -5629,7 +5644,11 @@ value: UnmarkedWork } |
 /**  See [`DeviceSettings::actions`]. */
 { field: "actions"; 
 /**  What it becomes. */
-value: ActionSettings };
+value: ActionSettings } | 
+/**  See [`DeviceSettings::run_gates`]. */
+{ field: "run_gates"; 
+/**  What it becomes. */
+value: RunGateSettings };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -5839,6 +5858,13 @@ export type DeviceSettings = {
 	 *  defaults.
 	 */
 	actions?: ActionSettings,
+	/**
+	 *  Whether this device watches for runs that wait on your review, how
+	 *  often it looks, and which repositories it leaves out. A `maxd` from
+	 *  before [`crate::message::RUN_GATES_SINCE`] leaves it out, which
+	 *  reads as the defaults.
+	 */
+	run_gates?: RunGateSettings,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -6237,7 +6263,22 @@ export type Entity =
  */
 {
 	entity: "agent_commands",
-} & AgentCommands;
+} & AgentCommands | 
+/**
+ *  An environment a forge's run waits on for your review, as the
+ *  device that watches sees it. Since
+ *  [`crate::message::RUN_GATES_SINCE`].
+ */
+{
+	entity: "run_gate",
+} & RunGate | 
+/**
+ *  How a device's watch for runs that wait on you stands. Since
+ *  [`crate::message::RUN_GATES_SINCE`].
+ */
+{
+	entity: "run_gate_watch",
+} & RunGateWatch;
 
 /**  Names one entity, for removal and lookup. */
 export type EntityKey = 
@@ -6347,7 +6388,11 @@ export type EntityKey =
 /**  A device's control grants, named by the device. */
 { entity: "agent_controls"; id: DeviceId } | 
 /**  An agent's slash commands, named by the agent. */
-{ entity: "agent_commands"; id: AgentId };
+{ entity: "agent_commands"; id: AgentId } | 
+/**  A run gate. */
+{ entity: "run_gate"; id: RunGateId } | 
+/**  A device's watch for runs that wait, named by the device. */
+{ entity: "run_gate_watch"; id: DeviceId };
 
 /**  What a [`ManifestEntry`] is. */
 export type EntryKind = 
@@ -6623,6 +6668,11 @@ export type FolderListing = {
 	truncated: boolean,
 };
 
+/**  A service that hosts repositories and their pull requests. */
+export type Forge = 
+/**  github.com. */
+"github";
+
 /**  A client's local port that carries connections to a [`ListeningPort`]. */
 export type Forward = {
 	/**  Stable while the forward is open. */
@@ -6714,6 +6764,53 @@ export type FunnelStep = {
 	reason: string,
 	/**  A command that sets it up, for you to run, if there is one. */
 	command: string | null,
+};
+
+/**  What holds a run for you. */
+export type GateKind = 
+/**
+ *  An environment that needs a reviewer before its jobs run, such as
+ *  GitHub's required reviewers.
+ */
+"environment_review" | 
+/**
+ *  A job that waits for someone to start it, such as a GitLab manual
+ *  job.
+ */
+"manual_job" | 
+/**  A kind from a newer `maxd`. */
+"unknown";
+
+/**  The run a gate holds. */
+export type GateRun = {
+	/**
+	 *  The forge's ID for the run. TypeScript sees a plain `number`, which
+	 *  is exact up to 2^53, far past GitHub's run IDs.
+	 */
+	id: number,
+	/**  Which attempt of it this is, from 1. */
+	attempt: number,
+	/**  Its number among the repository's runs, as the forge shows it. */
+	number: number,
+	/**  The workflow's name, such as `Release`. */
+	workflow: string,
+	/**
+	 *  The workflow's file, such as `.github/workflows/release.yml`, when
+	 *  the forge says.
+	 */
+	path: string | null,
+	/**  The run's title, often its commit's first line. */
+	title: string,
+	/**  The commit it runs on. */
+	sha: string,
+	/**  The branch or tag it runs for, such as `v0.1.12`. */
+	ref_name: string | null,
+	/**  What started it, in the forge's words, such as `push`. */
+	event: string,
+	/**  Who started it, by login. */
+	actor: string | null,
+	/**  Its page on the forge. */
+	url: string,
 };
 
 /**  The name and email that commits carry. */
@@ -9304,7 +9401,7 @@ export type Notice = {
 	device: DeviceId,
 	/**
 	 *  The agent it was about, which may be gone since, or none for a
-	 *  notice about an account, which only a client from
+	 *  notice about an account or a run, which only a client from
 	 *  [`crate::message::RESET_NOTICE_SINCE`] gets.
 	 */
 	agent: AgentId | null,
@@ -9381,7 +9478,14 @@ export type NoticeKind =
  *  An optional action nobody did ended, and its agent took its
  *  fallback.
  */
-"action_fell_back";
+"action_fell_back" | 
+/**
+ *  A forge's run waits on your review. It's about no agent: the title
+ *  names the repository and the summary the run and its environment.
+ *  Since [`crate::message::RUN_GATES_SINCE`]; an older client gets none
+ *  from the log.
+ */
+"run_gate";
 
 /**  How much a notice matters. */
 export type NoticeLevel = 
@@ -10800,7 +10904,14 @@ export type PushKind =
  *  before [`crate::message::STATUSES_SINCE`] never lists it, and a
  *  `maxd` from before refuses a token that does.
  */
-"update";
+"update" | 
+/**
+ *  A forge's run waits on your review, such as a release at its
+ *  signing step. A phone from before
+ *  [`crate::message::RUN_GATES_SINCE`] never lists it, and a `maxd`
+ *  from before refuses a token that does.
+ */
+"run_gate";
 
 /**  The service a push goes through. */
 export type PushService = 
@@ -11974,6 +12085,113 @@ export type RunCause =
 "hook" | 
 /**  A GitHub event. */
 "github";
+
+/**  One environment a run waits on for your review. */
+export type RunGate = {
+	/**  From [`RunGate::id_for`]. */
+	id: RunGateId,
+	/**  The device that watches, which publishes it. */
+	device: DeviceId,
+	/**  The forge the run is on. */
+	forge: Forge,
+	/**  The host the repository is at, in lower case, such as `github.com`. */
+	host: string,
+	/**
+	 *  The repository's path on the host, as the forge spells it:
+	 *  `owner/name` on GitHub.
+	 */
+	repo: string,
+	/**
+	 *  What holds the run. One from a newer `maxd` reads as unknown, so
+	 *  the card still shows.
+	 */
+	kind: GateKind,
+	/**
+	 *  The environment it waits on, such as `macos-signing`, or a manual
+	 *  job's name.
+	 */
+	environment: string,
+	/**  The run. */
+	run: GateRun,
+	/**
+	 *  The jobs that wait, by name, at most [`MAX_GATE_JOBS`]. GitHub
+	 *  doesn't say which environment a job waits on, so while a run waits
+	 *  on several, each of its gates names every job that waits.
+	 */
+	jobs: string[],
+	/**  How many jobs wait, which may be more than `jobs` names. */
+	job_count: number,
+	/**  When it began to wait, as near as the forge says. */
+	since: Timestamp,
+	/**
+	 *  Whether the forge says you may review it. False when, say, the
+	 *  environment doesn't let the person who started a run review it.
+	 */
+	you_may_review: boolean,
+	/**  Who may review it, by login or team name. */
+	reviewers: string[],
+	/**  Where you review it on the forge. */
+	url: string,
+};
+
+/**
+ *  One environment a forge's run waits on for your review, derived
+ *  from the device that watches, the repository, the run, its attempt
+ *  and the environment.
+ */
+export type RunGateId = string;
+
+/**
+ *  How a device watches for runs that wait on you. A `maxd` from before
+ *  [`crate::message::RUN_GATES_SINCE`] leaves them out, which reads as the
+ *  defaults.
+ */
+export type RunGateSettings = {
+	/**
+	 *  Whether this device watches. None leaves it to the default: it
+	 *  watches while it holds your GitHub sign-in. Picking a device in
+	 *  Settings turns it on there and off everywhere else.
+	 */
+	watch?: boolean | null,
+	/**
+	 *  Seconds between looks for runs that wait, within
+	 *  [`RUN_GATE_EVERY`]. A look that finds nothing new costs nothing
+	 *  against the forge's rate limit.
+	 */
+	every_seconds?: number,
+	/**  The repositories not watched, as [`muted_key`] names them. */
+	muted?: string[],
+};
+
+/**
+ *  A device's watch for runs that wait on you, which every device that can
+ *  watch publishes.
+ */
+export type RunGateWatch = {
+	/**  The device. */
+	device: DeviceId,
+	/**  How its watch stands. One from a newer `maxd` reads as unknown. */
+	state: WatchState,
+	/**  Your login on GitHub, while the device holds your sign-in. */
+	login: string | null,
+	/**
+	 *  The repositories with an environment that names you as a reviewer,
+	 *  muted ones too, sorted. Empty until its first look.
+	 */
+	repos: WatchedRepo[],
+	/**
+	 *  The accounts whose installation of the App hasn't granted reading
+	 *  Actions yet, so their repositories go unwatched.
+	 */
+	not_granted: string[],
+	/**
+	 *  When it last looked for the repositories whose environments name
+	 *  you, which it does every hour, none before its first look.
+	 */
+	checked_at: Timestamp | null,
+	/**  What went wrong when it last looked, in the forge's words. */
+	problem: string | null,
+};
 
 /**  The line above the canvas. */
 export type RunHeader = {
@@ -14240,6 +14458,41 @@ export type WakeTurn =
 "needs_input" | 
 /**  It stopped. */
 "stopped";
+
+/**  How a device's watch for runs that wait stands. */
+export type WatchState = 
+/**  It watches. */
+"watching" | 
+/**
+ *  Its settings say it doesn't: another device watches, or you turned
+ *  it off.
+ */
+"off" | 
+/**  It would watch, but it holds no GitHub sign-in to tell who you are. */
+"no_sign_in" | 
+/**  It holds no GitHub App to read runs with. */
+"no_app" | 
+/**
+ *  The GitHub App doesn't ask to read Actions, which listing runs
+ *  needs.
+ */
+"no_actions" | 
+/**  A state from a newer `maxd`. */
+"unknown";
+
+/**  A repository a device watches for runs that wait on you. */
+export type WatchedRepo = {
+	/**  The forge it's on. */
+	forge: Forge,
+	/**  The host it's at, in lower case. */
+	host: string,
+	/**  Its path on the host, as the forge spells it. */
+	repo: string,
+	/**  Its environments that name you as a reviewer, sorted. */
+	environments: string[],
+	/**  Whether you muted it, so no gate of it shows. */
+	muted: boolean,
+};
 
 /**  What a web item did. */
 export type WebAction = 

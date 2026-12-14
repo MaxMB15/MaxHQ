@@ -15,6 +15,7 @@ use crate::secrets::testing::{app_key, at, hub, pem, Clock, EC_PKCS8, RSA_SHA256
 use crate::secrets::DIR;
 use crate::testing::TempDir;
 
+mod gates;
 mod items;
 mod pulls;
 mod repo_hooks;

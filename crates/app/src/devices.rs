@@ -4568,6 +4568,7 @@ pub(crate) mod tests {
             local_models: Default::default(),
             claude_artifacts: true,
             actions: Default::default(),
+            run_gates: Default::default(),
         }
     }
 
@@ -4715,6 +4716,7 @@ pub(crate) mod tests {
                 local_models: Default::default(),
                 claude_artifacts: true,
                 actions: Default::default(),
+                run_gates: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

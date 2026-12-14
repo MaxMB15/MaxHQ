@@ -33,8 +33,9 @@ use crate::registry::{Queued, Registry, RegistryError};
 const PREFS: &str = "notifications";
 
 /// Every kind of alert, in the order the phone's settings show them.
-const ALL_KINDS: [PushKind; 5] = [
+const ALL_KINDS: [PushKind; 6] = [
     PushKind::NeedsInput,
+    PushKind::RunGate,
     PushKind::Error,
     PushKind::Finished,
     PushKind::Update,
@@ -212,8 +213,9 @@ impl NotificationSender for Filtered {
             tracing::debug!(id = notification.id, ?kind, "this kind of notice is off");
             return;
         }
+        // A run that waits for your review waits on you, as a prompt does.
         let notification = Notification {
-            sound: prefs.sound(false),
+            sound: prefs.sound(kind == PushKind::RunGate),
             ..notification.clone()
         };
         self.inner.notice(&notification, kind);
@@ -605,6 +607,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_run_gate_follows_the_approvals_switch_and_sounds_like_a_prompt() {
+        let (filter, sender, prefs) = filtered();
+        filter.notice(&alerted("g", false), PushKind::RunGate);
+        prefs.set(NotificationPrefs {
+            prompt_sound: false,
+            ..NotificationPrefs::default()
+        });
+        filter.notice(&alerted("g2", true), PushKind::RunGate);
+        prefs.set(NotificationPrefs {
+            kinds: vec![PushKind::NeedsInput],
+            ..NotificationPrefs::default()
+        });
+        filter.notice(&alerted("g3", true), PushKind::RunGate);
+        assert_eq!(
+            sender.take(),
+            [
+                Sent::Deliver(alerted("g", true)),
+                Sent::Deliver(alerted("g2", false)),
+            ]
+        );
+    }
+
+    #[test]
     fn a_notifier_behind_the_filter_keeps_its_rules() {
         let (filter, sender, prefs) = filtered();
         let mut h = harness();
@@ -644,7 +669,8 @@ pub(crate) mod tests {
         prefs.save(&registry).unwrap();
         assert_eq!(NotificationPrefs::load(&registry), prefs);
 
-        // Settings saved before updates knew nothing of them, so they're on.
+        // Settings saved before updates and approvals knew nothing of them,
+        // so they're on.
         let before = serde_json::json!({
             "show": true,
             "kinds": ["error", "finished"],
@@ -654,7 +680,24 @@ pub(crate) mod tests {
         registry.set_setting(PREFS, &before).unwrap();
         assert_eq!(
             NotificationPrefs::load(&registry).kinds,
-            [PushKind::Error, PushKind::Finished, PushKind::Update]
+            [
+                PushKind::RunGate,
+                PushKind::Error,
+                PushKind::Finished,
+                PushKind::Update
+            ]
+        );
+        let before_gates = serde_json::json!({
+            "show": true,
+            "kinds": ["error"],
+            "prompt_sound": true,
+            "other_sound": false,
+            "known": ["needs_input", "error", "finished", "update", "limit"],
+        });
+        registry.set_setting(PREFS, &before_gates).unwrap();
+        assert_eq!(
+            NotificationPrefs::load(&registry).kinds,
+            [PushKind::RunGate, PushKind::Error]
         );
         // Once saved with updates off, they stay off.
         let off = NotificationPrefs {

@@ -1566,5 +1566,13 @@
 	"Asked by {{agent}}": "Pedido por {{agent}}",
 	"Time before the fallback": "Tiempo antes de la alternativa",
 	"Press Done when it's done.": "Pulsa Listo cuando esté hecho.",
-	"For {{caller}}": "Para {{caller}}"
+	"For {{caller}}": "Para {{caller}}",
+	"Ref": "Ref.",
+	"Commit": "Commit",
+	"Environment": "Entorno",
+	"reviewers: {{reviewers}}": "revisores: {{reviewers}}",
+	"Jobs": "Trabajos",
+	"{{duration}}, on {{device}}": "{{duration}}, en {{device}}",
+	"{{countText}} runs waiting for your review_one": "{{countText}} ejecución que espera tu revisión",
+	"{{countText}} runs waiting for your review_other": "{{countText}} ejecuciones que esperan tu revisión"
 }

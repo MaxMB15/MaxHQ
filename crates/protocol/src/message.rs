@@ -307,6 +307,12 @@ pub struct Capabilities {
     /// out, and reads as false.
     #[serde(default)]
     pub local_models: bool,
+    /// Watches for runs that wait on your review, publishes
+    /// [`crate::run_gates::RunGate`] and [`crate::run_gates::RunGateWatch`],
+    /// and keeps [`crate::model::DeviceSettings::run_gates`]. A `maxd` from
+    /// before it leaves this out, and reads as false.
+    #[serde(default)]
+    pub run_gates: bool,
 }
 
 /// A message from a client to `maxd`.
@@ -3547,6 +3553,16 @@ pub const RESTARTS_SINCE: u32 = 88;
 /// action as a question that takes a typed answer. Since protocol 89.
 pub const ACTIONS_SINCE: u32 = 89;
 
+/// The protocol version whose `maxd` watches for runs that wait on your
+/// review: it publishes [`crate::run_gates::RunGate`] and
+/// [`crate::run_gates::RunGateWatch`], keeps
+/// [`crate::model::DeviceSettings::run_gates`], pushes
+/// [`crate::phones::PushKind::RunGate`] and logs
+/// [`crate::notices::NoticeKind::RunGate`]. An older client skips the
+/// entities, gets no such notices from the log and no such pushes, and an
+/// older `maxd` refuses a push token that asks for them. Since protocol 90.
+pub const RUN_GATES_SINCE: u32 = 90;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5192,6 +5208,7 @@ mod tests {
                         local_models: Default::default(),
                         claude_artifacts: true,
                         actions: Default::default(),
+                        run_gates: Default::default(),
                     }),
                 },
             ),
@@ -6032,6 +6049,7 @@ mod tests {
                 peer_proofs: false,
                 terminals: false,
                 local_models: false,
+                run_gates: false,
             },
             challenge: None,
         });
@@ -6068,6 +6086,7 @@ mod tests {
                 "peer_proofs": false,
                 "terminals": false,
                 "local_models": false,
+                "run_gates": false,
             })
         );
         assert_eq!(value["build"], json!("0123456789abcdef"));
@@ -6470,6 +6489,7 @@ mod tests {
             local_models: Default::default(),
             claude_artifacts: true,
             actions: Default::default(),
+            run_gates: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

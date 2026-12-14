@@ -673,5 +673,21 @@
 	"A color as #rrggbb, such as {{sample}}.": "Un color como #rrggbb, por ejemplo {{sample}}.",
 	"On this phone only. The Mac keeps its own.": "Solo en este teléfono. El Mac guarda los suyos.",
 	"Each device's own timing for actions is in its settings.": "Los tiempos propios de cada dispositivo para las acciones están en sus ajustes.",
-	"When Later's choice for tomorrow brings an action back.": "Cuándo la opción de mañana de Más tarde devuelve una acción."
+	"When Later's choice for tomorrow brings an action back.": "Cuándo la opción de mañana de Más tarde devuelve una acción.",
+	"+{{count, number}} more_one": "+{{count, number}} más",
+	"+{{count, number}} more_other": "+{{count, number}} más",
+	"Tag or branch": "Etiqueta o rama",
+	"Commit": "Commit",
+	"Environment": "Entorno",
+	"Reviewers": "Revisores",
+	"Jobs": "Trabajos",
+	"Waiting for": "Esperando desde hace",
+	"Run waiting for your review: {{title}}": "Ejecución que espera tu revisión: {{title}}",
+	"Found by {{device}}": "Encontrada por {{device}}",
+	"Opens the run on GitHub, where you approve or reject it": "Abre la ejecución en GitHub, donde la apruebas o la rechazas",
+	"Now {{device}}, which holds your GitHub sign-in": "Ahora {{device}}, que tiene tu inicio de sesión de GitHub",
+	"{{device}}: {{reason}}": "{{device}}: {{reason}}",
+	"No device here can watch for runs that wait yet. Update maxd first.": "Ningún dispositivo de aquí puede vigilar aún las ejecuciones en espera. Actualiza maxd primero.",
+	"{{hint}} On {{device}}.": "{{hint}} En {{device}}.",
+	"Mute {{repo}}": "Silenciar {{repo}}"
 }

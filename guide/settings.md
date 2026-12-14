@@ -28,7 +28,7 @@ At the top, Activity shows a year of agent turns on all your devices as a grid o
 Each card has a tag that says where it applies.
 
 - This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, Memory, Keyboard, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this computer.
-- Every device: the card covers all your devices, with a row for each one where it differs. The accounts table, Cursor usage, Other agents, Grants, New permissions, Access keys, App keys and the projects list cover every device.
+- Every device: the card covers all your devices, with a row for each one where it differs. Approvals, the accounts table, Cursor usage, Other agents, Grants, New permissions, Access keys, App keys and the projects list cover every device.
 - A device's name: the card is on that device's tab under Devices and phones, and a change goes to that device only. See [Devices and links](devices.md).
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
 
@@ -185,10 +185,11 @@ The Notifications group sets which alerts this computer shows, which of them pla
 
 - The top line says what the system allows. When MaxHQ's notifications are off there, Open System Settings takes you to them. On Windows it reads Open Windows Settings. Linux has no such button.
 - Show notifications: alerts from your agents, in Notification Center on a Mac, the notification center on Windows, and as desktop notifications on Linux. Send a test notification shows one, whichever kinds are on. The first test makes macOS ask. Linux needs a notification server running, or the line reads "This build can't show notifications."
-- Alerts, the same kinds as on your phones: Needs input (a permission, a question or a secret), Error (an agent stopped on an error), Finished (a turn ended while you were away, with nothing left for the agent to wait for), Updates (an agent asks you to look while it keeps working) and Limit (an agent waits for a usage limit to reset).
-- Sounds: Prompts plays one for an alert that waits on you, needs input or an error. Other alerts plays one for Finished, Updates and Limit.
+- Alerts, the same kinds as on your phones: Needs input (a permission, a question or a secret), Approvals (a run waits for your review on GitHub), Error (an agent stopped on an error), Finished (a turn ended while you were away, with nothing left for the agent to wait for), Updates (an agent asks you to look while it keeps working) and Limit (an agent waits for a usage limit to reset).
+- Sounds: Prompts plays one for an alert that waits on you, needs input, a run that waits for your review or an error. Other alerts plays one for Finished, Updates and Limit.
 - Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock, the taskbar on Windows, or your dock or panel on Linux. Each agent counts once. Pick what counts: Waiting on you, Finished, Updates, and Failed or stopped with an error.
 - macOS hides the Dock badge while MaxHQ's notifications or badges are off in System Settings. Windows and Linux show the count either way. The bell still counts.
+- Approvals: which device watches GitHub for runs that wait for your review, how often it checks and which repositories it mutes. See [Runs that wait for your review](approvals.md).
 
 ## Updates: version and checking for updates
 <!-- id: settings/updates -->
@@ -303,9 +304,9 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 1. Open https://github.com/settings/apps/new, signed in to the account that owns your repos. For an organization's repos, open the organization's Settings, Developer settings, GitHub Apps instead.
 2. GitHub App name: `MaxHQ-<your GitHub login>`. No other app may use the name.
 3. Homepage URL: `https://github.com/<your GitHub login>`.
-4. Leave Callback URL empty. Leave "Request user authorization (OAuth) during installation" and "Enable Device Flow" unticked.
+4. Leave Callback URL empty and "Request user authorization (OAuth) during installation" unticked. Tick "Enable Device Flow": it lets you sign in to GitHub on a device, so MaxHQ merges and approves as you there and watches for runs that wait for your review.
 5. Under Webhook, untick Active.
-6. Under Repository permissions, set Contents, Issues and Pull requests to "Read and write". Metadata turns "Read-only" by itself. Leave every other permission at "No access".
+6. Under Repository permissions, set Contents, Issues and Pull requests to "Read and write". Set Actions to "Read-only", so MaxHQ sees runs that wait for your review, and Deployments to "Read and write", so a later version can approve or reject them as you. Metadata turns "Read-only" by itself. Leave every other permission at "No access".
 7. Under "Where can this GitHub App be installed?", choose "Only on this account".
 8. Click Create GitHub App. Copy the App ID from the top of the App's page into MaxHQ.
 9. Under Private keys, click Generate a private key. The browser saves a file ending in `.private-key.pem`.
@@ -316,6 +317,7 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 - Apps devices hold: the repos each device's App reaches, with Check again and Forget.
 - Workspaces never see the key. A device hands a session only a one-hour token for one repo of its project.
 - An App made before MaxHQ asked for Issues still works, and the check says so. To add it, set Issues to "Read and write" on the App's Permissions & events page, then accept the request under Settings, Applications, Installed GitHub Apps, Configure.
+- An App made before MaxHQ watched for runs that wait for your review still works without that. To add it, tick "Enable Device Flow" on the App's page, set Actions to "Read-only" and Deployments to "Read and write" on its Permissions & events page, and save. Then accept the request under Settings, Applications, Installed GitHub Apps, Configure.
 - Merge and approve as you: Sign in to GitHub on one device, enter the code GitHub shows and press Authorize. Merges and approvals then go through your own sign-in. Sign out has that device forget it.
 - A device without the App still finds pull requests and issues for `#` through `gh`, once `gh auth login` runs there.
 

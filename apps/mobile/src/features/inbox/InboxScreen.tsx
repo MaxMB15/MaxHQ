@@ -3,7 +3,9 @@
 
 // The first screen, laid out as the desktop's projects view: the cards
 // devices raised about programs asking to get in, which you answer on the
-// Mac, then a box of the agents waiting on you with their answers, then
+// Mac, and the runs that wait for your review on GitHub, which a push
+// about one scrolls to, then a box of the agents waiting on you with
+// their answers, then
 // the skill changes waiting for you, then the filter, then the pinned
 // ones, then one group per project, then the hidden projects and the Working, snoozed and settled shelves. A
 // project's group has a ⋯ for its menu, and opens with its Notes row, which
@@ -21,7 +23,7 @@
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	FlatList,
 	KeyboardAvoidingView,
@@ -32,6 +34,7 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useStore } from "zustand";
 
 import type {
 	Admission,
@@ -39,6 +42,7 @@ import type {
 	AttentionId,
 	NodeStatus,
 	Project,
+	RunGate,
 	ProjectId,
 	SkillProposal,
 } from "@maxhq/shared/bindings";
@@ -55,6 +59,7 @@ import {
 	watchAutoSettles,
 } from "@maxhq/shared/ui/inbox-notice";
 import { openAdmissions } from "@maxhq/shared/ui/admission";
+import { openRunGates } from "@maxhq/shared/run-gates/gates";
 import { type Picked, togglePick, unpickDeleted } from "@maxhq/shared/ui/selection";
 import type { InboxStep } from "@maxhq/shared/view/inbox-actions";
 import { inboxList, type InboxRow, swipeMenu } from "@maxhq/shared/view/inbox-list";
@@ -80,6 +85,8 @@ import { usePullToRefresh } from "../../ui/Refresh";
 import { type SwipeAction, SwipeRow } from "../../ui/SwipeRow";
 import { ActionEventCard } from "../attention/ActionCard";
 import { AdmissionCard } from "../attention/AdmissionCard";
+import { FOCUS_MS, focusIndex, gateFocus, gateKey, isFocused } from "../attention/run-gate-focus";
+import { RunGateCard } from "../attention/RunGateCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfEvent } from "../attention/prompt";
 import { usePromptTones } from "../attention/prompt-prefs";
@@ -114,6 +121,7 @@ import { tc } from "../macs/wording";
 /** One entry of the list, top to bottom. */
 type Item =
 	| { readonly kind: "admission"; readonly key: string; readonly admission: Admission }
+	| { readonly kind: "gate"; readonly key: string; readonly gate: RunGate }
 	| {
 			readonly kind: "needs";
 			readonly key: string;
@@ -188,6 +196,9 @@ const itemsOf = (
 	const items: Item[] = [];
 	for (const admission of openAdmissions(view)) {
 		items.push({ kind: "admission", key: `a:${admission.id}`, admission });
+	}
+	for (const gate of openRunGates(view)) {
+		items.push({ kind: "gate", key: gateKey(gate.id), gate });
 	}
 	if (list.waiting.length + list.later.length > 0)
 		items.push({ kind: "needs", key: "needs", items: list.waiting, later: list.later });
@@ -296,6 +307,24 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 
 	const devices = deviceReach(view, now);
 	const items = itemsOf(view, now, closed, shown, { workingShelf, words: searchWords(query) });
+	const list = useRef<FlatList<Item>>(null);
+	const focus = useStore(gateFocus, (state) => state.focus);
+	// A push about a run that waits opened the inbox: scroll to its card,
+	// and draw again once the mark fades.
+	const focused = focusIndex(
+		focus,
+		items.map((item) => item.key)
+	);
+	useEffect(() => {
+		if (focus === null) return;
+		if (focused !== null)
+			list.current?.scrollToIndex({ index: focused, viewPosition: 0, animated: true });
+		const fade = setTimeout(
+			() => gateFocus.setState({ focus: null }),
+			Math.max(0, focus.at + FOCUS_MS - Date.now())
+		);
+		return () => clearTimeout(fade);
+	}, [focus, focused]);
 	// Selecting, the agents picked that are still there.
 	const selection = picked
 		? unpickDeleted(picked, new Set(), (id) => view.tables.agent.has(id))
@@ -357,6 +386,15 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 		switch (item.kind) {
 			case "admission":
 				return <AdmissionCard admission={item.admission} view={view} />;
+			case "gate":
+				return (
+					<RunGateCard
+						gate={item.gate}
+						view={view}
+						now={now}
+						marked={isFocused(focus, item.gate.id)}
+					/>
+				);
 			case "needs":
 				return (
 					<NeedsYou
@@ -534,8 +572,12 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 		/>
 	) : (
 		<FlatList
+			ref={list}
 			data={items}
 			keyExtractor={(item) => item.key}
+			onScrollToIndexFailed={({ index, averageItemLength }) =>
+				list.current?.scrollToOffset({ offset: index * averageItemLength, animated: true })
+			}
 			renderItem={renderItem}
 			contentContainerStyle={styles.content}
 			keyboardShouldPersistTaps="handled"

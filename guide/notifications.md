@@ -42,6 +42,7 @@ The test shows one notification whichever alert kinds are on. The top line says 
 The Alerts section of Settings › Notifications picks the kinds you get. They are the same kinds your phones get.
 
 - Needs input: an agent asks for a permission, an answer or a secret. It alerts at once, unless that agent's pane has focus.
+- Approvals: a run waits for your review on GitHub, such as a release at its signing step. It alerts once for each environment the run waits on, and goes when the run is reviewed. See [Runs that wait for your review](approvals.md).
 - Error: an agent stopped on an error.
 - Finished: a turn ended while you were away, with nothing left for the agent to wait for.
 - Updates: an agent asks you to look while it keeps working.
@@ -58,7 +59,7 @@ When a device restarts, its agents come back without alerting again for what the
 
 Under Sounds in Settings › Notifications, Prompts plays a sound for alerts that wait on you, and Other alerts plays one for the rest.
 
-- Prompts covers Needs input and Error. It's on by default.
+- Prompts covers Needs input, Approvals and Error. It's on by default.
 - Other alerts covers Finished, Updates and Limit. It's off by default.
 
 Sounds follow the alert kinds you picked, so a kind that's off makes no sound either.

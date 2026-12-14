@@ -1468,6 +1468,15 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::actions::ActionSettings::is_default"
     )]
     pub actions: crate::actions::ActionSettings,
+    /// Whether this device watches for runs that wait on your review, how
+    /// often it looks, and which repositories it leaves out. A `maxd` from
+    /// before [`crate::message::RUN_GATES_SINCE`] leaves it out, which
+    /// reads as the defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::run_gates::RunGateSettings::is_default"
+    )]
+    pub run_gates: crate::run_gates::RunGateSettings,
 }
 
 impl DeviceSettings {
@@ -1514,6 +1523,7 @@ impl DeviceSettings {
             missing_access,
             unmarked_work,
             actions,
+            run_gates,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1686,6 +1696,11 @@ impl DeviceSettings {
                 value: actions.clone(),
             });
         }
+        if differs(&|old| old.run_gates == *run_gates) {
+            changes.push(Change::RunGates {
+                value: run_gates.clone(),
+            });
+        }
         changes
     }
 
@@ -1731,6 +1746,7 @@ impl DeviceSettings {
             DeviceSettingChange::MissingAccess { value } => self.missing_access = value,
             DeviceSettingChange::UnmarkedWork { value } => self.unmarked_work = value,
             DeviceSettingChange::Actions { value } => self.actions = value,
+            DeviceSettingChange::RunGates { value } => self.run_gates = value,
         }
     }
 
@@ -1741,6 +1757,7 @@ impl DeviceSettings {
         self.memory_items = items_in_range(self.memory_items);
         self.history_mib = mib_in_range(self.history_mib);
         self.actions = self.actions.in_range();
+        self.run_gates = self.run_gates.in_range();
         self
     }
 
@@ -1828,6 +1845,7 @@ impl DeviceSettingChange {
             Self::MissingAccess { .. } => crate::message::ACCESS_ASK_SINCE,
             Self::UnmarkedWork { .. } => crate::message::STATUSES_SINCE,
             Self::Actions { .. } => crate::message::ACTIONS_SINCE,
+            Self::RunGates { .. } => crate::message::RUN_GATES_SINCE,
             _ => 26,
         }
     }
@@ -2025,6 +2043,11 @@ pub enum DeviceSettingChange {
     Actions {
         /// What it becomes.
         value: crate::actions::ActionSettings,
+    },
+    /// See [`DeviceSettings::run_gates`].
+    RunGates {
+        /// What it becomes.
+        value: crate::run_gates::RunGateSettings,
     },
 }
 

@@ -25,7 +25,9 @@
 //!   inside the hold goes nowhere.
 //!
 //! A notice about no agent, such as one before a banked reset expires,
-//! goes through [`announce`] at once, by the same switches.
+//! goes through [`announce`] at once, by the same switches. One that waits
+//! on you, as a run that waits for your review, goes through
+//! [`announce_urgent`], time-sensitive, once, with no reminder.
 //!
 //! A push says only "An agent needs you" in the clear. The rest is sealed
 //! to the phone's push key, as [`seal`] lays out. Each token names the
@@ -287,9 +289,16 @@ impl Push {
         self.inner.hub.device().id
     }
 
-    /// Pushes a notice about no agent to every phone that takes `kind`.
-    fn announce(&self, notification: &Notification, about: String, kind: PushKind) {
-        for out in self.announced(notification, about, kind) {
+    /// Pushes a notice about no agent to every phone that takes `kind`,
+    /// time-sensitive and with a sound with `urgent`, in `category`.
+    fn announce(
+        &self,
+        notification: &Notification,
+        about: String,
+        kind: PushKind,
+        urgent: Option<&'static str>,
+    ) {
+        for out in self.announced_as(notification, about, kind, urgent) {
             let push = self.clone();
             tokio::spawn(async move {
                 push.send(out).await;
@@ -299,11 +308,24 @@ impl Push {
 
     /// The pushes for a notice about no agent. `about` stands where an
     /// agent's ID would, so a phone can tell what to open.
+    #[cfg(test)]
     fn announced(
         &self,
         notification: &Notification,
         about: String,
         kind: PushKind,
+    ) -> Vec<Outgoing> {
+        self.announced_as(notification, about, kind, None)
+    }
+
+    /// [`Push::announced`], time-sensitive and with a sound, in the
+    /// category `urgent` names, when it names one.
+    fn announced_as(
+        &self,
+        notification: &Notification,
+        about: String,
+        kind: PushKind,
+        urgent: Option<&'static str>,
     ) -> Vec<Outgoing> {
         let device = self.device();
         let message = Message {
@@ -324,8 +346,8 @@ impl Push {
             plaintext: message.fit(),
             thread: about,
             prompt: None,
-            category: None,
-            urgent: false,
+            category: urgent,
+            urgent: urgent.is_some(),
             quiet: false,
             collapse: notification.id.clone(),
         };
@@ -977,7 +999,9 @@ fn payload(pushed: &Pushed, sealed: &str) -> String {
     if *quiet {
         aps["interruption-level"] = json!("passive");
     }
-    if prompt.is_some() {
+    // A prompt sounds, and so does a notice that waits on you, as a run
+    // that waits for your review.
+    if prompt.is_some() || *urgent {
         aps["sound"] = json!("default");
         if *urgent {
             aps["interruption-level"] = json!("time-sensitive");
@@ -1091,6 +1115,19 @@ pub fn forget(phone: PhoneId) {
 /// `about` where an agent's ID would be.
 pub fn announce(notification: &Notification, about: String, kind: PushKind) {
     if let Some(service) = PUSH.get() {
-        service.announce(notification, about, kind);
+        service.announce(notification, about, kind, None);
+    }
+}
+
+/// [`announce`], time-sensitive and with a sound, in `category`, for a
+/// notice that waits on you, as a run that waits for your review.
+pub fn announce_urgent(
+    notification: &Notification,
+    about: String,
+    kind: PushKind,
+    category: &'static str,
+) {
+    if let Some(service) = PUSH.get() {
+        service.announce(notification, about, kind, Some(category));
     }
 }

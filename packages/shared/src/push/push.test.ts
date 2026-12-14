@@ -10,7 +10,7 @@ import { SYNC_GRACE_MS } from "../status/reach";
 import { agent, attention, entities, link, MIN, NOW, workspace } from "../test/build";
 import { DEFAULT_INBOX } from "../view/inbox";
 import { applySnapshot } from "../view/replica";
-import { FCM_SINCE } from "../bindings";
+import { type Entity, FCM_SINCE } from "../bindings";
 import {
 	aboutAccount,
 	ALLOW_ONCE_ACTION,
@@ -54,9 +54,16 @@ const CODEX = [
 
 describe("kinds", () => {
 	it("starts with every kind on and keeps settings order", () => {
-		expect(readKinds(null)).toEqual(["needs_input", "error", "finished", "update", "limit"]);
+		expect(readKinds(null)).toEqual([
+			"needs_input",
+			"run_gate",
+			"error",
+			"finished",
+			"update",
+			"limit",
+		]);
 		const off = switchKind(DEFAULT_KINDS, "error", false);
-		expect(off).toEqual(["needs_input", "finished", "update", "limit"]);
+		expect(off).toEqual(["needs_input", "run_gate", "finished", "update", "limit"]);
 		expect(switchKind(off, "error", true)).toEqual(DEFAULT_KINDS);
 		expect(readKinds(writeKinds(["limit", "needs_input"]))).toEqual(["needs_input", "limit"]);
 		expect(readKinds(writeKinds([]))).toEqual([]);
@@ -65,13 +72,26 @@ describe("kinds", () => {
 	it("turns Updates on for kinds kept before there were updates", () => {
 		expect(readKinds(JSON.stringify(["limit", "needs_input", "nonsense"]))).toEqual([
 			"needs_input",
+			"run_gate",
 			"update",
 			"limit",
 		]);
-		expect(readKinds("[]")).toEqual(["update"]);
+		expect(readKinds("[]")).toEqual(["run_gate", "update"]);
 		// Kept since, with Updates off, it stays off.
 		const kept = writeKinds(switchKind(DEFAULT_KINDS, "update", false));
-		expect(readKinds(kept)).toEqual(["needs_input", "error", "finished", "limit"]);
+		expect(readKinds(kept)).toEqual(["needs_input", "run_gate", "error", "finished", "limit"]);
+	});
+
+	it("turns Approvals on for kinds kept before there were approvals", () => {
+		const before = JSON.stringify({
+			kinds: ["needs_input", "update"],
+			known: ["needs_input", "error", "finished", "update", "limit"],
+		});
+		expect(readKinds(before)).toEqual(["needs_input", "run_gate", "update"]);
+		// Kept since, with Approvals off, it stays off.
+		const kept = writeKinds(switchKind(DEFAULT_KINDS, "run_gate", false));
+		expect(readKinds(kept)).not.toContain("run_gate");
+		expect(PUSH_KINDS.find((each) => each.kind === "run_gate")?.label).toBe("Approvals");
 	});
 
 	it("says Finished waits until there's nothing left to wait for", () => {
@@ -456,6 +476,104 @@ describe("handledNotifications", () => {
 		expect(handledNotifications(presented, view(NOW - 1), null, NOW)).toEqual([]);
 		const gone = [note("n6", "a9", "e-answered")];
 		expect(handledNotifications(gone, view(NOW - SYNC_GRACE_MS), null, NOW)).toEqual([]);
+	});
+
+	describe("a run that waited for your review", () => {
+		const gateView = (
+			gates: string[],
+			watch: "watching" | "off" | null,
+			since: number,
+			protocol = 90
+		) =>
+			applySnapshot({
+				seq: 1,
+				entities: [
+					...entities({
+						links: [
+							link({
+								id: "srv",
+								device: "dev-srv",
+								protocol,
+								state: { state: "connected", since },
+							}),
+						],
+					}),
+					...gates.map((id): Entity => ({
+						entity: "run_gate",
+						id,
+						device: "dev-srv",
+						forge: "github",
+						host: "github.com",
+						repo: "octo/app",
+						kind: "environment_review",
+						environment: "macos-signing",
+						run: {
+							id: 42,
+							attempt: 1,
+							number: 58,
+							workflow: "Release",
+							path: null,
+							title: "chore(release): v0.1.12",
+							sha: "4f1c2a9",
+							ref_name: "v0.1.12",
+							event: "push",
+							actor: "octo",
+							url: "https://github.com/octo/app/actions/runs/42",
+						},
+						jobs: [],
+						job_count: 1,
+						since: NOW - MIN,
+						you_may_review: true,
+						reviewers: ["octo"],
+						url: "https://github.com/octo/app/actions/runs/42",
+					})),
+					...(watch === null
+						? []
+						: [
+								{
+									entity: "run_gate_watch",
+									device: "dev-srv",
+									state: watch,
+									login: "octo",
+									repos: [],
+									not_granted: [],
+									checked_at: NOW,
+									problem: null,
+								} satisfies Entity,
+							]),
+				],
+			});
+		const gatePush = [note("g1", "run-gate:gate-1", null)];
+		const synced = NOW - SYNC_GRACE_MS;
+
+		it("stays while its gate waits, even for the agent on screen", () => {
+			const waiting = gateView(["gate-1"], "watching", synced);
+			expect(handledNotifications(gatePush, waiting, "run-gate:gate-1", NOW)).toEqual([]);
+		});
+
+		it("goes once the gate is gone and a device that watches has synced", () => {
+			expect(
+				handledNotifications(gatePush, gateView([], "watching", synced), null, NOW)
+			).toEqual(["g1"]);
+			// Not synced yet, so the gate may only be on its way.
+			expect(
+				handledNotifications(gatePush, gateView([], "watching", NOW - 1), null, NOW)
+			).toEqual([]);
+		});
+
+		it("takes any device that can watch when none says it does", () => {
+			expect(handledNotifications(gatePush, gateView([], null, synced), null, NOW)).toEqual([
+				"g1",
+			]);
+			// A watch that's off says nothing either way, so the device still
+			// counts; a maxd too old to watch doesn't.
+			expect(handledNotifications(gatePush, gateView([], "off", synced), null, NOW)).toEqual([
+				"g1",
+			]);
+			expect(
+				handledNotifications(gatePush, gateView([], null, synced, 89), null, NOW)
+			).toEqual([]);
+		});
 	});
 
 	it("clears what the bell cleared on another screen", () => {

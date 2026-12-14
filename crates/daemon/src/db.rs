@@ -281,6 +281,14 @@ pub fn migrations() -> Migrations<'static> {
              open INTEGER NOT NULL, at INTEGER NOT NULL, record TEXT NOT NULL); \
              CREATE INDEX actions_by_agent ON actions (agent);",
         ),
+        // The runs waiting on your review this device pushed and logged, by
+        // gate, so a restart doesn't push one again. A row goes once its
+        // gate is gone from a read of its repository, or 40 days after it
+        // came, past the longest GitHub lets a run wait.
+        M::up(
+            "CREATE TABLE run_gates (id TEXT PRIMARY KEY, repo TEXT NOT NULL, at INTEGER NOT NULL); \
+             CREATE INDEX run_gates_by_repo ON run_gates (repo);",
+        ),
     ])
 }
 
@@ -2341,6 +2349,7 @@ mod tests {
             local_models: Default::default(),
             claude_artifacts: true,
             actions: Default::default(),
+            run_gates: Default::default(),
         }
     }
 
