@@ -13,7 +13,9 @@
 // machines. Its `maxd` keeps them and reports them, and a save sends them
 // all, so changing one keeps the others as the device has them. Holding
 // the skill library is a move of its own, since only one device holds it.
-// The phones signed in over the network each have a Revoke.
+// The phones signed in over the network each have a Revoke. On this Mac,
+// the Network access card warns while Tailscale is installed but not
+// connected, since phones can't reach it over the tailnet until it is.
 //
 // Three settings every device has show on the page instead, a row for each
 // device: whether its agents read other agents and whether its Claude
@@ -49,6 +51,7 @@ import {
 	sessionLine,
 	signedIn,
 	type SignedIn,
+	tailnetWarning,
 } from "@maxhq/shared/settings/network-access";
 import {
 	type DeviceFields as Fields,
@@ -410,6 +413,7 @@ const KINDS: readonly EntityKind[] = [
 	"network_access",
 	"phone_session",
 	"phone",
+	"phone_book",
 	"skill_library",
 	"test_host",
 	"test_lease",
@@ -475,6 +479,8 @@ const Cards = ({
 	const wording = { context: wordingFor(os) };
 	// A maxd from before network access publishes none.
 	const access = view.tables.network_access.get(device);
+	// On this Mac, Tailscale installed but not connected keeps phones off the tailnet.
+	const tailnet = tailnetWarning(view, device, name);
 	const holder = skillLibrary(view)?.device ?? null;
 	const moveLibrary = () =>
 		moveSkillLibrary(services, device, (said) => setNote("library", said));
@@ -1088,6 +1094,12 @@ const Cards = ({
 						<Row
 							title={translate("Addresses for phones")}
 							sub={access.hosts.join(", ")}
+						/>
+					) : null}
+					{tailnet ? (
+						<Row
+							title={<span className="text-status-busy-text">{tailnet.title}</span>}
+							sub={tailnet.sub}
 						/>
 					) : null}
 					{signedIn(view, device).map((signed) => (

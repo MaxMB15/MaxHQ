@@ -3,11 +3,19 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Entity, NetworkAccess, PhoneSession } from "../bindings";
-import { device, entities, MIN, NOW } from "../test/build";
+import type { Entity, NetworkAccess, NetworkState, PhoneSession } from "../bindings";
+import { device, entities, link, MIN, network, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
-import { awaitingSignIn, networkReady, parsePort, sessionLine, signedIn } from "./network-access";
+import {
+	awaitingSignIn,
+	networkReady,
+	parsePort,
+	sessionLine,
+	signedIn,
+	tailnetAddressesKept,
+	tailnetWarning,
+} from "./network-access";
 
 const DAY = 24 * 60 * MIN;
 
@@ -125,5 +133,78 @@ describe("sessionLine", () => {
 		expect(
 			sessionLine(session({ id: "s1", last_used: null, expires: NOW - MIN }), NOW)
 		).toMatch(/, never used, expired$/);
+	});
+});
+
+// A phone's book, kept by devbox, that gives the Mac `hosts`.
+const bookFor = (hosts: string[], phone = "phone-1"): Entity => ({
+	entity: "phone_book",
+	phone,
+	device: "devbox",
+	devices: [
+		{
+			device: "mac",
+			name: "Mac",
+			routes: [],
+			host_key: "",
+			network: { hosts, port: 7466, pin: "pin" },
+		},
+	],
+});
+
+// This Mac with its network access on or off, listing the LAN only,
+// Tailscale in `state` or not installed, and `more` besides.
+const macView = (state: NetworkState | null, more: Entity[] = [], on = true) =>
+	applySnapshot({
+		seq: 1,
+		entities: [
+			...entities({
+				devices: [device({ id: "mac" }), device({ id: "devbox" })],
+				links: [
+					link({ id: "this-mac", device: "mac", route: { type: "local" } }),
+					link({ id: "devbox", device: "devbox" }),
+				],
+				networks: state ? [network({ state })] : [],
+			}),
+			{ entity: "network_access", ...access({ device: "mac", on, hosts: ["192.168.1.20"] }) },
+			{ entity: "network_access", ...access({ device: "devbox" }) },
+			...more,
+		],
+	});
+
+describe("tailnetAddressesKept", () => {
+	it("gives the tailnet addresses the books keep that the device doesn't list now", () => {
+		const view = macView("off", [
+			bookFor(["192.168.1.20", "100.101.1.5", "10.0.0.4"]),
+			bookFor(["192.168.1.20", "100.101.1.5", "fd7a:115c:a1e0::5"], "phone-2"),
+		]);
+		expect(tailnetAddressesKept(view, "mac")).toEqual(["100.101.1.5", "fd7a:115c:a1e0::5"]);
+		expect(tailnetAddressesKept(view, "devbox")).toEqual([]);
+	});
+});
+
+describe("tailnetWarning", () => {
+	it("says phones can't reach this Mac over the tailnet, with what connecting adds", () => {
+		const view = macView("off", [bookFor(["192.168.1.20", "100.101.1.5"])]);
+		expect(tailnetWarning(view, "mac", "Mac")).toEqual({
+			title: "Tailscale is off on this Mac",
+			sub: "Phones can't reach Mac over the tailnet until Tailscale is connected. Connecting adds 100.101.1.5.",
+		});
+		expect(tailnetWarning(macView("not_running"), "mac", "Mac")).toEqual({
+			title: "Tailscale isn't running on this Mac",
+			sub: "Phones can't reach Mac over the tailnet until Tailscale is connected.",
+		});
+		expect(tailnetWarning(macView("needs_login"), "mac", "Mac")?.title).toBe(
+			"Tailscale wants you to log in again"
+		);
+	});
+
+	it("says nothing while Tailscale is up, settling or not installed, or access is off", () => {
+		for (const state of ["up", "starting", "unknown", null] as const) {
+			expect(tailnetWarning(macView(state), "mac", "Mac"), String(state)).toBeNull();
+		}
+		expect(tailnetWarning(macView("off", [], false), "mac", "Mac")).toBeNull();
+		// Only this Mac's Tailscale is known here.
+		expect(tailnetWarning(macView("off"), "devbox", "devbox")).toBeNull();
 	});
 });

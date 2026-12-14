@@ -1980,5 +1980,7 @@
 	"User": "Gebruiker",
 	"MCP": "MCP",
 	"Commands show once the agent has started": "Opdrachten verschijnen zodra de agent is gestart",
-	"From an earlier session": "Uit een eerdere sessie"
+	"From an earlier session": "Uit een eerdere sessie",
+	"Phones can't reach {{name}} over the tailnet until Tailscale is connected.": "Telefoons kunnen {{name}} niet via het tailnet bereiken tot Tailscale verbonden is.",
+	"Phones can't reach {{name}} over the tailnet until Tailscale is connected. Connecting adds {{addresses}}.": "Telefoons kunnen {{name}} niet via het tailnet bereiken tot Tailscale verbonden is. Verbinden voegt {{addresses}} toe."
 }

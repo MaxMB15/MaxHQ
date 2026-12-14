@@ -2,17 +2,27 @@
 // Copyright (c) 2026 Max Boksem
 
 // What a device's Network access settings work from: the port you type,
-// whether phones can reach it now, and the phones signed in to it, each
-// in one line. The Phones settings take the devices a phone hasn't signed
-// in to yet from here too, for a new code.
+// whether phones can reach it now, the phones signed in to it, each in one
+// line, and on this Mac, whether Tailscale being off keeps phones off the
+// tailnet. The Phones settings take the devices a phone hasn't signed in
+// to yet from here too, for a new code.
 
-import { t } from "../i18n";
+import { formatList, t } from "../i18n";
 
-import type { DeviceId, NetworkAccess, PhoneId, PhoneSession, Timestamp } from "../bindings";
+import type {
+	DeviceId,
+	NetworkAccess,
+	NetworkState,
+	PhoneId,
+	PhoneSession,
+	Timestamp,
+} from "../bindings";
 import { formatAgo, formatDuration, formatWhen } from "../status/format";
+import { addressKind } from "../status/routes";
 import { all, type ViewState } from "../view/replica";
 import { deviceName } from "../view/select";
 
+import { isThisMac } from "./app-keys";
 import { pairedPhones } from "./phones";
 import { parsePorts } from "./project";
 
@@ -100,4 +110,75 @@ export const sessionLine = (session: PhoneSession, now: Timestamp): string => {
 		used: used,
 		ends: ends,
 	});
+};
+
+/**
+ * The tailnet addresses the phones' books keep for `device` that its
+ * network access doesn't list now: the ones it adds once Tailscale is
+ * connected again. The Mac keeps an address in the books a while after
+ * the device stops listing it.
+ */
+export const tailnetAddressesKept = (view: ViewState, device: DeviceId): string[] => {
+	const listed = new Set(view.tables.network_access.get(device)?.hosts ?? []);
+	const kept: string[] = [];
+	for (const book of all(view, "phone_book")) {
+		for (const entry of book.devices) {
+			if (entry.device !== device) continue;
+			for (const host of entry.network?.hosts ?? []) {
+				if (addressKind(host) === "tailnet" && !listed.has(host) && !kept.includes(host)) {
+					kept.push(host);
+				}
+			}
+		}
+	}
+	return kept;
+};
+
+/** What the Network access card says about Tailscale, in two lines. */
+export type TailnetWarning = {
+	/** What's wrong, such as "Tailscale is off on this Mac". */
+	readonly title: string;
+	/** What that means for phones, and the addresses connecting adds. */
+	readonly sub: string;
+};
+
+/**
+ * How Tailscale stands when it keeps phones off the tailnet, in the
+ * connection checks' words. Starting and not checked yet pass on their
+ * own, so they say nothing.
+ */
+const TAILNET_DOWN: Partial<Record<NetworkState, () => string>> = {
+	off: () => t("Tailscale is off on this Mac"),
+	not_running: () => t("Tailscale isn't running on this Mac"),
+	needs_login: () => t("Tailscale wants you to log in again"),
+	needs_approval: () => t("An admin has to approve this Mac on the tailnet"),
+};
+
+/**
+ * What the Network access card of `device`, named `name`, says when it's
+ * this Mac, its network access is on, and Tailscale is installed here but
+ * not connected: that phones can't reach it over the tailnet until it is,
+ * with the addresses that adds. Null otherwise, and always while Tailscale
+ * isn't installed, since it's optional.
+ */
+export const tailnetWarning = (
+	view: ViewState,
+	device: DeviceId,
+	name: string
+): TailnetWarning | null => {
+	if (!isThisMac(view, device) || !view.tables.network_access.get(device)?.on) return null;
+	const tailnet = all(view, "network").find((network) => network.kind.type === "tailscale");
+	const title = tailnet && TAILNET_DOWN[tailnet.state]?.();
+	if (!title) return null;
+	const kept = tailnetAddressesKept(view, device);
+	const sub =
+		kept.length > 0
+			? t(
+					"Phones can't reach {{name}} over the tailnet until Tailscale is connected. Connecting adds {{addresses}}.",
+					{ name, addresses: formatList(kept) }
+				)
+			: t("Phones can't reach {{name}} over the tailnet until Tailscale is connected.", {
+					name,
+				});
+	return { title, sub };
 };

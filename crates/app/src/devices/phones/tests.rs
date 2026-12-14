@@ -637,6 +637,73 @@ fn a_code_waits_for_the_book_and_goes_with_the_session() {
     assert!(h.devices.core.phone_codes.lock().unwrap().is_empty());
 }
 
+/// `device`'s network access, on and listening on `hosts`.
+fn access_on(device: &str, hosts: &[&str]) -> Entity {
+    Entity::NetworkAccess(NetworkAccess {
+        device: DeviceId::derive(device),
+        on: true,
+        port: 7466,
+        hosts: hosts.iter().map(|&host| host.to_owned()).collect(),
+        pin: Some(pin()),
+        problem: None,
+    })
+}
+
+/// The hosts the last book sent gives the second device it lists.
+fn hosts_sent(h: &Harness, specs: &[LinkSpec]) -> Vec<String> {
+    let (_, book) = books_sent(h, specs).pop().expect("a book went");
+    book[1]
+        .network
+        .as_ref()
+        .map(|network| network.hosts.clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_book_keeps_an_address_its_device_stops_listing() {
+    let names = ["devbox", "ws-alpha"];
+    let (h, specs) = devices(&names);
+    publish(
+        &h,
+        &specs[0],
+        vec![phone_on("devbox"), book_on("devbox", &names)],
+    );
+    let tailnet = ["100.101.1.5", "192.168.1.20"];
+    publish(
+        &h,
+        &specs[1],
+        vec![
+            phone_on("ws-alpha"),
+            session_on("ws-alpha"),
+            access_on("ws-alpha", &tailnet),
+        ],
+    );
+    link_quietly(&h);
+    block_on(h.devices.core.phone_pass());
+    assert_eq!(hosts_sent(&h, &specs), tailnet);
+
+    // Tailscale goes off on ws-alpha: the book keeps the tailnet address
+    // after the one it lists now, so a phone away still has it.
+    publish(
+        &h,
+        &specs[1],
+        vec![access_on("ws-alpha", &["192.168.1.20"])],
+    );
+    block_on(h.devices.core.phone_pass());
+    assert_eq!(hosts_sent(&h, &specs), ["192.168.1.20", "100.101.1.5"]);
+
+    // With no address at all for now, the remembered ones still go.
+    publish(&h, &specs[1], vec![access_on("ws-alpha", &[])]);
+    block_on(h.devices.core.phone_pass());
+    let mut hosts = hosts_sent(&h, &specs);
+    hosts.sort();
+    assert_eq!(hosts, tailnet);
+
+    // The registry keeps them, so they outlast the app.
+    let seen: Sightings = h.devices.core.read_setting(SIGHTINGS);
+    assert!(seen.contains_key(&DeviceId::derive("ws-alpha")));
+}
+
 #[test]
 fn a_new_code_goes_to_each_device_the_phone_isnt_signed_in_to() {
     let names = ["devbox", "ws-alpha", "ws-bravo", "ws-charlie"];

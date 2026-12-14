@@ -1811,6 +1811,53 @@ describe("network access", () => {
 			screen.queryByRole("region", { name: "Network access for devbox" })
 		).not.toBeInTheDocument();
 	});
+
+	// The mock source with the Mac's network access on, listing the LAN
+	// only, and a phone's book that still keeps its tailnet address.
+	const macOnLan = (source: DataSource): DataSource => ({
+		...source,
+		snapshot: async () => {
+			const snapshot = await source.snapshot();
+			const entities = snapshot.entities.map((e): Entity =>
+				e.entity === "network_access" && e.device === MAC
+					? { ...e, on: true, hosts: ["192.168.1.20"], pin: "pin" }
+					: e
+			);
+			const book: Entity = {
+				entity: "phone_book",
+				phone: "phone-sample",
+				device: DEVBOX,
+				devices: [
+					{
+						device: MAC,
+						name: "Mac",
+						routes: [],
+						host_key: "",
+						network: { hosts: ["192.168.1.20", "100.101.1.5"], port: 7466, pin: "pin" },
+					},
+				],
+			};
+			return { ...snapshot, entities: [...entities, book] };
+		},
+	});
+
+	it("warns on this Mac while Tailscale is off, with the address connecting adds", async () => {
+		await renderDevice("link-mac", "tailscale_off", macOnLan);
+		const section = await region("Mac");
+		expect(within(section).getByText("Tailscale is off on this Mac")).toBeInTheDocument();
+		expect(
+			within(section).getByText(
+				"Phones can't reach Mac over the tailnet until Tailscale is connected. Connecting adds 100.101.1.5."
+			)
+		).toBeInTheDocument();
+	});
+
+	it("says nothing about Tailscale while it's connected", async () => {
+		await renderDevice("link-mac", "connected", macOnLan);
+		const section = await region("Mac");
+		expect(within(section).getByText("192.168.1.20")).toBeInTheDocument();
+		expect(within(section).queryByText(/Tailscale/)).toBeNull();
+	});
 });
 
 describe("app keys", () => {
