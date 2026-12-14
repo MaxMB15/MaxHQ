@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Files and images on the clipboard, read straight from `NSPasteboard`.
-//! The webview's paste event names copied files without their paths, and
-//! Tauri's clipboard plugin hands over images as raw pixels.
+//! Files, images and plain text on the clipboard, read straight from
+//! `NSPasteboard`. The webview's paste event names copied files without
+//! their paths, and Tauri's clipboard plugin hands over images as raw
+//! pixels. Plain text also goes the other way, for Copy as raw text.
 //!
 //! Universal Clipboard hands over what you copied on a phone as files in
 //! its own group container, which macOS lets no other app read: maxd gets
@@ -28,9 +29,12 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, ClassType};
 use objc2_app_kit::{
     NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardItem,
-    NSPasteboardTypeFileURL, NSPasteboardTypeTIFF, NSPasteboardURLReadingFileURLsOnlyKey,
+    NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+    NSPasteboardURLReadingFileURLsOnlyKey,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
+
+use crate::native::NativeError;
 
 // `UTType`, which names the type of a file from its extension. AppKit
 // loads it too, but the class lookup shouldn't depend on that.
@@ -91,6 +95,33 @@ pub fn clipboard_image() -> Option<Vec<u8>> {
             image(&pasteboard)
         } else {
             None
+        }
+    })
+}
+
+/// The plain text on the general clipboard, or none when it holds none.
+pub fn clipboard_text() -> Option<String> {
+    autoreleasepool(|_| {
+        // SAFETY: An AppKit pasteboard type constant.
+        let plain = unsafe { NSPasteboardTypeString };
+        NSPasteboard::generalPasteboard()
+            .stringForType(plain)
+            .map(|text| text.to_string())
+    })
+}
+
+/// Puts `text` on the general clipboard as plain text, with every other
+/// type it held taken off.
+pub fn set_clipboard_text(text: &str) -> Result<(), NativeError> {
+    autoreleasepool(|_| {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        // SAFETY: An AppKit pasteboard type constant.
+        let plain = unsafe { NSPasteboardTypeString };
+        if pasteboard.setString_forType(&NSString::from_str(text), plain) {
+            Ok(())
+        } else {
+            Err(NativeError::failed("the clipboard didn't take the text"))
         }
     })
 }

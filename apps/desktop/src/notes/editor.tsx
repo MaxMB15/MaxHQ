@@ -61,6 +61,7 @@ import { Spelling } from "@/composer/spelling";
 import { useEditorTyping, useSpellingSwitch } from "@/composer/typing-prefs";
 import { markedTextOf } from "@/composer/doc";
 import { noteLook, visualLinesAt } from "@/composer/look";
+import { registerRawTarget } from "@/raw-clipboard/targets";
 import { coreOf, editTransaction, selectionOf } from "quietmark-prosemirror";
 
 import { NoteVisualBlocks, useNoteVisuals } from "./visual-block";
@@ -413,6 +414,27 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 		}, [editor, readOnly]);
 
 		useSpellingSwitch(editor, typing.mode);
+
+		// Copy, cut and paste as raw text, see raw-clipboard: the lines as
+		// written, and a paste as plain lines with no visual made of it.
+		useEffect(() => {
+			if (editor.isDestroyed) return;
+			const { view } = editor;
+			return registerRawTarget(view.dom, {
+				selected: () => {
+					const { from, to, empty } = view.state.selection;
+					const text = empty ? "" : view.state.doc.textBetween(from, to, "\n");
+					return text === "" ? null : text;
+				},
+				editable: () => view.editable,
+				remove: () => view.dispatch(view.state.tr.deleteSelection().scrollIntoView()),
+				insert: (text) => {
+					const lines = sliceOf(view.state.schema, text.replace(/\r\n?/g, "\n"));
+					view.dispatch(view.state.tr.replaceSelection(lines).scrollIntoView());
+					view.focus();
+				},
+			});
+		}, [editor]);
 
 		useImperativeHandle(
 			ref,

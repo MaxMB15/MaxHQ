@@ -123,7 +123,7 @@ Click the gear at the right of the title bar, or press ⌘,, to open Settings.
 
 Settings is one page of groups. Click a group in the left column to scroll to it:
 
-- **General**: **Appearance** and **Updates**.
+- **General**: **Appearance**, **Updates**, **Memory** and **Keyboard**.
 - **Chat and agents**: the **Composer**, **Open in**, **Sidebar** and **Dispatcher**.
 - **Notifications**: alerts, sounds and the badge.
 - **Accounts**: your Claude, Codex, Cursor and GitHub sign-ins on each device.

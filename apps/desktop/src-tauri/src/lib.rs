@@ -104,6 +104,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             native::missing_dictionaries,
             native::pick_attachments,
             native::read_clipboard_files,
+            native::read_clipboard_text,
+            native::write_clipboard_text,
             native::describe_paths,
             native::trash_offered,
             native::reveal_download,

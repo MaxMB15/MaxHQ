@@ -13,14 +13,18 @@
 // line breaks, its raw HTML as text, and its pills in place. A selection in
 // any but yours copies as the Markdown it shows, see copy-markdown.ts, so
 // the elements keep a heading's level, a link's target and a picture's
-// source for it.
+// source for it. A copy as raw text takes the blocks it covers as they
+// were written, so the element keeps its text and marks where each block
+// starts, see raw-clipboard/markdown.ts.
 
 import {
 	type ClipboardEvent,
 	createContext,
+	Fragment,
 	memo,
 	type ReactNode,
 	use,
+	useCallback,
 	useId,
 	useMemo,
 } from "react";
@@ -39,6 +43,7 @@ import type { PluggableList } from "unified";
 import { guardDollars, splitBlocks } from "@maxhq/shared/agent-view/markdown";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { cn } from "@/lib/utils";
+import { BLOCK_MARK, keepMarkdownSource } from "@/raw-clipboard/markdown";
 import { VisualCard } from "@/visuals/visual-card";
 import { VisualStreaming } from "@/visuals/visual-streaming";
 
@@ -414,10 +419,18 @@ export const Markdown = ({
 		() => (plain ? [...PLUGINS, [remarkWritten, plain]] : PLUGINS),
 		[plain]
 	);
+	// A raw copy reads the text back from the element, see raw-clipboard.
+	const keep = useCallback(
+		(root: HTMLDivElement | null) => {
+			if (root) keepMarkdownSource(root, { text, blocks, plain });
+		},
+		[text, blocks, plain]
+	);
 	// Footnotes link by id, so each message's are its own.
 	const ids = `md-${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
 	return (
 		<div
+			ref={keep}
 			// Every Markdown in a row is text find counts.
 			data-find="markdown"
 			// A message you wrote copies its pills its own way.
@@ -431,21 +444,24 @@ export const Markdown = ({
 				<DrawPiece value={written?.draw ?? null}>
 					{blocks.map((source, i) => (
 						// A block's place is its identity: earlier blocks never change while text streams in.
-						<ErrorBoundary
-							key={i}
-							part="Markdown block"
-							fallback={<p className="whitespace-pre-wrap">{source}</p>}
-							resetOn={source}
-						>
-							<Block
-								source={source}
-								look={written ? WRITTEN : LOOK}
-								live={!written && streaming && i === blocks.length - 1}
-								plugins={plugins}
-								ids={ids}
-								html={!written}
-							/>
-						</ErrorBoundary>
+						<Fragment key={i}>
+							{/* Where the block starts, for a raw copy. Hidden, it takes no room. */}
+							<span hidden {...{ [BLOCK_MARK]: i }} />
+							<ErrorBoundary
+								part="Markdown block"
+								fallback={<p className="whitespace-pre-wrap">{source}</p>}
+								resetOn={source}
+							>
+								<Block
+									source={source}
+									look={written ? WRITTEN : LOOK}
+									live={!written && streaming && i === blocks.length - 1}
+									plugins={plugins}
+									ids={ids}
+									html={!written}
+								/>
+							</ErrorBoundary>
+						</Fragment>
 					))}
 				</DrawPiece>
 			</PictureSet>

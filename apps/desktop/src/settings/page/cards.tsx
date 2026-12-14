@@ -55,6 +55,7 @@ import {
 	OpenInSettings,
 } from "../editor-settings";
 import { GITHUB_LOGIN_TERMS } from "../github-login";
+import { KEYBOARD_TERMS, KeyboardSettings } from "../keyboard-settings";
 import { LOCAL_MODELS_TERMS } from "../local-models-settings";
 import { LOGIN_STEPS } from "../login-steps";
 import { MEMORY_TERMS, MemorySettingsSection } from "../memory-settings";
@@ -142,6 +143,14 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: MEMORY_TERMS,
 		Body: MemorySettingsSection,
+	},
+	{
+		card: "keyboard",
+		group: "general",
+		title: "Keyboard",
+		scope: "mac",
+		terms: KEYBOARD_TERMS,
+		Body: KeyboardSettings,
 	},
 	{
 		card: "composer",

@@ -3,8 +3,9 @@
 
 //! The spelling menu, an `NSMenu` laid out like the one in any Mac text
 //! field. Guesses, Ignore Spelling and Learn Spelling report back to a small
-//! target object. Cut, Copy and Paste have no target, so AppKit sends them
-//! to the focused webview, which also decides whether they're enabled.
+//! target object, and so do the raw text items. Cut, Copy and Paste have no
+//! target, so AppKit sends them to the focused webview, which also decides
+//! whether they're enabled.
 
 // Declaring the target class and giving menu items a selector and a target
 // need `unsafe`.
@@ -15,10 +16,11 @@ use std::cell::Cell;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSMenu, NSMenuItem, NSView};
+use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem, NSView};
 use objc2_foundation::{NSPoint, NSString};
 
 use crate::native::spelling::{self, Edit, Entry, Picked};
+use crate::native::RawEdit;
 
 /// The tag of an item that wasn't picked.
 const NOTHING: isize = -1;
@@ -26,6 +28,10 @@ const NOTHING: isize = -1;
 const IGNORE: isize = -2;
 /// The tag of Learn Spelling.
 const LEARN: isize = -3;
+/// The tags of the raw text items.
+const RAW_COPY: isize = -4;
+const RAW_CUT: isize = -5;
+const RAW_PASTE: isize = -6;
 
 define_class!(
     // SAFETY: NSObject has no subclassing requirements, and the class has
@@ -58,6 +64,9 @@ impl Target {
         match self.ivars().get() {
             IGNORE => Picked::Ignore,
             LEARN => Picked::Learn,
+            RAW_COPY => Picked::Raw(RawEdit::Copy),
+            RAW_CUT => Picked::Raw(RawEdit::Cut),
+            RAW_PASTE => Picked::Raw(RawEdit::Paste),
             index => usize::try_from(index).map_or(Picked::Nothing, Picked::Guess),
         }
     }
@@ -96,6 +105,26 @@ pub fn pop_up(
                 };
                 item(mtm, &NSString::from_str(title), Some(action), None, NOTHING)
             }
+            // A raw item that can't apply has no action, so AppKit shows it
+            // disabled, as it does the line for no guesses.
+            Entry::Raw(raw, edit) => {
+                let picked = Picked::Raw(edit);
+                let made = if raw.enabled {
+                    item(
+                        mtm,
+                        &NSString::from_str(&raw.text),
+                        Some(sel!(pick:)),
+                        Some(&target),
+                        tag(picked),
+                    )
+                } else {
+                    item(mtm, &NSString::from_str(&raw.text), None, None, NOTHING)
+                };
+                if let Some(keys) = raw.keys.as_deref().and_then(spelling::key_equivalent) {
+                    show_keys(&made, &keys);
+                }
+                made
+            }
         };
         menu.addItem(&item);
     }
@@ -116,7 +145,28 @@ fn tag(picked: Picked) -> isize {
         Picked::Guess(index) => isize::try_from(index).unwrap_or(NOTHING),
         Picked::Ignore => IGNORE,
         Picked::Learn => LEARN,
+        Picked::Raw(RawEdit::Copy) => RAW_COPY,
+        Picked::Raw(RawEdit::Cut) => RAW_CUT,
+        Picked::Raw(RawEdit::Paste) => RAW_PASTE,
     }
+}
+
+/// Shows an item's keys at its right edge. The page listens for them, and
+/// a context menu's keys only work while it's open, so they stay a label.
+fn show_keys(item: &NSMenuItem, keys: &spelling::KeyEquivalent) {
+    let mut mask = NSEventModifierFlags::empty();
+    for (held, flag) in [
+        (keys.control, NSEventModifierFlags::Control),
+        (keys.option, NSEventModifierFlags::Option),
+        (keys.shift, NSEventModifierFlags::Shift),
+        (keys.command, NSEventModifierFlags::Command),
+    ] {
+        if held {
+            mask |= flag;
+        }
+    }
+    item.setKeyEquivalent(&NSString::from_str(&keys.key));
+    item.setKeyEquivalentModifierMask(mask);
 }
 
 /// A menu item. Without a target, AppKit sends the action to whatever has

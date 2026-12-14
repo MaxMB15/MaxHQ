@@ -27,7 +27,7 @@ At the top, Activity shows a year of agent turns on all your devices as a grid o
 
 Each card has a tag that says where it applies.
 
-- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, Memory, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this computer.
+- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, Memory, Keyboard, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this computer.
 - Every device: the card covers all your devices, with a row for each one where it differs. The accounts table, Cursor usage, Other agents, Grants, New permissions, Access keys, App keys and the projects list cover every device.
 - A device's name: the card is on that device's tab under Devices and phones, and a change goes to that device only. See [Devices and links](devices.md).
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
@@ -40,6 +40,19 @@ The Appearance card, under General, sets the app's colors and the language of it
 
 - Colors, Theme: System, Light or Dark. System follows your computer's appearance as it changes through the day.
 - Language, Interface language: System, English, Nederlands, Deutsch, Français or Español. System follows this device's language.
+
+## Keyboard: copy, cut and paste as raw text
+<!-- id: settings/keyboard -->
+<!-- covers: settings/keyboard shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
+
+The Keyboard card, under General, sets the keys that copy, cut and paste as Raw text. They're kept on this computer. Raw means nothing changes on the way, and your usual `⌘C`, `⌘X` and `⌘V` keep working as before.
+
+- Copy as raw text, `⌃⇧C`: puts plain text on the clipboard and nothing else. In a reply, a note or a Markdown file, the blocks you select copy as they were written, and part of a block copies as its Markdown, with a link as `[text](url)` and a part of a code block as its code.
+- Cut as raw text, `⌃⇧X`: copies as raw text, then deletes the selection. It works only where you can type.
+- Paste as raw text, `⌃⇧V`: types the clipboard's plain text at the caret as it is. A link doesn't turn into a pill, long text doesn't become a file, and pictures and files on the clipboard are left out. A clipboard with no plain text pastes nothing.
+- The keys hold Control on a Mac too, not Command, and Ctrl elsewhere. To change one, click its key, press the new keys, or Esc to keep the old one. A key that MaxHQ or the system already uses says what for. The raw text key takes it first.
+- Reset to default brings back `⌃⇧C`, `⌃⇧X` and `⌃⇧V`.
+- The same three show on the right-click menu of a selection, the composer, a note and any text field, with their keys. A terminal keeps its own keys and menu.
 
 ## Sidebar: Working shelf and snooze options
 <!-- id: settings/sidebar -->

@@ -30,7 +30,7 @@ use super::{
     SpellingMenuLabels,
 };
 
-pub use pasteboard::{clipboard_files, clipboard_image};
+pub use pasteboard::{clipboard_files, clipboard_image, clipboard_text, set_clipboard_text};
 
 /// Checks spelling with the languages and learned words in System
 /// Settings.

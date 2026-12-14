@@ -20,14 +20,17 @@ Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings h
 
 ## General
 <!-- id: shortcuts/general -->
-<!-- covers: settings/shortcuts shortcut/show-keyboard-shortcuts shortcut/open-settings -->
+<!-- covers: settings/shortcuts shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
 
-General keys work in any view.
+General keys work in any view. The raw text keys hold Control on every system, and the Keyboard card in Settings changes them. See [Settings](settings.md).
 
 | What it does | Keys |
 | --- | --- |
 | Show keyboard shortcuts | `⌘/` |
 | Open settings | `⌘,` |
+| Copy as raw text | `⌃⇧C` |
+| Cut as raw text | `⌃⇧X` |
+| Paste as raw text | `⌃⇧V` |
 
 ## Agents
 <!-- id: shortcuts/agents -->

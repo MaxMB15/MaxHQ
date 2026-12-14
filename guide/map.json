@@ -40,6 +40,19 @@
       "title": "Memory"
     },
     {
+      "id": "settings/keyboard",
+      "link": "maxhq://settings/keyboard",
+      "terms": [
+        "Keyboard",
+        "Raw text",
+        "Copy as raw text",
+        "Cut as raw text",
+        "Paste as raw text",
+        "Reset to default"
+      ],
+      "title": "Keyboard"
+    },
+    {
       "id": "settings/composer",
       "link": "maxhq://settings/composer",
       "terms": [
@@ -439,6 +452,9 @@
         "Other",
         "Show keyboard shortcuts",
         "Open settings",
+        "Copy as raw text",
+        "Cut as raw text",
+        "Paste as raw text",
         "New agent",
         "Open the next agent waiting on you",
         "Start the agent, in the New agent form",
@@ -660,6 +676,33 @@
       ],
       "link": "maxhq://settings/shortcuts",
       "title": "Open settings"
+    },
+    {
+      "group": "General",
+      "id": "shortcut/copy-as-raw-text",
+      "keys": [
+        "⌃⇧C"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Copy as raw text"
+    },
+    {
+      "group": "General",
+      "id": "shortcut/cut-as-raw-text",
+      "keys": [
+        "⌃⇧X"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Cut as raw text"
+    },
+    {
+      "group": "General",
+      "id": "shortcut/paste-as-raw-text",
+      "keys": [
+        "⌃⇧V"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Paste as raw text"
     },
     {
       "group": "Agents",

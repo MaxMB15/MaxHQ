@@ -20,6 +20,7 @@ mod win;
 use win as os;
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use tauri::{AppHandle, Manager, Runtime, Webview};
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogResult};
@@ -44,7 +45,8 @@ pub fn missing_dictionaries<R: Runtime>(app: &AppHandle<R>) -> Vec<MissingDictio
 
 /// Shows the spelling menu at a point in the webview: the guesses for
 /// `word`, from the dictionary for `language` when there is one, then
-/// Ignore Spelling and Learn Spelling, then Cut, Copy and Paste.
+/// Ignore Spelling and Learn Spelling, then Cut, Copy and Paste, and the
+/// raw text items when `labels` has them.
 pub async fn spelling_menu<R: Runtime>(
     webview: &Webview<R>,
     word: Option<String>,
@@ -165,6 +167,25 @@ pub fn clipboard_image() -> Option<Vec<u8>> {
         clipboard.get().image().map(|image| png(&image))
     })
     .flatten()
+}
+
+/// The plain text on the clipboard, or none when it holds no text.
+pub fn clipboard_text() -> Option<String> {
+    read_clipboard(|clipboard| clipboard.get_text())
+}
+
+/// Puts `text` on the clipboard as plain text and nothing else. On Linux
+/// the app itself hands what it copied to whoever pastes, for as long as
+/// its handle to the clipboard stays open, so one handle stays open
+/// between copies.
+pub fn set_clipboard_text(text: &str) -> Result<(), NativeError> {
+    static WRITER: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
+    let mut writer = WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+    let clipboard = match writer.as_mut() {
+        Some(clipboard) => clipboard,
+        None => writer.insert(arboard::Clipboard::new().map_err(NativeError::failed)?),
+    };
+    clipboard.set_text(text).map_err(NativeError::failed)
 }
 
 /// `image`, which `arboard` gives as 8-bit RGBA pixels, as PNG bytes.

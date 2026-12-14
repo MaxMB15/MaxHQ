@@ -2,19 +2,25 @@
 // Copyright (c) 2026 Max Boksem
 
 // Keeps the webview's own context menu, with Reload and Inspect Element,
-// out of the app. A right-click on a text field still gets the webview's
-// Cut, Copy and Paste, one on selected text gets a native Copy, and one a
-// component answered already, such as a MaxHQ menu or the spelling menu,
-// is left alone. Anywhere else nothing shows. In a development build,
-// holding Option on the right-click lets the webview's menu through, for
-// Inspect Element.
+// out of the app. A right-click on a text field gets the app's edit menu,
+// the native spelling menu without a word: Cut, Copy and Paste, then the
+// same three as raw text. A field the webview checks the spelling of keeps
+// the webview's menu, for its guesses. One on selected text gets a native
+// Copy and Copy as raw text, and one a component answered already, such
+// as a MaxHQ menu or the composer's spelling menu, is left alone. Anywhere
+// else nothing shows. In a development build, holding Option on the
+// right-click lets the webview's menu through, for Inspect Element.
 //
 // Its reload keys stay out too: off a Mac, F5 and Control-R would reload
 // the page and drop the whole app. A development build keeps them, where
 // they reload the frontend.
 
+import { rawCopyEntry, rawMenuOf, runRaw } from "@/raw-clipboard/actions";
+import { rawSelectionText, rawTargetAt } from "@/raw-clipboard/targets";
+
 import { contextMenu } from "./menu";
 import { inApp, onMac } from "./platform";
+import { spellingMenu } from "./spelling";
 
 /** Whether a point lands on a range's text. */
 export const onText = (range: Range, x: number, y: number): boolean =>
@@ -22,11 +28,29 @@ export const onText = (range: Range, x: number, y: number): boolean =>
 		(line) => x >= line.left && x <= line.right && y >= line.top && y <= line.bottom
 	);
 
-/** Whether a right-click lands on something you type into. */
-const editable = (target: EventTarget | null): boolean =>
-	target instanceof Element &&
-	target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])") !==
-		null;
+/** What you type into that a right-click lands on, if any. */
+const editableAt = (target: EventTarget | null): HTMLElement | null =>
+	target instanceof Element
+		? target.closest<HTMLElement>(
+				"input, textarea, select, [contenteditable]:not([contenteditable='false'])"
+			)
+		: null;
+
+/**
+ * Shows the edit menu over a field: Cut, Copy and Paste, which go to the
+ * focused field as the system's do, and the raw text items, which the page
+ * carries out on `field`. Returns false where it can't show, as a picker
+ * or a field the webview checks the spelling of, whose own menu stays.
+ */
+const editMenu = (field: HTMLElement, at: { readonly x: number; readonly y: number }): boolean => {
+	if (field instanceof HTMLSelectElement || field.spellcheck) return false;
+	const target = rawTargetAt(field);
+	if (!target) return false;
+	spellingMenu(null, at, rawMenuOf(target)).then((choice) => {
+		if (choice.kind === "raw") void runRaw(choice.edit, target).catch(console.error);
+	}, console.error);
+	return true;
+};
 
 /** The selected text under a point, if the point lands on it. */
 const selectedAt = (x: number, y: number): string | null => {
@@ -42,12 +66,21 @@ const selectedAt = (x: number, y: number): string | null => {
 
 /** Answers a right-click no component answered. */
 export const guardContextMenu = (event: MouseEvent, dev: boolean): void => {
-	if (event.defaultPrevented || editable(event.target)) return;
+	if (event.defaultPrevented) return;
 	if (dev && event.altKey) return;
+	const at = { x: event.clientX, y: event.clientY };
+	const field = editableAt(event.target);
+	if (field) {
+		if (editMenu(field, at)) event.preventDefault();
+		return;
+	}
 	const text = selectedAt(event.clientX, event.clientY);
 	if (
 		text !== null &&
-		!contextMenu([{ kind: "copy", text }], { x: event.clientX, y: event.clientY })
+		!contextMenu(
+			[{ kind: "copy", text }, rawCopyEntry(rawSelectionText(window.getSelection()))],
+			at
+		)
 	)
 		return;
 	event.preventDefault();

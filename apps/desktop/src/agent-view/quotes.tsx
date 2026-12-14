@@ -4,7 +4,8 @@
 // Quoting the conversation. A selection in one row becomes a quote pill:
 // Add to chat over it puts the pill in this agent's composer, the right
 // click menu also offers the other open agents, and dragging it carries
-// the pill to any composer or to an agent in the sidebar.
+// the pill to any composer or to an agent in the sidebar. The menu ends
+// with Copy and Copy as raw text, see raw-clipboard.
 
 import { useCallback, useEffect } from "react";
 
@@ -14,6 +15,8 @@ import { type MenuEntry, useComposerNative } from "@/composer/native";
 import { paneAgent } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
 import { onText } from "@/native/context-guard";
+import { rawCopyEntry } from "@/raw-clipboard/actions";
+import { rawSelectionText } from "@/raw-clipboard/targets";
 import type { Agent, AgentId } from "@maxhq/shared/bindings";
 import type { QuoteRef } from "@maxhq/shared/pills/draft";
 import { makeQuote, QUOTE_MIME } from "@maxhq/shared/pills/quote";
@@ -105,6 +108,7 @@ export const TimelineQuotes = ({
 				},
 				{ kind: "separator" },
 				{ kind: "copy", text: window.getSelection()?.toString() || quote.text },
+				rawCopyEntry(rawSelectionText(window.getSelection()) ?? quote.text),
 			];
 			if (native.contextMenu?.(entries, { x: event.clientX, y: event.clientY }))
 				event.preventDefault();
