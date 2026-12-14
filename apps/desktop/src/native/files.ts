@@ -35,7 +35,9 @@ export const pickAttachments = (): Promise<string[]> =>
 /**
  * The files on the clipboard, such as ones copied in Finder. The webview's
  * paste event names them without their paths, so ask here first on paste
- * and fall back to `readClipboardImage`. Empty when there are none.
+ * and fall back to `readClipboardImage`. Empty when there are none. On a
+ * Mac a file only the system may read, such as a photo copied on a phone,
+ * comes as the path of a copy made from the bytes the clipboard holds.
  */
 export const readClipboardFiles = (): Promise<string[]> =>
 	inApp() ? unwrap(commands.readClipboardFiles()) : Promise.resolve([]);
@@ -43,9 +45,7 @@ export const readClipboardFiles = (): Promise<string[]> =>
 /**
  * The image on the clipboard, such as a screenshot or an image copied from
  * another app, as PNG, JPEG or HEIC bytes. Null when there's none, or when
- * the clipboard holds files, since Finder puts their icons there too. The
- * one exception is a photo copied on a phone, which arrives as a file only
- * the system may read, so its bytes come instead.
+ * the clipboard holds files, since Finder puts their icons there too.
  */
 export const readClipboardImage = async (): Promise<Uint8Array | null> => {
 	if (!inApp()) return null;

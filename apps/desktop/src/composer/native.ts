@@ -57,13 +57,13 @@ export type ComposerNative = {
 	) => Promise<SpellingChoice>;
 	/** Opens the system picker for files and folders. Empty when you cancel. */
 	readonly pickAttachments: () => Promise<string[]>;
-	/** Files copied in Finder, as paths. */
-	readonly readClipboardFiles: () => Promise<string[]>;
 	/**
-	 * An image on the clipboard, in its own format where it has one, or
-	 * null. With one file on the clipboard, only that file's picture when
-	 * the file is out of reach, such as a photo copied on a phone.
+	 * Files copied in Finder, as paths. A file only the system may read,
+	 * such as a photo copied on a phone, comes as the path of a copy made
+	 * from the bytes the clipboard holds for it.
 	 */
+	readonly readClipboardFiles: () => Promise<string[]>;
+	/** An image on the clipboard, in its own format where it has one, or null when it holds files. */
 	readonly readClipboardImage: () => Promise<Uint8Array | null>;
 	/** Describes dropped, pasted or picked paths, in the same order. Never pass a typed path. */
 	readonly describePaths: (paths: readonly string[]) => Promise<PathInfo[]>;

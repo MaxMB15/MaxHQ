@@ -136,7 +136,10 @@ export const commands = {
 	pickAttachments: (labels: AttachmentPickerLabels) => typedError<string[], NativeError>(__TAURI_INVOKE("pick_attachments", { labels })),
 	/**
 	 *  The files on the clipboard, such as ones copied in Finder. Empty when
-	 *  it holds none.
+	 *  it holds none. On a Mac a file only the system may read, such as a
+	 *  photo copied on a phone, comes as a copy in the app's cache made from
+	 *  the bytes the clipboard holds for it, since maxd can't open the
+	 *  original.
 	 */
 	readClipboardFiles: () => typedError<string[], NativeError>(__TAURI_INVOKE("read_clipboard_files")),
 	/**

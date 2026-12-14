@@ -142,8 +142,7 @@ import {
 } from "./failure";
 import { agentCommands, type CommandOffers, commandHint } from "@maxhq/shared/composer/commands";
 import { EXCERPT_BUDGET } from "@maxhq/shared/composer/copies";
-import { pictureExtension, pictureMime, pictureName } from "@maxhq/shared/composer/images";
-import { nameOf } from "@maxhq/shared/folders/path";
+import { pictureExtension, pictureMime } from "@maxhq/shared/composer/images";
 import { isOver, timelineFileOf } from "./file-drop";
 import { GitPillPreview, useGitHover } from "./git-pills";
 import { ImageNote } from "./image-note";
@@ -1189,21 +1188,19 @@ const ComposerBody = ({
 
 	const pasteFiles = async (files: readonly File[], text: string, put = toCaret) => {
 		try {
+			// Photos copied on a phone arrive as files only the system may
+			// read, so the native side hands over copies it made from the
+			// bytes the clipboard holds, and maxd can read every path here.
 			const paths = await native.readClipboardFiles();
-			// A photo copied on a phone arrives as one file only the system may
-			// read, so the clipboard hands over its bytes too, and those go
-			// under the file's name.
-			const picture = paths.length <= 1 ? await native.readClipboardImage() : null;
-			if (picture) {
-				const mime = pictureMime(picture) ?? "image/png";
-				const name = paths[0]
-					? pictureName(nameOf(paths[0]), mime)
-					: nextPastedImageName(names(), pictureExtension(mime));
-				put(filePills([attachments.getState().addBytes(context, name, mime, picture)]));
-				return;
-			}
 			if (paths.length > 0) {
 				put(filePills(attachments.getState().addPaths(context, paths)));
+				return;
+			}
+			const picture = await native.readClipboardImage();
+			if (picture) {
+				const mime = pictureMime(picture) ?? "image/png";
+				const name = nextPastedImageName(names(), pictureExtension(mime));
+				put(filePills([attachments.getState().addBytes(context, name, mime, picture)]));
 				return;
 			}
 		} catch (failure) {
