@@ -51,6 +51,7 @@ pub fn device(data_dir: &Path) -> Result<Device, IdentityError> {
         boot_id: boot_id(),
         maxd_version: env!("CARGO_PKG_VERSION").into(),
         winding_down_until: None,
+        restart: None,
         workspace_host: None,
         build: build().map(str::to_owned),
         target: Some(TARGET.to_owned()),

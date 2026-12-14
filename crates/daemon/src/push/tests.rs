@@ -550,6 +550,7 @@ async fn push_follows_each_phones_switches() {
     h.clock.advance(HOLD);
     assert!(watch.due().is_empty(), "neither wants prompts or turns");
 
+    watch.observe(vec![agent(Activity::Busy)]);
     watch.observe(vec![agent(Activity::WaitingForLimitReset {
         resets_at: None,
     })]);
@@ -733,6 +734,38 @@ async fn push_stays_under_four_kilobytes() {
     let sealed = opened(&got[0], phone("phone-a"));
     assert!(sealed["title"].as_str().unwrap().starts_with("\"quoted\""));
     assert_eq!(sealed["attention"], serde_json::json!(attention_id()));
+}
+
+#[tokio::test]
+async fn agents_back_from_a_restart_push_nothing_until_they_do_something() {
+    let h = Harness::new().await;
+    h.tokens(ALL);
+    // `maxd` starts with an agent whose turn ended unread long ago. Its
+    // CLI comes back: it shows as starting, then as it was.
+    h.hub.apply([agent(Activity::DoneUnread)]);
+    let mut watch = h.watch();
+    watch.observe(vec![agent(Activity::Starting)]);
+    watch.observe(vec![agent(Activity::DoneUnread)]);
+    h.clock.advance(HOLD);
+    assert!(watch.due().is_empty(), "nothing new happened");
+
+    // A turn it runs after that pushes as ever.
+    let at = |activity, ms| {
+        let Change::Upsert {
+            value: Entity::Agent(mut agent),
+        } = agent(activity)
+        else {
+            unreachable!("an agent is an upsert");
+        };
+        agent.last_activity_at = Timestamp(ms);
+        Change::Upsert {
+            value: Entity::Agent(agent),
+        }
+    };
+    watch.observe(vec![at(Activity::Busy, 5)]);
+    watch.observe(vec![at(Activity::DoneUnread, 6)]);
+    h.clock.advance(HOLD);
+    assert_eq!(h.send_all(&mut watch).await, [Sent::Done, Sent::Done]);
 }
 
 #[tokio::test]

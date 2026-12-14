@@ -6378,6 +6378,17 @@
           "description": "The operating system, as Rust's `std::env::consts::OS` names it.",
           "type": "string"
         },
+        "restart": {
+          "description": "The agents the device's last restart cut off, once `maxd` brought\nthem back. Unset when it cut none off, and from a `maxd` older than\n[`crate::message::RESTARTS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceRestart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "target": {
           "description": "The Rust target `maxd` was built for, such as\n`x86_64-unknown-linux-musl`. A `maxd` from before builds leaves this\nout.",
           "type": [
@@ -6653,6 +6664,40 @@
         "state",
         "via",
         "waiting"
+      ]
+    },
+    "DeviceRestart": {
+      "description": "The agents a restart of the device cut off: the ones that were working,\nor waiting on you, when it went down. One notification names them all,\nso a restart doesn't alert once for each agent.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it brought them back.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "boot_id": {
+          "description": "The boot `maxd` brought them back in.",
+          "$ref": "#/$defs/BootId"
+        },
+        "resumed": {
+          "description": "Those that carry on by themselves, at once or when their usage limit\nresets.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
+        },
+        "stopped": {
+          "description": "Those that wait for you: paused, or unable to start again.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
+        }
+      },
+      "required": [
+        "boot_id",
+        "at",
+        "resumed",
+        "stopped"
       ]
     },
     "DeviceSettingChange": {

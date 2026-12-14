@@ -99,6 +99,27 @@ pub struct Device {
     /// [`crate::message::AGENT_LIMITS_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<crate::limits::DeviceLimits>,
+    /// The agents the device's last restart cut off, once `maxd` brought
+    /// them back. Unset when it cut none off, and from a `maxd` older than
+    /// [`crate::message::RESTARTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart: Option<DeviceRestart>,
+}
+
+/// The agents a restart of the device cut off: the ones that were working,
+/// or waiting on you, when it went down. One notification names them all,
+/// so a restart doesn't alert once for each agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct DeviceRestart {
+    /// The boot `maxd` brought them back in.
+    pub boot_id: BootId,
+    /// When it brought them back.
+    pub at: Timestamp,
+    /// Those that carry on by themselves, at once or when their usage limit
+    /// resets.
+    pub resumed: Vec<AgentId>,
+    /// Those that wait for you: paused, or unable to start again.
+    pub stopped: Vec<AgentId>,
 }
 
 /// A Linux distro WSL runs on a Windows device.

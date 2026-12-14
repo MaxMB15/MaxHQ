@@ -56,7 +56,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 87 as const;
+export const PROTOCOL_VERSION = 88 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -5049,6 +5049,12 @@ export type Device = {
 	 *  [`crate::message::AGENT_LIMITS_SINCE`].
 	 */
 	limits?: DeviceLimits | null,
+	/**
+	 *  The agents the device's last restart cut off, once `maxd` brought
+	 *  them back. Unset when it cut none off, and from a `maxd` older than
+	 *  [`crate::message::RESTARTS_SINCE`].
+	 */
+	restart?: DeviceRestart | null,
 };
 
 /**  A device's hardware, as far as it matters for running a model. */
@@ -5170,6 +5176,25 @@ export type DeviceLoad = {
 	load: HostLoad | null,
 	/**  When the app got it, by its own clock. */
 	received_at: Timestamp,
+};
+
+/**
+ *  The agents a restart of the device cut off: the ones that were working,
+ *  or waiting on you, when it went down. One notification names them all,
+ *  so a restart doesn't alert once for each agent.
+ */
+export type DeviceRestart = {
+	/**  The boot `maxd` brought them back in. */
+	boot_id: BootId,
+	/**  When it brought them back. */
+	at: Timestamp,
+	/**
+	 *  Those that carry on by themselves, at once or when their usage limit
+	 *  resets.
+	 */
+	resumed: AgentId[],
+	/**  Those that wait for you: paused, or unable to start again. */
+	stopped: AgentId[],
 };
 
 /**

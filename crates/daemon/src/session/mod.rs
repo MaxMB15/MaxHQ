@@ -893,6 +893,8 @@ struct Manager {
     limit_waits: HashMap<AgentId, Instant>,
     /// The wind-down in progress, if any.
     winding: Option<Winding>,
+    /// The agents this device's restart cut off, until they're reported.
+    restart_report: Option<restart::RestartReport>,
     /// Each agent's timeline, held or open from outside.
     timelines: HashMap<AgentId, Timeline>,
     /// History readers for outside sessions a client has open. A reader is
@@ -1036,6 +1038,7 @@ impl Manager {
             summaries: HashMap::new(),
             limit_waits: HashMap::new(),
             winding: None,
+            restart_report: None,
             timelines: HashMap::new(),
             outside: HashMap::new(),
             take_overs: HashMap::new(),
@@ -1165,6 +1168,7 @@ impl Manager {
             .chain(self.limit_waits.values().copied())
             .chain(self.carry_on_deadline())
             .chain(self.winding_until())
+            .chain(self.restart_report.as_ref().map(|report| report.due))
             .chain(self.flush_at)
             .chain(self.next_poll)
             .chain(self.inbox_deadline())
@@ -1221,6 +1225,7 @@ impl Manager {
         }
         self.retry_due();
         self.limits_reset();
+        self.report_restart();
         self.carry_ons_due();
         self.inbox_timers();
         self.settle_waits();
