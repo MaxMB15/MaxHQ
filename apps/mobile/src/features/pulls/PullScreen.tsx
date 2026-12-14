@@ -33,12 +33,15 @@ export const PullScreen = ({ navigation, route }: ScreenProps<"Pull">) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const { device, repo, number } = route.params;
-	const key = useMemo(() => ({ repo, number }), [repo, number]);
+	const { device, repo, number, host, forge } = route.params;
+	const key = useMemo(
+		() => ({ repo, number, ...(host ? { host } : {}), ...(forge ? { forge } : {}) }),
+		[repo, number, host, forge]
+	);
 	const [tab, setTab] = useState<PullTab>("summary");
 	const pr = useRead(
 		`${device}\n${pullId(key)}`,
-		async () => readOf(await source.getPull(device, repo, number), "pull").pull,
+		async () => readOf(await source.getPull(device, repo, number, host), "pull").pull,
 		usePullDrops()
 	);
 	const refresh = usePullToRefresh(pr.reload);

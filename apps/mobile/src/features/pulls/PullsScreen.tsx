@@ -197,7 +197,13 @@ export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 
 	const [onOpen] = useState(
 		() => (row: PullSummary, device: DeviceId) =>
-			navigation.navigate("Pull", { device, repo: row.key.repo, number: row.key.number })
+			navigation.navigate("Pull", {
+				device,
+				repo: row.key.repo,
+				number: row.key.number,
+				...(row.key.host ? { host: row.key.host } : {}),
+				...(row.key.forge ? { forge: row.key.forge } : {}),
+			})
 	);
 	const [onAgent] = useState(() => (agent: AgentId) => navigation.navigate("Agent", { agent }));
 	const pickProject = () =>

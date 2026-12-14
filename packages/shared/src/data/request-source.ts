@@ -32,6 +32,12 @@ import { sessionCalls } from "../terminal/session";
 import { runName } from "../workflow/select";
 import type { ActionResult, CommandResult, DataSource, GitItemRef, Unsubscribe } from "./source";
 
+/**
+ * A request's `host` for a PR or repo on any host but github.com, left out
+ * otherwise, so a request about GitHub reads as it did before other hosts.
+ */
+const onHost = (host: string | null | undefined): { host?: string } => (host ? { host } : {});
+
 /** The most a paste can carry: the protocol's limit on inline bytes. */
 export const MAX_PASTE = MAX_INLINE_ATTACHMENT;
 
@@ -286,9 +292,15 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	continueHere: (agent) => ask({ kind: "continue_here", agent }),
 	takeOver: (agent, mode) => ask({ kind: "take_over", agent, mode }),
 	findPaths: async (agent, query) => orThrow(await ask({ kind: "find_paths", agent, query })),
-	findGitItems: async (agent, query, repo) => {
+	findGitItems: async (agent, query, repo, host) => {
 		const search = orThrow(
-			await ask({ kind: "find_git_items", agent, query, repo: repo ?? null })
+			await ask({
+				kind: "find_git_items",
+				agent,
+				query,
+				repo: repo ?? null,
+				...onHost(host),
+			})
 		);
 		const items = search.items.filter((item): item is GitItemRef => item.type === "git_item");
 		return { ...search, items };
@@ -507,22 +519,45 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	actOnChat: (device, agent, action) => ask({ kind: "act_on_chat", device, agent, action }),
 	listPulls: (project, state) => ask({ kind: "list_pulls", project, state }),
 	listBranches: (project) => ask({ kind: "list_branches", project }),
-	getPull: (device, repo, number) => ask({ kind: "get_pull", device, repo, number }),
-	pullFiles: (device, repo, number, page) =>
-		ask({ kind: "pull_files", device, repo, number, page }),
-	pullComments: (device, repo, number) => ask({ kind: "pull_comments", device, repo, number }),
-	pullChecks: (device, repo, number) => ask({ kind: "pull_checks", device, repo, number }),
-	pullAction: (repo, number, action, expectSha) =>
-		ask({ kind: "pull_action", repo, number, action, expect_sha: expectSha }),
-	pullsDue: (device, repo) => ask({ kind: "pulls_due", device, repo }),
+	getPull: (device, repo, number, host) =>
+		ask({ kind: "get_pull", device, repo, number, ...onHost(host) }),
+	pullFiles: (device, repo, number, page, host) =>
+		ask({ kind: "pull_files", device, repo, number, page, ...onHost(host) }),
+	pullComments: (device, repo, number, host) =>
+		ask({ kind: "pull_comments", device, repo, number, ...onHost(host) }),
+	pullChecks: (device, repo, number, host) =>
+		ask({ kind: "pull_checks", device, repo, number, ...onHost(host) }),
+	pullAction: (repo, number, action, expectSha, at) =>
+		ask({
+			kind: "pull_action",
+			repo,
+			number,
+			action,
+			expect_sha: expectSha,
+			...onHost(at?.host),
+			...(at?.forge && at.forge !== "github" ? { forge: at.forge } : {}),
+		}),
+	pullsDue: (device, repo, host) => ask({ kind: "pulls_due", device, repo, ...onHost(host) }),
 	linkPull: (agent, number) => ask({ kind: "link_pull", agent, number }),
-	unlinkPull: (agent, repo, number) => ask({ kind: "unlink_pull", agent, repo, number }),
+	unlinkPull: (agent, repo, number, host) =>
+		ask({ kind: "unlink_pull", agent, repo, number, ...onHost(host) }),
 	beginGithubSignIn: (device, clientId) =>
 		ask({ kind: "begin_github_sign_in", device, client_id: clientId }),
 	cancelGithubSignIn: (device, signIn) =>
 		ask({ kind: "cancel_github_sign_in", device, sign_in: signIn }),
 	checkGithubSignIn: (device, signIn) =>
 		ask({ kind: "check_github_sign_in", device, sign_in: signIn }),
+	beginForgeSignIn: (device, forge, host, setup) =>
+		ask({ kind: "begin_forge_sign_in", device, forge, host, setup }),
+	cancelForgeSignIn: (device, signIn) =>
+		ask({ kind: "cancel_forge_sign_in", device, sign_in: signIn }),
+	checkForgeSignIn: (device, signIn) =>
+		ask({ kind: "check_forge_sign_in", device, sign_in: signIn }),
+	// The token goes straight to the backend, and nothing here keeps it.
+	setForgeToken: (device, forge, host, token, setup) =>
+		ask({ kind: "set_forge_token", device, forge, host, token, setup }),
+	forgetForgeSignIn: (device, forge, host) =>
+		ask({ kind: "forget_forge_sign_in", device, forge, host }),
 	beginCliLogin: (device, account, deviceCode) =>
 		ask({ kind: "begin_cli_login", device, account, device_code: deviceCode }),
 	// The code goes straight to the backend, and nothing here keeps it.

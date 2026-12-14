@@ -45,14 +45,21 @@ export type GitPillsStore = StoreApi<GitPillsState>;
 
 /**
  * Looks a pull request or issue up by its number, in the agent's repo or
- * the one the target names, or gives null for none.
+ * the one the target names, on its host where it names one, or gives null
+ * for none.
  */
 export const gitFinder =
 	(source: DataSource, agent: AgentId) =>
-	async ({ repo, number }: GitTarget): Promise<GitItemRef | null> => {
+	async ({
+		repo,
+		number,
+		host,
+	}: GitTarget & { readonly host?: string }): Promise<GitItemRef | null> => {
 		const search = await (repo === null
 			? source.findGitItems(agent, String(number))
-			: source.findGitItems(agent, String(number), repo));
+			: host
+				? source.findGitItems(agent, String(number), repo, host)
+				: source.findGitItems(agent, String(number), repo));
 		return (
 			search.items.find(
 				(item) => item.number === number && (repo === null || sameRepo(item.repo, repo))

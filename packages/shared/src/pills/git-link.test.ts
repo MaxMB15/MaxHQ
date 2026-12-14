@@ -5,6 +5,28 @@ import { describe, expect, it } from "vitest";
 
 import { gitLinkOf, sameRepo } from "./git-link";
 
+describe("gitLinkOf on GitLab", () => {
+	it("reads a merge request or an issue on gitlab.com, with its host", () => {
+		expect(gitLinkOf("https://gitlab.com/group/sub/app/-/merge_requests/12")).toEqual({
+			repo: "group/sub/app",
+			number: 12,
+			host: "gitlab.com",
+		});
+		expect(gitLinkOf("https://gitlab.com/group/app/-/issues/3")?.number).toBe(3);
+	});
+
+	it("reads a GitLab of your own only once it's known", () => {
+		const url = "https://code.example.test/team/app/-/merge_requests/4";
+		expect(gitLinkOf(url)).toBeNull();
+		const known = [{ forge: "gitlab", host: "code.example.test", base: "" }] as const;
+		expect(gitLinkOf(url, known)).toEqual({
+			repo: "team/app",
+			number: 4,
+			host: "code.example.test",
+		});
+	});
+});
+
 describe("gitLinkOf", () => {
 	it("reads a link to a pull request or an issue", () => {
 		expect(gitLinkOf("https://github.com/owner/repo/pull/412")).toEqual({

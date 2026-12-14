@@ -25,6 +25,7 @@ import type {
 	PullKey,
 	PullListState,
 } from "@maxhq/shared/bindings";
+import { keyHost } from "@maxhq/shared/forge/forges";
 import { approvePull, mergePull, type PullActed, type PullAt } from "@maxhq/shared/pulls/act";
 import { readOf } from "@maxhq/shared/pulls/read";
 import { useGithubSignIn as useGithubSignInOn } from "@maxhq/shared/settings/github-sign-in";
@@ -34,7 +35,7 @@ export { type GithubSignInState, SIGN_IN_CHECK_MS } from "@maxhq/shared/settings
 const PULLS = "pulls";
 
 /** What every query of one PR's reads starts with. Repositories compare in lower case. */
-const pullKey = (key: PullKey) => [PULLS, "pull", key.repo.toLowerCase(), key.number];
+const pullKey = (key: PullKey) => [PULLS, "pull", keyHost(key), key.repo.toLowerCase(), key.number];
 
 /** Drops what was read of a PR and every list, so they're read again. */
 const dropPull = (queries: QueryClient, key: PullKey) =>
@@ -74,7 +75,7 @@ export const usePull = (device: DeviceId | undefined, key: PullKey | undefined) 
 	return useQuery({
 		queryKey: key ? [...pullKey(key), "detail", device] : [PULLS, "none"],
 		queryFn: async () =>
-			readOf(await source.getPull(device!, key!.repo, key!.number), "pull").pull,
+			readOf(await source.getPull(device!, key!.repo, key!.number, key!.host), "pull").pull,
 		enabled: device !== undefined && key !== undefined,
 	});
 };
@@ -86,7 +87,7 @@ export const usePullFiles = (device: DeviceId | undefined, key: PullKey | undefi
 		queryKey: key ? [...pullKey(key), "files", device] : [PULLS, "none"],
 		queryFn: async ({ pageParam }) =>
 			readOf(
-				await source.pullFiles(device!, key!.repo, key!.number, pageParam),
+				await source.pullFiles(device!, key!.repo, key!.number, pageParam, key!.host),
 				"pull_files"
 			),
 		initialPageParam: 1,
@@ -101,8 +102,10 @@ export const usePullComments = (device: DeviceId | undefined, key: PullKey | und
 	return useQuery({
 		queryKey: key ? [...pullKey(key), "comments", device] : [PULLS, "none"],
 		queryFn: async () =>
-			readOf(await source.pullComments(device!, key!.repo, key!.number), "pull_comments")
-				.comments,
+			readOf(
+				await source.pullComments(device!, key!.repo, key!.number, key!.host),
+				"pull_comments"
+			).comments,
 		enabled: device !== undefined && key !== undefined,
 	});
 };
@@ -114,7 +117,7 @@ export const usePullChecks = (device: DeviceId | undefined, key: PullKey | undef
 		queryKey: key ? [...pullKey(key), "checks", device] : [PULLS, "none"],
 		queryFn: async () => {
 			const { state, checks } = readOf(
-				await source.pullChecks(device!, key!.repo, key!.number),
+				await source.pullChecks(device!, key!.repo, key!.number, key!.host),
 				"pull_checks"
 			);
 			return { state, checks };

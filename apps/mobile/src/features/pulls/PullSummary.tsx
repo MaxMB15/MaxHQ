@@ -29,7 +29,7 @@ import {
 	mergeUnavailableReason,
 } from "@maxhq/shared/pulls/merge";
 import { actedNote, latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
 
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
@@ -144,7 +144,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 				<View style={styles.row}>
 					<Button
 						label={t("Open on GitHub")}
-						onPress={() => openOut(pullUrl(pr.summary.key))}
+						onPress={() => openOut(pullPage(pr.summary.key, pr.summary.pull))}
 					/>
 				</View>
 				{mergeWhy ? <Text style={styles.why}>{mergeWhy}</Text> : null}

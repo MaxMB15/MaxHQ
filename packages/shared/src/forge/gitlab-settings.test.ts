@@ -6,8 +6,13 @@ import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_GITLAB_SETTINGS,
 	filledGitlabSettings,
+	GITLAB_SETTING_WORDS,
 	gitlabSettingsChange,
 	isDefaultGitlabSettings,
+	listOptions,
+	quietOptions,
+	requestsText,
+	reserveHourOptions,
 	sameGitlabSettings,
 } from "./gitlab-settings";
 
@@ -22,6 +27,26 @@ describe("GitLab settings", () => {
 		});
 		expect(filledGitlabSettings(undefined)).toEqual(DEFAULT_GITLAB_SETTINGS);
 		expect(isDefaultGitlabSettings(filledGitlabSettings({ quiet_minutes: 10 }))).toBe(true);
+	});
+
+	it("offer presets with the value set elsewhere, and words for each", () => {
+		expect(quietOptions(10).map((option) => option.label)).toEqual([
+			"5 minutes",
+			"10 minutes",
+			"15 minutes",
+			"30 minutes",
+			"1 hour",
+		]);
+		expect(listOptions(3).map((option) => option.value)).toEqual(["1", "2", "3", "5", "10"]);
+		expect(reserveHourOptions(1000).map((option) => option.label)).toEqual([
+			"None",
+			"500 requests",
+			"1,000 requests",
+			"2,000 requests",
+		]);
+		expect(requestsText(1)).toBe("1 request");
+		expect(GITLAB_SETTING_WORDS.quiet).toBe("Read a quiet merge request every");
+		expect(GITLAB_SETTING_WORDS.reserveMinuteHint).toContain("100 requests a minute");
 	});
 
 	it("fill in what a device leaves out, and compare", () => {

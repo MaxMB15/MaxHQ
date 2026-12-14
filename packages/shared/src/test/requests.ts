@@ -584,6 +584,102 @@ export const ACTIONS: Case[] = [
 		{ kind: "check_github_sign_in", device: "device-1", sign_in: "sign-in-1" },
 	],
 	[
+		"getPull on GitLab",
+		(s) => s.getPull("device-1", "group/sub/app", 7, "gitlab.example.com"),
+		{
+			kind: "get_pull",
+			device: "device-1",
+			repo: "group/sub/app",
+			number: 7,
+			host: "gitlab.example.com",
+		},
+	],
+	[
+		"pullFiles on GitLab",
+		(s) => s.pullFiles("device-1", "group/app", 7, 2, "gitlab.com"),
+		{
+			kind: "pull_files",
+			device: "device-1",
+			repo: "group/app",
+			number: 7,
+			page: 2,
+			host: "gitlab.com",
+		},
+	],
+	[
+		"pullAction on GitLab",
+		(s) =>
+			s.pullAction("group/app", 7, { action: "approve" }, "abc123", {
+				host: "gitlab.com",
+				forge: "gitlab",
+			}),
+		{
+			kind: "pull_action",
+			repo: "group/app",
+			number: 7,
+			action: { action: "approve" },
+			expect_sha: "abc123",
+			host: "gitlab.com",
+			forge: "gitlab",
+		},
+	],
+	[
+		"pullsDue on GitLab",
+		(s) => s.pullsDue("device-1", "group/app", "gitlab.com"),
+		{ kind: "pulls_due", device: "device-1", repo: "group/app", host: "gitlab.com" },
+	],
+	[
+		"unlinkPull on GitLab",
+		(s) => s.unlinkPull("agent-1", "group/app", 7, "gitlab.com"),
+		{ kind: "unlink_pull", agent: "agent-1", repo: "group/app", number: 7, host: "gitlab.com" },
+	],
+	[
+		"beginForgeSignIn",
+		(s) =>
+			s.beginForgeSignIn("device-1", "gitlab", "gitlab.com", {
+				client_id: "abc",
+				read_only: false,
+			}),
+		{
+			kind: "begin_forge_sign_in",
+			device: "device-1",
+			forge: "gitlab",
+			host: "gitlab.com",
+			setup: { client_id: "abc", read_only: false },
+		},
+	],
+	[
+		"cancelForgeSignIn",
+		(s) => s.cancelForgeSignIn("device-1", "sign-in-1"),
+		{ kind: "cancel_forge_sign_in", device: "device-1", sign_in: "sign-in-1" },
+	],
+	[
+		"checkForgeSignIn",
+		(s) => s.checkForgeSignIn("device-1", "sign-in-1"),
+		{ kind: "check_forge_sign_in", device: "device-1", sign_in: "sign-in-1" },
+	],
+	[
+		"setForgeToken",
+		(s) =>
+			s.setForgeToken("device-1", "gitlab", "gitlab.example.com", "test-not-a-real-token", {
+				url: "https://gitlab.example.com/gitlab",
+				read_only: true,
+			}),
+		{
+			kind: "set_forge_token",
+			device: "device-1",
+			forge: "gitlab",
+			host: "gitlab.example.com",
+			token: "test-not-a-real-token",
+			setup: { url: "https://gitlab.example.com/gitlab", read_only: true },
+		},
+	],
+	[
+		"forgetForgeSignIn",
+		(s) => s.forgetForgeSignIn("device-1", "gitlab", "gitlab.com"),
+		{ kind: "forget_forge_sign_in", device: "device-1", forge: "gitlab", host: "gitlab.com" },
+	],
+	[
 		"beginCliLogin",
 		(s) => s.beginCliLogin("device-1", "account-1", true),
 		{ kind: "begin_cli_login", device: "device-1", account: "account-1", device_code: true },

@@ -82,6 +82,7 @@ import {
 	visualMarker,
 	withExcerpts,
 } from "@maxhq/shared/pills/draft";
+import { gitlabHosts } from "@maxhq/shared/forge/sign-ins";
 import { type GitLink, gitLinkOf, sameRepo } from "@maxhq/shared/pills/git-link";
 import { refreshGitItems } from "@maxhq/shared/pills/git-refresh";
 import { agentPillOf } from "@maxhq/shared/pills/agent-pill";
@@ -1253,7 +1254,7 @@ const ComposerBody = ({
 	 * paste.
 	 */
 	const pasteLink = (text: string): boolean => {
-		const link = gitLinkOf(text);
+		const link = gitLinkOf(text, gitlabHosts(services.view.getState().view));
 		const box = editor.current;
 		if (!link || !box) return false;
 		const id = box.insertLink(text.trim());

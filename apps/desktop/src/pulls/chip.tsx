@@ -37,7 +37,7 @@ import {
 	pullPrompts,
 } from "@maxhq/shared/pulls/chip";
 import { shownPulls } from "@maxhq/shared/pulls/links";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
 
 /** Runs an action from the header, which says below itself if it fails. */
 export type RunAction = (what: string, action: () => Promise<ActionResult>) => void;
@@ -113,7 +113,7 @@ const PullChip = ({
 	};
 	const state = chipState(link);
 	const label = chipLabel(link);
-	const { repo, number } = link.key;
+	const { repo, number, host } = link.key;
 	// Only an agent MaxHQ holds takes messages.
 	const prompts = agent.control === "observed" ? [] : pullPrompts(link);
 	const look = cn(
@@ -155,7 +155,11 @@ const PullChip = ({
 							<Menu.Item
 								className={MENU_ITEM}
 								render={
-									<a href={pullUrl(link.key)} target="_blank" rel="noreferrer" />
+									<a
+										href={pullPage(link.key, link.snapshot)}
+										target="_blank"
+										rel="noreferrer"
+									/>
 								}
 							>
 								<ExternalLink
@@ -198,7 +202,7 @@ const PullChip = ({
 								className={MENU_ITEM}
 								onClick={() =>
 									onRun(t("unlink the PR"), () =>
-										source.unlinkPull(agent.id, repo, number)
+										source.unlinkPull(agent.id, repo, number, host)
 									)
 								}
 							>

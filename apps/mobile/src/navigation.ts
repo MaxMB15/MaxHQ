@@ -7,6 +7,7 @@ import type {
 	AgentId,
 	AttentionId,
 	DeviceId,
+	Forge,
 	LeaseId,
 	LinkId,
 	NoteId,
@@ -46,7 +47,15 @@ export type Screens = {
 	/** A project's pull requests, or the first project with any when none is given. */
 	Pulls: { readonly project?: ProjectId } | undefined;
 	/** One pull request, read on `device`. */
-	Pull: { readonly device: DeviceId; readonly repo: string; readonly number: number };
+	Pull: {
+		readonly device: DeviceId;
+		readonly repo: string;
+		readonly number: number;
+		/** The host, for a PR on any but github.com. */
+		readonly host?: string;
+		/** The forge, GitHub where it's left out. */
+		readonly forge?: Forge;
+	};
 	/** Every device's scheduled tasks. */
 	Tasks: undefined;
 	/** A task's runs and the requests its webhook took. */

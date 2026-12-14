@@ -16,6 +16,9 @@ import {
 	GITLAB_SINCE,
 	type GitlabSettings,
 } from "../bindings";
+import { t } from "../i18n";
+import type { Option } from "../new-agent/spec";
+import { minuteOptions } from "../settings/minutes";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 
@@ -58,3 +61,97 @@ export const gitlabSettingsChange = (settings: GitlabFields): DeviceSettingChang
 	field: "gitlab",
 	value: settings,
 });
+
+// What each setting offers, as presets with a value set elsewhere beside
+// them.
+
+/** Minutes between reads of a project's open merge requests. */
+export const LIST_PRESETS = [1, 2, 5, 10] as const;
+
+/** Minutes between reads of an active merge request. */
+export const ACTIVE_PRESETS = [1, 2, 5] as const;
+
+/** Minutes between reads of a quiet merge request. */
+export const QUIET_PRESETS = [5, 10, 15, 30, 60] as const;
+
+/** Requests of each hour left for you, with 0 for none. */
+export const RESERVE_HOUR_PRESETS = [0, 500, 1000, 2000] as const;
+
+/** Requests of each minute left for you, with 0 for none. */
+export const RESERVE_MINUTE_PRESETS = [0, 10, 20, 50] as const;
+
+/** A number of requests in words, such as "1,000 requests", or "None" for 0. */
+export const requestsText = (requests: number): string =>
+	requests === 0 ? t("None") : t("{{count, number}} request", { count: requests });
+
+/** The presets and a value set elsewhere, as options, in order. */
+const optionsOf = (
+	offered: readonly number[],
+	current: number,
+	text: (value: number) => string
+): Option[] =>
+	(offered.includes(current) ? [...offered] : [...offered, current])
+		.sort((a, b) => a - b)
+		.map((value) => ({ value: String(value), label: text(value) }));
+
+/** How often a project's open list is read. */
+export const listOptions = (current: number): Option[] => minuteOptions(LIST_PRESETS, current);
+
+/** How often an active merge request is read. */
+export const activeOptions = (current: number): Option[] => minuteOptions(ACTIVE_PRESETS, current);
+
+/** How often a quiet merge request is read. */
+export const quietOptions = (current: number): Option[] => minuteOptions(QUIET_PRESETS, current);
+
+/** How much of each hour is left for you. */
+export const reserveHourOptions = (current: number): Option[] =>
+	optionsOf(RESERVE_HOUR_PRESETS, current, requestsText);
+
+/** How much of each minute is left for you. */
+export const reserveMinuteOptions = (current: number): Option[] =>
+	optionsOf(RESERVE_MINUTE_PRESETS, current, requestsText);
+
+/** The labels and one-line hints for each setting, in the interface's language. */
+export const GITLAB_SETTING_WORDS = {
+	get group() {
+		return t("GitLab");
+	},
+	get groupHint() {
+		return t(
+			"How often this device reads its GitLab merge requests. gitlab.com counts every request against one limit for you, your browser and glab."
+		);
+	},
+	get list() {
+		return t("Read open merge requests every");
+	},
+	get listHint() {
+		return t("For each project an agent here works in.");
+	},
+	get active() {
+		return t("Read an active merge request every");
+	},
+	get activeHint() {
+		return t("While its agent worked in the last half hour.");
+	},
+	get quiet() {
+		return t("Read a quiet merge request every");
+	},
+	get quietHint() {
+		return t("Slower than GitHub's, since GitLab counts every request.");
+	},
+	get reserveHour() {
+		return t("Leave for you each hour");
+	},
+	get reserveHourHint() {
+		return t("Requests the watcher never spends, so GitLab keeps answering you.");
+	},
+	get reserveMinute() {
+		return t("Leave for you each minute");
+	},
+	get reserveMinuteHint() {
+		return t("gitlab.com allows 100 requests a minute for each person.");
+	},
+	get reset() {
+		return t("Reset to default");
+	},
+};

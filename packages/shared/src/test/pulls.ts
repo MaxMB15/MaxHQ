@@ -80,6 +80,32 @@ export const credential = (device: DeviceId, kind: CredentialKind): Entity => ({
 export const githubUser = (device: DeviceId, login = "you"): Entity =>
 	credential(device, { type: "github_user", login });
 
+/** A device's sign-in to the GitLab at `host`. */
+export const gitlabUser = (
+	device: DeviceId,
+	host: string,
+	over: Partial<Extract<CredentialKind, { type: "gitlab_user" }>> = {}
+): Entity => ({
+	entity: "credential",
+	id: `cred-gitlab-user-${device}-${host}`,
+	device,
+	kind: {
+		type: "gitlab_user",
+		host,
+		url: `https://${host}`,
+		login: "you",
+		method: "token",
+		read_only: false,
+		client_id: null,
+		custom_ca: false,
+		version: "17.9.1",
+		expires_at: null,
+		...over,
+	},
+	stored_at: NOW - 60 * MIN,
+	problem: null,
+});
+
 /** A GitHub App on a device. */
 export const githubApp = (device: DeviceId): Entity =>
 	credential(device, { type: "github_app", app_id: 1, slug: null, key_sha256: "00", repos: [] });

@@ -39,6 +39,8 @@ import type {
 	EditorChoice,
 	Editors,
 	FindAt,
+	Forge,
+	ForgeHostSetup,
 	ForwardId,
 	FunnelState,
 	GitIdentity,
@@ -128,6 +130,7 @@ import type {
 import { DEPTH } from "../bindings";
 import type { FolderCalls } from "../folders/requests";
 import type { OpenRouterCalls } from "../local-models/openrouter";
+import type { PullHost } from "../forge/forges";
 import type { CursorRuleCalls } from "../settings/cursor-rules";
 import type { UsageDayCalls } from "../settings/usage-calendar";
 import type { ResetCreditCalls } from "../status/reset-credits";
@@ -464,12 +467,18 @@ export type DataSource = HelperCalls & {
 	 */
 	readonly findPaths: (agent: AgentId, query: string) => Promise<PathMatch[]>;
 	/**
-	 * Pull requests and issues in the GitHub repo of an agent's folder, for
-	 * the `#` menu. A query of digits looks that number up first. `repo`,
-	 * "owner/name", looks in that repo instead, such as one a pasted link
-	 * names, with what the agent's device can already read.
+	 * Pull requests and issues in the repo of an agent's folder, on GitHub
+	 * or a GitLab its device reads, for the `#` menu. A query of digits
+	 * looks that number up first. `repo`, "owner/name" or a GitLab
+	 * project's path on `host`, looks in that repo instead, such as one a
+	 * pasted link names, with what the agent's device can already read.
 	 */
-	readonly findGitItems: (agent: AgentId, query: string, repo?: string) => Promise<GitItemSearch>;
+	readonly findGitItems: (
+		agent: AgentId,
+		query: string,
+		repo?: string,
+		host?: string | null
+	) => Promise<GitItemSearch>;
 	/** An agent's timeline as Markdown of at most `budget` characters, to attach as a file. */
 	readonly excerptAgent: (agent: AgentId, budget: number) => Promise<AgentExcerpt>;
 	/**
@@ -1053,39 +1062,67 @@ export type DataSource = HelperCalls & {
 	readonly listPulls: (project: ProjectId, state: PullListState) => Promise<ActionResult>;
 	/** A project's repository's branches, read on the project's device, as `branches`. */
 	readonly listBranches: (project: ProjectId) => Promise<ActionResult>;
-	/** One PR in full, read on `device`. */
-	readonly getPull: (device: DeviceId, repo: string, number: number) => Promise<ActionResult>;
+	/**
+	 * One PR in full, read on `device`. `host` is the key's, for a PR on any
+	 * host but github.com, such as a GitLab merge request.
+	 */
+	readonly getPull: (
+		device: DeviceId,
+		repo: string,
+		number: number,
+		host?: string | null
+	) => Promise<ActionResult>;
 	/** One page of a PR's changed files, from page 1, read on `device`. */
 	readonly pullFiles: (
 		device: DeviceId,
 		repo: string,
 		number: number,
-		page: number
+		page: number,
+		host?: string | null
 	) => Promise<ActionResult>;
 	/** A PR's conversation, read on `device`. */
 	readonly pullComments: (
 		device: DeviceId,
 		repo: string,
-		number: number
+		number: number,
+		host?: string | null
 	) => Promise<ActionResult>;
 	/** A PR's checks on its head, read on `device`. */
-	readonly pullChecks: (device: DeviceId, repo: string, number: number) => Promise<ActionResult>;
+	readonly pullChecks: (
+		device: DeviceId,
+		repo: string,
+		number: number,
+		host?: string | null
+	) => Promise<ActionResult>;
 	/**
-	 * Merges or approves a PR as you, on the device holding your GitHub
-	 * sign-in. GitHub refuses it when the head isn't `expectSha` anymore.
+	 * Merges or approves a PR as you, on a device holding your sign-in on
+	 * its forge: your GitHub sign-in, or one to the GitLab host that doesn't
+	 * only read. The forge refuses it when the head isn't `expectSha`
+	 * anymore. `at` is the key's host and forge, for a PR on any host but
+	 * github.com.
 	 */
 	readonly pullAction: (
 		repo: string,
 		number: number,
 		action: PullAction,
-		expectSha: string
+		expectSha: string,
+		at?: PullHost
 	) => Promise<ActionResult>;
 	/** Has `device` read a repository's PRs again now, for the agents linked to them. */
-	readonly pullsDue: (device: DeviceId, repo: string) => Promise<ActionResult>;
+	readonly pullsDue: (
+		device: DeviceId,
+		repo: string,
+		host?: string | null
+	) => Promise<ActionResult>;
 	/** Links a PR in the agent's repository to the agent, on its device. */
 	readonly linkPull: (agent: AgentId, number: number) => Promise<ActionResult>;
 	/** Dismisses a PR's link from the agent, so it isn't linked again. */
-	readonly unlinkPull: (agent: AgentId, repo: string, number: number) => Promise<ActionResult>;
+	readonly unlinkPull: (
+		agent: AgentId,
+		repo: string,
+		number: number,
+		host?: string | null
+	) => Promise<ActionResult>;
 	/**
 	 * Starts signing in to GitHub on `device`, which then holds the sign-in.
 	 * The outcome gives the code to enter. `clientId` is the OAuth app's,
@@ -1102,6 +1139,41 @@ export type DataSource = HelperCalls & {
 	 * signed you in, refused with why once GitHub turned it down.
 	 */
 	readonly checkGithubSignIn: (device: DeviceId, signIn: SignInId) => Promise<ActionResult>;
+	/**
+	 * Starts signing `device` in to a forge's host, such as a GitLab,
+	 * through your OAuth application's device flow there. The outcome gives
+	 * the code to enter, and the device then holds the sign-in.
+	 */
+	readonly beginForgeSignIn: (
+		device: DeviceId,
+		forge: Forge,
+		host: string,
+		setup: ForgeHostSetup
+	) => Promise<ActionResult>;
+	/** Stops a forge sign-in that's waiting for its code. */
+	readonly cancelForgeSignIn: (device: DeviceId, signIn: SignInId) => Promise<ActionResult>;
+	/**
+	 * Asks how a forge sign-in stands: done while it waits and once it
+	 * signed you in, refused with why once it ended otherwise.
+	 */
+	readonly checkForgeSignIn: (device: DeviceId, signIn: SignInId) => Promise<ActionResult>;
+	/**
+	 * Signs `device` in to a forge's host with a token you made there. The
+	 * device checks it and keeps it; nothing here keeps a copy.
+	 */
+	readonly setForgeToken: (
+		device: DeviceId,
+		forge: Forge,
+		host: string,
+		token: string,
+		setup: ForgeHostSetup
+	) => Promise<ActionResult>;
+	/** Signs `device` out of a forge's host. glab's own login stays. */
+	readonly forgetForgeSignIn: (
+		device: DeviceId,
+		forge: Forge,
+		host: string
+	) => Promise<ActionResult>;
 	/**
 	 * Runs the CLI's own login again for a Claude, Codex or Cursor account
 	 * on `device`, the one that holds it. The outcome gives the page to
