@@ -31,6 +31,7 @@ pub mod find;
 pub mod folders;
 pub mod forge;
 pub mod frame;
+pub mod gitlab;
 pub mod guest;
 pub mod hosts;
 pub mod ids;
@@ -89,7 +90,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;

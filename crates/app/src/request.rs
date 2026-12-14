@@ -20,6 +20,8 @@ use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
 use maxhq_protocol::dispatch::ChatAct;
 use maxhq_protocol::find::{AgentExcerpt, GitItemSearch, PathMatch};
 use maxhq_protocol::folders::FolderList;
+use maxhq_protocol::forge::Forge;
+use maxhq_protocol::gitlab::ForgeHostSetup;
 use maxhq_protocol::hosts::MoveStep;
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttentionId, CredentialId, DeviceId, ForwardId, IdempotencyKey,
@@ -197,15 +199,18 @@ pub enum Request {
     /// agent runs on. It gives at most 50 files and folders, relative to
     /// the folder, best first, and leaves out what `.gitignore` does.
     FindPaths { agent: AgentId, query: String },
-    /// Looks up pull requests and issues in the GitHub repo of an agent's
-    /// folder for the `#` menu, or in `repo`, "owner/name", such as one a
-    /// pasted link names. A query of digits looks that number up first.
-    /// When the device can't look, the search says why.
+    /// Looks up pull requests and issues in the repo of an agent's folder
+    /// for the `#` menu, or in `repo`, "owner/name" or a GitLab project's
+    /// path on `host`, such as one a pasted link names. A query of digits
+    /// looks that number up first. When the device can't look, the search
+    /// says why.
     FindGitItems {
         agent: AgentId,
         query: String,
         #[serde(default)]
         repo: Option<String>,
+        #[serde(default)]
+        host: Option<String>,
     },
     /// An agent's timeline as Markdown of at most `budget` characters, to
     /// attach as a file for an agent the read tool can't reach.
@@ -511,6 +516,9 @@ pub enum Request {
     GetPull {
         device: DeviceId,
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        #[serde(default)]
+        host: Option<String>,
         #[specta(type = specta_typescript::Number)]
         number: u64,
     },
@@ -519,6 +527,9 @@ pub enum Request {
     PullFiles {
         device: DeviceId,
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        #[serde(default)]
+        host: Option<String>,
         #[specta(type = specta_typescript::Number)]
         number: u64,
         page: u32,
@@ -527,6 +538,9 @@ pub enum Request {
     PullComments {
         device: DeviceId,
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        #[serde(default)]
+        host: Option<String>,
         #[specta(type = specta_typescript::Number)]
         number: u64,
     },
@@ -534,20 +548,36 @@ pub enum Request {
     PullChecks {
         device: DeviceId,
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        #[serde(default)]
+        host: Option<String>,
         #[specta(type = specta_typescript::Number)]
         number: u64,
     },
-    /// Merges or approves a PR as you, on the device holding your GitHub
-    /// sign-in, if its head is still `expect_sha`.
+    /// Merges or approves a PR as you, on a device holding your sign-in on
+    /// its forge, if its head is still `expect_sha`. A GitLab PR goes to a
+    /// device signed in to its host, not just to read.
     PullAction {
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        #[serde(default)]
+        host: Option<String>,
+        /// The forge the PR is on, as its key names it.
+        #[serde(default)]
+        forge: Forge,
         #[specta(type = specta_typescript::Number)]
         number: u64,
         action: PullAction,
         expect_sha: String,
     },
     /// Has the device named read a repository's linked PRs again now.
-    PullsDue { device: DeviceId, repo: String },
+    PullsDue {
+        device: DeviceId,
+        repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        #[serde(default)]
+        host: Option<String>,
+    },
     /// Links a PR of the agent's project to the agent, on its device.
     LinkPull {
         agent: AgentId,
@@ -558,6 +588,9 @@ pub enum Request {
     UnlinkPull {
         agent: AgentId,
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        #[serde(default)]
+        host: Option<String>,
         #[specta(type = specta_typescript::Number)]
         number: u64,
     },
@@ -573,6 +606,34 @@ pub enum Request {
     /// Asks how a GitHub sign-in stands: refused with why once GitHub
     /// turned it down or its code ran out.
     CheckGithubSignIn { device: DeviceId, sign_in: SignInId },
+    /// Starts signing the device named in to a forge's host, such as a
+    /// GitLab, through your own OAuth application's device flow there. The
+    /// outcome holds the code to enter on the host.
+    BeginForgeSignIn {
+        device: DeviceId,
+        forge: Forge,
+        host: String,
+        setup: ForgeHostSetup,
+    },
+    /// Stops a forge sign-in that's waiting for its code.
+    CancelForgeSignIn { device: DeviceId, sign_in: SignInId },
+    /// Asks how a forge sign-in stands.
+    CheckForgeSignIn { device: DeviceId, sign_in: SignInId },
+    /// Signs the device named in to a forge's host with a token you made
+    /// there. The app keeps no copy once it's sent, and never logs it.
+    SetForgeToken {
+        device: DeviceId,
+        forge: Forge,
+        host: String,
+        token: Secret,
+        setup: ForgeHostSetup,
+    },
+    /// Signs the device named out of a forge's host.
+    ForgetForgeSignIn {
+        device: DeviceId,
+        forge: Forge,
+        host: String,
+    },
     /// Runs the CLI's own login again for a Claude, Codex or Cursor account
     /// on the device that holds it. The outcome holds the page to sign in on.
     BeginCliLogin {
@@ -1207,6 +1268,11 @@ pub enum Response {
     BeginGithubSignIn(ActionOutcome),
     CancelGithubSignIn(ActionOutcome),
     CheckGithubSignIn(ActionOutcome),
+    BeginForgeSignIn(ActionOutcome),
+    CancelForgeSignIn(ActionOutcome),
+    CheckForgeSignIn(ActionOutcome),
+    SetForgeToken(ActionOutcome),
+    ForgetForgeSignIn(ActionOutcome),
     BeginCliLogin(ActionOutcome),
     FinishCliLogin(ActionOutcome),
     CheckCliLogin(ActionOutcome),
@@ -1444,6 +1510,11 @@ impl Request {
             Self::BeginGithubSignIn { .. } => "begin_github_sign_in",
             Self::CancelGithubSignIn { .. } => "cancel_github_sign_in",
             Self::CheckGithubSignIn { .. } => "check_github_sign_in",
+            Self::BeginForgeSignIn { .. } => "begin_forge_sign_in",
+            Self::CancelForgeSignIn { .. } => "cancel_forge_sign_in",
+            Self::CheckForgeSignIn { .. } => "check_forge_sign_in",
+            Self::SetForgeToken { .. } => "set_forge_token",
+            Self::ForgetForgeSignIn { .. } => "forget_forge_sign_in",
             Self::BeginCliLogin { .. } => "begin_cli_login",
             Self::FinishCliLogin { .. } => "finish_cli_login",
             Self::CheckCliLogin { .. } => "check_cli_login",
@@ -1681,6 +1752,11 @@ impl Response {
             Self::BeginGithubSignIn(_) => "begin_github_sign_in",
             Self::CancelGithubSignIn(_) => "cancel_github_sign_in",
             Self::CheckGithubSignIn(_) => "check_github_sign_in",
+            Self::BeginForgeSignIn(_) => "begin_forge_sign_in",
+            Self::CancelForgeSignIn(_) => "cancel_forge_sign_in",
+            Self::CheckForgeSignIn(_) => "check_forge_sign_in",
+            Self::SetForgeToken(_) => "set_forge_token",
+            Self::ForgetForgeSignIn(_) => "forget_forge_sign_in",
             Self::BeginCliLogin(_) => "begin_cli_login",
             Self::FinishCliLogin(_) => "finish_cli_login",
             Self::CheckCliLogin(_) => "check_cli_login",
@@ -1972,12 +2048,18 @@ impl<C: Connector> App<C> {
                     other => return Err(lookup_failed(other)),
                 }
             }
-            Request::FindGitItems { agent, query, repo } => {
+            Request::FindGitItems {
+                agent,
+                query,
+                repo,
+                host,
+            } => {
                 let action = ClientMessage::FindGitItems {
                     key,
                     agent,
                     query,
                     repo,
+                    host,
                 };
                 match devices.act(action).await? {
                     ActionOutcome::GitItems { search } => Response::FindGitItems(search),
@@ -2384,20 +2466,28 @@ impl<C: Connector> App<C> {
             Request::GetPull {
                 device,
                 repo,
+                host,
                 number,
             } => Response::GetPull(
-                self.act_on_pulls(device, |key| ClientMessage::GetPull { key, repo, number })
-                    .await?,
+                self.act_on_pulls(device, |key| ClientMessage::GetPull {
+                    key,
+                    repo,
+                    host,
+                    number,
+                })
+                .await?,
             ),
             Request::PullFiles {
                 device,
                 repo,
+                host,
                 number,
                 page,
             } => Response::PullFiles(
                 self.act_on_pulls(device, |key| ClientMessage::PullFiles {
                     key,
                     repo,
+                    host,
                     number,
                     page,
                 })
@@ -2406,11 +2496,13 @@ impl<C: Connector> App<C> {
             Request::PullComments {
                 device,
                 repo,
+                host,
                 number,
             } => Response::PullComments(
                 self.act_on_pulls(device, |key| ClientMessage::PullComments {
                     key,
                     repo,
+                    host,
                     number,
                 })
                 .await?,
@@ -2418,23 +2510,35 @@ impl<C: Connector> App<C> {
             Request::PullChecks {
                 device,
                 repo,
+                host,
                 number,
             } => Response::PullChecks(
                 self.act_on_pulls(device, |key| ClientMessage::PullChecks {
                     key,
                     repo,
+                    host,
                     number,
                 })
                 .await?,
             ),
             Request::PullAction {
                 repo,
+                host,
+                forge,
                 number,
                 action,
                 expect_sha,
-            } => Response::PullAction(self.pull_action(repo, number, action, expect_sha).await?),
-            Request::PullsDue { device, repo } => Response::PullsDue(
-                self.act_on_pulls(device, |key| ClientMessage::PullsDue { key, repo })
+            } => Response::PullAction(
+                self.pull_action(
+                    crate::pulls::PullAt { repo, host, forge },
+                    number,
+                    action,
+                    expect_sha,
+                )
+                .await?,
+            ),
+            Request::PullsDue { device, repo, host } => Response::PullsDue(
+                self.act_on_pulls(device, |key| ClientMessage::PullsDue { key, repo, host })
                     .await?,
             ),
             Request::LinkPull { agent, number } => Response::LinkPull(
@@ -2444,12 +2548,14 @@ impl<C: Connector> App<C> {
             Request::UnlinkPull {
                 agent,
                 repo,
+                host,
                 number,
             } => Response::UnlinkPull(
                 self.act_on_pull_link(agent, |key| ClientMessage::UnlinkPull {
                     key,
                     agent,
                     repo,
+                    host,
                     number,
                 })
                 .await?,
@@ -2472,6 +2578,62 @@ impl<C: Connector> App<C> {
                 self.act_on_github_sign_in(device, |key| ClientMessage::CheckGithubSignIn {
                     key,
                     sign_in,
+                })
+                .await?,
+            ),
+            Request::BeginForgeSignIn {
+                device,
+                forge,
+                host,
+                setup,
+            } => Response::BeginForgeSignIn(
+                self.act_on_forge_sign_in(device, |key| ClientMessage::BeginForgeSignIn {
+                    key,
+                    forge,
+                    host,
+                    setup,
+                })
+                .await?,
+            ),
+            Request::CancelForgeSignIn { device, sign_in } => Response::CancelForgeSignIn(
+                self.act_on_forge_sign_in(device, |key| ClientMessage::CancelForgeSignIn {
+                    key,
+                    sign_in,
+                })
+                .await?,
+            ),
+            Request::CheckForgeSignIn { device, sign_in } => Response::CheckForgeSignIn(
+                self.act_on_forge_sign_in(device, |key| ClientMessage::CheckForgeSignIn {
+                    key,
+                    sign_in,
+                })
+                .await?,
+            ),
+            Request::SetForgeToken {
+                device,
+                forge,
+                host,
+                token,
+                setup,
+            } => Response::SetForgeToken(
+                self.act_on_forge_sign_in(device, |key| ClientMessage::SetForgeToken {
+                    key,
+                    forge,
+                    host,
+                    token,
+                    setup,
+                })
+                .await?,
+            ),
+            Request::ForgetForgeSignIn {
+                device,
+                forge,
+                host,
+            } => Response::ForgetForgeSignIn(
+                self.act_on_forge_sign_in(device, |key| ClientMessage::ForgetForgeSignIn {
+                    key,
+                    forge,
+                    host,
                 })
                 .await?,
             ),
@@ -4118,6 +4280,24 @@ mod tests {
             json!({"kind": "begin_github_sign_in", "device": mac}),
             json!({"kind": "cancel_github_sign_in", "device": mac, "sign_in": SignInId::derive("s")}),
             json!({"kind": "check_github_sign_in", "device": mac, "sign_in": SignInId::derive("s")}),
+            json!({
+                "kind": "begin_forge_sign_in",
+                "device": mac,
+                "forge": "gitlab",
+                "host": "gitlab.com",
+                "setup": {"client_id": "abc", "read_only": false},
+            }),
+            json!({"kind": "cancel_forge_sign_in", "device": mac, "sign_in": SignInId::derive("s")}),
+            json!({"kind": "check_forge_sign_in", "device": mac, "sign_in": SignInId::derive("s")}),
+            json!({
+                "kind": "set_forge_token",
+                "device": mac,
+                "forge": "gitlab",
+                "host": "gitlab.example.com",
+                "token": "test-not-a-real-token",
+                "setup": {"url": "https://gitlab.example.com", "read_only": true},
+            }),
+            json!({"kind": "forget_forge_sign_in", "device": mac, "forge": "gitlab", "host": "gitlab.com"}),
             json!({"kind": "begin_cli_login", "device": mac, "account": AccountId::derive("a")}),
             json!({"kind": "finish_cli_login", "device": mac, "sign_in": SignInId::derive("s"), "code": "abc"}),
             json!({"kind": "check_cli_login", "device": mac, "sign_in": SignInId::derive("s")}),
@@ -5206,7 +5386,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 180);
+        assert_eq!(kinds.len() + mac_only.len(), 185);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

@@ -4569,6 +4569,7 @@ pub(crate) mod tests {
             claude_artifacts: true,
             actions: Default::default(),
             run_gates: Default::default(),
+            gitlab: Default::default(),
         }
     }
 
@@ -4717,6 +4718,7 @@ pub(crate) mod tests {
                 claude_artifacts: true,
                 actions: Default::default(),
                 run_gates: Default::default(),
+                gitlab: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

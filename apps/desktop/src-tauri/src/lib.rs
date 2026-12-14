@@ -261,6 +261,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "RUN_GATE_EVERY_MAX",
             maxhq_protocol::run_gates::RUN_GATE_EVERY.1,
         )
+        .constant("GITLAB_SINCE", maxhq_protocol::message::GITLAB_SINCE)
+        .constant(
+            "GITLAB_DEFAULTS",
+            maxhq_protocol::gitlab::GitlabSettings::default(),
+        )
 }
 
 /// The exporter settings for the generated file.

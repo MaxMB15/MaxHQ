@@ -36,7 +36,8 @@ export const agentDevice = (
 ): DeviceId | undefined => view.tables.workspace.get(agent.workspace)?.device;
 
 /** A PR as one string, for list keys and reads. Repositories compare in lower case. */
-export const pullId = (key: PullKey): string => `${key.repo.toLowerCase()}#${key.number}`;
+export const pullId = (key: PullKey): string =>
+	`${key.host ? `${key.host.toLowerCase()}/` : ""}${key.repo.toLowerCase()}#${key.number}`;
 
 /** One thing a PR chip's menu does. */
 export type ChipAction =

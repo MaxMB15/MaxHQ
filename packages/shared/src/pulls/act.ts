@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Merging and approving as you. Both go to the device holding your GitHub
-// sign-in with the head the viewer showed, so a push in between is refused
-// instead of merged. Once a merge lands, each device running an agent
-// linked to the PR is told to read the repository again now, so its agent
-// settles without waiting for the next pass.
+// Merging and approving as you. Both go to the device holding your sign-in
+// on the PR's forge with the head the viewer showed, so a push in between
+// is refused instead of merged: your GitHub sign-in, or for a GitLab merge
+// request a sign-in to its host that doesn't only read. Once a merge lands,
+// each device running an agent linked to the PR is told to read the
+// repository again now, so its agent settles without waiting for the next
+// pass.
 
 import { t } from "../i18n";
 
-import type { MergeMethod, PullDetail, PullKey, Timestamp } from "../bindings";
+import type { MergeMethod, PullAction, PullDetail, PullKey, Timestamp } from "../bindings";
 import type { ActionResult, DataSource } from "../data/source";
+import { keyHost, pullHost } from "../forge/forges";
+import { canActAsYou } from "../forge/sign-ins";
 import { errorText } from "../timeline/store";
 import type { ViewState } from "../view/replica";
 import { githubSignIn, type GithubSignIn, signInReason } from "./devices";
@@ -48,6 +52,37 @@ export const approveUnavailableReason = (pr: PullDetail, signIn: GithubSignIn): 
 	return null;
 };
 
+/**
+ * Why you can't act as yourself on the PR from here, or null when you can:
+ * the GitHub sign-in's state for a GitHub PR, and for a merge request
+ * whether some device signed in to its host not just to read.
+ */
+const actReason = (
+	view: ViewState,
+	now: Timestamp,
+	key: PullKey,
+	action: "merge" | "approve"
+): string | null => {
+	if ((key.forge ?? "github") === "github") return signInReason(githubSignIn(view, now), action);
+	return canActAsYou(view, key)
+		? null
+		: t("Sign in to {{host}} in Settings to merge and approve here.", { host: keyHost(key) });
+};
+
+/**
+ * Sends `action` on the PR at `headSha`, naming its host and forge for a
+ * PR on any host but github.com.
+ */
+const send = (
+	source: Pick<DataSource, "pullAction">,
+	key: PullKey,
+	action: PullAction,
+	headSha: string
+): Promise<ActionResult> =>
+	key.host
+		? source.pullAction(key.repo, key.number, action, headSha, pullHost(key))
+		: source.pullAction(key.repo, key.number, action, headSha);
+
 /** A result the device refused, or one that didn't arrive, in words. */
 const refusal = (result: ActionResult): PullActed | undefined => {
 	if (result.status === "error") return { state: "refused", reason: errorText(result.error) };
@@ -67,17 +102,19 @@ export const mergePull = async (
 	pull: PullAt,
 	method: MergeMethod
 ): Promise<PullActed> => {
-	const reason = signInReason(githubSignIn(view, now), "merge");
+	const reason = actReason(view, now, pull.key, "merge");
 	if (reason) return { state: "refused", reason };
-	const { repo, number } = pull.key;
-	const result = await source.pullAction(repo, number, { action: "merge", method }, pull.headSha);
+	const { repo, host } = pull.key;
+	const result = await send(source, pull.key, { action: "merge", method }, pull.headSha);
 	const refused = refusal(result);
 	if (refused) return refused;
 	if (result.status === "ok" && result.data.status === "pull_merged" && result.data.queued) {
 		return { state: "queued" };
 	}
 	await Promise.all(
-		devicesWithPull(view, pull.key).map((device) => source.pullsDue(device, repo))
+		devicesWithPull(view, pull.key).map((device) =>
+			host ? source.pullsDue(device, repo, host) : source.pullsDue(device, repo)
+		)
 	);
 	return { state: "done" };
 };
@@ -89,9 +126,8 @@ export const approvePull = async (
 	now: Timestamp,
 	pull: PullAt
 ): Promise<PullActed> => {
-	const reason = signInReason(githubSignIn(view, now), "approve");
+	const reason = actReason(view, now, pull.key, "approve");
 	if (reason) return { state: "refused", reason };
-	const { repo, number } = pull.key;
-	const result = await source.pullAction(repo, number, { action: "approve" }, pull.headSha);
+	const result = await send(source, pull.key, { action: "approve" }, pull.headSha);
 	return refusal(result) ?? { state: "done" };
 };

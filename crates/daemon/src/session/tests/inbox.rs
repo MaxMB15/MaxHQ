@@ -747,6 +747,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         claude_artifacts: true,
         actions: Default::default(),
         run_gates: Default::default(),
+        gitlab: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

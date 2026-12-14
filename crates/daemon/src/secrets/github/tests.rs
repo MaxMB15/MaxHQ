@@ -675,7 +675,7 @@ fn reads_repo_names_and_clone_urls() {
         "https://someone@github.com/octo/maxhq",
         long.as_str(),
     ] {
-        assert_eq!(RepoRef::parse(text), None, "{text}");
+        assert_eq!(RepoRef::github(text), None, "{text}");
     }
 }
 

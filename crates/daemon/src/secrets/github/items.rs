@@ -269,7 +269,7 @@ impl Secrets {
     /// query of words searches titles too, and an empty one lists the most
     /// recently updated. A leading `#` is dropped.
     pub async fn find_git_items(&self, repo: &str, query: &str) -> GitItemSearch {
-        let Some(repo) = RepoRef::parse(repo) else {
+        let Some(repo) = RepoRef::github(repo) else {
             return GitItemSearch {
                 repo: None,
                 items: Vec::new(),

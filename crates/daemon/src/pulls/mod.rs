@@ -7,6 +7,7 @@
 //! the links themselves. Only the forge's own source names its forge.
 
 pub mod github;
+pub mod gitlab;
 pub mod requests;
 pub mod source;
 pub mod watcher;

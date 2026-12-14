@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Entity, PullReview } from "../bindings";
 import type { ActionResult, DataSource } from "../data/source";
 import { agent, device, entities, link, NOW, workspace } from "../test/build";
-import { detail, githubUser, pullLink, REPO } from "../test/pulls";
+import { detail, githubUser, gitlabUser, pullLink, REPO } from "../test/pulls";
 import { applySnapshot } from "../view/replica";
 
 import { approvedByYou, approvePull, approveUnavailableReason, mergePull } from "./act";
@@ -103,6 +103,47 @@ describe("mergePull", () => {
 			reason: "Sign in to GitHub in Settings to merge here.",
 		});
 		expect(s.pullAction).not.toHaveBeenCalled();
+	});
+});
+
+describe("on GitLab", () => {
+	const MR = {
+		key: { repo: "group/app", number: 4, host: "gitlab.com", forge: "gitlab" as const },
+		headSha: "abc123",
+	};
+
+	it("merges through a sign-in to the host that doesn't only read, naming the host", async () => {
+		const s = source(OK({ status: "ok", data: { status: "pull_merged", queued: false } }));
+		const signed = viewWith([gitlabUser("dev-box", "gitlab.com")]);
+		expect(await mergePull(s, signed, NOW, MR, "squash")).toEqual({ state: "done" });
+		expect(s.pullAction).toHaveBeenCalledExactlyOnceWith(
+			"group/app",
+			4,
+			{ action: "merge", method: "squash" },
+			"abc123",
+			{ host: "gitlab.com", forge: "gitlab" }
+		);
+		const approve = source(DONE);
+		expect(await approvePull(approve, signed, NOW, MR)).toEqual({ state: "done" });
+		expect(approve.pullAction.mock.calls[0]?.[4]).toEqual({
+			host: "gitlab.com",
+			forge: "gitlab",
+		});
+	});
+
+	it("sends nothing with no sign-in to the host or one that only reads", async () => {
+		for (const view of [
+			viewWith([githubUser("dev-mac")]),
+			viewWith([gitlabUser("dev-box", "gitlab.com", { read_only: true })]),
+			viewWith([gitlabUser("dev-box", "gitlab.example.com")]),
+		]) {
+			const s = source(DONE);
+			expect(await mergePull(s, view, NOW, MR, "merge")).toEqual({
+				state: "refused",
+				reason: "Sign in to gitlab.com in Settings to merge and approve here.",
+			});
+			expect(s.pullAction).not.toHaveBeenCalled();
+		}
 	});
 });
 

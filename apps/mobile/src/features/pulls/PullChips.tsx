@@ -25,7 +25,7 @@ import {
 	chipState,
 } from "@maxhq/shared/pulls/chip";
 import { shownPulls } from "@maxhq/shared/pulls/links";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
 
 import type { Screens } from "../../navigation";
@@ -87,7 +87,7 @@ const PullChip = ({
 	const device = useView((s) => agentDevice(s.view, agent));
 	const look = STATE_LOOK[chipState(link)];
 	const checks = chipChecks(link);
-	const { repo, number } = link.key;
+	const { repo, number, host, forge } = link.key;
 	const shown = formatNumber(number, { useGrouping: false });
 
 	const run = (what: string, action: () => Promise<ActionResult>) =>
@@ -118,7 +118,7 @@ const PullChip = ({
 					case "github":
 						return {
 							label: t("Open on GitHub"),
-							pick: () => openOut(pullUrl(link.key)),
+							pick: () => openOut(pullPage(link.key, link.snapshot)),
 						};
 					case "prompt":
 						return { label: action.prompt.label, pick: () => send(action.prompt.text) };
@@ -127,7 +127,7 @@ const PullChip = ({
 							label: t("Unlink"),
 							pick: () =>
 								run(t("unlink the PR"), () =>
-									source.unlinkPull(agent.id, repo, number)
+									source.unlinkPull(agent.id, repo, number, host)
 								),
 						};
 					case "link":
@@ -145,7 +145,16 @@ const PullChip = ({
 				accessibilityState={{ disabled: !device }}
 				disabled={!device}
 				hitSlop={SLOP}
-				onPress={() => device && navigation.navigate("Pull", { device, repo, number })}
+				onPress={() =>
+					device &&
+					navigation.navigate("Pull", {
+						device,
+						repo,
+						number,
+						...(host ? { host } : {}),
+						...(forge ? { forge } : {}),
+					})
+				}
 				style={({ pressed }) => [styles.body, box, pressed && styles.pressed]}
 			>
 				<GitPullRequest size={11} strokeWidth={2.2} color={look.text} />

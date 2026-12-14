@@ -203,6 +203,28 @@ pub fn message(
     known: &[String],
     frame: &str,
 ) -> String {
+    message_named(
+        &format!("PR #{number}"),
+        url,
+        base,
+        head_sha,
+        report,
+        known,
+        frame,
+    )
+}
+
+/// [`message`] for a PR its forge names `named`, such as "MR !12" on
+/// GitLab.
+pub fn message_named(
+    named: &str,
+    url: &str,
+    base: &str,
+    head_sha: &str,
+    report: &Report,
+    known: &[String],
+    frame: &str,
+) -> String {
     let tag = format!("github-data-{frame}");
     let framed = |text: &str| format!("<{tag}>{}</{tag}>", inert(text));
     let commit = if head_sha.is_empty() {
@@ -225,7 +247,7 @@ pub fn message(
         summary.push("stopped watching");
     }
     let mut lines = vec![format!(
-        "[MaxHQ] PR #{number} ({url}): {}. MaxHQ watches it for you.",
+        "[MaxHQ] {named} ({url}): {}. MaxHQ watches it for you.",
         summary.join(", ")
     )];
     for change in &report.changes {

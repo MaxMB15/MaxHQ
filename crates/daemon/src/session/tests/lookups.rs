@@ -233,6 +233,7 @@ impl Harness {
                 agent,
                 query,
                 repo,
+                host: None,
             })
             .await;
         let ActionOutcome::GitItems { search } = outcome else {
@@ -287,6 +288,7 @@ async fn a_git_lookup_looks_in_another_repo_when_asked() {
             agent: unknown,
             query: "7".into(),
             repo: Some("someone/else".into()),
+            host: None,
         })
         .await;
     assert!(

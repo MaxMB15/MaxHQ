@@ -44,7 +44,9 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
             Some(repo) => branches(source, &repo).await,
             None => Err(forge::not_a_repo()),
         },
-        ClientMessage::GetPull { repo, number, .. } => match RepoRef::parse(&repo) {
+        ClientMessage::GetPull {
+            repo, host, number, ..
+        } => match RepoRef::at(host.as_deref(), &repo) {
             Some(repo) => {
                 detail(source, &repo, number, &links)
                     .await
@@ -55,22 +57,30 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
             None => Err(forge::not_a_repo()),
         },
         ClientMessage::PullFiles {
-            repo, number, page, ..
-        } => match RepoRef::parse(&repo) {
+            repo,
+            host,
+            number,
+            page,
+            ..
+        } => match RepoRef::at(host.as_deref(), &repo) {
             Some(repo) => source
                 .files(&repo, number, page)
                 .await
                 .map(|(files, more)| ActionOutcome::PullFiles { files, more }),
             None => Err(forge::not_a_repo()),
         },
-        ClientMessage::PullComments { repo, number, .. } => match RepoRef::parse(&repo) {
+        ClientMessage::PullComments {
+            repo, host, number, ..
+        } => match RepoRef::at(host.as_deref(), &repo) {
             Some(repo) => source
                 .conversation(&repo, number)
                 .await
                 .map(|comments| ActionOutcome::PullComments { comments }),
             None => Err(forge::not_a_repo()),
         },
-        ClientMessage::PullChecks { repo, number, .. } => match RepoRef::parse(&repo) {
+        ClientMessage::PullChecks {
+            repo, host, number, ..
+        } => match RepoRef::at(host.as_deref(), &repo) {
             Some(repo) => source
                 .checks(&repo, number)
                 .await
@@ -79,12 +89,13 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
         },
         ClientMessage::PullAction {
             repo,
+            host,
             number,
             action,
             expect_sha,
             ..
         } => {
-            let Some(repo) = RepoRef::parse(&repo) else {
+            let Some(repo) = RepoRef::at(host.as_deref(), &repo) else {
                 return refused(&forge::not_a_repo());
             };
             let user = forge::you(&repo).await;
@@ -130,7 +141,7 @@ fn links(hub: &Hub) -> Vec<(AgentId, PullLink)> {
 
 /// Whether `key` is PR `number` in `repo`.
 fn is(key: &PullKey, repo: &RepoRef, number: u64) -> bool {
-    key.number == number && RepoRef::parse(&key.repo).as_ref() == Some(repo)
+    key.number == number && maxhq_core::pulls::in_repo(key, repo)
 }
 
 /// The agents PR `number` in `repo` is linked to, and the snapshot the
@@ -198,7 +209,7 @@ pub async fn list(
                 snapshot.deletions = seen.deletions;
             }
             PullSummary {
-                key: maxhq_core::pulls::key(&repo.key(), number),
+                key: maxhq_core::pulls::key_in(repo, number),
                 pull: snapshot,
                 agents,
             }

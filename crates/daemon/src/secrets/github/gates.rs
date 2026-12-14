@@ -313,7 +313,7 @@ impl GateSource for GithubGates {
                 ..Reach::default()
             };
             for name in &found.repos {
-                let Some(repo) = RepoRef::parse(name) else {
+                let Some(repo) = RepoRef::github(name) else {
                     continue;
                 };
                 // A repo the check hasn't reached since `maxd` started
@@ -447,6 +447,7 @@ impl GateSource for GithubGates {
             resets_in: paced
                 .reset
                 .map(|reset| Duration::from_millis(reset.saturating_mul(1000).saturating_sub(now))),
+            ..Budget::default()
         }
     }
 }

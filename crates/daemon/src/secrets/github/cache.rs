@@ -61,7 +61,7 @@ struct Entry {
 
 impl Cache {
     /// The reply under `key`, while it's younger than its time to live.
-    fn fresh(&mut self, key: &str, now: Timestamp) -> Option<Arc<Value>> {
+    pub(in crate::secrets) fn fresh(&mut self, key: &str, now: Timestamp) -> Option<Arc<Value>> {
         self.uses += 1;
         let entry = self.entries.get_mut(key)?;
         if now >= entry.at.after(entry.ttl) {
@@ -88,7 +88,7 @@ impl Cache {
     /// Keeps `value` under `key` for `ttl`, dropping the replies kept past
     /// their time, then the least recently used past the caps. A reply
     /// larger than the whole cache isn't kept.
-    fn keep(
+    pub(in crate::secrets) fn keep(
         &mut self,
         key: String,
         value: Value,
@@ -148,7 +148,7 @@ impl Cache {
 
     /// Drops every reply whose path, in lowercase, `drop` picks, however it
     /// was read.
-    pub(super) fn forget(&mut self, drop: impl Fn(&str) -> bool) {
+    pub(in crate::secrets) fn forget(&mut self, drop: impl Fn(&str) -> bool) {
         let gone: Vec<String> = self
             .entries
             .keys()

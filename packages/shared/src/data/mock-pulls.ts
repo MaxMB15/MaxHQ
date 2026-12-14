@@ -12,7 +12,9 @@
 import type {
 	AgentId,
 	CheckState,
+	CredentialKind,
 	DeviceId,
+	ForgeHostSetup,
 	MergeMethod,
 	PullCheck,
 	PullComment,
@@ -44,7 +46,15 @@ export type PullCalls = Pick<
 	| "beginGithubSignIn"
 	| "cancelGithubSignIn"
 	| "checkGithubSignIn"
+	| "beginForgeSignIn"
+	| "cancelForgeSignIn"
+	| "checkForgeSignIn"
+	| "setForgeToken"
+	| "forgetForgeSignIn"
 >;
+
+/** A GitLab sign-in, as a device publishes it. */
+export type GitlabUser = Extract<CredentialKind, { type: "gitlab_user" }>;
 
 const DONE: ActionResult = { status: "ok", data: { status: "done" } };
 
@@ -73,7 +83,21 @@ export const noPulls: PullCalls = {
 	beginGithubSignIn: async () => refused("This device can't sign in to GitHub."),
 	cancelGithubSignIn: async () => DONE,
 	checkGithubSignIn: async () => DONE,
+	beginForgeSignIn: async () => refused("This device can't sign in to GitLab."),
+	cancelForgeSignIn: async () => DONE,
+	checkForgeSignIn: async () => DONE,
+	setForgeToken: async () => refused("This device can't sign in to GitLab."),
+	forgetForgeSignIn: async () => DONE,
 };
+
+/** The login a sample GitLab sign-in gives. */
+export const MOCK_GITLAB_LOGIN = "example-user";
+
+/** The version a sample GitLab says it runs. */
+const MOCK_GITLAB_VERSION = "17.9.1";
+
+/** How long a sample pasted token lasts. */
+const TOKEN_LIFETIME_MS = 180 * 24 * 60 * 60_000;
 
 /** The sample repository, as `maxd` keys it. */
 export const MOCK_REPO = "example-user/maxhq";
@@ -484,6 +508,29 @@ export type MockPulls = {
 	readonly linksOf: (agent: AgentId) => PullLink[] | undefined;
 };
 
+/** Why a sample sign-in to `forge` is refused, or null for GitLab's. */
+const forgeRefusal = (forge: string): string | null =>
+	forge === "gitlab" ? null : "Only GitLab signs in this way. GitHub has its own sign-in.";
+
+/** The sign-in a sample GitLab gives. */
+const gitlabUser = (
+	host: string,
+	setup: ForgeHostSetup,
+	method: GitlabUser["method"],
+	expiresAt: Timestamp | null
+): GitlabUser => ({
+	type: "gitlab_user",
+	host: host.toLowerCase(),
+	url: setup.url ?? `https://${host.toLowerCase()}`,
+	login: MOCK_GITLAB_LOGIN,
+	method,
+	read_only: setup.read_only ?? false,
+	client_id: method === "device_flow" ? (setup.client_id ?? null) : null,
+	custom_ca: Boolean(setup.ca_cert),
+	version: MOCK_GITLAB_VERSION,
+	expires_at: expiresAt,
+});
+
 /**
  * Sample PRs in memory. `changed` runs when a link or a PR changes, so
  * the source can publish the agents' links again. `repoOf` gives an
@@ -497,12 +544,18 @@ export const mockPulls = ({
 	repoOf,
 	login,
 	signedIn,
+	gitlab,
 }: {
 	now: () => Timestamp;
 	changed?: () => void;
 	repoOf: (agent: AgentId) => string | null;
 	login: () => string | null;
 	signedIn: (device: DeviceId, login: string) => void;
+	/** Shows and takes away a device's sign-in to a GitLab host. */
+	gitlab?: {
+		readonly signedIn: (device: DeviceId, kind: GitlabUser) => void;
+		readonly signedOut: (device: DeviceId, host: string) => boolean;
+	};
 }): MockPulls => {
 	const pulls = new Map(samplePulls(now()).map((p) => [p.number, p]));
 	const links = new Map<
@@ -678,6 +731,50 @@ export const mockPulls = ({
 		},
 		// The sample's sign-ins always go through, so none is refused.
 		checkGithubSignIn: async () => DONE,
+		beginForgeSignIn: async (device, forge, host, setup) => {
+			const why = forgeRefusal(forge);
+			if (why) return refused(why);
+			if (!setup.client_id)
+				return refused(
+					`Add the client ID of your OAuth application on ${host} first. Settings shows how to make one.`
+				);
+			signIns += 1;
+			const signIn = `sign-in-${signIns}`;
+			waiting.set(
+				signIn,
+				setTimeout(() => {
+					waiting.delete(signIn);
+					gitlab?.signedIn(device, gitlabUser(host, setup, "device_flow", null));
+				}, SIGN_IN_MS)
+			);
+			return {
+				status: "ok",
+				data: {
+					status: "device_code",
+					sign_in: signIn,
+					user_code: "GLAB-2026",
+					verification_uri: `https://${host}/oauth/device`,
+					expires_at: now() + CODE_LIFETIME_MS,
+				},
+			};
+		},
+		cancelForgeSignIn: async (_device, signIn) => {
+			clearTimeout(waiting.get(signIn));
+			waiting.delete(signIn);
+			return DONE;
+		},
+		checkForgeSignIn: async () => DONE,
+		setForgeToken: async (device, forge, host, token, setup) => {
+			const why = forgeRefusal(forge);
+			if (why) return refused(why);
+			if (token.trim() === "") return refused("That doesn't look like a token.");
+			gitlab?.signedIn(device, gitlabUser(host, setup, "token", now() + TOKEN_LIFETIME_MS));
+			return DONE;
+		},
+		forgetForgeSignIn: async (device, _forge, host) =>
+			gitlab?.signedOut(device, host)
+				? DONE
+				: refused(`This device isn't signed in to ${host}.`),
 	};
 
 	const linksOf = (agent: AgentId): PullLink[] | undefined =>

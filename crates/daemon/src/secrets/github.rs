@@ -33,6 +33,7 @@ use self::api::{Access, Installation, Paced, Reads, Scope};
 pub use self::api::{Api, Fetched, GITHUB_API, GITHUB_LOGIN};
 pub use self::gates::GithubGates;
 pub use self::gh::Gh;
+pub(super) use self::gh::{run_cli, Ran, Reply, RunError};
 pub use self::items::NOT_GITHUB;
 use self::key::AppKey;
 pub use self::user::UserToken;
@@ -40,7 +41,7 @@ use super::{refused, Secrets, GITHUB_APP_FILE, GITHUB_KEY_FILE};
 use crate::observe::claude::time::parse_iso8601;
 
 mod api;
-mod cache;
+pub(super) mod cache;
 #[cfg(test)]
 pub(super) mod fake;
 mod gates;
@@ -529,7 +530,7 @@ impl Secrets {
     /// An installation token that reaches `repo` alone, with W-6's
     /// permissions. A token is reused until [`MARGIN`] before it expires.
     pub async fn github(&self, repo: &str) -> Result<GithubToken, GithubError> {
-        let repo = RepoRef::parse(repo).ok_or(GithubError::BadRepo)?;
+        let repo = RepoRef::github(repo).ok_or(GithubError::BadRepo)?;
         self.token(&repo, false).await
     }
 
@@ -633,7 +634,7 @@ impl Secrets {
             minted => minted?,
         };
         let reaches = match minted.repositories.as_deref() {
-            Some([only]) => RepoRef::parse(&only.full_name).as_ref() == Some(repo),
+            Some([only]) => RepoRef::github(&only.full_name).as_ref() == Some(repo),
             _ => false,
         };
         if !reaches {
@@ -672,6 +673,7 @@ impl Secrets {
     pub async fn run(self) {
         loop {
             self.keep_github_user().await;
+            self.keep_gitlab().await;
             let wait = if self.check_github().await {
                 RECHECK
             } else {
@@ -768,7 +770,7 @@ impl Secrets {
             let jwt = app.jwt(self.now())?;
             let listing = api.mint(&jwt, installation.id, Scope::Listing).await?;
             for name in api.installation_repos(&listing.token).await? {
-                let Some(repo) = RepoRef::parse(&name) else {
+                let Some(repo) = RepoRef::github(&name) else {
                     continue;
                 };
                 if seen.installations.insert(repo.key(), reach).is_none() {

@@ -20,6 +20,8 @@ use crate::cursor_rules::{CursorRuleCall, CursorRules};
 use crate::dispatch::{ChatAct, PlanOutcome};
 use crate::find::{AgentExcerpt, GitItemSearch, PathMatch};
 use crate::folders::FolderListing;
+use crate::forge::Forge;
+use crate::gitlab::ForgeHostSetup;
 use crate::hosts::{MoveStep, WorkspaceSnapshot};
 use crate::ids::{
     AccountId, AcpAgentId, AdmissionId, AgentId, AttachmentId, AttentionId, BootId, ClientId,
@@ -313,6 +315,13 @@ pub struct Capabilities {
     /// before it leaves this out, and reads as false.
     #[serde(default)]
     pub run_gates: bool,
+    /// Reads GitLab's merge requests as PRs, takes a `host` on the PR
+    /// requests, and takes `BeginForgeSignIn`, `CancelForgeSignIn`,
+    /// `CheckForgeSignIn`, `SetForgeToken` and `ForgetForgeSignIn`. A
+    /// `maxd` from before [`GITLAB_SINCE`] leaves this out, and reads as
+    /// false.
+    #[serde(default)]
+    pub gitlab: bool,
 }
 
 /// A message from a client to `maxd`.
@@ -866,6 +875,11 @@ pub enum ClientMessage {
         /// App or `gh` it already has, as it reads the agent's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repo: Option<String>,
+        /// The host of `repo`, for a repo on any but github.com, such as a
+        /// GitLab project a pasted link names. A client sends it only to a
+        /// `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
     },
     /// Lists the processes in the tree under an agent's holder, for the
     /// ports popover while it's open. The outcome is
@@ -1512,6 +1526,65 @@ pub enum ClientMessage {
         /// The sign-in, from [`ActionOutcome::DeviceCode`].
         sign_in: SignInId,
     },
+    /// Starts signing in to a forge's host as you on this device, through
+    /// the device flow of your own OAuth application there, such as on a
+    /// GitLab. A second one for the same host cancels the first. The
+    /// outcome is [`ActionOutcome::DeviceCode`], and the device publishes
+    /// a [`crate::model::CredentialKind::GitlabUser`] once you authorize
+    /// it. GitHub signs in with [`ClientMessage::BeginGithubSignIn`].
+    BeginForgeSignIn {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The forge the host is.
+        forge: Forge,
+        /// The host, such as "gitlab.com".
+        host: String,
+        /// Where its API is, your application's client ID there, and
+        /// whether to ask only to read.
+        setup: ForgeHostSetup,
+    },
+    /// Stops a forge sign-in that waits for you.
+    CancelForgeSignIn {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The sign-in, from [`ActionOutcome::DeviceCode`].
+        sign_in: SignInId,
+    },
+    /// Asks how a forge sign-in stands, as [`ClientMessage::CheckGithubSignIn`]
+    /// does for GitHub's.
+    CheckForgeSignIn {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The sign-in, from [`ActionOutcome::DeviceCode`].
+        sign_in: SignInId,
+    },
+    /// Signs this device in to a forge's host with a token you made there,
+    /// such as a GitLab personal access token. The device checks who it
+    /// signs in as before it keeps it, and it never leaves the device. The
+    /// outcome is [`ActionOutcome::Done`] once it's kept.
+    SetForgeToken {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The forge the host is.
+        forge: Forge,
+        /// The host, such as "gitlab.com".
+        host: String,
+        /// The token.
+        token: Secret,
+        /// Where its API is, and whether to use it only to read. A client
+        /// ID isn't needed.
+        setup: ForgeHostSetup,
+    },
+    /// Signs this device out of a forge's host: forgets what MaxHQ keeps
+    /// for it there. `glab`'s own login stays as it is.
+    ForgetForgeSignIn {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The forge the host is.
+        forge: Forge,
+        /// The host.
+        host: String,
+    },
 
     // Signing in again.
     /// Runs the CLI's own login for a Claude, Codex or Cursor account that
@@ -1578,8 +1651,12 @@ pub enum ClientMessage {
     GetPull {
         /// Matches the result.
         key: IdempotencyKey,
-        /// The repository, as "owner/name".
+        /// The repository's path on its host, as "owner/name" on GitHub.
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        /// A client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
         /// The PR's number.
         #[specta(type = specta_typescript::Number)]
         number: u64,
@@ -1589,8 +1666,12 @@ pub enum ClientMessage {
     PullFiles {
         /// Matches the result.
         key: IdempotencyKey,
-        /// The repository, as "owner/name".
+        /// The repository's path on its host, as "owner/name" on GitHub.
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        /// A client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
         /// The PR's number.
         #[specta(type = specta_typescript::Number)]
         number: u64,
@@ -1602,8 +1683,12 @@ pub enum ClientMessage {
     PullComments {
         /// Matches the result.
         key: IdempotencyKey,
-        /// The repository, as "owner/name".
+        /// The repository's path on its host, as "owner/name" on GitHub.
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        /// A client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
         /// The PR's number.
         #[specta(type = specta_typescript::Number)]
         number: u64,
@@ -1613,20 +1698,28 @@ pub enum ClientMessage {
     PullChecks {
         /// Matches the result.
         key: IdempotencyKey,
-        /// The repository, as "owner/name".
+        /// The repository's path on its host, as "owner/name" on GitHub.
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        /// A client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
         /// The PR's number.
         #[specta(type = specta_typescript::Number)]
         number: u64,
     },
-    /// Merges or approves a PR as you. Only the device holding your GitHub
-    /// sign-in takes it, and only from the app. The outcome of a merge is
-    /// [`ActionOutcome::PullMerged`].
+    /// Merges or approves a PR as you. Only a device holding your sign-in
+    /// on the PR's forge takes it, and only from the app. The outcome of a
+    /// merge is [`ActionOutcome::PullMerged`].
     PullAction {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
-        /// The repository, as "owner/name".
+        /// The repository's path on its host, as "owner/name" on GitHub.
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        /// A client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
         /// The PR's number.
         #[specta(type = specta_typescript::Number)]
         number: u64,
@@ -1640,8 +1733,12 @@ pub enum ClientMessage {
     PullsDue {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
-        /// The repository, as "owner/name".
+        /// The repository's path on its host, as "owner/name" on GitHub.
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        /// A client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
     },
     /// Links a PR in the agent's repository to the agent.
     LinkPull {
@@ -1660,8 +1757,12 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// The agent.
         agent: AgentId,
-        /// The repository, as "owner/name".
+        /// The repository's path on its host, as "owner/name" on GitHub.
         repo: String,
+        /// The host, for a PR on any but github.com, as its key names it.
+        /// A client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
         /// The PR's number.
         #[specta(type = specta_typescript::Number)]
         number: u64,
@@ -2635,6 +2736,19 @@ impl ClientMessage {
                 ..
             } => CLOUD_SERVERS_SINCE,
             Self::ModelAction { .. } => LOCAL_MODELS_SINCE,
+            Self::BeginForgeSignIn { .. }
+            | Self::CancelForgeSignIn { .. }
+            | Self::CheckForgeSignIn { .. }
+            | Self::SetForgeToken { .. }
+            | Self::ForgetForgeSignIn { .. } => GITLAB_SINCE,
+            Self::GetPull { host: Some(_), .. }
+            | Self::PullFiles { host: Some(_), .. }
+            | Self::PullComments { host: Some(_), .. }
+            | Self::PullChecks { host: Some(_), .. }
+            | Self::PullAction { host: Some(_), .. }
+            | Self::PullsDue { host: Some(_), .. }
+            | Self::UnlinkPull { host: Some(_), .. }
+            | Self::FindGitItems { host: Some(_), .. } => GITLAB_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
             Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
@@ -2755,6 +2869,11 @@ impl ClientMessage {
             | Self::BeginGithubSignIn { key, .. }
             | Self::CancelGithubSignIn { key, .. }
             | Self::CheckGithubSignIn { key, .. }
+            | Self::BeginForgeSignIn { key, .. }
+            | Self::CancelForgeSignIn { key, .. }
+            | Self::CheckForgeSignIn { key, .. }
+            | Self::SetForgeToken { key, .. }
+            | Self::ForgetForgeSignIn { key, .. }
             | Self::BeginCliLogin { key, .. }
             | Self::FinishCliLogin { key, .. }
             | Self::CheckCliLogin { key, .. }
@@ -3562,6 +3681,16 @@ pub const ACTIONS_SINCE: u32 = 89;
 /// entities, gets no such notices from the log and no such pushes, and an
 /// older `maxd` refuses a push token that asks for them. Since protocol 90.
 pub const RUN_GATES_SINCE: u32 = 90;
+/// The protocol version whose `maxd` reads GitLab's merge requests as PRs:
+/// a [`crate::pulls::PullKey`] with a host and a forge, a
+/// [`crate::pulls::PullSnapshot`] with its page, a `host` on the PR
+/// requests and [`ClientMessage::FindGitItems`], the forge sign-in
+/// requests, [`crate::model::CredentialKind::GitlabUser`],
+/// [`crate::model::Project::forge`] and
+/// [`crate::model::DeviceSettings::gitlab`]. An older client gets only the
+/// PRs on github.com, and the app sends no request with a `host` to an
+/// older `maxd`. Since protocol 91.
+pub const GITLAB_SINCE: u32 = 91;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5209,6 +5338,7 @@ mod tests {
                         claude_artifacts: true,
                         actions: Default::default(),
                         run_gates: Default::default(),
+                        gitlab: Default::default(),
                     }),
                 },
             ),
@@ -5267,6 +5397,7 @@ mod tests {
                     agent: agent(),
                     query: "12".into(),
                     repo: None,
+                    host: None,
                 },
             ),
             (
@@ -5276,6 +5407,17 @@ mod tests {
                     agent: agent(),
                     query: "7".into(),
                     repo: Some("someone/else".into()),
+                    host: None,
+                },
+            ),
+            (
+                "find_git_items",
+                ClientMessage::FindGitItems {
+                    key: key(),
+                    agent: agent(),
+                    query: "8".into(),
+                    repo: Some("group/sub/project".into()),
+                    host: Some("gitlab.example.com".into()),
                 },
             ),
             (
@@ -6050,6 +6192,7 @@ mod tests {
                 terminals: false,
                 local_models: false,
                 run_gates: false,
+                gitlab: false,
             },
             challenge: None,
         });
@@ -6087,6 +6230,7 @@ mod tests {
                 "terminals": false,
                 "local_models": false,
                 "run_gates": false,
+                "gitlab": false,
             })
         );
         assert_eq!(value["build"], json!("0123456789abcdef"));
@@ -6490,6 +6634,7 @@ mod tests {
             claude_artifacts: true,
             actions: Default::default(),
             run_gates: Default::default(),
+            gitlab: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -7204,6 +7349,7 @@ mod tests {
         let merge = ClientMessage::PullAction {
             key,
             repo: "owner/repo".into(),
+            host: None,
             number: 12,
             action: PullAction::Merge {
                 method: crate::pulls::MergeMethod::Squash,
@@ -7228,6 +7374,48 @@ mod tests {
             checks: Vec::new(),
         };
         assert_eq!(round_trip(&checks)["state"], json!("pending"));
+    }
+
+    #[test]
+    fn a_request_about_another_host_goes_only_to_a_maxd_that_reads_gitlab() {
+        let key: IdempotencyKey = "0199a7c2-0000-7000-8000-0000000000e3".parse().unwrap();
+        let read = |host: Option<&str>| ClientMessage::GetPull {
+            key,
+            repo: "group/app".into(),
+            host: host.map(str::to_owned),
+            number: 4,
+        };
+        assert_eq!(read(None).since(), OLDEST_PROTOCOL_VERSION);
+        assert_eq!(read(Some("gitlab.com")).since(), GITLAB_SINCE);
+        assert!(!read(Some("gitlab.com")).reaches(Some(GITLAB_SINCE - 1)));
+        let github = round_trip(&read(None));
+        assert!(github.get("host").is_none());
+        let begin = ClientMessage::BeginForgeSignIn {
+            key,
+            forge: Forge::Gitlab,
+            host: "gitlab.example.com".into(),
+            setup: ForgeHostSetup {
+                url: Some("https://gitlab.example.com/gitlab".into()),
+                client_id: Some("abc".into()),
+                read_only: true,
+                ca_cert: None,
+            },
+        };
+        assert_eq!(begin.since(), GITLAB_SINCE);
+        assert_eq!(begin.action_key(), Some(key));
+        let value = round_trip(&begin);
+        assert_eq!(value["type"], json!("begin_forge_sign_in"));
+        assert_eq!(value["forge"], json!("gitlab"));
+        assert_eq!(value["setup"]["read_only"], json!(true));
+        let token = ClientMessage::SetForgeToken {
+            key,
+            forge: Forge::Gitlab,
+            host: "gitlab.com".into(),
+            token: Secret::from("test-not-a-real-token".to_owned()),
+            setup: ForgeHostSetup::default(),
+        };
+        assert_eq!(token.since(), GITLAB_SINCE);
+        assert_eq!(round_trip(&token)["type"], json!("set_forge_token"));
     }
 
     #[test]

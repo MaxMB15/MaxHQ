@@ -88,7 +88,7 @@ export const PullFilesTab = ({ device, pull }: TabProps) => {
 		`${device}\n${pullId(pull)}`,
 		async (page) => {
 			const got = readOf(
-				await source.pullFiles(device, pull.repo, pull.number, page),
+				await source.pullFiles(device, pull.repo, pull.number, page, pull.host),
 				"pull_files"
 			);
 			return { items: got.files, more: got.more };
@@ -164,7 +164,7 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 		`${device}\n${pullId(pull)}`,
 		async () => {
 			const { state, checks } = readOf(
-				await source.pullChecks(device, pull.repo, pull.number),
+				await source.pullChecks(device, pull.repo, pull.number, pull.host),
 				"pull_checks"
 			);
 			return { state, checks };
@@ -238,8 +238,10 @@ export const PullConversationTab = ({ device, pull }: TabProps) => {
 	const comments = useRead(
 		`${device}\n${pullId(pull)}`,
 		async () =>
-			readOf(await source.pullComments(device, pull.repo, pull.number), "pull_comments")
-				.comments,
+			readOf(
+				await source.pullComments(device, pull.repo, pull.number, pull.host),
+				"pull_comments"
+			).comments,
 		usePullDrops()
 	);
 	const refresh = usePullToRefresh(comments.reload);

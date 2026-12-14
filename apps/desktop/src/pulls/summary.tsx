@@ -29,7 +29,7 @@ import {
 	mergeUnavailableReason,
 } from "@maxhq/shared/pulls/merge";
 import { actedNote, latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
 
 import { useApprovePull, useMergePull } from "./queries";
 
@@ -100,7 +100,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 			<div className="flex flex-col gap-1.5">
 				<div>
 					<a
-						href={pullUrl(pr.summary.key)}
+						href={pullPage(pr.summary.key, pr.summary.pull)}
 						target="_blank"
 						rel="noreferrer"
 						className={SECONDARY}

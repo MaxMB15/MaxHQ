@@ -24,6 +24,20 @@ const sample = (login: string | null = MOCK_GITHUB_LOGIN) => {
 	return { ...mock, changed, signedIn };
 };
 
+/** A sample that shows its GitLab sign-ins through mocks. */
+const withGitlab = () => {
+	const gitlabIn = vi.fn();
+	const gitlabOut = vi.fn(() => true);
+	const mock = mockPulls({
+		now: () => NOW,
+		repoOf: () => null,
+		login: () => null,
+		signedIn: vi.fn(),
+		gitlab: { signedIn: gitlabIn, signedOut: gitlabOut },
+	});
+	return { ...mock, gitlabIn, gitlabOut };
+};
+
 /** The outcome of an answer that has one. */
 const outcome = (result: ActionResult) => {
 	if (result.status !== "ok") throw new Error("no outcome");
@@ -206,6 +220,47 @@ describe("mockPulls", () => {
 		expect(mock.signedIn).not.toHaveBeenCalled();
 		vi.advanceTimersByTime(SIGN_IN_MS);
 		expect(mock.signedIn).toHaveBeenCalledExactlyOnceWith("dev-mac", MOCK_GITHUB_LOGIN);
+	});
+
+	it("gives a GitLab code, then signs the device in through your application", async () => {
+		vi.useFakeTimers();
+		const mock = withGitlab();
+		const setup = { client_id: "abc", read_only: true };
+		const answer = outcome(
+			await mock.calls.beginForgeSignIn("dev-mac", "gitlab", "gitlab.com", setup)
+		);
+		expect(answer).toMatchObject({ status: "device_code" });
+		vi.advanceTimersByTime(SIGN_IN_MS);
+		expect(mock.gitlabIn).toHaveBeenCalledExactlyOnceWith(
+			"dev-mac",
+			expect.objectContaining({
+				type: "gitlab_user",
+				host: "gitlab.com",
+				url: "https://gitlab.com",
+				method: "device_flow",
+				read_only: true,
+				client_id: "abc",
+			})
+		);
+		const noClient = await mock.calls.beginForgeSignIn("dev-mac", "gitlab", "gitlab.com", {});
+		expect(outcome(noClient).status).toBe("refused");
+	});
+
+	it("takes a GitLab token at once and forgets a host", async () => {
+		const mock = withGitlab();
+		const setup = { url: "https://code.example.test/gitlab" };
+		await mock.calls.setForgeToken("dev-mac", "gitlab", "code.example.test", "token", setup);
+		expect(mock.gitlabIn.mock.calls[0]?.[1]).toMatchObject({
+			method: "token",
+			url: "https://code.example.test/gitlab",
+			client_id: null,
+		});
+		expect(
+			outcome(await mock.calls.forgetForgeSignIn("dev-mac", "gitlab", "code.example.test"))
+		).toEqual({ status: "done" });
+		expect(mock.gitlabOut).toHaveBeenCalledWith("dev-mac", "code.example.test");
+		const github = await mock.calls.setForgeToken("dev-mac", "github", "github.com", "x", {});
+		expect(outcome(github).status).toBe("refused");
 	});
 
 	it("signs nobody in once the code is canceled", async () => {

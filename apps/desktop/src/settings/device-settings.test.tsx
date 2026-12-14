@@ -18,6 +18,7 @@ import {
 	WINDOWS_SHELL_SINCE,
 } from "@maxhq/shared/bindings";
 import { DEFAULT_ACTION_SETTINGS } from "@maxhq/shared/actions/settings";
+import { DEFAULT_GITLAB_SETTINGS } from "@maxhq/shared/forge/gitlab-settings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
 import { NO_LIMIT_WARNING } from "@maxhq/shared/settings/memory";
 import { filledPictures } from "@maxhq/shared/settings/pictures";
@@ -180,6 +181,7 @@ describe("device settings", () => {
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [] },
+			gitlab: DEFAULT_GITLAB_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -223,6 +225,7 @@ describe("device settings", () => {
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [] },
+			gitlab: DEFAULT_GITLAB_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -290,6 +293,7 @@ describe("device settings", () => {
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [] },
+			gitlab: DEFAULT_GITLAB_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -419,6 +423,7 @@ describe("device settings", () => {
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [] },
+			gitlab: DEFAULT_GITLAB_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -467,6 +472,7 @@ describe("device settings", () => {
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [] },
+			gitlab: DEFAULT_GITLAB_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -529,6 +535,7 @@ describe("device settings", () => {
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [] },
+			gitlab: DEFAULT_GITLAB_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -602,6 +609,7 @@ describe("device settings", () => {
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [] },
+			gitlab: DEFAULT_GITLAB_SETTINGS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],

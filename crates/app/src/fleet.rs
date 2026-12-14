@@ -896,6 +896,9 @@ pub(crate) enum Needs {
     Pulls,
     /// Your GitHub sign-in, and merging and approving as you.
     GithubUser,
+    /// GitLab's merge requests, a `host` on the PR requests, and your
+    /// sign-ins to GitLab hosts.
+    Gitlab,
     /// Test hosts and their leases.
     TestHosts,
     /// Workflow runs and their nodes.
@@ -932,6 +935,7 @@ pub(crate) fn check_can(merge: &Merge, device: DeviceId, needs: Needs) -> Result
         Needs::Peers => (does.peers, "link to other devices"),
         Needs::Pulls => (does.pulls, "read pull requests"),
         Needs::GithubUser => (does.github_user, "hold your GitHub sign-in"),
+        Needs::Gitlab => (does.gitlab, "read GitLab"),
         Needs::TestHosts => (does.test_hosts, "offer test hosts"),
         Needs::Workflows => (does.workflows, "report its workflows"),
         Needs::Skills => (does.skills, "keep skills"),

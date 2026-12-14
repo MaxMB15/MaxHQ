@@ -21,9 +21,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use maxhq_core::forge::RepoRef;
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::find::GitItemSearch;
+use maxhq_protocol::gitlab::ForgeHostSetup;
 use maxhq_protocol::guest::TokenReply;
 use maxhq_protocol::ids::{AccountId, AcpAgentId, CredentialId, DeviceId, SignInId};
 use maxhq_protocol::message::ActionOutcome;
@@ -47,6 +48,7 @@ mod cursor;
 pub(crate) mod fcm;
 pub(crate) mod files;
 mod github;
+pub(crate) mod gitlab;
 mod hooks;
 pub(crate) mod http;
 pub(crate) mod pkce;
@@ -58,6 +60,9 @@ mod tests;
 pub use apns::ApnsKey;
 pub use fcm::FcmKey;
 pub use github::{Fetched, GithubError, GithubGates, GithubToken, UserToken, NOT_GITHUB};
+#[cfg(test)]
+pub(crate) use gitlab::fake as fake_gitlab;
+pub use gitlab::GitlabError;
 
 /// The store's folder under `maxd`'s data folder.
 pub const DIR: &str = "secrets";
@@ -100,6 +105,7 @@ struct Inner {
     cursor: cursor::Key,
     chatgpt: chatgpt::ChatGpt,
     github: github::Github,
+    gitlab: gitlab::Gitlab,
     acp: acp::Values,
     apns: apns::Held,
     fcm: fcm::Held,
@@ -168,6 +174,7 @@ impl Secrets {
                 cursor: cursor::Key::default(),
                 chatgpt,
                 github: github::Github::new(api, gh),
+                gitlab: gitlab::Gitlab::default(),
                 acp: acp::Values::default(),
                 apns: apns::Held::default(),
                 fcm: fcm::Held::default(),
@@ -179,6 +186,7 @@ impl Secrets {
         secrets.load_chatgpt();
         secrets.load_github();
         secrets.load_github_user();
+        secrets.load_gitlab();
         secrets.load_acp();
         secrets.load_apns();
         secrets.load_fcm();
@@ -248,6 +256,9 @@ impl Secrets {
             return outcome;
         }
         if let Some(outcome) = self.forget_github_user(credential) {
+            return outcome;
+        }
+        if let Some(outcome) = self.forget_gitlab(credential) {
             return outcome;
         }
         if let Some(outcome) = self.forget_apns(credential) {
@@ -392,6 +403,84 @@ pub fn check_github_sign_in(sign_in: SignInId) -> ActionOutcome {
     }
 }
 
+/// Answers `BeginForgeSignIn`.
+pub async fn begin_forge_sign_in(
+    forge: Forge,
+    host: String,
+    setup: ForgeHostSetup,
+) -> ActionOutcome {
+    match STORE.get() {
+        Some(store) => store.begin_forge_sign_in(forge, host, setup).await,
+        None => not_yet(),
+    }
+}
+
+/// Answers `CancelForgeSignIn`.
+pub fn cancel_forge_sign_in(sign_in: SignInId) -> ActionOutcome {
+    match STORE.get() {
+        Some(store) => store.cancel_forge_sign_in(sign_in),
+        None => not_yet(),
+    }
+}
+
+/// Answers `CheckForgeSignIn`.
+pub fn check_forge_sign_in(sign_in: SignInId) -> ActionOutcome {
+    match STORE.get() {
+        Some(store) => store.check_forge_sign_in(sign_in),
+        None => not_yet(),
+    }
+}
+
+/// Answers `SetForgeToken`.
+pub async fn set_forge_token(
+    forge: Forge,
+    host: String,
+    token: Secret,
+    setup: ForgeHostSetup,
+) -> ActionOutcome {
+    match STORE.get() {
+        Some(store) => store.set_forge_token(forge, host, token, setup).await,
+        None => not_yet(),
+    }
+}
+
+/// Answers `ForgetForgeSignIn`.
+pub fn forget_forge_sign_in(forge: Forge, host: &str) -> ActionOutcome {
+    match STORE.get() {
+        Some(store) => store.forget_forge_sign_in(forge, host),
+        None => not_yet(),
+    }
+}
+
+/// Your token on the GitLab at `host` on this device, which merges and
+/// approves as you there.
+pub async fn gitlab_user(host: &str) -> Result<UserToken, GitlabError> {
+    match STORE.get() {
+        Some(store) => store.gitlab_user(host).await,
+        None => Err(GitlabError::NotSignedIn(host.to_owned())),
+    }
+}
+
+/// This device's reads of its GitLab hosts, through its cache, once its
+/// secrets are open.
+pub fn gitlab_reads() -> Option<Arc<dyn crate::pulls::gitlab::GitlabReads>> {
+    STORE
+        .get()
+        .map(|store| Arc::new(store.clone()) as Arc<dyn crate::pulls::gitlab::GitlabReads>)
+}
+
+/// Answers the composer's `#` lookup for `query` in a GitLab project.
+pub async fn find_gitlab_items(repo: &RepoRef, query: &str) -> GitItemSearch {
+    match STORE.get() {
+        Some(store) => store.find_gitlab_items(repo, query).await,
+        None => GitItemSearch {
+            repo: Some(repo.to_string()),
+            items: Vec::new(),
+            unavailable: Some(GitlabError::NotSignedIn(repo.host().to_owned()).to_string()),
+        },
+    }
+}
+
 /// Answers `BeginCliLogin`.
 pub async fn begin_cli_login(account: AccountId, device_code: bool) -> ActionOutcome {
     match STORE.get() {
@@ -494,9 +583,26 @@ pub async fn find_git_items(repo: &str, query: &str) -> GitItemSearch {
     match STORE.get() {
         Some(store) => store.find_git_items(repo, query).await,
         None => GitItemSearch {
-            repo: RepoRef::parse(repo).map(|repo| repo.to_string()),
+            repo: RepoRef::github(repo).map(|repo| repo.to_string()),
             items: Vec::new(),
             unavailable: Some(GithubError::NoApp.to_string()),
+        },
+    }
+}
+
+/// Answers the composer's `#` lookup for `query` in `repo` on `host`, such
+/// as a project a pasted link names. A repo on github.com is looked up as
+/// [`find_git_items`] does.
+pub async fn find_git_items_at(host: &str, repo: &str, query: &str) -> GitItemSearch {
+    match RepoRef::at(Some(host), repo) {
+        Some(found) if found.forge() == Forge::Github => find_git_items(found.path(), query).await,
+        Some(found) => find_gitlab_items(&found, query).await,
+        None => GitItemSearch {
+            repo: None,
+            items: Vec::new(),
+            unavailable: Some(format!(
+                "{host} isn't GitHub or a GitLab this device signed in to."
+            )),
         },
     }
 }
@@ -506,7 +612,7 @@ pub async fn find_git_items(repo: &str, query: &str) -> GitItemSearch {
 /// between the repo a session asks for and its project's before it calls
 /// [`github`].
 pub fn same_repo(a: &str, b: &str) -> bool {
-    match (RepoRef::parse(a), RepoRef::parse(b)) {
+    match (RepoRef::github(a), RepoRef::github(b)) {
         (Some(a), Some(b)) => a == b,
         _ => false,
     }

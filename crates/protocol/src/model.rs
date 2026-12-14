@@ -157,6 +157,23 @@ pub struct Project {
     pub default_account: Option<AccountId>,
     /// Workspace for new agents started without one.
     pub default_workspace: Option<WorkspaceId>,
+    /// The forge its main remote is on, as the device that publishes it
+    /// knows it: none for a host it doesn't read, such as a GitLab of your
+    /// own no one signed in to there. A `maxd` from before
+    /// [`crate::message::GITLAB_SINCE`] leaves it out, and a client reads
+    /// the forge from `repo`. One this build can't read reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tolerant::or_none"
+    )]
+    #[specta(type = Option<crate::forge::Forge>)]
+    pub forge: Option<crate::forge::Forge>,
+    /// Its page on its forge, which on a GitLab installed under a path
+    /// carries that path. Left out where `forge` is, and by a `maxd` from
+    /// before [`crate::message::GITLAB_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_url: Option<String>,
 }
 
 /// A checkout of a project on one device.
@@ -733,6 +750,39 @@ pub enum CredentialKind {
         /// Your GitHub login.
         login: String,
     },
+    /// Your own sign-in to a GitLab host on this device, which reads its
+    /// merge requests and, unless it's read-only, merges and approves them
+    /// as you. Each device signs in by itself, and what it holds never
+    /// leaves it. A client from before [`crate::message::GITLAB_SINCE`]
+    /// drops this credential.
+    GitlabUser {
+        /// The host, in lower case, such as "gitlab.com".
+        host: String,
+        /// Where GitLab is, `https://{host}` or with the path of one
+        /// installed under it.
+        url: String,
+        /// Your username there.
+        login: String,
+        /// How the device signed in.
+        method: crate::gitlab::ForgeSignInMethod,
+        /// Whether it only reads, so nothing merges or approves as you
+        /// there from this device. A `glab` login always reads as this.
+        read_only: bool,
+        /// Your OAuth application's client ID there, for a sign-in through
+        /// its device flow, so another device can sign in the same way.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_id: Option<String>,
+        /// Whether the device trusts a CA certificate of your own for the
+        /// host.
+        #[serde(default)]
+        custom_ca: bool,
+        /// GitLab's version there, as it last said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+        /// When a token you gave the device stops working, as GitLab said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expires_at: Option<Timestamp>,
+    },
     /// The APNs key this device signs its pushes to phones with.
     Apns {
         /// Apple's ID for the key, from the `.p8` file's name.
@@ -819,8 +869,16 @@ pub struct Agent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<AgentOrigin>,
     /// The PRs linked to its work. A `maxd` from before PRs leaves this
-    /// out.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// out. A link this build can't read, such as one on a newer forge, is
+    /// left out, and a client from before [`crate::message::GITLAB_SINCE`]
+    /// gets only the links on github.com, as [`Agent::for_protocol`]
+    /// shapes them.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::tolerant::list"
+    )]
+    #[specta(type = Vec<PullLink>)]
     pub pulls: Vec<PullLink>,
     /// Set while `maxd` waits for an agent's turn in your own terminal to
     /// end, to stop the CLI there and continue the session here. A `maxd`
@@ -879,7 +937,14 @@ impl Agent {
     /// agent reads as idle there, with what it waits on in
     /// [`crate::processes::AgentRunning::waiting`] where that client has a
     /// word for it.
+    ///
+    /// A client from before [`crate::message::GITLAB_SINCE`] gets only the
+    /// PRs on github.com, since it would read any other as GitHub's and
+    /// open the wrong page.
     pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol < crate::message::GITLAB_SINCE {
+            self.pulls.retain(|link| link.key.on_github());
+        }
         if protocol >= crate::message::STATUSES_SINCE {
             return;
         }
@@ -1477,6 +1542,15 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::run_gates::RunGateSettings::is_default"
     )]
     pub run_gates: crate::run_gates::RunGateSettings,
+    /// How often `maxd` reads its GitLab hosts' merge requests and how
+    /// much of each rate window it leaves for you. A `maxd` from before
+    /// [`crate::message::GITLAB_SINCE`] leaves it out, which reads as the
+    /// defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::gitlab::GitlabSettings::is_default"
+    )]
+    pub gitlab: crate::gitlab::GitlabSettings,
 }
 
 impl DeviceSettings {
@@ -1524,6 +1598,7 @@ impl DeviceSettings {
             unmarked_work,
             actions,
             run_gates,
+            gitlab,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1701,6 +1776,11 @@ impl DeviceSettings {
                 value: run_gates.clone(),
             });
         }
+        if differs(&|old| old.gitlab == *gitlab) {
+            changes.push(Change::Gitlab {
+                value: gitlab.clone(),
+            });
+        }
         changes
     }
 
@@ -1747,6 +1827,7 @@ impl DeviceSettings {
             DeviceSettingChange::UnmarkedWork { value } => self.unmarked_work = value,
             DeviceSettingChange::Actions { value } => self.actions = value,
             DeviceSettingChange::RunGates { value } => self.run_gates = value,
+            DeviceSettingChange::Gitlab { value } => self.gitlab = value,
         }
     }
 
@@ -1758,6 +1839,7 @@ impl DeviceSettings {
         self.history_mib = mib_in_range(self.history_mib);
         self.actions = self.actions.in_range();
         self.run_gates = self.run_gates.in_range();
+        self.gitlab = self.gitlab.in_range();
         self
     }
 
@@ -1846,6 +1928,7 @@ impl DeviceSettingChange {
             Self::UnmarkedWork { .. } => crate::message::STATUSES_SINCE,
             Self::Actions { .. } => crate::message::ACTIONS_SINCE,
             Self::RunGates { .. } => crate::message::RUN_GATES_SINCE,
+            Self::Gitlab { .. } => crate::message::GITLAB_SINCE,
             _ => 26,
         }
     }
@@ -2048,6 +2131,11 @@ pub enum DeviceSettingChange {
     RunGates {
         /// What it becomes.
         value: crate::run_gates::RunGateSettings,
+    },
+    /// See [`DeviceSettings::gitlab`].
+    Gitlab {
+        /// What it becomes.
+        value: crate::gitlab::GitlabSettings,
     },
 }
 
@@ -2562,10 +2650,75 @@ mod tests {
     }
 
     #[test]
+    fn a_client_before_gitlab_gets_only_the_links_on_github() {
+        let mut old = json!({
+            "id": AgentId::derive("a"),
+            "workspace": WorkspaceId::derive("w"),
+            "branch": null,
+            "parent": null,
+            "vendor": "claude",
+            "account": null,
+            "model": null,
+            "permission": null,
+            "session": null,
+            "vendor_session_id": null,
+            "control": "held",
+            "pid": null,
+            "link": { "state": "live" },
+            "title": "Fix login",
+            "activity": { "state": "idle" },
+            "context": null,
+            "started_at": 100,
+            "last_activity_at": 900,
+        });
+        let link = |key: serde_json::Value| json!({"key": key, "source": "branch", "at": 1, "snapshot": null});
+        old["pulls"] = json!([
+            link(json!({"repo": "owner/repo", "number": 1})),
+            link(
+                json!({"repo": "group/app", "number": 2, "host": "gitlab.com", "forge": "gitlab"})
+            ),
+            // A forge this build doesn't know drops that link alone.
+            link(json!({"repo": "a/b", "number": 3, "host": "example.test", "forge": "newer"})),
+        ]);
+        let mut agent: Agent = serde_json::from_value(old).unwrap();
+        assert_eq!(agent.pulls.len(), 2);
+        let mut older = agent.clone();
+        older.for_protocol(crate::message::GITLAB_SINCE - 1);
+        assert_eq!(older.pulls.len(), 1);
+        assert!(older.pulls[0].key.on_github());
+        agent.for_protocol(crate::message::GITLAB_SINCE);
+        assert_eq!(agent.pulls.len(), 2);
+    }
+
+    #[test]
+    fn a_project_reads_its_forge_or_none() {
+        let project = json!({
+            "id": ProjectId::derive("p"),
+            "name": "app",
+            "repo": "git@gitlab.com:group/app.git",
+            "default_vendor": null,
+            "default_account": null,
+            "default_workspace": null,
+        });
+        let read: Project = serde_json::from_value(project.clone()).unwrap();
+        assert_eq!((read.forge, read.web_url.as_deref()), (None, None));
+        let mut newer = project;
+        newer["forge"] = json!("newer");
+        let read: Project = serde_json::from_value(newer.clone()).unwrap();
+        assert_eq!(read.forge, None);
+        newer["forge"] = json!("gitlab");
+        newer["web_url"] = json!("https://gitlab.com/group/app");
+        let read: Project = serde_json::from_value(newer).unwrap();
+        assert_eq!(read.forge, Some(crate::forge::Forge::Gitlab));
+    }
+
+    #[test]
     fn a_merge_settles_and_your_sign_in_reads() {
         let key = PullKey {
             repo: "owner/repo".into(),
             number: 12,
+            host: None,
+            forge: crate::forge::Forge::Github,
         };
         let merged = serde_json::to_value(Settler::Merged(key.clone())).unwrap();
         assert_eq!(

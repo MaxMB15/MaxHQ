@@ -5,7 +5,7 @@
 //! [`RepoRef`], a read or an action fails with a [`ForgeError`], and your
 //! sign-in on a host is found by the repository's forge and host. The pull
 //! requests' sources build on these, and so can anything else a forge
-//! holds, such as runs waiting on a review. GitHub is the only forge yet.
+//! holds, such as runs waiting on a review.
 
 use maxhq_core::forge::{Forge, RepoRef};
 use thiserror::Error;
@@ -62,6 +62,17 @@ pub fn not_a_repo() -> ForgeError {
 pub async fn you(repo: &RepoRef) -> Result<UserToken, ForgeError> {
     match repo.forge() {
         Forge::Github => secrets::github_user().await.map_err(ForgeError::from),
+        Forge::Gitlab => secrets::gitlab_user(repo.host())
+            .await
+            .map_err(ForgeError::from),
+    }
+}
+
+/// Why nothing reads `repo`'s forge on this device.
+pub fn unread(repo: &RepoRef) -> ForgeError {
+    match repo.forge() {
+        Forge::Github => no_reader(),
+        Forge::Gitlab => secrets::GitlabError::NotSignedIn(repo.host().to_owned()).into(),
     }
 }
 

@@ -33,11 +33,29 @@ use crate::pulls::source::PullSource;
 use crate::pulls::watcher::{self, Found, ReadPull};
 
 /// The refusal for a repository that doesn't parse.
-const NOT_A_REPO: &str = "That isn't a GitHub repository.";
+const NOT_A_REPO: &str = "That isn't a repository on GitHub or a GitLab this device reads.";
 /// The refusal for an agent whose project names no repository.
-const NO_REPO: &str = "This agent's project names no GitHub repository.";
+const NO_REPO: &str =
+    "This agent's project names no repository on GitHub or a GitLab this device reads.";
 /// The refusal for a PR tool called by something that isn't an agent.
 const NO_AGENT: &str = "Only an agent has pull requests.";
+
+/// A PR as its forge names it: "PR #12" on GitHub, "MR !12" on GitLab.
+fn named(repo: &RepoRef, number: u64) -> String {
+    forge_named(repo.forge(), number)
+}
+
+/// The PR `key` names as its forge does.
+fn named_key(key: &PullKey) -> String {
+    forge_named(key.forge, key.number)
+}
+
+fn forge_named(forge: maxhq_core::forge::Forge, number: u64) -> String {
+    match forge {
+        maxhq_core::forge::Forge::Github => format!("PR #{number}"),
+        maxhq_core::forge::Forge::Gitlab => format!("MR !{number}"),
+    }
+}
 
 impl Manager {
     /// Shows the stored links.
@@ -80,8 +98,8 @@ impl Manager {
     }
 
     /// Answers `PullsDue`.
-    pub(super) fn pulls_due(&mut self, repo: &str) -> ActionOutcome {
-        let Some(repo) = RepoRef::parse(repo) else {
+    pub(super) fn pulls_due(&mut self, host: Option<&str>, repo: &str) -> ActionOutcome {
+        let Some(repo) = RepoRef::at(host, repo) else {
             return refused(NOT_A_REPO);
         };
         self.pulls_due.mark(&repo);
@@ -94,7 +112,7 @@ impl Manager {
         let Some(repo) = self.agent_repo(lead) else {
             return refused(NO_REPO);
         };
-        self.link(lead, pulls::key(&repo.key(), number), LinkSource::You);
+        self.link(lead, pulls::key_in(&repo, number), LinkSource::You);
         self.pulls_due.mark(&repo);
         ActionOutcome::Done
     }
@@ -103,13 +121,14 @@ impl Manager {
     pub(super) fn unlink_by_you(
         &mut self,
         agent: AgentId,
+        host: Option<&str>,
         repo: &str,
         number: u64,
     ) -> ActionOutcome {
-        let Some(repo) = RepoRef::parse(repo) else {
+        let Some(repo) = RepoRef::at(host, repo) else {
             return refused(NOT_A_REPO);
         };
-        self.unlink(self.lead_of(agent), pulls::key(&repo.key(), number));
+        self.unlink(self.lead_of(agent), pulls::key_in(&repo, number));
         ActionOutcome::Done
     }
 
@@ -138,8 +157,7 @@ impl Manager {
         let Some(repo) = self.agent_repo(lead) else {
             return;
         };
-        let here = repo.key();
-        for key in created.into_iter().filter(|key| key.repo == here) {
+        for key in created.into_iter().filter(|key| pulls::in_repo(key, &repo)) {
             self.link(lead, key, LinkSource::Created);
         }
         self.pulls_due.mark(&repo);
@@ -149,7 +167,7 @@ impl Manager {
     pub(super) fn pull_tool(&mut self, caller: Calling, call: Call) -> Result<String, String> {
         let lead = caller.agent.ok_or(NO_AGENT)?;
         let repo = self.agent_repo(lead).ok_or(NO_REPO)?;
-        let key = |number| pulls::key(&repo.key(), number);
+        let key = |number| pulls::key_in(&repo, number);
         let linked = |manager: &Self, key: &PullKey| {
             manager
                 .hub
@@ -161,11 +179,11 @@ impl Manager {
             Call::LinkPullRequest(Numbered { number }) => {
                 self.link(lead, key(number), LinkSource::Agent);
                 self.pulls_due.mark(&repo);
-                Ok(format!("Linked PR #{number} in {repo}."))
+                Ok(format!("Linked {} in {repo}.", named(&repo, number)))
             }
             Call::UnlinkPullRequest(Numbered { number }) => {
                 self.unlink(lead, key(number));
-                Ok(format!("Unlinked PR #{number}."))
+                Ok(format!("Unlinked {}.", named(&repo, number)))
             }
             Call::ListPullRequests => {
                 let links: Vec<PullLink> = self
@@ -189,7 +207,8 @@ impl Manager {
                     && state != PullState::Open
                 {
                     return Err(format!(
-                        "PR #{number} has ended, so there's nothing to watch."
+                        "{} has ended, so there's nothing to watch.",
+                        named(&repo, number)
                     ));
                 }
                 if link.watch.is_none() {
@@ -198,17 +217,17 @@ impl Manager {
                 }
                 self.pulls_due.mark(&repo);
                 Ok(format!(
-                    "Watching PR #{number}. MaxHQ wakes you when checks fail or pass, new \
-                     comments or reviews arrive, or the PR conflicts. End your turn after this \
-                     call."
+                    "Watching {}. MaxHQ wakes you when checks fail or pass, new comments or \
+                     reviews arrive, or it conflicts. End your turn after this call.",
+                    named(&repo, number)
                 ))
             }
             Call::UnwatchPullRequest(Numbered { number }) => {
                 let mut link = linked(self, &key(number))
-                    .ok_or_else(|| format!("PR #{number} isn't linked to you."))?;
+                    .ok_or_else(|| format!("{} isn't linked to you.", named(&repo, number)))?;
                 link.watch = None;
                 self.put_link(lead, link);
-                Ok(format!("Stopped watching PR #{number}."))
+                Ok(format!("Stopped watching {}.", named(&repo, number)))
             }
             _ => unreachable!("not a PR tool"),
         }
@@ -275,8 +294,8 @@ impl Manager {
             if let Some(watching) = link.watch.take() {
                 let report = read.evaluate(&watching, link.snapshot.as_ref(), self.clock.wall());
                 if !report.changes.is_empty() {
-                    let text = watch::message(
-                        read.key.number,
+                    let text = watch::message_named(
+                        &named_key(&read.key),
                         &read.url,
                         &read.snapshot.base,
                         &read.snapshot.head_sha,

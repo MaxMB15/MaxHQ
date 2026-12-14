@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! How often the watcher reads a repository's PRs: a
+//! How often the watcher reads a repository's PRs: on GitHub a
 //! PR whose agent worked in the last half hour every 2 minutes, a quiet
 //! one every 5, the open list every 2. GitHub's `X-Poll-Interval` raises
 //! the floor, a low rate limit doubles every wait, and the last 500
-//! requests are never spent.
+//! requests are never spent. Another forge's source names its own cadence
+//! and reserve in its [`Budget`].
 
 use std::time::Duration;
 
@@ -30,10 +31,11 @@ pub const RESERVE: u32 = 500;
 /// resets.
 const RESERVE_WAIT: Duration = Duration::from_secs(15 * 60);
 
-/// What GitHub said about the rate limit and polling on its last reply.
+/// What a forge said about the rate limit and polling on its last reply,
+/// and how often it's read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Budget {
-    /// `X-Poll-Interval`.
+    /// `X-Poll-Interval`, or how long a forge asked to wait.
     pub poll_after: Option<Duration>,
     /// Requests left in this window.
     pub remaining: Option<u32>,
@@ -41,6 +43,37 @@ pub struct Budget {
     pub limit: Option<u32>,
     /// How long until the window resets.
     pub resets_in: Option<Duration>,
+    /// The requests never spent, or [`RESERVE`].
+    pub reserve: Option<u32>,
+    /// How often this forge is read, or GitHub's cadence.
+    pub cadence: Option<Cadence>,
+}
+
+/// How often a forge's open lists and PRs are read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cadence {
+    /// A repository's open list.
+    pub list: Duration,
+    /// A PR whose agent worked in the last half hour.
+    pub active: Duration,
+    /// A quiet PR.
+    pub quiet: Duration,
+}
+
+impl Default for Cadence {
+    /// GitHub's.
+    fn default() -> Self {
+        Self {
+            list: LIST_EVERY,
+            active: ACTIVE_EVERY,
+            quiet: QUIET_EVERY,
+        }
+    }
+}
+
+/// How often a repository's open list is read, by its forge's cadence.
+pub fn list_every(budget: Budget) -> Duration {
+    budget.cadence.unwrap_or_default().list
 }
 
 /// Whether a lead agent's PRs are watched: it isn't settled, or settled
@@ -56,18 +89,26 @@ pub fn watched(agent: &Agent, now: Timestamp) -> bool {
 
 /// How often an open PR is read, by when its agent was last active.
 pub fn pull_every(last_activity: Timestamp, now: Timestamp) -> Duration {
+    pull_every_in(last_activity, now, Budget::default())
+}
+
+/// How often an open PR is read, by when its agent was last active and its
+/// forge's cadence.
+pub fn pull_every_in(last_activity: Timestamp, now: Timestamp, budget: Budget) -> Duration {
+    let cadence = budget.cadence.unwrap_or_default();
     if now.0.saturating_sub(last_activity.0) < millis(QUIET_AFTER) {
-        ACTIVE_EVERY
+        cadence.active
     } else {
-        QUIET_EVERY
+        cadence.quiet
     }
 }
 
 /// `every`, stretched by what GitHub said.
 pub fn stretch(every: Duration, budget: Budget) -> Duration {
     let every = every.max(budget.poll_after.unwrap_or_default());
+    let reserve = budget.reserve.unwrap_or(RESERVE);
     match (budget.remaining, budget.limit) {
-        (Some(remaining), _) if remaining <= RESERVE => {
+        (Some(remaining), _) if remaining <= reserve => {
             every.max(budget.resets_in.unwrap_or(RESERVE_WAIT))
         }
         (Some(remaining), Some(limit)) if u64::from(remaining) * 10 < u64::from(limit) => every * 2,
@@ -100,6 +141,7 @@ mod tests {
             remaining,
             limit: Some(10_000),
             resets_in: Some(Duration::from_secs(1800)),
+            ..Budget::default()
         };
         assert_eq!(stretch(every, Budget::default()), every);
         assert_eq!(
@@ -110,6 +152,33 @@ mod tests {
         assert_eq!(
             stretch(every, budget(Some(500), None)),
             Duration::from_secs(1800)
+        );
+    }
+
+    #[test]
+    fn a_forge_reads_at_its_own_cadence_and_keeps_its_own_reserve() {
+        let now = Timestamp(100 * MIN);
+        let budget = Budget {
+            remaining: Some(900),
+            limit: Some(5_000),
+            resets_in: Some(Duration::from_secs(600)),
+            reserve: Some(1_000),
+            cadence: Some(Cadence {
+                list: Duration::from_secs(180),
+                active: Duration::from_secs(120),
+                quiet: Duration::from_secs(600),
+            }),
+            ..Budget::default()
+        };
+        assert_eq!(list_every(budget), Duration::from_secs(180));
+        assert_eq!(list_every(Budget::default()), LIST_EVERY);
+        assert_eq!(
+            pull_every_in(Timestamp(70 * MIN), now, budget),
+            Duration::from_secs(600)
+        );
+        assert_eq!(
+            stretch(Duration::from_secs(120), budget),
+            Duration::from_secs(600)
         );
     }
 }

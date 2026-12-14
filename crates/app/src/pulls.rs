@@ -4,16 +4,19 @@
 //! Pull requests. A project's list goes to a device with a checkout of
 //! it, the viewer's reads and `PullsDue` to the device the caller names,
 //! a link change to the agent's device, and a merge or an approval to the
-//! device holding your sign-in on the PR's forge. Each comes back as the
-//! device's outcome, for the window to read.
+//! device holding your sign-in on the PR's forge: for GitHub the one that
+//! holds it, for a GitLab host one signed in to that host, not just to
+//! read. Each comes back as the device's outcome, for the window to read.
+//! A request about a PR on any host but github.com goes only to a `maxd`
+//! that reads GitLab.
 
-use maxhq_core::forge::{Forge, RepoRef};
+use maxhq_core::forge::{self, Forge};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, ProjectId};
 use maxhq_protocol::link::LinkState;
-use maxhq_protocol::message::ActionOutcome;
+use maxhq_protocol::message::{ActionOutcome, GITLAB_SINCE};
 use maxhq_protocol::model::CredentialKind;
 use maxhq_protocol::pulls::{PullAction, PullListState};
-use maxhq_protocol::state::Entity;
+use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::ClientMessage;
 
 use crate::devices::{agent_device, capabilities, device_links, is_local, Connector};
@@ -24,6 +27,17 @@ use crate::App;
 
 /// Why a merge or an approval has nowhere to go.
 const NO_SIGN_IN: &str = "Sign in to GitHub in Settings to merge and approve here.";
+
+/// Where a PR is, as its key names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullAt {
+    /// The repository's path on its host.
+    pub repo: String,
+    /// The host, for any but github.com.
+    pub host: Option<String>,
+    /// The forge the host is.
+    pub forge: Forge,
+}
 
 impl<C: Connector> App<C> {
     /// A project's open or closed PRs, from the device that reads them.
@@ -57,6 +71,9 @@ impl<C: Connector> App<C> {
         let device = self.view.read(|merge| {
             let device = project_device(merge, project)?;
             check_can(merge, device, Needs::Pulls)?;
+            if project_forge(merge, project).is_some_and(|(forge, _)| forge != Forge::Github) {
+                check_can(merge, device, Needs::Gitlab)?;
+            }
             Ok::<_, CommandError>(device)
         })?;
         self.devices
@@ -65,13 +82,21 @@ impl<C: Connector> App<C> {
     }
 
     /// Sends a PR read or `PullsDue` to `device` under a fresh key, once
-    /// its `maxd` reads PRs.
+    /// its `maxd` reads PRs, and GitLab for one that names a host.
     pub async fn act_on_pulls(
         &self,
         device: DeviceId,
         action: impl FnOnce(IdempotencyKey) -> ClientMessage,
     ) -> Result<ActionOutcome, CommandError> {
-        self.act_needing(device, Needs::Pulls, action).await
+        let message = action(IdempotencyKey::generate());
+        self.view.read(|merge| {
+            check_can(merge, device, Needs::Pulls)?;
+            if message.since() >= GITLAB_SINCE {
+                check_can(merge, device, Needs::Gitlab)?;
+            }
+            Ok::<_, CommandError>(())
+        })?;
+        self.devices.act_on(device, message).await
     }
 
     /// Sends a link change to the device the agent runs on.
@@ -80,40 +105,44 @@ impl<C: Connector> App<C> {
         agent: AgentId,
         action: impl FnOnce(IdempotencyKey) -> ClientMessage,
     ) -> Result<ActionOutcome, CommandError> {
+        let message = action(IdempotencyKey::generate());
         let device = self.view.read(|merge| {
             let device = agent_device(merge, agent).ok_or_else(|| CommandError::NotFound {
                 what: "This agent".to_owned(),
             })?;
             check_can(merge, device, Needs::Pulls)?;
+            if message.since() >= GITLAB_SINCE {
+                check_can(merge, device, Needs::Gitlab)?;
+            }
             Ok::<_, CommandError>(device)
         })?;
-        self.devices
-            .act_on(device, action(IdempotencyKey::generate()))
-            .await
+        self.devices.act_on(device, message).await
     }
 
-    /// Merges or approves a PR as you, on the device holding your sign-in
-    /// on the PR's forge, if the head is still `expect_sha`.
+    /// Merges or approves a PR as you, on a device holding your sign-in on
+    /// the PR's forge, if the head is still `expect_sha`.
     pub async fn pull_action(
         &self,
-        repo: String,
+        at: PullAt,
         number: u64,
         action: PullAction,
         expect_sha: String,
     ) -> Result<ActionOutcome, CommandError> {
-        // A PR's key names no host yet, so one that doesn't parse goes where
-        // a GitHub one would, and that device says why it can't.
-        let forge = RepoRef::parse(&repo).map_or(Forge::Github, |repo| repo.forge());
+        let PullAt { repo, host, forge } = at;
         let holder = self.view.read(|merge| {
-            let holder = sign_in_holder(merge, forge).ok_or_else(|| CommandError::Failed {
-                message: NO_SIGN_IN.to_owned(),
-            })?;
+            let holder = match (forge, &host) {
+                (Forge::Gitlab, Some(host)) => gitlab_holder(merge, host)?,
+                _ => sign_in_holder(merge, Forge::Github).ok_or_else(|| CommandError::Failed {
+                    message: NO_SIGN_IN.to_owned(),
+                })?,
+            };
             check_can(merge, holder, signed_in(forge))?;
             Ok::<_, CommandError>(holder)
         })?;
         let action = ClientMessage::PullAction {
             key: IdempotencyKey::generate(),
             repo,
+            host,
             number,
             action,
             expect_sha,
@@ -130,13 +159,51 @@ impl<C: Connector> App<C> {
     ) -> Result<ActionOutcome, CommandError> {
         self.act_needing(device, Needs::GithubUser, action).await
     }
+
+    /// Sends a forge sign-in step to `device`, once its `maxd` reads
+    /// GitLab.
+    pub async fn act_on_forge_sign_in(
+        &self,
+        device: DeviceId,
+        action: impl FnOnce(IdempotencyKey) -> ClientMessage,
+    ) -> Result<ActionOutcome, CommandError> {
+        self.act_needing(device, Needs::Gitlab, action).await
+    }
+}
+
+/// The forge a project's main remote is on and its host, as its device
+/// published them, or the forge read from the remote where it didn't.
+fn project_forge(merge: &Merge, project: ProjectId) -> Option<(Forge, String)> {
+    let Some(Entity::Project(project)) = merge.store().get(&EntityKey::Project(project)) else {
+        return None;
+    };
+    let repo = project.repo.as_deref()?;
+    let host = forge::remote_host(repo)?;
+    let forge = project
+        .forge
+        .or_else(|| forge::known(&host).map(|known| known.forge))?;
+    Some((forge, host))
+}
+
+/// Whether a device holds what reads a project's PRs on `forge` at
+/// `host`: a GitHub App on GitHub, your sign-in to the host on GitLab.
+fn reads(merge: &Merge, device: DeviceId, forge: Option<&(Forge, String)>) -> bool {
+    holds(merge, device, |kind| match (forge, kind) {
+        (None | Some((Forge::Github, _)), CredentialKind::GithubApp { .. }) => true,
+        (Some((Forge::Gitlab, host)), CredentialKind::GitlabUser { host: signed, .. }) => {
+            signed == host
+        }
+        _ => false,
+    })
 }
 
 /// The device that reads a project's PRs: of those with a checkout of it,
-/// a connected one first, then one whose `maxd` reads PRs, then one with a
-/// GitHub App, since reads go through the App, then this machine. A device
-/// picks its own ID, so that alone never decides over this machine.
+/// a connected one first, then one whose `maxd` reads PRs, then one with
+/// what reads the forge, a GitHub App or your sign-in to the GitLab host,
+/// since reads go through that, then this machine. A device picks its own
+/// ID, so that alone never decides over this machine.
 fn project_device(merge: &Merge, project: ProjectId) -> Result<DeviceId, CommandError> {
+    let forge = project_forge(merge, project);
     let mut devices: Vec<DeviceId> = merge
         .store()
         .entities()
@@ -151,9 +218,7 @@ fn project_device(merge: &Merge, project: ProjectId) -> Result<DeviceId, Command
         (
             !connected(merge, device),
             !capabilities(merge, device).is_some_and(|does| does.pulls),
-            !holds(merge, device, |kind| {
-                matches!(kind, CredentialKind::GithubApp { .. })
-            }),
+            !reads(merge, device, forge.as_ref()),
             !is_local(merge, device),
             device,
         )
@@ -183,17 +248,63 @@ pub(crate) fn sign_in_holder(merge: &Merge, forge: Forge) -> Option<DeviceId> {
     holders.first().copied()
 }
 
-/// Whether a credential is your own sign-in on `forge`.
+/// Whether a credential is your own sign-in on `forge` that may act as
+/// you: on GitLab, one that doesn't only read.
 fn signs_in(kind: &CredentialKind, forge: Forge) -> bool {
     match forge {
         Forge::Github => matches!(kind, CredentialKind::GithubUser { .. }),
+        Forge::Gitlab => matches!(
+            kind,
+            CredentialKind::GitlabUser {
+                read_only: false,
+                ..
+            }
+        ),
     }
+}
+
+/// The device signed in to the GitLab at `host` in a way that may merge
+/// and approve, a connected one first, then this machine. A sign-in that
+/// only reads doesn't count, and the refusal says so.
+fn gitlab_holder(merge: &Merge, host: &str) -> Result<DeviceId, CommandError> {
+    let mut signed: Vec<(DeviceId, bool)> = merge
+        .store()
+        .entities()
+        .filter_map(|entity| match entity {
+            Entity::Credential(credential) => match &credential.kind {
+                CredentialKind::GitlabUser {
+                    host: signed,
+                    read_only,
+                    ..
+                } if signed.eq_ignore_ascii_case(host) => Some((credential.device, *read_only)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    if signed.is_empty() {
+        return Err(CommandError::Failed {
+            message: format!("Sign in to {host} in Settings to merge and approve here."),
+        });
+    }
+    signed.retain(|(_, read_only)| !read_only);
+    signed
+        .sort_by_key(|&(device, _)| (!connected(merge, device), !is_local(merge, device), device));
+    signed
+        .first()
+        .map(|(device, _)| *device)
+        .ok_or_else(|| CommandError::Failed {
+            message: format!(
+                "Your sign-in to {host} only reads. Sign in again without Read only to merge and approve here."
+            ),
+        })
 }
 
 /// What a device's `maxd` needs to act as you on `forge`.
 fn signed_in(forge: Forge) -> Needs {
     match forge {
         Forge::Github => Needs::GithubUser,
+        Forge::Gitlab => Needs::Gitlab,
     }
 }
 
@@ -297,10 +408,52 @@ mod tests {
 
     /// A squash merge of owner/repo#7 at head "abc".
     fn merge(app: &App<Fake>) -> Result<ActionOutcome, CommandError> {
+        let at = PullAt {
+            repo: "owner/repo".to_owned(),
+            host: None,
+            forge: Forge::Github,
+        };
+        merge_at(app, at)
+    }
+
+    /// A squash merge of PR 7 at `at`, at head "abc".
+    fn merge_at(app: &App<Fake>, at: PullAt) -> Result<ActionOutcome, CommandError> {
         let action = PullAction::Merge {
             method: MergeMethod::Squash,
         };
-        block_on(app.pull_action("owner/repo".to_owned(), 7, action, "abc".to_owned()))
+        block_on(app.pull_action(at, 7, action, "abc".to_owned()))
+    }
+
+    /// group/app on the GitLab at `host`.
+    fn on_gitlab(host: &str) -> PullAt {
+        PullAt {
+            repo: "group/app".to_owned(),
+            host: Some(host.to_owned()),
+            forge: Forge::Gitlab,
+        }
+    }
+
+    /// Your sign-in to the GitLab at `host`, read-only or not.
+    fn gitlab_user(host: &str, read_only: bool) -> CredentialKind {
+        CredentialKind::GitlabUser {
+            host: host.to_owned(),
+            url: format!("https://{host}"),
+            login: "octo".to_owned(),
+            method: maxhq_protocol::gitlab::ForgeSignInMethod::Token,
+            read_only,
+            client_id: None,
+            custom_ca: false,
+            version: None,
+            expires_at: None,
+        }
+    }
+
+    /// What a `maxd` with PRs, a GitHub sign-in and GitLab does.
+    fn gitlab() -> Capabilities {
+        Capabilities {
+            gitlab: true,
+            ..pulls()
+        }
     }
 
     #[test]
@@ -394,6 +547,7 @@ mod tests {
         let read = app.act_on_pulls(DeviceId::derive("mac"), |key| ClientMessage::PullChecks {
             key,
             repo: "owner/repo".to_owned(),
+            host: None,
             number: 7,
         });
         block_on(read).unwrap();
@@ -415,6 +569,7 @@ mod tests {
             key,
             agent: AgentId::derive("none"),
             repo: "owner/repo".to_owned(),
+            host: None,
             number: 7,
         });
         assert!(matches!(block_on(gone), Err(CommandError::NotFound { .. })));
@@ -459,9 +614,86 @@ mod tests {
         let due = app.act_on_pulls(DeviceId::derive("mac"), |key| ClientMessage::PullsDue {
             key,
             repo: "owner/repo".to_owned(),
+            host: None,
         });
         let refused = block_on(due).unwrap_err().to_string();
         assert!(refused.ends_with("'s maxd is too old to read pull requests. Update it first"));
+        assert!(sent(&fake).is_empty());
+    }
+
+    #[test]
+    fn a_gitlab_merge_goes_to_a_device_signed_in_to_its_host_not_just_to_read() {
+        let host = "gitlab.example.test";
+        let (unsigned, fake, _, _) = app(|h, local, _| credential(h, local, "mac", user()));
+        assert_eq!(
+            merge_at(&unsigned, on_gitlab(host))
+                .unwrap_err()
+                .to_string(),
+            format!("Sign in to {host} in Settings to merge and approve here.")
+        );
+        assert!(sent(&fake).is_empty());
+
+        let (reader, fake, _, _) = app(|h, local, nl| {
+            connect_doing(h, local, "mac", gitlab());
+            credential(h, local, "mac", gitlab_user(host, true));
+            connect_doing(h, nl, "nl", gitlab());
+        });
+        let refused = merge_at(&reader, on_gitlab(host)).unwrap_err().to_string();
+        assert!(refused.contains("only reads"), "{refused}");
+        assert!(sent(&fake).is_empty());
+
+        let (app, fake, local, nl) = app(|h, local, nl| {
+            connect_doing(h, local, "mac", gitlab());
+            connect_doing(h, nl, "nl", gitlab());
+            credential(h, local, "mac", gitlab_user(host, true));
+            let value = Entity::Credential(Credential {
+                id: CredentialId::derive("nl-gitlab"),
+                device: DeviceId::derive("nl"),
+                kind: gitlab_user(host, false),
+                stored_at: Timestamp(1),
+                problem: None,
+            });
+            h.report(nl.id, LinkEvent::Changed(vec![Change::Upsert { value }]));
+        });
+        fake.record()
+            .acts
+            .push_back(ActionOutcome::PullMerged { queued: false });
+        merge_at(&app, on_gitlab(host)).unwrap();
+        let calls = sent(&fake);
+        let [(
+            link,
+            ClientMessage::PullAction {
+                host: sent_host, ..
+            },
+        )] = calls.as_slice()
+        else {
+            panic!("sent {calls:?}");
+        };
+        assert_eq!(*link, nl.id);
+        assert_ne!(*link, local.id);
+        assert_eq!(sent_host.as_deref(), Some(host));
+    }
+
+    #[test]
+    fn a_gitlab_read_goes_only_to_a_maxd_that_reads_gitlab() {
+        let (app, fake, _, _) = app(|_, _, _| {});
+        let read = app.act_on_pulls(DeviceId::derive("mac"), |key| ClientMessage::GetPull {
+            key,
+            repo: "group/app".to_owned(),
+            host: Some("gitlab.com".to_owned()),
+            number: 7,
+        });
+        let refused = block_on(read).unwrap_err().to_string();
+        assert!(refused.ends_with("'s maxd is too old to read GitLab. Update it first"));
+        let begin = app.act_on_forge_sign_in(DeviceId::derive("mac"), |key| {
+            ClientMessage::BeginForgeSignIn {
+                key,
+                forge: Forge::Gitlab,
+                host: "gitlab.com".to_owned(),
+                setup: maxhq_protocol::gitlab::ForgeHostSetup::default(),
+            }
+        });
+        assert!(block_on(begin).is_err());
         assert!(sent(&fake).is_empty());
     }
 }

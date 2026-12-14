@@ -328,7 +328,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::ChatGapMinutes { .. }
         | S::ResetNoticeHours { .. }
         | S::UnmarkedWork { .. }
-        | S::Actions { .. } => Risk::Direct,
+        | S::Actions { .. }
+        | S::Gitlab { .. } => Risk::Direct,
         S::DefaultPermission { .. }
         | S::WorkspaceNetwork { .. }
         | S::WorkspacePool { .. }

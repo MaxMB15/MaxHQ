@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ACTIONS_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
+import { type Entity, FCM_SINCE, PROTOCOL_VERSION, type Tool } from "../bindings";
 import { device, entities, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -44,7 +44,7 @@ const view = applySnapshot({
 			links: [
 				link({
 					id: "new",
-					protocol: ACTIONS_SINCE,
+					protocol: PROTOCOL_VERSION,
 					capabilities: {
 						transfers: true,
 						tunnels: true,
@@ -204,6 +204,7 @@ describe("settingsWhy", () => {
 			access: offline,
 			unmarked: offline,
 			actions: offline,
+			gitlab: offline,
 		});
 	});
 
@@ -227,6 +228,7 @@ describe("settingsWhy", () => {
 			access: null,
 			unmarked: null,
 			actions: null,
+			gitlab: null,
 		});
 	});
 

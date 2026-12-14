@@ -1287,6 +1287,7 @@ mod tests {
             claude_artifacts: true,
             actions: Default::default(),
             run_gates: Default::default(),
+            gitlab: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(

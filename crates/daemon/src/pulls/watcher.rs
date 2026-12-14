@@ -33,14 +33,14 @@ use crate::hub::Hub;
 use crate::secrets::Fetched;
 use crate::session::clock::Clock;
 
-/// The repositories to read at the next pass, by [`RepoRef::key`].
+/// The repositories to read at the next pass, by [`RepoRef::id`].
 #[derive(Clone, Default)]
 pub struct Due(Arc<Mutex<HashSet<String>>>);
 
 impl Due {
     /// Marks a repository, which may have changed on its forge.
     pub fn mark(&self, repo: &RepoRef) {
-        self.lock().insert(repo.key());
+        self.lock().insert(repo.id());
     }
 
     fn take(&self) -> HashSet<String> {
@@ -216,8 +216,8 @@ impl Watcher {
     async fn pass_repo(&self, repo: &RepoRef, agents: &[Watched], due: bool) -> RepoPass {
         let now = self.clock.now();
         let wall = self.clock.wall();
-        let key = repo.key();
-        let linked = linked(&key, agents);
+        let key = repo.id();
+        let linked = linked(repo, agents);
         let budget = self.source.pacing(repo);
         let open = |link: &Linked| link.before.is_none_or(|s| s.state == PullState::Open);
         let (list_due, mut reads) = {
@@ -226,7 +226,7 @@ impl Watcher {
             let reads: BTreeSet<u64> = linked
                 .iter()
                 .filter(|(number, link)| {
-                    open(link) && at(next.pulls.get(&pulls::key(&key, **number)))
+                    open(link) && at(next.pulls.get(&pulls::key_in(repo, **number)))
                 })
                 .map(|(number, _)| *number)
                 .collect();
@@ -244,7 +244,7 @@ impl Watcher {
 
         let mut found = Vec::new();
         if list_due {
-            let every = cadence::stretch(cadence::LIST_EVERY, budget);
+            let every = cadence::stretch(cadence::list_every(budget), budget);
             self.next().lists.insert(key.clone(), now + every);
             let listed = match self.source.open_list(repo).await {
                 Ok(listed) => listed,
@@ -260,7 +260,7 @@ impl Watcher {
             for (agent, number) in branch_matches(repo, agents, &listed) {
                 found.push(Found::Matched {
                     agent,
-                    key: pulls::key(&key, number),
+                    key: pulls::key_in(repo, number),
                 });
                 reads.insert(number);
             }
@@ -269,8 +269,11 @@ impl Watcher {
         for number in reads {
             let link = linked.get(&number);
             let last_activity_at = link.map_or(wall, |link| link.last_activity_at);
-            let every = cadence::stretch(cadence::pull_every(last_activity_at, wall), budget);
-            let pull_key = pulls::key(&key, number);
+            let every = cadence::stretch(
+                cadence::pull_every_in(last_activity_at, wall, budget),
+                budget,
+            );
+            let pull_key = pulls::key_in(repo, number);
             self.next().pulls.insert(pull_key.clone(), now + every);
             let before = link.and_then(|link| link.before);
             let watch = link.and_then(|link| link.watch);
@@ -319,7 +322,7 @@ impl Watcher {
 }
 
 /// The repositories of the lead agents whose PRs are watched, by
-/// [`RepoRef::key`], with those agents.
+/// [`RepoRef::id`], with those agents.
 fn watched(hub: &Hub, now: Timestamp) -> BTreeMap<String, (RepoRef, Vec<Watched>)> {
     let repos: HashMap<ProjectId, RepoRef> = hub
         .pick(|entity| match entity {
@@ -346,7 +349,7 @@ fn watched(hub: &Hub, now: Timestamp) -> BTreeMap<String, (RepoRef, Vec<Watched>
             continue;
         };
         watched
-            .entry(repo.key())
+            .entry(repo.id())
             .or_insert_with(|| (repo.clone(), Vec::new()))
             .1
             .push(Watched {
@@ -359,12 +362,12 @@ fn watched(hub: &Hub, now: Timestamp) -> BTreeMap<String, (RepoRef, Vec<Watched>
     watched
 }
 
-/// The PRs in repository `key` that the agents link and show, by number.
-fn linked<'a>(key: &str, agents: &'a [Watched]) -> BTreeMap<u64, Linked<'a>> {
+/// The PRs in `repo` that the agents link and show, by number.
+fn linked<'a>(repo: &RepoRef, agents: &'a [Watched]) -> BTreeMap<u64, Linked<'a>> {
     let mut linked: BTreeMap<u64, Linked<'a>> = BTreeMap::new();
     for agent in agents {
         let links = agent.pulls.iter();
-        for link in links.filter(|link| link.key.repo == key && pulls::shown(link)) {
+        for link in links.filter(|link| pulls::in_repo(&link.key, repo) && pulls::shown(link)) {
             let entry = linked.entry(link.key.number).or_insert(Linked {
                 before: link.snapshot.as_ref(),
                 watch: None,
@@ -386,7 +389,7 @@ fn branch_matches(repo: &RepoRef, agents: &[Watched], listed: &[Listed]) -> Vec<
         if !pull.here || pull.head == pull.base {
             continue;
         }
-        let key = pulls::key(&repo.key(), pull.number);
+        let key = pulls::key_in(repo, pull.number);
         for agent in agents {
             let on_it = agent.branch.as_deref() == Some(pull.head.as_str());
             if on_it && !agent.pulls.iter().any(|link| link.key == key) {
@@ -419,6 +422,7 @@ mod tests {
             deletions: 1,
             updated_at: Timestamp(1),
             merged_at: None,
+            url: None,
         });
         PullLink {
             key: pulls::key(repo, number),

@@ -29,8 +29,8 @@ use super::vendors::Vendors;
 use super::{refused, Input, Manager};
 use crate::drive::PlaceHost;
 use crate::find;
-use crate::guestlink::github_repo;
 use crate::secrets;
+use maxhq_core::forge::{Forge, RepoRef};
 
 /// Why a lookup names an agent this device can't find.
 pub(super) const NO_AGENT: &str = "This device doesn't have that agent.";
@@ -192,9 +192,12 @@ impl Manager {
             let repo = [remote.as_deref(), project.as_deref()]
                 .into_iter()
                 .flatten()
-                .find_map(github_repo);
+                .find_map(RepoRef::parse);
             let search = match repo {
-                Some(repo) => secrets::find_git_items(&repo, &query).await,
+                Some(repo) if repo.forge() == Forge::Github => {
+                    secrets::find_git_items(&repo.key(), &query).await
+                }
+                Some(repo) => secrets::find_gitlab_items(&repo, &query).await,
                 None => GitItemSearch {
                     repo: None,
                     items: Vec::new(),

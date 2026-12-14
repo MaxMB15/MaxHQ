@@ -1,0 +1,561 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+//! A GitLab that runs inside the test, on 127.0.0.1, over plain HTTP or,
+//! for a GitLab of your own behind a CA of your own, over TLS with a
+//! certificate that CA signed. It signs you in through an OAuth
+//! application's device flow and hands out tokens such as
+//! `glpat-test-not-a-real-token-1`, takes a pasted token it knows, and
+//! answers the REST and GraphQL reads and writes a merge request's source
+//! makes, from what the test put in its state. It keeps every request it
+//! got, and can answer every one with 429.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use rcgen::{
+    BasicConstraints, CertificateParams, DistinguishedName, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+    KeyUsagePurpose,
+};
+use serde_json::{json, Value};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+/// The test application's client ID.
+pub const CLIENT_ID: &str = "test0client0id";
+/// What every token starts with.
+pub const TOKEN_PREFIX: &str = "glpat-test-not-a-real-token-";
+/// What every refresh token starts with.
+pub const REFRESH_PREFIX: &str = "glrt-test-not-a-real-token-";
+/// The device code every device flow polls with.
+pub const DEVICE_CODE: &str = "test-not-a-real-device-code";
+/// The code you'd enter on GitLab.
+pub const USER_CODE: &str = "ABCD-1234";
+/// Who every token signs in as.
+pub const LOGIN: &str = "octo";
+
+/// One request the server got.
+#[derive(Clone, Debug)]
+pub struct Request {
+    /// Its method.
+    pub method: String,
+    /// Its path and query.
+    pub target: String,
+    /// The bearer token it carried.
+    pub token: Option<String>,
+    /// Its body, as JSON or a form's fields.
+    pub body: Value,
+}
+
+/// What the fake GitLab holds.
+pub struct State {
+    /// Every request, oldest first.
+    pub requests: Vec<Request>,
+    /// Whether the device flow is offered at all.
+    pub device_flow: bool,
+    /// What each poll answers before the token, in order.
+    pub polls: VecDeque<&'static str>,
+    /// Seconds each access token lasts, or none.
+    pub expires_in: Option<u64>,
+    /// The tokens that work, with whether each is a personal access
+    /// token and its scopes.
+    pub tokens: HashMap<String, Vec<&'static str>>,
+    /// The refresh token that works now.
+    pub refresh: Option<String>,
+    /// How many tokens were handed out.
+    pub issued: usize,
+    /// The open MRs every project lists, as GraphQL gives them.
+    pub open: Vec<Value>,
+    /// Every MR by number, as GraphQL gives one.
+    pub mrs: HashMap<u64, Value>,
+    /// Notes by MR number, as REST gives them.
+    pub notes: HashMap<u64, Vec<Value>>,
+    /// The project's MRs, as REST lists them.
+    pub listed: Vec<Value>,
+    /// The project's issues, as REST lists them.
+    pub issues: Vec<Value>,
+    /// The project, as REST gives it.
+    pub project: Value,
+    /// Whether every request is answered with 429.
+    pub limited: bool,
+    /// The `RateLimit-*` headers every reply carries: left, allowed, reset.
+    pub rate: Option<(u32, u32, u64)>,
+    /// Whether the user may merge and approve.
+    pub may_write: bool,
+}
+
+/// The server, and what it knows.
+pub struct Fake {
+    /// Where it is, as a sign-in names it.
+    pub url: String,
+    /// The CA certificate its TLS chains to, as PEM, when it speaks TLS.
+    pub ca: Option<String>,
+    state: Arc<Mutex<State>>,
+}
+
+impl Fake {
+    /// Starts a GitLab on plain HTTP.
+    pub async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let state = Arc::new(Mutex::new(State::default()));
+        let serving = state.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let state = serving.clone();
+                tokio::spawn(async move {
+                    let _ = serve(stream, &state).await;
+                });
+            }
+        });
+        Self {
+            url,
+            ca: None,
+            state,
+        }
+    }
+
+    /// Starts a GitLab at `https://localhost`, whose certificate a CA of
+    /// its own signed.
+    pub async fn start_tls() -> Self {
+        let (ca, config) = tls();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let state = Arc::new(Mutex::new(State::default()));
+        let serving = state.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let state = serving.clone();
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    if let Ok(stream) = acceptor.accept(stream).await {
+                        let _ = serve(stream, &state).await;
+                    }
+                });
+            }
+        });
+        Self {
+            url: format!("https://localhost:{port}"),
+            ca: Some(ca),
+            state,
+        }
+    }
+
+    /// What the server knows, for the test to read or change.
+    pub fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+
+    /// The host a sign-in names.
+    pub fn host(&self) -> String {
+        let rest = self.url.split_once("://").map_or("", |(_, rest)| rest);
+        rest.split(':').next().unwrap_or_default().to_owned()
+    }
+
+    /// A personal access token that works, with `scopes`.
+    pub fn token(&self, scopes: &[&'static str]) -> String {
+        let mut state = self.state();
+        state.issued += 1;
+        let token = format!("{TOKEN_PREFIX}{}", state.issued);
+        state.tokens.insert(token.clone(), scopes.to_vec());
+        token
+    }
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            requests: Vec::new(),
+            device_flow: true,
+            polls: VecDeque::new(),
+            expires_in: Some(7_200),
+            tokens: HashMap::new(),
+            refresh: None,
+            issued: 0,
+            open: Vec::new(),
+            mrs: HashMap::new(),
+            notes: HashMap::new(),
+            listed: Vec::new(),
+            issues: Vec::new(),
+            project: json!({ "default_branch": "main", "squash_option": "default_off" }),
+            limited: false,
+            rate: None,
+            may_write: true,
+        }
+    }
+}
+
+/// A CA, as PEM, and a server's TLS settings with a certificate it signed
+/// for localhost, good from yesterday for a month.
+fn tls() -> (String, rustls::ServerConfig) {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let today = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .date();
+    let day = |date: jiff::civil::Date| {
+        rcgen::date_time_ymd(
+            i32::from(date.year()),
+            u8::try_from(date.month()).unwrap(),
+            u8::try_from(date.day()).unwrap(),
+        )
+    };
+    let from = day(today.yesterday().unwrap());
+    let until = day(today.checked_add(jiff::Span::new().days(30)).unwrap());
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca = CertificateParams::default();
+    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+    ca.distinguished_name = DistinguishedName::new();
+    ca.distinguished_name
+        .push(rcgen::DnType::CommonName, "MaxHQ test CA");
+    ca.not_before = from;
+    ca.not_after = until;
+    let ca = rcgen::CertifiedIssuer::self_signed(ca, ca_key).unwrap();
+    let leaf_key = KeyPair::generate().unwrap();
+    let mut leaf = CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
+    leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    leaf.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    leaf.not_before = from;
+    leaf.not_after = until;
+    let leaf_cert = leaf.signed_by(&leaf_key, &ca).unwrap();
+    let config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![leaf_cert.der().clone(), ca.der().clone()],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(leaf_key.serialize_der().into()),
+        )
+        .unwrap();
+    (pem(ca.der()), config)
+}
+
+/// A certificate as PEM.
+fn pem(der: &[u8]) -> String {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    let body = STANDARD.encode(der);
+    let lines: Vec<&str> = body
+        .as_bytes()
+        .chunks(64)
+        .map(|line| std::str::from_utf8(line).unwrap())
+        .collect();
+    format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        lines.join("\n")
+    )
+}
+
+/// Answers one request on `stream`, then closes it.
+async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+    state: &Mutex<State>,
+) -> std::io::Result<()> {
+    let mut read = Vec::new();
+    let mut chunk = [0; 4096];
+    let head_end = loop {
+        let got = stream.read(&mut chunk).await?;
+        if got == 0 {
+            return Ok(());
+        }
+        read.extend_from_slice(&chunk[..got]);
+        if let Some(at) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&read[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next().unwrap_or_default().split(' ');
+    let method = first.next().unwrap_or_default().to_owned();
+    let target = first.next().unwrap_or_default().to_owned();
+    let mut length = 0;
+    let mut token = None;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        match name.trim().to_ascii_lowercase().as_str() {
+            "content-length" => length = value.trim().parse().unwrap_or(0),
+            "authorization" => token = value.trim().strip_prefix("Bearer ").map(str::to_owned),
+            _ => {}
+        }
+    }
+    while read.len() < head_end + length {
+        let got = stream.read(&mut chunk).await?;
+        if got == 0 {
+            break;
+        }
+        read.extend_from_slice(&chunk[..got]);
+    }
+    let body = &read[head_end..(head_end + length).min(read.len())];
+    let body = serde_json::from_slice(body).unwrap_or_else(|_| {
+        let fields: serde_json::Map<String, Value> = url::form_urlencoded::parse(body)
+            .map(|(name, value)| (name.into_owned(), Value::String(value.into_owned())))
+            .collect();
+        Value::Object(fields)
+    });
+    let (status, reply, extra) = {
+        let mut state = state.lock().unwrap();
+        state.requests.push(Request {
+            method: method.clone(),
+            target: target.clone(),
+            token: token.clone(),
+            body: body.clone(),
+        });
+        let rate = state
+            .rate
+            .map(|(left, limit, reset)| {
+                format!("ratelimit-remaining: {left}\r\nratelimit-limit: {limit}\r\nratelimit-reset: {reset}\r\n")
+            })
+            .unwrap_or_default();
+        if state.limited {
+            (
+                429,
+                json!({ "message": "Retry later" }),
+                format!("retry-after: 30\r\n{rate}"),
+            )
+        } else {
+            let (status, reply) = state.answer(&method, &target, token.as_deref(), &body);
+            (status, reply, rate)
+        }
+    };
+    let reply = reply.to_string();
+    let response = format!(
+        "HTTP/1.1 {status} Fake\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{reply}",
+        reply.len()
+    );
+    stream.write_all(response.as_bytes()).await?;
+    stream.shutdown().await
+}
+
+impl State {
+    /// The status and reply for one request.
+    fn answer(
+        &mut self,
+        method: &str,
+        target: &str,
+        token: Option<&str>,
+        body: &Value,
+    ) -> (u16, Value) {
+        let field = |name: &str| body[name].as_str().unwrap_or_default().to_owned();
+        match (method, target) {
+            ("POST", "/oauth/authorize_device") => {
+                if !self.device_flow {
+                    return (404, json!({ "message": "404 Not Found" }));
+                }
+                if field("client_id") != CLIENT_ID {
+                    return (
+                        401,
+                        json!({ "error": "invalid_client", "error_description": "Client authentication failed" }),
+                    );
+                }
+                (
+                    200,
+                    json!({
+                        "device_code": DEVICE_CODE,
+                        "user_code": USER_CODE,
+                        "verification_uri": "https://gitlab.example.test/oauth/device",
+                        "expires_in": 300,
+                        "interval": 5,
+                        "scope_asked": field("scope"),
+                    }),
+                )
+            }
+            ("POST", "/oauth/token") => match field("grant_type").as_str() {
+                "urn:ietf:params:oauth:grant-type:device_code" => {
+                    if field("device_code") != DEVICE_CODE {
+                        return (400, json!({ "error": "invalid_grant" }));
+                    }
+                    if let Some(error) = self.polls.pop_front() {
+                        return (400, json!({ "error": error }));
+                    }
+                    (200, self.issue(&field("scope")))
+                }
+                "refresh_token" => {
+                    if Some(field("refresh_token")) != self.refresh {
+                        return (400, json!({ "error": "invalid_grant" }));
+                    }
+                    (200, self.issue(""))
+                }
+                _ => (400, json!({ "error": "unsupported_grant_type" })),
+            },
+            _ => {
+                let Some(scopes) = token.and_then(|token| self.tokens.get(token)).cloned() else {
+                    return (401, json!({ "message": "401 Unauthorized" }));
+                };
+                self.api(method, target, &scopes, body)
+            }
+        }
+    }
+
+    /// A new access token and refresh token.
+    fn issue(&mut self, _scope: &str) -> Value {
+        self.issued += 1;
+        let token = format!("{TOKEN_PREFIX}{}", self.issued);
+        let refresh = format!("{REFRESH_PREFIX}{}", self.issued);
+        self.tokens.insert(token.clone(), Vec::new());
+        self.refresh = Some(refresh.clone());
+        json!({
+            "access_token": token,
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "refresh_token": refresh,
+            "created_at": 1_765_000_000,
+        })
+    }
+
+    /// What the API answers a signed-in request.
+    fn api(&mut self, method: &str, target: &str, scopes: &[&str], body: &Value) -> (u16, Value) {
+        let path = target.split('?').next().unwrap_or_default();
+        let mr = |rest: &str| -> Option<(u64, String)> {
+            let after = path.split("/merge_requests/").nth(1)?;
+            let (number, tail) = after.split_once('/').unwrap_or((after, ""));
+            let _ = rest;
+            Some((number.parse().ok()?, tail.to_owned()))
+        };
+        match (method, path) {
+            ("GET", "/api/v4/user") => (200, json!({ "id": 7, "username": LOGIN })),
+            ("GET", "/api/v4/metadata") => {
+                (200, json!({ "version": "17.9.1", "enterprise": false }))
+            }
+            ("GET", "/api/v4/personal_access_tokens/self") if !scopes.is_empty() => (
+                200,
+                json!({ "scopes": scopes, "expires_at": "2027-06-30", "active": true }),
+            ),
+            ("GET", "/api/v4/personal_access_tokens/self") => {
+                (404, json!({ "message": "404 Not Found" }))
+            }
+            ("POST", "/api/graphql") => (200, self.graphql(body)),
+            ("GET", path) if path.ends_with("/repository/branches") => {
+                (200, json!([{ "name": "main" }, { "name": "fix" }]))
+            }
+            ("GET", path) if path.ends_with("/merge_requests") => {
+                (200, Value::Array(self.searched(&self.listed, target)))
+            }
+            ("GET", path) if path.ends_with("/issues") => {
+                (200, Value::Array(self.searched(&self.issues, target)))
+            }
+            ("GET", path) if path.contains("/issues/") => {
+                let number = path.rsplit('/').next().and_then(|n| n.parse::<u64>().ok());
+                match self
+                    .issues
+                    .iter()
+                    .find(|issue| issue["iid"].as_u64() == number)
+                {
+                    Some(issue) => (200, issue.clone()),
+                    None => (404, json!({ "message": "404 Not found" })),
+                }
+            }
+            ("GET", path)
+                if path.starts_with("/api/v4/projects/") && !path.contains("/merge_requests") =>
+            {
+                (200, self.project.clone())
+            }
+            ("GET", _) => match mr(path) {
+                Some((number, tail)) if tail.is_empty() => {
+                    match self
+                        .listed
+                        .iter()
+                        .find(|mr| mr["iid"].as_u64() == Some(number))
+                    {
+                        Some(mr) => (200, mr.clone()),
+                        None => (404, json!({ "message": "404 Not found" })),
+                    }
+                }
+                Some((number, tail)) if tail == "notes" => (
+                    200,
+                    Value::Array(self.notes.get(&number).cloned().unwrap_or_default()),
+                ),
+                Some((_, tail)) if tail == "diffs" => (
+                    200,
+                    json!([{ "new_path": "src/lib.rs", "old_path": "src/lib.rs", "new_file": false, "deleted_file": false, "renamed_file": false, "diff": "@@ -1 +1,2 @@\n-a\n+b\n+c\n" }]),
+                ),
+                _ => (404, json!({ "message": "404 Not found" })),
+            },
+            ("PUT" | "POST", _) => {
+                let Some((number, tail)) = mr(path) else {
+                    return (404, json!({ "message": "404 Not found" }));
+                };
+                if !self.may_write {
+                    return (401, json!({ "message": "401 Unauthorized" }));
+                }
+                let Some(found) = self.mrs.get_mut(&number) else {
+                    return (404, json!({ "message": "404 Not found" }));
+                };
+                if body["sha"].as_str() != found["diffHeadSha"].as_str() {
+                    return (
+                        409,
+                        json!({ "message": "SHA does not match HEAD of source branch" }),
+                    );
+                }
+                match tail.as_str() {
+                    "merge" => {
+                        found["state"] = json!("merged");
+                        (200, json!({ "state": "merged" }))
+                    }
+                    "approve" => (201, json!({ "approved": true })),
+                    _ => (404, json!({ "message": "404 Not found" })),
+                }
+            }
+            _ => (404, json!({ "message": "404 Not found" })),
+        }
+    }
+
+    /// The items of `all` whose title holds the `search` in `target`, or
+    /// all of them without one.
+    fn searched(&self, all: &[Value], target: &str) -> Vec<Value> {
+        let query = target.split_once('?').map_or("", |(_, query)| query);
+        let search = url::form_urlencoded::parse(query.as_bytes())
+            .find(|(name, _)| name == "search")
+            .map(|(_, value)| value.to_lowercase());
+        all.iter()
+            .filter(|item| {
+                search.as_ref().is_none_or(|search| {
+                    item["title"]
+                        .as_str()
+                        .is_some_and(|title| title.to_lowercase().contains(search))
+                })
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// What GraphQL answers: the open list or one MR, by the query.
+    fn graphql(&self, body: &Value) -> Value {
+        let query = body["query"].as_str().unwrap_or_default();
+        if query.contains("mergeRequests(") {
+            return json!({ "data": { "project": { "mergeRequests": { "nodes": self.open } } } });
+        }
+        let iid: u64 = body["variables"]["iid"]
+            .as_str()
+            .and_then(|iid| iid.parse().ok())
+            .unwrap_or(0);
+        json!({ "data": { "project": { "mergeRequest": self.mrs.get(&iid) } } })
+    }
+}
+
+/// An open MR as GraphQL gives it, in `fix` on `main`, at `sha`.
+pub fn merge_request(number: u64, sha: &str) -> Value {
+    json!({
+        "iid": number.to_string(),
+        "title": "Fix the build",
+        "state": "opened",
+        "draft": false,
+        "webUrl": format!("https://gitlab.example.test/group/app/-/merge_requests/{number}"),
+        "updatedAt": "2026-12-14T10:00:00Z",
+        "mergedAt": null,
+        "sourceBranch": "fix",
+        "targetBranch": "main",
+        "diffHeadSha": sha,
+        "description": "Fixes it.",
+        "author": { "username": "someone" },
+        "sourceProject": { "fullPath": "group/app" },
+        "detailedMergeStatus": "MERGEABLE",
+        "approved": false,
+        "approvedBy": { "nodes": [] },
+        "reviewers": { "nodes": [] },
+        "diffStatsSummary": { "additions": 3, "deletions": 1 },
+        "headPipeline": { "status": "SUCCESS", "jobs": { "nodes": [
+            { "name": "test", "status": "SUCCESS", "allowFailure": false, "webPath": "/group/app/-/jobs/1" }
+        ] } },
+    })
+}

@@ -58,6 +58,7 @@ pub fn snapshot(
         deletions: pull.deletions,
         updated_at: parse_iso8601(&pull.updated_at).unwrap_or(Timestamp(0)),
         merged_at: pull.merged_at.as_deref().and_then(parse_iso8601),
+        url: Some(pull.html_url.clone()),
     }
 }
 

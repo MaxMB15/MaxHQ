@@ -212,6 +212,8 @@ pub fn project(device: DeviceId, instance: &Instance) -> Project {
         default_vendor: None,
         default_account: None,
         default_workspace: None,
+        forge: None,
+        web_url: None,
     }
 }
 

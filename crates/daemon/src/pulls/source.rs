@@ -6,7 +6,8 @@
 //! that forge's API and answers in MaxHQ's own terms, and [`Forges`] picks
 //! the one for a repository's forge. So the watcher, the app's requests and
 //! the agent tools work on a [`RepoRef`] and never name a forge. GitHub's
-//! source is [`super::github::Github`].
+//! source is [`super::github::Github`], and GitLab's is
+//! [`super::gitlab::Gitlab`].
 
 use std::sync::Arc;
 
@@ -21,7 +22,8 @@ use maxhq_protocol::pulls::{
 use maxhq_protocol::time::Timestamp;
 
 use super::github::{Github, GithubPulls};
-use crate::forge::ForgeError;
+use super::gitlab::{Gitlab, GitlabReads};
+use crate::forge::{self, ForgeError};
 use crate::secrets::UserToken;
 
 /// One forge's pull requests. Reads go through a cache, so asking twice in
@@ -192,9 +194,11 @@ impl ReadPull {
 }
 
 /// Every forge's pull requests on this device, each read by its own
-/// source, picked by the repository's forge.
+/// source, picked by the repository's forge. A forge without a source here
+/// reads as nothing to read it with.
 pub struct Forges {
     github: Arc<dyn PullSource>,
+    gitlab: Option<Arc<dyn PullSource>>,
 }
 
 /// The pull requests of every forge this device reads, with GitHub's read
@@ -202,19 +206,49 @@ pub struct Forges {
 pub fn forges(github: Arc<dyn GithubPulls>) -> Arc<dyn PullSource> {
     Arc::new(Forges {
         github: Arc::new(Github(github)),
+        gitlab: None,
+    })
+}
+
+/// The pull requests of GitHub, read through `github`, and of the GitLab
+/// hosts `gitlab` reads.
+pub fn forges_with(
+    github: Arc<dyn GithubPulls>,
+    gitlab: Arc<dyn GitlabReads>,
+) -> Arc<dyn PullSource> {
+    Arc::new(Forges {
+        github: Arc::new(Github(github)),
+        gitlab: Some(Arc::new(Gitlab(gitlab))),
     })
 }
 
 /// This device's pull requests on every forge, once its secrets are open.
 pub fn here() -> Option<Arc<dyn PullSource>> {
-    crate::secrets::github_pulls().map(forges)
+    let github = crate::secrets::github_pulls()?;
+    Some(match crate::secrets::gitlab_reads() {
+        Some(gitlab) => forges_with(github, gitlab),
+        None => forges(github),
+    })
 }
 
 impl Forges {
-    /// The source for the forge `repo` is on.
-    fn of(&self, repo: &RepoRef) -> &dyn PullSource {
+    /// The source for the forge `repo` is on, or why there's none.
+    fn of(&self, repo: &RepoRef) -> Result<&dyn PullSource, ForgeError> {
         match repo.forge() {
-            Forge::Github => &*self.github,
+            Forge::Github => Ok(&*self.github),
+            Forge::Gitlab => self.gitlab.as_deref().ok_or_else(|| forge::unread(repo)),
+        }
+    }
+
+    /// `read` from the source for `repo`'s forge, or why there's none.
+    fn with<'a, T: Send + 'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        read: impl FnOnce(&'a dyn PullSource) -> BoxFuture<'a, Result<T, ForgeError>>,
+    ) -> BoxFuture<'a, Result<T, ForgeError>> {
+        match self.of(repo) {
+            Ok(source) => read(source),
+            Err(err) => Box::pin(async move { Err(err) }),
         }
     }
 }
@@ -224,14 +258,14 @@ impl PullSource for Forges {
         &'a self,
         repo: &'a RepoRef,
     ) -> BoxFuture<'a, Result<Vec<Listed>, ForgeError>> {
-        self.of(repo).open_list(repo)
+        self.with(repo, |source| source.open_list(repo))
     }
 
     fn summaries<'a>(
         &'a self,
         repo: &'a RepoRef,
     ) -> BoxFuture<'a, Result<Vec<(u64, PullSnapshot)>, ForgeError>> {
-        self.of(repo).summaries(repo)
+        self.with(repo, |source| source.summaries(repo))
     }
 
     fn read<'a>(
@@ -241,7 +275,7 @@ impl PullSource for Forges {
         before: Option<&'a PullSnapshot>,
         remarks: bool,
     ) -> BoxFuture<'a, Result<ReadPull, ForgeError>> {
-        self.of(repo).read(repo, number, before, remarks)
+        self.with(repo, |source| source.read(repo, number, before, remarks))
     }
 
     fn detail<'a>(
@@ -250,7 +284,7 @@ impl PullSource for Forges {
         number: u64,
         seen: Option<&'a PullSnapshot>,
     ) -> BoxFuture<'a, Result<PullDetail, ForgeError>> {
-        self.of(repo).detail(repo, number, seen)
+        self.with(repo, |source| source.detail(repo, number, seen))
     }
 
     fn checks<'a>(
@@ -258,7 +292,7 @@ impl PullSource for Forges {
         repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<(ChecksState, Vec<PullCheck>), ForgeError>> {
-        self.of(repo).checks(repo, number)
+        self.with(repo, |source| source.checks(repo, number))
     }
 
     fn conversation<'a>(
@@ -266,7 +300,7 @@ impl PullSource for Forges {
         repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<PullComment>, ForgeError>> {
-        self.of(repo).conversation(repo, number)
+        self.with(repo, |source| source.conversation(repo, number))
     }
 
     fn files<'a>(
@@ -275,11 +309,11 @@ impl PullSource for Forges {
         number: u64,
         page: u32,
     ) -> BoxFuture<'a, Result<(Vec<PullFile>, bool), ForgeError>> {
-        self.of(repo).files(repo, number, page)
+        self.with(repo, |source| source.files(repo, number, page))
     }
 
     fn branches<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<Branches, ForgeError>> {
-        self.of(repo).branches(repo)
+        self.with(repo, |source| source.branches(repo))
     }
 
     fn merge<'a>(
@@ -290,7 +324,7 @@ impl PullSource for Forges {
         method: MergeMethod,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>> {
-        self.of(repo).merge(user, repo, number, method, sha)
+        self.with(repo, |source| source.merge(user, repo, number, method, sha))
     }
 
     fn approve<'a>(
@@ -300,18 +334,25 @@ impl PullSource for Forges {
         number: u64,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>> {
-        self.of(repo).approve(user, repo, number, sha)
+        self.with(repo, |source| source.approve(user, repo, number, sha))
     }
 
     fn merged<'a>(&'a self, repo: &'a RepoRef, number: u64) -> BoxFuture<'a, bool> {
-        self.of(repo).merged(repo, number)
+        match self.of(repo) {
+            Ok(source) => source.merged(repo, number),
+            Err(_) => Box::pin(async { false }),
+        }
     }
 
     fn pacing(&self, repo: &RepoRef) -> Budget {
-        self.of(repo).pacing(repo)
+        self.of(repo)
+            .map(|source| source.pacing(repo))
+            .unwrap_or_default()
     }
 
     fn forget(&self, repo: &RepoRef, number: Option<u64>) {
-        self.of(repo).forget(repo, number);
+        if let Ok(source) = self.of(repo) {
+            source.forget(repo, number);
+        }
     }
 }

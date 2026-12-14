@@ -453,6 +453,23 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 				stored_at: now(),
 				problem: null,
 			}),
+		gitlab: {
+			signedIn: (device, kind) =>
+				hold({
+					id: `cred-gitlab-user-${device}-${kind.host}`,
+					device,
+					kind,
+					stored_at: now(),
+					problem: null,
+				}),
+			signedOut: (device, host) => {
+				const id = `cred-gitlab-user-${device}-${host.toLowerCase()}`;
+				const before = base.length;
+				base = base.filter((e) => !(e.entity === "credential" && e.id === id));
+				commit();
+				return base.length < before;
+			},
+		},
 	});
 	const withPulls = (entities: Entity[]): Entity[] =>
 		entities.map((e) => {
