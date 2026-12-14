@@ -144,7 +144,7 @@ export type FeedRow = {
 	readonly kind: TimelineItem["kind"];
 	/** The space above it, in pixels. */
 	readonly gap: number;
-	/** The prompt it asks, for a card. */
+	/** The prompt it asks, for a card or an action's card. */
 	readonly attention: AttentionId | null;
 };
 
@@ -162,7 +162,7 @@ export const feedRows = (
 			id,
 			kind: item.kind,
 			gap: gapAbove(item.kind, before),
-			attention: isCard(item) ? item.attention : null,
+			attention: isCard(item) || item.kind === "action" ? item.attention : null,
 		});
 		before = item.kind;
 	}

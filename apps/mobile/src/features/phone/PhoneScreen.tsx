@@ -4,10 +4,10 @@
 // Settings, as a short first page of cards whose rows open a page each:
 // the usage calendar, this phone's name and language, the Macs it pairs
 // with, About, then the app's pages (the agent list, the composer, what
-// shows above the conversation, notifications, the dispatcher, agent tools
-// and the skill library), the logins, each project's settings, and the devices
-// with each one's settings and, by hand, the line that lets the phone into
-// a device and a form to add one. Opened from the first screen's "Add a
+// shows above the conversation, notifications, prompts, the dispatcher,
+// agent tools and the skill library), the logins, each project's
+// settings, and the devices with each one's settings and, by hand, the
+// line that lets the phone into a device and a form to add one. Opened from the first screen's "Add a
 // device by hand", the form starts open and in view.
 
 import { type LanguageChoice, useI18n } from "@maxhq/shared/i18n";
@@ -46,6 +46,7 @@ const APP_PAGES: readonly SettingsPage[] = [
 	"composer",
 	"above-conversation",
 	"notifications",
+	"prompts",
 	"dispatcher",
 	"agent-tools",
 	"memory",

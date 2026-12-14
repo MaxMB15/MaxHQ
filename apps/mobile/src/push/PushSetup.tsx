@@ -4,8 +4,9 @@
 // Push on the phone: gives the token to the core, tells the core which
 // agent and dispatcher conversation are on screen, and opens or answers
 // what a push is about.
-// Deny, and a reach request's Allow once, answer in place, once the phone
-// is unlocked (deny.ts, categories.ts). iOS wakes
+// Deny, a reach request's Allow once, and an action's buttons with what
+// you typed in their field, answer in place, once the phone is unlocked
+// (deny.ts, categories.ts). iOS wakes
 // the app in the background for it, or starts it there when it wasn't
 // running. Android 12 and later run the push module's task for it, which
 // starts the app's code without its screen when it isn't running; before
@@ -113,8 +114,8 @@ const respond = async (services: Services, response: Notifications.NotificationR
 	const target = pushTarget(payloadOf(response.notification));
 	if (!target) return;
 	if (answersInPlace(response.actionIdentifier)) {
-		const action = response.actionIdentifier;
-		await withBackgroundTime(() => answerInPlace(services, target, action));
+		const { actionIdentifier: action, userText } = response;
+		await withBackgroundTime(() => answerInPlace(services, target, action, userText));
 	} else {
 		openAgent(target);
 	}

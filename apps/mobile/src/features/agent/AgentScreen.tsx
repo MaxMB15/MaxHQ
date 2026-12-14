@@ -37,6 +37,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
+import { isAction } from "@maxhq/shared/actions/actions";
 import { canAllow } from "@maxhq/shared/agent-tools/scope";
 import { FindProvider } from "@maxhq/shared/agent-view/find-context";
 import {
@@ -64,6 +65,7 @@ import { color, size } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
+import { ActionEventCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfEvent } from "../attention/prompt";
 import { useBoxSending } from "../composer/open-boxes";
@@ -381,11 +383,19 @@ const AgentBody = ({
 								<>
 									{pending ? (
 										<View style={styles.pending}>
-											<AttentionCard
-												prompt={promptOfEvent(pending)}
-												vendor={agent.vendor}
-												place={device}
-											/>
+											{isAction(pending) ? (
+												<ActionEventCard
+													event={pending}
+													agent={agent.id}
+													vendor={agent.vendor}
+												/>
+											) : (
+												<AttentionCard
+													prompt={promptOfEvent(pending)}
+													vendor={agent.vendor}
+													place={device}
+												/>
+											)}
 										</View>
 									) : null}
 									{observed && agent.link.state === "down" ? (

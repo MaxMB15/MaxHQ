@@ -12,6 +12,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use maxhq_protocol::acp::{AcpAgent, AcpEnvValue};
+use maxhq_protocol::actions::ActionChange;
 use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission, TimedRight};
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::context::InlineRef;
@@ -293,6 +294,13 @@ pub enum Request {
         answer: AttentionAnswer,
         #[serde(default)]
         refs: Vec<InlineRef>,
+    },
+    /// Puts an open action off until a time, brings it back, or makes an
+    /// optional one required, on the device of the agent that asked. None
+    /// of these answer it, and the agent isn't told.
+    ActionLater {
+        event: AttentionId,
+        change: ActionChange,
     },
     /// Readies dropped, pasted or picked files or folders on a device to
     /// send to an agent there, with one result for each path, in order. A
@@ -1135,6 +1143,7 @@ pub enum Response {
     SaveNote(SavedNote),
     NoteHistory(Vec<NoteVersionInfo>),
     Answer(ActionOutcome),
+    ActionLater(ActionOutcome),
     StageOffered(Vec<ActionReply>),
     StageFound(Vec<ActionReply>),
     StagePasted(ActionOutcome),
@@ -1375,6 +1384,7 @@ impl Request {
             Self::SaveNote { .. } => "save_note",
             Self::NoteHistory { .. } => "note_history",
             Self::Answer { .. } => "answer",
+            Self::ActionLater { .. } => "action_later",
             Self::StageOffered { .. } => "stage_offered",
             Self::StageFound { .. } => "stage_found",
             Self::StagePasted { .. } => "stage_pasted",
@@ -1611,6 +1621,7 @@ impl Response {
             Self::SaveNote(_) => "save_note",
             Self::NoteHistory(_) => "note_history",
             Self::Answer(_) => "answer",
+            Self::ActionLater(_) => "action_later",
             Self::StageOffered(_) => "stage_offered",
             Self::StageFound(_) => "stage_found",
             Self::StagePasted(_) => "stage_pasted",
@@ -2114,6 +2125,14 @@ impl<C: Connector> App<C> {
                 answer,
                 refs,
             } => Response::Answer(devices.answer(event, answer, refs).await?),
+            Request::ActionLater { event, change } => {
+                let action = ClientMessage::ActionLater {
+                    key: IdempotencyKey::generate(),
+                    event,
+                    change,
+                };
+                Response::ActionLater(devices.act(action).await?)
+            }
             Request::StageOffered {
                 device,
                 paths,
@@ -3967,6 +3986,11 @@ mod tests {
                 "event": AttentionId::derive("q"),
                 "answer": {"type": "text", "text": "yes"},
             }),
+            json!({
+                "kind": "action_later",
+                "event": AttentionId::derive("q"),
+                "change": {"change": "later", "until": 5_000},
+            }),
             json!({"kind": "stage_offered", "device": mac, "paths": ["/tmp/a.png"]}),
             json!({"kind": "stage_found", "agent": a, "paths": ["src/main.rs"]}),
             json!({
@@ -5182,7 +5206,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 179);
+        assert_eq!(kinds.len() + mac_only.len(), 180);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

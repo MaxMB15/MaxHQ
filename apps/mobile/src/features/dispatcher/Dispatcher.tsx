@@ -28,7 +28,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
-import type { Agent, AgentId, Plan } from "@maxhq/shared/bindings";
+import type { Agent, AgentId, Plan, TimelineItem } from "@maxhq/shared/bindings";
+import { isAction } from "@maxhq/shared/actions/actions";
 import { useShownLately } from "@maxhq/shared/data/shown-lately";
 import {
 	CONFIRM_HINT,
@@ -72,6 +73,7 @@ import { Chevron } from "../../ui/Icon";
 import { useReduceMotion } from "../../ui/motion";
 import { FeedProvider, useFeedRows } from "../agent/feed-context";
 import { FeedItem } from "../agent/FeedRow";
+import { ActionEventCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { useTypedField } from "../composer/typed-field";
 import { promptOfEvent } from "../attention/prompt";
@@ -469,6 +471,9 @@ const toggled = (set: ReadonlySet<number>, index: number): Set<number> => {
 	return next;
 };
 
+/** What the conversation shows, with the actions the dispatcher asks you to do. */
+const withActions = (item: TimelineItem): boolean => inConversation(item) || item.kind === "action";
+
 /**
  * What was said and asked, with each question answered in place. Its
  * reading and tool calls stay on the agent's own screen.
@@ -476,7 +481,7 @@ const toggled = (set: ReadonlySet<number>, index: number): Set<number> => {
 const Conversation = ({ agent, device }: { agent: Agent; device: string }) => {
 	const { source } = useServices();
 	const timeline = useTimeline(source, agent.id);
-	const rows = useFeedRows(timeline.store, inConversation);
+	const rows = useFeedRows(timeline.store, withActions);
 	const asking = useView((s) => attentionOf(s.view, agent));
 	// The question it waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
@@ -489,11 +494,19 @@ const Conversation = ({ agent, device }: { agent: Agent; device: string }) => {
 				))}
 				{pending ? (
 					<View style={styles.pending}>
-						<AttentionCard
-							prompt={promptOfEvent(pending)}
-							vendor={agent.vendor}
-							place={device}
-						/>
+						{isAction(pending) ? (
+							<ActionEventCard
+								event={pending}
+								agent={agent.id}
+								vendor={agent.vendor}
+							/>
+						) : (
+							<AttentionCard
+								prompt={promptOfEvent(pending)}
+								vendor={agent.vendor}
+								place={device}
+							/>
+						)}
 					</View>
 				) : null}
 				{isWorking(agent) ? <Text style={styles.waiting}>{t(WORKING_HINT)}</Text> : null}

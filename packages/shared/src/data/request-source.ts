@@ -299,6 +299,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "find_in_timeline", agent, query, at })),
 	answer: (event, answer, refs = []) =>
 		ask({ kind: "answer", event, answer, ...(refs.length > 0 ? { refs: [...refs] } : {}) }),
+	actionLater: (event, change) => ask({ kind: "action_later", event, change }),
 	stageAttachments: async (device, paths, agent) =>
 		orThrow(await ask({ kind: "stage_offered", device, paths, ...(agent ? { agent } : {}) })),
 	stageFound: async (agent, paths) => orThrow(await ask({ kind: "stage_found", agent, paths })),

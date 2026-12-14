@@ -54,7 +54,8 @@ export type Part =
 	| "network"
 	| "tokens"
 	| "pictures"
-	| "access";
+	| "access"
+	| "actions";
 
 export type DeviceSave = {
 	/** The settings as the page shows them, with what you just picked. */

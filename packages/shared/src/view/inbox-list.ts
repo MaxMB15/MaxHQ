@@ -3,7 +3,8 @@
 
 // The inbox as one list, for a screen with room for a single column, laid
 // out as the desktop's projects view: every agent waiting on you, the
-// longest waiting first, then the pinned ones, then one group per project,
+// questions first and then the actions, each the longest waiting first,
+// with the actions you put off folded apart, then the pinned ones, then one group per project,
 // then the busy ones while the Working shelf is on, then the snoozed and
 // settled ones. As on the desktop, an agent waiting on you also keeps its
 // row in its group, and an agent another one started sits under that one.
@@ -20,7 +21,7 @@ import {
 	hiddenProjectList,
 	inboxSections,
 	type NeedsYouItem,
-	needsYou,
+	needsYouList,
 	projectGroups,
 	startedRows,
 } from "./select";
@@ -45,8 +46,10 @@ export type InboxGroup = {
 
 /** The inbox's parts, top to bottom. */
 export type InboxList = {
-	/** Waiting on you, the longest waiting first. */
+	/** Waiting on you: the questions, then the actions, each the longest waiting first. */
 	readonly waiting: readonly NeedsYouItem[];
+	/** The actions you put off with Later, until they come back. */
+	readonly later: readonly NeedsYouItem[];
 	/** Pinned, in their order. */
 	readonly pinned: readonly InboxRow[];
 	/** Projects by name, the agents without one last. */
@@ -102,8 +105,10 @@ export const inboxList = (
 		options.words ?? []
 	);
 	const { pinned, working, snoozed, settled } = lists.sections;
+	const needs = needsYouList(view, now);
 	return {
-		waiting: needsYou(view),
+		waiting: needs.now,
+		later: needs.later,
 		pinned: withStarted(view, pinned, now),
 		groups: lists.groups.map((group) => ({
 			key: group.key,

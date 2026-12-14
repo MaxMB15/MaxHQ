@@ -60,6 +60,7 @@ export type Screens = {
 			| "composer"
 			| "above-conversation"
 			| "notifications"
+			| "prompts"
 			| "dispatcher"
 			| "agent-tools"
 			| "memory";

@@ -11,6 +11,22 @@ struct PushMessage: Codable, Equatable {
         let label: String
     }
 
+    /// What an action's push says of it, so the app can check a value
+    /// typed in the notification before it goes: whether the agent waits
+    /// for it, its fallback, and the value it asks for. A secret's push
+    /// names only its kind, since a secret is never typed in a notification.
+    struct Action: Codable, Equatable {
+        struct Value: Codable, Equatable {
+            let label: String
+            let kind: String
+            let placeholder: String?
+        }
+
+        let need: String
+        let fallback: String?
+        let value: Value?
+    }
+
     let title: String
     let subtitle: String?
     let body: String
@@ -18,6 +34,8 @@ struct PushMessage: Codable, Equatable {
     let device: String
     let attention: String?
     let options: [Choice]?
+    /// Set on an action's push, and carried to the app under "m".
+    var action: Action?
 
     /// The category of a request to reach another agent, which shows Allow
     /// once beside Deny, as the app names it.
@@ -44,7 +62,8 @@ struct PushMessage: Codable, Equatable {
 
     /// The category to show it in: a permission push that's a request to
     /// reach another agent gets Allow once beside Deny, one that asks for
-    /// access gets For 1 hour too, and the rest keep the one maxd sent.
+    /// access gets For 1 hour too, and the rest keep the one maxd sent, as
+    /// an action's do, which maxd picks by what the action asks.
     func category(for sent: String) -> String {
         guard sent == "permission" else { return sent }
         if isReach { return Self.reachCategory }

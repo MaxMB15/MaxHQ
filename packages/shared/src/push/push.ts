@@ -11,6 +11,7 @@
 import { formatList, t } from "../i18n";
 
 import {
+	type ActionNeed,
 	type AgentId,
 	type AttentionAnswer,
 	type AttentionId,
@@ -22,6 +23,8 @@ import {
 	type PushService,
 	type PushToken,
 	type Timestamp,
+	type ValueAsk,
+	type ValueKind,
 } from "../bindings";
 import { FOR_HOUR_ID } from "../agent-access/time-limit";
 import { approvalChoices } from "../agent-view/answer";
@@ -201,6 +204,17 @@ export const pushUpdateNote = (view: ViewState, service: PushService): string | 
 			});
 };
 
+/**
+ * What an action's push says of it, sealed to the phone, so its buttons
+ * can check a typed value before it goes: whether the agent waits for it,
+ * its fallback, and the value it asks for.
+ */
+export type PushAction = {
+	readonly need: ActionNeed;
+	readonly fallback: string | null;
+	readonly value: ValueAsk | null;
+};
+
 /** What a push points at. */
 export type PushTarget = {
 	readonly agent: AgentId;
@@ -208,6 +222,8 @@ export type PushTarget = {
 	readonly attention: AttentionId | null;
 	/** The request's choices, when the extension opened them. */
 	readonly options: readonly AttentionOption[];
+	/** What an action's push says of it, when the extension opened it. */
+	readonly action?: PushAction;
 };
 
 const text = (value: unknown): string | null =>
@@ -226,6 +242,26 @@ const optionList = (value: unknown): AttentionOption[] =>
 			})
 		: [];
 
+const VALUE_KINDS: readonly ValueKind[] = ["text", "ip", "url", "path", "number", "secret"];
+
+/** The value an action's push asks for, or null when there's none or it doesn't read. */
+const valueAsk = (value: unknown): ValueAsk | null => {
+	const { label, kind, placeholder } = record(value);
+	if (typeof label !== "string" || !VALUE_KINDS.includes(kind as ValueKind)) return null;
+	return { label, kind: kind as ValueKind, placeholder: text(placeholder) };
+};
+
+/**
+ * What an action's push says of it, or none when it isn't one or doesn't
+ * read. A value of a kind this app doesn't know counts as none, so a
+ * button that sends one leaves the check to the device.
+ */
+const pushAction = (value: unknown): PushAction | undefined => {
+	const { need, fallback, value: asked } = record(value);
+	if (need !== "required" && need !== "optional") return undefined;
+	return { need, fallback: text(fallback), value: valueAsk(asked) };
+};
+
 /**
  * What a push's payload points at, or null for one that isn't MaxHQ's.
  * What the extension opened comes first, then what maxd sent in the clear:
@@ -236,10 +272,12 @@ export const pushTarget = (payload: unknown): PushTarget | null => {
 	const opened = record(push.m);
 	const agent = text(opened.agent) ?? text(record(push.aps)["thread-id"]) ?? text(push.t);
 	if (!agent) return null;
+	const action = pushAction(opened.action);
 	return {
 		agent,
 		attention: text(opened.attention) ?? text(push.e),
 		options: optionList(opened.options),
+		...(action ? { action } : {}),
 	};
 };
 
@@ -251,7 +289,11 @@ export const aboutAccount = (target: PushTarget): boolean => target.agent.starts
 
 /** The payload of the note that stands in for a button whose answer didn't go. */
 export const targetPayload = (target: PushTarget): Record<string, unknown> => ({
-	m: { agent: target.agent, attention: target.attention },
+	m: {
+		agent: target.agent,
+		attention: target.attention,
+		...(target.action ? { action: target.action } : {}),
+	},
 });
 
 /** The category a permission push sits in, as maxd names it. */
