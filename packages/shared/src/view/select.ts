@@ -21,6 +21,7 @@ import type {
 	Vendor,
 	Workspace,
 } from "../bindings";
+import { isAction, isPutOff, toDoText } from "../actions/actions";
 import {
 	agentConnection,
 	deviceConnection,
@@ -597,32 +598,95 @@ export const inboxSections = (
 export type NeedsYouItem = {
 	/** The agent asking. */
 	readonly agent: Agent;
-	/** Its prompt, when the view has it. */
+	/** Its prompt, when the view has it: for an action row, its oldest action. */
 	readonly attention?: AttentionEvent;
-	/** The short word on the right, such as "Allow?" or "Question". */
+	/** The short word on the right, such as "Allow?", "Question" or "To do". */
 	readonly ask: string;
+	/** What it waits on: your answer, or something you do. */
+	readonly kind: "question" | "action";
+	/** For an action row, the agent's actions it stands for, the oldest first. */
+	readonly actions: readonly AttentionEvent[];
+	/** When it began waiting, which its age counts from. */
+	readonly since: Timestamp;
 };
 
-/** Every agent waiting on you, the longest waiting first. */
-export const needsYou = (view: ViewState): NeedsYouItem[] =>
-	all(view, "agent")
-		.filter((a) => a.activity.state === "needs_input")
-		.map((agent) => {
-			const attention = attentionOf(view, agent);
-			const ask =
-				attention?.kind === "permission"
-					? t("Allow?")
-					: attention?.kind === "question"
-						? t("Question")
-						: t("Input");
-			return { agent, attention, ask };
-		})
-		.sort(
-			(a, b) =>
-				(a.attention?.created_at ?? a.agent.last_activity_at) -
-					(b.attention?.created_at ?? b.agent.last_activity_at) ||
-				a.agent.id.localeCompare(b.agent.id)
-		);
+/**
+ * The "Needs you" box: what waits now, the questions first and then the
+ * actions, each the longest waiting first, and the actions you put off with
+ * Later, which fold under one line and leave the badge.
+ */
+export type NeedsYouList = {
+	readonly now: readonly NeedsYouItem[];
+	readonly later: readonly NeedsYouItem[];
+};
+
+/** Orders rows the longest waiting first. */
+const byWait = (a: NeedsYouItem, b: NeedsYouItem): number =>
+	a.since - b.since || a.agent.id.localeCompare(b.agent.id);
+
+/** One row for an agent's actions. */
+const actionRow = (
+	agent: Agent,
+	first: AttentionEvent,
+	actions: readonly AttentionEvent[]
+): NeedsYouItem => ({
+	agent,
+	attention: first,
+	ask: toDoText(actions.length),
+	kind: "action",
+	actions,
+	since: first.created_at,
+});
+
+/** Everything waiting on you at `now`, and the actions you put off. */
+export const needsYouList = (view: ViewState, now: Timestamp = Date.now()): NeedsYouList => {
+	const questions: NeedsYouItem[] = [];
+	for (const agent of all(view, "agent")) {
+		if (agent.activity.state !== "needs_input") continue;
+		const attention = attentionOf(view, agent);
+		if (isAction(attention)) continue;
+		const ask =
+			attention?.kind === "permission"
+				? t("Allow?")
+				: attention?.kind === "question"
+					? t("Question")
+					: t("Input");
+		questions.push({
+			agent,
+			attention,
+			ask,
+			kind: "question",
+			actions: [],
+			since: attention?.created_at ?? agent.last_activity_at,
+		});
+	}
+	// An action waits on you whether or not its agent works meanwhile, as
+	// an optional one's may.
+	const open = new Map<string, AttentionEvent[]>();
+	const putOff = new Map<string, AttentionEvent[]>();
+	const events = all(view, "attention")
+		.filter(isAction)
+		.sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));
+	for (const event of events) {
+		const into = isPutOff(event, now) ? putOff : open;
+		into.set(event.agent, [...(into.get(event.agent) ?? []), event]);
+	}
+	const rows = (by: Map<string, AttentionEvent[]>): NeedsYouItem[] =>
+		[...by].flatMap(([id, actions]) => {
+			const agent = view.tables.agent.get(id);
+			const first = actions[0];
+			return agent && first ? [actionRow(agent, first, actions)] : [];
+		});
+	return {
+		now: [...questions.sort(byWait), ...rows(open).sort(byWait)],
+		later: rows(putOff).sort(byWait),
+	};
+};
+
+/** Everything waiting on you, the questions first, then the actions, each the longest waiting first. */
+export const needsYou = (view: ViewState, now: Timestamp = Date.now()): NeedsYouItem[] => [
+	...needsYouList(view, now).now,
+];
 
 /** One workspace under a device in the connections view. */
 export type WorkspaceNode = {

@@ -395,11 +395,15 @@ const stateCard = (ctx: ActivityContext): HoverCard => {
 					? t("Asking for permission")
 					: attention?.kind === "question"
 						? t("Asking you a question")
-						: t("Needs input");
+						: attention?.kind === "action"
+							? t("Asks you to do something")
+							: t("Needs input");
 			const answer =
-				agent.control === "observed"
-					? t("Answer it in the terminal you started it from")
-					: t("Answer it in its pane");
+				attention?.kind === "action"
+					? t("Do it, then press Done on its card")
+					: agent.control === "observed"
+						? t("Answer it in the terminal you started it from")
+						: t("Answer it in its pane");
 			return {
 				title,
 				body: attention ? showHidden(askTitle(attention.summary)) : undefined,
