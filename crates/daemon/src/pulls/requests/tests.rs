@@ -302,6 +302,8 @@ async fn the_open_list_has_checks_reviews_and_whats_linked() {
         key: PullKey {
             repo: "Owner/Repo".into(),
             number: 12,
+            host: None,
+            forge: maxhq_core::forge::Forge::Github,
         },
         source: LinkSource::Branch,
         at: Timestamp(1),
@@ -346,6 +348,8 @@ async fn the_closed_list_is_what_the_watcher_saw_close() {
         key: PullKey {
             repo: "owner/repo".into(),
             number,
+            host: None,
+            forge: maxhq_core::forge::Forge::Github,
         },
         source: LinkSource::Created,
         at: Timestamp(1),

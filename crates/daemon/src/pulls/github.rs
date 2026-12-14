@@ -376,15 +376,17 @@ fn review(review: &Review) -> Option<PullReview> {
 }
 
 fn key(repo: &RepoRef, number: u64) -> PullKey {
-    maxhq_core::pulls::key(&repo.key(), number)
+    maxhq_core::pulls::key_in(repo, number)
 }
 
-/// What the cadence needs of a repository's pacing.
+/// What the cadence needs of a repository's pacing. GitHub reads at the
+/// cadence's own pace and keeps its own reserve.
 fn budget(pacing: Pacing) -> Budget {
     Budget {
         poll_after: pacing.poll_after,
         remaining: pacing.remaining,
         limit: pacing.limit,
         resets_in: pacing.resets_in,
+        ..Budget::default()
     }
 }

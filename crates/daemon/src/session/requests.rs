@@ -195,6 +195,7 @@ impl Manager {
                 agent,
                 query,
                 repo: None,
+                ..
             } => {
                 self.find_git_items(conn, *key, *agent, query.clone());
                 return;
@@ -204,8 +205,10 @@ impl Manager {
                 agent,
                 query,
                 repo: Some(repo),
+                host,
             } => {
-                self.find_git_items_in(conn, *key, *agent, repo.clone(), query.clone());
+                let repo = (repo.clone(), host.clone());
+                self.find_git_items_in(conn, *key, *agent, repo, query.clone());
                 return;
             }
             ClientMessage::ExcerptAgent { key, agent, budget } => {
@@ -330,6 +333,11 @@ impl Manager {
             | ClientMessage::BeginGithubSignIn { .. }
             | ClientMessage::CancelGithubSignIn { .. }
             | ClientMessage::CheckGithubSignIn { .. }
+            | ClientMessage::BeginForgeSignIn { .. }
+            | ClientMessage::CancelForgeSignIn { .. }
+            | ClientMessage::CheckForgeSignIn { .. }
+            | ClientMessage::SetForgeToken { .. }
+            | ClientMessage::ForgetForgeSignIn { .. }
             | ClientMessage::BeginCliLogin { .. }
             | ClientMessage::FinishCliLogin { .. }
             | ClientMessage::CheckCliLogin { .. }
@@ -582,14 +590,17 @@ impl Manager {
                 Some(outcome)
             }
             ClientMessage::WindDown { window_secs, .. } => self.wind_down(key, window_secs),
-            ClientMessage::PullsDue { repo, .. } => Some(self.pulls_due(&repo)),
+            ClientMessage::PullsDue { repo, host, .. } => {
+                Some(self.pulls_due(host.as_deref(), &repo))
+            }
             ClientMessage::LinkPull { agent, number, .. } => Some(self.link_by_you(agent, number)),
             ClientMessage::UnlinkPull {
                 agent,
                 repo,
+                host,
                 number,
                 ..
-            } => Some(self.unlink_by_you(agent, &repo, number)),
+            } => Some(self.unlink_by_you(agent, host.as_deref(), &repo, number)),
             ClientMessage::StopProcess {
                 agent, pid, start, ..
             } => Some(self.stop_process(agent, pid, start)),
@@ -2083,7 +2094,7 @@ impl Manager {
         conn: u64,
         key: IdempotencyKey,
         agent: AgentId,
-        repo: String,
+        (repo, host): (String, Option<String>),
         query: String,
     ) {
         if let Err(reason) = self.folder_of(agent) {
@@ -2091,7 +2102,10 @@ impl Manager {
         }
         let tx = self.tx.clone();
         tokio::spawn(async move {
-            let search = secrets::find_git_items(&repo, &query).await;
+            let search = match host {
+                None => secrets::find_git_items(&repo, &query).await,
+                Some(host) => secrets::find_git_items_at(&host, &repo, &query).await,
+            };
             let _ = tx.send(Input::Found {
                 conn,
                 key,

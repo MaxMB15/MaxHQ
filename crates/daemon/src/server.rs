@@ -859,6 +859,9 @@ impl Connection {
                     | ClientMessage::StoreCursorKey { .. }
                     | ClientMessage::SetGithubApp { .. }
                     | ClientMessage::BeginGithubSignIn { .. }
+                    | ClientMessage::BeginForgeSignIn { .. }
+                    | ClientMessage::SetForgeToken { .. }
+                    | ClientMessage::ForgetForgeSignIn { .. }
                     | ClientMessage::SetAcpAgent { .. }
                     | ClientMessage::DeleteAcpAgent { .. }
                     | ClientMessage::ForgetCredential { .. }
@@ -984,6 +987,16 @@ impl Connection {
             ClientMessage::CheckGithubSignIn { key, sign_in } => {
                 self.outcome(key, secrets::check_github_sign_in(sign_in))
                     .await
+            }
+            ClientMessage::BeginForgeSignIn { key, .. }
+            | ClientMessage::CancelForgeSignIn { key, .. }
+            | ClientMessage::CheckForgeSignIn { key, .. }
+            | ClientMessage::SetForgeToken { key, .. }
+            | ClientMessage::ForgetForgeSignIn { key, .. } => {
+                let refused = ActionOutcome::Refused {
+                    reason: "This device doesn't sign in to GitLab yet.".to_owned(),
+                };
+                self.outcome(key, refused).await
             }
             // These read GitHub, or merge and approve as you, so they run
             // as tasks of their own.
@@ -1998,6 +2011,8 @@ impl Connection {
                 terminals: self.sessions.terminals().is_some(),
                 // Handles every model action once local models run.
                 local_models: crate::local_models::running(),
+                // On once GitLab's merge requests are read here.
+                gitlab: false,
             },
             challenge: self.challenge.map(|challenge| challenge.encode()),
         }
@@ -4535,6 +4550,7 @@ pub(crate) mod tests {
             ClientMessage::GetPull {
                 key: IdempotencyKey::derive("read"),
                 repo: "owner/repo".into(),
+                host: None,
                 number: 12,
             },
         ];

@@ -3,21 +3,23 @@
 // Portions copyright (c) 2026 T3 Tools Inc., see THIRD_PARTY_NOTICES
 
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: finding the PRs
-// a command output created, rewritten without regular expressions and for GitHub only: a shell
+// a command output created, rewritten without regular expressions and for GitHub's and GitLab's own CLIs: a shell
 // wrapper is unwrapped, heredoc bodies, quoted text and comments don't run,
 // a command that lists PRs voids the output, a number the other commands
 // name existed before, and more URLs than create commands take none.
 
 //! The PRs a shell command opened, read from the command and its output,
-//! so linking one costs no call to GitHub.
+//! so linking one costs no call to its forge. GitLab's merge requests
+//! count as PRs, opened with `glab mr create`.
 
 use maxhq_protocol::pulls::PullKey;
 
-/// The PRs `command` opened, going by `output`: the GitHub PR URLs on
-/// lines of their own, when the command runs `gh pr create`. A PR the
-/// command also names, as `gh pr view 12` does, was there before it ran.
+/// The PRs `command` opened, going by `output`: the PR URLs on lines of
+/// their own, when the command runs `gh pr create` or `glab mr create`. A
+/// PR the command also names, as `gh pr view 12` or `glab mr view !12`
+/// do, was there before it ran.
 pub fn created_by(command: &str, output: &str) -> Vec<PullKey> {
-    if !command.contains("gh") {
+    if !command.contains("gh") && !command.contains("glab") {
         return Vec::new();
     }
     let script = unwrap_shell(command);
@@ -52,18 +54,21 @@ pub fn created_by(command: &str, output: &str) -> Vec<PullKey> {
     created
 }
 
-/// Whether `command` may have changed a PR on GitHub: it runs `git push`,
-/// `gh pr merge` or `gh pr close`, so the watcher reads its repository
-/// now rather than at its next turn.
+/// Whether `command` may have changed a PR on its forge: it runs `git
+/// push`, `gh pr merge`, `gh pr close`, `glab mr merge` or `glab mr
+/// close`, so the watcher reads its repository now rather than at its next
+/// turn.
 pub fn changes_pulls(command: &str) -> bool {
-    if !command.contains("git") && !command.contains("gh") {
+    if !command.contains("git") && !command.contains("gh") && !command.contains("glab") {
         return false;
     }
     commands(&code_of(&unwrap_shell(command)))
         .iter()
         .any(|words| match words.as_slice() {
             ["git", "push", ..] => true,
-            ["gh", "pr", verb, ..] => matches!(*verb, "merge" | "close"),
+            ["gh", "pr", verb, ..] | ["glab", "mr", verb, ..] => {
+                matches!(*verb, "merge" | "close")
+            }
             _ => false,
         })
 }
@@ -264,13 +269,13 @@ fn commands(code: &str) -> Vec<Vec<&str>> {
     commands
 }
 
-/// How many `gh pr create` commands some code runs. The subcommand must
-/// end its word: `gh pr create#x` runs another one.
+/// How many `gh pr create` and `glab mr create` commands some code runs.
+/// The subcommand must end its word: `gh pr create#x` runs another one.
 fn creates_in(code: &str) -> usize {
     commands(code)
         .iter()
         .filter(|words| match words.as_slice() {
-            ["gh", "pr", create, ..] => create
+            ["gh", "pr", create, ..] | ["glab", "mr", create, ..] => create
                 .strip_prefix("create")
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(')')),
             _ => false,
@@ -286,27 +291,30 @@ fn lists_pulls(code: &str) -> bool {
         .filter(|word| !word.is_empty())
         .collect();
     words.windows(2).enumerate().any(|(at, pair)| match pair {
-        ["gh", "api"] => true,
-        ["gh", "pr"] => matches!(words.get(at + 2), Some(&("list" | "status"))),
+        ["gh" | "glab", "api"] => true,
+        ["gh", "pr"] | ["glab", "mr"] => {
+            matches!(words.get(at + 2), Some(&("list" | "status")))
+        }
         ["gh", "search"] => words.get(at + 2) == Some(&"prs"),
         _ => false,
     })
 }
 
-/// The PR a line's URL names, as `https://github.com/owner/repo/pull/12`.
+/// The PR a line's URL names, as `https://github.com/owner/repo/pull/12`
+/// or `https://gitlab.com/group/repo/-/merge_requests/12`.
 fn pull_url(line: &str) -> Option<PullKey> {
     let (repo, number) = crate::forge::pull_link(line)?;
-    Some(super::key(&repo.key(), number))
+    Some(super::key_in(&repo, number))
 }
 
-/// Whether `text` names PR `number` as a word of its own, as `#12`,
+/// Whether `text` names PR `number` as a word of its own, as `#12`, `!12`,
 /// `/pull/12` or `view 12` do.
 fn names(text: &str, number: u64) -> bool {
     let number = number.to_string();
     text.match_indices(&number).any(|(at, _)| {
         let before = text[..at].chars().next_back();
         let after = text[at + number.len()..].chars().next();
-        before.is_none_or(|c| c.is_whitespace() || "#/=(\"'".contains(c))
+        before.is_none_or(|c| c.is_whitespace() || "#!/=(\"'".contains(c))
             && after.is_none_or(|c| c.is_whitespace() || ");&|/\"'".contains(c))
     })
 }
@@ -424,8 +432,33 @@ mod tests {
             "echo 'git push'",
             "gh pr view 12",
             "# git push",
+            "glab mr view 12",
         ] {
             assert!(!changes_pulls(command), "{command}");
         }
+        assert!(changes_pulls("glab mr merge 12 --squash"));
+        assert!(changes_pulls("glab mr close !12"));
+    }
+
+    #[test]
+    fn a_glab_create_links_the_merge_request_it_printed() {
+        let output = "Creating merge request for fix into main in group/sub/app\n\n\
+                      !12 Fix the build (fix)\n \
+                      https://gitlab.com/group/sub/app/-/merge_requests/12\n";
+        let created = created_by("glab mr create --fill --yes", output);
+        let repo = crate::forge::RepoRef::parse("gitlab.com/group/sub/app").unwrap();
+        assert_eq!(created, [crate::pulls::key_in(&repo, 12)]);
+        let cases: &[(&str, &[u64])] = &[
+            ("git push -u origin HEAD && glab mr create --fill", &[12]),
+            ("echo \"glab mr create\"", &[]),
+            ("glab mr create --fill && glab mr list", &[]),
+            ("glab mr create; glab api projects/1/merge_requests", &[]),
+            ("glab mr create || glab mr view !12", &[]),
+        ];
+        for (command, want) in cases {
+            assert_eq!(numbers(command, output), *want, "{command}");
+        }
+        let unknown = "https://code.unknown.test/group/app/-/merge_requests/3\n";
+        assert!(numbers("glab mr create", unknown).is_empty());
     }
 }

@@ -17,6 +17,12 @@ import { agentLimitsOf, keepsAgentLimits } from "../agent-limits/settings";
 import { setsEffort } from "../agent-view/effort";
 import { type DeviceId, FCM_SINCE } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
+import {
+	filledGitlabSettings,
+	gitlabSettingsOf,
+	readsGitlab,
+	sameGitlabSettings,
+} from "../forge/gitlab-settings";
 import { t } from "../i18n";
 import { wordingFor } from "../lib/os";
 import { localSettingsOf, sameLocalSettings } from "../local-models/models";
@@ -83,6 +89,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		missing_access: kept?.missing_access ?? "ask",
 		unmarked_work: kept?.unmarked_work ?? DEFAULT_UNMARKED_WORK,
 		actions: actionSettingsOf(view, device),
+		gitlab: gitlabSettingsOf(view, device),
 	};
 };
 
@@ -120,6 +127,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
+	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
 	sameLocalSettings(a.local_models, b.local_models) &&
 	a.skill_library === b.skill_library &&
 	a.network.on === b.network.on &&
@@ -281,6 +289,8 @@ export type SettingsWhy = {
 	readonly compactAt: string | null;
 	/** The timings for actions agents ask you to do, which need a `maxd` that has them. */
 	readonly actions: string | null;
+	/** How often GitLab is read, which needs a `maxd` that reads it. */
+	readonly gitlab: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -326,5 +336,6 @@ export const settingsWhy = (
 		unmarked: tooOld(knowsUnmarkedWork(view, device), false),
 		compactAt: tooOld(knowsCompactAt(view, device), false),
 		actions: tooOld(keepsActionSettings(view, device), true),
+		gitlab: tooOld(readsGitlab(view, device), true),
 	};
 };

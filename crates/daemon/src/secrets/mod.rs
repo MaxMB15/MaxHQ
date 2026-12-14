@@ -494,9 +494,28 @@ pub async fn find_git_items(repo: &str, query: &str) -> GitItemSearch {
     match STORE.get() {
         Some(store) => store.find_git_items(repo, query).await,
         None => GitItemSearch {
-            repo: RepoRef::parse(repo).map(|repo| repo.to_string()),
+            repo: RepoRef::github(repo).map(|repo| repo.to_string()),
             items: Vec::new(),
             unavailable: Some(GithubError::NoApp.to_string()),
+        },
+    }
+}
+
+/// Answers the composer's `#` lookup for `query` in `repo` on `host`, such
+/// as a project a pasted link names. A repo on github.com is looked up as
+/// [`find_git_items`] does.
+pub async fn find_git_items_at(host: &str, repo: &str, query: &str) -> GitItemSearch {
+    match RepoRef::at(Some(host), repo) {
+        Some(found) if found.forge() == maxhq_core::forge::Forge::Github => {
+            find_git_items(found.path(), query).await
+        }
+        found => GitItemSearch {
+            repo: found.as_ref().map(RepoRef::to_string),
+            items: Vec::new(),
+            unavailable: Some(match found {
+                Some(found) => crate::forge::unread(&found).to_string(),
+                None => NOT_GITHUB.to_owned(),
+            }),
         },
     }
 }
@@ -506,7 +525,7 @@ pub async fn find_git_items(repo: &str, query: &str) -> GitItemSearch {
 /// between the repo a session asks for and its project's before it calls
 /// [`github`].
 pub fn same_repo(a: &str, b: &str) -> bool {
-    match (RepoRef::parse(a), RepoRef::parse(b)) {
+    match (RepoRef::github(a), RepoRef::github(b)) {
         (Some(a), Some(b)) => a == b,
         _ => false,
     }

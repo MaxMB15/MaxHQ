@@ -524,7 +524,7 @@ impl Secrets {
     /// An installation token that reaches `repo` alone, with W-6's
     /// permissions. A token is reused until [`MARGIN`] before it expires.
     pub async fn github(&self, repo: &str) -> Result<GithubToken, GithubError> {
-        let repo = RepoRef::parse(repo).ok_or(GithubError::BadRepo)?;
+        let repo = RepoRef::github(repo).ok_or(GithubError::BadRepo)?;
         self.token(&repo, false).await
     }
 
@@ -628,7 +628,7 @@ impl Secrets {
             minted => minted?,
         };
         let reaches = match minted.repositories.as_deref() {
-            Some([only]) => RepoRef::parse(&only.full_name).as_ref() == Some(repo),
+            Some([only]) => RepoRef::github(&only.full_name).as_ref() == Some(repo),
             _ => false,
         };
         if !reaches {
@@ -761,7 +761,7 @@ impl Secrets {
             let jwt = app.jwt(self.now())?;
             let listing = api.mint(&jwt, installation.id, Scope::Listing).await?;
             for name in api.installation_repos(&listing.token).await? {
-                let Some(repo) = RepoRef::parse(&name) else {
+                let Some(repo) = RepoRef::github(&name) else {
                     continue;
                 };
                 if seen.installations.insert(repo.key(), reach).is_none() {

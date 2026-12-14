@@ -40,6 +40,8 @@ fn project() -> Entity {
         default_vendor: None,
         default_account: None,
         default_workspace: None,
+        forge: None,
+        web_url: None,
     })
 }
 

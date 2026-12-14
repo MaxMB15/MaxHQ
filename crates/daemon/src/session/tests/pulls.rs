@@ -395,6 +395,7 @@ async fn an_unlinked_pr_stays_unlinked_when_its_branch_matches() {
             key,
             agent,
             repo: "Owner/Repo".to_owned(),
+            host: None,
             number: 7,
         })
         .await;
@@ -472,6 +473,7 @@ async fn a_branch_match_links_and_a_push_or_you_make_the_repo_due() {
         .act(|key| ClientMessage::PullsDue {
             key,
             repo: "owner/repo".to_owned(),
+            host: None,
         })
         .await;
     assert_eq!(outcome, ActionOutcome::Done);
@@ -480,6 +482,7 @@ async fn a_branch_match_links_and_a_push_or_you_make_the_repo_due() {
         .act(|key| ClientMessage::PullsDue {
             key,
             repo: "not a repo".to_owned(),
+            host: None,
         })
         .await;
     assert!(matches!(outcome, ActionOutcome::Refused { .. }));

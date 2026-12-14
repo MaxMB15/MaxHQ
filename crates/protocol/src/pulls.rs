@@ -1,26 +1,54 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Pull requests on GitHub: the ones an agent's work is linked to, what
-//! the watcher last saw of each, and what the list and the viewer show.
-//! The host is always github.com, so a PR is its repository and number.
+//! Pull requests on a forge: the ones an agent's work is linked to, what
+//! the watcher last saw of each, and what the list and the viewer show. A
+//! PR is its repository and number on a host, which is github.com unless
+//! its key names another. GitLab's merge requests are PRs here too, each
+//! numbered by its number in its project.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::forge::Forge;
 use crate::ids::AgentId;
 use crate::time::Timestamp;
 
 /// One pull request.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PullKey {
-    /// The repository, as "owner/name". Two spellings that differ only in
-    /// case are the same repository.
+    /// The repository's path on its host, in lower case: "owner/name" on
+    /// GitHub, the project's full path, groups and all, on GitLab.
     pub repo: String,
-    /// The PR's number in the repository.
+    /// The PR's number in the repository: on GitLab, the merge request's
+    /// number in its project, as `!12` names it.
     #[specta(type = specta_typescript::Number)]
     pub number: u64,
+    /// The host, in lower case, for any but github.com. A key from before
+    /// [`crate::message::GITLAB_SINCE`] leaves it out, and so does every
+    /// key on github.com, so such a key reads as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The forge the host is, left out for GitHub, which a key from before
+    /// [`crate::message::GITLAB_SINCE`] is.
+    #[serde(default, skip_serializing_if = "Forge::is_github")]
+    pub forge: Forge,
+}
+
+impl PullKey {
+    /// Whether the PR is on github.com, the only host a client from before
+    /// [`crate::message::GITLAB_SINCE`] reads.
+    #[must_use]
+    pub fn on_github(&self) -> bool {
+        self.forge == Forge::Github && self.host.is_none()
+    }
+
+    /// The host the PR is on.
+    #[must_use]
+    pub fn host(&self) -> &str {
+        self.host.as_deref().unwrap_or_else(|| self.forge.host())
+    }
 }
 
 /// Whether a PR is still open.
@@ -47,12 +75,12 @@ pub enum ChecksState {
     Pending,
     /// The PR has no checks.
     None,
-    /// The GitHub App can't read checks, because its installation hasn't
-    /// accepted the read permissions.
+    /// The checks couldn't be read, such as when a GitHub App's
+    /// installation hasn't accepted the read permissions.
     Unknown,
 }
 
-/// Whether GitHub can merge a PR as it is.
+/// Whether its forge can merge a PR as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Mergeable {
@@ -60,7 +88,7 @@ pub enum Mergeable {
     Yes,
     /// It conflicts with its base.
     Conflicting,
-    /// GitHub hasn't worked it out yet.
+    /// The forge hasn't worked it out yet.
     Unknown,
 }
 
@@ -103,17 +131,23 @@ pub struct PullSnapshot {
     pub additions: u32,
     /// Lines deleted.
     pub deletions: u32,
-    /// When GitHub last changed it.
+    /// When its forge last changed it.
     pub updated_at: Timestamp,
     /// When it was merged, once it was.
     pub merged_at: Option<Timestamp>,
+    /// Its page on its forge, as the forge gave it, so a client opens the
+    /// page it read rather than building one. A `maxd` from before
+    /// [`crate::message::GITLAB_SINCE`] leaves it out, and a client builds
+    /// GitHub's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// How a PR came to be linked to an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkSource {
-    /// The agent opened it with `gh pr create`.
+    /// The agent opened it with `gh pr create` or `glab mr create`.
     Created,
     /// Its head branch is the agent's branch.
     Branch,
@@ -247,7 +281,7 @@ pub struct PullCheck {
     pub name: String,
     /// How it stands.
     pub state: CheckState,
-    /// Its page on GitHub.
+    /// Its page on its forge.
     pub url: Option<String>,
 }
 
@@ -297,7 +331,7 @@ pub struct PullFile {
     pub additions: u32,
     /// Lines deleted.
     pub deletions: u32,
-    /// The unified diff, which GitHub leaves out for a binary or very
+    /// The unified diff, which a forge leaves out for a binary or very
     /// large file.
     pub patch: Option<String>,
 }
@@ -305,7 +339,7 @@ pub struct PullFile {
 /// A comment on a PR, on the conversation or on a line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PullComment {
-    /// GitHub's ID for it.
+    /// Its forge's ID for it.
     #[specta(type = specta_typescript::Number)]
     pub id: u64,
     /// Its author's login.
@@ -318,12 +352,12 @@ pub struct PullComment {
     pub path: Option<String>,
     /// The line a line comment is on.
     pub line: Option<u32>,
-    /// Its page on GitHub.
+    /// Its page on its forge.
     pub url: String,
 }
 
 /// What you do to a PR, as yourself, through the device holding your
-/// GitHub sign-in.
+/// sign-in on its forge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PullAction {
@@ -356,6 +390,7 @@ mod tests {
             deletions: 1,
             updated_at: Timestamp(10),
             merged_at: None,
+            url: None,
         }
     }
 
@@ -365,6 +400,8 @@ mod tests {
             key: PullKey {
                 repo: "owner/repo".into(),
                 number: 12,
+                host: None,
+                forge: Forge::Github,
             },
             source: LinkSource::Created,
             at: Timestamp(5),
@@ -379,6 +416,50 @@ mod tests {
         assert_eq!(json["snapshot"]["checks"], "pending");
         let back: PullLink = serde_json::from_value(json).expect("it reads back");
         assert_eq!(back, link);
+    }
+
+    #[test]
+    fn a_github_key_reads_and_writes_as_before() {
+        let key = PullKey {
+            repo: "owner/repo".into(),
+            number: 3,
+            host: None,
+            forge: Forge::Github,
+        };
+        let json = serde_json::to_value(&key).expect("it serializes");
+        assert_eq!(json, serde_json::json!({"repo": "owner/repo", "number": 3}));
+        let back: PullKey = serde_json::from_value(json).expect("it reads back");
+        assert_eq!(back, key);
+        assert!(back.on_github());
+        assert_eq!(back.host(), "github.com");
+    }
+
+    #[test]
+    fn a_gitlab_key_names_its_host_and_forge() {
+        let key = PullKey {
+            repo: "group/sub/project".into(),
+            number: 12,
+            host: Some("gitlab.example.com".into()),
+            forge: Forge::Gitlab,
+        };
+        let json = serde_json::to_value(&key).expect("it serializes");
+        assert_eq!(json["host"], "gitlab.example.com");
+        assert_eq!(json["forge"], "gitlab");
+        let back: PullKey = serde_json::from_value(json).expect("it reads back");
+        assert_eq!(back, key);
+        assert!(!back.on_github());
+        assert_eq!(back.host(), "gitlab.example.com");
+        let snapshot = PullSnapshot {
+            url: Some("https://gitlab.example.com/group/sub/project/-/merge_requests/12".into()),
+            ..snapshot()
+        };
+        let json = serde_json::to_value(&snapshot).expect("it serializes");
+        let back: PullSnapshot = serde_json::from_value(json).expect("it reads back");
+        assert_eq!(back, snapshot);
+        let mut old = serde_json::to_value(snapshot).expect("it serializes");
+        old.as_object_mut().unwrap().remove("url");
+        let back: PullSnapshot = serde_json::from_value(old).expect("an older one reads");
+        assert_eq!(back.url, None);
     }
 
     #[test]
@@ -414,6 +495,8 @@ mod tests {
                 key: PullKey {
                     repo: "owner/repo".into(),
                     number: 7,
+                    host: None,
+                    forge: Forge::Github,
                 },
                 pull: snapshot(),
                 agents: vec![AgentId::derive("a")],

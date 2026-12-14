@@ -1272,6 +1272,7 @@ mod tests {
             local_models: Default::default(),
             claude_artifacts: true,
             actions: Default::default(),
+            gitlab: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(

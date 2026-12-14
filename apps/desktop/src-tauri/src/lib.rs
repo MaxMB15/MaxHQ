@@ -248,6 +248,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "ACTION_DEFAULTS",
             maxhq_protocol::actions::ActionSettings::default(),
         )
+        .constant("GITLAB_SINCE", maxhq_protocol::message::GITLAB_SINCE)
+        .constant(
+            "GITLAB_DEFAULTS",
+            maxhq_protocol::gitlab::GitlabSettings::default(),
+        )
 }
 
 /// The exporter settings for the generated file.

@@ -670,6 +670,8 @@ impl Hub {
                     default_vendor: None,
                     default_account: None,
                     default_workspace: None,
+                    forge: None,
+                    web_url: None,
                 }),
             },
             Change::Upsert {
@@ -1052,6 +1054,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         local_models: Default::default(),
         claude_artifacts: true,
         actions: Default::default(),
+        gitlab: Default::default(),
     }
 }
 

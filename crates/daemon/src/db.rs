@@ -1482,7 +1482,7 @@ impl Db {
              ON CONFLICT (agent, repo, number) DO UPDATE SET record = excluded.record",
             params![
                 agent.to_string(),
-                link.key.repo,
+                maxhq_core::pulls::stored(&link.key),
                 i64::try_from(link.key.number).unwrap_or(i64::MAX),
                 record
             ],
@@ -1499,7 +1499,7 @@ impl Db {
                 "DELETE FROM pull_links WHERE agent = ?1 AND repo = ?2 AND number = ?3",
                 params![
                     agent.to_string(),
-                    key.repo,
+                    maxhq_core::pulls::stored(key),
                     i64::try_from(key.number).unwrap_or(i64::MAX)
                 ],
             )?,
@@ -2341,6 +2341,7 @@ mod tests {
             local_models: Default::default(),
             claude_artifacts: true,
             actions: Default::default(),
+            gitlab: Default::default(),
         }
     }
 

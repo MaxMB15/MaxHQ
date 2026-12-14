@@ -1500,6 +1500,13 @@
           "description": "The agent whose repo to look in.",
           "$ref": "#/$defs/AgentId"
         },
+        "host": {
+          "description": "The host of `repo`, for a repo on any but github.com, such as a\nGitLab project a pasted link names. A client sends it only to a\n`maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Matches the result.",
           "$ref": "#/$defs/IdempotencyKey"
@@ -3160,6 +3167,151 @@
       ]
     },
     {
+      "description": "Starts signing in to a forge's host as you on this device, through\nthe device flow of your own OAuth application there, such as on a\nGitLab. A second one for the same host cancels the first. The\noutcome is [`ActionOutcome::DeviceCode`], and the device publishes\na [`crate::model::CredentialKind::GitlabUser`] once you authorize\nit. GitHub signs in with [`ClientMessage::BeginGithubSignIn`].",
+      "type": "object",
+      "properties": {
+        "forge": {
+          "description": "The forge the host is.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host, such as \"gitlab.com\".",
+          "type": "string"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "setup": {
+          "description": "Where its API is, your application's client ID there, and\nwhether to ask only to read.",
+          "$ref": "#/$defs/ForgeHostSetup"
+        },
+        "type": {
+          "type": "string",
+          "const": "begin_forge_sign_in"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "forge",
+        "host",
+        "setup"
+      ]
+    },
+    {
+      "description": "Stops a forge sign-in that waits for you.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "sign_in": {
+          "description": "The sign-in, from [`ActionOutcome::DeviceCode`].",
+          "$ref": "#/$defs/SignInId"
+        },
+        "type": {
+          "type": "string",
+          "const": "cancel_forge_sign_in"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "sign_in"
+      ]
+    },
+    {
+      "description": "Asks how a forge sign-in stands, as [`ClientMessage::CheckGithubSignIn`]\ndoes for GitHub's.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "sign_in": {
+          "description": "The sign-in, from [`ActionOutcome::DeviceCode`].",
+          "$ref": "#/$defs/SignInId"
+        },
+        "type": {
+          "type": "string",
+          "const": "check_forge_sign_in"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "sign_in"
+      ]
+    },
+    {
+      "description": "Signs this device in to a forge's host with a token you made there,\nsuch as a GitLab personal access token. The device checks who it\nsigns in as before it keeps it, and it never leaves the device. The\noutcome is [`ActionOutcome::Done`] once it's kept.",
+      "type": "object",
+      "properties": {
+        "forge": {
+          "description": "The forge the host is.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host, such as \"gitlab.com\".",
+          "type": "string"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "setup": {
+          "description": "Where its API is, and whether to use it only to read. A client\nID isn't needed.",
+          "$ref": "#/$defs/ForgeHostSetup"
+        },
+        "token": {
+          "description": "The token.",
+          "$ref": "#/$defs/Secret"
+        },
+        "type": {
+          "type": "string",
+          "const": "set_forge_token"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "forge",
+        "host",
+        "token",
+        "setup"
+      ]
+    },
+    {
+      "description": "Signs this device out of a forge's host: forgets what MaxHQ keeps\nfor it there. `glab`'s own login stays as it is.",
+      "type": "object",
+      "properties": {
+        "forge": {
+          "description": "The forge the host is.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host.",
+          "type": "string"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "forget_forge_sign_in"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "forge",
+        "host"
+      ]
+    },
+    {
       "description": "Runs the CLI's own login for a Claude, Codex or Cursor account that\nkeeps its login in a config folder, on the device that holds it. A\n`maxd` before [`CURSOR_LOGIN_SINCE`] refuses a Cursor one. The CLI\nstores the login, and MaxHQ never sees it. A second one for the\nsame account stops the first. The outcome is\n[`ActionOutcome::CliLogin`].",
       "type": "object",
       "properties": {
@@ -3316,6 +3468,13 @@
       "description": "Reads one PR for the viewer. The outcome is [`ActionOutcome::Pull`].",
       "type": "object",
       "properties": {
+        "host": {
+          "description": "The host, for a PR on any but github.com, as its key names it.\nA client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Matches the result.",
           "$ref": "#/$defs/IdempotencyKey"
@@ -3327,7 +3486,7 @@
           "minimum": 0
         },
         "repo": {
-          "description": "The repository, as \"owner/name\".",
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
           "type": "string"
         },
         "type": {
@@ -3346,6 +3505,13 @@
       "description": "Reads a page of the files a PR changes. The outcome is\n[`ActionOutcome::PullFiles`].",
       "type": "object",
       "properties": {
+        "host": {
+          "description": "The host, for a PR on any but github.com, as its key names it.\nA client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Matches the result.",
           "$ref": "#/$defs/IdempotencyKey"
@@ -3363,7 +3529,7 @@
           "minimum": 0
         },
         "repo": {
-          "description": "The repository, as \"owner/name\".",
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
           "type": "string"
         },
         "type": {
@@ -3383,6 +3549,13 @@
       "description": "Reads a PR's comments. The outcome is\n[`ActionOutcome::PullComments`].",
       "type": "object",
       "properties": {
+        "host": {
+          "description": "The host, for a PR on any but github.com, as its key names it.\nA client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Matches the result.",
           "$ref": "#/$defs/IdempotencyKey"
@@ -3394,7 +3567,7 @@
           "minimum": 0
         },
         "repo": {
-          "description": "The repository, as \"owner/name\".",
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
           "type": "string"
         },
         "type": {
@@ -3413,6 +3586,13 @@
       "description": "Reads the checks on a PR's head. The outcome is\n[`ActionOutcome::PullChecks`].",
       "type": "object",
       "properties": {
+        "host": {
+          "description": "The host, for a PR on any but github.com, as its key names it.\nA client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Matches the result.",
           "$ref": "#/$defs/IdempotencyKey"
@@ -3424,7 +3604,7 @@
           "minimum": 0
         },
         "repo": {
-          "description": "The repository, as \"owner/name\".",
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
           "type": "string"
         },
         "type": {
@@ -3440,7 +3620,7 @@
       ]
     },
     {
-      "description": "Merges or approves a PR as you. Only the device holding your GitHub\nsign-in takes it, and only from the app. The outcome of a merge is\n[`ActionOutcome::PullMerged`].",
+      "description": "Merges or approves a PR as you. Only a device holding your sign-in\non the PR's forge takes it, and only from the app. The outcome of a\nmerge is [`ActionOutcome::PullMerged`].",
       "type": "object",
       "properties": {
         "action": {
@@ -3450,6 +3630,13 @@
         "expect_sha": {
           "description": "The head commit you saw. The action fails if the PR moved on.",
           "type": "string"
+        },
+        "host": {
+          "description": "The host, for a PR on any but github.com, as its key names it.\nA client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
@@ -3462,7 +3649,7 @@
           "minimum": 0
         },
         "repo": {
-          "description": "The repository, as \"owner/name\".",
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
           "type": "string"
         },
         "type": {
@@ -3483,12 +3670,19 @@
       "description": "Tells the device a repository's PRs changed, such as after a merge\nfrom the app, so it reads them again now.",
       "type": "object",
       "properties": {
+        "host": {
+          "description": "The host, for a PR on any but github.com, as its key names it.\nA client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
           "$ref": "#/$defs/IdempotencyKey"
         },
         "repo": {
-          "description": "The repository, as \"owner/name\".",
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
           "type": "string"
         },
         "type": {
@@ -3540,6 +3734,13 @@
           "description": "The agent.",
           "$ref": "#/$defs/AgentId"
         },
+        "host": {
+          "description": "The host, for a PR on any but github.com, as its key names it.\nA client sends it only to a `maxd` at [`GITLAB_SINCE`] or newer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
           "$ref": "#/$defs/IdempotencyKey"
@@ -3551,7 +3752,7 @@
           "minimum": 0
         },
         "repo": {
-          "description": "The repository, as \"owner/name\".",
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
           "type": "string"
         },
         "type": {
@@ -8550,7 +8751,7 @@
           "const": "none"
         },
         {
-          "description": "The GitHub App can't read checks, because its installation hasn't\naccepted the read permissions.",
+          "description": "The checks couldn't be read, such as when a GitHub App's\ninstallation hasn't accepted the read permissions.",
           "type": "string",
           "const": "unknown"
         }
@@ -9634,6 +9835,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::gitlab`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "gitlab"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/GitlabSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -9730,6 +9949,10 @@
           "description": "Whether the dispatcher makes safe changes at once, such as renaming\nan agent or turning a task off. Off makes every change a plan item\nyou confirm. Deleting, stopping a busy agent and granting a\npermission ask either way. A `maxd` from before\n[`crate::message::DISPATCHER_ADMIN_SINCE`] leaves it out, and its\ndispatcher only plans.",
           "type": "boolean",
           "default": true
+        },
+        "gitlab": {
+          "description": "How often `maxd` reads its GitLab hosts' merge requests and how\nmuch of each rate window it leaves for you. A `maxd` from before\n[`crate::message::GITLAB_SINCE`] leaves it out, which reads as the\ndefaults.",
+          "$ref": "#/$defs/GitlabSettings"
         },
         "history_mib": {
           "description": "How much of each agent's history `maxd` keeps, in MiB from\n[`HISTORY_MIB`], or 0 for no limit. Past it the oldest items leave\nthe agent's timeline on this device, though the CLI's own history\nkeeps them. A `maxd` from before this leaves it out.",
@@ -10350,6 +10573,53 @@
         "truncated"
       ]
     },
+    "Forge": {
+      "description": "A service that hosts repositories and their pull requests. GitLab's are\nmerge requests, which MaxHQ keeps as pull requests too. A client from\nbefore [`crate::message::GITLAB_SINCE`] reads GitHub only.",
+      "oneOf": [
+        {
+          "description": "github.com.",
+          "type": "string",
+          "const": "github"
+        },
+        {
+          "description": "gitlab.com, or a GitLab of your own at a host you signed in to.",
+          "type": "string",
+          "const": "gitlab"
+        }
+      ]
+    },
+    "ForgeHostSetup": {
+      "description": "What a sign-in to a forge's host needs besides you: where the host's\nAPI is, your OAuth application's client ID there, whether to ask only\nto read, and a CA certificate for a host whose TLS chains to one of\nyour own. The device keeps it with the sign-in.",
+      "type": "object",
+      "properties": {
+        "ca_cert": {
+          "description": "A CA certificate, as PEM, that the host's TLS may chain to besides\nthe system's own roots.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_id": {
+          "description": "The client ID of your OAuth application on the host, which the\ndevice flow signs you in through. A pasted token needs none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "read_only": {
+          "description": "Asks only to read, so nothing merges or approves as you there.",
+          "type": "boolean",
+          "default": false
+        },
+        "url": {
+          "description": "Where GitLab is: `https://{host}`, or with a path for one installed\nunder it, such as `https://example.com/gitlab`. None for\n`https://{host}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "ForwardId": {
       "description": "A client's local port that carries connections to a [`PortId`].",
       "type": "string",
@@ -10452,6 +10722,52 @@
           "const": "not_planned"
         }
       ]
+    },
+    "GitlabSettings": {
+      "description": "How often a device reads its GitLab hosts. gitlab.com counts every\nrequest, a 304 included, against 5,000 an hour and 100 a minute for\neach person, shared with your own browser, `glab` and git over HTTPS,\nso the watcher reads more slowly than on GitHub and leaves some of\neach window for you. A `maxd` from before\n[`crate::message::GITLAB_SINCE`] leaves it out, which reads as the\ndefaults.",
+      "type": "object",
+      "properties": {
+        "active_minutes": {
+          "description": "Minutes between reads of a merge request whose agent worked in the\nlast half hour.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 2,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "list_minutes": {
+          "description": "Minutes between reads of a project's open merge requests.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 2,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "quiet_minutes": {
+          "description": "Minutes between reads of a quiet merge request.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 10,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "reserve_hour": {
+          "description": "Requests of each hour the watcher leaves for you.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 1000,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "reserve_minute": {
+          "description": "Requests of each minute the watcher leaves for you.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 20,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
     },
     "GlobalsConflict": {
       "description": "One skill's copies that differ, for you to pick from.",
@@ -12068,7 +12384,7 @@
       ]
     },
     "Mergeable": {
-      "description": "Whether GitHub can merge a PR as it is.",
+      "description": "Whether its forge can merge a PR as it is.",
       "oneOf": [
         {
           "description": "It merges cleanly.",
@@ -12081,7 +12397,7 @@
           "const": "conflicting"
         },
         {
-          "description": "GitHub hasn't worked it out yet.",
+          "description": "The forge hasn't worked it out yet.",
           "type": "string",
           "const": "unknown"
         }
@@ -14563,7 +14879,7 @@
       ]
     },
     "PullAction": {
-      "description": "What you do to a PR, as yourself, through the device holding your\nGitHub sign-in.",
+      "description": "What you do to a PR, as yourself, through the device holding your\nsign-in on its forge.",
       "oneOf": [
         {
           "description": "Merge it.",
@@ -14611,7 +14927,7 @@
           "$ref": "#/$defs/CheckState"
         },
         "url": {
-          "description": "Its page on GitHub.",
+          "description": "Its page on its forge.",
           "type": [
             "string",
             "null"
@@ -14640,7 +14956,7 @@
           "type": "string"
         },
         "id": {
-          "description": "GitHub's ID for it.",
+          "description": "Its forge's ID for it.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -14662,7 +14978,7 @@
           ]
         },
         "url": {
-          "description": "Its page on GitHub.",
+          "description": "Its page on its forge.",
           "type": "string"
         }
       },
@@ -14735,7 +15051,7 @@
           "minimum": 0
         },
         "patch": {
-          "description": "The unified diff, which GitHub leaves out for a binary or very\nlarge file.",
+          "description": "The unified diff, which a forge leaves out for a binary or very\nlarge file.",
           "type": [
             "string",
             "null"
@@ -14801,14 +15117,25 @@
       "description": "One pull request.",
       "type": "object",
       "properties": {
+        "forge": {
+          "description": "The forge the host is, left out for GitHub, which a key from before\n[`crate::message::GITLAB_SINCE`] is.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host, in lower case, for any but github.com. A key from before\n[`crate::message::GITLAB_SINCE`] leaves it out, and so does every\nkey on github.com, so such a key reads as before.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "number": {
-          "description": "The PR's number in the repository.",
+          "description": "The PR's number in the repository: on GitLab, the merge request's\nnumber in its project, as `!12` names it.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
         "repo": {
-          "description": "The repository, as \"owner/name\". Two spellings that differ only in\ncase are the same repository.",
+          "description": "The repository's path on its host, in lower case: \"owner/name\" on\nGitHub, the project's full path, groups and all, on GitLab.",
           "type": "string"
         }
       },
@@ -14934,8 +15261,15 @@
           "type": "string"
         },
         "updated_at": {
-          "description": "When GitHub last changed it.",
+          "description": "When its forge last changed it.",
           "$ref": "#/$defs/Timestamp"
+        },
+        "url": {
+          "description": "Its page on its forge, as the forge gave it, so a client opens the\npage it read rather than building one. A `maxd` from before\n[`crate::message::GITLAB_SINCE`] leaves it out, and a client builds\nGitHub's.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
