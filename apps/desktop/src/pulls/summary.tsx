@@ -29,7 +29,7 @@ import {
 	mergeUnavailableReason,
 } from "@maxhq/shared/pulls/merge";
 import { actedNote, latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
-import { pullUrl } from "@maxhq/shared/pulls/urls";
+import { pullUrl } from "@maxhq/shared/forge/forges";
 
 import { useApprovePull, useMergePull } from "./queries";
 

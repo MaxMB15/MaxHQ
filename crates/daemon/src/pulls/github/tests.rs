@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::MergeMethod;
 use maxhq_protocol::Secret;
 use serde_json::json;
 
 use super::fake::FakePulls;
-use super::*;
+use super::rest::{File, GithubPulls, Pull};
+use crate::secrets::{GithubError, UserToken};
 
-fn repo() -> RepoName {
-    RepoName::parse("owner/repo").unwrap()
+fn repo() -> RepoRef {
+    RepoRef::parse("owner/repo").unwrap()
 }
 
 fn octocat() -> UserToken {

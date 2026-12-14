@@ -6,14 +6,14 @@
 use maxhq_protocol::pulls::{ChecksState, MergeMethod, PullAction};
 
 use super::*;
-use crate::pulls::requests::{act, branches, shown_checks, MOVED_MERGE};
-use crate::pulls::source::PullSource;
+use crate::pulls::github::{shown_checks, Github, GithubPulls, MOVED_MERGE};
+use crate::pulls::requests::{act, branches};
 use crate::secrets::github::fake::GhLogin;
 
 const USER_TOKEN: &str = "ghu_test-not-a-real-user-token";
 
-fn repo() -> RepoName {
-    RepoName::parse("octo/maxhq").unwrap()
+fn repo() -> RepoRef {
+    RepoRef::parse("octo/maxhq").unwrap()
 }
 
 fn pull(number: u64, author: &str, sha: &str) -> Value {
@@ -76,7 +76,7 @@ async fn a_read_is_used_until_it_ages_then_asked_for_with_its_etag() {
     assert_eq!(rig.fake.state().unchanged, 1);
 
     // Forgetting the PR sends the next read to GitHub.
-    PullSource::forget(&rig.secrets, &repo(), Some(12));
+    GithubPulls::forget(&rig.secrets, &repo(), Some(12));
     rig.secrets.pull(&repo(), 12).await.unwrap();
     assert_eq!(gets(&rig, path), 3);
 }
@@ -88,7 +88,7 @@ async fn forgetting_one_pr_keeps_the_others() {
     rig.secrets.pull(&repo(), 12).await.unwrap();
     rig.secrets.pull(&repo(), 13).await.unwrap();
     rig.secrets.open_list(&repo()).await.unwrap();
-    PullSource::forget(&rig.secrets, &repo(), Some(12));
+    GithubPulls::forget(&rig.secrets, &repo(), Some(12));
     rig.secrets.pull(&repo(), 13).await.unwrap();
     rig.secrets.open_list(&repo()).await.unwrap();
     assert_eq!(gets(&rig, "/repos/octo/maxhq/pulls/13"), 1);
@@ -140,7 +140,7 @@ async fn the_branches_read_one_page_for_a_minute_with_the_default_one() {
         json!({ "name": "main", "commit": { "sha": "0000" }, "protected": true }),
     ];
     rig.fake.state().settings = json!({ "default_branch": "main" });
-    let listed = branches(&rig.secrets, &repo()).await.unwrap();
+    let listed = branches(&Github(&rig.secrets), &repo()).await.unwrap();
     assert_eq!(
         listed,
         ActionOutcome::Branches {
@@ -174,7 +174,7 @@ async fn checks_read_where_the_installation_grants_them() {
             { "name": "build", "status": "completed", "conclusion": "success", "html_url": null },
         ]}),
     );
-    let pull: crate::pulls::source::Pull =
+    let pull: crate::pulls::github::rest::Pull =
         serde_json::from_value(pull(12, "octocat", "abc123")).unwrap();
     let (state, checks) = shown_checks(&rig.secrets, &repo(), &pull).await;
     assert_eq!(state, ChecksState::Passing);
@@ -188,7 +188,7 @@ async fn checks_read_where_the_installation_grants_them() {
 #[tokio::test]
 async fn checks_the_installation_didnt_grant_are_unknown() {
     let rig = rig().await;
-    let pull: crate::pulls::source::Pull =
+    let pull: crate::pulls::github::rest::Pull =
         serde_json::from_value(pull(12, "octocat", "abc123")).unwrap();
     let (state, _) = shown_checks(&rig.secrets, &repo(), &pull).await;
     assert_eq!(state, ChecksState::Unknown);
@@ -204,7 +204,15 @@ async fn a_merge_goes_as_you_at_the_head_you_saw() {
     };
     // The fake takes a merge only with a user token, so an installation
     // token would be refused.
-    let outcome = act(&rig.secrets, Ok(you()), &repo(), 12, merge, "abc123").await;
+    let outcome = act(
+        &Github(&rig.secrets),
+        Ok(you()),
+        &repo(),
+        12,
+        merge,
+        "abc123",
+    )
+    .await;
     assert_eq!(outcome, ActionOutcome::PullMerged { queued: false });
     let state = rig.fake.state();
     let sent = state
@@ -225,7 +233,15 @@ async fn a_merge_at_a_stale_head_fails_cleanly() {
     let merge = PullAction::Merge {
         method: MergeMethod::Merge,
     };
-    let outcome = act(&rig.secrets, Ok(you()), &repo(), 12, merge, "0ld0ld").await;
+    let outcome = act(
+        &Github(&rig.secrets),
+        Ok(you()),
+        &repo(),
+        12,
+        merge,
+        "0ld0ld",
+    )
+    .await;
     assert_eq!(
         outcome,
         ActionOutcome::Refused {
@@ -244,7 +260,15 @@ async fn a_merge_a_queue_took_is_queued() {
     let merge = PullAction::Merge {
         method: MergeMethod::Merge,
     };
-    let outcome = act(&rig.secrets, Ok(you()), &repo(), 12, merge, "abc123").await;
+    let outcome = act(
+        &Github(&rig.secrets),
+        Ok(you()),
+        &repo(),
+        12,
+        merge,
+        "abc123",
+    )
+    .await;
     assert_eq!(outcome, ActionOutcome::PullMerged { queued: true });
     assert_eq!(gets(&rig, "/repos/octo/maxhq/pulls/12"), 2);
 }
@@ -253,7 +277,7 @@ async fn a_merge_a_queue_took_is_queued() {
 async fn an_approval_names_the_commit() {
     let rig = rig().await;
     let outcome = act(
-        &rig.secrets,
+        &Github(&rig.secrets),
         Ok(you()),
         &repo(),
         12,
@@ -278,7 +302,7 @@ async fn an_approval_names_the_commit() {
 async fn an_approval_after_the_head_moved_sends_nothing() {
     let rig = rig().await;
     let outcome = act(
-        &rig.secrets,
+        &Github(&rig.secrets),
         Ok(you()),
         &repo(),
         12,
@@ -299,7 +323,7 @@ async fn no_write_access_is_said_plainly_and_no_token_shows() {
     let rig = rig().await;
     rig.fake.state().users_write = false;
     let approve = act(
-        &rig.secrets,
+        &Github(&rig.secrets),
         Ok(you()),
         &repo(),
         12,
@@ -310,7 +334,15 @@ async fn no_write_access_is_said_plainly_and_no_token_shows() {
     let merge = PullAction::Merge {
         method: MergeMethod::Rebase,
     };
-    let merge = act(&rig.secrets, Ok(you()), &repo(), 12, merge, "abc123").await;
+    let merge = act(
+        &Github(&rig.secrets),
+        Ok(you()),
+        &repo(),
+        12,
+        merge,
+        "abc123",
+    )
+    .await;
     let reasons: Vec<String> = [approve, merge]
         .into_iter()
         .map(|outcome| match outcome {

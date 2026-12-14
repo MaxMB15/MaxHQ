@@ -7,10 +7,10 @@
 // `shown` does. Repositories compare in lower case, as maxd keeps them.
 
 import type { Agent, DeviceId, PullKey, PullLink } from "../bindings";
+import { sameRepo } from "../forge/forges";
 import { all, type ViewState } from "../view/replica";
 
-/** Whether two repositories are the same, whatever their case. */
-export const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+export { sameRepo };
 
 /** Whether two keys name the same PR. */
 export const samePull = (a: PullKey, b: PullKey): boolean =>

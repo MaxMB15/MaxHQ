@@ -17,7 +17,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
 use tracing::warn;
 
-use super::{lock, GithubError, GithubToken, RepoName};
+use super::{lock, GithubError, GithubToken, RepoRef};
 use crate::github_events::repo_hooks::{KeptHook, RepoHooks};
 use crate::secrets::Secrets;
 
@@ -66,7 +66,7 @@ impl Secrets {
     /// such a 404 is asked again with a new token before it counts.
     async fn hooks_call(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         method: Method,
         path: &str,
         body: &Value,
@@ -86,7 +86,7 @@ impl Secrets {
 
     /// A token that may manage `repo`'s webhooks alone, and whether it was
     /// kept from before.
-    async fn hooks_token(&self, repo: &RepoName) -> Result<(GithubToken, bool), GithubError> {
+    async fn hooks_token(&self, repo: &RepoRef) -> Result<(GithubToken, bool), GithubError> {
         self.kept_token(repo, true).await.map_err(|err| match err {
             // GitHub won't mint a token for webhooks the installation
             // hasn't granted.
@@ -105,7 +105,7 @@ impl Secrets {
     /// off until the secret and its ID are kept.
     async fn keep_github_hook(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         known: Option<u64>,
         url: &str,
         events: &[&str],
@@ -166,7 +166,7 @@ impl Secrets {
     /// Deletes this device's webhook `hook` on `repo`, and its secret. One
     /// already gone counts. One on a repository the App no longer reaches
     /// may still be there, so its secret stays.
-    async fn remove_github_hook(&self, repo: &RepoName, hook: u64) -> Result<(), GithubError> {
+    async fn remove_github_hook(&self, repo: &RepoRef, hook: u64) -> Result<(), GithubError> {
         let deleted = self
             .hooks_call(repo, Method::DELETE, &format!("/{hook}"), &Value::Null)
             .await;
@@ -229,7 +229,7 @@ impl Secrets {
 impl RepoHooks for Secrets {
     fn keep<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         known: Option<u64>,
         url: &'a str,
         events: &'a [&'a str],
@@ -239,7 +239,7 @@ impl RepoHooks for Secrets {
 
     fn activate<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         hook: u64,
     ) -> BoxFuture<'a, Result<(), GithubError>> {
         Box::pin(async move {
@@ -250,7 +250,7 @@ impl RepoHooks for Secrets {
         })
     }
 
-    fn ping<'a>(&'a self, repo: &'a RepoName, hook: u64) -> BoxFuture<'a, Result<(), GithubError>> {
+    fn ping<'a>(&'a self, repo: &'a RepoRef, hook: u64) -> BoxFuture<'a, Result<(), GithubError>> {
         Box::pin(async move {
             let path = format!("/{hook}/pings");
             self.hooks_call(repo, Method::POST, &path, &Value::Null)
@@ -261,7 +261,7 @@ impl RepoHooks for Secrets {
 
     fn remove<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         hook: u64,
     ) -> BoxFuture<'a, Result<(), GithubError>> {
         Box::pin(self.remove_github_hook(repo, hook))

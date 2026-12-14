@@ -60,6 +60,7 @@ mod find;
 mod fleet;
 mod folder_trust;
 mod folders;
+mod forge;
 mod github_events;
 mod guarded;
 mod guest;
@@ -859,7 +860,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     if cfg!(target_os = "linux") {
         moves::install(workspace::mover(workspaces, sessions.clone(), db.clone()));
     }
-    sessions.watch_pulls(Arc::new(secrets.clone()));
+    sessions.watch_pulls(pulls::source::forges(Arc::new(secrets.clone())));
     skills::deliver::watch(Arc::new(sessions.clone()));
     // Proposals found before a restart come back. A container's wait for
     // its guest, so they come back on its next turn or scan.

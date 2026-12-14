@@ -37,7 +37,7 @@ import {
 	pullPrompts,
 } from "@maxhq/shared/pulls/chip";
 import { shownPulls } from "@maxhq/shared/pulls/links";
-import { pullUrl } from "@maxhq/shared/pulls/urls";
+import { pullUrl } from "@maxhq/shared/forge/forges";
 
 /** Runs an action from the header, which says below itself if it fails. */
 export type RunAction = (what: string, action: () => Promise<ActionResult>) => void;

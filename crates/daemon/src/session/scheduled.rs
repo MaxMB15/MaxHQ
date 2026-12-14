@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maxhq_core::agents::{self as rules, Ask, Caller, Refusal, Turn};
+use maxhq_core::forge::RepoRef;
 use maxhq_core::schedule;
 use maxhq_core::tools::agents::{Message, Start, WAIT};
 use maxhq_core::tools::tasks::{Aim, Named, NewAgent, Schedule};
@@ -40,7 +41,6 @@ use crate::db::Db;
 use crate::github_events::pollers::Problems;
 use crate::github_events::HookStates;
 use crate::hooks::{Hooks, Reach};
-use crate::secrets::RepoName;
 use crate::tasks::{Fire, FireError};
 
 pub(super) mod approval;
@@ -177,7 +177,7 @@ fn github_repo(task: &Task) -> Option<String> {
         return None;
     };
     task.enabled
-        .then(|| RepoName::parse(repo).map(|repo| repo.key()))?
+        .then(|| RepoRef::parse(repo).map(|repo| repo.key()))?
 }
 
 /// Hands the loop each change `changes` sees, as `later` makes it, until

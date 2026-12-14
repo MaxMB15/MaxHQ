@@ -2,18 +2,19 @@
 // Copyright (c) 2026 Max Boksem
 
 //! GitHub's REST shapes, read into what MaxHQ keeps and shows of a PR: its
-//! snapshot, its checks, its reviews and what was said on it. The watcher
-//! and the app's requests both read PRs through here.
+//! snapshot, its checks, its reviews and what was said on it. GitHub's
+//! source reads PRs through here for the watcher and the app's requests.
 
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::{
     CheckState, ChecksState, Mergeable, PullCheck, PullComment, PullSnapshot, PullState,
     ReviewState,
 };
 use maxhq_protocol::time::Timestamp;
 
-use super::source::{CheckRuns, Comment, Pull, PullSource, Review, Runs, Statuses, User};
+use super::rest::{CheckRuns, Comment, GithubPulls, Pull, Review, Runs, Statuses, User};
 use crate::observe::claude::time::parse_iso8601;
-use crate::secrets::{GithubError, RepoName};
+use crate::secrets::GithubError;
 
 /// Whether a PR is open, merged or closed without merging.
 pub fn state(pull: &Pull) -> PullState {
@@ -71,9 +72,9 @@ pub fn from_fork(pull: &Pull) -> bool {
 /// The checks on a PR's head, read at once: its check runs and statuses
 /// and, for a fork's PR, its workflow runs. None when the App may not read
 /// them, and none of a kind the server doesn't have.
-pub async fn head_checks(
-    source: &dyn PullSource,
-    repo: &RepoName,
+pub async fn head_checks<G: GithubPulls + ?Sized>(
+    source: &G,
+    repo: &RepoRef,
     pull: &Pull,
 ) -> Result<Option<Vec<PullCheck>>, GithubError> {
     let sha = pull.head.sha.as_str();
@@ -274,7 +275,7 @@ pub fn author(user: Option<&User>) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::super::source::{Branch, CheckRun, Repo, Run, Status};
+    use super::super::rest::{Branch, CheckRun, Repo, Run, Status};
     use super::*;
 
     fn pull() -> Pull {

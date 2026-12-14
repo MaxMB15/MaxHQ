@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use maxhq_core::forge::RepoRef;
 use maxhq_core::github_events::hook_events;
 use maxhq_protocol::ids::DeviceId;
 use maxhq_protocol::tasks::{HookAddress, Task, Trigger};
@@ -25,7 +26,7 @@ use tracing::{debug, warn};
 use super::{HookProblem, HookState, HookStates};
 use crate::db::Db;
 use crate::hooks::{Reach, Webhooks};
-use crate::secrets::{GithubError, RepoName};
+use crate::secrets::GithubError;
 use crate::session::clock::Clock;
 
 /// How often each webhook is checked, and pinged when it hasn't delivered
@@ -58,7 +59,7 @@ pub trait RepoHooks: Send + Sync {
     /// One given a new secret is left off.
     fn keep<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         known: Option<u64>,
         url: &'a str,
         events: &'a [&'a str],
@@ -67,21 +68,18 @@ pub trait RepoHooks: Send + Sync {
     /// Turns `hook` on.
     fn activate<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         hook: u64,
     ) -> BoxFuture<'a, Result<(), GithubError>>;
 
     /// Asks GitHub to send `hook` a ping.
-    fn ping<'a>(&'a self, repo: &'a RepoName, hook: u64) -> BoxFuture<'a, Result<(), GithubError>>;
+    fn ping<'a>(&'a self, repo: &'a RepoRef, hook: u64) -> BoxFuture<'a, Result<(), GithubError>>;
 
     /// Deletes `hook` from `repo`, and forgets its secret. On a repository
     /// the App no longer reaches, the hook may still be there, so its
     /// secret stays and this answers [`GithubError::NotInstalled`].
-    fn remove<'a>(
-        &'a self,
-        repo: &'a RepoName,
-        hook: u64,
-    ) -> BoxFuture<'a, Result<(), GithubError>>;
+    fn remove<'a>(&'a self, repo: &'a RepoRef, hook: u64)
+        -> BoxFuture<'a, Result<(), GithubError>>;
 
     /// The secret `hook`'s deliveries are signed with.
     fn secret(&self, hook: u64) -> Option<Secret>;
@@ -147,7 +145,7 @@ pub struct Keeper {
 struct Wanted {
     address: HookAddress,
     /// Each repository's name and the events its hook sends, by
-    /// [`RepoName::key`].
+    /// [`RepoRef::key`].
     repos: BTreeMap<String, (String, Vec<&'static str>)>,
 }
 
@@ -228,7 +226,7 @@ impl Keeper {
     /// and is tried again at each check.
     async fn remove(&self, key: &str) -> bool {
         let hook = self.db.github_hook(key).ok().flatten();
-        let (Some(repo), Some(hook)) = (RepoName::parse(key), hook) else {
+        let (Some(repo), Some(hook)) = (RepoRef::parse(key), hook) else {
             return self.forget(key);
         };
         match self.github.remove(&repo, hook).await {
@@ -260,7 +258,7 @@ impl Keeper {
     /// it's off, then pings it when it changed or hasn't delivered lately.
     /// Says whether that worked.
     async fn keep(&self, key: &str, name: &str, url: &str, events: &[&'static str]) -> bool {
-        let Some(repo) = RepoName::parse(name) else {
+        let Some(repo) = RepoRef::parse(name) else {
             return true;
         };
         let known = self.db.github_hook(key).unwrap_or_else(|err| {
@@ -325,7 +323,7 @@ fn wanted(tasks: &[Task], address: HookAddress) -> Wanted {
             let Trigger::GithubEvents { repo, events, .. } = &task.trigger else {
                 continue;
             };
-            let Some(name) = RepoName::parse(repo) else {
+            let Some(name) = RepoRef::parse(repo) else {
                 continue;
             };
             listed
@@ -417,7 +415,7 @@ pub mod fake {
     impl RepoHooks for Github {
         fn keep<'a>(
             &'a self,
-            repo: &'a RepoName,
+            repo: &'a RepoRef,
             known: Option<u64>,
             url: &'a str,
             events: &'a [&'a str],
@@ -460,7 +458,7 @@ pub mod fake {
 
         fn activate<'a>(
             &'a self,
-            _: &'a RepoName,
+            _: &'a RepoRef,
             hook: u64,
         ) -> BoxFuture<'a, Result<(), GithubError>> {
             let activated = match *self.stuck_off.lock().unwrap() {
@@ -472,11 +470,7 @@ pub mod fake {
             Box::pin(std::future::ready(activated))
         }
 
-        fn ping<'a>(
-            &'a self,
-            _: &'a RepoName,
-            hook: u64,
-        ) -> BoxFuture<'a, Result<(), GithubError>> {
+        fn ping<'a>(&'a self, _: &'a RepoRef, hook: u64) -> BoxFuture<'a, Result<(), GithubError>> {
             let pinged = self
                 .refused()
                 .map(|()| self.pings.lock().unwrap().push(hook));
@@ -485,7 +479,7 @@ pub mod fake {
 
         fn remove<'a>(
             &'a self,
-            repo: &'a RepoName,
+            repo: &'a RepoRef,
             hook: u64,
         ) -> BoxFuture<'a, Result<(), GithubError>> {
             let removed = self.refused().map(|()| {

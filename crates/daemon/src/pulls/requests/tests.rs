@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-use maxhq_protocol::pulls::{CheckState, Mergeable, ReviewState};
+use maxhq_protocol::pulls::{
+    CheckState, ChecksState, MergeMethod, Mergeable, PullFileStatus, ReviewState,
+};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::Secret;
 use serde_json::json;
 
 use super::*;
-use crate::pulls::source::fake::FakePulls;
-use crate::pulls::source::{
-    CheckRun, CheckRuns, Comment, File, RepoSettings, Run, Runs, Status, Statuses,
+use crate::pulls::github::fake::FakePulls;
+use crate::pulls::github::rest::{
+    CheckRun, CheckRuns, Comment, File, Pull, RepoSettings, Review, Run, Runs, Status, Statuses,
 };
+use crate::pulls::github::{
+    read, shown_checks, Github, MOVED_APPROVE, MOVED_MERGE, NOT_OPEN, YOUR_OWN,
+};
+use crate::secrets::GithubError;
 
-fn repo() -> RepoName {
-    RepoName::parse("owner/repo").unwrap()
+fn repo() -> RepoRef {
+    RepoRef::parse("owner/repo").unwrap()
 }
 
-fn you() -> Result<UserToken, GithubError> {
+fn you() -> Result<UserToken, ForgeError> {
     Ok(UserToken {
         value: Secret::new("user-token".to_owned()),
         login: "you".to_owned(),
@@ -74,8 +80,8 @@ fn run(name: &str, status: &str, conclusion: Option<&str>) -> CheckRun {
 async fn with_no_sign_in_nothing_is_asked() {
     let fake = fake_with(vec![pull(12, "octocat", "abc")]);
     let outcome = act(
-        &fake,
-        Err(GithubError::NotSignedIn),
+        &Github(&fake),
+        Err(GithubError::NotSignedIn.into()),
         &repo(),
         12,
         PullAction::Approve,
@@ -95,7 +101,7 @@ async fn a_merge_drops_the_cache_around_it_and_rereads_before_it_says_merged() {
     let merge = PullAction::Merge {
         method: MergeMethod::Squash,
     };
-    let outcome = act(&fake, you(), &repo(), 12, merge, "abc").await;
+    let outcome = act(&Github(&fake), you(), &repo(), 12, merge, "abc").await;
     assert_eq!(outcome, ActionOutcome::PullMerged { queued: false });
     let state = fake.state();
     assert_eq!(
@@ -117,7 +123,7 @@ async fn a_merge_of_a_head_you_didnt_see_is_refused_in_words() {
     let merge = PullAction::Merge {
         method: MergeMethod::Merge,
     };
-    let outcome = act(&fake, you(), &repo(), 12, merge, "old").await;
+    let outcome = act(&Github(&fake), you(), &repo(), 12, merge, "old").await;
     assert_eq!(outcome, refused_in(MOVED_MERGE));
     let state = fake.state();
     assert!(state.merged.is_empty());
@@ -127,7 +133,15 @@ async fn a_merge_of_a_head_you_didnt_see_is_refused_in_words() {
 #[tokio::test]
 async fn an_approval_rereads_and_stops_when_the_head_moved() {
     let fake = fake_with(vec![pull(12, "octocat", "new")]);
-    let outcome = act(&fake, you(), &repo(), 12, PullAction::Approve, "old").await;
+    let outcome = act(
+        &Github(&fake),
+        you(),
+        &repo(),
+        12,
+        PullAction::Approve,
+        "old",
+    )
+    .await;
     assert_eq!(outcome, refused_in(MOVED_APPROVE));
     let state = fake.state();
     assert!(!state.calls.iter().any(|call| call.starts_with("approve")));
@@ -136,7 +150,15 @@ async fn an_approval_rereads_and_stops_when_the_head_moved() {
 #[tokio::test]
 async fn an_approval_goes_at_the_head_you_saw() {
     let fake = fake_with(vec![pull(12, "octocat", "abc")]);
-    let outcome = act(&fake, you(), &repo(), 12, PullAction::Approve, "abc").await;
+    let outcome = act(
+        &Github(&fake),
+        you(),
+        &repo(),
+        12,
+        PullAction::Approve,
+        "abc",
+    )
+    .await;
     assert_eq!(outcome, ActionOutcome::Done);
     let approved = fake.state().approved.clone();
     assert_eq!(approved, [((repo().key(), 12), "abc".into(), "you".into())]);
@@ -147,9 +169,25 @@ async fn your_own_pr_and_a_closed_one_arent_approved() {
     let mut closed = pull(13, "octocat", "abc");
     closed.state = "closed".into();
     let fake = fake_with(vec![pull(12, "You", "abc"), closed]);
-    let own = act(&fake, you(), &repo(), 12, PullAction::Approve, "abc").await;
+    let own = act(
+        &Github(&fake),
+        you(),
+        &repo(),
+        12,
+        PullAction::Approve,
+        "abc",
+    )
+    .await;
     assert_eq!(own, refused_in(YOUR_OWN));
-    let shut = act(&fake, you(), &repo(), 13, PullAction::Approve, "abc").await;
+    let shut = act(
+        &Github(&fake),
+        you(),
+        &repo(),
+        13,
+        PullAction::Approve,
+        "abc",
+    )
+    .await;
     assert_eq!(shut, refused_in(NOT_OPEN));
     assert!(fake.state().approved.is_empty());
 }
@@ -206,7 +244,7 @@ async fn checks_and_statuses_add_up() {
 async fn a_forks_workflow_runs_count_too() {
     let fake = FakePulls::default();
     let mut pull = pull(12, "octocat", "abc");
-    pull.head.repo = Some(crate::pulls::source::Repo {
+    pull.head.repo = Some(crate::pulls::github::rest::Repo {
         full_name: "someone/repo".into(),
     });
     fake.state().runs.insert(
@@ -270,9 +308,14 @@ async fn the_open_list_has_checks_reviews_and_whats_linked() {
         snapshot: Some(seen),
         watch: None,
     };
-    let rows = list(&fake, &repo(), PullListState::Open, &[(agent, link)])
-        .await
-        .unwrap();
+    let rows = list(
+        &Github(&fake),
+        &repo(),
+        PullListState::Open,
+        &[(agent, link)],
+    )
+    .await
+    .unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].key.number, 12);
     assert_eq!(rows[0].agents, [agent]);
@@ -311,7 +354,7 @@ async fn the_closed_list_is_what_the_watcher_saw_close() {
     };
     let agent = AgentId::derive("agent");
     let links = [(agent, link(9, merged)), (agent, link(10, open))];
-    let rows = list(&fake, &repo(), PullListState::Closed, &links)
+    let rows = list(&Github(&fake), &repo(), PullListState::Closed, &links)
         .await
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -329,7 +372,7 @@ async fn the_viewer_reads_the_pull_its_checks_and_reviews() {
             review("b", "APPROVED", "2026-10-31T12:00:00Z"),
         ],
     );
-    let detail = detail(&fake, &repo(), 12, &[]).await.unwrap();
+    let detail = detail(&Github(&fake), &repo(), 12, &[]).await.unwrap();
     assert_eq!(detail.body.as_deref(), Some("What it does"));
     assert_eq!(detail.summary.pull.mergeable, Mergeable::Yes);
     assert_eq!(detail.summary.pull.review, ReviewState::Approved);
@@ -347,7 +390,7 @@ async fn the_viewer_offers_only_the_merges_the_repo_allows() {
         ..RepoSettings::default()
     };
     fake.state().settings.insert(repo().key(), settings.clone());
-    let squash = detail(&fake, &repo(), 12, &[]).await.unwrap();
+    let squash = detail(&Github(&fake), &repo(), 12, &[]).await.unwrap();
     assert_eq!(squash.merge_methods, [MergeMethod::Squash]);
 
     // A repo that allows none offers all, so GitHub's refusal says why.
@@ -356,7 +399,7 @@ async fn the_viewer_offers_only_the_merges_the_repo_allows() {
         ..settings
     };
     fake.state().settings.insert(repo().key(), none);
-    let all = detail(&fake, &repo(), 12, &[]).await.unwrap();
+    let all = detail(&Github(&fake), &repo(), 12, &[]).await.unwrap();
     assert_eq!(all.merge_methods.len(), 3);
 }
 
@@ -369,7 +412,10 @@ async fn the_branch_list_says_the_default_branch_where_github_does() {
         branches: names.clone(),
         default_branch: default_branch.map(str::to_owned),
     };
-    assert_eq!(branches(&fake, &repo()).await.unwrap(), listed(None));
+    assert_eq!(
+        branches(&Github(&fake), &repo()).await.unwrap(),
+        listed(None)
+    );
 
     let settings = RepoSettings {
         default_branch: Some("main".to_owned()),
@@ -377,12 +423,15 @@ async fn the_branch_list_says_the_default_branch_where_github_does() {
     };
     fake.state().settings.insert(repo().key(), settings);
     assert_eq!(
-        branches(&fake, &repo()).await.unwrap(),
+        branches(&Github(&fake), &repo()).await.unwrap(),
         listed(Some("main"))
     );
 
     fake.state().failing = Some(GithubError::BadReply);
-    assert_eq!(branches(&fake, &repo()).await, Err(GithubError::BadReply));
+    assert_eq!(
+        branches(&Github(&fake), &repo()).await,
+        Err(GithubError::BadReply.into())
+    );
 }
 
 #[tokio::test]
@@ -403,7 +452,7 @@ async fn files_and_comments_read_as_the_viewer_shows_them() {
             file("c.rs", "modified"),
         ],
     );
-    let (files, more) = files(&fake, &repo(), 12, 1).await.unwrap();
+    let (files, more) = Github(&fake).files(&repo(), 12, 1).await.unwrap();
     assert!(more);
     assert_eq!(files[1].status, PullFileStatus::Renamed);
     assert_eq!(files[0].path, "a.rs");
@@ -425,7 +474,7 @@ async fn files_and_comments_read_as_the_viewer_shows_them() {
     fake.state()
         .reviews
         .insert((repo().key(), 12), vec![said, silent]);
-    let comments = comments(&fake, &repo(), 12).await.unwrap();
+    let comments = Github(&fake).conversation(&repo(), 12).await.unwrap();
     let bodies: Vec<&str> = comments.iter().map(|c| c.body.as_str()).collect();
     assert_eq!(bodies, ["Fix the test", "Later"]);
 }

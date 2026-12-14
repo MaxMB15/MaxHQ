@@ -17,7 +17,6 @@ import {
 	parsePullNumber,
 	pullPrompts,
 } from "./chip";
-import { pullUrl } from "./urls";
 
 const read = (over: Partial<PullSnapshot> = {}) => ({
 	...pullLink(7),
@@ -136,11 +135,5 @@ describe("linkPullNumber", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		expect(await linkPullNumber({ linkPull }, "a1", 9)).toBe("Couldn't link #9. Try again.");
 		warn.mockRestore();
-	});
-});
-
-describe("pullUrl", () => {
-	it("is the PR's page on GitHub", () => {
-		expect(pullUrl({ repo: REPO, number: 7 })).toBe("https://github.com/owner/repo/pull/7");
 	});
 });

@@ -73,9 +73,9 @@ impl Cursor {
 }
 
 impl Db {
-    /// The cursor of a repository, by its [`RepoName::key`].
+    /// The cursor of a repository, by its [`RepoRef::key`].
     ///
-    /// [`RepoName::key`]: crate::secrets::RepoName::key
+    /// [`RepoRef::key`]: maxhq_core::forge::RepoRef::key
     pub fn github_cursor(&self, repo: &str) -> Result<Option<Cursor>, RecordError> {
         let record: Option<String> = self
             .lock()

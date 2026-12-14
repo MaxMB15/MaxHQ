@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maxhq_core::agents::user_permission;
+use maxhq_core::forge::RepoRef;
 use maxhq_core::pill_text::Carried;
 use maxhq_core::tools::admin;
 use maxhq_core::tools::dispatch::{Aim, Repo, Start, Step, Submit, MAX_ITEMS};
@@ -43,8 +44,7 @@ use super::{refused, Input, Manager};
 use crate::drive::{ToolCall, ToolResult};
 use crate::hub::Hub;
 use crate::phones::PHONE_CANT;
-use crate::pulls::source::{Pull, PullSource};
-use crate::secrets::RepoName;
+use crate::pulls::source::{Listed, PullSource};
 
 /// The dispatcher's folder, in `maxd`'s data directory.
 pub const DIR: &str = "dispatcher";
@@ -662,7 +662,7 @@ impl Manager {
             Some(Entity::Project(project)) => project.repo,
             _ => return self.reply_now(reply, Err("There's no project here with that id.".into())),
         };
-        let Some(name) = named.as_deref().and_then(RepoName::parse) else {
+        let Some(name) = named.as_deref().and_then(RepoRef::parse) else {
             let reason = "That project names no GitHub repository.";
             return self.reply_now(reply, Err(reason.into()));
         };
@@ -902,11 +902,10 @@ impl Manager {
 
 /// What `list_repo_pull_requests` answers: each open PR, then each author
 /// once.
-fn pull_list(repo: &RepoName, pulls: &[Pull]) -> String {
+fn pull_list(repo: &RepoRef, pulls: &[Listed]) -> String {
     let mut authors: Vec<&str> = pulls
         .iter()
-        .filter_map(|pull| pull.user.as_ref())
-        .map(|user| user.login.as_str())
+        .filter_map(|pull| pull.author.as_deref())
         .collect();
     authors.sort_unstable();
     authors.dedup();
@@ -916,10 +915,10 @@ fn pull_list(repo: &RepoName, pulls: &[Pull]) -> String {
             json!({
                 "number": pull.number,
                 "title": pull.title,
-                "author": pull.user.as_ref().map(|user| &user.login),
+                "author": pull.author,
                 "draft": pull.draft,
                 "updated_at": pull.updated_at,
-                "url": pull.html_url,
+                "url": pull.url,
             })
         })
         .collect();

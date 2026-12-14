@@ -5,6 +5,7 @@
 //! it submits, the confirm only a client sends, and the changes it makes
 //! at once, waits on or never makes.
 
+use maxhq_core::forge::RepoRef;
 use maxhq_core::tools::Tool;
 use maxhq_protocol::agents::{
     Actor, LeaveContainer, Limits, PeerBook, PeerEntry, Permission, TestDevices, DEPTH,
@@ -21,9 +22,9 @@ use serde_json::{json, Value};
 use super::super::dispatcher_admin::LOOSENS;
 use super::moves::devbox;
 use super::*;
-use crate::pulls::source::fake::FakePulls;
-use crate::pulls::source::{Pull, User};
-use crate::secrets::RepoName;
+use crate::pulls::github::fake::FakePulls;
+use crate::pulls::github::rest::{Pull, User};
+use crate::pulls::source::forges;
 
 /// What the dispatcher hears for a change made at once that Undo puts
 /// back.
@@ -760,12 +761,12 @@ async fn the_dispatcher_reads_projects_accounts_and_pr_authors() {
         html_url: format!("https://github.com/owner/repo/pull/{number}"),
         ..Pull::default()
     };
-    let repo = RepoName::parse("owner/repo").unwrap();
+    let repo = RepoRef::parse("owner/repo").unwrap();
     pulls.state().pulls.insert(
         repo.key(),
         vec![open(1, "octocat"), open(2, "hubot"), open(3, "octocat")],
     );
-    h.sessions.watch_pulls(pulls.clone());
+    h.sessions.watch_pulls(forges(pulls.clone()));
     let (dispatcher, session) = h.dispatch("Who opens PRs?").await;
 
     let targets = h

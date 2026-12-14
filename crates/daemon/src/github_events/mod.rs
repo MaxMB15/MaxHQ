@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::ids::DeviceId;
 use maxhq_protocol::time::Timestamp;
 use serde_json::Value;
@@ -19,7 +20,7 @@ use tokio::sync::watch;
 
 use crate::db::Db;
 use crate::hooks::Webhooks;
-use crate::secrets::{self, Fetched, GithubError, RepoName};
+use crate::secrets::{self, Fetched, GithubError};
 use crate::session::clock::{Clock, SystemClock};
 use crate::session::Sessions;
 use crate::tasks::Tasks;
@@ -31,7 +32,7 @@ pub mod pollers;
 pub mod repo_hooks;
 mod seen;
 
-/// How each watched repository's webhook stands, by [`RepoName::key`]. A
+/// How each watched repository's webhook stands, by [`RepoRef::key`]. A
 /// repository has an entry while this device wants a webhook on it.
 pub type HookStates = BTreeMap<String, HookState>;
 
@@ -131,7 +132,7 @@ pub trait EventSource: Send + Sync {
     /// requests, or nothing new since `etag`.
     fn list<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         path: &'a str,
         etag: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Page, GithubError>>;
@@ -140,7 +141,7 @@ pub trait EventSource: Send + Sync {
     /// pull request, read fresh with the same token as its listings.
     fn read<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         path: &'a str,
     ) -> BoxFuture<'a, Result<Value, GithubError>>;
 }
@@ -151,7 +152,7 @@ pub struct AppEvents;
 impl EventSource for AppEvents {
     fn list<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         path: &'a str,
         etag: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Page, GithubError>> {
@@ -163,7 +164,7 @@ impl EventSource for AppEvents {
 
     fn read<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         path: &'a str,
     ) -> BoxFuture<'a, Result<Value, GithubError>> {
         Box::pin(async move {

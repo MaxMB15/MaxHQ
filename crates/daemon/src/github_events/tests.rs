@@ -41,7 +41,7 @@ struct Source {
 impl EventSource for Source {
     fn list<'a>(
         &'a self,
-        _: &'a RepoName,
+        _: &'a RepoRef,
         path: &'a str,
         etag: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Page, GithubError>> {
@@ -57,7 +57,7 @@ impl EventSource for Source {
 
     fn read<'a>(
         &'a self,
-        _: &'a RepoName,
+        _: &'a RepoRef,
         path: &'a str,
     ) -> BoxFuture<'a, Result<Value, GithubError>> {
         self.reads.lock().unwrap().push(path.to_owned());

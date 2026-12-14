@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::cache::Reader;
-use super::{lock, GithubError, RepoName};
+use super::{lock, GithubError, RepoRef};
 use crate::secrets::Secrets;
 
 /// How long a list is used before GitHub is asked again.
@@ -221,7 +221,7 @@ fn encoded(text: &str) -> String {
 
 /// Why neither the App nor `gh` could look in `repo`, naming both ways
 /// out. Anything else `gh` hit is said as it is.
-fn neither(app: &GithubError, gh: GithubError, repo: &RepoName) -> String {
+fn neither(app: &GithubError, gh: GithubError, repo: &RepoRef) -> String {
     let (no_app, fix_app, device, unseen) = match app {
         GithubError::NotInstalled(_) => (
             format!("The GitHub App isn't installed on {repo}"),
@@ -269,7 +269,7 @@ impl Secrets {
     /// query of words searches titles too, and an empty one lists the most
     /// recently updated. A leading `#` is dropped.
     pub async fn find_git_items(&self, repo: &str, query: &str) -> GitItemSearch {
-        let Some(repo) = RepoName::parse(repo) else {
+        let Some(repo) = RepoRef::parse(repo) else {
             return GitItemSearch {
                 repo: None,
                 items: Vec::new(),
@@ -305,7 +305,7 @@ impl Secrets {
 
     async fn look_up(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         reader: &Reader,
         query: &str,
     ) -> Result<Vec<FoundItem>, GithubError> {
@@ -336,11 +336,7 @@ impl Secrets {
     /// The repo's most recently updated pull requests and issues. A token
     /// that can't read issues, where the installation didn't grant them,
     /// still finds the pull requests.
-    async fn recent(
-        &self,
-        repo: &RepoName,
-        reader: &Reader,
-    ) -> Result<Vec<FoundItem>, GithubError> {
+    async fn recent(&self, repo: &RepoRef, reader: &Reader) -> Result<Vec<FoundItem>, GithubError> {
         let (owner, name) = (repo.owner(), repo.name());
         let order = format!("state=all&sort=updated&direction=desc&per_page={RECENT}");
         let pulls = format!("/repos/{owner}/{name}/pulls?{order}");
@@ -362,7 +358,7 @@ impl Secrets {
     /// item the token can read.
     async fn numbered(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         reader: &Reader,
         number: u32,
     ) -> Result<Vec<FoundItem>, GithubError> {
@@ -393,7 +389,7 @@ impl Secrets {
     /// the minute's searches are spent.
     async fn searched(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         reader: &Reader,
         query: &str,
     ) -> Result<Vec<FoundItem>, GithubError> {
@@ -425,7 +421,7 @@ impl Secrets {
     /// `fresh`.
     async fn fetch(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         reader: &Reader,
         path: &str,
         shape: Shape,
@@ -437,7 +433,7 @@ impl Secrets {
 }
 
 /// A reply for `repo` with nothing in it, and why.
-fn unavailable(repo: &RepoName, reason: String) -> GitItemSearch {
+fn unavailable(repo: &RepoRef, reason: String) -> GitItemSearch {
     GitItemSearch {
         repo: Some(repo.to_string()),
         items: Vec::new(),

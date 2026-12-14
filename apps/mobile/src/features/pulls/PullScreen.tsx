@@ -13,7 +13,7 @@ import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { readOf } from "@maxhq/shared/pulls/read";
-import { pullUrl } from "@maxhq/shared/pulls/urls";
+import { pullUrl } from "@maxhq/shared/forge/forges";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices } from "../../services";

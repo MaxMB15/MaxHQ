@@ -10,11 +10,11 @@
 //! when the App is set, then every hour.
 
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::guest::TokenReply;
 use maxhq_protocol::ids::{CredentialId, DeviceId};
 use maxhq_protocol::message::ActionOutcome;
@@ -59,78 +59,6 @@ const RECHECK: Duration = Duration::from_secs(60 * 60);
 const RETRY: Duration = Duration::from_secs(5 * 60);
 /// What follows a repository's name in the cache for its webhooks token.
 const HOOKS: &str = "#hooks";
-
-/// A repository on GitHub. Two names are the same repository whatever
-/// their case, as on GitHub.
-#[derive(Clone, Debug)]
-pub struct RepoName {
-    owner: String,
-    name: String,
-}
-
-impl RepoName {
-    /// Reads "owner/name", or a GitHub clone URL such as
-    /// `https://github.com/owner/name.git` or `git@github.com:owner/name`.
-    /// Returns none for anything else, including a URL for another host or
-    /// one carrying a login.
-    pub fn parse(text: &str) -> Option<Self> {
-        let text = text.trim();
-        let path = [
-            "https://github.com/",
-            "ssh://git@github.com/",
-            "git@github.com:",
-        ]
-        .iter()
-        .find_map(|prefix| text.strip_prefix(prefix))
-        .unwrap_or(text);
-        let path = path.strip_suffix('/').unwrap_or(path);
-        let path = path.strip_suffix(".git").unwrap_or(path);
-        let (owner, name) = path.split_once('/')?;
-        let owner_ok = (1..=39).contains(&owner.len())
-            && owner
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        let name_ok = (1..=100).contains(&name.len())
-            && name != "."
-            && name != ".."
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-        (owner_ok && name_ok).then(|| Self {
-            owner: owner.to_owned(),
-            name: name.to_owned(),
-        })
-    }
-
-    /// The account that owns it.
-    pub fn owner(&self) -> &str {
-        &self.owner
-    }
-
-    /// Its name within the account.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The name it's cached and looked up by, the same for any case.
-    pub fn key(&self) -> String {
-        self.to_string().to_ascii_lowercase()
-    }
-}
-
-impl PartialEq for RepoName {
-    fn eq(&self, other: &Self) -> bool {
-        self.owner.eq_ignore_ascii_case(&other.owner) && self.name.eq_ignore_ascii_case(&other.name)
-    }
-}
-
-impl Eq for RepoName {}
-
-impl fmt::Display for RepoName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.owner, self.name)
-    }
-}
 
 /// An installation token for one repository.
 #[derive(Clone, Debug)]
@@ -377,7 +305,7 @@ fn github_credential(device: DeviceId) -> CredentialId {
 
 /// What a token for `repo` is cached under, for its webhooks alone with
 /// `hooks`.
-fn cache_key(repo: &RepoName, hooks: bool) -> String {
+fn cache_key(repo: &RepoRef, hooks: bool) -> String {
     if hooks {
         format!("{}{HOOKS}", repo.key())
     } else {
@@ -596,13 +524,13 @@ impl Secrets {
     /// An installation token that reaches `repo` alone, with W-6's
     /// permissions. A token is reused until [`MARGIN`] before it expires.
     pub async fn github(&self, repo: &str) -> Result<GithubToken, GithubError> {
-        let repo = RepoName::parse(repo).ok_or(GithubError::BadRepo)?;
+        let repo = RepoRef::parse(repo).ok_or(GithubError::BadRepo)?;
         self.token(&repo, false).await
     }
 
     /// An installation token that reaches `repo` alone, with W-6's
     /// permissions, or with `hooks` only to manage its webhooks.
-    async fn token(&self, repo: &RepoName, hooks: bool) -> Result<GithubToken, GithubError> {
+    async fn token(&self, repo: &RepoRef, hooks: bool) -> Result<GithubToken, GithubError> {
         self.kept_token(repo, hooks).await.map(|(token, _)| token)
     }
 
@@ -610,7 +538,7 @@ impl Secrets {
     /// minted now.
     async fn kept_token(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         hooks: bool,
     ) -> Result<(GithubToken, bool), GithubError> {
         let github = &self.inner.github;
@@ -639,7 +567,7 @@ impl Secrets {
 
     /// Stops reusing `token`, which [`Secrets::token`] gave for `repo` and
     /// `hooks`, so the next ask mints another. One minted since stays.
-    fn drop_token(&self, repo: &RepoName, hooks: bool, token: &GithubToken) {
+    fn drop_token(&self, repo: &RepoRef, hooks: bool, token: &GithubToken) {
         let mut cache = lock(&self.inner.github.cache);
         let key = cache_key(repo, hooks);
         if cache
@@ -654,7 +582,7 @@ impl Secrets {
     /// a change since `etag`, and how long GitHub asks a poller to wait.
     pub async fn github_poll<T: DeserializeOwned>(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         path: &str,
         etag: Option<&str>,
     ) -> Result<(Fetched<T>, Option<Duration>), GithubError> {
@@ -668,7 +596,7 @@ impl Secrets {
     async fn mint(
         &self,
         app: &App,
-        repo: &RepoName,
+        repo: &RepoRef,
         hooks: bool,
     ) -> Result<GithubToken, GithubError> {
         let api = &self.inner.github.api;
@@ -700,7 +628,7 @@ impl Secrets {
             minted => minted?,
         };
         let reaches = match minted.repositories.as_deref() {
-            Some([only]) => RepoName::parse(&only.full_name).as_ref() == Some(repo),
+            Some([only]) => RepoRef::parse(&only.full_name).as_ref() == Some(repo),
             _ => false,
         };
         if !reaches {
@@ -833,7 +761,7 @@ impl Secrets {
             let jwt = app.jwt(self.now())?;
             let listing = api.mint(&jwt, installation.id, Scope::Listing).await?;
             for name in api.installation_repos(&listing.token).await? {
-                let Some(repo) = RepoName::parse(&name) else {
+                let Some(repo) = RepoRef::parse(&name) else {
                     continue;
                 };
                 if seen.installations.insert(repo.key(), reach).is_none() {

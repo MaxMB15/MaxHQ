@@ -19,7 +19,7 @@ use maxhq_protocol::Secret;
 use serde_json::Value;
 
 use super::api::{Fetched, Paced};
-use super::{lock, GithubError, RepoName};
+use super::{lock, GithubError, RepoRef};
 use crate::secrets::Secrets;
 
 /// The most replies kept.
@@ -209,7 +209,7 @@ impl Reader {
 impl Secrets {
     /// How to read `repo`: with the App where it reaches the repo, and with
     /// `gh` where the device has no App or the App isn't installed there.
-    pub(super) async fn reader(&self, repo: &RepoName) -> Result<Reader, GithubError> {
+    pub(super) async fn reader(&self, repo: &RepoRef) -> Result<Reader, GithubError> {
         match self.github(&repo.to_string()).await {
             Ok(token) => Ok(Reader::App(token.value)),
             Err(app @ (GithubError::NoApp | GithubError::NotInstalled(_))) => Ok(Reader::Gh(app)),
@@ -228,7 +228,7 @@ impl Secrets {
     /// says of it.
     pub(super) async fn read(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         reader: &Reader,
         path: &str,
         ttl: impl Fn(&Value) -> Duration,
@@ -263,7 +263,7 @@ impl Secrets {
     /// and noting how fast the App may read `repo` now.
     async fn get(
         &self,
-        repo: &RepoName,
+        repo: &RepoRef,
         reader: &Reader,
         path: &str,
         etag: Option<&str>,
@@ -281,7 +281,7 @@ impl Secrets {
 
     /// Notes what a reply on `repo` said of how fast to read, keeping what
     /// it left out from before.
-    fn paced(&self, repo: &RepoName, paced: Paced) {
+    fn paced(&self, repo: &RepoRef, paced: Paced) {
         let mut pacing = lock(&self.inner.github.pacing);
         let kept = pacing.entry(repo.key()).or_default();
         *kept = Paced {

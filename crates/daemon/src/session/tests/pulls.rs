@@ -10,8 +10,9 @@ use maxhq_protocol::pulls::{LinkSource, PullKey, PullState};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::pulls::source::fake::FakePulls;
-use crate::pulls::source::{Branch, CheckRun, CheckRuns, Comment, Pull, Repo, User};
+use crate::pulls::github::fake::FakePulls;
+use crate::pulls::github::rest::{Branch, CheckRun, CheckRuns, Comment, Pull, Repo, User};
+use crate::pulls::source::forges;
 
 /// The watcher's beat.
 const BEAT: Duration = Duration::from_secs(15);
@@ -93,7 +94,7 @@ impl Harness {
     /// Starts the watcher on a fake.
     fn watch(&self) -> Arc<FakePulls> {
         let fake = Arc::new(FakePulls::default());
-        self.sessions.watch_pulls(fake.clone());
+        self.sessions.watch_pulls(forges(fake.clone()));
         fake
     }
 

@@ -22,7 +22,7 @@ import {
 	pullFileEdit,
 } from "@maxhq/shared/pulls/look";
 import { readOf } from "@maxhq/shared/pulls/read";
-import { pullUrl } from "@maxhq/shared/pulls/urls";
+import { pullUrl } from "@maxhq/shared/forge/forges";
 import { formatWhen } from "@maxhq/shared/status/format";
 
 import { useServices } from "../../services";
@@ -103,7 +103,7 @@ export const PullFilesTab = ({ device, pull }: TabProps) => {
 			contentContainerStyle={styles.content}
 			refreshControl={refresh}
 			ListHeaderComponent={
-				<OutLink url={`${pullUrl(pull)}/files`}>{t("Open on GitHub")}</OutLink>
+				<OutLink url={pullUrl(pull, "files")}>{t("Open on GitHub")}</OutLink>
 			}
 			renderItem={({ item }) => <FileRow file={item} />}
 			ListEmptyComponent={

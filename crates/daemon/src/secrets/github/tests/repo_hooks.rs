@@ -8,8 +8,8 @@ use crate::github_events::repo_hooks::{KeptHook, RepoHooks};
 
 const URL: &str = "https://devbox.example.ts.net/maxhq/github/device-1/token-1";
 
-fn repo() -> RepoName {
-    RepoName::parse("octo/maxhq").unwrap()
+fn repo() -> RepoRef {
+    RepoRef::parse("octo/maxhq").unwrap()
 }
 
 /// A rig whose App is set, on an account that granted managing webhooks.

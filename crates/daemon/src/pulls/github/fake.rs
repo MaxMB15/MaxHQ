@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! A [`PullSource`] that answers from what a test puts in it, and keeps
+//! A [`GithubPulls`] that answers from what a test puts in it, and keeps
 //! what it was asked.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use futures::future::BoxFuture;
+use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::MergeMethod;
 
-use super::{
-    CheckRuns, Comment, File, Pacing, Pull, PullSource, RepoSettings, Review, Runs, Statuses,
+use super::rest::{
+    CheckRuns, Comment, File, GithubPulls, Pacing, Pull, RepoSettings, Review, Runs, Statuses,
 };
-use crate::secrets::{GithubError, RepoName, UserToken};
+use crate::secrets::{GithubError, UserToken};
 
 /// How many files one page holds, small so tests reach a second page.
 pub const FILES_PAGE: usize = 2;
@@ -42,9 +43,9 @@ pub struct State {
     pub comments: HashMap<Number, Vec<Comment>>,
     /// Changed files by PR.
     pub files: HashMap<Number, Vec<File>>,
-    /// What [`PullSource::pacing`] says.
+    /// What [`GithubPulls::pacing`] says.
     pub pacing: Pacing,
-    /// What [`PullSource::bot`] says.
+    /// What [`GithubPulls::bot`] says.
     pub bot: Option<String>,
     /// While set, every call fails with it.
     pub failing: Option<GithubError>,
@@ -95,7 +96,7 @@ fn not_found() -> GithubError {
 /// The PR `number` in `repo`, to read or change.
 fn find<'s>(
     state: &'s mut State,
-    repo: &RepoName,
+    repo: &RepoRef,
     number: u64,
 ) -> Result<&'s mut Pull, GithubError> {
     state
@@ -105,11 +106,8 @@ fn find<'s>(
         .ok_or_else(not_found)
 }
 
-impl PullSource for FakePulls {
-    fn open_list<'a>(
-        &'a self,
-        repo: &'a RepoName,
-    ) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
+impl GithubPulls for FakePulls {
+    fn open_list<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
         self.answer(format!("open_list {repo}"), |state| {
             let pulls = state.pulls.get(&repo.key()).into_iter().flatten();
             Ok(pulls.filter(|pull| pull.state == "open").cloned().collect())
@@ -118,7 +116,7 @@ impl PullSource for FakePulls {
 
     fn pull<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Pull, GithubError>> {
         self.answer(format!("pull {repo}#{number}"), |state| {
@@ -128,7 +126,7 @@ impl PullSource for FakePulls {
 
     fn settings<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
     ) -> BoxFuture<'a, Result<RepoSettings, GithubError>> {
         self.answer(format!("settings {repo}"), |state| {
             Ok(state.settings.get(&repo.key()).cloned().unwrap_or_default())
@@ -137,7 +135,7 @@ impl PullSource for FakePulls {
 
     fn branches<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
     ) -> BoxFuture<'a, Result<Vec<String>, GithubError>> {
         self.answer(format!("branches {repo}"), |state| {
             Ok(state.branches.get(&repo.key()).cloned().unwrap_or_default())
@@ -146,7 +144,7 @@ impl PullSource for FakePulls {
 
     fn checks<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<CheckRuns, GithubError>> {
         self.answer(format!("checks {repo}@{sha}"), |state| {
@@ -156,7 +154,7 @@ impl PullSource for FakePulls {
 
     fn statuses<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<Statuses, GithubError>> {
         self.answer(format!("statuses {repo}@{sha}"), |state| {
@@ -166,7 +164,7 @@ impl PullSource for FakePulls {
 
     fn runs<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<Runs, GithubError>> {
         self.answer(format!("runs {repo}@{sha}"), |state| {
@@ -176,7 +174,7 @@ impl PullSource for FakePulls {
 
     fn reviews<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<Review>, GithubError>> {
         self.answer(format!("reviews {repo}#{number}"), |state| {
@@ -190,7 +188,7 @@ impl PullSource for FakePulls {
 
     fn comments<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<Comment>, GithubError>> {
         self.answer(format!("comments {repo}#{number}"), |state| {
@@ -204,7 +202,7 @@ impl PullSource for FakePulls {
 
     fn files<'a>(
         &'a self,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         page: u32,
     ) -> BoxFuture<'a, Result<(Vec<File>, bool), GithubError>> {
@@ -223,7 +221,7 @@ impl PullSource for FakePulls {
     fn merge<'a>(
         &'a self,
         user: &'a UserToken,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         method: MergeMethod,
         sha: &'a str,
@@ -248,7 +246,7 @@ impl PullSource for FakePulls {
     fn approve<'a>(
         &'a self,
         user: &'a UserToken,
-        repo: &'a RepoName,
+        repo: &'a RepoRef,
         number: u64,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>> {
@@ -260,7 +258,7 @@ impl PullSource for FakePulls {
         })
     }
 
-    fn pacing(&self, _: &RepoName) -> Pacing {
+    fn pacing(&self, _: &RepoRef) -> Pacing {
         self.state().pacing
     }
 
@@ -268,7 +266,7 @@ impl PullSource for FakePulls {
         self.state().bot.clone()
     }
 
-    fn forget(&self, repo: &RepoName, number: Option<u64>) {
+    fn forget(&self, repo: &RepoRef, number: Option<u64>) {
         let call = match number {
             Some(number) => format!("forget {repo}#{number}"),
             None => format!("forget {repo}"),

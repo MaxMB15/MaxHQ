@@ -7,25 +7,17 @@
 // read as unknown.
 
 import type { CredentialKind, DeviceId, Project, Timestamp } from "../bindings";
+import { repoOf, sameRepo } from "../forge/forges";
 import { all, type ViewState } from "../view/replica";
 import { pullsDevice } from "./devices";
-import { sameRepo } from "./links";
 
 /** A GitHub App credential. */
 export type GithubApp = Extract<CredentialKind, { type: "github_app" }>;
 
-/**
- * A clone URL on GitHub, such as `https://github.com/owner/name.git`,
- * `git@github.com:owner/name` or `github.com/owner/name`, or a bare
- * "owner/name".
- */
-const CLONE =
-	/^(?:(?:(?:https?|ssh):\/\/)?(?:git@)?github\.com[/:])?([\w-]+)\/([\w.-]+?)(?:\.git)?\/?$/u;
-
 /** A project's repository as "owner/name", or null when it isn't on GitHub. */
 export const projectRepo = (project: Project): string | null => {
-	const match = project.repo ? CLONE.exec(project.repo.trim()) : null;
-	return match ? `${match[1]}/${match[2]}` : null;
+	const repo = repoOf(project.repo);
+	return repo?.forge === "github" ? repo.path : null;
 };
 
 /** The GitHub App a device holds, if it holds one. */
