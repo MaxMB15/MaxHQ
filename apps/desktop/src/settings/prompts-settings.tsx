@@ -113,7 +113,7 @@ const WEEK_MINUTES = 7 * 24 * 60;
 const RESET = cn(SECONDARY, "h-7 px-2.5 text-[12px]");
 
 /** A footer under a group with its Reset to default, and how a save went. */
-const ResetRow = ({
+export const ResetRow = ({
 	onReset,
 	disabled,
 	note,
@@ -304,9 +304,9 @@ const ColorsPart = ({ prefs }: { prefs: PromptPrefs }) => {
 // Times.
 
 /** How a custom time is typed: its unit, and the least and most it takes. */
-type Custom = { readonly unit: string; readonly least: number; readonly most: number };
+export type Custom = { readonly unit: string; readonly least: number; readonly most: number };
 
-const minutes = (least: number, most: number): Custom => ({
+export const minutes = (least: number, most: number): Custom => ({
 	get unit() {
 		return translate("minutes");
 	},
@@ -410,7 +410,7 @@ const CustomNumber = ({
 };
 
 /** A picker of presets with Custom… after them, which turns it into a field. */
-const PresetPick = ({
+export const PresetPick = ({
 	label,
 	value,
 	options,

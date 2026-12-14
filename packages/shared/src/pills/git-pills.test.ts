@@ -3,8 +3,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { DataSource } from "../data/source";
 import type { GitItemRef, GitTarget } from "./draft";
-import { createGitPills, GIT_LOOKUP_DELAY_MS, shownItem, shownItems } from "./git-pills";
+import { createGitPills, GIT_LOOKUP_DELAY_MS, gitFinder, shownItem, shownItems } from "./git-pills";
 
 const item = (number: number): GitItemRef =>
 	({
@@ -58,5 +59,45 @@ describe("createGitPills", () => {
 		expect(shownItems(store.getState(), "see #9")).toEqual([]);
 		store.getState().seed(new Map([["#9", item(9)]]));
 		expect(shownItem(store.getState(), "#9")).toEqual(item(9));
+	});
+});
+
+describe("gitFinder", () => {
+	const nested = { ...item(12), repo: "group/sub/app" } as GitItemRef;
+	const sourceFinding = (items: GitItemRef[]) => {
+		const findGitItems = vi.fn<DataSource["findGitItems"]>(async () => ({
+			repo: null,
+			items,
+			unavailable: null,
+		}));
+		return { source: { findGitItems } as unknown as DataSource, findGitItems };
+	};
+
+	it("looks a nested repo up on the agent's own GitLab host", async () => {
+		const { source, findGitItems } = sourceFinding([nested]);
+		const find = gitFinder(source, "a1", "gitlab.example.com");
+		expect(await find({ repo: "group/sub/app", number: 12 })).toEqual(nested);
+		expect(findGitItems).toHaveBeenCalledWith(
+			"a1",
+			"12",
+			"group/sub/app",
+			"gitlab.example.com"
+		);
+		await find({ repo: null, number: 12 });
+		expect(findGitItems).toHaveBeenLastCalledWith("a1", "12");
+	});
+
+	it("asks nothing for a nested repo without a GitLab host, since GitHub has none", async () => {
+		const { source, findGitItems } = sourceFinding([nested]);
+		expect(await gitFinder(source, "a1")({ repo: "group/sub/app", number: 12 })).toBeNull();
+		expect(findGitItems).not.toHaveBeenCalled();
+		await gitFinder(source, "a1")({ repo: "owner/repo", number: 4 });
+		expect(findGitItems).toHaveBeenCalledWith("a1", "4", "owner/repo");
+	});
+
+	it("keeps the host a pasted link names", async () => {
+		const { source, findGitItems } = sourceFinding([]);
+		await gitFinder(source, "a1", "gitlab.com")({ repo: "g/a", number: 3, host: "code.test" });
+		expect(findGitItems).toHaveBeenCalledWith("a1", "3", "g/a", "code.test");
 	});
 });

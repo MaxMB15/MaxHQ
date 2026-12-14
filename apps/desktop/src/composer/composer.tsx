@@ -24,7 +24,7 @@
 
 import { keep as keepDraft, keptValue, useKept } from "@maxhq/shared/agent-view/kept";
 import { useNow } from "@maxhq/shared/lib/clock";
-import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
+import type { ActionResult } from "@maxhq/shared/data/source";
 import {
 	type HistoryCaret,
 	type HistoryDirection,
@@ -49,12 +49,7 @@ import {
 	encodeFragment,
 	readFragment,
 } from "@maxhq/shared/pills/clipboard";
-import {
-	createGitPills,
-	gitFinder,
-	type GitPillsStore,
-	shownItems,
-} from "@maxhq/shared/pills/git-pills";
+import { createGitPills, type GitPillsStore, shownItems } from "@maxhq/shared/pills/git-pills";
 import {
 	type AgentRef,
 	excerptIds,
@@ -116,7 +111,7 @@ import { useStore } from "zustand";
 import type { DraggedFile } from "@/agent-view/file-drag";
 import { AgentIcon } from "@/agent-view/icons";
 import { askForRequest } from "@/agent-view/request";
-import { useServices, useSteadyView, useView } from "@/app/services";
+import { type Services, useServices, useSteadyView, useView } from "@/app/services";
 import { openNewAgent } from "@/new-agent/store";
 import { agreedSend, pickMode } from "@/settings/auto-consent";
 import { useTerminalActions } from "@/terminal";
@@ -148,7 +143,7 @@ import { agentCommands, type CommandOffers, commandHint } from "@maxhq/shared/co
 import { EXCERPT_BUDGET } from "@maxhq/shared/composer/copies";
 import { pictureExtension, pictureMime } from "@maxhq/shared/composer/images";
 import { isOver, timelineFileOf } from "./file-drop";
-import { GitPillPreview, useGitHover } from "./git-pills";
+import { agentGitFinder, GitPillPreview, useGitHover } from "./git-pills";
 import { ImageNote } from "./image-note";
 import { useComposerNative } from "./native";
 import { useOutputFill } from "./output-pill";
@@ -364,11 +359,11 @@ const placeFragment = (
  * when it's in another. Null when neither lookup finds it.
  */
 const linkedItem = async (
-	source: DataSource,
+	services: Pick<Services, "source" | "view">,
 	agent: AgentId,
 	link: GitLink
 ): Promise<{ readonly text: string; readonly key: string; readonly item: GitItemRef } | null> => {
-	const own = await source.findGitItems(agent, String(link.number)).catch(() => null);
+	const own = await services.source.findGitItems(agent, String(link.number)).catch(() => null);
 	const target: GitTarget =
 		own?.repo != null && sameRepo(own.repo, link.repo)
 			? { repo: null, number: link.number }
@@ -376,7 +371,7 @@ const linkedItem = async (
 	const item =
 		target.repo === null
 			? own?.items.find((each) => each.number === link.number)
-			: await gitFinder(source, agent)(target);
+			: await agentGitFinder(services, agent)(target);
 	if (!item) return null;
 	const named = target.repo === null ? target : { repo: item.repo, number: item.number };
 	return {
@@ -482,7 +477,7 @@ const ComposerBody = ({
 	);
 	const chips = useStore(attachments, (state) => state.chips);
 	const samples = useStore(attachments, (state) => state.samples);
-	const [gitPills] = useState(() => createGitPills(gitFinder(source, agent.id)));
+	const [gitPills] = useState(() => createGitPills(agentGitFinder(services, agent.id)));
 	const hover = useGitHover();
 	/** Names this composer in a copied draft, so a paste here reuses its files. */
 	const [origin] = useState(() => `composer-${Math.random().toString(36).slice(2)}`);
@@ -989,7 +984,7 @@ const ComposerBody = ({
 			const text = markedText(segments);
 			// A pull request or issue picked a while ago goes out as it is now.
 			const shown = shownItems(gitPills.getState(), text);
-			const find = gitFinder(source, agent.id);
+			const find = agentGitFinder(services, agent.id);
 			const gitItems = await refreshGitItems(
 				shown,
 				(item) => find(gitTargetOf(text, item)),
@@ -1259,7 +1254,7 @@ const ComposerBody = ({
 		if (!link || !box) return false;
 		const id = box.insertLink(text.trim());
 		if (id === null) return true;
-		linkedItem(source, agent.id, link).then(
+		linkedItem(services, agent.id, link).then(
 			(found) => {
 				const swapped = editor.current?.swapLink(id, found?.text ?? null) ?? false;
 				if (found && swapped) gitPills.getState().seed(new Map([[found.key, found.item]]));

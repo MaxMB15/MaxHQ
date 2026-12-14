@@ -4,14 +4,16 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "../bindings";
-import { agent, device, entities, link, NOW, workspace } from "../test/build";
-import { githubApp, githubUser, summary } from "../test/pulls";
+import { agent, device, entities, link, NOW, project, workspace } from "../test/build";
+import { githubApp, githubUser, gitlabUser, summary } from "../test/pulls";
 import { applySnapshot } from "../view/replica";
 
 import {
 	githubLoginOn,
 	githubSignIn,
 	pullDevice,
+	pullSignIn,
+	pullSignInReason,
 	pullsDevice,
 	signInDevices,
 	signInReason,
@@ -20,12 +22,16 @@ import {
 const DOES = { transfers: true, tunnels: true, workspaces: true, pulls: true, github_user: true };
 const OFFLINE = { state: "unreachable", reason: "auth failed", last_seen: null } as const;
 
-/** Three devices: mac and box live, old offline. Each has the project "p". */
-const viewWith = (extra: Entity[] = [], over: { boxDoes?: object } = {}) =>
+/**
+ * Three devices: mac and box live, old offline. Each has the project "p",
+ * on a remote `repo` names.
+ */
+const viewWith = (extra: Entity[] = [], over: { boxDoes?: object; repo?: string | null } = {}) =>
 	applySnapshot({
 		seq: 1,
 		entities: [
 			...entities({
+				projects: [{ ...project("p", "P"), repo: over.repo ?? null }],
 				devices: [
 					device({ id: "dev-mac", name: "Mac" }),
 					device({ id: "dev-box", name: "box" }),
@@ -128,6 +134,63 @@ describe("pullsDevice", () => {
 
 	it("is undefined for a project no device has", () => {
 		expect(pullsDevice(viewWith(), "other", NOW)).toBeUndefined();
+	});
+});
+
+describe("pullsDevice for a project on GitLab", () => {
+	const onGitlab = (extra: Entity[]) => viewWith(extra, { repo: "git@gitlab.com:group/app.git" });
+
+	it("takes a device signed in to the host over one with a GitHub App", () => {
+		const view = onGitlab([githubApp("dev-box"), gitlabUser("dev-mac", "gitlab.com")]);
+		expect(pullsDevice(view, "p", NOW)).toBe("dev-mac");
+	});
+
+	it("doesn't count a sign-in to another host", () => {
+		const view = onGitlab([gitlabUser("dev-mac", "gitlab.example.com")]);
+		expect(pullsDevice(view, "p", NOW)).toBe("dev-box");
+	});
+});
+
+describe("pullSignIn", () => {
+	const MR = { repo: "group/app", number: 4, host: "gitlab.com", forge: "gitlab" } as const;
+
+	it("is your GitHub sign-in for a PR on GitHub", () => {
+		const view = viewWith([githubUser("dev-box", "octo")]);
+		expect(pullSignIn(view, NOW, { repo: "o/r", number: 1 })).toEqual(githubSignIn(view, NOW));
+	});
+
+	it("is a live sign-in to the merge request's host that doesn't only read", () => {
+		const view = viewWith([
+			gitlabUser("dev-old", "gitlab.com", { login: "away" }),
+			gitlabUser("dev-mac", "gitlab.com", { read_only: true }),
+			gitlabUser("dev-box", "gitlab.com", { login: "me" }),
+		]);
+		expect(pullSignIn(view, NOW, MR)).toEqual({
+			state: "ready",
+			device: "dev-box",
+			name: "box",
+			login: "me",
+		});
+	});
+
+	it("says when the only one is offline, only reads, or there's none", () => {
+		expect(pullSignIn(viewWith([gitlabUser("dev-old", "gitlab.com")]), NOW, MR)).toMatchObject({
+			state: "offline",
+			device: "dev-old",
+		});
+		const reads = viewWith([gitlabUser("dev-box", "gitlab.com", { read_only: true })]);
+		expect(pullSignIn(reads, NOW, MR)).toEqual({ state: "read_only" });
+		const elsewhere = viewWith([gitlabUser("dev-box", "gitlab.example.com")]);
+		expect(pullSignIn(elsewhere, NOW, MR)).toEqual({ state: "none" });
+	});
+
+	it("words why in the merge request's own terms", () => {
+		expect(pullSignInReason(MR, { state: "none" }, "merge")).toBe(
+			"Sign in to gitlab.com in Settings to merge and approve here."
+		);
+		expect(pullSignInReason({ repo: "o/r", number: 1 }, { state: "none" }, "merge")).toBe(
+			"Sign in to GitHub in Settings to merge here."
+		);
 	});
 });
 

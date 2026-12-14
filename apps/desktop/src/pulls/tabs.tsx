@@ -3,7 +3,8 @@
 
 // The viewer's Files, Checks and Conversation tabs, read only. Files come
 // a page at a time, each with its diff. Checks group as failing, pending,
-// passing and skipped. Replying and line reviews go through GitHub.
+// passing and skipped. Replying and line reviews go through the PR's
+// forge, GitHub or GitLab, whose page each tab links to.
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -16,12 +17,22 @@ import { SECONDARY } from "@/settings/controls";
 import type { PullCheck, PullFile } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { CHECK_GROUPS, CHECK_STATE, checksLabel, FILE_STATUS } from "@maxhq/shared/pulls/look";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage, type PullPage } from "@maxhq/shared/forge/forges";
+import { termsFor } from "@maxhq/shared/forge/terms";
 import { formatWhen } from "@maxhq/shared/status/format";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
 import { ChecksMark, OutLink, PullSize, UnknownChecksBanner } from "./look";
-import { usePullChecks, usePullComments, usePullFiles } from "./queries";
+import { usePull, usePullChecks, usePullComments, usePullFiles } from "./queries";
+
+/**
+ * The shown PR's page on its forge, or a part of it: the page maxd read
+ * once the PR itself is read, else the one its key names.
+ */
+const useShownPage = (shown: ShownPull, page?: PullPage): string => {
+	const pr = usePull(shown.device, shown.key);
+	return pullPage(shown.key, pr.data?.summary.pull, page);
+};
 
 /** A tab's loading line, or its failure in words. */
 const Status = ({ error, what }: { error: Error | null; what: string }) => {
@@ -89,10 +100,12 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 	const { t } = useI18n();
 
 	const files = usePullFiles(shown.device, shown.key);
+	const page = useShownPage(shown, "files");
 	const listed = files.data?.pages.flatMap((page) => page.files);
+	const gitlab = shown.key.forge === "gitlab";
 	return (
 		<div className="flex flex-col gap-3">
-			<OutLink href={pullUrl(shown.key, "files")}>{t("Open on GitHub")}</OutLink>
+			<OutLink href={page}>{termsFor(shown.key).open}</OutLink>
 			{!listed ? (
 				<Status error={files.error} what="files" />
 			) : listed.length === 0 ? (
@@ -100,7 +113,13 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 			) : (
 				<ul aria-label={t("Files")} className="flex flex-col gap-4">
 					{listed.map((file) => (
-						<FileRow key={file.path} file={file} />
+						<FileRow
+							key={file.path}
+							file={file}
+							{...(gitlab
+								? { noPatch: t("GitLab shows no diff for this file.") }
+								: {})}
+						/>
 					))}
 				</ul>
 			)}
@@ -152,9 +171,17 @@ export const PullChecksTab = ({ shown }: { shown: ShownPull }) => {
 	const checks = usePullChecks(shown.device, shown.key);
 	if (!checks.data) return <Status error={checks.error} what="checks" />;
 	const { state, checks: all } = checks.data;
-	if (state === "unknown")
+	const gitlab = shown.key.forge === "gitlab";
+	if (state === "unknown" && !gitlab)
 		return <UnknownChecksBanner repo={shown.key.repo} device={shown.device} />;
-	if (all.length === 0) return <Quiet>{t("No checks on this pull request")}</Quiet>;
+	if (all.length === 0)
+		return (
+			<Quiet>
+				{gitlab
+					? t("No pipeline on this merge request")
+					: t("No checks on this pull request")}
+			</Quiet>
+		);
 	return (
 		<div className="flex flex-col gap-3">
 			<p className="flex items-center gap-1.5 text-[12px] text-secondary-foreground">
@@ -181,15 +208,18 @@ export const PullChecksTab = ({ shown }: { shown: ShownPull }) => {
 	);
 };
 
-/** The PR's conversation, oldest first, with a link to reply on GitHub. */
+/** The PR's conversation, oldest first, with a link to reply on its forge. */
 export const PullConversationTab = ({ shown }: { shown: ShownPull }) => {
 	const { t } = useI18n();
 
 	const comments = usePullComments(shown.device, shown.key);
+	const page = useShownPage(shown);
 	const now = useNow(60_000);
 	return (
 		<div className="flex flex-col gap-3">
-			<OutLink href={pullUrl(shown.key)}>{t("Reply on GitHub")}</OutLink>
+			<OutLink href={page}>
+				{shown.key.forge === "gitlab" ? t("Reply on GitLab") : t("Reply on GitHub")}
+			</OutLink>
 			{!comments.data ? (
 				<Status error={comments.error} what="conversation" />
 			) : comments.data.length === 0 ? (

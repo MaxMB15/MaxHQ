@@ -13,11 +13,10 @@ import { t } from "../i18n";
 
 import type { MergeMethod, PullAction, PullDetail, PullKey, Timestamp } from "../bindings";
 import type { ActionResult, DataSource } from "../data/source";
-import { keyHost, pullHost } from "../forge/forges";
-import { canActAsYou } from "../forge/sign-ins";
+import { pullHost } from "../forge/forges";
 import { errorText } from "../timeline/store";
 import type { ViewState } from "../view/replica";
-import { githubSignIn, type GithubSignIn, signInReason } from "./devices";
+import { type PullSignIn, pullSignIn, pullSignInReason } from "./devices";
 import { devicesWithPull } from "./links";
 
 /** What a merge or an approval came to, for the viewer to show. */
@@ -40,12 +39,19 @@ export const approvedByYou = (pr: PullDetail, login: string): boolean => {
 	return last?.verdict === "approved" && last.commit_sha === pr.summary.pull.head_sha;
 };
 
-/** Why you can't approve the PR from here, or null when you can. */
-export const approveUnavailableReason = (pr: PullDetail, signIn: GithubSignIn): string | null => {
-	const pull = pr.summary.pull;
-	if (pull.state !== "open") return t("This PR isn't open anymore.");
-	if (signIn.state !== "ready") return signInReason(signIn, "approve");
-	if (pull.author.toLowerCase() === signIn.login.toLowerCase()) {
+/**
+ * Why you can't approve the PR from here, or null when you can. `signIn`
+ * is your sign-in on the PR's forge, as {@link pullSignIn} gives it. GitLab
+ * leaves approving your own merge request to each project's settings, so
+ * only GitHub's is refused here.
+ */
+export const approveUnavailableReason = (pr: PullDetail, signIn: PullSignIn): string | null => {
+	const { key, pull } = pr.summary;
+	const gitlab = key.forge === "gitlab";
+	if (pull.state !== "open")
+		return gitlab ? t("This MR isn't open anymore.") : t("This PR isn't open anymore.");
+	if (signIn.state !== "ready") return pullSignInReason(key, signIn, "approve");
+	if (!gitlab && pull.author.toLowerCase() === signIn.login.toLowerCase()) {
 		return t("GitHub doesn't let you approve your own PR.");
 	}
 	if (approvedByYou(pr, signIn.login)) return t("You already approved this commit.");
@@ -54,8 +60,8 @@ export const approveUnavailableReason = (pr: PullDetail, signIn: GithubSignIn): 
 
 /**
  * Why you can't act as yourself on the PR from here, or null when you can:
- * the GitHub sign-in's state for a GitHub PR, and for a merge request
- * whether some device signed in to its host not just to read.
+ * the GitHub sign-in's state for a GitHub PR, and for a merge request that
+ * of the sign-ins to its host that don't only read.
  */
 const actReason = (
 	view: ViewState,
@@ -63,10 +69,8 @@ const actReason = (
 	key: PullKey,
 	action: "merge" | "approve"
 ): string | null => {
-	if ((key.forge ?? "github") === "github") return signInReason(githubSignIn(view, now), action);
-	return canActAsYou(view, key)
-		? null
-		: t("Sign in to {{host}} in Settings to merge and approve here.", { host: keyHost(key) });
+	const signIn = pullSignIn(view, now, key);
+	return signIn.state === "ready" ? null : pullSignInReason(key, signIn, action);
 };
 
 /**

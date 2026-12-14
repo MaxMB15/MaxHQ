@@ -174,9 +174,11 @@ export type GitNumber = Span & GitTarget;
 
 /**
  * `#` and digits at the start of a word, with an `owner/repo` before the
- * `#` for another repo, ending at a space or punctuation.
+ * `#` for another repo, ending at a space or punctuation. A GitLab
+ * project's path nests in groups, `group/sub/app`, up to twenty deep.
  */
-const GIT_NUMBER = /(?<![\p{L}\p{N}_&/#￼-])(?:([\w.-]+\/[\w.-]+))?#(\d{1,9})(?![\p{L}\p{N}_-])/gu;
+const GIT_NUMBER =
+	/(?<![\p{L}\p{N}_&/#￼-])(?:([\w.-]+(?:\/[\w.-]+){1,20}))?#(\d{1,9})(?![\p{L}\p{N}_-])/gu;
 
 /** Every `#123` and `owner/repo#123` in the text outside code, in order. */
 export const gitNumbers = (text: string): GitNumber[] => {

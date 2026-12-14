@@ -8,6 +8,7 @@
 import { t } from "../i18n";
 
 import type { Account, Credential, CredentialKind, DeviceId, Timestamp, Vendor } from "../bindings";
+import { readsGitlab } from "../forge/gitlab-settings";
 import { takesPushes } from "../push/push";
 import { listInWords } from "../status/format";
 import { all, type ViewState } from "../view/replica";
@@ -94,6 +95,23 @@ export const appTargets = (view: ViewState, now: Timestamp): Target[] =>
 		all(view, "device")
 			.map((d) => d.id)
 			.sort((a, b) => deviceName(view, a).localeCompare(deviceName(view, b)))
+	);
+
+/**
+ * The devices that can sign in to a GitLab host: any MaxHQ knows, since
+ * the watcher and `#` read GitLab on the device an agent runs on. One whose
+ * `maxd` is from before GitLab says it needs an update first.
+ */
+export const gitlabTargets = (view: ViewState, now: Timestamp): Target[] =>
+	appTargets(view, now).map((target) =>
+		readsGitlab(view, target.device)
+			? target
+			: {
+					...target,
+					blocked: t("{{name}}'s maxd is too old for this. Update it first.", {
+						name: target.name,
+					}),
+				}
 	);
 
 /**

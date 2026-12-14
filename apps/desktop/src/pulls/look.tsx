@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // How a PR looks wherever it shows: its state as a badge, its checks and
-// review as marks with their words, its size, a link out to GitHub, and
-// the banner for checks the GitHub App can't read yet.
+// review as marks with their words, its size, a link out to its forge,
+// and the banner for checks the GitHub App can't read yet.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 

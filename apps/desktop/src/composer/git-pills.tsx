@@ -7,11 +7,19 @@
 // shade, with a preview on hover. The caret still goes inside, so changing
 // the digits looks the new number up. Keep as text stops drawing a number
 // that means something else, such as a step. The store that looks them up
-// is the shared one in @maxhq/shared/pills/git-pills.
+// is the shared one in @maxhq/shared/pills/git-pills. In a GitLab project
+// `group/sub/app#12` is looked up on the project's own host, as GitLab's
+// references are.
 
-import type { Timestamp } from "@maxhq/shared/bindings";
-import { gitKey, gitNumbers } from "@maxhq/shared/pills/draft";
-import { type GitPillsState, type GitPillsStore, shownItem } from "@maxhq/shared/pills/git-pills";
+import type { AgentId, Timestamp } from "@maxhq/shared/bindings";
+import { agentGitlabHost } from "@maxhq/shared/forge/sign-ins";
+import { type GitItemRef, type GitTarget, gitKey, gitNumbers } from "@maxhq/shared/pills/draft";
+import {
+	gitFinder,
+	type GitPillsState,
+	type GitPillsStore,
+	shownItem,
+} from "@maxhq/shared/pills/git-pills";
 import { middleTruncate } from "@maxhq/shared/pills/label";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseNode } from "@tiptap/pm/model";
@@ -20,6 +28,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 
+import type { Services } from "@/app/services";
 import { Popover, PopoverPopup } from "@/components/ui/popover";
 import { gitFamily, gitIconMask } from "@/pills/pill";
 import { GitItemDetails } from "@/pills/registry";
@@ -27,6 +36,20 @@ import { PREVIEW_DELAY_MS } from "@/pills/shown";
 
 import { markedTextOf, posOf } from "./doc";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+
+/**
+ * Looks up what `agent`'s text names, on its project's GitLab host where
+ * it's on one. The host is read at each lookup, since a GitLab of your own
+ * is known only once a device's sign-in to it arrives.
+ */
+export const agentGitFinder =
+	(services: Pick<Services, "source" | "view">, agent: AgentId) =>
+	(target: GitTarget & { readonly host?: string }): Promise<GitItemRef | null> =>
+		gitFinder(
+			services.source,
+			agent,
+			agentGitlabHost(services.view.getState().view, agent)
+		)(target);
 
 const decorate = (doc: ProseNode, state: GitPillsState): DecorationSet => {
 	const decorations = gitNumbers(markedTextOf(doc)).flatMap((span) => {

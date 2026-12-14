@@ -65,6 +65,7 @@ export const DEVICE_CARDS = [
 	"workspaces",
 	"library",
 	"network",
+	"gitlab-reads",
 	"test-machines",
 ] as const;
 
@@ -84,6 +85,7 @@ export const LOGIN_VIEWS: readonly LoginView[] = [
 	"cursor",
 	"openrouter",
 	"github",
+	"gitlab",
 ];
 
 /** A project's tabs in Settings. */

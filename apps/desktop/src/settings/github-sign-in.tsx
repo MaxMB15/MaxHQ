@@ -91,7 +91,7 @@ const SignedIn = ({ signIn }: { signIn: Exclude<GithubSignIn, { state: "none" }>
 };
 
 /** Opens GitHub's page for a code once, when the code first shows. */
-const useOpenOnce = (code: { userCode: string; verificationUri: string } | null) => {
+export const useOpenOnce = (code: { userCode: string; verificationUri: string } | null) => {
 	const opened = useRef<string | null>(null);
 	const userCode = code?.userCode ?? null;
 	const url = code?.verificationUri ?? null;
