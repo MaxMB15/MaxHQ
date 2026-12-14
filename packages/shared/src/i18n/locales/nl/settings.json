@@ -1435,5 +1435,17 @@
 	"Agent status on {{name}}": "Agentstatus op {{name}}",
 	"Background commands it didn't mark": "Achtergrondopdrachten die het niet markeerde",
 	"Left running by default": "Standaard Blijft draaien",
-	"Context window, {{text}} used. {{compacts}}": "Contextvenster, {{text}} gebruikt. {{compacts}}"
+	"Context window, {{text}} used. {{compacts}}": "Contextvenster, {{text}} gebruikt. {{compacts}}",
+	"Which runner should the login test use?": "Welke runner moet de logintest gebruiken?",
+	"Plug your iPhone into this Mac": "Sluit je iPhone aan op deze Mac",
+	"Green and orange by default": "Standaard groen en oranje",
+	"Preview": "Voorbeeld",
+	"seconds": "seconden",
+	"Type a whole number.": "Typ een heel getal.",
+	"Pick from {{least, number}} to {{most, number}}.": "Kies van {{least, number}} tot {{most, number}}.",
+	"OK": "OK",
+	"Remove {{time}}": "{{time}} verwijderen",
+	"Action timing": "Timing van acties",
+	"Kept by each device's maxd": "Bewaard door de maxd van elk apparaat",
+	"Connect a device to change these.": "Verbind een apparaat om deze te wijzigen."
 }

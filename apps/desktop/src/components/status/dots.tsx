@@ -119,9 +119,10 @@ const Mark = ({
 				/>
 			);
 		case "badge":
+			// The pulse rings in the dot's own color.
 			return dot(
 				"animate-needs-you",
-				{ backgroundColor: tone },
+				{ backgroundColor: tone, "--pulse": tone } as CSSProperties,
 				<span className="absolute -top-1 -right-[5px] size-[7px] rounded-full border-[1.5px] border-(--dot-surface,var(--sidebar)) bg-foreground-strong" />
 			);
 		case "ring":

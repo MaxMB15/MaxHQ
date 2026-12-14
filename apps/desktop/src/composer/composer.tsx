@@ -33,6 +33,7 @@ import {
 	stepHistory,
 } from "@maxhq/shared/composer/history";
 import type {
+	Activity,
 	Agent,
 	AgentId,
 	AttachmentId,
@@ -91,6 +92,8 @@ import { localSpeed } from "@maxhq/shared/local-models/running";
 import { runningLabel, terminalButton } from "@maxhq/shared/terminal/button";
 import { supportsTerminals, terminalsOf } from "@maxhq/shared/terminal/select";
 import { agentKind, agentKindName } from "@maxhq/shared/status/agent-kind";
+import { isPutOff, openActions, waitsOnAction } from "@maxhq/shared/actions/actions";
+import { ACTION_CARD_WORDS, openStripText, waitsStripText } from "@maxhq/shared/actions/card";
 import { errorText } from "@maxhq/shared/timeline/store";
 import { draggedName } from "@maxhq/shared/ui/rows";
 import { noteCopyName, notePillBlocked, notesReach, shownTitle } from "@maxhq/shared/view/notes";
@@ -105,7 +108,7 @@ import {
 	type VisualTransfer,
 	writeVisualTransfer,
 } from "@maxhq/shared/visuals/transfer";
-import { Clock, StickyNote, TextQuote, Upload } from "lucide-react";
+import { ClipboardCheck, Clock, StickyNote, TextQuote, Upload } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 
@@ -407,6 +410,34 @@ export const Composer = ({
 	);
 };
 
+/**
+ * The strip over the composer while an action waits on you: what it means
+ * for a message, and a way to its card.
+ */
+const ActionStrip = ({ text, onGo }: { text: string; onGo: () => void }) => {
+	useI18n();
+	return (
+		<div
+			data-action-strip=""
+			className="flex h-[30px] items-center gap-2 border-b border-secondary px-3 text-[11.5px] text-muted-foreground"
+		>
+			<ClipboardCheck
+				aria-hidden
+				className="size-3 shrink-0 text-prompt-action"
+				strokeWidth={2.2}
+			/>
+			<button
+				type="button"
+				className="shrink-0 cursor-pointer rounded-[4px] font-medium text-prompt-action-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+				onClick={onGo}
+			>
+				{ACTION_CARD_WORDS.goTo}
+			</button>
+			<span className="truncate">{text}</span>
+		</div>
+	);
+};
+
 const ComposerBody = ({
 	agent,
 	device,
@@ -432,12 +463,17 @@ const ComposerBody = ({
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const kind = agentKind(agent, view.tables.account);
 	const where = deviceName(view, device);
-	const turn = turnOf(agent.activity);
+	// An agent that only waits on an action you do isn't in a turn, so a
+	// message goes in at once and the action stays open.
+	const onAction = waitsOnAction(view, agent);
+	const activity: Activity = onAction ? { state: "idle" } : agent.activity;
+	const turn = turnOf(activity);
 	const { busySend } = useTypingPrefs();
 	const link = linkForDevice(view, device);
 	const remote = link !== undefined && link.route.type !== "local";
 	const linkDown = remote && link.state.state !== "connected";
 	const now = useNow(PILL_CLOCK_MS);
+	const actions = openActions(view, agent.id).filter((event) => !isPutOff(event, now));
 
 	const [attachments] = useState(
 		() =>
@@ -1484,7 +1520,7 @@ const ComposerBody = ({
 							<Clock aria-hidden className="size-3 shrink-0" strokeWidth={2.2} />
 							<button
 								type="button"
-								className="shrink-0 cursor-pointer rounded-[4px] font-medium text-status-ready-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+								className="shrink-0 cursor-pointer rounded-[4px] font-medium text-prompt-question-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 								onClick={() =>
 									askForRequest(
 										agent.id,
@@ -1510,13 +1546,29 @@ const ComposerBody = ({
 							</span>
 						</div>
 					)}
+					{turn !== "prompt" && actions[0] ? (
+						<ActionStrip
+							text={
+								onAction
+									? waitsStripText(
+											agentKindName(
+												agent,
+												view.tables.account,
+												view.tables.model_server
+											)
+										)
+									: openStripText(actions.length)
+							}
+							onGo={() => askForRequest(agent.id, actions[0]?.id ?? null)}
+						/>
+					) : null}
 					{shell.field}
 					<PromptEditor
 						ref={editor}
 						native={native}
 						gitPills={gitPills}
 						label={translate("Message {{title}}", { title: agent.title })}
-						placeholder={placeholderFor(agent.activity, agent.title, where)}
+						placeholder={placeholderFor(activity, agent.title, where)}
 						menuAttributes={pillMenu.attributes}
 						commandHint={hint === null ? null : { text: draft.text, hint }}
 						initial={initial}

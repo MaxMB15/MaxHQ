@@ -8,6 +8,7 @@ Copyright (c) 2026 Max Boksem
 How to start an agent, talk to it, answer what it asks, and keep track of many at once.
 
 ## Start an agent
+
 <!-- id: agents-composer/start -->
 <!-- covers: view/agent shortcut/new-agent shortcut/start-the-agent-in-the-new-agent-form settings/device/new-agents -->
 
@@ -22,6 +23,7 @@ Press ⌘N, or click **New agent** at the foot of the sidebar or in a project's 
 When you leave the place open, MaxHQ picks the device with the most free CPU and memory. A device's **New agents you don't place** setting, under **Placement** in its **New agents** card, can make it preferred.
 
 ## Pick a mode
+
 <!-- id: agents-composer/modes -->
 <!-- covers: settings/device/new-agents -->
 
@@ -36,6 +38,7 @@ The mode says what an agent may do without asking you. Pick it in the New agent 
 Each device sets the **Default mode** for new agents in its **New agents** card. It's Auto on a Mac and Full access on Windows and Linux until you change it. Running agents keep theirs.
 
 ## Set how hard an agent thinks
+
 <!-- id: agents-composer/effort -->
 <!-- covers: settings/device/new-agents -->
 
@@ -48,6 +51,7 @@ A change applies from the next message you send. Only agents MaxHQ holds have it
 New agents start at the level their device sets. To change that, open the device's tab in Settings, under **Devices and phones**, and use **Claude Code effort** or **Codex effort** in its **New agents** card. **Settings** on the device's page opens the same tab.
 
 ## Pick when an agent compacts
+
 <!-- id: agents-composer/compact-at -->
 <!-- covers: settings/device/new-agents -->
 
@@ -58,6 +62,7 @@ Right-click the agent, or open the **More** menu in its header, and pick **Compa
 Only Claude Code and Codex agents MaxHQ holds have it, not Cursor agents, sub-agents or sessions started in a terminal. Each device sets the default per vendor with **Claude Code compacts at** and **Codex compacts at** in its **New agents** card.
 
 ## Send a message
+
 <!-- id: agents-composer/send -->
 <!-- covers: shortcut/send-or-queue-while-the-agent-works shortcut/send-at-once-to-steer-the-agent shortcut/new-line shortcut/bring-back-an-earlier-message-with-the-caret-at-the-start settings/composer -->
 
@@ -75,6 +80,7 @@ With the caret at the start, the Up and Down arrows bring back earlier messages.
 Under **Typing** on the same page, **Check spelling** underlines misspelled words in the composer and in notes, and **Correct spelling automatically** lets macOS fix words as you type. It's only on macOS, and grayed out on Windows and Linux.
 
 ## Change or send a queued message
+
 <!-- id: agents-composer/queue -->
 <!-- covers: shortcut/edit-the-last-queued-message-from-an-empty-composer -->
 
@@ -87,6 +93,7 @@ A queued message waits above the composer with "Queued, sends when this turn end
 When the agent waits on an approval or a question, the composer reads "Queue a message for after this turn". **Send now** (⌘Enter) skips what's waiting and sends your message now. **Go to the request** scrolls to the card.
 
 ## Add context with pills
+
 <!-- id: agents-composer/pills -->
 
 Type a trigger in the composer to pick something, and it goes in as a pill the agent can read.
@@ -100,6 +107,7 @@ To quote part of a conversation, select the text and choose **Add to chat**.
 A message that starts with `!` runs as a shell command instead, and `!!` keeps it from the agent. See [Terminals](terminals.md).
 
 ## Give an agent control with a pill
+
 <!-- id: agents-composer/control-pills -->
 
 An agent pill in the composer ends in its level, Read or Control. The words just before it suggest one: after "summarize" the pill stays Read, and after "tell" or "take over" it turns to Control. Click the level to change it.
@@ -119,6 +127,7 @@ Return doesn't answer the box, so a quick send can't give control by mistake. If
 While control holds, the holder's header shows a chip such as Controls Release notes, and the other agent's shows Controlled by Planner. Click a chip for since when and until when, Take back control, and Open the other agent. The chip on the controlled agent also opens Who can reach this agent. See [Permissions](permissions.md).
 
 ## Attach files and pictures
+
 <!-- id: agents-composer/attach -->
 <!-- covers: shortcut/attach-files -->
 
@@ -131,6 +140,7 @@ Give an agent files, folders or pictures along with your message.
 The attachments show above the text, and go with the next message you send. A queued message keeps its attachments.
 
 ## Fit pictures for agents
+
 <!-- id: agents-composer/pictures -->
 <!-- covers: settings/device/pictures settings/composer -->
 
@@ -141,15 +151,16 @@ To change it, open a device in Settings and find **Pictures**. Each device keeps
 - **Fit pictures for agents** is on by default. Off sends each picture as it came, and an agent may refuse a big one.
 - **Each vendor's limits** has a long edge and a size cap for Claude Code, Codex, Cursor, Cloud services (Claude Code on a service such as OpenRouter), Local models (Claude Code on a model server you run) and Other agents. **Default** uses the number the vendor documents, or 2,000 px and 3.75 MB where it names none.
 
-| Vendor | Long edge | Size cap |
-| --- | --- | --- |
-| Claude Code | 2,576 px | 3.75 MB |
-| Codex | 2,048 px | 3.75 MB |
-| Everything else | 2,000 px | 3.75 MB |
+| Vendor          | Long edge | Size cap |
+| --------------- | --------- | -------- |
+| Claude Code     | 2,576 px  | 3.75 MB  |
+| Codex           | 2,048 px  | 3.75 MB  |
+| Everything else | 2,000 px  | 3.75 MB  |
 
 iPhone photos are often HEIC, which only a Mac reads. On a Mac, **Convert HEIC photos to JPEG** under **Composer** in Settings turns one you attach for an agent on Linux or Windows into a JPEG before it uploads. It's on by default.
 
 ## Zoom into a picture
+
 <!-- id: agents-composer/zoom -->
 
 Click a picture in a conversation to see it whole over the window. It zooms and pans as in Preview, and so does a picture open in a file pane.
@@ -163,6 +174,7 @@ Click a picture in a conversation to see it whole over the window. It zooms and 
 A picture zooms from 10% to 800%.
 
 ## Answer an approval card
+
 <!-- id: agents-composer/approval -->
 <!-- covers: shortcut/pick-the-main-option-on-an-approval-card-with-focus -->
 
@@ -176,6 +188,7 @@ To turn it down and say why, type in **Reason for denying** (or **Reason for dec
 The card then reads **Request allowed** or **Request turned down**. For a session started in a terminal, answer in the terminal; MaxHQ can't answer a session it doesn't hold.
 
 ## Answer a question
+
 <!-- id: agents-composer/question -->
 <!-- covers: shortcut/pick-that-option-on-a-question-card-with-focus -->
 
@@ -190,6 +203,7 @@ To skip the questions, click **Dismiss**. That stops the turn too.
 When Claude Code proposes a plan, it shows as a **Proposed plan** card.
 
 ## Stop a turn or an agent
+
 <!-- id: agents-composer/stop -->
 <!-- covers: shortcut/stop-the-agent-s-turn -->
 
@@ -200,6 +214,7 @@ To end the agent's process, open the **More** menu in its header and pick **Stop
 The same menu can copy the session ID, **Export as Markdown…** or **Copy as Markdown**, and **Delete agent**.
 
 ## Work through what needs you
+
 <!-- id: agents-composer/inbox -->
 <!-- covers: shortcut/open-the-next-agent-waiting-on-you shortcut/settle-and-go-to-the-next-agent-waiting-or-settle-the-picked-ones shortcut/pin-or-unpin-the-chosen-agents shortcut/undo-the-last-change-while-its-notice-shows settings/device/inbox -->
 
@@ -217,6 +232,7 @@ Right-click an agent, or click its **⋯**, for **Settle**, **Snooze**, **Pin**,
 Agents with no activity settle on their own after **Auto-settle after** days, set per device in its **Inbox** card. The switch **Auto-settle when idle** turns that off for one agent.
 
 ## Read what an agent is doing
+
 <!-- id: agents-composer/status -->
 <!-- covers: settings/device/inbox tool/wait_on tool/post_update -->
 
@@ -231,24 +247,35 @@ Claude Code and Codex agents get two tools of their own for this, which need no 
 An agent with an update counts on the bell and the badge until you open it, while **Updates** is picked under **Badge** in Settings. A command the agent runs in the background without marking it counts as left running. To have such commands keep it **Waiting**, set **Background commands it didn't mark** to **Waiting** under **Agent status** in the device's **Inbox** card.
 
 ## Do what an agent asks of you
+
 <!-- id: agents-composer/actions -->
 <!-- covers: tool/request_action -->
 
 Sometimes an agent needs you to do something outside the chat: plug a phone into a computer, type an IP address or a password, or sign in somewhere. It asks with **Ask the user to do something**, a tool every agent has that needs no permission. The ask shows as an **Action for you** card in its conversation, in **Needs you** after the questions, in the bell, and as a notification on your computer and phones. The card says what to do, why, which machine to do it on, and the steps.
 
-- **Done** tells the agent, with a note if you add one. When the card asks for a value, type it first: an address, a URL, a path, a number or plain text is checked as you type.
-- **Can't do this** tells the agent why, and it finds another way.
-- **Later** puts the action off until a time you pick. It leaves the badge, and comes back with one reminder.
+- **Done** tells the agent. **Add a note** opens a box for anything it should know, and Enter sends both. When the card asks for a value, type it first: an address, a URL, a path, a number or plain text is checked as you type, and the button reads **Send**.
+- **Can't do this** asks why, then tells the agent, and it finds another way.
+- **Later** puts the action off by 15 minutes, 1 hour, 3 hours or until tomorrow at 9:00. It leaves the badge and ⌘J, folds under **Later** in **Needs you**, and comes back with one reminder. **Bring it back** on the card ends it early.
+- **Dismiss**, or Esc with the card focused, closes a required action without an answer. The agent hears with your next message.
+
+With the card focused, Enter is Done. An action on another machine names it, such as "On build-box", and one a sub-agent asked says which. After a reminder the card says when it reminded you and when the next one comes.
+
+In **Needs you**, actions come after the questions, one row per agent with its age, such as "To do · 12m", or "2 to do" when it asked for two. A new action's row pulses for its first 30 minutes, then stays still. An optional action's row shows the time left. The agent's own row gets a **To do** chip, even while it works on.
+
+While an agent waits on an action, a strip above its composer says so, with **Go to the action**. A message you send goes in at once as a new turn, and the action stays open, so the composer offers no Send now.
+
+Once an action ends, its card folds to one line, such as "Done: Plug your iPhone into this Mac · MaxHQ saw an iPhone 16 Pro on USB". If your answer arrives after one from another device, the card says so, such as "Done on another device, 2 min ago".
 
 Most actions are required: the agent ends its turn and waits, which costs nothing, and MaxHQ wakes it when you act. If you type a value within a minute of the ask, it lands in the same turn. A required action reminds you after 30 minutes and after 4 hours. If nobody does it within 3 days, it closes quietly, and the agent hears with your next message.
 
-An optional action names what the agent does without it, such as "use the emulator", and when. The card counts down. **Use the fallback now** sends the agent ahead, and **Wait for me** makes it required. When the time runs out, MaxHQ wakes the agent to take its fallback, and **Done** still reaches it for a day after.
+An optional action names what the agent does without it, such as "use the emulator", and when. The card counts down with a thin bar. **Use the fallback now**, or Esc, sends the agent ahead, and **Wait for me** makes it required. When the time runs out, MaxHQ wakes the agent to take its fallback, and **Done anyway** on the folded card still reaches it for a day after.
 
 When MaxHQ can see the result itself, such as an iPhone or an Android phone on USB, a test host that's ready, a port that answers or a file that exists, it looks every few seconds and finishes the action for you. A password or key you type never goes into the chat: MaxHQ writes it to a file only your user can read, tells the agent where it is, and deletes it when the agent stops or after 24 hours.
 
-An action closes when its agent withdraws it, stops or is settled, and when you stop the turn that asked it. Each of these timings is a setting of the agent's device, and the cards' colors are settings of the app.
+An action closes when its agent withdraws it, stops or is settled, and when you stop the turn that asked it. Each of these timings is a setting of the agent's device, and the cards' colors are settings of the app, both under **Prompts** in Settings › Notifications.
 
 ## Snooze an agent
+
 <!-- id: agents-composer/snooze -->
 <!-- covers: settings/sidebar -->
 
@@ -271,6 +298,7 @@ Snoozed agents wait on the **Snoozed** shelf. **Wake** brings one back early.
 To change the options, open Settings, then **Chat and agents**, and in the **Sidebar** card edit **Snooze options** under **Shelves**. Each option is a time from now, up to 30 days, or a time of day today, tomorrow or on a weekday, which means the next one after today. The menu holds up to eight. **Add option** adds one and **Reset to defaults** brings back the list above. In the same card, **Working shelf** decides whether to **Fold busy agents into a Working shelf**; they come back to the top when they need you.
 
 ## Keep going after a usage limit
+
 <!-- id: agents-composer/limit -->
 <!-- covers: settings/device/new-agents settings/device/inbox -->
 
@@ -285,6 +313,7 @@ Each device sets the default per vendor under **Usage limits** in its **New agen
 While an agent waits, the composer reads "Queue a message for when the limit resets".
 
 ## Move an agent to another device
+
 <!-- id: agents-composer/move -->
 
 Move an agent when another device suits the work better, such as devbox for a long build.
@@ -296,6 +325,7 @@ Move an agent when another device suits the work better, such as devbox for a lo
 Only a summary of the conversation carries over. The new agent's pane opens once it starts.
 
 ## Take over a terminal session
+
 <!-- id: agents-composer/take-over -->
 
 An agent you started in a terminal shows in MaxHQ, but MaxHQ only follows along. Take it over to drive it from MaxHQ instead.
@@ -308,6 +338,7 @@ MaxHQ stops the session in the terminal and carries on with it here. When the te
 Only Claude Code and Codex sessions can be taken over, and the device's maxd needs to be recent enough. On a sub-agent, **Take over** takes over its lead's session.
 
 ## Work in panes and splits
+
 <!-- id: agents-composer/panes -->
 <!-- covers: shortcut/split-right shortcut/split-down shortcut/maximize-or-restore-the-pane shortcut/close-the-tab shortcut/reopen-the-last-closed-tab shortcut/next-tab shortcut/previous-tab shortcut/show-the-tab-at-that-place-9-for-the-last shortcut/move-to-the-pane-on-that-side -->
 
@@ -322,6 +353,7 @@ Each agent, note, file or visual you open is a tab in a pane, and you can split 
 Right-click a tab for **Float**, **Split right**, **Split down**, **Close others** and more. A floating pane has **Dock this pane** to put it back.
 
 ## Find in a conversation
+
 <!-- id: agents-composer/find -->
 <!-- covers: shortcut/find-in-the-conversation shortcut/next-or-previous-match shortcut/close-find -->
 
@@ -334,6 +366,7 @@ Press ⌘F in an agent's pane to search its conversation.
 The **Next match** and **Previous match** buttons beside the field do the same as Enter and Shift-Enter. To find an agent rather than words inside one, use **Filter** at the top of the sidebar (⌥⌘F).
 
 ## Open an agent's folder in an editor
+
 <!-- id: agents-composer/open-in -->
 <!-- covers: settings/open-in -->
 
@@ -348,6 +381,7 @@ To choose the editor, open Settings, then **Chat and agents**, and pick a **Defa
 The same editor opens files from file rows.
 
 ## Let an agent show you things
+
 <!-- id: agents-composer/tools-show -->
 <!-- covers: tool/send_attachments tool/open_file tool/show_visual tool/read_agent -->
 
@@ -361,6 +395,7 @@ MaxHQ gives each agent a few tools of its own. These need no permission.
 Claude Code sees these tools in an MCP server named maxhq. Codex sees them with a maxhq_ prefix, such as maxhq_open_file.
 
 ## Let an agent run other agents
+
 <!-- id: agents-composer/tools-run-agents -->
 <!-- covers: tool/list_targets tool/list_agents tool/start_agent tool/send_agent tool/wait_agent tool/interrupt_agent tool/move_agent -->
 
@@ -383,6 +418,7 @@ Settling an agent also settles the agents it started, and the ones they started,
 Settings, then **Permissions**, sets what new permissions allow, such as how deep agents may nest and how many run at once.
 
 ## Let an agent schedule tasks
+
 <!-- id: agents-composer/tools-tasks -->
 <!-- covers: tool/schedule_task tool/list_tasks tool/delete_task tool/run_task_now -->
 
@@ -396,6 +432,7 @@ An agent allowed to run agents can also set up work that starts later on its own
 You can see and change scheduled tasks in Settings, under **Their own views**, in **Scheduled tasks**.
 
 ## Let an agent work with pull requests
+
 <!-- id: agents-composer/tools-pull-requests -->
 <!-- covers: tool/link_pull_request tool/unlink_pull_request tool/list_pull_requests tool/watch_pull_request tool/unwatch_pull_request -->
 
@@ -407,6 +444,7 @@ Agents can tie themselves to pull requests and follow them, with no permission n
 - **Stop watching a pull request** ends that.
 
 ## Let an agent test on a leased machine
+
 <!-- id: agents-composer/tools-test-machines -->
 <!-- covers: tool/list_test_hosts tool/lease_open tool/lease_run tool/lease_screenshot tool/lease_install tool/lease_pair tool/lease_close -->
 
@@ -420,6 +458,7 @@ An agent can borrow a test machine, such as an iOS Simulator, an Android emulato
 - **End a lease** gives the machine back.
 
 ## Let an agent keep notes
+
 <!-- id: agents-composer/tools-notes -->
 <!-- covers: tool/list_notes tool/read_note tool/create_note tool/edit_note -->
 

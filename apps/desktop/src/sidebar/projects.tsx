@@ -15,10 +15,21 @@
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { Menu } from "@base-ui/react/menu";
-import { Ellipsis } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronRight, ClipboardCheck, Ellipsis } from "lucide-react";
+import { useMemo, useState } from "react";
 
-import { openAgent } from "@/app/open-agent";
+import { goToWaiting, openAgent } from "@/app/open-agent";
+import { usePromptPrefs } from "@/app/prompt-prefs";
+import {
+	ACTION_WORDS,
+	fallbackLeft,
+	leftText,
+	markOf,
+	pulses,
+	waitedText,
+} from "@maxhq/shared/actions/actions";
+import { useNow } from "@maxhq/shared/lib/clock";
+import { formatClock } from "@maxhq/shared/status/format";
 import { useServices, useUi, useView } from "@/app/services";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import type { Timestamp } from "@maxhq/shared/bindings";
@@ -34,7 +45,8 @@ import { projectRuns } from "@maxhq/shared/workflow/select";
 import {
 	hiddenProjectList,
 	inboxSections,
-	needsYou,
+	needsYouList,
+	type NeedsYouItem,
 	type ProjectGroup,
 	projectGroups,
 } from "@maxhq/shared/view/select";
@@ -221,52 +233,168 @@ const Group = ({
 	);
 };
 
-/** The green box listing every agent that waits on you. Hidden when none do. */
+/** One row of the box: an agent and what it waits on you for. */
+const NeedsYouRow = ({
+	item,
+	now,
+	first,
+	putOff = false,
+}: {
+	item: NeedsYouItem;
+	now: Timestamp;
+	first: boolean;
+	/** Set for an action you put off, which says when it comes back. */
+	putOff?: boolean;
+}) => {
+	const { t } = useI18n();
+	const services = useServices();
+	const pulseMinutes = usePromptPrefs((p) => p.pulseMinutes);
+	const action = item.kind === "action";
+	const oldest = item.actions[0];
+	const left = oldest ? fallbackLeft(oldest, now) : null;
+	const until = oldest ? (markOf(oldest)?.clock.later_until ?? null) : null;
+	const caller = item.agent.parent
+		? services.view.getState().view.tables.agent.get(item.agent.parent)?.title
+		: undefined;
+	const hover = [
+		...item.actions.map((event) => event.summary),
+		...(caller ? [t("For {{caller}}", { caller })] : []),
+	].join("\n");
+	const word = putOff
+		? until !== null
+			? t("until {{time}}", { time: formatClock(until) })
+			: item.ask
+		: action
+			? left !== null
+				? leftText(left)
+				: `${item.ask} · ${oldest ? waitedText(oldest, now) : ""}`
+			: item.ask;
+	return (
+		<button
+			type="button"
+			title={hover || undefined}
+			onClick={() => {
+				openAgent(services, item.agent.id);
+				goToWaiting(services, item.agent.id, item.attention?.id ?? null);
+			}}
+			onPointerDown={(e) => pressAgent(services, item.agent, e.nativeEvent)}
+			className={cn(
+				"flex h-6 items-center gap-2 rounded-md px-1.5 text-left hover:bg-prompt-question/12",
+				first && "bg-prompt-question/12"
+			)}
+		>
+			{action ? (
+				<ClipboardCheck
+					aria-hidden
+					size={12}
+					strokeWidth={2.2}
+					className={cn(
+						"size-3 shrink-0 rounded-[3px] text-prompt-action [--pulse:var(--prompt-action)]",
+						!putOff &&
+							oldest &&
+							pulses(oldest, now, pulseMinutes) &&
+							"animate-needs-you",
+						putOff && "opacity-60"
+					)}
+				/>
+			) : (
+				<span
+					aria-hidden
+					className="size-[9px] shrink-0 animate-needs-you rounded-full bg-prompt-question"
+				/>
+			)}
+			<span
+				className={cn(
+					"min-w-0 flex-1 truncate text-[12.5px]",
+					putOff ? "text-muted-foreground" : "text-foreground-strong"
+				)}
+			>
+				{item.agent.title}
+			</span>
+			<span
+				className={cn(
+					"shrink-0 text-[11px] tabular-nums",
+					putOff
+						? "text-muted-foreground"
+						: action
+							? "text-prompt-action-text"
+							: "text-prompt-question-text"
+				)}
+			>
+				{word}
+			</span>
+		</button>
+	);
+};
+
+/**
+ * The box listing every agent that waits on you: the questions first, then
+ * the actions, each the longest waiting first, and the actions you put off
+ * folded under Later at the bottom. Hidden when nothing waits.
+ */
 export const NeedsYou = () => {
 	const { t } = useI18n();
 
-	const services = useServices();
 	const view = useView((s) => s.view);
-	const items = needsYou(view);
-	if (items.length === 0) return null;
+	const now = useNow(30_000);
+	const [openLater, setOpenLater] = useState(false);
+	const { now: items, later } = needsYouList(view, now);
+	if (items.length === 0 && later.length === 0) return null;
 	return (
 		<section
 			aria-label={t("{{countText}} agents need you", {
 				count: items.length,
 				countText: formatNumber(items.length),
 			})}
-			className="mx-1 mb-2.5 flex shrink-0 flex-col rounded-lg border border-status-ready/22 bg-status-ready/7 p-1.5"
+			className="mx-1 mb-2.5 flex shrink-0 flex-col rounded-lg border border-prompt-question/22 bg-prompt-question/7 p-1.5"
 		>
 			<div
 				title={t("Next agent waiting on you {{value1}}", {
 					value1: keyHint(SHORTCUTS.nextWaiting),
 				})}
-				className="flex items-center justify-between pr-1 pb-1 pl-[11px] text-xs font-semibold text-status-ready-text"
+				className="flex items-center justify-between pr-1 pb-1 pl-[11px] text-xs font-semibold text-prompt-question-text"
 			>
 				<span>{t("Needs you")}</span>
-				<span className="tabular-nums">{formatNumber(items.length)}</span>
+				{items.length > 0 ? (
+					<span className="tabular-nums">{formatNumber(items.length)}</span>
+				) : null}
 			</div>
 			{items.map((item, i) => (
-				<button
-					key={item.agent.id}
-					type="button"
-					onClick={() => openAgent(services, item.agent.id)}
-					onPointerDown={(e) => pressAgent(services, item.agent, e.nativeEvent)}
-					className={cn(
-						"flex h-6 items-center gap-2 rounded-md px-1.5 text-left hover:bg-status-ready/12",
-						i === 0 && "bg-status-ready/12"
-					)}
-				>
-					<span
-						aria-hidden
-						className="size-[9px] shrink-0 animate-needs-you rounded-full bg-status-ready"
-					/>
-					<span className="min-w-0 flex-1 truncate text-[12.5px] text-foreground-strong">
-						{item.agent.title}
-					</span>
-					<span className="shrink-0 text-[11px] text-status-ready-text">{item.ask}</span>
-				</button>
+				<NeedsYouRow key={item.agent.id} item={item} now={now} first={i === 0} />
 			))}
+			{later.length > 0 ? (
+				<>
+					<button
+						type="button"
+						aria-expanded={openLater}
+						onClick={() => setOpenLater(!openLater)}
+						className="flex h-6 items-center gap-2 rounded-md px-1.5 text-left text-[11.5px] text-muted-foreground hover:bg-prompt-question/12"
+					>
+						<ChevronRight
+							aria-hidden
+							size={12}
+							strokeWidth={2.2}
+							className={cn(
+								"shrink-0 transition-transform",
+								openLater && "rotate-90"
+							)}
+						/>
+						<span className="min-w-0 flex-1 truncate">{ACTION_WORDS.later}</span>
+						<span className="shrink-0 tabular-nums">{formatNumber(later.length)}</span>
+					</button>
+					{openLater
+						? later.map((item) => (
+								<NeedsYouRow
+									key={item.agent.id}
+									item={item}
+									now={now}
+									first={false}
+									putOff
+								/>
+							))
+						: null}
+				</>
+			) : null}
 		</section>
 	);
 };

@@ -145,6 +145,34 @@
       "title": "Badge"
     },
     {
+      "id": "settings/prompts",
+      "link": "maxhq://settings/prompts",
+      "terms": [
+        "Prompts",
+        "Colors",
+        "Questions",
+        "Actions",
+        "Custom…",
+        "Preview",
+        "Needs you",
+        "Pulse a new action for",
+        "Later offers",
+        "Tomorrow morning at",
+        "Action timing",
+        "Remind me",
+        "Optional actions wait",
+        "Remind me before the fallback",
+        "Close required actions after",
+        "Wait for a quick answer",
+        "Keep a secret's file",
+        "Check every",
+        "Open actions per agent",
+        "Remember answers for",
+        "Reset to default"
+      ],
+      "title": "Prompts"
+    },
+    {
       "id": "settings/accounts",
       "link": "maxhq://settings/accounts",
       "terms": [

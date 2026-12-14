@@ -1539,5 +1539,10 @@
 	"It leases the kinds you tick, from the devices that host them.": "Es mietet die Arten, die du ankreuzt, auf den Geräten, die sie bereitstellen.",
 	"It asks you again once the time is up.": "Sobald die Zeit um ist, fragt es dich erneut.",
 	"{{what}}. It asks you again once the time is up.": "{{what}}. Sobald die Zeit um ist, fragt es dich erneut.",
-	"Quick picks": "Schnellauswahl"
+	"Quick picks": "Schnellauswahl",
+	"{{agent}} asked {{time}} ago": "{{agent}} hat vor {{time}} gefragt",
+	"Asked by {{agent}}": "Gefragt von {{agent}}",
+	"Time before the fallback": "Zeit bis zur Alternative",
+	"Press Done when it's done.": "Drück auf Fertig, wenn es erledigt ist.",
+	"For {{caller}}": "Für {{caller}}"
 }

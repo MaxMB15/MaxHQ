@@ -3,13 +3,15 @@
 
 // Opening an agent, from a sidebar click or a notification. It gets a pane,
 // or its pane takes focus, and a sub-agent opens with its lead's panel,
-// even once it finished.
+// even once it finished. One that waits on you can open at the card it
+// waits on: its prompt, or else the oldest action it asked of you.
 // Looking at it marks it seen and clears its Woke marker, by the rule the
 // phone shares, and marks its notifications read.
 
 import { askForRequest } from "@/agent-view/request";
 import { type OpenOptions, panesOf } from "@/layout/panes";
-import type { Agent, AgentId } from "@maxhq/shared/bindings";
+import { isPutOff, openActions } from "@maxhq/shared/actions/actions";
+import type { Agent, AgentId, AttentionId } from "@maxhq/shared/bindings";
 import { finishedLead } from "@maxhq/shared/agent-view/finished";
 import { slideOutOf } from "@maxhq/shared/ui/store";
 import { lookAt } from "@maxhq/shared/view/seen";
@@ -55,9 +57,36 @@ export const openAgent = (services: Services, id: AgentId, options?: OpenOptions
 };
 
 /**
+ * The card an agent waits on you for: the prompt it stopped on, else the
+ * oldest action it asked of you that you haven't put off. Null when none.
+ */
+export const waitingOn = (services: Services, id: AgentId): AttentionId | null => {
+	const view = services.view.getState().view;
+	const agent = view.tables.agent.get(id);
+	if (!agent) return null;
+	if (agent.activity.state === "needs_input") return agent.activity.attention;
+	const now = Date.now();
+	return openActions(view, id).find((event) => !isPutOff(event, now))?.id ?? null;
+};
+
+/**
+ * Goes to the card the agent waits on you for, when it waits on one, or
+ * to the one `attention` names, as a row for an action put off does.
+ */
+export const goToWaiting = (
+	services: Services,
+	id: AgentId,
+	attention: AttentionId | null = null
+): void => {
+	const card = attention ?? waitingOn(services, id);
+	if (card !== null) askForRequest(id, card);
+};
+
+/**
  * Opens the next agent waiting on you, going round from the one you're
- * looking at, the longest waiting first, and goes to the card it waits on.
- * It passes over the agents `skip` names. Returns whether any agent waits.
+ * looking at, the questions first and then the actions, each the longest
+ * waiting first, and goes to the card it waits on. It passes over the
+ * agents `skip` names. Returns whether any agent waits.
  */
 export const openNextWaiting = (
 	services: Services,
@@ -68,9 +97,9 @@ export const openNextWaiting = (
 	const at = waiting.findIndex((item) => item.agent.id === selected);
 	const next = [...waiting.slice(at + 1), ...waiting.slice(0, at + 1)].find(
 		(item) => !skip(item.agent)
-	)?.agent;
+	);
 	if (!next) return false;
-	openAgent(services, next.id);
-	askForRequest(next.id, next.activity.state === "needs_input" ? next.activity.attention : null);
+	openAgent(services, next.agent.id);
+	goToWaiting(services, next.agent.id, next.attention?.id ?? null);
 	return true;
 };

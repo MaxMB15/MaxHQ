@@ -32,7 +32,10 @@ export type TimelineState = {
 	readonly items: ReadonlyMap<ItemId, TimelineItem>;
 	/** Every item's ID, by ordinal. Replaced only when an item comes or goes. */
 	readonly order: readonly ItemId[];
-	/** The IDs the timeline shows, by ordinal. Queued and canceled messages are left out. */
+	/**
+	 * The IDs the timeline shows, by ordinal. Queued and canceled messages
+	 * are left out, and so are calls to request_action, whose card shows.
+	 */
 	readonly rows: readonly ItemId[];
 	/** Messages waiting for the turn to end, oldest first, for the composer. */
 	readonly queued: readonly TimelineItem[];
@@ -55,8 +58,18 @@ export const EMPTY_TIMELINE: TimelineState = {
 	loadingOlder: false,
 };
 
+// A call to request_action shows as the action's own card, which says
+// more. One that failed made no card, so it stays to say why.
+const isActionCall = (item: TimelineItem) =>
+	item.kind === "tool_call" &&
+	item.server === "maxhq" &&
+	item.name === "request_action" &&
+	item.status !== "failed";
+
 const isHidden = (item: TimelineItem) =>
-	item.kind === "user_message" && (item.delivery === "queued" || item.delivery === "canceled");
+	(item.kind === "user_message" &&
+		(item.delivery === "queued" || item.delivery === "canceled")) ||
+	isActionCall(item);
 
 const isQueued = (item: TimelineItem) => item.kind === "user_message" && item.delivery === "queued";
 

@@ -1435,5 +1435,17 @@
 	"Agent status on {{name}}": "Agent status on {{name}}",
 	"Background commands it didn't mark": "Background commands it didn't mark",
 	"Left running by default": "Left running by default",
-	"Context window, {{text}} used. {{compacts}}": "Context window, {{text}} used. {{compacts}}"
+	"Context window, {{text}} used. {{compacts}}": "Context window, {{text}} used. {{compacts}}",
+	"Which runner should the login test use?": "Which runner should the login test use?",
+	"Plug your iPhone into this Mac": "Plug your iPhone into this Mac",
+	"Green and orange by default": "Green and orange by default",
+	"Preview": "Preview",
+	"seconds": "seconds",
+	"Type a whole number.": "Type a whole number.",
+	"Pick from {{least, number}} to {{most, number}}.": "Pick from {{least, number}} to {{most, number}}.",
+	"OK": "OK",
+	"Remove {{time}}": "Remove {{time}}",
+	"Action timing": "Action timing",
+	"Kept by each device's maxd": "Kept by each device's maxd",
+	"Connect a device to change these.": "Connect a device to change these."
 }

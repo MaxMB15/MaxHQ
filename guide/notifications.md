@@ -8,11 +8,12 @@ Copyright (c) 2026 Max Boksem
 How MaxHQ tells you an agent needs you: the bell in the title bar, alerts from your system, sounds, the badge on the app's icon, and pushes to your phones.
 
 ## See what needs you with the bell
+
 <!-- id: notifications/bell -->
 
 The bell in the title bar counts the agents that need you, the same ones the badge on MaxHQ's icon counts. Click it to see them, and the notifications before them.
 
-- Now lists the agents that need you, each with why, such as "Asking you a question" or "Reported an error". An agent waiting on you "Stays until you answer it", and one that failed "Stays until it runs again". Click a row to open the agent at its prompt.
+- Now lists the agents that need you, each with why, such as "Asking you a question", "Asks you to do something" or "Reported an error". An agent waiting on you "Stays until you answer it", and one that failed "Stays until it runs again". Click a row to open the agent at its prompt or the action it asked of you.
 - Earlier lists past notifications from every connected device, newest first. Unread ones have a dot. Show more loads the next 20. An agent you deleted reads "This agent is gone".
 - Mark all as read marks every notification read, and Clear forgets the ones under Earlier.
 - Notification settings opens Settings › Notifications.
@@ -20,6 +21,7 @@ The bell in the title bar counts the agents that need you, the same ones the bad
 Opening an agent anywhere marks its notifications read. Turn off Show the badge and the bell shows no count, but a click still opens it. ⌘J still opens the next agent waiting on you.
 
 ## Turn on notifications
+
 <!-- id: notifications/turn-on -->
 <!-- covers: settings/notifications -->
 
@@ -33,6 +35,7 @@ Turn on Show notifications in Settings › Notifications to get alerts from your
 The test shows one notification whichever alert kinds are on. The top line says what the system allows, such as "macOS shows MaxHQ's notifications." Windows says Windows, and Linux says your system. Linux has no settings button, and shows notifications only with a notification server running. Without one the line reads "This build can't show notifications."
 
 ## Pick which alerts you get
+
 <!-- id: notifications/alerts -->
 <!-- covers: settings/notifications -->
 
@@ -44,11 +47,12 @@ The Alerts section of Settings › Notifications picks the kinds you get. They a
 - Updates: an agent asks you to look while it keeps working.
 - Limit: an agent waits for a usage limit to reset.
 
-Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. Click one to open the agent's pane.
+Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. Click one to open the agent's pane, at the card it waits on when it waits on you.
 
 When a device restarts, its agents come back without alerting again for what they showed before it went down. The ones that were busy, working or waiting on you, get one Error alert between them, such as "Restarted while 3 agents were busy. 1 waits for you." Click it to open one of them. Your phones get the same single push.
 
 ## Choose alert sounds
+
 <!-- id: notifications/sounds -->
 <!-- covers: settings/notifications -->
 
@@ -60,6 +64,7 @@ Under Sounds in Settings › Notifications, Prompts plays a sound for alerts tha
 Sounds follow the alert kinds you picked, so a kind that's off makes no sound either.
 
 ## Show a count on the bell and the app's icon
+
 <!-- id: notifications/dock-badge -->
 <!-- covers: settings/notifications shortcut/open-the-next-agent-waiting-on-you -->
 
@@ -74,7 +79,37 @@ Pick what counts, for the bell and the icon alike:
 
 macOS hides the Dock badge when notifications or badges for MaxHQ are off in System Settings, and the bell still counts. Windows and Linux show the count whatever the notification settings say. To work through the agents the badge counts, press ⌘J to open the next agent waiting on you.
 
+## Pick how prompts look and wait
+
+<!-- id: notifications/prompts -->
+<!-- covers: settings/prompts -->
+
+The Prompts card in Settings › Notifications holds everything about the cards and rows that wait on you. Each group has its own **Reset to default**.
+
+**Colors** pick the color of **Questions**, the cards and rows that wait for your answer, green at first, and of **Actions**, the ones that ask you to do something, orange at first. Pick a swatch from the app's palette, or the last circle for **Custom…**, a color of your own. The **Preview** draws both cards in the light and the dark theme as you pick. The colors are this computer's, like the theme.
+
+**Needs you** sets how this computer shows actions:
+
+- **Pulse a new action for**: how long a required action's row pulses before it stays still and shows its age. 30 minutes at first, or never.
+- **Later offers**: the times Later puts an action off by, 15 minutes, 1 hour and 3 hours at first. Remove one with its ×, or add one with Add, from the list or **Custom…**.
+- **Tomorrow morning at**: the hour of Later's last choice, 09:00 at first.
+
+**Action timing** is each device's, since its maxd keeps the clocks and acts on them even while the app is closed. Pick the device at the top when you have more than one. Each timing offers its presets and **Custom…** for a number of your own.
+
+- **Remind me**: when a required action reminds you again, after 30 minutes and after 4 hours at first. Add or remove times, or turn the switch off for none.
+- **Optional actions wait**: how long an optional action waits before the agent takes its fallback, when the agent doesn't say. 30 minutes.
+- **Remind me before the fallback**: one reminder this long before, 5 minutes, or none.
+- **Close required actions after**: when a required action nobody did closes quietly, 3 days, or never.
+- **Wait for a quick answer**: how long an agent's call waits when it asks for a value, so the value lands in the same turn. 1 minute, at most 5.
+- **Keep a secret's file**: how long a password or key you typed stays in its file, 24 hours. It goes sooner when the agent stops.
+- **Check every**: how often MaxHQ looks while it watches for the result itself, 5 seconds.
+- **Open actions per agent**: how many one agent may have open, 3. An agent asking for more is told to combine them.
+- **Remember answers for**: how long an agent asking again for the same thing gets the earlier answer, 12 hours.
+
+A device whose maxd is older than actions keeps none of these, and the part says to update it.
+
 ## Get alerts on your phone
+
 <!-- id: notifications/phone -->
 
 Every paired device pushes the same alert kinds to your phones, so you hear about an agent with your computer closed. The pushes need a key set up once, in Settings › Phone pushes.

@@ -212,6 +212,30 @@ describe("applyUpdate", () => {
 		expect(delivered.rows).toEqual(["a", "q"]);
 		expect(delivered.queued).toEqual([]);
 	});
+
+	it("folds a call to request_action into the card it made, unless it failed", () => {
+		const call = (status: "running" | "completed" | "failed", name = "request_action") =>
+			timelineItem(
+				{
+					kind: "tool_call",
+					server: "maxhq",
+					name,
+					title: null,
+					input: "{}",
+					output: null,
+				},
+				{ id: `call-${name}`, ordinal: name === "request_action" ? 1 : 2, status }
+			);
+		const start = run(reset([say("a", 0), call("running"), call("completed", "list_agents")]));
+		expect(start.rows).toEqual(["a", "call-list_agents"]);
+
+		const failed = applyUpdate(start, {
+			type: "events",
+			seq: 2,
+			events: [{ type: "upsert", item: call("failed") }],
+		});
+		expect(failed.rows).toEqual(["a", "call-request_action", "call-list_agents"]);
+	});
 });
 
 const fakeSource = () => {

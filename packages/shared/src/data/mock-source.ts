@@ -1540,6 +1540,41 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		},
 		findInTimeline: async (agent, query, at) => timelines.find(agent, query, at),
 		answer: async (event, value) => dispatcher.answer(event, value) ?? DONE,
+		// Later and Wait for me change the action's clock, as its device does.
+		actionLater: async (event, change) => {
+			const found = current.get(`attention:${event}`);
+			if (found?.entity !== "attention" || !found.action)
+				return refused("This device has no such action.");
+			const at = now();
+			if (change.change === "later" && change.until <= at)
+				return refused("Pick a time in the future.");
+			update((e) => {
+				if (e.entity !== "attention" || e.id !== event || !e.action) return e;
+				const { ask, clock } = e.action;
+				switch (change.change) {
+					case "later":
+						return {
+							...e,
+							action: { ...e.action, clock: { ...clock, later_until: change.until } },
+						};
+					case "back":
+						return {
+							...e,
+							action: { ...e.action, clock: { ...clock, later_until: null } },
+						};
+					case "wait_for_me":
+						return {
+							...e,
+							action: {
+								...e.action,
+								ask: { ...ask, need: "required" },
+								clock: { ...clock, fallback_at: null },
+							},
+						};
+				}
+			});
+			return DONE;
+		},
 		stageAttachments: async (_device, paths) =>
 			paths.map((path) => staged(path.split("/").pop() ?? path, mimeOf(path), 0)),
 		stageFound: async (_agent, paths) =>

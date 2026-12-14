@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ACCESS_ASK_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
+import { ACTIONS_SINCE, type Entity, FCM_SINCE, type Tool } from "../bindings";
 import { device, entities, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -44,7 +44,7 @@ const view = applySnapshot({
 			links: [
 				link({
 					id: "new",
-					protocol: ACCESS_ASK_SINCE,
+					protocol: ACTIONS_SINCE,
 					capabilities: {
 						transfers: true,
 						tunnels: true,
@@ -203,6 +203,7 @@ describe("settingsWhy", () => {
 			pictures: offline,
 			access: offline,
 			unmarked: offline,
+			actions: offline,
 		});
 	});
 
@@ -225,6 +226,7 @@ describe("settingsWhy", () => {
 			pictures: null,
 			access: null,
 			unmarked: null,
+			actions: null,
 		});
 	});
 
@@ -246,6 +248,7 @@ describe("settingsWhy", () => {
 		expect(why.pictures).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.access).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.unmarked).toBe("oldbox's maxd is too old for this. Update it first.");
+		expect(why.actions).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.tokens).toBe(
 			"oldbox's maxd is too old for this, and takes setup-tokens. Update it first."
 		);

@@ -170,7 +170,7 @@ const OneQuestion = ({
 		// WebKit doesn't focus a clicked button, so a click counts too.
 		<div className="flex min-w-0 flex-col gap-1.5" onFocus={onUse} onPointerDown={onUse}>
 			{question.header ? (
-				<span className="text-[11.5px] font-medium text-status-ready-text">
+				<span className="text-[11.5px] font-medium text-prompt-question-text">
 					{question.header}
 				</span>
 			) : null}
@@ -432,7 +432,7 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 						size={14}
 						strokeWidth={1.9}
 						aria-hidden
-						className="text-status-ready"
+						className="text-prompt-question"
 					/>
 				}
 				title={

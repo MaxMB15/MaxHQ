@@ -2764,6 +2764,12 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
                 _ => Err(gone("That phone session")),
             }
         }
+        ClientMessage::ActionLater { event, .. } => {
+            match merge.store().get(&EntityKey::Attention(*event)) {
+                Some(Entity::Attention(found)) => agent_targets(merge, found.agent),
+                _ => Err(gone("This action")),
+            }
+        }
         ClientMessage::AnswerAdmission { admission, .. } => {
             match merge.store().get(&EntityKey::Admission(*admission)) {
                 Some(Entity::Admission(found)) => device_targets(merge, found.device),
@@ -5073,6 +5079,34 @@ pub(crate) mod tests {
                     .answer(AttentionId::derive("other"), yes, Vec::new())
             ),
             Err(gone("This request"))
+        );
+    }
+
+    #[test]
+    fn putting_an_action_off_goes_to_the_asking_agents_device() {
+        let (h, _, nl) = two_devices();
+        let later = |event| ClientMessage::ActionLater {
+            key: IdempotencyKey::generate(),
+            event,
+            change: maxhq_protocol::actions::ActionChange::Later {
+                until: Timestamp(5_000),
+            },
+        };
+        assert_eq!(
+            block_on(h.devices.act(later(AttentionId::derive("q")))),
+            Ok(ActionOutcome::Done)
+        );
+        let calls = h.fake.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, nl.id);
+        assert!(matches!(
+            &calls[0].1,
+            Call::Send(ClientMessage::ActionLater { change, .. })
+                if *change == maxhq_protocol::actions::ActionChange::Later { until: Timestamp(5_000) }
+        ));
+        assert_eq!(
+            block_on(h.devices.act(later(AttentionId::derive("other")))),
+            Err(gone("This action"))
         );
     }
 

@@ -1539,5 +1539,10 @@
 	"It leases the kinds you tick, from the devices that host them.": "Het reserveert de soorten die je aanvinkt, op de apparaten die ze aanbieden.",
 	"It asks you again once the time is up.": "Zodra de tijd om is, vraagt het je opnieuw.",
 	"{{what}}. It asks you again once the time is up.": "{{what}}. Zodra de tijd om is, vraagt het je opnieuw.",
-	"Quick picks": "Snelle keuzes"
+	"Quick picks": "Snelle keuzes",
+	"{{agent}} asked {{time}} ago": "{{agent}} vroeg het {{time}} geleden",
+	"Asked by {{agent}}": "Gevraagd door {{agent}}",
+	"Time before the fallback": "Tijd tot het alternatief",
+	"Press Done when it's done.": "Druk op Klaar als het gedaan is.",
+	"For {{caller}}": "Voor {{caller}}"
 }
