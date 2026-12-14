@@ -42,6 +42,16 @@ pub enum NoticeKind {
     /// summary holds. Since [`crate::message::STATUSES_SINCE`]; an older
     /// client gets none from the log.
     Update,
+    /// The agent asked you to do something, or an action it asked
+    /// reminded you, which the summary names. Since
+    /// [`crate::message::ACTIONS_SINCE`], as the two below; an older
+    /// client gets none of them from the log.
+    Action,
+    /// A required action nobody did closed by itself.
+    ActionExpired,
+    /// An optional action nobody did ended, and its agent took its
+    /// fallback.
+    ActionFellBack,
 }
 
 /// One alert a device raised.

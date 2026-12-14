@@ -903,6 +903,396 @@
         }
       ]
     },
+    "ActionAsk": {
+      "description": "What an agent asked you to do.",
+      "type": "object",
+      "properties": {
+        "asked_by": {
+          "description": "The sub-agent that asked, when it isn't the agent whose feed shows\nthe card.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check": {
+          "description": "The check MaxHQ runs by itself, if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device": {
+          "description": "The machine you act on, which the card always names.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "device_name": {
+          "description": "That machine's name when the agent asked.",
+          "type": "string"
+        },
+        "fallback": {
+          "description": "What the agent does without it, for an optional action.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "The name the agent gave it, so asking again finds it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "need": {
+          "description": "Whether the agent can go on without it.",
+          "$ref": "#/$defs/ActionNeed"
+        },
+        "steps": {
+          "description": "The steps or details, as Markdown. Empty when there are none.",
+          "type": "string"
+        },
+        "title": {
+          "description": "A short imperative, such as \"Plug your iPhone into this Mac\".",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value it asks you to type, if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueAsk"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "why": {
+          "description": "What it unblocks, shown as \"Why: …\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "why",
+        "need",
+        "device",
+        "device_name"
+      ]
+    },
+    "ActionCheck": {
+      "description": "One check `maxd` runs by itself, which finishes the action once it\npasses.",
+      "oneOf": [
+        {
+          "description": "A phone is plugged into the action's device over USB.",
+          "type": "object",
+          "properties": {
+            "check": {
+              "type": "string",
+              "const": "usb_device"
+            },
+            "platform": {
+              "description": "Which phones count.",
+              "$ref": "#/$defs/UsbPlatform"
+            }
+          },
+          "required": [
+            "check",
+            "platform"
+          ]
+        },
+        {
+          "description": "Another device's `maxd` answers.",
+          "type": "object",
+          "properties": {
+            "check": {
+              "type": "string",
+              "const": "device_online"
+            },
+            "device": {
+              "description": "The device.",
+              "$ref": "#/$defs/DeviceId"
+            }
+          },
+          "required": [
+            "check",
+            "device"
+          ]
+        },
+        {
+          "description": "A test host of this kind is ready on the action's device.",
+          "type": "object",
+          "properties": {
+            "check": {
+              "type": "string",
+              "const": "test_host"
+            },
+            "kind": {
+              "description": "The kind.",
+              "$ref": "#/$defs/TestKind"
+            }
+          },
+          "required": [
+            "check",
+            "kind"
+          ]
+        },
+        {
+          "description": "Something listens on this address.",
+          "type": "object",
+          "properties": {
+            "check": {
+              "type": "string",
+              "const": "port_open"
+            },
+            "host": {
+              "description": "The host name or address.",
+              "type": "string"
+            },
+            "port": {
+              "description": "The port.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "check",
+            "host",
+            "port"
+          ]
+        },
+        {
+          "description": "A file or folder exists on the action's device.",
+          "type": "object",
+          "properties": {
+            "check": {
+              "type": "string",
+              "const": "path_exists"
+            },
+            "path": {
+              "description": "The absolute path.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "check",
+            "path"
+          ]
+        }
+      ]
+    },
+    "ActionCheckState": {
+      "description": "How MaxHQ's own check stands.",
+      "oneOf": [
+        {
+          "description": "It looks every few seconds and hasn't seen it yet.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "watching"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "It can't look now, so you press Done when it's done.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "why": {
+              "description": "Why, such as \"Can't reach build-box right now\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "why"
+          ]
+        }
+      ]
+    },
+    "ActionClock": {
+      "description": "An action's clocks, as `maxd` keeps them.",
+      "type": "object",
+      "properties": {
+        "alerted_at": {
+          "description": "When it last alerted: when it was asked, or its newest reminder.\nA client alerts once for each new value, and only while it's\nfresh, so a restart doesn't alert again.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "description": "When a required action closes quietly, or none for never.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallback_at": {
+          "description": "When an optional action's fallback starts, if it's optional.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "later_until": {
+          "description": "Until when you put it off with Later. Its reminders wait, and it\nleaves the badge until then.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reminded_at": {
+          "description": "When its newest reminder went, if one did.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "alerted_at"
+      ]
+    },
+    "ActionEnd": {
+      "description": "An action's end, as its card shows it.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "by": {
+          "description": "The client whose answer ended it, if one did.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClientId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "description": "Your note with Done, or your reason with Can't do this.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why it was withdrawn, such as \"the agent stopped\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "saw": {
+          "description": "What MaxHQ's check saw, such as \"an iPhone 16 Pro on USB\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secret": {
+          "description": "Set when you sent a secret, which the card shows only as sent.",
+          "type": "boolean"
+        },
+        "state": {
+          "description": "How it ended.",
+          "$ref": "#/$defs/ActionState"
+        },
+        "value": {
+          "description": "The value you typed, unless it was a secret.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "at"
+      ]
+    },
+    "ActionMark": {
+      "description": "What an open action's attention event carries besides the summary.",
+      "type": "object",
+      "properties": {
+        "ask": {
+          "description": "What the agent asked.",
+          "$ref": "#/$defs/ActionAsk"
+        },
+        "checking": {
+          "description": "How MaxHQ's check stands, when the action has one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionCheckState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clock": {
+          "description": "Its clocks.",
+          "$ref": "#/$defs/ActionClock"
+        },
+        "item": {
+          "description": "Its card in the agent's timeline.",
+          "$ref": "#/$defs/ItemId"
+        }
+      },
+      "required": [
+        "ask",
+        "clock",
+        "item"
+      ]
+    },
+    "ActionNeed": {
+      "description": "Whether the agent can go on without you.",
+      "oneOf": [
+        {
+          "description": "The agent can't go on without it. It ends its turn and waits, and\nnever times out into guessing.",
+          "type": "string",
+          "const": "required"
+        },
+        {
+          "description": "The agent has a fallback it takes at [`ActionClock::fallback_at`]\nif you haven't acted by then.",
+          "type": "string",
+          "const": "optional"
+        }
+      ]
+    },
     "ActionOutcome": {
       "description": "What an action came to. A repeated key gets the first outcome again.",
       "oneOf": [
@@ -2349,6 +2739,191 @@
           "required": [
             "status"
           ]
+        }
+      ]
+    },
+    "ActionResponse": {
+      "description": "Your answer to an action, in\n[`crate::attention::AttentionAnswer::Action`].",
+      "oneOf": [
+        {
+          "description": "You did it. An optional action that already took its fallback\ntakes this for a while after, as Done anyway.",
+          "type": "object",
+          "properties": {
+            "did": {
+              "type": "string",
+              "const": "done"
+            },
+            "note": {
+              "description": "What you'd like the agent to know.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "description": "The value the action asks for. `maxd` checks it against its\nkind and refuses it with a reason.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "did"
+          ]
+        },
+        {
+          "description": "You can't, and why. The agent hears at once and doesn't ask again.",
+          "type": "object",
+          "properties": {
+            "did": {
+              "type": "string",
+              "const": "cant"
+            },
+            "reason": {
+              "description": "Why not.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "did",
+            "reason"
+          ]
+        },
+        {
+          "description": "Use the fallback now, for an optional action.",
+          "type": "object",
+          "properties": {
+            "did": {
+              "type": "string",
+              "const": "fallback"
+            }
+          },
+          "required": [
+            "did"
+          ]
+        }
+      ]
+    },
+    "ActionSettings": {
+      "description": "The values `maxd` acts on for actions, kept with the device's\nsettings. A `maxd` from before [`crate::message::ACTIONS_SINCE`] leaves\nthem out, which reads as the defaults.",
+      "type": "object",
+      "properties": {
+        "check_seconds": {
+          "description": "Seconds between MaxHQ's own checks while an action that has one is\nopen.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 5,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "expiry_hours": {
+          "description": "Hours after which a required action nobody did closes quietly, or\n0 for never.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 72,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "fallback_minutes": {
+          "description": "Minutes an optional action waits for you before its fallback, when\nthe agent doesn't say.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 30,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "fallback_reminder_minutes": {
+          "description": "Minutes before an optional action's fallback at which it reminds\nyou once, when its wait is at least three times as long. 0 for\nnone.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 5,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "hold_seconds": {
+          "description": "Seconds the agent's call waits for a quick answer when it asks for\na value, so a typed value lands in the same turn. 0 answers at once.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 60,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "max_open": {
+          "description": "How many actions one agent may have open at once.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 3,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "remember_hours": {
+          "description": "Hours an action with a key is remembered, so asking again returns\nits answer without a card.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 12,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "reminders": {
+          "description": "Minutes after it's asked at which a waiting action reminds you\nagain, in order. Empty for no reminders.",
+          "type": "array",
+          "default": [
+            30,
+            240
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "secret_hours": {
+          "description": "Hours a secret's file lasts. It goes sooner when the agent stops.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 24,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
+    },
+    "ActionState": {
+      "description": "How an action ended.",
+      "oneOf": [
+        {
+          "description": "You did it, or MaxHQ saw it done.",
+          "type": "string",
+          "const": "done"
+        },
+        {
+          "description": "You said you can't.",
+          "type": "string",
+          "const": "cant"
+        },
+        {
+          "description": "An optional action's agent took its fallback.",
+          "type": "string",
+          "const": "fell_back"
+        },
+        {
+          "description": "A required action nobody did closed quietly.",
+          "type": "string",
+          "const": "expired"
+        },
+        {
+          "description": "The agent withdrew it, or stopped.",
+          "type": "string",
+          "const": "withdrawn"
+        },
+        {
+          "description": "You closed it without an answer.",
+          "type": "string",
+          "const": "dismissed"
         }
       ]
     },
@@ -4196,6 +4771,24 @@
           ]
         },
         {
+          "description": "`maxd` didn't take the answer, such as a value that isn't the kind\nan action asks for, and says why. The event stays open. Since\n[`crate::message::ACTIONS_SINCE`]; an older client reads it as\n[`AnswerOutcome::Unknown`].",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why, for a person to read.",
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        },
+        {
           "description": "An outcome from a newer `maxd`. The answer arrived, and what it came\nto needs a newer app to show.",
           "type": "object",
           "properties": {
@@ -4625,7 +5218,7 @@
           ]
         },
         {
-          "description": "Turns the request down without an answer and ends the turn, as Esc\ndoes in the CLI, so a message you queued starts the next turn. Its\nitem ends [`crate::timeline::ItemStatus::Declined`] with nothing\ndecided or answered. A `maxd` from before\n[`crate::message::DISMISS_SINCE`] can't read it.",
+          "description": "Turns the request down without an answer and ends the turn, as Esc\ndoes in the CLI, so a message you queued starts the next turn. Its\nitem ends [`crate::timeline::ItemStatus::Declined`] with nothing\ndecided or answered. A `maxd` from before\n[`crate::message::DISMISS_SINCE`] can't read it. On an action it\ncloses the card without waking the agent, which hears with your\nnext message.",
           "type": "object",
           "properties": {
             "type": {
@@ -4635,6 +5228,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Answers an [`AttentionKind::Action`]. A `maxd` from before\n[`crate::message::ACTIONS_SINCE`] can't read it.",
+          "type": "object",
+          "properties": {
+            "reply": {
+              "description": "What you did.",
+              "$ref": "#/$defs/ActionResponse"
+            },
+            "type": {
+              "type": "string",
+              "const": "action"
+            }
+          },
+          "required": [
+            "type",
+            "reply"
           ]
         }
       ]
@@ -4646,6 +5257,17 @@
         "accepts_text": {
           "description": "Whether a typed answer is allowed as well as the options.",
           "type": "boolean"
+        },
+        "action": {
+          "description": "What an [`AttentionKind::Action`] asks, with its clocks. None for\nevery other kind, and from a `maxd` from before\n[`crate::message::ACTIONS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionMark"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "agent": {
           "description": "The agent asking.",
@@ -4723,6 +5345,11 @@
           "description": "Stopped on an error.",
           "type": "string",
           "const": "error"
+        },
+        {
+          "description": "Asks you to do something outside the chat, such as plug a phone in\nor type an address, with its [`AttentionEvent::action`]. Since\n[`crate::message::ACTIONS_SINCE`]; an older client gets\n[`AttentionKind::Question`] instead, as\n[`AttentionEvent::for_protocol`] shapes it.",
+          "type": "string",
+          "const": "action"
         }
       ]
     },
@@ -7349,6 +7976,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::actions`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "actions"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/ActionSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -7356,6 +8001,10 @@
       "description": "Settings `maxd` keeps for its device.",
       "type": "object",
       "properties": {
+        "actions": {
+          "description": "What `maxd` does with the actions agents here ask you to do: the\nreminders, an optional action's fallback, a required one's expiry,\nthe hold for a quick answer, a secret's life, how often its checks\nlook, and how many may be open. A `maxd` from before\n[`crate::message::ACTIONS_SINCE`] leaves it out, which reads as the\ndefaults.",
+          "$ref": "#/$defs/ActionSettings"
+        },
         "agent_limits": {
           "description": "What `maxd` does when memory runs short, and the caps on what all\nagents use together. A `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as\nthe defaults: [`crate::limits::MemoryMode::Gentle`] and no caps.",
           "$ref": "#/$defs/AgentLimits"
@@ -14380,6 +15029,21 @@
           "description": "The agent posted an update while it keeps working, which the\nsummary holds. Since [`crate::message::STATUSES_SINCE`]; an older\nclient gets none from the log.",
           "type": "string",
           "const": "update"
+        },
+        {
+          "description": "The agent asked you to do something, or an action it asked\nreminded you, which the summary names. Since\n[`crate::message::ACTIONS_SINCE`], as the two below; an older\nclient gets none of them from the log.",
+          "type": "string",
+          "const": "action"
+        },
+        {
+          "description": "A required action nobody did closed by itself.",
+          "type": "string",
+          "const": "action_expired"
+        },
+        {
+          "description": "An optional action nobody did ended, and its agent took its\nfallback.",
+          "type": "string",
+          "const": "action_fell_back"
         }
       ]
     },
@@ -20963,6 +21627,56 @@
           ]
         },
         {
+          "description": "Something the agent asked you to do outside the chat, with MaxHQ's\nrequest_action tool: its card, waiting while the action is open and\nended once it isn't. `maxd` owns it, so it stays where it came\nthrough a history read. An older app shows it as an item it doesn't\nknow. Since [`crate::message::ACTIONS_SINCE`].",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "description": "What the agent asked.",
+              "$ref": "#/$defs/ActionAsk"
+            },
+            "attention": {
+              "description": "The attention event you answer while it's open.",
+              "$ref": "#/$defs/AttentionId"
+            },
+            "checking": {
+              "description": "How MaxHQ's own check stands, while it's open and has one.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ActionCheckState"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "clock": {
+              "description": "Its clocks.",
+              "$ref": "#/$defs/ActionClock"
+            },
+            "end": {
+              "description": "How it ended, once it has.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ActionEnd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "action"
+            }
+          },
+          "required": [
+            "kind",
+            "attention",
+            "ask",
+            "clock"
+          ]
+        },
+        {
           "description": "Something went wrong.",
           "type": "object",
           "properties": {
@@ -22620,6 +23334,21 @@
         "used_percent"
       ]
     },
+    "UsbPlatform": {
+      "description": "Which phones a USB check looks for.",
+      "oneOf": [
+        {
+          "description": "An iPhone or iPad.",
+          "type": "string",
+          "const": "ios"
+        },
+        {
+          "description": "An Android phone or tablet.",
+          "type": "string",
+          "const": "android"
+        }
+      ]
+    },
     "UseBucket": {
       "description": "What `maxd` and everything it started used over one stretch of time.",
       "type": "object",
@@ -22691,6 +23420,66 @@
       "required": [
         "text",
         "attachments"
+      ]
+    },
+    "ValueAsk": {
+      "description": "A value an action asks you to type.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it takes.",
+          "$ref": "#/$defs/ValueKind"
+        },
+        "label": {
+          "description": "What the field is for, such as \"Printer IP address\".",
+          "type": "string"
+        },
+        "placeholder": {
+          "description": "An example shown in the empty field, if the agent gave one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "kind"
+      ]
+    },
+    "ValueKind": {
+      "description": "What kind of value an action asks for, which sets how it's checked,\nthe keyboard, and whether a push may take it.",
+      "oneOf": [
+        {
+          "description": "Any text.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "An IPv4 or IPv6 address, with or without a port.",
+          "type": "string",
+          "const": "ip"
+        },
+        {
+          "description": "An http or https URL.",
+          "type": "string",
+          "const": "url"
+        },
+        {
+          "description": "An absolute path.",
+          "type": "string",
+          "const": "path"
+        },
+        {
+          "description": "A number.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "A password, key or token. It never goes into the agent's prompt or\nthe timeline: `maxd` writes it to a file only your user can read\nand tells the agent the file's path. No push asks for one.",
+          "type": "string",
+          "const": "secret"
+        }
       ]
     },
     "Vendor": {

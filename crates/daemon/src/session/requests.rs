@@ -143,6 +143,10 @@ impl Manager {
                 self.answer(conn, *idempotency_key, *event, answer.clone(), refs);
                 return;
             }
+            ClientMessage::ActionLater { key, event, change } => {
+                self.action_later(conn, *key, *event, change.clone());
+                return;
+            }
             ClientMessage::OpenTimeline {
                 agent,
                 since,
@@ -628,7 +632,9 @@ impl Manager {
             .clients
             .get(&conn)
             .map_or_else(|| ClientId::derive("unknown"), |viewer| viewer.by);
-        let outcome = if let Some(row) = self.answers.get(&event) {
+        let outcome = if self.is_action(event) {
+            self.answer_action(conn, key, event, answer, by)
+        } else if let Some(row) = self.answers.get(&event) {
             if row.key == key {
                 AnswerOutcome::Accepted
             } else {
@@ -1341,8 +1347,10 @@ impl Manager {
             Ask::Interrupt if parked => return Some(refused("the agent isn't running")),
             Ask::Interrupt | Ask::Cancel(_) if unreachable => return Some(refused(UNREACHABLE)),
             Ask::Interrupt => {
-                // Stop ends what it waits on with its turn.
+                // Stop ends what it waits on with its turn, and the
+                // actions it asked in it.
                 self.children_stopped(lead);
+                self.interrupt_actions(lead);
                 Action::Interrupt { key, agent: lead }
             }
             Ask::Cancel(item) if parked => return Some(self.cancel_parked(lead, &item)),
@@ -1464,6 +1472,9 @@ impl Manager {
         self.keep_shared(&mut message.refs);
         if self.yours.remove(&key) {
             self.seal_cards(lead, &message.refs, true);
+            // Actions that closed without waking the agent go with your
+            // next message.
+            self.tell_with_message(lead, &mut message.text);
         } else {
             // A pill at control gives control only in your own message.
             read_only(&mut message.refs);

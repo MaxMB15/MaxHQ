@@ -327,7 +327,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::HistoryMib { .. }
         | S::ChatGapMinutes { .. }
         | S::ResetNoticeHours { .. }
-        | S::UnmarkedWork { .. } => Risk::Direct,
+        | S::UnmarkedWork { .. }
+        | S::Actions { .. } => Risk::Direct,
         S::DefaultPermission { .. }
         | S::WorkspaceNetwork { .. }
         | S::WorkspacePool { .. }

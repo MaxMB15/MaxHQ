@@ -408,6 +408,7 @@ fn attention(
         accepts_text: false,
         created_at: at,
         expires_at: None,
+        action: None,
     }
 }
 

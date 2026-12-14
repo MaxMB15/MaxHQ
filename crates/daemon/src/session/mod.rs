@@ -13,6 +13,7 @@
 //! Clients reach it through [`Sessions`].
 
 mod access;
+mod actions;
 mod agent_limits;
 mod agent_tools;
 pub mod attach;
@@ -198,7 +199,12 @@ pub struct Config {
     pub dispatcher: Option<WorkspaceId>,
     /// The terminals the manager opens for its agents.
     pub terminals: crate::terminals::Wiring,
+    /// What looks for the result of an action an agent asked you to do,
+    /// such as a phone on USB.
+    pub checks: Arc<dyn actions::Checker>,
 }
+
+pub use actions::SystemChecker;
 
 /// Starts the manager in a task of its own. It first reconnects to the
 /// holders a previous run left and brings back the agents that need it.
@@ -260,6 +266,7 @@ pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
         dispatcher: None,
         terminals,
         notes,
+        checks: Arc::new(actions::SystemChecker),
     })
 }
 
@@ -692,6 +699,8 @@ enum Input {
     },
     /// Something came back for the agent tools.
     Agents(Box<agent_tools::Later>),
+    /// Something came back for the actions agents asked you to do.
+    Actions(Box<actions::Later>),
     /// A change the dispatcher made off the loop finished.
     Acted {
         key: IdempotencyKey,
@@ -807,6 +816,9 @@ struct Manager {
     loading: loading::Loading,
     /// Permissions, access keys and calls in flight for the agent tools.
     agent_tools: agent_tools::AgentTools,
+    /// The actions agents asked you to do, and the calls holding for a
+    /// quick answer.
+    actions: actions::Actions,
     /// Scheduled tasks and their runs.
     tasks: scheduled::Book,
     /// The dispatcher behind the header's text field.
@@ -970,11 +982,16 @@ impl Manager {
         rx: mpsc::UnboundedReceiver<Input>,
     ) -> Self {
         let device = config.hub.device().id;
+        let actions = actions::Actions::new(
+            config.checks,
+            config.resume.with_file_name("action-secrets"),
+        );
         let agent_tools =
             agent_tools::AgentTools::load(&config.db, config.peers, config.leases, config.keys);
         let tasks = scheduled::Book::load(&config.db, config.hooks, config.funnel);
         Self {
             agent_tools,
+            actions,
             tasks,
             dispatcher: dispatcher::Dispatch::new(config.dispatcher),
             workflows: config.workflows,
@@ -1106,6 +1123,7 @@ impl Manager {
         self.load_pulls();
         let mut changes = self.places.changes();
         self.restore().await;
+        self.load_actions();
         self.start_tasks();
         let tx = self.tx.clone();
         tokio::spawn(async move {
@@ -1179,6 +1197,7 @@ impl Manager {
             .chain(self.task_deadline())
             .chain(self.idle.deadline())
             .chain(self.pace.deadline())
+            .chain(self.actions_deadline())
             .min()
     }
 
@@ -1232,6 +1251,7 @@ impl Manager {
         self.replies_due();
         self.task_timers();
         self.send_due();
+        self.actions_due();
 
         if self.next_poll.is_some_and(|at| at <= now) {
             self.poll_outside();
@@ -1341,6 +1361,7 @@ impl Manager {
                 self.continue_at_limit(&moved);
                 self.take_over_moved(&moved);
                 self.fresh_moved(&moved);
+                self.actions_moved(moved.agent, moved.from.as_ref(), &moved.to);
                 self.inbox_moved(moved);
             }
             Input::TakenOver { agent, result } => self.taken_over(agent, result),
@@ -1355,6 +1376,7 @@ impl Manager {
             Input::JobDone { session, done } => self.driver_job_done(session, done).await,
             Input::Preview { agent, id, preview } => self.preview_made(agent, id, preview),
             Input::Agents(later) => self.agent_later(*later).await,
+            Input::Actions(later) => self.actions_later(*later),
             Input::Acted { key, done } => self.acted(key, done),
             Input::Tasks(later) => self.task_later(*later),
             Input::Found { conn, key, outcome } => self.found(conn, key, *outcome),
@@ -1652,6 +1674,15 @@ impl Manager {
             agent.activity = Activity::NotAccessible;
         } else {
             self.wait_on_children(lead, &mut agent);
+            // An idle agent that waits on an action you do shows as needing
+            // you, never as finished.
+            let idle = matches!(
+                agent.activity,
+                Activity::Idle | Activity::IdleCacheWarm { .. } | Activity::DoneUnread
+            );
+            if let Some(attention) = self.action_overlay(lead).filter(|_| idle) {
+                agent.activity = Activity::NeedsInput { attention };
+            }
         }
         if held.login == LoginKind::ModelServer {
             let used = agent.context.as_ref().map(|context| context.used_tokens);

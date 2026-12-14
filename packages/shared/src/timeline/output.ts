@@ -95,6 +95,11 @@ const lineOf = (item: TimelineItem): Omit<OutputLine, "id"> | null => {
 			return { speaker: "note", text: item.title };
 		case "question":
 			return { speaker: "note", text: item.questions[0]?.text ?? t("Asked a question") };
+		case "action":
+			return {
+				speaker: "note",
+				text: t("Asked you to: {{title}}", { title: item.ask.title }),
+			};
 		case "error":
 		case "notice":
 			return { speaker: "note", text: item.message };

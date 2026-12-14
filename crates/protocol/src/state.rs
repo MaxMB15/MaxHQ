@@ -358,6 +358,7 @@ impl Entity {
         match self {
             Self::Agent(agent) => agent.for_protocol(protocol),
             Self::Phone(phone) => phone.for_protocol(protocol),
+            Self::Attention(event) => event.for_protocol(protocol),
             _ => {}
         }
     }
@@ -1270,6 +1271,7 @@ mod tests {
             reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
+            actions: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(

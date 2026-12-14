@@ -46,10 +46,11 @@ pub fn run(key_file: &Path) -> ExitCode {
     // The read of stdin can't be canceled, and a runtime dropped the
     // usual way waits for it, so the process would stay up after an
     // error until stdin sent a line. This one goes down without waiting.
+    let tools = key_tools(is_session_key(key_file));
     let served = maxhq_os::rt::block_on(async {
         let stdin = tokio::io::BufReader::new(tokio::io::stdin());
         let connect = || LocalStream::connect(&socket);
-        serve(key, connect, stdin, tokio::io::stdout()).await
+        serve(key, tools, connect, stdin, tokio::io::stdout()).await
     });
     let served = match served {
         Ok(served) => served,
@@ -67,11 +68,28 @@ pub fn run(key_file: &Path) -> ExitCode {
     }
 }
 
-/// The tools a key gets.
-fn key_tools() -> Vec<Tool> {
+/// Whether the key file is an agent's session key, which `maxd` keeps in
+/// a folder of their own, apart from the access keys you mint.
+fn is_session_key(key_file: &Path) -> bool {
+    key_file
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|folder| folder == super::AGENT_KEYS_DIR)
+}
+
+/// The tools a key gets. An agent's own session key also asks you for
+/// actions, which go on its card; a tool outside MaxHQ has none. `maxd`
+/// checks each call again, whatever is listed.
+fn key_tools(session: bool) -> Vec<Tool> {
     Tool::ALL
         .into_iter()
-        .filter(|tool| tool.for_key())
+        .filter(|tool| {
+            if session {
+                tool.for_session_key()
+            } else {
+                tool.for_key()
+            }
+        })
         .collect()
 }
 
@@ -92,6 +110,7 @@ const REDIAL_PAUSE_MAX: Duration = Duration::from_secs(2);
 /// back or [`REDIAL_FOR`] runs out.
 pub async fn serve<C, F, M, I, O>(
     key: Secret,
+    tools: Vec<Tool>,
     mut connect: C,
     input: I,
     output: O,
@@ -107,7 +126,7 @@ where
         .await
         .map_err(|err| io::Error::other(format!("couldn't reach maxd: {err}")))?;
     let mut serving = Serving {
-        tools: key_tools(),
+        tools,
         client: ClientId::generate(),
         lines: input.lines(),
         waiting: Vec::new(),
@@ -370,6 +389,14 @@ mod tests {
         maxd.write_all(&out).await.unwrap();
     }
 
+    #[test]
+    fn an_agents_own_key_lists_request_action_and_an_access_key_doesnt() {
+        assert!(is_session_key(Path::new("/data/keys/agents/a.key")));
+        assert!(!is_session_key(Path::new("/data/keys/ci-bot.key")));
+        assert!(key_tools(true).contains(&Tool::RequestAction));
+        assert!(!key_tools(false).contains(&Tool::RequestAction));
+    }
+
     #[tokio::test]
     async fn a_key_signs_in_and_its_calls_go_to_maxd() {
         let (ours, mut maxd) = duplex(1 << 16);
@@ -377,6 +404,7 @@ mod tests {
         let (output, stdout) = duplex(1 << 16);
         let server = tokio::spawn(serve(
             Secret::new("mhq_test_key".into()),
+            key_tools(false),
             dials(vec![ours]),
             BufReader::new(input),
             output,
@@ -460,6 +488,7 @@ mod tests {
         let (_stdin, input) = duplex(1 << 16);
         let server = tokio::spawn(serve(
             Secret::new("mhq_bad".into()),
+            key_tools(false),
             dials(vec![ours]),
             BufReader::new(input),
             tokio::io::sink(),
@@ -489,6 +518,7 @@ mod tests {
         let (output, stdout) = duplex(1 << 16);
         let server = tokio::spawn(serve(
             Secret::new("mhq_test_key".into()),
+            key_tools(false),
             dials(vec![first, second]),
             BufReader::new(input),
             output,
@@ -547,6 +577,7 @@ mod tests {
         let (_stdin, input) = duplex(1 << 16);
         let server = tokio::spawn(serve(
             Secret::new("mhq_test_key".into()),
+            key_tools(false),
             dials(vec![first, second]),
             BufReader::new(input),
             tokio::io::sink(),

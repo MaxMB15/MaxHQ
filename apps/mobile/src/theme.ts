@@ -36,12 +36,15 @@ export const color = {
 	/** A visual's diamond, the desktop's fifth chart color. */
 	visual: "#d55181",
 	connecting: "#f08a3c",
+	/** An action an agent asks you to do, the desktop's `--status-action`. */
+	action: "#f27b35",
 	error: "#f0616d",
 	off: "#5b6472",
 	readyText: "#9fd9bc",
 	busyText: "#e9d9a0",
 	connectingText: "#f5b88a",
 	errorText: "#f4a3aa",
+	actionText: "#f8bd94",
 	findActiveBg: "#eea52b",
 } as const;
 

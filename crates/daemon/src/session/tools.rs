@@ -86,6 +86,13 @@ impl Manager {
             Call::PostUpdate(update) => {
                 self.post_update(session, call.key, call.call_id, call.agent, update);
             }
+            Call::RequestAction(asked) => {
+                let reply = Reply::Driver {
+                    session,
+                    key: call.key,
+                };
+                self.request_action(reply, Some(call.agent), call.call_id, asked);
+            }
             // A driver that sees its CLI's background commands answers
             // these itself.
             Call::WaitOn(_) => {

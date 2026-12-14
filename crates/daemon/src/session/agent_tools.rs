@@ -688,7 +688,13 @@ impl Manager {
                 caller
             }
         };
-        match parse(&raw, Tool::for_key) {
+        // An agent's own key also asks you for actions, which go on its
+        // card; a tool outside MaxHQ has none.
+        let allowed = match signed {
+            Signed::Key(_) => Tool::for_key,
+            Signed::Agent(_) => Tool::for_session_key,
+        };
+        match parse(&raw, allowed) {
             Ok(call) => self.run_agent_call(reply, caller, call, raw, false),
             Err(reason) => self.reply_now(reply, Err(reason)),
         }
@@ -823,6 +829,13 @@ impl Manager {
     ) {
         if caller.agent.is_some_and(|agent| self.is_dispatcher(agent)) {
             return self.reply_now(reply, Err(NOT_ALLOWED.into()));
+        }
+        // An action needs no permission: it asks you, on the caller's own
+        // card. Only an agent this device runs has a card to ask on.
+        if let Call::RequestAction(asked) = call {
+            let agent = caller.agent.filter(|_| !here && caller.device.is_none());
+            let id = raw_call_id(&reply);
+            return self.request_action(reply, agent, id, asked);
         }
         if caller.mode == Some(PermissionMode::Plan) && self.plan_holds(&call) {
             return self.reply_now(reply, Err(IN_PLAN.into()));
@@ -997,7 +1010,8 @@ impl Manager {
             | Call::Admin(_)
             | Call::Chat(_)
             | Call::WaitOn(_)
-            | Call::PostUpdate(_) => {
+            | Call::PostUpdate(_)
+            | Call::RequestAction(_) => {
                 self.reply_now(reply, Err(NOT_ALLOWED.into()));
             }
             Call::ScheduleTask(asked) => {
@@ -1362,6 +1376,7 @@ impl Manager {
             }),
             "started_by": agent.origin.map(|origin| origin.by),
             "last_reply": self.last_reply(agent.id),
+            "waiting_on_user": Some(self.waiting_on_user(agent.id)).filter(|titles| !titles.is_empty()),
         })
     }
 
@@ -1792,6 +1807,12 @@ impl Manager {
             .waits
             .iter()
             .any(|wait| wait.agents.iter().any(|(waited, _)| *waited == agent));
+        // It waits on an action you do, which its caller can't answer, so
+        // waking the caller would only cost a turn. wait_agent and
+        // list_agents say what it waits on.
+        if turn == Turn::NeedsInput && self.action_overlay(agent).is_some() {
+            return;
+        }
         let here = origin.device == self.device;
         if !origin.wake || waiting || (here && !self.held.contains_key(&parent)) {
             return;
@@ -2209,6 +2230,16 @@ async fn install_source(
     Ok(found)
 }
 
+/// The ID a call to `request_action` from a connection goes by, so the
+/// same call sent again finds its action: its key.
+fn raw_call_id(reply: &Reply) -> String {
+    match reply {
+        Reply::Driver { key, .. } => key.clone(),
+        Reply::Conn(key) => key.to_string(),
+        Reply::Peer(_) | Reply::Task { .. } => String::new(),
+    }
+}
+
 /// The tool a raw call names and its parsed arguments, if `allowed` takes
 /// the tool.
 fn parse(raw: &ToolCall, allowed: impl Fn(Tool) -> bool) -> Result<Call, String> {
@@ -2225,7 +2256,7 @@ const DATA_TITLE: &str = "The agent-title tags hold words an agent may have pick
 
 /// An agent's title in tags no title can guess, since an agent or what it read
 /// can pick it.
-fn framed_title(title: &str) -> String {
+pub(super) fn framed_title(title: &str) -> String {
     let tag = format!("agent-title-{}", crate::hooks::deliver::frame());
     format!("<{tag}>{}</{tag}>", inert(title))
 }

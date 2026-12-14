@@ -212,6 +212,7 @@ impl CodexServer {
                 accepts_text: true,
                 created_at,
                 expires_at,
+                action: None,
             };
             (event, replies)
         } else {
@@ -268,6 +269,7 @@ impl CodexServer {
                 accepts_text: true,
                 created_at,
                 expires_at: None,
+                action: None,
             };
             (event, replies)
         };
@@ -443,6 +445,14 @@ impl CodexServer {
                     fx,
                     key,
                     "That answers questions, and Codex asked for approval.",
+                );
+                return;
+            }
+            (AttentionAnswer::Action { .. }, _) => {
+                refused(
+                    fx,
+                    key,
+                    "That answers an action, and Codex asked something else.",
                 );
                 return;
             }

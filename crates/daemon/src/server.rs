@@ -1479,6 +1479,7 @@ impl Connection {
             // Answers, actions, timelines and lookups belong to the session
             // manager. Its replies arrive through `run`.
             message @ (ClientMessage::Answer { .. }
+            | ClientMessage::ActionLater { .. }
             | ClientMessage::StartAgent { .. }
             | ClientMessage::SendInput { .. }
             | ClientMessage::CancelQueued { .. }

@@ -74,6 +74,7 @@ const PAIRS: readonly Pair[] = [
 			["--status-busy-text", "--status-busy"],
 			["--status-connecting-text", "--status-connecting"],
 			["--status-error-text", "--status-error"],
+			["--status-action-text", "--status-action"],
 		] as const
 	).flatMap(([text, status]): Pair[] => [
 		[text, "--background", TEXT],
@@ -90,6 +91,7 @@ const PAIRS: readonly Pair[] = [
 		"--status-connecting",
 		"--status-error",
 		"--status-off",
+		"--status-action",
 		"--ring",
 	].flatMap((mark) =>
 		["--sidebar", "--background", "--card", "--hover-card"].map((ground): Pair => [

@@ -638,6 +638,7 @@ impl Manager {
 
     /// Stops holding a lead agent and its sub-agents.
     pub(super) fn forget_agent(&mut self, lead: AgentId) {
+        self.forget_actions(lead);
         let mut agents = self.subs_of(lead);
         agents.push(lead);
         let events: Vec<AttentionId> = self

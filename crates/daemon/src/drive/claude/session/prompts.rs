@@ -200,6 +200,7 @@ impl ClaudeSession {
                     accepts_text: true,
                     created_at: at,
                     expires_at: None,
+                    action: None,
                 };
                 (Kind::Questions, item, event)
             }
@@ -271,6 +272,7 @@ impl ClaudeSession {
                     accepts_text: true,
                     created_at: at,
                     expires_at: None,
+                    action: None,
                 };
                 (if plan { Kind::Plan } else { Kind::Tool }, item_id, event)
             }
@@ -557,6 +559,7 @@ impl ClaudeSession {
         let questions = tools::questions(&prompt.input);
         let answers: Vec<QuestionAnswer> = match answer {
             AttentionAnswer::Dismiss => return Ok(dismissal(prompt)),
+            AttentionAnswer::Action { .. } => return Err(NOT_AN_ACTION.to_owned()),
             AttentionAnswer::Questions { answers } => answers.clone(),
             AttentionAnswer::Option { id: value } | AttentionAnswer::Text { text: value } => {
                 match questions.as_slice() {
@@ -597,10 +600,15 @@ impl ClaudeSession {
     }
 }
 
+/// Why a prompt refuses an action's answer, which only the manager's own
+/// action cards take.
+const NOT_AN_ACTION: &str = "That answers an action, and this asks something else.";
+
 /// The answer to a permission prompt.
 fn tool_reply(prompt: &Prompt, answer: &AttentionAnswer, held_back: bool) -> Result<Reply, String> {
     let (mut body, allowed) = match answer {
         AttentionAnswer::Dismiss => return Ok(dismissal(prompt)),
+        AttentionAnswer::Action { .. } => return Err(NOT_AN_ACTION.to_owned()),
         AttentionAnswer::Option { id } => match id.as_str() {
             "allow" => (
                 json!({
@@ -673,6 +681,7 @@ fn raises_mode(rule: &Value) -> bool {
 fn plan_reply(prompt: &Prompt, answer: &AttentionAnswer) -> Result<Reply, String> {
     let (mut body, allowed, mode) = match answer {
         AttentionAnswer::Dismiss => return Ok(dismissal(prompt)),
+        AttentionAnswer::Action { .. } => return Err(NOT_AN_ACTION.to_owned()),
         AttentionAnswer::Option { id } if id == "deny" => (deny(KEEP_PLANNING, true), false, None),
         AttentionAnswer::Option { id } => {
             let Some(mode) = plan_mode(id) else {

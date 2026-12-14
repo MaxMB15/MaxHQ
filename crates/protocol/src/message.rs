@@ -337,6 +337,17 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         refs: Vec<InlineRef>,
     },
+    /// Puts an open action off, brings it back, or makes an optional one
+    /// required. None of these answer it, and the agent isn't told. Since
+    /// [`ACTIONS_SINCE`].
+    ActionLater {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The action's attention event.
+        event: AttentionId,
+        /// What to change.
+        change: crate::actions::ActionChange,
+    },
     /// Says you've seen an agent's finished turn, which clears
     /// [`crate::model::Activity::DoneUnread`].
     MarkSeen {
@@ -2571,6 +2582,11 @@ impl ClientMessage {
                 answer: AttentionAnswer::Dismiss,
                 ..
             } => DISMISS_SINCE,
+            Self::Answer {
+                answer: AttentionAnswer::Action { .. },
+                ..
+            }
+            | Self::ActionLater { .. } => ACTIONS_SINCE,
             Self::Answer { refs, .. } | Self::AskDispatcher { refs, .. } if !refs.is_empty() => {
                 ANSWER_PILLS_SINCE.max(refs_since(refs))
             }
@@ -2815,7 +2831,8 @@ impl ClientMessage {
             | Self::CursorRules { key, .. }
             | Self::UsageDays { key, .. }
             | Self::UseResetCredit { key, .. }
-            | Self::ModelAction { key, .. } => Some(*key),
+            | Self::ModelAction { key, .. }
+            | Self::ActionLater { key, .. } => Some(*key),
             Self::Hello(_)
             | Self::Phone { .. }
             | Self::Pair { .. }
@@ -3518,6 +3535,17 @@ pub const SLASH_COMMANDS_SINCE: u32 = 87;
 /// one notification for them all. An older one leaves it out, and the app
 /// shows none for its restarts. Since protocol 88.
 pub const RESTARTS_SINCE: u32 = 88;
+
+/// The protocol version whose `maxd` serves the `request_action` tool:
+/// actions an agent asks you to do, as
+/// [`crate::attention::AttentionKind::Action`] events with their
+/// [`crate::actions::ActionMark`] and [`crate::timeline::ItemBody::Action`]
+/// cards. It takes [`crate::attention::AttentionAnswer::Action`] and
+/// [`ClientMessage::ActionLater`], keeps
+/// [`crate::model::DeviceSettings::actions`], and may answer
+/// [`crate::attention::AnswerOutcome::Refused`]. An older client sees an
+/// action as a question that takes a typed answer. Since protocol 89.
+pub const ACTIONS_SINCE: u32 = 89;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5163,6 +5191,7 @@ mod tests {
                         reset_notice_hours: 24,
                         local_models: Default::default(),
                         claude_artifacts: true,
+                        actions: Default::default(),
                     }),
                 },
             ),
@@ -6440,6 +6469,7 @@ mod tests {
             reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
+            actions: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

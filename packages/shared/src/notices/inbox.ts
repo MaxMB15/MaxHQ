@@ -87,6 +87,9 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	resumed: () => t("Waited for the usage limit to reset"),
 	reset_expiring: () => t("A banked Codex reset expires soon"),
 	update: () => t("Posted an update"),
+	action: () => t("Asks you to do something"),
+	action_expired: () => t("An action closed after nobody did it"),
+	action_fell_back: () => t("Went with the fallback"),
 };
 
 /**
@@ -98,7 +101,9 @@ const noticeKindOf = (view: ViewState, { agent, reason }: BadgeItem): NoticeKind
 	if (reason === "update") return "update";
 	if (agent.activity.state === "error") return null;
 	const kind = attentionOf(view, agent)?.kind;
-	return kind === "permission" || kind === "question" || kind === "error" ? kind : "input";
+	return kind === "permission" || kind === "question" || kind === "error" || kind === "action"
+		? kind
+		: "input";
 };
 
 /** What a Now row says it wants, in the words its activity card uses. */

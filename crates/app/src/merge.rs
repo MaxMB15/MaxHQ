@@ -1333,6 +1333,7 @@ pub(crate) mod tests {
             accepts_text: true,
             created_at: Timestamp(1),
             expires_at: None,
+            action: None,
         })
     }
 

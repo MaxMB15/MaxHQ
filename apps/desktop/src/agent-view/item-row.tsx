@@ -18,6 +18,7 @@ import {
 	NoticeRow,
 	TurnSummaryRow,
 	UnknownRow,
+	ActionLine,
 } from "./items/notices";
 import { PlanCard, TodosCard } from "./items/plan";
 import { QuestionCard } from "./items/question";
@@ -99,6 +100,8 @@ export const ItemBodyView = ({ item }: { item: TimelineItem }) => {
 			return <ApprovalCard item={item} />;
 		case "question":
 			return <QuestionCard item={item} />;
+		case "action":
+			return <ActionLine item={item} />;
 		case "error":
 			return <ErrorRow item={item} />;
 		case "limit_wait":

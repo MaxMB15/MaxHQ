@@ -58,6 +58,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(50);
 
 mod access;
+mod actions;
 mod agent_limits;
 mod agents;
 mod automated;
@@ -169,6 +170,8 @@ struct Fakes {
     /// Whether the manager has a dispatcher, as on the Mac.
     dispatcher: bool,
     terminals: terminals::FakeTerminals,
+    /// What the actions' checks see.
+    checks: actions::FakeChecker,
 }
 
 /// Starts a manager over the test's fakes.
@@ -197,6 +200,7 @@ fn manager(dir: &Path, hub: &Hub, db: &Db, fakes: &Fakes, clock: &Arc<FakeClock>
         workflows: fakes.workflows.clone(),
         notes: crate::notes::Notes::new(db.clone(), hub.clone()),
         terminals: fakes.terminals.wiring(),
+        checks: Arc::new(fakes.checks.clone()),
         dispatcher: fakes
             .dispatcher
             .then(|| super::dispatcher::home(hub, &dir.join("data")))
@@ -480,6 +484,7 @@ impl Harness {
             ports: crate::ports::HolderWatch::default(),
             dispatcher: false,
             terminals: terminals::FakeTerminals::default(),
+            checks: actions::FakeChecker::default(),
         };
         let epoch = clock.wall();
         let hub = make_hub(dir.path(), &db, &host);
@@ -979,6 +984,7 @@ impl Harness {
             accepts_text: false,
             created_at: self.epoch,
             expires_at: None,
+            action: None,
         }
     }
 
@@ -2456,6 +2462,7 @@ async fn device_settings_are_stored_and_published() {
         local_models: Default::default(),
         claude_artifacts: true,
         unmarked_work: Default::default(),
+        actions: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

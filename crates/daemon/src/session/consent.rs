@@ -265,6 +265,7 @@ impl Manager {
             accepts_text: false,
             created_at: now,
             expires_at: Some(Timestamp(now.0.saturating_add(WAIT * 1000))),
+            action: None,
         };
         self.open_folder_card(Card {
             event: attention,

@@ -7,6 +7,7 @@
 // device's settings page shares between apps: whether two sets are the
 // same, the placement and keep-awake choices, and why a part can't change.
 
+import { actionSettingsOf, filledActionSettings, sameActionSettings } from "../actions/settings";
 import { agentLimitsOf, keepsAgentLimits } from "../agent-limits/settings";
 import { setsEffort } from "../agent-view/effort";
 import { type DeviceId, FCM_SINCE } from "../bindings";
@@ -76,6 +77,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		pictures: filledPictures(kept?.pictures),
 		missing_access: kept?.missing_access ?? "ask",
 		unmarked_work: kept?.unmarked_work ?? DEFAULT_UNMARKED_WORK,
+		actions: actionSettingsOf(view, device),
 	};
 };
 
@@ -112,6 +114,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.chat_gap_minutes === b.chat_gap_minutes &&
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
+	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameLocalSettings(a.local_models, b.local_models) &&
 	a.skill_library === b.skill_library &&
 	a.network.on === b.network.on &&

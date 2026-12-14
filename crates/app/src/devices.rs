@@ -3000,6 +3000,7 @@ fn answered(outcome: AnswerOutcome) -> ActionOutcome {
         AnswerOutcome::AlreadyAnswered { .. } => "Someone else answered first",
         AnswerOutcome::Expired => "This request expired before your answer arrived",
         AnswerOutcome::UnknownEvent => "The device no longer has this request",
+        AnswerOutcome::Refused { reason } => return ActionOutcome::Refused { reason },
     };
     ActionOutcome::Refused {
         reason: reason.to_owned(),
@@ -4458,6 +4459,7 @@ pub(crate) mod tests {
             accepts_text: true,
             created_at: Timestamp(1),
             expires_at: None,
+            action: None,
         })
     }
 
@@ -4559,6 +4561,7 @@ pub(crate) mod tests {
             reset_notice_hours: 24,
             local_models: Default::default(),
             claude_artifacts: true,
+            actions: Default::default(),
         }
     }
 
@@ -4705,6 +4708,7 @@ pub(crate) mod tests {
                 reset_notice_hours: 24,
                 local_models: Default::default(),
                 claude_artifacts: true,
+                actions: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

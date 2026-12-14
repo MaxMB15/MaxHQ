@@ -13,7 +13,7 @@ use maxhq_core::notify::{project_name, Alert, Notification, NotificationSender, 
 use maxhq_core::store::Store;
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
 use maxhq_protocol::ids::{AgentId, DeviceId};
-use maxhq_protocol::message::{ActionOutcome, RESET_NOTICE_SINCE, STATUSES_SINCE};
+use maxhq_protocol::message::{ActionOutcome, ACTIONS_SINCE, RESET_NOTICE_SINCE, STATUSES_SINCE};
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
@@ -53,6 +53,27 @@ pub struct Raised {
 }
 
 impl Raised {
+    /// A notice of `kind` about `agent` in `project`, such as an action
+    /// that closed by itself, which no alert raised.
+    pub fn about(
+        agent: &maxhq_protocol::model::Agent,
+        project: Option<String>,
+        kind: NoticeKind,
+        summary: Option<String>,
+        at: Timestamp,
+    ) -> Self {
+        Self {
+            agent: Some(agent.id),
+            at,
+            record: Record {
+                kind,
+                title: show_hidden(&maxhq_core::notify::title(agent)),
+                project: project.map(|name| show_hidden(&name)),
+                summary: summary.map(|summary| show_hidden(summary.trim())),
+            },
+        }
+    }
+
     /// A notice that a banked reset of the account called `title` expires
     /// soon.
     pub fn reset_expiring(title: String, at: Timestamp) -> Self {
@@ -106,6 +127,11 @@ fn page(
     }
     if protocol < STATUSES_SINCE {
         hidden.push("json_extract(record, '$.kind') IS NOT 'update'");
+    }
+    if protocol < ACTIONS_SINCE {
+        hidden.push(
+            "json_extract(record, '$.kind') NOT IN ('action', 'action_expired', 'action_fell_back')",
+        );
     }
     let only = match hidden.is_empty() {
         true => String::new(),
@@ -311,14 +337,17 @@ impl Log {
                     _ => return None,
                 }
                 let prompt = match alert {
-                    Alert::NeedsInput(id) => match self.store.get(&EntityKey::Attention(id)) {
-                        Some(Entity::Attention(event)) => Some(event),
-                        _ => None,
-                    },
+                    Alert::NeedsInput(id) | Alert::Action(id) => {
+                        match self.store.get(&EntityKey::Attention(id)) {
+                            Some(Entity::Attention(event)) => Some(event),
+                            _ => None,
+                        }
+                    }
                     _ => None,
                 };
                 let kind = match (alert, kind, prompt.map(|event| event.kind)) {
                     (_, PushKind::Error, _) => NoticeKind::Error,
+                    (Alert::Action(_), _, _) => NoticeKind::Action,
                     (Alert::NeedsInput(_), _, Some(AttentionKind::Question)) => {
                         NoticeKind::Question
                     }

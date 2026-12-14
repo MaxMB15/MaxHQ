@@ -43,6 +43,7 @@ const KINDS: Record<ItemBody["kind"], true> = {
 	todos: true,
 	approval: true,
 	question: true,
+	action: true,
 	error: true,
 	limit_wait: true,
 	compaction: true,
