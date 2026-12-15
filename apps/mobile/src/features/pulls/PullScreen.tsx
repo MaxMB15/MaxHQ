@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Max Boksem
 
 // One PR, as the desktop's viewer shows it: its number and title, its
-// state, author and branches, a link to it on GitHub, and four tabs, its
-// Summary with Merge and Approve, its changed Files with their diffs, its
-// Checks and its Conversation. Opened from a row on the Pulls screen or a
-// PR chip on an agent's screen.
+// state, author and branches, a link to it on its forge, and four tabs,
+// its Summary with Merge and Approve, its changed Files with their diffs,
+// its Checks and its Conversation. A GitLab merge request reads in
+// GitLab's words, "Merge request !12" and "Open on GitLab", and opens the
+// page maxd read. Opened from a row on the Pulls screen or a PR chip on an
+// agent's screen.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -13,7 +15,8 @@ import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { readOf } from "@maxhq/shared/pulls/read";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
+import { termsFor } from "@maxhq/shared/forge/terms";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices } from "../../services";
@@ -21,7 +24,7 @@ import { color, font, size } from "../../theme";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { OutLink, PullStateBadge } from "./look";
-import { pullId } from "./pulls";
+import { pullId, pullWords } from "./pulls";
 import { PullSummaryTab } from "./PullSummary";
 import { PullChecksTab, PullConversationTab, PullFilesTab } from "./PullTabs";
 import { usePullDrops, useRead } from "./read";
@@ -47,11 +50,12 @@ export const PullScreen = ({ navigation, route }: ScreenProps<"Pull">) => {
 	const refresh = usePullToRefresh(pr.reload);
 	const pull = pr.data?.summary.pull;
 	const shown = formatNumber(number, { useGrouping: false });
+	const words = pullWords(forge);
 
 	return (
 		<View style={styles.screen}>
 			<Header
-				title={t("Pull request #{{number}}", { number: shown })}
+				title={words.one(shown)}
 				subtitle={
 					<Text style={styles.sub} numberOfLines={1}>
 						{repo}
@@ -75,7 +79,7 @@ export const PullScreen = ({ navigation, route }: ScreenProps<"Pull">) => {
 						</>
 					) : null}
 					<View style={styles.out}>
-						<OutLink url={pullUrl(key)}>{t("Open on GitHub")}</OutLink>
+						<OutLink url={pullPage(key, pull)}>{termsFor(key).open}</OutLink>
 					</View>
 				</View>
 				{pull ? (
@@ -105,21 +109,19 @@ export const PullScreen = ({ navigation, route }: ScreenProps<"Pull">) => {
 									style={[styles.quiet, styles.error]}
 									accessibilityRole="alert"
 								>
-									{t("Couldn't read the pull request. {{message}}", {
-										message: pr.error,
-									})}
+									{words.readFailed(pr.error)}
 								</Text>
 							) : (
-								<Text style={styles.quiet}>{t("Reading the pull request")}</Text>
+								<Text style={styles.quiet}>{words.reading()}</Text>
 							)}
 						</View>
 					)
 				) : tab === "files" ? (
-					<PullFilesTab device={device} pull={key} />
+					<PullFilesTab device={device} pull={key} page={pull?.url} />
 				) : tab === "checks" ? (
 					<PullChecksTab device={device} pull={key} />
 				) : (
-					<PullConversationTab device={device} pull={key} />
+					<PullConversationTab device={device} pull={key} page={pull?.url} />
 				)}
 			</View>
 		</View>

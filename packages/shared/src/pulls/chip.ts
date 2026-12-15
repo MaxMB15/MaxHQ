@@ -6,13 +6,18 @@
 // agent about the PR. A link the watcher hasn't read yet shows neutral,
 // with no checks. The messages are in
 // MaxHQ's words, and are plain messages to the agent, so the phone can
-// offer the same ones.
+// offer the same ones. A GitLab merge request is named the way GitLab
+// writes it, "!12".
 
 import { t } from "../i18n";
 
 import { failureOf } from "../agent-view/answer";
-import type { AgentId, PullLink } from "../bindings";
+import type { AgentId, Forge, PullLink } from "../bindings";
 import type { DataSource } from "../data/source";
+import { forgeTerms } from "../forge/terms";
+
+/** Whether a link is to a GitLab merge request. */
+const onGitlab = (link: PullLink): boolean => link.key.forge === "gitlab";
 
 /** The state a chip shows: GitHub's, or `unread` before the first read. */
 export type ChipState = "open" | "draft" | "merged" | "closed" | "unread";
@@ -62,8 +67,11 @@ const CHECKS_WORDS: Record<ChipChecks, string> = {
 /** What a chip says to a screen reader: the PR, its title, its state and its checks. */
 export const chipLabel = (link: PullLink): string => {
 	const checks = chipChecks(link);
+	const number = { link_key_number: link.key.number };
 	return [
-		t("Pull request {{link_key_number}}", { link_key_number: link.key.number }),
+		onGitlab(link)
+			? t("Merge request {{link_key_number}}", number)
+			: t("Pull request {{link_key_number}}", number),
 		link.snapshot?.title,
 		STATE_WORDS[chipState(link)],
 		checks ? CHECKS_WORDS[checks] : undefined,
@@ -92,43 +100,65 @@ export type FoldedChip = {
 export const foldChips = (links: readonly PullLink[]): FoldedChip => {
 	const states = new Set(links.map(chipState));
 	const checks = new Set(links.map(chipChecks));
+	// An agent's links are all on its repository's forge, so they share its words.
+	const gitlab = links.length > 0 && links.every(onGitlab);
+	const listed = {
+		links_length: links.length,
+		links_map_chipLabel__join: links.map(chipLabel).join("; "),
+	};
 	return {
-		text: t("{{value1}} PRs", { value1: links.length }),
+		text: gitlab
+			? t("{{value1}} MRs", { value1: links.length })
+			: t("{{value1}} PRs", { value1: links.length }),
 		state: states.size === 1 ? [...states][0]! : null,
 		checks: CHECKS_RANK.find((c) => checks.has(c)) ?? null,
 		title: links
-			.map((link) => [`#${link.key.number}`, link.snapshot?.title].filter(Boolean).join(" "))
+			.map((link) =>
+				[forgeTerms(link.key.forge).mark(link.key.number), link.snapshot?.title]
+					.filter(Boolean)
+					.join(" ")
+			)
 			.join("\n"),
-		label: t("{{links_length}} pull requests: {{links_map_chipLabel__join}}", {
-			links_length: links.length,
-			links_map_chipLabel__join: links.map(chipLabel).join("; "),
-		}),
+		label: gitlab
+			? t("{{links_length}} merge requests: {{links_map_chipLabel__join}}", listed)
+			: t("{{links_length}} pull requests: {{links_map_chipLabel__join}}", listed),
 	};
 };
 
-/** A PR number as typed, or null unless it's a whole number above 0. */
+/**
+ * A PR number as typed, with or without GitHub's `#` or GitLab's `!`, or
+ * null unless it's a whole number above 0.
+ */
 export const parsePullNumber = (text: string): number | null => {
-	const trimmed = text.trim().replace(/^#/, "");
+	const trimmed = text.trim().replace(/^[#!]/, "");
 	if (!/^\d{1,9}$/.test(trimmed)) return null;
 	const number = Number(trimmed);
 	return number > 0 ? number : null;
 };
 
-/** Links PR `number` to `agent`, and says why it didn't link, or null. */
+/**
+ * Links PR `number` to `agent`, and says why it didn't link, or null.
+ * `forge` is the agent's repository's, so a merge request reads as "!12".
+ */
 export const linkPullNumber = async (
 	source: Pick<DataSource, "linkPull">,
 	agent: AgentId,
-	number: number
+	number: number,
+	forge?: Forge | null
 ): Promise<string | null> => {
 	const shown = String(number);
+	const gitlab = forge === "gitlab";
 	try {
 		const why = failureOf(await source.linkPull(agent, number));
-		return why
-			? t("Couldn't link #{{number}}. {{reason}}", { number: shown, reason: why })
-			: null;
+		if (!why) return null;
+		return gitlab
+			? t("Couldn't link !{{number}}. {{reason}}", { number: shown, reason: why })
+			: t("Couldn't link #{{number}}. {{reason}}", { number: shown, reason: why });
 	} catch (error) {
 		console.warn("Couldn't link the PR", error);
-		return t("Couldn't link #{{number}}. Try again.", { number: shown });
+		return gitlab
+			? t("Couldn't link !{{number}}. Try again.", { number: shown })
+			: t("Couldn't link #{{number}}. Try again.", { number: shown });
 	}
 };
 
@@ -147,7 +177,10 @@ export type PullPrompt = {
  */
 export const pullPrompts = (link: PullLink): PullPrompt[] => {
 	const { repo, number } = link.key;
-	const pr = `pull request #${number} in ${repo}`;
+	const gitlab = onGitlab(link);
+	const pr = gitlab
+		? `merge request !${number} in ${repo}`
+		: `pull request #${number} in ${repo}`;
 	const branch =
 		"First make sure you're on its branch, and check it out in its own worktree if you aren't.";
 	const open = link.snapshot?.state === "open";
@@ -168,7 +201,7 @@ export const pullPrompts = (link: PullLink): PullPrompt[] => {
 	}
 	prompts.push({
 		task: "explain",
-		label: t("Explain the PR"),
+		label: gitlab ? t("Explain the MR") : t("Explain the PR"),
 		text: `Explain ${pr}. Read its diff and walk me through what it's for, what it changes, its risks, and what I should read closely before approving it. Don't change any code.`,
 	});
 	return prompts;

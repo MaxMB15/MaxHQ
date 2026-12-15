@@ -306,7 +306,7 @@ const ColorsPart = ({ prefs }: { prefs: PromptPrefs }) => {
 /** How a custom time is typed: its unit, and the least and most it takes. */
 export type Custom = { readonly unit: string; readonly least: number; readonly most: number };
 
-const minutes = (least: number, most: number): Custom => ({
+export const minutes = (least: number, most: number): Custom => ({
 	get unit() {
 		return translate("minutes");
 	},

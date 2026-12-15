@@ -17,6 +17,11 @@ describe("SIGN_IN_PAGES", () => {
 		expect(SIGN_IN_PAGES).toEqual([...PHONE_LOGIN_PAGES, "fcm"]);
 		expect(SIGN_IN_PAGES.indexOf("fcm")).toBe(SIGN_IN_PAGES.indexOf("apns") + 1);
 	});
+
+	it("lists GitLab once, right after GitHub", () => {
+		expect(SIGN_IN_PAGES.filter((page) => page === "gitlab")).toHaveLength(1);
+		expect(SIGN_IN_PAGES.indexOf("gitlab")).toBe(SIGN_IN_PAGES.indexOf("github") + 1);
+	});
 });
 
 describe("stepsOf and hintOf", () => {
@@ -24,6 +29,13 @@ describe("stepsOf and hintOf", () => {
 		expect(stepsOf("fcm").title).toBe(FCM_STEPS.title);
 		expect(stepsOf("fcm").steps).toEqual(FCM_STEPS.steps);
 		expect(hintOf("fcm")).toBe(FCM_STEPS.hint);
+	});
+
+	it("give GitLab's steps and hint for its page, with the scopes to tick", () => {
+		expect(stepsOf("gitlab").title).toBe("GitLab");
+		expect(stepsOf("gitlab").steps).toEqual(LOGIN_STEPS.gitlab.steps);
+		expect(stepsOf("gitlab").steps.join(" ")).toMatch(/`api` and `read_user`/u);
+		expect(hintOf("gitlab")).toBe(LOGIN_HINT.gitlab);
 	});
 
 	it("give each login's own steps and hint", () => {

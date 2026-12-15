@@ -8,6 +8,7 @@ Copyright (c) 2026 Max Boksem
 What Settings holds, where to find each setting, and what its labels do. Settings is one page of groups, with a tab for each device, and a few views of their own. Labels here are a Mac's. Where one says Mac, it reads PC on Windows and computer on Linux, so This Mac's app key reads This PC's app key or This computer's app key.
 
 ## Open the settings
+
 <!-- id: settings/open -->
 <!-- covers: view/settings -->
 
@@ -23,6 +24,7 @@ At the top, Activity shows a year of agent turns on all your devices as a grid o
 - Esc clears the search first, and closes Settings once the search is empty.
 
 ## Where each setting is kept
+
 <!-- id: settings/where-kept -->
 
 Each card has a tag that says where it applies.
@@ -33,6 +35,7 @@ Each card has a tag that says where it applies.
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
 
 ## Appearance: theme and language
+
 <!-- id: settings/appearance -->
 <!-- covers: settings/appearance -->
 
@@ -42,6 +45,7 @@ The Appearance card, under General, sets the app's colors and the language of it
 - Language, Interface language: System, English, Nederlands, Deutsch, Français or Español. System follows this device's language.
 
 ## Keyboard: copy, cut and paste as raw text
+
 <!-- id: settings/keyboard -->
 <!-- covers: settings/keyboard shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
 
@@ -55,6 +59,7 @@ The Keyboard card, under General, sets the keys that copy, cut and paste as Raw 
 - The same three show on the right-click menu of a selection, the composer, a note and any text field, with their keys. A terminal keeps its own keys and menu.
 
 ## Sidebar: Working shelf and snooze options
+
 <!-- id: settings/sidebar -->
 <!-- covers: settings/sidebar -->
 
@@ -65,6 +70,7 @@ The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whet
 - Add option adds one, up to 8. The cross next to an option removes it. Reset to defaults brings back the starting list.
 
 ## Composer, Open in and Above the conversation: spelling, editor and port prompts
+
 <!-- id: settings/editor -->
 <!-- covers: settings/composer settings/open-in settings/above-conversation -->
 
@@ -77,6 +83,7 @@ Three cards under Chat and agents set how you type to agents, where files open, 
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).
 
 ## Dispatcher: its account and whether it acts directly
+
 <!-- id: settings/dispatcher -->
 <!-- covers: settings/dispatcher -->
 
@@ -90,18 +97,21 @@ The Dispatcher card, under Chat and agents, picks which Claude or Codex account 
 - The dispatcher reads your projects and agents, and can't change your files.
 
 ## Accounts: the logins on each device
+
 <!-- id: settings/accounts -->
 <!-- covers: settings/accounts settings/cursor-usage -->
 
-The Accounts group has a table with a row for each login agents use, Claude, Codex, Cursor, OpenRouter and GitHub, and a column for each linked device.
+The Accounts group has a table with a row for each login agents use, Claude, Codex, Cursor, OpenRouter, GitHub and GitLab, and a column for each linked device.
 
 - Each cell says Signed in, Not signed in or Not installed, for that login on that device.
+- GitLab's cells name the hosts each device is signed in to, such as Signed in · gitlab.com.
 - OpenRouter's cells say Not set up for a device without an OpenRouter server. After Signed in they add the key's credits, such as Signed in · $7.42 left. Its button offers Sign in only for a device whose server has no key, or while no device is signed in, since one device's key often covers your cloud agents.
 - Manage opens the login's own view, with its steps and what each device holds. When a device still needs a sign in, the button says Sign in on that device's name, such as Sign in on devbox, and opens the view with that device picked.
 - The Apple push key is on the Phones tab under Devices and phones.
 - Cursor usage, below the table: a row for each device with Enable Cursor usage, off by default. One device covers the whole account. On a Mac, macOS asks once to let maxd read the Cursor CLI's saved login from the Keychain. On Windows and Linux maxd reads the CLI's auth.json file instead. maxd then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.
 
 ## Permissions: between agents and outside tools
+
 <!-- id: settings/agent-tools -->
 <!-- covers: settings/other-agents settings/grants settings/new-permissions settings/claude-artifacts settings/access-keys settings/app-keys settings/remembered-answers -->
 
@@ -120,6 +130,7 @@ The Permissions group sets what agents may do to each other, and what tools outs
 See [Permissions](permissions.md).
 
 ## Devices and phones: a tab for each device
+
 <!-- id: settings/devices -->
 <!-- covers: settings/device/connection -->
 
@@ -127,17 +138,19 @@ The Devices and phones group has a tab for each linked device and one for Phones
 
 - Connection, at the top of a device's tab: how this computer reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
 - Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
-- Below Connection come the device's cards: New agents, Inbox, Resources, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access and Test machines. See [Devices and links](devices.md).
+- Below Connection come the device's cards: New agents, Inbox, Resources, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab and Test machines. See [Devices and links](devices.md).
 - A device's page has Settings, which opens its tab here. A link to one of its cards opens the tab at that card.
 - The Phones tab has Phones and Phone pushes.
 
 ## Projects: each project's settings
+
 <!-- id: settings/projects -->
 <!-- covers: settings/projects -->
 
 The Projects group lists your projects, each with its checkout's folder and the devices that hold one. Open shows the project's settings in place of the page, with General and Skills tabs. See [Projects and workspaces](projects.md).
 
 ## Scheduled tasks: prompts on a timer or a webhook
+
 <!-- id: settings/scheduled-tasks -->
 <!-- covers: settings/scheduled-tasks -->
 
@@ -151,6 +164,7 @@ Scheduled tasks opens as a view of its own, from the left column. It lists a dev
 - A device whose `maxd` predates scheduled tasks isn't listed.
 
 ## Test machines: where test machines run
+
 <!-- id: settings/test-hosts -->
 <!-- covers: settings/device/test-machines -->
 
@@ -166,6 +180,7 @@ The Test machines card, on a device's tab, picks which kinds of test machine tha
 - The leases agents hold now show on the device's page, under Leases.
 
 ## Skills: the library and global skills
+
 <!-- id: settings/skills -->
 <!-- covers: settings/skills -->
 
@@ -178,6 +193,7 @@ Skills opens as a view of its own, from the left column. It holds the skill libr
 - A project picks its own skills on its Skills tab. See [Projects and workspaces](projects.md).
 
 ## Notifications: alerts, sounds and the badge
+
 <!-- id: settings/notifications -->
 <!-- covers: settings/notifications settings/badge -->
 
@@ -192,6 +208,7 @@ The Notifications group sets which alerts this computer shows, which of them pla
 - Approvals: which device watches GitHub for runs that wait for your review, how often it checks and which repositories it mutes. See [Runs that wait for your review](approvals.md).
 
 ## Updates: version and checking for updates
+
 <!-- id: settings/updates -->
 <!-- covers: settings/updates -->
 
@@ -203,6 +220,7 @@ The Updates card, under General, shows this app's version and where its update s
 - A copy that doesn't update itself says why. On a Mac, MaxHQ updates itself only from the Applications folder, so move it there. On Linux, a .deb or .rpm package doesn't update itself, and an AppImage needs a folder you can write to. A copy built from source updates by building the new version. See [Updates](updates.md).
 
 ## Memory: unload hidden conversations
+
 <!-- id: settings/memory -->
 <!-- covers: settings/memory -->
 
@@ -213,6 +231,7 @@ The Memory card, under General, sets how long an agent you can't see keeps its c
 - Each device's memory settings are on its tab, in the Resources card. See [Devices and links](devices.md).
 
 ## Phones: pair a phone
+
 <!-- id: settings/phones -->
 <!-- covers: settings/phones -->
 
@@ -229,6 +248,7 @@ The Phones card, on the Phones tab under Devices and phones, pairs a new phone w
 - Address for the phone: in each device's Connection card, where a phone dials it, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
 
 ## Keyboard shortcuts page
+
 <!-- id: settings/shortcuts -->
 <!-- covers: settings/shortcuts -->
 
@@ -237,6 +257,7 @@ Keyboard shortcuts, under Their own views, shows every key MaxHQ listens for ove
 The list has groups: General, Agents, Sidebar, Inbox, Panes, Find, Composer and Notes, and Other for a key that has no words yet. Keys marked Projects only work only in projects mode. Every key is on [Keyboard shortcuts](shortcuts.md).
 
 ## Claude in workspaces: send a setup-token
+
 <!-- id: settings/claude -->
 <!-- covers: settings/claude -->
 
@@ -253,6 +274,7 @@ Claude in workspaces sends a setup-token from a login on this computer to the de
 - Sign in again: runs a login's own sign-in on the device that holds it. A logged out login's button says Sign in.
 
 ## Codex in workspaces: sign each device in
+
 <!-- id: settings/codex -->
 <!-- covers: settings/codex -->
 
@@ -268,6 +290,7 @@ Codex in workspaces signs each device that hosts workspaces in to Codex on its o
 - With no device that has Incus, there's nowhere to sign in yet.
 
 ## Cursor in workspaces: send an API key
+
 <!-- id: settings/cursor -->
 <!-- covers: settings/cursor -->
 
@@ -281,6 +304,7 @@ On your computer, Cursor agents run as the Cursor CLI's own login. For container
 - Cursor usage, under Accounts, can show the account's usage. Manage usage opens the Cursor dashboard.
 
 ## OpenRouter: a pay-as-you-go key for cloud models
+
 <!-- id: settings/openrouter -->
 <!-- covers: settings/openrouter -->
 
@@ -294,6 +318,7 @@ OpenRouter gives a device a pay-as-you-go key for cloud models such as GLM. Each
 - OpenRouter isn't on the phone. Sign in from your computer.
 
 ## GitHub App: pushes and # lookups
+
 <!-- id: settings/github -->
 <!-- covers: settings/github -->
 
@@ -321,7 +346,51 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 - Merge and approve as you: Sign in to GitHub on one device, enter the code GitHub shows and press Authorize. Merges and approvals then go through your own sign-in. Sign out has that device forget it.
 - A device without the App still finds pull requests and issues for `#` through `gh`, once `gh auth login` runs there.
 
+## GitLab: merge requests on gitlab.com and your own GitLab
+
+<!-- id: settings/gitlab -->
+<!-- covers: settings/gitlab -->
+
+GitLab lets MaxHQ read a GitLab project's merge requests, and merge and approve them as you. Each device that runs agents on GitLab projects signs in to each GitLab host by itself, through your own OAuth application there. Open it from the GitLab row under Accounts.
+
+The view's Steps card has these steps, with links and copy buttons. You do them once for each host.
+
+1. Open https://gitlab.com/-/user_settings/applications, signed in to your GitLab account. On a GitLab of your own, open the same page there: your avatar, Edit profile, Access, Applications. A group's Settings, Applications works too.
+2. Click Add new application. Name: `MaxHQ`.
+3. Redirect URI: `http://localhost/`. The device flow doesn't use it, but the form asks for one.
+4. Untick Confidential. GitLab refuses the device flow for a confidential application.
+5. Under Scopes, tick `api` and `read_user`. For a sign-in that only reads, tick `read_api` and `read_user` instead.
+6. Click Save application. Copy the Application ID into MaxHQ as the client ID.
+7. Under Sign in to a GitLab, type the Host, tick the devices and click Sign in. Each device shows a code of its own. Enter it on the page that opens and click Authorize.
+
+- Host: gitlab.com, or your own GitLab, such as gitlab.example.com. MaxHQ reads a host as GitLab only once a device signs in to it, or glab is signed in to it there. It never guesses from a name.
+- Where GitLab is: change it only for a GitLab installed under a path, such as https://example.com/gitlab.
+- Sign in with: Device flow takes the Client ID of your application on that host. Token takes a personal access token you made there, with the `api` scope, or `read_api` to only read. A token is pasted on the computer, not the phone, and works on GitLab older than 17.9, which has no device flow.
+- Read only: asks only to read. Merge and Approve then stay hidden for that host's merge requests.
+- CA certificate: for a GitLab whose certificate chains to a CA of your own, click Choose file and pick its `.pem` file. Each device keeps it with its sign-in. It's chosen on the computer.
+- Reset to default puts the host's setup back: GitLab at the host itself, no client ID, reading and acting as you, and the system's own roots.
+- Devices to sign in: tick each device whose agents work on that host's projects. With more than one, each gets a code after the one before signs in.
+- Hosts: a card for each host with the devices signed in there, who as, how, and when a token expires. Forget deletes the sign-in on that device. Sign in another device fills the form with that host.
+- A device where glab is signed in to a host reads it through glab without merging or approving. Sign glab out there with `glab auth logout --hostname <host>`.
+- Each device keeps its sign-ins in its secrets folder and never sends them back, not to the app, a phone, another device, an agent or a container.
+- How often a device reads GitLab is in the GitLab card on its tab under Devices and phones.
+
+## GitLab reads: how often a device reads GitLab
+
+<!-- id: settings/gitlab-reads -->
+<!-- covers: settings/device/gitlab-reads -->
+
+The GitLab card, on the tab of a device signed in to a GitLab, sets how often its maxd reads merge requests. gitlab.com counts every request against one limit for you, your browser, glab and git over HTTPS, so these read more slowly than GitHub's.
+
+- Read open merge requests every: for each project an agent there works in. 2 minutes by default.
+- Read an active merge request every: one whose agent worked in the last half hour. 2 minutes by default.
+- Read a quiet merge request every: 10 minutes by default.
+- Leave for you each hour: requests the device never spends, 1,000 by default. Leave for you each minute: 20 by default. gitlab.com allows 5,000 an hour and 100 a minute for each person.
+- Each picks from presets or Custom…, which takes a number you type.
+- Reset to default puts all five back.
+
 ## Phone pushes: the APNs key
+
 <!-- id: settings/apns -->
 <!-- covers: settings/apns -->
 
@@ -340,6 +409,7 @@ The card's steps have links and copy buttons.
 - What a push says is sealed to the phone's own key, so Apple can't read it.
 
 ## Android pushes: the Firebase key
+
 <!-- id: settings/fcm -->
 <!-- covers: settings/fcm -->
 

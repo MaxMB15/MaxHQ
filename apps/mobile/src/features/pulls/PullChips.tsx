@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Max Boksem
 
 // The PR chips on an agent's screen: one per PR linked to it, its number
-// colored by the PR's state with a dot for its checks, in a strip that
-// scrolls sideways when they don't fit. A chip opens the PR's screen, and
-// its arrow opens a sheet that opens the PR on GitHub, sends the agent a
-// message about it after the Auto mode check the composer makes, unlinks
-// it or links another. A control that fails says why in a banner.
+// as its forge writes it, "#12" or "!12", colored by the PR's state with a
+// dot for its checks, in a strip that scrolls sideways when they don't
+// fit. A chip opens the PR's screen, and its arrow opens a sheet that
+// opens the PR on its forge, sends the agent a message about it after the
+// Auto mode check the composer makes, unlinks it or links another. A
+// control that fails says why in a banner.
 
-import { formatNumber, useI18n } from "@maxhq/shared/i18n";
+import { useI18n } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -26,6 +27,7 @@ import {
 } from "@maxhq/shared/pulls/chip";
 import { shownPulls } from "@maxhq/shared/pulls/links";
 import { pullPage } from "@maxhq/shared/forge/forges";
+import { termsFor } from "@maxhq/shared/forge/terms";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
 
 import type { Screens } from "../../navigation";
@@ -38,7 +40,15 @@ import { askAutoDefault, autoConsent } from "../agent/auto-consent";
 import { runControl } from "../agent/more";
 import { LinkPullSheet } from "./LinkPullSheet";
 import { openOut } from "./look";
-import { agentDevice, chipActions, pullId } from "./pulls";
+import {
+	agentDevice,
+	agentForge,
+	chipActions,
+	pullId,
+	pullMark,
+	pullsTitle,
+	pullWords,
+} from "./pulls";
 
 /** What a message you chose not to send comes back with: nothing to say. */
 const LEFT: ActionResult = { status: "ok", data: { status: "done" } };
@@ -88,7 +98,8 @@ const PullChip = ({
 	const look = STATE_LOOK[chipState(link)];
 	const checks = chipChecks(link);
 	const { repo, number, host, forge } = link.key;
-	const shown = formatNumber(number, { useGrouping: false });
+	const shown = pullMark(link.key);
+	const words = pullWords(forge);
 
 	const run = (what: string, action: () => Promise<ActionResult>) =>
 		void runControl(what, action).then((why) => {
@@ -112,12 +123,12 @@ const PullChip = ({
 		});
 	const menu = () =>
 		choose(
-			[`#${shown}`, link.snapshot?.title].filter(Boolean).join(" "),
+			[shown, link.snapshot?.title].filter(Boolean).join(" "),
 			chipActions(agent, link).map((action) => {
 				switch (action.kind) {
-					case "github":
+					case "open":
 						return {
-							label: t("Open on GitHub"),
+							label: termsFor(link.key).open,
 							pick: () => openOut(pullPage(link.key, link.snapshot)),
 						};
 					case "prompt":
@@ -126,12 +137,12 @@ const PullChip = ({
 						return {
 							label: t("Unlink"),
 							pick: () =>
-								run(t("unlink the PR"), () =>
+								run(words.unlink(), () =>
 									source.unlinkPull(agent.id, repo, number, host)
 								),
 						};
 					case "link":
-						return { label: t("Link another PR"), pick: onLink };
+						return { label: words.link(), pick: onLink };
 				}
 			})
 		);
@@ -158,14 +169,14 @@ const PullChip = ({
 				style={({ pressed }) => [styles.body, box, pressed && styles.pressed]}
 			>
 				<GitPullRequest size={11} strokeWidth={2.2} color={look.text} />
-				<Text style={[styles.number, { color: look.text }]}>#{shown}</Text>
+				<Text style={[styles.number, { color: look.text }]}>{shown}</Text>
 				{checks ? (
 					<View style={[styles.dot, { backgroundColor: DOT_LOOK[checks] }]} />
 				) : null}
 			</Pressable>
 			<Pressable
 				accessibilityRole="button"
-				accessibilityLabel={t("More for pull request {{number}}", { number: shown })}
+				accessibilityLabel={words.more(String(number))}
 				hitSlop={{ ...SLOP, right: 4 }}
 				onPress={menu}
 				style={({ pressed }) => [styles.arrow, box, pressed && styles.pressed]}
@@ -181,9 +192,10 @@ const PullChip = ({
  * sideways when they don't fit, so each keeps its sheet.
  */
 export const PullChips = ({ agent }: { agent: Agent }) => {
-	const { t } = useI18n();
+	useI18n();
 
 	const [linking, setLinking] = useState(false);
+	const forge = useView((s) => agentForge(s.view, agent));
 	const links = shownPulls(agent);
 	if (links.length === 0) return null;
 	return (
@@ -191,7 +203,7 @@ export const PullChips = ({ agent }: { agent: Agent }) => {
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
-				accessibilityLabel={t("Pull requests")}
+				accessibilityLabel={pullsTitle(links.map((link) => link.key.forge ?? "github"))}
 				contentContainerStyle={styles.strip}
 				style={styles.scroll}
 			>
@@ -204,7 +216,12 @@ export const PullChips = ({ agent }: { agent: Agent }) => {
 					/>
 				))}
 			</ScrollView>
-			<LinkPullSheet agent={agent} open={linking} onClose={() => setLinking(false)} />
+			<LinkPullSheet
+				agent={agent}
+				forge={forge}
+				open={linking}
+				onClose={() => setLinking(false)}
+			/>
 		</>
 	);
 };

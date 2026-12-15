@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A project's pull requests, as the desktop's Pulls page lists them: the
-// open and closed ones on two tabs, sorted by merge readiness unless you
-// pick another sort. Each row opens its PR, and each agent linked to it
-// opens that agent. Opened from the agent list's menu, it shows the first
-// project whose device's GitHub App reaches its repository, and the line
-// under the title picks another. Pulling the list down reads it again.
+// A project's pull requests, or a GitLab project's merge requests, as the
+// desktop's Pulls page lists them: the open and closed ones on two tabs,
+// sorted by merge readiness unless you pick another sort. Each row opens
+// its PR, and each agent linked to it opens that agent. Opened from the
+// agent list's menu, it shows the first project whose device reads them,
+// through a GitHub App reaching its repository or a sign-in to its GitLab,
+// and the line under the title picks another. The title and each line say
+// the project's forge's words. Pulling the list down reads it again.
 
-import { formatNumber, useI18n } from "@maxhq/shared/i18n";
+import { useI18n } from "@maxhq/shared/i18n";
 
 import { memo, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
@@ -16,10 +18,13 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import type {
 	AgentId,
 	DeviceId,
+	Forge,
 	ProjectId,
 	PullListState,
 	PullSummary,
 } from "@maxhq/shared/bindings";
+import { projectForge } from "@maxhq/shared/forge/sign-ins";
+import { forgeTerms } from "@maxhq/shared/forge/terms";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { pullDevice, pullsDevice } from "@maxhq/shared/pulls/devices";
 import { agentsWithPull } from "@maxhq/shared/pulls/links";
@@ -35,7 +40,7 @@ import { ArrowUpDown, ChevronDown } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { Badge, ChecksMark, PullSize, ReviewMark, UnknownChecksBanner } from "./look";
-import { pullId, pullProjects } from "./pulls";
+import { pullId, pullMark, pullProjects, pullWords } from "./pulls";
 import { usePullDrops, useRead } from "./read";
 import { Tabs } from "./Tabs";
 
@@ -60,9 +65,7 @@ const PullRow = memo(({ row, device, agents, ago, onOpen, onAgent }: RowProps) =
 				style={({ pressed }) => [styles.row, pressed && styles.pressed]}
 			>
 				<View style={styles.top}>
-					<Text style={styles.number}>
-						#{formatNumber(row.key.number, { useGrouping: false })}
-					</Text>
+					<Text style={styles.number}>{pullMark(row.key)}</Text>
 					<Text style={styles.title} numberOfLines={2}>
 						{pull.title}
 					</Text>
@@ -105,18 +108,20 @@ PullRow.displayName = "PullRow";
 
 const PullList = ({
 	project,
+	forge,
 	state,
 	sort,
 	onOpen,
 	onAgent,
 }: {
 	project: ProjectId;
+	forge: Forge | null;
 	state: PullListState;
 	sort: PullSort;
 	onOpen: RowProps["onOpen"];
 	onAgent: RowProps["onAgent"];
 }) => {
-	const { t } = useI18n();
+	useI18n();
 
 	const { source } = useServices();
 	const view = useView((s) => s.view);
@@ -129,13 +134,16 @@ const PullList = ({
 	);
 	const refresh = usePullToRefresh(list.reload);
 	const rows = useMemo(() => (list.data ? sortPulls(list.data, sort) : []), [list.data, sort]);
-	const unknown = rows.find((row) => row.pull.checks === "unknown");
+	// Only a GitHub App leaves checks unknown, until you accept its new permissions.
+	const unknown =
+		forge === "gitlab" ? undefined : rows.find((row) => row.pull.checks === "unknown");
 
+	const words = pullWords(forge);
 	const empty = list.error
-		? t("Couldn't read the pull requests. {{message}}", { message: list.error })
+		? words.listFailed(list.error)
 		: !list.data
-			? t("Reading the pull requests")
-			: t("No {{state}} pull requests", { state: state });
+			? words.listReading()
+			: words.none(state);
 	return (
 		<FlatList
 			data={rows}
@@ -191,7 +199,9 @@ export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 	const [state, setState] = useState<PullListState>("open");
 	const [sort, setSort] = useState<PullSort>("ready");
 	const project = picked ?? projects[0]?.id;
-	const name = project ? (view.tables.project.get(project)?.name ?? t("Project")) : undefined;
+	const shown = project ? view.tables.project.get(project) : undefined;
+	const name = project ? (shown?.name ?? t("Project")) : undefined;
+	const forge = shown ? projectForge(view, shown) : null;
 	const others = projects.filter((p) => p.id !== project);
 	const sortLabel = SORT_OPTIONS.find((option) => option.value === sort)?.label ?? "";
 
@@ -228,7 +238,7 @@ export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 	return (
 		<View style={styles.screen}>
 			<Header
-				title={t("Pull requests")}
+				title={forgeTerms(forge).list}
 				back={{ label: t("Back"), onPress: () => navigation.goBack() }}
 				subtitle={
 					name === undefined ? undefined : others.length > 0 ? (
@@ -288,6 +298,7 @@ export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 					<PullList
 						key={`${project}\n${state}`}
 						project={project}
+						forge={forge}
 						state={state}
 						sort={sort}
 						onOpen={onOpen}
@@ -297,7 +308,7 @@ export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 			) : (
 				<Text style={styles.note}>
 					{t(
-						"No project shows pull requests yet. A project shows them once the GitHub App on its device reaches its repository."
+						"No project shows pull or merge requests yet. A GitHub project shows them once the GitHub App on its device reaches its repository, and a GitLab project once its device signs in to its host."
 					)}
 				</Text>
 			)}

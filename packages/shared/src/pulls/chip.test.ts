@@ -137,3 +137,39 @@ describe("linkPullNumber", () => {
 		warn.mockRestore();
 	});
 });
+
+describe("on GitLab", () => {
+	const MR = { repo: "group/sub/app", number: 12, host: "gitlab.com", forge: "gitlab" } as const;
+	const mr = (over: Partial<PullSnapshot> = {}) => ({ ...read(over), key: MR });
+
+	it("names a merge request as GitLab writes it", () => {
+		expect(chipLabel(mr({ checks: "failing" }))).toBe(
+			"Merge request 12, A change, open, checks failing"
+		);
+		const folded = foldChips([
+			mr(),
+			{ ...mr({ title: "Another" }), key: { ...MR, number: 3 } },
+		]);
+		expect(folded.text).toBe("2 MRs");
+		expect(folded.title).toBe("!12 A change\n!3 Another");
+		expect(folded.label).toMatch(/^2 merge requests: Merge request 12/u);
+	});
+
+	it("tells the agent about the merge request by its own mark", () => {
+		const prompts = pullPrompts(mr({ checks: "failing", mergeable: "conflicting" }));
+		for (const prompt of prompts)
+			expect(prompt.text).toContain("merge request !12 in group/sub/app");
+		expect(prompts.at(-1)?.label).toBe("Explain the MR");
+	});
+
+	it("takes a number typed with GitLab's ! and says why one didn't link", async () => {
+		expect(parsePullNumber("!12")).toBe(12);
+		const linkPull = vi.fn(async (): Promise<ActionResult> => ({
+			status: "ok",
+			data: { status: "refused", reason: "No such MR." },
+		}));
+		expect(await linkPullNumber({ linkPull }, "a1", 12, "gitlab")).toBe(
+			"Couldn't link !12. No such MR."
+		);
+	});
+});

@@ -4,14 +4,15 @@
 // What a project's menu offers, from the ⋯ on its group in the agent list,
 // as the desktop's project menu does: a new agent in it, its notes, a new
 // note while a device can take one, its pull requests where a GitHub App
-// reaches it, its workflow runs while it has any, the scheduled tasks, its
+// reaches it or its merge requests where its device is signed in to its
+// GitLab, its workflow runs while it has any, the scheduled tasks, its
 // skills, a copy to another device, hiding or showing it, and its settings.
 // Hiding needs no switch: it only changes what the lists show.
 
 import { t } from "@maxhq/shared/i18n";
 
 import type { Project } from "@maxhq/shared/bindings";
-import { appReaches } from "@maxhq/shared/pulls/app";
+import { pullsReach } from "@maxhq/shared/pulls/app";
 import { setProjectHidden } from "@maxhq/shared/ui/hide-project";
 import { notesEntry, remoteNotesReach } from "@maxhq/shared/view/notes";
 import { canHideProjects } from "@maxhq/shared/view/select";
@@ -21,6 +22,7 @@ import type { ScreenProps } from "../../navigation";
 import type { Services } from "../../services";
 import { type Choice, choose } from "../../ui/choose";
 import { openNewNote } from "../notes/NotesScreen";
+import { projectPullsTitle } from "../pulls/pulls";
 import { noticesOf } from "./notices";
 
 type Navigation = ScreenProps<"Inbox">["navigation"];
@@ -48,9 +50,9 @@ export const projectMenu = (
 				),
 		});
 	}
-	if (appReaches(view, project, Date.now())) {
+	if (pullsReach(view, project, Date.now())) {
 		choices.push({
-			label: t("Pull requests"),
+			label: projectPullsTitle(view, project),
 			pick: () => navigation.navigate("Pulls", { project: id }),
 		});
 	}

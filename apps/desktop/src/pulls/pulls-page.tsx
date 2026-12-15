@@ -3,7 +3,8 @@
 
 // A project's Pulls page: the open and closed PRs on two tabs, sorted by merge
 // readiness unless you pick another sort. Each row opens its PR in the viewer
-// beside the page, and each agent linked to it opens that agent.
+// beside the page, and each agent linked to it opens that agent. A project
+// on GitLab has merge requests, and the page says so in GitLab's words.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -19,6 +20,8 @@ import { cn } from "@/lib/utils";
 import { SECONDARY } from "@/settings/controls";
 import { Badge } from "@/tasks/activity";
 import type { ProjectId, PullListState, PullSummary } from "@maxhq/shared/bindings";
+import { projectForge } from "@maxhq/shared/forge/sign-ins";
+import { forgeTerms } from "@maxhq/shared/forge/terms";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { pullDevice, pullsDevice } from "@maxhq/shared/pulls/devices";
 import { agentsWithPull, samePull } from "@maxhq/shared/pulls/links";
@@ -68,7 +71,8 @@ const PullRow = ({ row, project }: { row: PullSummary; project: ProjectId }) => 
 			>
 				<span className="flex min-w-0 items-center gap-2">
 					<span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-						#{formatNumber(row.key.number, { useGrouping: false })}
+						{row.key.forge === "gitlab" ? "!" : "#"}
+						{formatNumber(row.key.number, { useGrouping: false })}
 					</span>
 					<span className="min-w-0 truncate text-[13px] text-foreground-strong">
 						{pull.title}
@@ -121,16 +125,36 @@ const PullList = ({
 	const list = usePulls(project, state);
 	const view = useView((s) => s.view);
 	const now = useNow(60_000);
+	const record = view.tables.project.get(project);
+	const gitlab = record ? projectForge(view, record) === "gitlab" : false;
 	const rows = useMemo(() => (list.data ? sortPulls(list.data, sort) : []), [list.data, sort]);
-	if (list.error)
+	if (list.error) {
+		const message = list.error.message;
 		return (
 			<Line error>
-				{t("Couldn't read the pull requests. {{message}}", { message: list.error.message })}
+				{gitlab
+					? t("Couldn't read the merge requests. {{message}}", { message })
+					: t("Couldn't read the pull requests. {{message}}", { message })}
 			</Line>
 		);
-	if (!list.data) return <Line>{t("Reading the pull requests")}</Line>;
-	if (rows.length === 0) return <Line>{t("No {{state}} pull requests", { state: state })}</Line>;
-	const unknown = rows.find((row) => row.pull.checks === "unknown");
+	}
+	if (!list.data)
+		return (
+			<Line>{gitlab ? t("Reading the merge requests") : t("Reading the pull requests")}</Line>
+		);
+	if (rows.length === 0)
+		return (
+			<Line>
+				{gitlab
+					? t("No {{state}} merge requests", { state })
+					: t("No {{state}} pull requests", { state })}
+			</Line>
+		);
+	// Only GitHub's App leaves checks unread for want of a permission.
+	const unknown = rows.find(
+		(row) => row.pull.checks === "unknown" && (row.key.forge ?? "github") === "github"
+	);
+	const listed = { value1: state === "open" ? t("Open") : t("Closed") };
 	return (
 		<div className="flex flex-col gap-3">
 			{unknown ? (
@@ -140,9 +164,11 @@ const PullList = ({
 				/>
 			) : null}
 			<ul
-				aria-label={t("{{value1}} pull requests", {
-					value1: state === "open" ? t("Open") : t("Closed"),
-				})}
+				aria-label={
+					gitlab
+						? t("{{value1}} merge requests", listed)
+						: t("{{value1}} pull requests", listed)
+				}
 			>
 				{rows.map((row) => (
 					<PullRow
@@ -206,6 +232,10 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 	const { t } = useI18n();
 
 	const name = useView((s) => s.view.tables.project.get(project)?.name ?? t("Project"));
+	const forge = useView((s) => {
+		const record = s.view.tables.project.get(project);
+		return record ? projectForge(s.view, record) : null;
+	});
 	const closePulls = useUi((s) => s.closePulls);
 	const [sort, setSort] = useState<PullSort>("ready");
 	return (
@@ -224,7 +254,7 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 					<div className="min-w-0 flex-1">
 						<p className="truncate text-[11.5px] text-muted-foreground">{name}</p>
 						<h1 className="text-[15px] font-[650] text-foreground-strong">
-							{t("Pull requests")}
+							{forgeTerms(forge).list}
 						</h1>
 					</div>
 				</div>

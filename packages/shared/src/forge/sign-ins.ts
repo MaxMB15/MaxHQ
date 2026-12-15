@@ -8,6 +8,7 @@
 // stay on the devices; these say only who, how and whether it only reads.
 
 import type {
+	AgentId,
 	CredentialId,
 	CredentialKind,
 	DeviceId,
@@ -17,6 +18,7 @@ import type {
 	PullKey,
 	Timestamp,
 } from "../bindings";
+import { formatDate, t } from "../i18n";
 import { all, type ViewState } from "../view/replica";
 import { gitlabHostOf, keyHost, type KnownHost, type RepoRef, repoOf } from "./forges";
 
@@ -76,6 +78,40 @@ export const gitlabSignIns = (view: ViewState): GitlabSignIn[] =>
 		})
 		.sort((a, b) => a.host.localeCompare(b.host) || a.device.localeCompare(b.device));
 
+/** How a device signed in to a GitLab host, in words. */
+export const signInMethodText = (method: ForgeSignInMethod): string => {
+	switch (method) {
+		case "device_flow":
+			return t("Through your OAuth application");
+		case "token":
+			return t("With a token you made");
+		case "glab":
+			return t("Through glab's own login");
+	}
+};
+
+/**
+ * What a sign-in's row says under its device: who it signs in as, how,
+ * whether it only reads, a CA certificate of your own, GitLab's version
+ * and when a token you gave expires.
+ */
+export const signInLines = (signIn: GitlabSignIn): string[] => [
+	t("Signed in as @{{login}}", { login: signIn.login }),
+	[
+		signInMethodText(signIn.method),
+		...(signIn.readOnly ? [t("Reads only")] : []),
+		...(signIn.customCa ? [t("Trusts your own CA certificate")] : []),
+		...(signIn.version ? [t("GitLab {{version}}", { version: signIn.version })] : []),
+	].join(" · "),
+	...(signIn.expiresAt === null
+		? []
+		: [
+				t("The token expires on {{date}}.", {
+					date: formatDate(signIn.expiresAt, { dateStyle: "medium" }),
+				}),
+			]),
+];
+
 /** The GitLab hosts some device signed in to or reads through glab, each once. */
 export const gitlabHosts = (view: ViewState): KnownHost[] => {
 	const hosts = new Map<string, KnownHost>();
@@ -110,6 +146,20 @@ export const canActAsYou = (view: ViewState, key: PullKey): boolean => {
 /** A project's repository, on GitHub, gitlab.com or a GitLab some device reads. */
 export const projectRepoRef = (view: ViewState, project: Project): RepoRef | null =>
 	repoOf(project.repo, gitlabHosts(view));
+
+/** The repository an agent's project is on, or null for none a forge the app reads has. */
+export const agentRepoRef = (view: ViewState, agent: AgentId): RepoRef | null => {
+	const workspace = view.tables.agent.get(agent)?.workspace;
+	const id = workspace ? view.tables.workspace.get(workspace)?.project : null;
+	const project = id ? view.tables.project.get(id) : undefined;
+	return project ? projectRepoRef(view, project) : null;
+};
+
+/** The GitLab host an agent's project is on, or null for one that isn't on GitLab. */
+export const agentGitlabHost = (view: ViewState, agent: AgentId): string | null => {
+	const repo = agentRepoRef(view, agent);
+	return repo?.forge === "gitlab" ? repo.host : null;
+};
 
 /** The forge a project's repository is on, as its device said or else as its remote reads. */
 export const projectForge = (view: ViewState, project: Project): Forge | null =>

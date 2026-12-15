@@ -17,6 +17,7 @@ import { LOGIN_VIEWS } from "@maxhq/shared/guide/settings-link";
 import { VIEWS } from "@maxhq/shared/guide/view-link";
 import { FCM_STEPS, LOGIN_HINT } from "@maxhq/shared/settings/login-steps";
 import { device, entities, link } from "@maxhq/shared/test/build";
+import { gitlabUser } from "@maxhq/shared/test/pulls";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
 import mapText from "../../../../guide/map.json?raw";
@@ -30,8 +31,8 @@ afterEach(() => {
 const MAP = "../../../../guide/map.json";
 
 // A Mac that hosts workspaces, holds the skill library, hosts test
-// machines and takes phones over the network, so its tab shows every card
-// a device can have.
+// machines, takes phones over the network and is signed in to a GitLab,
+// so its tab shows every card a device can have.
 const EVERY_CARD = applySnapshot({
 	seq: 1,
 	entities: [
@@ -63,6 +64,7 @@ const EVERY_CARD = applySnapshot({
 			pin: null,
 			problem: null,
 		},
+		gitlabUser("mac", "gitlab.com"),
 	],
 });
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Entity, ModelServer, ToolInfo } from "../bindings";
 import { OPENROUTER_URL } from "../local-models/openrouter";
 import { account, device, entities, link, NOW } from "../test/build";
-import { githubApp, githubUser } from "../test/pulls";
+import { githubApp, githubUser, gitlabUser } from "../test/pulls";
 import { applySnapshot } from "../view/replica";
 
 import { accountCellText, accountDevices, accountRows } from "./accounts";
@@ -113,10 +113,23 @@ describe("the accounts table", () => {
 					"alpha",
 				],
 				["github", "GitHub", null, ["signed_in", "signed_out", "signed_in"], null],
+				["gitlab", "GitLab", null, ["signed_out", "signed_out", "signed_out"], null],
 			]
 		);
 		expect(rows.find((r) => r.login === "openrouter")?.notes).toEqual([null, null, null]);
 		expect(rows.every((r) => r.notes.length === r.cells.length)).toBe(true);
+	});
+
+	it("reads a device signed in to a GitLab host as signed in, naming its hosts", () => {
+		const v = view([
+			gitlabUser("dev-devbox", "gitlab.com"),
+			gitlabUser("dev-devbox", "code.example.test", { method: "glab", read_only: true }),
+			gitlabUser("dev-alpha", "gitlab.com"),
+		]);
+		const row = accountRows(v, accountDevices(v)).find((r) => r.login === "gitlab")!;
+		expect(row.cells).toEqual(["signed_out", "signed_in", "signed_in"]);
+		expect(row.notes).toEqual([null, "gitlab.com", "code.example.test and gitlab.com"]);
+		expect(row.signIn).toBeNull();
 	});
 
 	it("reads a device with an OpenRouter key as signed in, with its credits", () => {

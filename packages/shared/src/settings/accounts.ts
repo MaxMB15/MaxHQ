@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The accounts table in Settings: a row for Claude, Codex, Cursor,
-// OpenRouter and GitHub, a column for each linked device, and in each cell
+// OpenRouter, GitHub and GitLab, a column for each linked device, and in each cell
 // whether that device is signed in, from what the view holds. A device that
 // reports its CLIs and has none for the vendor reads Not installed. The row
 // offers to sign in on the first device that has the CLI and no login.
@@ -14,10 +14,12 @@
 import { t } from "../i18n";
 
 import type { DeviceId, Vendor } from "../bindings";
+import { gitlabSignIns } from "../forge/sign-ins";
 import { creditsShort } from "../local-models/credits";
 import { openRouterServerOf } from "../local-models/openrouter";
 import { runsLocalModels } from "../local-models/select";
 import { VENDOR_NAME } from "../status/agent-kind";
+import { listInWords } from "../status/format";
 import { accountName } from "../status/usage";
 import { all, type ViewState } from "../view/replica";
 
@@ -207,5 +209,27 @@ export const accountRows = (view: ViewState, devices: readonly AccountDevice[]):
 			),
 			signIn: null,
 		},
+		gitlabRow(view, devices),
 	];
+};
+
+/**
+ * The GitLab row: a device is signed in once it holds a sign-in to some
+ * GitLab host, its own or glab's, and its cell names the hosts. Only the
+ * devices that run agents on GitLab projects need one, so the row only
+ * manages.
+ */
+const gitlabRow = (view: ViewState, devices: readonly AccountDevice[]): AccountRow => {
+	const signIns = gitlabSignIns(view);
+	const hosts = devices.map((d) => [
+		...new Set(signIns.filter((s) => s.device === d.device).map((s) => s.host)),
+	]);
+	return {
+		login: "gitlab",
+		name: "GitLab",
+		plan: null,
+		cells: hosts.map((each) => (each.length > 0 ? "signed_in" : "signed_out")),
+		notes: hosts.map((each) => (each.length > 0 ? listInWords(each) : null)),
+		signIn: null,
+	};
 };

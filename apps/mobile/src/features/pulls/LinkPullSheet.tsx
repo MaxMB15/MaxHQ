@@ -3,15 +3,16 @@
 
 // The small dialog that links a PR to an agent by its number, as the
 // desktop's link field does: the number in a box, Cancel and Link under
-// it, and a line that says why the device refused one. The agent's chips
-// show the PR once its device links it.
+// it, and a line that says why the device refused one, in the words of the
+// agent's forge, so a GitLab project links a merge request by its "!12".
+// The agent's chips show the PR once its device links it.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { type ComponentRef, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, StyleSheet, Text, View } from "react-native";
 
-import type { Agent } from "@maxhq/shared/bindings";
+import type { Agent, Forge } from "@maxhq/shared/bindings";
 import { linkPullNumber, parsePullNumber } from "@maxhq/shared/pulls/chip";
 
 import { useServices } from "../../services";
@@ -21,10 +22,13 @@ import { Input } from "../../ui/Field";
 
 export const LinkPullSheet = ({
 	agent,
+	forge,
 	open,
 	onClose,
 }: {
 	agent: Pick<Agent, "id">;
+	/** The forge the agent's repository is on, GitHub where it's left out. */
+	forge?: Forge | null;
 	open: boolean;
 	onClose: () => void;
 }) => {
@@ -35,6 +39,7 @@ export const LinkPullSheet = ({
 	const [typed, setTyped] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
+	const gitlab = forge === "gitlab";
 	const number = parsePullNumber(typed);
 
 	const close = () => {
@@ -47,7 +52,7 @@ export const LinkPullSheet = ({
 		setBusy(true);
 		setFailure(null);
 		try {
-			const why = await linkPullNumber(source, agent.id, number);
+			const why = await linkPullNumber(source, agent.id, number, forge);
 			if (why) setFailure(why);
 			else close();
 		} finally {
@@ -66,7 +71,7 @@ export const LinkPullSheet = ({
 			<KeyboardAvoidingView behavior="padding" style={styles.scrim}>
 				<View style={styles.card} accessibilityViewIsModal>
 					<Text style={styles.title} accessibilityRole="header">
-						{t("Link a pull request")}
+						{gitlab ? t("Link a merge request") : t("Link a pull request")}
 					</Text>
 					<Input
 						ref={input}
@@ -76,7 +81,9 @@ export const LinkPullSheet = ({
 							setFailure(null);
 						}}
 						placeholder={t("Such as 142")}
-						accessibilityLabel={t("Pull request number")}
+						accessibilityLabel={
+							gitlab ? t("Merge request number") : t("Pull request number")
+						}
 						keyboardType="number-pad"
 						autoCorrect={false}
 						returnKeyType="done"
@@ -88,7 +95,9 @@ export const LinkPullSheet = ({
 						</Text>
 					) : (
 						<Text style={styles.note}>
-							{t("A PR in the repository the agent works in.")}
+							{gitlab
+								? t("An MR in the project the agent works in.")
+								: t("A PR in the repository the agent works in.")}
 						</Text>
 					)}
 					<View style={styles.buttons}>

@@ -3,13 +3,14 @@
 
 // The PR chips on an agent: one per PR linked to it, its number colored by
 // the PR's state with a dot for its checks. In the agent's header a chip
-// opens the PR beside the conversation, and its menu opens the PR on
-// GitHub, sends the agent a message about it, unlinks it or links another.
+// opens the PR beside the conversation, and its menu opens the PR on its
+// forge, sends the agent a message about it, unlinks it or links another.
 // A narrow header keeps the first chip and folds the rest into "+N". The
 // sidebar's row shows one chip small, with no menu, or one "2 PRs" chip for
 // several. Both sit in a strip that scrolls sideways when they don't fit.
 // Linking takes the PR's number, in a field that says why the device
-// refused one.
+// refused one. An agent in a GitLab project has merge requests, which read
+// as GitLab writes them: "!12", "2 MRs" and Open on GitLab.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -38,6 +39,15 @@ import {
 } from "@maxhq/shared/pulls/chip";
 import { shownPulls } from "@maxhq/shared/pulls/links";
 import { pullPage } from "@maxhq/shared/forge/forges";
+import { agentRepoRef } from "@maxhq/shared/forge/sign-ins";
+import { forgeTerms, termsFor } from "@maxhq/shared/forge/terms";
+
+/** The forge of the agent's project, which its PRs are on. */
+const useAgentForge = (agent: Agent) => useView((s) => agentRepoRef(s.view, agent.id)?.forge);
+
+/** A PR's number as its forge writes it, "#12" or "!12". */
+const mark = (link: PullLink) =>
+	`${link.key.forge === "gitlab" ? "!" : "#"}${formatNumber(link.key.number, { useGrouping: false })}`;
 
 /** Runs an action from the header, which says below itself if it fails. */
 export type RunAction = (what: string, action: () => Promise<ActionResult>) => void;
@@ -114,6 +124,8 @@ const PullChip = ({
 	const state = chipState(link);
 	const label = chipLabel(link);
 	const { repo, number, host } = link.key;
+	const terms = termsFor(link.key);
+	const gitlab = link.key.forge === "gitlab";
 	// Only an agent MaxHQ holds takes messages.
 	const prompts = agent.control === "observed" ? [] : pullPrompts(link);
 	const look = cn(
@@ -125,7 +137,7 @@ const PullChip = ({
 			<button
 				type="button"
 				aria-label={label}
-				title={link.snapshot?.title ?? `${repo}#${number}`}
+				title={link.snapshot?.title ?? `${repo}${terms.mark(number)}`}
 				disabled={!device}
 				onClick={() => device && ui.getState().openPull({ key: link.key, device })}
 				className={cn(
@@ -133,15 +145,21 @@ const PullChip = ({
 					"gap-[5px] rounded-l-md border-r-0 pr-1 pl-[7px] hover:brightness-125"
 				)}
 			>
-				<GitPullRequest aria-hidden size={11} strokeWidth={2.2} />#
-				{formatNumber(number, { useGrouping: false })}
+				<GitPullRequest aria-hidden size={11} strokeWidth={2.2} />
+				{mark(link)}
 				<ChecksDot link={link} size={6} />
 			</button>
 			<Menu.Root>
 				<Menu.Trigger
-					aria-label={t("More for pull request {{number}}", {
-						number: formatNumber(number, { useGrouping: false }),
-					})}
+					aria-label={
+						gitlab
+							? t("More for merge request {{number}}", {
+									number: formatNumber(number, { useGrouping: false }),
+								})
+							: t("More for pull request {{number}}", {
+									number: formatNumber(number, { useGrouping: false }),
+								})
+					}
 					className={cn(
 						look,
 						"rounded-r-md border-l-0 pr-[5px] pl-[3px] outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-ring"
@@ -168,7 +186,7 @@ const PullChip = ({
 									strokeWidth={2}
 									className={ICON}
 								/>
-								<span className={LABEL}>{t("Open on GitHub")}</span>
+								<span className={LABEL}>{terms.open}</span>
 							</Menu.Item>
 							{prompts.length > 0 ? (
 								<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
@@ -201,7 +219,7 @@ const PullChip = ({
 							<Menu.Item
 								className={MENU_ITEM}
 								onClick={() =>
-									onRun(t("unlink the PR"), () =>
+									onRun(gitlab ? t("unlink the MR") : t("unlink the PR"), () =>
 										source.unlinkPull(agent.id, repo, number, host)
 									)
 								}
@@ -216,7 +234,9 @@ const PullChip = ({
 									strokeWidth={2}
 									className={ICON}
 								/>
-								<span className={LABEL}>{t("Link another PR")}</span>
+								<span className={LABEL}>
+									{gitlab ? t("Link another MR") : t("Link another PR")}
+								</span>
 							</Menu.Item>
 						</Menu.Popup>
 					</Menu.Positioner>
@@ -243,10 +263,17 @@ const MorePulls = ({
 	return (
 		<Menu.Root>
 			<Menu.Trigger
-				aria-label={t("{{countText}} more pull requests", {
-					count: links.length,
-					countText: formatNumber(links.length),
-				})}
+				aria-label={
+					links.every((link) => link.key.forge === "gitlab")
+						? t("{{countText}} more merge requests", {
+								count: links.length,
+								countText: formatNumber(links.length),
+							})
+						: t("{{countText}} more pull requests", {
+								count: links.length,
+								countText: formatNumber(links.length),
+							})
+				}
 				title={foldChips(links).title}
 				className={cn(
 					"h-[22px] shrink-0 items-center rounded-md border px-[7px] text-[11.5px] font-[600] tabular-nums outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-ring",
@@ -275,7 +302,7 @@ const MorePulls = ({
 									className={ICON}
 								/>
 								<span className={cn(LABEL, "shrink-0 tabular-nums")}>
-									#{formatNumber(link.key.number, { useGrouping: false })}
+									{mark(link)}
 								</span>
 								<span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
 									{link.snapshot?.title}
@@ -310,7 +337,7 @@ export const PullChips = ({
 	/** Opens the field that links a PR by its number. */
 	onLink: () => void;
 }) => {
-	const { t } = useI18n();
+	useI18n();
 
 	const links = shownPulls(agent);
 	if (links.length === 0) return null;
@@ -318,7 +345,7 @@ export const PullChips = ({
 		<ChipStrip rings className="max-w-max grow basis-28">
 			<span
 				role="group"
-				aria-label={t("Pull requests")}
+				aria-label={forgeTerms(links[0]?.key.forge).list}
 				className="flex items-center gap-1.5"
 			>
 				{links.map((link, i) => (
@@ -361,9 +388,7 @@ export const SmallPullChips = ({ agent }: { agent: Agent }) => {
 					title={link.snapshot?.title}
 					className={cn(SMALL_CHIP, STATE_LOOK[chipState(link)])}
 				>
-					<span aria-hidden>
-						#{formatNumber(link.key.number, { useGrouping: false })}
-					</span>
+					<span aria-hidden>{mark(link)}</span>
 					<span className="sr-only">, {chipLabel(link)}</span>
 					<ChecksDot link={link} size={5} />
 				</span>
@@ -388,6 +413,8 @@ const LinkPullForm = ({ agent, onDone }: { agent: Agent; onDone: () => void }) =
 	const { t } = useI18n();
 
 	const { source } = useServices();
+	const forge = useAgentForge(agent);
+	const gitlab = forge === "gitlab";
 	const [typed, setTyped] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
@@ -398,7 +425,7 @@ const LinkPullForm = ({ agent, onDone }: { agent: Agent; onDone: () => void }) =
 		setBusy(true);
 		setFailure(null);
 		try {
-			const why = await linkPullNumber(source, agent.id, number);
+			const why = await linkPullNumber(source, agent.id, number, forge);
 			if (why) setFailure(why);
 			else onDone();
 		} finally {
@@ -416,7 +443,7 @@ const LinkPullForm = ({ agent, onDone }: { agent: Agent; onDone: () => void }) =
 		>
 			<div className="flex items-center gap-2">
 				<input
-					aria-label={t("Pull request number")}
+					aria-label={gitlab ? t("Merge request number") : t("Pull request number")}
 					value={typed}
 					onChange={(e) => {
 						setTyped(e.target.value);
@@ -442,7 +469,9 @@ const LinkPullForm = ({ agent, onDone }: { agent: Agent; onDone: () => void }) =
 				</p>
 			) : (
 				<p className="text-[11.5px] text-muted-foreground">
-					{t("A PR in the repository the agent works in.")}
+					{gitlab
+						? t("An MR in the project the agent works in.")
+						: t("A PR in the repository the agent works in.")}
 				</p>
 			)}
 		</form>
@@ -462,6 +491,7 @@ export const LinkPullPopover = ({
 	anchor: RefObject<HTMLElement | null>;
 }) => {
 	const { t } = useI18n();
+	const gitlab = useAgentForge(agent) === "gitlab";
 	return (
 		<Popover open={open} onOpenChange={onOpenChange}>
 			<PopoverPopup
@@ -472,7 +502,7 @@ export const LinkPullPopover = ({
 				className="w-[260px] p-3"
 			>
 				<PopoverTitle className="mb-2.5 text-[12.5px] font-[650]">
-					{t("Link a pull request")}
+					{gitlab ? t("Link a merge request") : t("Link a pull request")}
 				</PopoverTitle>
 				{open ? <LinkPullForm agent={agent} onDone={() => onOpenChange(false)} /> : null}
 			</PopoverPopup>

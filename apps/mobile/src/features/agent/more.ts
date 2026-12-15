@@ -63,6 +63,7 @@ import { chipLook, showsLimits } from "./limits";
 import { openPortCount, showsPorts } from "./running";
 import { hasSubAgents, subAgentCount } from "./sub-agents";
 import { tc } from "../macs/wording";
+import { agentForge } from "../pulls/pulls";
 
 /** What the More sheet can offer. */
 export type MoreChoice =
@@ -245,6 +246,11 @@ export const morePage = (
 	const offered = new Set(moreChoices(view, agent));
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const workspace = view.tables.workspace.get(agent.workspace);
+	// An agent in a GitLab project links a merge request, in GitLab's words.
+	const labelOf = (what: MoreChoice): string =>
+		what === "link" && agentForge(view, agent) === "gitlab"
+			? "Link a merge request"
+			: MORE_LABEL[what];
 	const choice = (what: MoreChoice, label: string): Choice => ({
 		label: t(label),
 		icon: MORE_ICON[what],
@@ -266,7 +272,7 @@ export const morePage = (
 		sections: GROUPS.map((group) => ({
 			choices: group
 				.filter((what) => offered.has(what))
-				.map((what) => choice(what, MORE_LABEL[what])),
+				.map((what) => choice(what, labelOf(what))),
 		})).filter((section) => section.choices.length > 0),
 	};
 };

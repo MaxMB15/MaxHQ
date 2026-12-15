@@ -62,8 +62,8 @@ import "./answer-field.css";
 import "./composer.css";
 import { type EditorChange, PromptEditor, type PromptEditorHandle } from "./editor";
 import { timelineFileOf } from "./file-drop";
-import { createGitPills, gitFinder, shownItems } from "@maxhq/shared/pills/git-pills";
-import { GitPillPreview, useGitHover } from "./git-pills";
+import { createGitPills, shownItems } from "@maxhq/shared/pills/git-pills";
+import { agentGitFinder, GitPillPreview, useGitHover } from "./git-pills";
 import { useComposerNative } from "./native";
 import { type PaneFile, usePaneFiles } from "./pane-files";
 import { usePillMenu } from "./pill-menu";
@@ -144,7 +144,7 @@ export const AnswerField = (props: AnswerFieldProps) => {
 	const [attachments] = useState(createAttachments);
 	const [gitPills] = useState(() => {
 		const store = createGitPills(
-			agent === null ? async () => null : gitFinder(services.source, agent)
+			agent === null ? async () => null : agentGitFinder(services, agent)
 		);
 		store.getState().seed(keyedGitItems(value.text, draftOf(value).gitItems));
 		return store;

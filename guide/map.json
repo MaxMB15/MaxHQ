@@ -197,6 +197,7 @@
         "Cursor",
         "OpenRouter",
         "GitHub",
+        "GitLab",
         "Signed in",
         "Not signed in",
         "Not installed",
@@ -383,6 +384,28 @@
         "Sign in to GitHub"
       ],
       "title": "GitHub App"
+    },
+    {
+      "hint": "Each device's own sign-in to each GitLab host, for its merge requests",
+      "id": "settings/gitlab",
+      "link": "maxhq://settings/gitlab",
+      "terms": [
+        "Sign in to a GitLab",
+        "Host",
+        "Where GitLab is",
+        "Device flow",
+        "Token",
+        "Client ID",
+        "Read only",
+        "CA certificate",
+        "Choose file",
+        "Reset to default",
+        "Devices to sign in",
+        "Sign in",
+        "Hosts",
+        "Forget"
+      ],
+      "title": "GitLab"
     },
     {
       "id": "settings/phones",
@@ -689,6 +712,19 @@
         "Addresses for phones"
       ],
       "title": "Network access"
+    },
+    {
+      "id": "settings/device/gitlab-reads",
+      "link": "maxhq://device/{device}/gitlab-reads",
+      "terms": [
+        "Read open merge requests every",
+        "Read an active merge request every",
+        "Read a quiet merge request every",
+        "Leave for you each hour",
+        "Leave for you each minute",
+        "Reset to default"
+      ],
+      "title": "GitLab"
     },
     {
       "id": "settings/device/test-machines",

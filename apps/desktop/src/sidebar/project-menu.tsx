@@ -4,7 +4,9 @@
 // What a project's menu offers, from the ⋯ on its header or a right-click
 // anywhere on it. New agent does what the + on the header does. Pull
 // requests is here for a project whose entry doesn't show, because it has
-// no PRs yet, and only where a GitHub App reaches it. New note is here
+// no PRs yet, and only where a GitHub App reaches it, or for a project on
+// GitLab, as Merge requests, where a device signed in to its host reads
+// it. New note is here
 // while this Mac can write the project's notes, as it is on the Notes
 // entry's right-click.
 
@@ -32,7 +34,9 @@ import { createNote } from "@/notes/queries";
 import { openSettings } from "@/settings/store";
 import { openCopyProject } from "@/workspaces/copy-store";
 import type { Project, ProjectId, Timestamp } from "@maxhq/shared/bindings";
-import { appReaches } from "@maxhq/shared/pulls/app";
+import { projectForge } from "@maxhq/shared/forge/sign-ins";
+import { forgeTerms } from "@maxhq/shared/forge/terms";
+import { pullsReach } from "@maxhq/shared/pulls/app";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { notesReach } from "@maxhq/shared/view/notes";
 import { canHideProjects } from "@maxhq/shared/view/select";
@@ -109,10 +113,10 @@ export const ProjectMenuItems = ({
 				label={t("New agent")}
 				onClick={() => openNewAgent(services, project.id)}
 			/>
-			{appReaches(view, project, now) ? (
+			{pullsReach(view, project, now) ? (
 				<MenuItem
 					icon={GitPullRequest}
-					label={t("Pull requests")}
+					label={forgeTerms(projectForge(view, project)).list}
 					onClick={() => openPulls(project.id)}
 				/>
 			) : null}
