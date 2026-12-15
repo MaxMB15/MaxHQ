@@ -41,10 +41,15 @@ export const FILES = [
 	kind: FileKind;
 }[];
 
-/** The daemon builds the app copies to Linux machines, listed under other files. */
+/**
+ * The daemon builds the app copies to the Linux machines and Windows PCs you
+ * add, offered on their own for setting one up by hand.
+ */
 export const DAEMONS = [
 	{ name: "maxd-x86_64-unknown-linux-musl", arch: "x64" },
 	{ name: "maxd-aarch64-unknown-linux-musl", arch: "arm64" },
+	{ name: "maxd-x86_64-pc-windows-msvc", arch: "x64" },
+	{ name: "maxd-aarch64-pc-windows-msvc", arch: "arm64" },
 ] as const satisfies readonly { name: string; arch: Arch }[];
 
 export const CHECKSUMS = "SHA256SUMS";

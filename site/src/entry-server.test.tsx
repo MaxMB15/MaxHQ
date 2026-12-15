@@ -7,7 +7,7 @@ import downloadsLatest from "../fixtures/data/downloads/latest.json";
 import qualityHistory from "../fixtures/data/quality/history.json";
 import qualityLatest from "../fixtures/data/quality/latest.json";
 import release from "../fixtures/release.json";
-import { fillTemplate, renderPage, sitemapXml } from "./entry-server";
+import { DICTS, fillTemplate, renderMoved, renderPage, sitemapXml } from "./entry-server";
 import {
 	parseDownloadsHistory,
 	parseDownloadsLatest,
@@ -101,20 +101,56 @@ describe("prerender", () => {
 		);
 	});
 
-	it("marks the systems a Mac-only release lacks as coming soon", () => {
+	it("says which systems a Mac-only release lacks, and Android is coming", () => {
 		const macOnly = {
 			...release,
 			assets: release.assets.filter((a) =>
 				["MaxHQ_aarch64.dmg", "MaxHQ_x64.dmg", "SHA256SUMS"].includes(a.name)
 			),
 		};
-		const { page } = render("home", "en", {
+		const { page } = render("download", "en", {
 			...INPUTS,
 			release: parseRelease(macOnly, SITE.repo),
 		});
 		expect(page.html).toContain("MaxHQ_aarch64.dmg");
 		expect(page.html).toContain("Coming soon");
+		expect(page.html).toContain("The latest release has no files for Windows.");
+		expect(page.html).toContain("The latest release has no files for Linux.");
 		expect(page.html).not.toContain("releases/download/v1.2.3/MaxHQ_x64-setup.exe");
+		expect(page.html).not.toMatch(/arrive[s]? with the next release/);
+		expect(page.html).toContain(
+			'href="https://github.com/Example-User/MaxHQ#build-from-source"'
+		);
+	});
+
+	it("offers every file of a full release on the download page", () => {
+		const { page } = render("download", "en");
+		for (const name of [
+			"MaxHQ_aarch64.dmg",
+			"MaxHQ_x64-setup.exe",
+			"MaxHQ_aarch64.msi",
+			"MaxHQ_x64.AppImage",
+			"MaxHQ_aarch64.rpm",
+			"MaxHQ.apk",
+			"maxd-x86_64-unknown-linux-musl",
+			"maxd-aarch64-pc-windows-msvc",
+		]) {
+			expect(page.html).toContain(`releases/download/v1.2.3/${name}"`);
+		}
+		expect(page.html).not.toContain("Coming soon");
+	});
+
+	it("keeps the home page's download short and sends the rest to the download page", () => {
+		const { page } = render("home", "en");
+		// Before the script knows the system, the band offers the Apple silicon DMG.
+		expect(page.html).toContain(
+			'href="https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ_aarch64.dmg"'
+		);
+		expect(page.html).toContain('href="/MaxHQ/download/"');
+		expect(page.html).toContain('href="/MaxHQ/features/"');
+		expect(page.html).toContain('href="/MaxHQ/quality/coverage/"');
+		expect(page.html).not.toContain('href="#download"');
+		expect(page.html).not.toContain('role="tablist"');
 	});
 
 	it("shows the empty states when there's no data yet", () => {
@@ -147,6 +183,85 @@ describe("prerender", () => {
 
 	it("links the font licenses from the footer", () => {
 		expect(render("home", "fr").page.html).toContain('href="/MaxHQ/licenses/fonts.txt"');
+	});
+
+	it.each(LOCALES)("gives every page in %s the same header and footer links", (locale) => {
+		const prefix = locale === "en" ? "/MaxHQ/" : `/MaxHQ/${locale}/`;
+		const repo = "https://github.com/Example-User/MaxHQ";
+		for (const route of [...PAGES, "404"] as const) {
+			const html = render(route, locale).page.html;
+			for (const href of [
+				prefix,
+				`${prefix}features/`,
+				`${prefix}how-it-works/`,
+				`${prefix}download/`,
+				`${prefix}quality/`,
+				`${prefix}quality/coverage/`,
+				`${prefix}quality/downloads/`,
+				repo,
+				`${repo}/releases`,
+				`${repo}/tree/main/guide`,
+				`${repo}/blob/main/guide/getting-started.md`,
+				`${repo}/blob/main/CONTRIBUTING.md`,
+				`${repo}/blob/main/LICENSE`,
+				`${repo}/security/policy`,
+			]) {
+				expect(html, `${route} in ${locale} links ${href}`).toContain(`href="${href}"`);
+			}
+			expect(html).toContain(`<summary aria-label="${DICTS[locale]["Menu"]}">`);
+		}
+	});
+
+	it("marks the current page in the header, and Quality on each Quality page", () => {
+		const current = (route: Route) =>
+			[...render(route, "en").page.html.matchAll(/<nav aria-label="Main"[^]*?<\/nav>/g)]
+				.join("")
+				.match(/<a [^>]*aria-current="[^"]+"[^>]*>[^<]*/g)
+				?.map((a) => a.replace(/.*>/, ""));
+		expect(current("features")).toEqual(["Features"]);
+		expect(current("how")).toEqual(["How it works"]);
+		expect(current("quality")).toEqual(["Quality"]);
+		expect(current("coverage")).toEqual(["Quality"]);
+		expect(current("downloads")).toEqual(["Quality"]);
+		expect(current("home")).toBeUndefined();
+		expect(render("coverage", "en").page.html).toMatch(
+			/href="\/MaxHQ\/quality\/coverage\/" aria-current="page">Test coverage/
+		);
+	});
+
+	it("names each page in its title", () => {
+		const titles: [Route, string][] = [
+			["features", "Features · MaxHQ"],
+			["how", "How it works · MaxHQ"],
+			["download", "Download · MaxHQ"],
+			["quality", "Code quality · MaxHQ"],
+			["coverage", "Test coverage · MaxHQ"],
+			["downloads", "Download stats · MaxHQ"],
+		];
+		for (const [route, title] of titles) {
+			expect(render(route, "en").page.head).toContain(`<title>${title}</title>`);
+		}
+		expect(render("features", "de").page.head).toContain("<title>Funktionen · MaxHQ</title>");
+	});
+
+	it("gives each feature area an anchor and a guide page", () => {
+		const { page } = render("features", "en");
+		for (const id of ["agents", "devices", "phone", "dispatcher", "usage"]) {
+			expect(page.html).toContain(`id="${id}"`);
+			expect(page.html).toContain(`href="#${id}"`);
+		}
+		expect(page.html).toContain(
+			'href="https://github.com/Example-User/MaxHQ/blob/main/guide/phones.md"'
+		);
+	});
+
+	it("forwards the old download stats path in every language", () => {
+		const moved = renderMoved("downloads/", "downloads", "de", INPUTS);
+		expect(moved.file).toBe("de/downloads/index.html");
+		expect(moved.html).toContain('content="0; url=/MaxHQ/de/quality/downloads/"');
+		expect(moved.html).toContain(
+			'<link rel="canonical" href="https://example-user.github.io/MaxHQ/de/quality/downloads/">'
+		);
 	});
 
 	it("lists every page in every language in the sitemap", () => {

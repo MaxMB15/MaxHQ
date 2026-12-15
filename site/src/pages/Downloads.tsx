@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { ChartCard } from "../components/charts/ChartCard";
 import { Empty } from "../components/Empty";
+import { QualityNav } from "../components/QualityNav";
 import { TableScroll } from "../components/TableScroll";
 import { fit } from "../lib/fit";
 import { boldParts, useI18n } from "../lib/i18n";
@@ -42,6 +43,7 @@ export const Downloads = ({ downloads }: { downloads: DownloadsModel }) => {
 				paddingBottom: 72,
 			}}
 		>
+			<QualityNav page="downloads" />
 			<div style={{ display: "flex", gap: "12px 24px", alignItems: "end", flexWrap: "wrap" }}>
 				<div
 					style={{
@@ -219,12 +221,12 @@ export const Downloads = ({ downloads }: { downloads: DownloadsModel }) => {
 				>
 					<Bold
 						text={t(
-							"<b>Installers</b> are the .dmg files today, and the setup, MSI, AppImage, .deb, .rpm and APK files once they ship. On Windows and Linux the app's updater downloads the same file, so those counts include updates."
+							"<b>Installers</b> are the .dmg, setup, MSI, AppImage, .deb and .rpm files, and the APK once a release carries it. On Windows and Linux the app's updater downloads the same file, so those counts include updates."
 						)}
 					/>
 					<Bold
 						text={t(
-							"<b>In-app updates</b> are the Mac update archives the app fetches by itself. <b>maxd</b> counts the daemon the app copies to Linux machines."
+							"<b>In-app updates</b> are the Mac update archives the app fetches by itself. <b>maxd</b> counts the daemon's Linux and Windows builds."
 						)}
 					/>
 					<Bold

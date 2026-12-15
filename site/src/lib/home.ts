@@ -2,7 +2,15 @@
 // Copyright (c) 2026 Max Boksem
 
 import type { DownloadsLatest, QualityRecord } from "./data";
-import { pickFiles, type Arch, type FileKind, type FileSystem, type OfferedFile } from "./files";
+import type { Detected } from "./detect";
+import {
+	pickFiles,
+	type Arch,
+	type FileKind,
+	type FileSystem,
+	type OfferedFile,
+	type System,
+} from "./files";
 import type { Format } from "./format";
 import type { Release } from "./release";
 
@@ -56,6 +64,35 @@ export const releaseView = (release: Release, fmt: Format): ReleaseView => {
 		daemons: offer.daemons.map(show),
 		checksums: offer.checksums && show(offer.checksums),
 	};
+};
+
+/**
+ * The architecture to offer first on a system: the visitor's own when the
+ * browser told us, else the one most people on that system have.
+ */
+export const suggestedArch = (system: System, detected: Detected | null): Arch =>
+	detected?.system === system && detected.arch
+		? detected.arch
+		: system === "macos"
+			? "arm64"
+			: "x64";
+
+/**
+ * The one file to offer the visitor first: their system's installer for
+ * their architecture, Apple silicon for a Mac the browser can't tell apart.
+ * The page renders before it knows the system, so it starts with macOS. Null
+ * for an iPhone, or a system the release has no file for.
+ */
+export const suggestedFile = (
+	release: ReleaseView,
+	detected: Detected | null
+): { system: FileSystem; file: FileView } | null => {
+	const system = detected?.system ?? "macos";
+	if (system === "iphone") return null;
+	const files = release.files[system];
+	const arch = suggestedArch(system, detected);
+	const file = files.find((f) => f.arch === null || f.arch === arch) ?? files[0];
+	return file ? { system, file } : null;
 };
 
 export const numbers = (
