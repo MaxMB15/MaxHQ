@@ -33,6 +33,24 @@ From left to right, the title bar has:
 
 To make the sidebar wider or narrower, drag its edge, or give the edge focus and press the Left and Right arrows.
 
+## Go to anything with ⌘K
+<!-- id: getting-started/command-palette -->
+<!-- covers: shortcut/open-the-command-palette -->
+
+Press ⌘K to open the command palette over the window. It finds your agents on every device, projects, notes, devices and settings, and runs commands.
+
+1. Type part of what you're after. An agent matches on its title, project, device and branch, and settled agents show up too.
+2. Move through the list with the Up and Down arrows.
+3. Press Enter to open the line. ⌘Enter opens an agent or a note in a split.
+
+Before you type, it lists **Needs you**, then **Opened last**, then the **Commands** used most. Type `>` first to see only commands, such as `> settle`.
+
+- Picking a project opens the New agent form for it. Picking a device opens its page, and a setting opens Settings at its card.
+- Commands such as **Settle**, **Pin**, **Snooze**, **Rename** and **Move to…** act on the agent you're looking at, and its name is next to them. A command that can't run now isn't in the list.
+- Nothing in the palette stops or deletes an agent. Those stay in the agent's own menus.
+
+Esc, or ⌘K again, closes it and puts you back where you were.
+
 ## Check your plan usage
 <!-- id: getting-started/usage -->
 

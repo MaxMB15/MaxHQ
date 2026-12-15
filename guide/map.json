@@ -521,6 +521,7 @@
         "Composer",
         "Notes",
         "Other",
+        "Open the command palette",
         "Show keyboard shortcuts",
         "Open settings",
         "Copy as raw text",
@@ -743,6 +744,15 @@
     }
   ],
   "shortcuts": [
+    {
+      "group": "General",
+      "id": "shortcut/open-the-command-palette",
+      "keys": [
+        "⌘K"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Open the command palette"
+    },
     {
       "group": "General",
       "id": "shortcut/show-keyboard-shortcuts",

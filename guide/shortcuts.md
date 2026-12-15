@@ -20,17 +20,20 @@ Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings h
 
 ## General
 <!-- id: shortcuts/general -->
-<!-- covers: settings/shortcuts shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
+<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
 
 General keys work in any view. The raw text keys hold Control on every system, and the Keyboard card in Settings changes them. See [Settings](settings.md).
 
 | What it does | Keys |
 | --- | --- |
+| Open the command palette | `⌘K` |
 | Show keyboard shortcuts | `⌘/` |
 | Open settings | `⌘,` |
 | Copy as raw text | `⌃⇧C` |
 | Cut as raw text | `⌃⇧X` |
 | Paste as raw text | `⌃⇧V` |
+
+Off a Mac, a terminal keeps Ctrl+K for its shell, so there the palette opens with `Ctrl+Shift+K`. In the palette, `↑` and `↓` move through the list, `⏎` opens a line, `⌘⏎` opens an agent or a note in a split, and `Esc` closes it. See [Getting started](getting-started.md).
 
 ## Agents
 <!-- id: shortcuts/agents -->

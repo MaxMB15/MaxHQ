@@ -2272,5 +2272,6 @@
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Solo los teléfonos a los que das acceso completo en el dispositivo que vigila, en Teléfonos. Cualquier teléfono emparejado puede rechazar.",
 	"Keep a finished run's card": "Mantener la tarjeta de una ejecución terminada",
 	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Después de responder, la tarjeta sigue la ejecución. Es el tiempo que se queda una vez que la ejecución termina.",
-	"Running: {{done, number}} of {{count, number}} jobs done_many": "En curso: {{done, number}} de {{count, number}} trabajos hechos"
+	"Running: {{done, number}} of {{count, number}} jobs done_many": "En curso: {{done, number}} de {{count, number}} trabajos hechos",
+	"Opened last": "Abiertos recientemente"
 }

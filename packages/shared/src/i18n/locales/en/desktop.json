@@ -1574,5 +1574,15 @@
 	"Reply on GitLab": "Reply on GitLab",
 	"{{countText}} merge requests ready to merge_one": "{{countText}} merge request ready to merge",
 	"{{countText}} merge requests ready to merge_other": "{{countText}} merge requests ready to merge",
-	"Runs you answered": "Runs you answered"
+	"Runs you answered": "Runs you answered",
+	"Command palette": "Command palette",
+	"Open the command palette": "Open the command palette",
+	"Open the command palette, from a terminal": "Open the command palette, from a terminal",
+	"Search agents, projects, notes, devices, settings and commands": "Search agents, projects, notes, devices, settings and commands",
+	"Search, or type > for commands": "Search, or type > for commands",
+	"First {{shown}} of {{total}}": "First {{shown}} of {{total}}",
+	"Nothing matches": "Nothing matches",
+	"{{count, number}} results": "{{count, number}} results",
+	"{{count, number}} results_one": "{{count, number}} result",
+	"Snooze: {{when}}": "Snooze: {{when}}"
 }

@@ -19,7 +19,7 @@
 // never run into each other. The title gives up room last.
 
 import { Bot, Check, CircleAlert, Folder, GitBranch, X } from "lucide-react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { AccessSheet, agentHolder, canAllow, useHeld } from "@/agent-tools/access-sheet";
 import { ControlChips, useControlChipCount } from "@/agent-tools/control-chips";
@@ -64,6 +64,7 @@ import { agentDevice, canMove, moveBlocked } from "@maxhq/shared/agent-view/move
 import { accessChip, reachWord, takesAgentAccess } from "@maxhq/shared/agent-access/grant";
 import { AgentMenu } from "./header-menu";
 import { VendorIcon } from "./icons";
+import { headerAsks } from "./header-asks";
 import { MoveDialog } from "./move-dialog";
 import { MovedFrom } from "./moved-banner";
 import { OpenInButton } from "./open-in";
@@ -252,6 +253,15 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	const title = useShownTitle(agent);
 	// The agent being renamed, so another agent's header opens on its title.
 	const [renaming, setRenaming] = useState<AgentId | null>(null);
+	useEffect(() => {
+		const take = () => {
+			const ask = headerAsks.take(agent.id);
+			if (ask?.what === "rename") setRenaming(agent.id);
+			if (ask?.what === "move") setMoving(true);
+		};
+		take();
+		return headerAsks.watch(agent.id, take);
+	}, [agent.id]);
 	const rename = (draft: string) => {
 		setRenaming(null);
 		setFailure(null);

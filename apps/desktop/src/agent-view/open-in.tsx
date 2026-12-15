@@ -668,12 +668,37 @@ export const OpenInMenu = ({
 };
 
 /**
- * The item that opens the workspace in the default editor or the last one
- * used, for a menu that's gone before the SSH question could show, such as
- * a sidebar row's. `onAsk` hands that question to an `OpenInSetup` outside
- * the menu. Renders nothing when this Mac has no editor or the default is
- * None.
+ * How the workspace opens in the default editor or the last one used, for a
+ * menu or a list that's gone before the SSH question could show, such as a
+ * sidebar row's. `onAsk` hands that question to an `OpenInSetup` outside
+ * it. Null when this Mac has no editor or the default is None.
  */
+const usePreferred = (
+	workspace: WorkspaceId | undefined,
+	onAsk: (editor: EditorChoice) => void,
+	onFail: (text: string) => void
+) => {
+	const openIn = useOpenIn(workspace);
+	return useMemo(() => {
+		if (!openIn?.preferred) return null;
+		const { preferred } = openIn;
+		const open = () => {
+			if (asks(openIn.reach)) return onAsk(preferred);
+			void openIn.open(preferred).then((failure) => {
+				if (failure)
+					onFail(
+						translate("Couldn't open {{label}}. {{failure}}", {
+							label: preferred.label,
+							failure: failure,
+						})
+					);
+			});
+		};
+		return { openIn, preferred, open };
+	}, [openIn, onAsk, onFail]);
+};
+
+/** The item that opens the workspace the way `usePreferred` says, or nothing. */
 export const OpenInItem = ({
 	workspace,
 	onAsk,
@@ -684,22 +709,31 @@ export const OpenInItem = ({
 	onFail: (text: string) => void;
 }) => {
 	useI18n();
-	const openIn = useOpenIn(workspace);
-	if (!openIn?.preferred) return null;
-	const choose = (editor: EditorChoice) => {
-		if (asks(openIn.reach)) onAsk(editor);
-		else
-			void openIn.open(editor).then((failure) => {
-				if (failure)
-					onFail(
-						translate("Couldn't open {{label}}. {{failure}}", {
-							label: editor.label,
-							failure: failure,
-						})
-					);
-			});
-	};
-	return <EditorItems openIn={openIn} editors={[openIn.preferred]} choose={choose} />;
+	const found = usePreferred(workspace, onAsk, onFail);
+	if (!found) return null;
+	return <EditorItems openIn={found.openIn} editors={[found.preferred]} choose={found.open} />;
+};
+
+/** A workspace's editor, and the call that opens the workspace in it. */
+export type EditorOpening = { readonly label: string; readonly open: () => void };
+
+/**
+ * The editor `OpenInItem` offers, for the command palette. Null also while
+ * the workspace can't open in an editor.
+ */
+export const useEditorOpening = (
+	workspace: WorkspaceId | undefined,
+	onAsk: (editor: EditorChoice) => void,
+	onFail: (text: string) => void
+): EditorOpening | null => {
+	const found = usePreferred(workspace, onAsk, onFail);
+	return useMemo(
+		() =>
+			found && blocked(found.openIn.reach) === null
+				? { label: found.preferred.label, open: found.open }
+				: null,
+		[found]
+	);
 };
 
 /** The SSH question an `OpenInItem` handed on, which opens the editor once answered. */
