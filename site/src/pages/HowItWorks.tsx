@@ -90,6 +90,43 @@ export const HowItWorks = () => {
 					/>
 				</section>
 
+				<section id="restarts" aria-labelledby="restarts-title" className="stack">
+					<SectionHead
+						id="restarts-title"
+						eyebrow={t("Restarts")}
+						title={t("What a restart stops, and what it doesn't")}
+						size={SECTION}
+					/>
+					<Cards
+						items={[
+							{
+								title: t("Restarting MaxHQ"),
+								body: t(
+									"Holders run apart from maxd, so agents work on through an update, a crash or a restart of maxd. maxd reconnects and reads on from the last line it saw. Terminals carry on too."
+								),
+							},
+							{
+								title: t("Rebooting the machine"),
+								body: t(
+									"A reboot stops every CLI. Once maxd is back, it resumes agents from their saved sessions and tells the busy ones what got cut off. Agents you paused stay paused. If any were busy, you get one notification for all of them."
+								),
+							},
+							{
+								title: t("When maxd starts"),
+								body: t(
+									"On a Mac or a Windows PC, maxd starts when you log in, so agents wait until then. On Linux it starts at boot if lingering is on, and at login if it isn't."
+								),
+							},
+							{
+								title: t("What it can't save"),
+								body: t(
+									"A command that a reboot stops halfway stays half done. An agent that can't start again, such as one whose folder is gone, shows why and waits for you. A local model MaxHQ runs on your Mac stops with maxd and loads again at the next request."
+								),
+							},
+						]}
+					/>
+				</section>
+
 				<section id="add-a-device" aria-labelledby="add-title" className="stack">
 					<SectionHead
 						id="add-title"
