@@ -59,6 +59,13 @@ export const titleOf = (route: Route, t: Translate): { title: string; descriptio
 					"One small daemon on every device, reached over your own SSH. No MaxHQ server, no account, no relay."
 				),
 			};
+		case "security":
+			return {
+				title: `${t("Security")} · MaxHQ`,
+				description: t(
+					"How MaxHQ reaches your devices, what each key may do, what agents ask you first, and the limits. No MaxHQ server, account or relay."
+				),
+			};
 		case "download":
 			return {
 				title: `${t("Download")} · MaxHQ`,

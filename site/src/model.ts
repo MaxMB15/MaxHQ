@@ -23,6 +23,7 @@ export type PageData =
 	| (Common & { route: "home"; release: ReleaseView; numbers: Numbers })
 	| (Common & { route: "features" })
 	| (Common & { route: "how" })
+	| (Common & { route: "security" })
 	| (Common & { route: "download"; release: ReleaseView })
 	| (Common & { route: "quality"; quality: QualityModel })
 	| (Common & { route: "coverage"; coverage: CoverageModel })
@@ -59,6 +60,7 @@ export const buildPage = (
 			};
 		case "features":
 		case "how":
+		case "security":
 			return { ...common, route };
 		case "download":
 			return { ...common, route, release: releaseView(release, fmt) };

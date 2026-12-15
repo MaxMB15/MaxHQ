@@ -74,6 +74,7 @@ export const Menu = ({ route }: { route: Route }) => {
 						<li>{link("home", t("Home"))}</li>
 						<li>{link("features", t("Features"))}</li>
 						<li>{link("how", t("How it works"))}</li>
+						<li>{link("security", t("Security"))}</li>
 						<li>{link("download", t("Download"))}</li>
 						<li>
 							<span className="menu-group" id="menu-quality">

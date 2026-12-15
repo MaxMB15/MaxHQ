@@ -8,6 +8,7 @@ import { Features, VendorStrip } from "../components/home/Features";
 import { Hero } from "../components/home/Hero";
 import { Numbers } from "../components/home/Numbers";
 import { Phone } from "../components/home/Phone";
+import { SecurityBand } from "../components/home/SecurityBand";
 import { useDetected } from "../lib/detect";
 import type { Numbers as Figures, ReleaseView } from "../lib/home";
 import { useI18n } from "../lib/i18n";
@@ -26,6 +27,7 @@ export const Home = ({ release, numbers }: { release: ReleaseView; numbers: Figu
 			<VendorStrip />
 			<Features />
 			<Phone />
+			<SecurityBand />
 			<DownloadBand release={release} detected={detected} />
 			<Numbers numbers={numbers} />
 		</>
