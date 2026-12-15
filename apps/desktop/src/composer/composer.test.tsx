@@ -1294,6 +1294,22 @@ describe("quotes", () => {
 		expect(quoteInbox.take(AGENT)).toEqual([]);
 	});
 
+	it("adds text another view sends after the draft, an empty line between", async () => {
+		renderComposer();
+		const textbox = await findTextbox();
+		await type(textbox, "Two things.");
+		act(() => quoteInbox.sendText(AGENT, "`a.ts`, line 3:\n\nUse one call.", true));
+		await waitFor(() =>
+			expect([...textbox.children].map((line) => line.textContent)).toEqual([
+				"Two things.",
+				"",
+				"`a.ts`, line 3:",
+				"",
+				"Use one call.",
+			])
+		);
+	});
+
 	it("adds a quote dropped on it", async () => {
 		const { drop } = renderComposer();
 		const textbox = await findTextbox();

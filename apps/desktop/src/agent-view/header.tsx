@@ -3,8 +3,8 @@
 
 // The strip above a conversation: what the agent is doing, its title,
 // account and model, its PR chips, then how full its context is, where it
-// runs, which opens the workspace's ports, its git branch, which a click
-// copies, Open in for an editor, and a
+// runs, which opens the workspace's ports, how many files changed, which
+// opens them, its git branch, which a click copies, Open in for an editor, and a
 // More menu, with who started it below for one the agent tools started,
 // the device it moved from with a way back to the old agent, the
 // scheduled tasks that reach it, a chip when it may run or reach agents
@@ -27,6 +27,7 @@ import { ReachersSheet, useReachers } from "@/agent-tools/reachers-sheet";
 import { confirmAndDelete } from "@/app/delete-agents";
 import { renamesOf, useShownTitle } from "@/app/rename";
 import { useServices, useSteadyView } from "@/app/services";
+import { ChangesChip, useChangedFiles } from "@/changes/chip";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
 import { RenameInput } from "@/components/rename-input";
 import { ModelPicker } from "@/composer";
@@ -34,6 +35,7 @@ import { localMenu } from "@/composer/local-menu";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import type { Agent, AgentId, Permission } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { panesOf } from "@/layout/panes";
 import { useFold } from "@/lib/use-fold";
 import { cn } from "@/lib/utils";
 import { WorkspacePorts } from "@/ports";
@@ -237,10 +239,14 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	const movable = canMove(view, agent);
 	const [portsOpen, setPortsOpen] = useState(false);
 	const strip = useRef<HTMLDivElement>(null);
+	const changed = useChangedFiles(agent.id);
 	const folded = useFolded(
 		strip,
 		[observed, allows && held !== undefined, shownPulls(agent).length > 0].filter(Boolean)
-			.length + controls
+			.length +
+			controls +
+			// The changed files sit among the labels and take half a chip.
+			(changed > 0 ? 0.5 : 0)
 	);
 	const kind = agentKind(agent, view.tables.account);
 	const mark = agentMark(agent, view.tables.account, view.tables.model_server);
@@ -402,6 +408,13 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							</span>
 						</span>
 					) : null}
+					{changed > 0 ? (
+						<ChangesChip
+							agent={agent.id}
+							files={changed}
+							folded={folded.has("branch")}
+						/>
+					) : null}
 					{agent.branch ? (
 						<BranchChip
 							key={agent.id}
@@ -420,6 +433,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 				</div>
 				<AgentMenu
 					agent={agent}
+					onChanges={() => panesOf(services).openChanges(agent.id)}
 					onTerminal={
 						terminals ? () => terminalActions.openAgentShell(agent.id) : undefined
 					}

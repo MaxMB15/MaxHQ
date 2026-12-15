@@ -5,7 +5,7 @@
 // work that lives as long as the window: keeping the view current, opening
 // an agent when a notification asks, telling the backend what the panes
 // show, noticing auto-settles, saving which shelves are open, keeping the
-// drafts saved, taking up sidebar, editor, typing, port prompt and
+// drafts and the comments on changes saved, taking up sidebar, editor, typing, port prompt and
 // dispatcher settings other windows save, giving every plain field the
 // typing settings, handing a run to its lead once one binds it, keeping
 // the Dock badge's count, and opening the links the window stayed away
@@ -25,6 +25,7 @@ import { useStore } from "zustand";
 
 import type { DataSource } from "@maxhq/shared/data/source";
 import { watchEditorPrefs } from "@/agent-view/editor-prefs";
+import { watchComments } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
 import { watchDrafts } from "@/composer/saved-drafts";
@@ -131,6 +132,8 @@ export const ServicesProvider = ({
 	useEffect(() => watchShelves(services), [services]);
 
 	useEffect(() => watchDrafts(services), [services]);
+
+	useEffect(() => watchComments(services), [services]);
 
 	useEffect(() => watchHandOver(services.view, services.ui), [services]);
 

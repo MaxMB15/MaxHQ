@@ -21,6 +21,7 @@ import { onMac } from "@/native/platform";
 import { finderFor, inTerminal } from "@/agent-view/find/registry";
 import { toggleShortcutList } from "@/shortcut-list/store";
 import { canUndoInbox, settleAndMoveOn, togglePinChosen, undoInbox } from "@/sidebar/commands";
+import { openChosenChanges } from "@/changes/open";
 import { focusFilter } from "@/sidebar/filter";
 import { toggleSidebar } from "@/sidebar/toggle";
 import { toggleDrawer } from "@/terminal/actions";
@@ -77,6 +78,7 @@ export const SHORTCUTS = {
 	stop: { label: ".", code: "Period" },
 	shortcuts: { label: "/", code: "Slash" },
 	terminal: { label: "`", code: "Backquote", control: true },
+	changes: { label: "E", code: "KeyE", shift: true },
 } as const satisfies Record<string, Shortcut>;
 
 /**
@@ -198,6 +200,7 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 		const open = finderFor(document.activeElement, api.activeGroup?.element ?? null);
 		return open ? once(stay(open)) : null;
 	}
+	if (matches(e, SHORTCUTS.changes)) return once(stay(() => openChosenChanges(services)));
 	// The drawer opens and its tab takes the keys, or it hides and the composer does.
 	if (matches(e, SHORTCUTS.terminal)) return once(() => toggleDrawer(services));
 	for (const [direction, s] of Object.entries(ARROWS) as [FocusDirection, Shortcut][]) {

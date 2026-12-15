@@ -362,7 +362,7 @@ Only Claude Code and Codex sessions can be taken over, and the device's maxd nee
 <!-- id: agents-composer/panes -->
 <!-- covers: shortcut/split-right shortcut/split-down shortcut/maximize-or-restore-the-pane shortcut/close-the-tab shortcut/reopen-the-last-closed-tab shortcut/next-tab shortcut/previous-tab shortcut/show-the-tab-at-that-place-9-for-the-last shortcut/move-to-the-pane-on-that-side -->
 
-Each agent, note, file or visual you open is a tab in a pane, and you can split the main area to see several at once.
+Each agent, note, file, **Changes** view or visual you open is a tab in a pane, and you can split the main area to see several at once.
 
 - ⌘D splits right and ⇧⌘D splits down.
 - ⌥⌘ with an arrow moves to the pane on that side.
@@ -417,6 +417,36 @@ A file an agent on another device shows you, as a file row, an attachment or a p
 2. Once it's done, the button shows the file in Finder, File Explorer on Windows, or its folder on Linux.
 
 Files land in a MaxHQ folder inside your Downloads folder. A download keeps going while you scroll away, pauses while the device's connection is down, and waits when this computer is short of room. One that fails says why, with a button to try again. An agent on this computer has no download buttons, since its files are already here.
+
+## See what an agent changed
+
+<!-- id: agents-composer/changes -->
+<!-- covers: shortcut/show-the-agent-s-changes -->
+
+Press ⇧⌘E to see the files that changed in an agent's git checkout, each with its diff, in a **Changes** pane.
+
+The chip in the agent's header that counts them, such as **5 files**, opens it too, and so does **Show changes** in the header's **More** menu. The chip shows once something changed.
+
+The top names the branch, what it's compared with, how many files and lines changed, and where the branch stands against the remote one it follows.
+
+- **Not committed** shows what isn't in a commit yet, new files included.
+- **Branch** shows everything the branch adds to the one it left, commits included. Pick another branch to compare with in the menu beside it.
+
+Click a file to fold it. The arrows move between files and Return folds one. Each file has buttons to show it in MaxHQ, open it in an editor and **Copy path**. With many files, a list of their names at the side, or behind **Go to a file** in a narrow pane, takes you to one.
+
+The pane reads again when you come back to it, when the agent changes a file and when its turn ends. **Refresh** reads it now.
+
+To comment on lines for the agent:
+
+1. Click a line number, or drag across several.
+2. Type what you want and click **Comment**, or press ⌘⏎. Esc drops it.
+3. When you have them all, click **Add to message**. Each comment goes in the agent's message with its file, its lines and your words. Nothing is sent until you send the message.
+
+Comments wait in the pane, through a restart too, until you add or remove them. One whose lines changed in the meantime says so. An agent that runs in a terminal takes no messages from MaxHQ, so there's no **Add to message** for it.
+
+A repository's own git settings can name programs git runs to show changes, and an agent can write those settings. The pane then lists them and waits. Click **Show the changes** only if you know them. MaxHQ asks again when one of them changes. In a container it doesn't ask.
+
+A diff over 1,000 lines waits behind a button, and one over 512 KB isn't shown.
 
 ## Open an agent's folder in an editor
 

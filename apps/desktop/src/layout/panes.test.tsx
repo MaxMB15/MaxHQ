@@ -14,6 +14,7 @@ import { paneAgent, paneId, type PaneParams, paneParams } from "./pane-id";
 import {
 	AGENT_PANE,
 	createPanes,
+	CHANGES_PANE,
 	FILE_PANE,
 	keepLayout,
 	NOTE_PANE,
@@ -33,6 +34,7 @@ const dock = (): DockviewApi => {
 				[AGENT_PANE]: () => null,
 				[WORKFLOW_PANE]: () => null,
 				[NOTE_PANE]: () => null,
+				[CHANGES_PANE]: () => null,
 				[FILE_PANE]: () => null,
 				[VISUAL_PANE]: () => null,
 			}}
@@ -40,6 +42,7 @@ const dock = (): DockviewApi => {
 				[AGENT_PANE]: () => null,
 				[WORKFLOW_PANE]: () => null,
 				[NOTE_PANE]: () => null,
+				[CHANGES_PANE]: () => null,
 				[FILE_PANE]: () => null,
 				[VISUAL_PANE]: () => null,
 			}}
@@ -60,6 +63,7 @@ const named = (params: PaneParams) => {
 	if (params.kind === "note") return params.note;
 	if (params.kind === "visual") return params.title;
 	if (params.kind === "terminal") return params.terminal;
+	if (params.kind === "changes") return "Changes";
 	return params.path;
 };
 // Whether a pane's agent isn't `gone`.
@@ -459,6 +463,31 @@ describe("a note's pane", () => {
 		const second = dock();
 		act(() => restoreLayout(second, "main", () => true));
 		expect(second.getPanel(id)?.api.component).toBe(NOTE_PANE);
+	});
+});
+
+describe("a Changes pane", () => {
+	it("is one for each agent, apart from the agent's own, and comes back with a saved layout", () => {
+		const params = { kind: "changes", agent: "a/1" } as const;
+		expect(paneParams(paneId(params))).toEqual(params);
+		expect(paneAgent(paneId(params))).toBeNull();
+
+		const first = dock();
+		const panes = createPanes(named);
+		panes.attach(first);
+		const stop = keepLayout(first, "main");
+		act(() => {
+			panes.open("a");
+			panes.openChanges("a");
+			panes.openChanges("a");
+		});
+		stop();
+		const id = paneId({ kind: "changes", agent: "a" });
+		expect(ids(first)).toEqual(["a", id].sort());
+
+		const second = dock();
+		act(() => restoreLayout(second, "main", () => true));
+		expect(second.getPanel(id)?.api.component).toBe(CHANGES_PANE);
 	});
 });
 

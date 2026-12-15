@@ -254,7 +254,7 @@ describe("a project's Skills tab", () => {
 		fireEvent.click(proposals.getByRole("button", { name: "Review" }));
 		const viewer = within(await screen.findByRole("dialog", { name: /^Skill change from / }));
 		const files = within(await viewer.findByRole("list", { name: "Files" }));
-		expect(files.getByText("references/release.md")).toBeTruthy();
+		expect(files.getByTitle("references/release.md")).toBeTruthy();
 		expect(files.getByText(/Rebase it on dev/)).toBeTruthy();
 		fireEvent.click(viewer.getByRole("button", { name: "Approve" }));
 		await waitFor(() =>
@@ -566,7 +566,7 @@ describe("the sidebar's skill changes", () => {
 		const changes = within(await screen.findByRole("region", { name: "1 skill change" }));
 		fireEvent.click(changes.getByRole("button", { name: /^Skill change from / }));
 		const viewer = within(await screen.findByRole("dialog", { name: /^Skill change from / }));
-		expect(await viewer.findByText("references/release.md")).toBeTruthy();
+		expect(await viewer.findByTitle("references/release.md")).toBeTruthy();
 		fireEvent.click(viewer.getByRole("button", { name: "Reject" }));
 		await waitFor(() =>
 			expect(answer).toHaveBeenCalledWith(
