@@ -16,6 +16,25 @@ const OG_LOCALES: Record<Locale, string> = {
 export const escapeHtml = (text: string): string =>
 	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/**
+ * The page a moved page's old path serves: it sends the reader to the new
+ * path at once, tells search engines where the page lives now, and keeps a
+ * link for a browser that doesn't follow the refresh.
+ */
+export const movedHtml = (path: string, url: string, title: string, locale: Locale): string =>
+	[
+		"<!doctype html>",
+		`<html lang="${locale}">`,
+		'<meta charset="utf-8">',
+		`<title>${escapeHtml(title)}</title>`,
+		'<meta name="robots" content="noindex">',
+		`<link rel="canonical" href="${escapeHtml(url)}">`,
+		`<meta http-equiv="refresh" content="0; url=${escapeHtml(path)}">`,
+		`<p><a href="${escapeHtml(path)}">${escapeHtml(title)}</a></p>`,
+		"</html>",
+		"",
+	].join("\n");
+
 /** The page's title and description, in its language. */
 export const titleOf = (route: Route, t: Translate): { title: string; description: string } => {
 	switch (route) {
@@ -24,6 +43,34 @@ export const titleOf = (route: Route, t: Translate): { title: string; descriptio
 				title: `MaxHQ · ${t("Run five agents.")} ${t("Watch all of them.")}`,
 				description: t(
 					"Claude Code, Codex and Cursor on your Mac, your Linux servers, their containers and WSL. One window, and your phone when you're away."
+				),
+			};
+		case "features":
+			return {
+				title: `${t("Features")} · MaxHQ`,
+				description: t(
+					"Everything MaxHQ does: agents on every device, containers, phones, the dispatcher, pull requests, limits and more."
+				),
+			};
+		case "how":
+			return {
+				title: `${t("How it works")} · MaxHQ`,
+				description: t(
+					"One small daemon on every device, reached over your own SSH. No MaxHQ server, no account, no relay."
+				),
+			};
+		case "download":
+			return {
+				title: `${t("Download")} · MaxHQ`,
+				description: t(
+					"MaxHQ for macOS, Windows and Linux, with maxd for your servers. Signed updates, checksums for every file."
+				),
+			};
+		case "coverage":
+			return {
+				title: `${t("Test coverage")} · MaxHQ`,
+				description: t(
+					"Line, function and branch coverage for every package, folder and file, measured on each merge to main."
 				),
 			};
 		case "quality":

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 import type { SiteData } from "./lib/data";
+import { coverageModel, type CoverageModel } from "./lib/coverage";
 import { formatFor } from "./lib/format";
 import { numbers, releaseView, type Numbers, type ReleaseView } from "./lib/home";
 import type { Translate } from "./lib/i18n";
@@ -20,7 +21,11 @@ type Common = { locale: Locale; version: string; site: Site };
 
 export type PageData =
 	| (Common & { route: "home"; release: ReleaseView; numbers: Numbers })
+	| (Common & { route: "features" })
+	| (Common & { route: "how" })
+	| (Common & { route: "download"; release: ReleaseView })
 	| (Common & { route: "quality"; quality: QualityModel })
+	| (Common & { route: "coverage"; coverage: CoverageModel })
 	| (Common & { route: "downloads"; downloads: DownloadsModel })
 	| (Common & { route: "404" });
 
@@ -52,6 +57,11 @@ export const buildPage = (
 				release: releaseView(release, fmt),
 				numbers: numbers(data.qualityLatest, data.downloadsLatest, fmt),
 			};
+		case "features":
+		case "how":
+			return { ...common, route };
+		case "download":
+			return { ...common, route, release: releaseView(release, fmt) };
 		case "quality":
 			return {
 				...common,
@@ -64,6 +74,12 @@ export const buildPage = (
 					fmt,
 					hasReport
 				),
+			};
+		case "coverage":
+			return {
+				...common,
+				route,
+				coverage: coverageModel(data),
 			};
 		case "downloads":
 			return {

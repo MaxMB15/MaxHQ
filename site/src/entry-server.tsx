@@ -13,15 +13,23 @@ import es from "./i18n/es.json";
 import fr from "./i18n/fr.json";
 import nl from "./i18n/nl.json";
 import { loadSiteData } from "./lib/data";
-import { headHtml } from "./lib/head";
+import { headHtml, movedHtml, titleOf } from "./lib/head";
 import { translator, type Dict } from "./lib/i18n";
 import { loadRelease } from "./lib/release";
-import { fileOf, type Locale, type Route } from "./lib/routes";
+import {
+	fileOf,
+	movedFileOf,
+	pathOf,
+	urlOf,
+	type Locale,
+	type Page,
+	type Route,
+} from "./lib/routes";
 import { siteOf } from "./lib/site";
 import { buildPage, type Inputs, type PageData } from "./model";
 
 export { sitemapXml } from "./lib/sitemap";
-export { BASE, LOCALES, PAGES } from "./lib/routes";
+export { BASE, LOCALES, MOVED, PAGES } from "./lib/routes";
 
 export const DICTS: Record<Locale, Dict> = { en, nl, de, fr, es };
 
@@ -58,6 +66,22 @@ export const renderPage = (
 		data: serializePage(page),
 	};
 };
+
+/** The forwarding page at a moved page's old path, in one language. */
+export const renderMoved = (
+	segment: string,
+	page: Page,
+	locale: Locale,
+	inputs: Inputs
+): { file: string; html: string } => ({
+	file: movedFileOf(segment, locale),
+	html: movedHtml(
+		pathOf(page, locale),
+		urlOf(inputs.site.url, page, locale),
+		titleOf(page, translator(DICTS[locale])).title,
+		locale
+	),
+});
 
 /**
  * Puts a rendered page into index.html. The replacements are functions so a
