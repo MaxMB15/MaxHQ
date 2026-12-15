@@ -13,6 +13,7 @@ Watch them on macOS, Windows or Linux, and answer from your phone when you're aw
 [Download](https://maxmb15.github.io/MaxHQ/download/) ·
 [Features](https://maxmb15.github.io/MaxHQ/features/) ·
 [How it works](https://maxmb15.github.io/MaxHQ/how-it-works/) ·
+[Security](https://maxmb15.github.io/MaxHQ/security/) ·
 [Guide](guide/index.md) ·
 [Test coverage](https://maxmb15.github.io/MaxHQ/quality/coverage/) ·
 [Releases](../../releases)
@@ -62,7 +63,7 @@ A small holder process keeps each CLI alive when you quit MaxHQ or `maxd` restar
 <td width="33%" valign="top">
 
 **Your machines, your keys**<br>
-Adding a Linux server copies a static `maxd` over SSH and adds a key that can only run `maxd proxy`. Updates are signed.
+No MaxHQ server or account. The key MaxHQ adds to a device can only run `maxd proxy`, and updates are signed.
 
 </td>
 </tr>
@@ -200,6 +201,22 @@ flowchart LR
 The local socket is a Unix socket on macOS and Linux and a named pipe on Windows. The app runs `maxd proxy` on each host through your system's `ssh`, so your SSH config, keys and jump hosts apply. Devices also link to each other's `maxd`, which is how notes sync and how an agent reaches agents on another device. The [How it works page](https://maxmb15.github.io/MaxHQ/how-it-works/) goes through each piece, and [SECURITY.md](SECURITY.md) says what is in scope for security reports.
 
 Tailscale is optional. If you use it, adding a device lists your tailnet's machines, and webhooks can use Tailscale Funnel. Everything works without it over plain SSH.
+
+## Security
+
+MaxHQ starts agents that read files and run commands on every device you add, so it keeps each path to those devices narrow and lets you see it.
+
+- **Nothing in between.** There's no MaxHQ server, account or relay. The apps reach your devices directly, over your own SSH or a local socket.
+- **A key that does one thing.** Adding a Linux machine or a Windows PC asks you to confirm its host key, copies `maxd` there, and adds a key whose forced command can only run `maxd proxy`.
+- **No program gets in unasked.** A program on a device that wants to control `maxd` without a key it trusts waits behind a "Let this program control …?" card until you allow it.
+- **Phones pinned at pairing.** A phone pairs with a one-time QR code and reaches your devices over SSH, or over TLS pinned at pairing with tokens you can revoke. It watches and answers until you let it do more.
+- **Agents ask first.** Each agent's permission mode decides what it may do on its own, and everything else comes to you as a prompt. Agents ask before changing hooks, CI or task files, need a grant before they start or reach another agent, and a container workspace can't reach your LAN or tailnet.
+- **Secrets stay on the device.** Keys and tokens you give MaxHQ stay with the `maxd` that uses them, in files only your user can read.
+- **Signed updates.** App updates and new `maxd` versions are signed, and `maxd` checks the signature before it runs one.
+
+Some limits are worth knowing. Agents run with your user's permissions on each device. On Windows they run without a sandbox, and the Windows installer has no code signature yet.
+
+The [Security page](https://maxmb15.github.io/MaxHQ/security/) explains each part. To report a vulnerability, use GitHub's private reporting as [SECURITY.md](SECURITY.md) explains, not a public issue.
 
 ## Documentation
 
@@ -398,10 +415,6 @@ The pre-commit hook and CI run the ones a change affects, and `pnpm check:all` r
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the pre-commit hook, CI, protocol changes and commit messages. For a large change, open an issue first so we can agree on the approach.
-
-## Security
-
-Please report security problems privately, as [SECURITY.md](SECURITY.md) explains, and not in a public issue.
 
 ## License
 
