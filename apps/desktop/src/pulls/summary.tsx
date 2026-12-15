@@ -4,8 +4,10 @@
 // The viewer's Summary tab: the PR's description, each reviewer's latest
 // verdict, whether it merges cleanly, and Merge and Approve as you. Each
 // action is disabled with its reason on a line under the buttons. With no
-// sign-in, or with the device holding it offline, the two become one Open on
-// GitHub button.
+// sign-in, with one that only reads, or with the device holding it offline,
+// the two become one button that opens the PR on its forge, GitHub or
+// GitLab. A merge request merges and approves through a device signed in
+// to its GitLab host, not through your GitHub sign-in.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -21,8 +23,9 @@ import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
 import type { Note } from "@/settings/result";
 import type { MergeMethod, PullDetail, PullReview } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { termsFor } from "@maxhq/shared/forge/terms";
 import { approveUnavailableReason, type PullActed } from "@maxhq/shared/pulls/act";
-import { githubSignIn } from "@maxhq/shared/pulls/devices";
+import { pullSignIn } from "@maxhq/shared/pulls/devices";
 import {
 	allowedMergeMethods,
 	MERGE_METHODS,
@@ -70,7 +73,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 
 	const view = useView((s) => s.view);
 	const now = useNow(5000);
-	const signIn = githubSignIn(view, now);
+	const signIn = pullSignIn(view, now, pr.summary.key);
 	const merge = useMergePull();
 	const approve = useApprovePull();
 	const [picked, setPicked] = useState<MergeMethod | null>(null);
@@ -105,7 +108,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 						rel="noreferrer"
 						className={SECONDARY}
 					>
-						{t("Open on GitHub")}
+						{termsFor(pr.summary.key).open}
 					</a>
 				</div>
 				{mergeWhy ? (

@@ -50,4 +50,25 @@ describe("mergeUnavailableReason", () => {
 			"This PR has been merged."
 		);
 	});
+
+	it("words a merge request's reasons as GitLab's, naming its host", () => {
+		const mr = (over: Parameters<typeof detail>[1] = {}) => {
+			const pr = detail(4, over);
+			const key = { repo: "group/sub/app", number: 4, host: "gitlab.com", forge: "gitlab" };
+			return { ...pr, summary: { ...pr.summary, key: key as typeof pr.summary.key } };
+		};
+		expect(mergeUnavailableReason(mr({ state: "merged" }), READY)).toBe(
+			"This MR has been merged."
+		);
+		expect(mergeUnavailableReason(mr({ state: "closed" }), READY)).toBe(
+			"Reopen this MR before merging."
+		);
+		expect(mergeUnavailableReason(mr(), { state: "none" })).toBe(
+			"Sign in to gitlab.com in Settings to merge and approve here."
+		);
+		expect(mergeUnavailableReason(mr(), { state: "read_only" })).toBe(
+			"Your sign-in to gitlab.com only reads. Sign in again without Read only to merge and approve here."
+		);
+		expect(mergeUnavailableReason(mr(), READY)).toBeNull();
+	});
 });

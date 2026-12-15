@@ -29,8 +29,9 @@ import {
 import { useEffect, useState } from "react";
 
 import { AgentLimitsItems } from "@/agent-limits/menu-items";
-import { useServices } from "@/app/services";
+import { useServices, useView } from "@/app/services";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
+import { agentRepoRef } from "@maxhq/shared/forge/sign-ins";
 import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { inApp } from "@/native/platform";
@@ -269,6 +270,8 @@ export const AgentMenu = ({
 	useI18n();
 	const id = agent.vendor_session_id;
 	const end = canEnd(agent);
+	// An agent in a GitLab project links merge requests.
+	const gitlab = useView((s) => agentRepoRef(s.view, agent.id)?.forge === "gitlab");
 
 	return (
 		<Menu.Root>
@@ -371,7 +374,9 @@ export const AgentMenu = ({
 								/>
 								<span className="flex min-w-0 flex-1 flex-col gap-px">
 									<span className={LABEL}>
-										{translate("Link a pull request")}
+										{gitlab
+											? translate("Link a merge request")
+											: translate("Link a pull request")}
 									</span>
 									<span className={DETAIL}>
 										{translate("Show its state and checks here.")}

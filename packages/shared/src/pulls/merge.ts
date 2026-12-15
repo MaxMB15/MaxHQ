@@ -6,12 +6,14 @@
 // words, and why a PR can't merge, in the order the reasons are checked.
 // The rest is MaxHQ's: the methods are the ones the
 // repository allows, and in place of a read-only connection a merge needs
-// your GitHub sign-in, on a device that's online.
+// your sign-in on the PR's forge, on a device that's online: your GitHub
+// sign-in, or for a GitLab merge request one to its host that doesn't
+// only read.
 
 import { t } from "../i18n";
 
 import type { MergeMethod, PullDetail } from "../bindings";
-import { type GithubSignIn, signInReason } from "./devices";
+import { type PullSignIn, pullSignInReason } from "./devices";
 
 /** Each merge method's title and what it does, in menu order. */
 export const MERGE_METHODS = {
@@ -51,11 +53,14 @@ export const allowedMergeMethods = (pr: PullDetail): MergeMethod[] => {
 export const MERGE_CONFLICT_REASON = "Resolve the branch conflicts before merging.";
 
 /** Why the PR can't be merged from here, or null when it can. */
-export const mergeUnavailableReason = (pr: PullDetail, signIn: GithubSignIn): string | null => {
-	const pull = pr.summary.pull;
-	if (pull.state === "merged") return t("This PR has been merged.");
-	if (pull.state === "closed") return t("Reopen this PR before merging.");
-	if (signIn.state !== "ready") return signInReason(signIn, "merge");
+export const mergeUnavailableReason = (pr: PullDetail, signIn: PullSignIn): string | null => {
+	const { key, pull } = pr.summary;
+	const gitlab = key.forge === "gitlab";
+	if (pull.state === "merged")
+		return gitlab ? t("This MR has been merged.") : t("This PR has been merged.");
+	if (pull.state === "closed")
+		return gitlab ? t("Reopen this MR before merging.") : t("Reopen this PR before merging.");
+	if (signIn.state !== "ready") return pullSignInReason(key, signIn, "merge");
 	if (pull.draft) return t("Mark this draft ready for review before merging.");
 	if (pull.mergeable === "conflicting") return MERGE_CONFLICT_REASON;
 	if (!allowedMergeMethods(pr).length)

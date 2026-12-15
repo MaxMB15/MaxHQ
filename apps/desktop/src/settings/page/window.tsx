@@ -45,6 +45,7 @@ import { CodexLogin } from "../codex-login";
 import { CardScope, FIELD, Row, SECONDARY, Section } from "../controls";
 import { CursorLogin } from "../cursor-login";
 import { GithubLogin } from "../github-login";
+import { GitlabLogin } from "../gitlab-login";
 import { LocalModelsSettingsPage } from "../local-models-settings";
 import { LOGIN_STEPS } from "../login-steps";
 import { OpenRouterLogin } from "../openrouter-login";
@@ -570,6 +571,7 @@ const DetailBody = ({ detail }: { detail: SettingsDetail }) => {
 				{detail.login === "cursor" ? <CursorLogin device={device} /> : null}
 				{detail.login === "openrouter" ? <OpenRouterLogin device={device} /> : null}
 				{detail.login === "github" ? <GithubLogin /> : null}
+				{detail.login === "gitlab" ? <GitlabLogin device={device} /> : null}
 			</>
 		);
 	}

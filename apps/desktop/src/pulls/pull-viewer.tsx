@@ -3,7 +3,8 @@
 
 // The PR viewer, a panel on the right of the main area, laid out as a
 // detail panel: the PR's number, title, state, author and branches, a link to
-// it on GitHub, and four read-only tabs. The close button and Escape close it.
+// it on its forge, and four read-only tabs. The close button and Escape close
+// it. A GitLab merge request reads in GitLab's words: "!12" and Open on GitLab.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -13,7 +14,8 @@ import { useEffect } from "react";
 
 import { useServices } from "@/app/services";
 import type { ShownPull } from "@maxhq/shared/ui/store";
-import { pullUrl } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
+import { termsFor } from "@maxhq/shared/forge/terms";
 
 import { PullStateBadge, OutLink } from "./look";
 import { usePull } from "./queries";
@@ -31,6 +33,9 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 	const { key, device } = shown;
 	const pr = usePull(device, key);
 	const pull = pr.data?.summary.pull;
+	const terms = termsFor(key);
+	const gitlab = key.forge === "gitlab";
+	const number = formatNumber(key.number, { useGrouping: false });
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -43,20 +48,26 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 
 	return (
 		<aside
-			aria-label={`Pull request #${key.number}`}
+			aria-label={
+				gitlab
+					? t("Merge request !{{number}}", { number })
+					: t("Pull request #{{number}}", { number })
+			}
 			className="flex w-[min(520px,46%)] min-w-[340px] shrink-0 animate-slide-in flex-col border-l border-sidebar-border bg-subpanel"
 		>
 			<header className="flex flex-col gap-1.5 border-b border-sidebar-border px-4 pt-3 pb-2.5">
 				<div className="flex items-start gap-2">
 					<h2 className="min-w-0 flex-1 text-[14px] font-[650] text-foreground-strong">
 						<span className="mr-1.5 font-mono font-normal text-muted-foreground">
-							#{formatNumber(key.number, { useGrouping: false })}
+							{gitlab ? `!${number}` : `#${number}`}
 						</span>
 						{pull?.title ?? ""}
 					</h2>
 					<button
 						type="button"
-						aria-label={t("Close the pull request")}
+						aria-label={
+							gitlab ? t("Close the merge request") : t("Close the pull request")
+						}
 						onClick={() => services.ui.getState().closePull()}
 						className="grid size-[22px] shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
 					>
@@ -73,8 +84,8 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 							</span>
 						</>
 					) : null}
-					<OutLink href={pullUrl(key)} className="ml-auto">
-						{t("Open on GitHub")}
+					<OutLink href={pullPage(key, pull)} className="ml-auto">
+						{terms.open}
 					</OutLink>
 				</div>
 			</header>
@@ -97,15 +108,24 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 					<Tabs.Panel value="summary">
 						{pr.error ? (
 							<p role="alert" className="text-[12.5px] text-status-error-text">
-								{t("Couldn't read the pull request. {{message}}", {
-									message: pr.error.message,
-								})}
+								{gitlab
+									? t("Couldn't read the merge request. {{message}}", {
+											message: pr.error.message,
+										})
+									: t("Couldn't read the pull request. {{message}}", {
+											message: pr.error.message,
+										})}
 							</p>
 						) : pr.data ? (
-							<PullSummaryTab key={`${key.repo}#${key.number}`} pr={pr.data} />
+							<PullSummaryTab
+								key={`${key.host ?? ""}/${key.repo}#${key.number}`}
+								pr={pr.data}
+							/>
 						) : (
 							<p className="text-[12.5px] text-muted-foreground">
-								{t("Reading the pull request")}
+								{gitlab
+									? t("Reading the merge request")
+									: t("Reading the pull request")}
 							</p>
 						)}
 					</Tabs.Panel>

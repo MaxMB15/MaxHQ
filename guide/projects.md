@@ -8,6 +8,7 @@ Copyright (c) 2026 Max Boksem
 How MaxHQ groups agents by project, how to add a project and change its settings, how workspaces run agents in containers on a Linux device, and where a project's pull requests show.
 
 ## Add a project
+
 <!-- id: projects/add -->
 <!-- covers: view/projects -->
 
@@ -31,6 +32,7 @@ How MaxHQ tells projects apart:
 A project can't be renamed.
 
 ## Find a project in the sidebar
+
 <!-- id: projects/sidebar -->
 <!-- covers: view/projects -->
 
@@ -42,6 +44,7 @@ The switch at the top of the sidebar reads Projects and Devices. Projects lists 
 - To bring a hidden project back, open Hidden projects under the groups and click Show project.
 
 ## Follow a project's workflow runs
+
 <!-- id: projects/workflows -->
 <!-- covers: view/projects -->
 
@@ -57,6 +60,7 @@ A workflow describes itself in a file under .maxhq/workflows in the project, or 
 maxd follows the runs in agents' folders and in open projects. It checks them every second and looks for new ones every 30 seconds. A run quiet for 6 hours rests, and is then checked every 30 seconds only. On a phone, a project's menu has Workflows, with each run's steps.
 
 ## Open a project's settings
+
 <!-- id: projects/settings -->
 <!-- covers: settings/project -->
 
@@ -69,6 +73,7 @@ A project's settings open from its menu in the sidebar: click ⋯ on the project
 A device keeps a project's settings once it hosts workspaces. A device whose maxd is too old says to update it first.
 
 ## Settings a project keeps on each device
+
 <!-- id: projects/device-settings -->
 <!-- covers: settings/project -->
 
@@ -83,6 +88,7 @@ Each "On {device}" part of a project's General tab changes how that device treat
 - Commit author: the Name and Email on commits agents make in the project's containers. GitHub still shows the App as the pusher.
 
 ## Review the commands agents may run
+
 <!-- id: projects/allowed-commands -->
 <!-- covers: settings/project -->
 
@@ -97,6 +103,7 @@ The list fills from your answers on approval cards. It reads "None yet." until y
 Hooks, CI and task files, below it, lists the kinds of file, such as Git hooks, that agents here change without asking because you ticked Remember for this project on their card. Turn off makes the next change ask again. See [Permissions](permissions.md).
 
 ## Make a workspace container
+
 <!-- id: projects/new-workspace -->
 
 A workspace is an Incus container on a Linux device that holds a clone of the project. Agents you start in it run inside the container. Each one asks you once before it uses the project's notes, since the notes are shared outside the container. See [Permissions](permissions.md).
@@ -110,6 +117,7 @@ A workspace is an Incus container on a Linux device that holds a clone of the pr
 The steps show as they run. It keeps going on the device if you close this. When it says the workspace is ready, pick it under Runs on in the New agent form.
 
 ## Start, stop or delete a workspace
+
 <!-- id: projects/workspace-card -->
 
 Each workspace has a card under Workspaces in the project's settings and on its device's page, with its state, guest, egress check, unsaved work and path.
@@ -120,6 +128,7 @@ Each workspace has a card under Workspaces in the project's settings and on its 
 - The card's More menu opens the container in Cursor or VS Code over SSH. The first time, MaxHQ asks to add one line to your SSH config: choose Let MaxHQ add the line or I'll add it myself.
 
 ## Choose the network and storage pool for workspaces
+
 <!-- id: projects/pools-networks -->
 <!-- covers: settings/device/workspaces -->
 
@@ -133,6 +142,7 @@ The Incus network and storage pool new workspaces use are set per device, in the
 The card shows only on a device with Incus. Workspaces you already made keep their network and pool. See [Devices and links](devices.md).
 
 ## Copy a project to another device
+
 <!-- id: projects/copy -->
 
 Copy to another device… clones the project onto a second device, into a container or a folder, and can bring the files git ignores, such as env files.
@@ -146,6 +156,7 @@ Copy to another device… clones the project onto a second device, into a contai
 It keeps going if you close this. A copy over 100 MB says it takes a while, and the end lists any files that weren't copied.
 
 ## Review a project's pull requests
+
 <!-- id: projects/pulls -->
 <!-- covers: view/pulls -->
 
@@ -159,7 +170,10 @@ A project's pull requests open from the Pull requests entry at the top of its gr
 
 Merging needs your GitHub sign-in in Settings. To reply, click Reply on GitHub or Open on GitHub. See [Settings](settings.md).
 
+A project on GitLab has Merge requests in the same place, once a device with the project is signed in to its GitLab host under Settings, GitLab. They read in GitLab's words: !12 for merge request 12, a check for each job of its pipeline, Reply on GitLab and Open on GitLab. Merge offers Create a merge commit or Squash and merge, as the project allows. Merging and approving go through a device signed in to that host, and a sign-in that's Read only hides Merge and Approve. Whether you may approve your own merge request is the project's setting on GitLab.
+
 ## Link a pull request to an agent
+
 <!-- id: projects/link-pr -->
 <!-- covers: view/pulls -->
 
@@ -168,6 +182,7 @@ An agent's pull requests show as chips in its header and in its sidebar row. Cli
 - To link one by hand, open the header's menu and choose Link a pull request, then type the number, such as 142, and click Link.
 - A chip's menu has Open on GitHub, a message to the agent about the PR, Unlink and Link another PR.
 - In a narrow header the first chip stays and the rest fold into +N.
+- An agent in a GitLab project links merge requests: its menu says Link a merge request, the chips show !12, and their menu has Open on GitLab and Link another MR.
 
 With Settle an agent when its PR merges on in the project's settings, the agent settles once its linked PR merges.
 
@@ -177,3 +192,5 @@ MaxHQ also links a pull request to an agent by itself, in a repository on GitHub
 - When an open PR's branch, in the repository itself rather than a fork, is the branch the agent works on. A push alone links nothing until the PR is open.
 
 MaxHQ looks for these while the agent is active, or settled less than 24 hours ago, and reads the repository's open pull requests every 2 minutes. It reads them with the GitHub App where the App reaches the repository, and with the device's own gh sign-in otherwise. A PR you unlink stays unlinked.
+
+In a GitLab project it does the same with glab mr create and the merge request's source branch, and reads with the device's sign-in to the host. How often is in the GitLab card on the device's tab in Settings.

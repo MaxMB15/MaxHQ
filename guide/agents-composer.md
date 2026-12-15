@@ -99,7 +99,7 @@ When the agent waits on an approval or a question, the composer reads "Queue a m
 Type a trigger in the composer to pick something, and it goes in as a pill the agent can read.
 
 - `@` picks files, folders, agents and notes.
-- `#` picks pull requests and issues. Pasting a GitHub link to one, such as a pull request on owner/repo, turns it into a pill too.
+- `#` picks pull requests and issues. Pasting a GitHub link to one, such as a pull request on owner/repo, turns it into a pill too. In a GitLab project `#` picks merge requests and issues, a pasted link to one on a GitLab a device is signed in to becomes a pill, and so does a project's path with a number typed after it, such as group/sub/app#12.
 - `$` picks skills.
 
 To quote part of a conversation, select the text and choose **Add to chat**.

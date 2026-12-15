@@ -56,6 +56,7 @@ import {
 	OpenInSettings,
 } from "../editor-settings";
 import { GITHUB_LOGIN_TERMS } from "../github-login";
+import { GITLAB_LOGIN_TERMS } from "../gitlab-login";
 import { KEYBOARD_TERMS, KeyboardSettings } from "../keyboard-settings";
 import { LOCAL_MODELS_TERMS } from "../local-models-settings";
 import { LOGIN_STEPS } from "../login-steps";
@@ -376,6 +377,7 @@ export const LOGIN_TERMS: Record<LoginPage, readonly string[]> = {
 	cursor: CURSOR_LOGIN_TERMS,
 	openrouter: OPENROUTER_LOGIN_TERMS,
 	github: GITHUB_LOGIN_TERMS,
+	gitlab: GITLAB_LOGIN_TERMS,
 	apns: APNS_LOGIN_TERMS,
 };
 

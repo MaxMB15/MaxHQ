@@ -65,6 +65,13 @@ export const gitlabSettingsChange = (settings: GitlabFields): DeviceSettingChang
 // What each setting offers, as presets with a value set elsewhere beside
 // them.
 
+/**
+ * The most a value set elsewhere may be, as maxd brings each into range:
+ * each wait up to two hours, and each reserve up to the whole of
+ * gitlab.com's window.
+ */
+export const GITLAB_LIMITS = { minutes: 120, reserveHour: 5000, reserveMinute: 100 } as const;
+
 /** Minutes between reads of a project's open merge requests. */
 export const LIST_PRESETS = [1, 2, 5, 10] as const;
 

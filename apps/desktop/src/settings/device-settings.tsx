@@ -9,8 +9,9 @@
 // Mac awake), how it fits pictures for agents, whether its terminals mark
 // commands, whether it takes Claude setup-tokens, and, on a device with
 // Incus, the network and storage pool new workspaces get, whether it holds
-// the skill library, whether phones reach it over the network, and its test
-// machines. Its `maxd` keeps them and reports them, and a save sends them
+// the skill library, whether phones reach it over the network, how often it
+// reads GitLab where it's signed in to one, and its test machines. Its
+// `maxd` keeps them and reports them, and a save sends them
 // all, so changing one keeps the others as the device has them. Holding
 // the skill library is a move of its own, since only one device holds it.
 // The phones signed in over the network each have a Revoke. On this Mac,
@@ -88,6 +89,8 @@ import { offersSkills, skillLibrary } from "@maxhq/shared/skills/library";
 import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
 import { deviceLive, placesOn } from "@maxhq/shared/test-hosts/place";
 import { deviceName } from "@maxhq/shared/view/select";
+import { filledGitlabSettings } from "@maxhq/shared/forge/gitlab-settings";
+import { gitlabSignIns } from "@maxhq/shared/forge/sign-ins";
 import { wordingFor } from "@maxhq/shared/lib/os";
 import { TestMachines } from "@/test-hosts/device-test-hosts";
 
@@ -105,6 +108,7 @@ import {
 } from "./controls";
 import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
 import { CompactAtDefaultRows, EffortDefaultRows } from "./effort-defaults";
+import { GitlabReadsCard, gitlabReadsTerms } from "./gitlab-reads";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
 import { PictureRows, pictureTerms } from "./picture-fit";
@@ -138,6 +142,7 @@ type Part =
 	| "access"
 	| "tokens"
 	| "pictures"
+	| "gitlab"
 	| AgentLimitsPart;
 
 /**
@@ -323,6 +328,9 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 			],
 		});
 	}
+	if (gitlabSignIns(view).some((signIn) => signIn.device === device)) {
+		cards.push({ id: "gitlab-reads", terms: gitlabReadsTerms() });
+	}
 	if (offersTestHosts(view, device)) {
 		cards.push({
 			id: "test-machines",
@@ -417,6 +425,7 @@ const KINDS: readonly EntityKind[] = [
 	"skill_library",
 	"test_host",
 	"test_lease",
+	"credential",
 ];
 
 /** The cards of `device`'s tab, or of those in `only`, while a search picks some. */
@@ -1106,6 +1115,15 @@ const Cards = ({
 						<PhoneSessionRow key={signed.session.id} signed={signed} />
 					))}
 				</Section>
+			) : null}
+			{shows("gitlab-reads") ? (
+				<GitlabReadsCard
+					name={name}
+					shown={filledGitlabSettings(shown.gitlab)}
+					why={why.gitlab}
+					note={noteFor("gitlab")}
+					onSave={(gitlab) => void save("gitlab", { gitlab })}
+				/>
 			) : null}
 		</>
 	);

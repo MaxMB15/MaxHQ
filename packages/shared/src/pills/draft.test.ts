@@ -342,7 +342,15 @@ describe("gitNumbers", () => {
 			{ from: 4, to: 22, repo: "some-one/else.js", number: 7 },
 			{ from: 27, to: 29, repo: null, number: 8 },
 		]);
-		expect(gitNumbers("path/to/x#7 a/b/c#7 x/y#7b `a/b#7`")).toEqual([]);
+		expect(gitNumbers("x/y#7b `a/b#7` x/#7 /a/b#7")).toEqual([]);
+	});
+
+	it("finds a number in a GitLab project nested in groups", () => {
+		expect(gitNumbers("See group/sub/app#12 and a/b/c/d#3")).toEqual([
+			{ from: 4, to: 20, repo: "group/sub/app", number: 12 },
+			{ from: 25, to: 34, repo: "a/b/c/d", number: 3 },
+		]);
+		expect(gitKey({ repo: "Group/Sub/App", number: 12 })).toBe("group/sub/app#12");
 	});
 });
 

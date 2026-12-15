@@ -9,7 +9,7 @@
 import { t } from "../i18n";
 
 /** A login's page in Settings, Accounts. */
-export type LoginPage = "claude" | "codex" | "cursor" | "openrouter" | "github" | "apns";
+export type LoginPage = "claude" | "codex" | "cursor" | "openrouter" | "github" | "gitlab" | "apns";
 
 /** The logins, in the order Settings lists them. */
 export const LOGIN_PAGES: readonly LoginPage[] = [
@@ -18,6 +18,7 @@ export const LOGIN_PAGES: readonly LoginPage[] = [
 	"cursor",
 	"openrouter",
 	"github",
+	"gitlab",
 	"apns",
 ];
 
@@ -237,6 +238,57 @@ export const LOGIN_STEPS: Record<LoginPage, LoginSteps> = {
 			];
 		},
 	},
+	gitlab: {
+		get title() {
+			return t("GitLab");
+		},
+		get before() {
+			return [
+				t(
+					"Each device that runs agents on GitLab projects signs in to each GitLab host by itself, through your own OAuth application there. MaxHQ ships none, and never uses glab's."
+				),
+			];
+		},
+		get steps() {
+			return [
+				t(
+					"Open `https://gitlab.com/-/user_settings/applications`, signed in to your GitLab account. On a GitLab of your own, open the same page there: your avatar, Edit profile, Access, Applications. A group's Settings, Applications works too."
+				),
+				t("Click Add new application. Name: `MaxHQ`."),
+				t(
+					"Redirect URI: `http://localhost/`. The device flow doesn't use it, but the form asks for one."
+				),
+				t(
+					"Untick Confidential. GitLab refuses the device flow for a confidential application."
+				),
+				t(
+					"Under Scopes, tick `api` and `read_user`. For a sign-in that only reads, tick `read_api` and `read_user` instead."
+				),
+				t(
+					"Click Save application. Copy the Application ID into MaxHQ as the client ID. MaxHQ never needs the Secret."
+				),
+				t(
+					"In MaxHQ, type the host, tick the devices and click Sign in. Each device shows a code of its own. Enter it on the page that opens and click Authorize."
+				),
+			];
+		},
+		get after() {
+			return [
+				t(
+					"The device flow needs GitLab 17.9 or later. On an older GitLab, paste a token instead: a personal access token with the `api` scope, or `read_api` to only read. Tokens are pasted in the app on your computer, not on the phone."
+				),
+				t(
+					"Each device keeps its sign-ins in `secrets/gitlab.json`, 0600, refreshes them itself and never sends them back: not to the app, a phone, another device, an agent or a container. Forget deletes the sign-in on that device."
+				),
+				t(
+					"A device where glab is signed in to a host reads that host's merge requests through glab, but doesn't merge or approve. Sign glab out with `glab auth logout --hostname <host>`."
+				),
+				t(
+					"A GitLab whose certificate chains to a CA of your own needs that CA's certificate, which you choose in the app on your computer when you sign in."
+				),
+			];
+		},
+	},
 	apns: {
 		get title() {
 			return t("Phone pushes");
@@ -300,6 +352,9 @@ export const LOGIN_HINT: Record<LoginPage, string> = {
 	get github() {
 		return t("The App for pushes from workspaces and # lookups, and the repos it reaches");
 	},
+	get gitlab() {
+		return t("Each device's own sign-in to each GitLab host, for its merge requests");
+	},
 	get apns() {
 		return t("The Apple key each device signs its pushes to your phones with");
 	},
@@ -357,7 +412,7 @@ const PAGE = /^https:\/\/[^\s<>]+$/;
 
 // A command you run, or a name or an address with a placeholder you type
 // into a form.
-const TYPED = /^(claude |agent login|gh auth |CLAUDE_CONFIG_DIR=|MaxHQ[- ]|https:\/\/)/;
+const TYPED = /^(claude |agent login|gh auth |glab auth |CLAUDE_CONFIG_DIR=|MaxHQ[- ]|https:\/\/)/;
 
 /** How a code span shows: a link or code with a copy icon, or plain code. */
 export const spanKind = (part: string): "link" | "copy" | "code" =>

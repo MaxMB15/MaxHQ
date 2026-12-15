@@ -46,15 +46,21 @@ export type GitPillsStore = StoreApi<GitPillsState>;
 /**
  * Looks a pull request or issue up by its number, in the agent's repo or
  * the one the target names, on its host where it names one, or gives null
- * for none.
+ * for none. `home` is the GitLab host of the agent's own project, where a
+ * repo named in the text, such as `group/sub/app#12`, is looked for as
+ * GitLab's own references are. Without one, a repo named in the text is
+ * on GitHub, whose repos are only `owner/name`, so a deeper path gives
+ * null without asking.
  */
 export const gitFinder =
-	(source: DataSource, agent: AgentId) =>
+	(source: DataSource, agent: AgentId, home?: string | null) =>
 	async ({
 		repo,
 		number,
-		host,
+		host: named,
 	}: GitTarget & { readonly host?: string }): Promise<GitItemRef | null> => {
+		const host = named ?? (repo === null ? undefined : (home ?? undefined));
+		if (repo !== null && !host && repo.split("/").length > 2) return null;
 		const search = await (repo === null
 			? source.findGitItems(agent, String(number))
 			: host

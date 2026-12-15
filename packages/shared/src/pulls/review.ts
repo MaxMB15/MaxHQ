@@ -47,7 +47,10 @@ export const mergeability = (pr: PullDetail): string | null => {
 	const pull = pr.summary.pull;
 	if (pull.state !== "open") return null;
 	if (pull.mergeable === "conflicting") return MERGE_CONFLICT_REASON;
-	if (pull.mergeable === "unknown") return t("GitHub is still checking for conflicts.");
+	if (pull.mergeable === "unknown")
+		return pr.summary.key.forge === "gitlab"
+			? t("GitLab is still checking for conflicts.")
+			: t("GitHub is still checking for conflicts.");
 	return t("No conflicts with {{base}}.", { base: pull.base });
 };
 

@@ -36,6 +36,7 @@ export const ACCOUNTS_TERMS: readonly string[] = [
 	"Cursor",
 	"OpenRouter",
 	"GitHub",
+	"GitLab",
 	"Signed in",
 	"Not signed in",
 	"Not installed",
