@@ -81,7 +81,9 @@ pub fn guest_binary() -> Option<PathBuf> {
 /// A repository URL or path as GitHub's "owner/name", in lower case since
 /// GitHub ignores case there. It takes `https://github.com/o/n.git`,
 /// `git@github.com:o/n.git`, `ssh://git@github.com/o/n` and a bare `o/n`.
-/// None for anything else.
+/// None for anything else. Only the container guest uses it, and that
+/// runs on Unix.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub fn github_repo(url: &str) -> Option<String> {
     RepoRef::parse(url)
         .filter(|repo| repo.forge() == Forge::Github)
