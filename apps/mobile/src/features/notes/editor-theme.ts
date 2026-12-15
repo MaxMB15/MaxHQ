@@ -5,7 +5,7 @@
 // at, so a note looks the same while you edit it as after. The phone is dark
 // only, so one set of colors does.
 
-import type { QuietmarkTheme } from "expo-quietmark";
+import type { QuietmarkTheme } from "@quietmark/react-native";
 
 import { color, size, tint } from "../../theme";
 

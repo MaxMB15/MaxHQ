@@ -89,6 +89,15 @@ importers:
       '@pierre/diffs':
         specifier: ^1.6.1
         version: 1.6.1(@shikijs/themes@4.5.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@quietmark/core':
+        specifier: 0.3.1
+        version: 0.3.1
+      '@quietmark/prosemirror':
+        specifier: 0.3.1
+        version: 0.3.1(@quietmark/core@0.3.1)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6)
+      '@quietmark/tiptap':
+        specifier: 0.3.1
+        version: 0.3.1(@quietmark/core@0.3.1)(@tiptap/core@3.31.3(@tiptap/pm@3.31.3))(@tiptap/pm@3.31.3)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6)
       '@tanstack/react-query':
         specifier: 5.104.1
         version: 5.104.1(react@19.3.0)
@@ -194,12 +203,6 @@ importers:
       mermaid:
         specifier: ^11.17.2
         version: 11.17.2
-      quietmark:
-        specifier: 0.1.2
-        version: 0.1.2
-      quietmark-prosemirror:
-        specifier: 0.1.2
-        version: 0.1.2(@tiptap/core@3.31.3(@tiptap/pm@3.31.3))(@tiptap/pm@3.31.3)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6)
       react:
         specifier: 'catalog:'
         version: 19.3.0
@@ -315,6 +318,9 @@ importers:
       '@maxhq/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@quietmark/react-native':
+        specifier: 0.3.1
+        version: 0.3.1(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       '@react-native-community/datetimepicker':
         specifier: 9.2.1
         version: 9.2.1(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -369,9 +375,6 @@ importers:
       expo-notifications:
         specifier: ~58.1.7
         version: 58.1.7(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
-      expo-quietmark:
-        specifier: 0.1.2
-        version: 0.1.2(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       expo-screen-orientation:
         specifier: 58.0.3
         version: 58.0.3(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
@@ -1610,6 +1613,32 @@ packages:
     resolution: {integrity: sha512-/UyNlHfkuLXG6Ed85KB0WBF283xn2yavR+UtRibBRUcvEJId2DSLdGXwJ/cDa1X++SWDPzq3+GSFniHjkNy7yg==}
     peerDependencies:
       prettier: ^3.0.0
+
+  '@quietmark/core@0.3.1':
+    resolution: {integrity: sha512-sQtC0hOQITI8A1bNN/QFTVeVYY6ZA+dhNqTqgd16J66CWMWhjScVfqZAS8G2yijJd+sNMdH8/DvhfsmVVstHxg==}
+
+  '@quietmark/prosemirror@0.3.1':
+    resolution: {integrity: sha512-jDqfc+2Ta8ujv9e+nED+B12BN9N01yf0mjObZiE3FWQQ8FbzMPOuEE9fjpZj/Tk+OMChks8P1sI7+/G2n7fctQ==}
+    peerDependencies:
+      '@quietmark/core': ^0.3.1
+      prosemirror-model: ^1.22.0
+      prosemirror-state: ^1.4.0
+      prosemirror-transform: ^1.9.0
+      prosemirror-view: ^1.33.0
+
+  '@quietmark/react-native@0.3.1':
+    resolution: {integrity: sha512-n4i31KMBG++IW880P2DTwFNbN4V4G0s18fUaatClARO3+gIpeY9z6qPgENHxEIhcpgJ3irvBwWs7L+rA7UdIFQ==}
+    peerDependencies:
+      expo: '*'
+      react: '>=19'
+      react-native: '*'
+
+  '@quietmark/tiptap@0.3.1':
+    resolution: {integrity: sha512-MMp8zrrkQp8oEp0SQ2OOliZ6NeAOfnPn4Zz1LJyS7MYV+eUAuBDO/z0mMDhOQ8Abzo8XEt6qcFZ1fLqBI00HUQ==}
+    peerDependencies:
+      '@quietmark/core': ^0.3.1
+      '@tiptap/core': ^3.0.0
+      '@tiptap/pm': ^3.0.0
 
   '@react-native-community/datetimepicker@9.2.1':
     resolution: {integrity: sha512-P2dir8EcPYuS6g7N/E4jImugB99h2+e1kzNX6Ihg+2T2v5IZ5dB+4afLisG6rdua4YZ1mADYCZ2iqI34sPjIKA==}
@@ -3551,13 +3580,6 @@ packages:
       react: '*'
       react-native: '*'
 
-  expo-quietmark@0.1.2:
-    resolution: {integrity: sha512-t2fAAigt/IrfBB6isbuh3WzuMgVN7bPKPEgbwrrAEDeZ0wdeV2/XwP1AEZ+UwuYSkqx9O6wD1FpOXxWyJl2LjA==}
-    peerDependencies:
-      expo: '*'
-      react: '>=19'
-      react-native: '*'
-
   expo-screen-orientation@58.0.3:
     resolution: {integrity: sha512-nvNA5VE0HBZDoZhzn0OngyVk/dSbaIMIvytgEAjADtC0pUXAeuMpfnM/e9oqM3naSDj52/F1kdg5Tx3D21QGHg==}
     peerDependencies:
@@ -5118,24 +5140,6 @@ packages:
   qified@0.10.1:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
     engines: {node: '>=20'}
-
-  quietmark-prosemirror@0.1.2:
-    resolution: {integrity: sha512-BF0/yWgWaNvgK0fn08VG0iLExuGg/K77RKJ/IQOJuGoHhN2XAfFaJpRjsEh9/oUPuTAqx9MDtJR3huKbXcJ/OA==}
-    peerDependencies:
-      '@tiptap/core': ^3.0.0
-      '@tiptap/pm': ^3.0.0
-      prosemirror-model: ^1.22.0
-      prosemirror-state: ^1.4.0
-      prosemirror-transform: ^1.9.0
-      prosemirror-view: ^1.33.0
-    peerDependenciesMeta:
-      '@tiptap/core':
-        optional: true
-      '@tiptap/pm':
-        optional: true
-
-  quietmark@0.1.2:
-    resolution: {integrity: sha512-34LGE+YTXidj+FnjTddjFGZJOLScQw1Yf++KspzIPTOcNO8bbqlmEmM26hOjQ9ZO0IwixDl43vFiVZcSThVDGQ==}
 
   range-parser@1.2.1:
     resolution: {integrity: sha512-Hrgsx+orqoygnmhFbKaHE6c296J+HTAQXoxEF6gNupROmmGJRoyzfG3ccAveqCBrwr/2yxQ5BVd/GTl5agOwSg==}
@@ -7523,6 +7527,34 @@ snapshots:
       '@xml-tools/parser': 1.0.12
       prettier: 3.9.10
 
+  '@quietmark/core@0.3.1': {}
+
+  '@quietmark/prosemirror@0.3.1(@quietmark/core@0.3.1)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6)':
+    dependencies:
+      '@quietmark/core': 0.3.1
+      prosemirror-model: 1.25.12
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.3
+      prosemirror-view: 1.42.6
+
+  '@quietmark/react-native@0.3.1(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
+    dependencies:
+      expo: 58.0.14(cc86306aa4f8dfce27c649085e6ef2a4)
+      react: 19.3.0
+      react-native: 0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
+
+  '@quietmark/tiptap@0.3.1(@quietmark/core@0.3.1)(@tiptap/core@3.31.3(@tiptap/pm@3.31.3))(@tiptap/pm@3.31.3)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6)':
+    dependencies:
+      '@quietmark/core': 0.3.1
+      '@quietmark/prosemirror': 0.3.1(@quietmark/core@0.3.1)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6)
+      '@tiptap/core': 3.31.3(@tiptap/pm@3.31.3)
+      '@tiptap/pm': 3.31.3
+    transitivePeerDependencies:
+      - prosemirror-model
+      - prosemirror-state
+      - prosemirror-transform
+      - prosemirror-view
+
   '@react-native-community/datetimepicker@9.2.1(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
     dependencies:
       invariant: 2.2.4
@@ -9727,12 +9759,6 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-quietmark@0.1.2(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
-    dependencies:
-      expo: 58.0.14(cc86306aa4f8dfce27c649085e6ef2a4)
-      react: 19.3.0
-      react-native: 0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
-
   expo-screen-orientation@58.0.3(expo@58.0.14(cc86306aa4f8dfce27c649085e6ef2a4))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)):
     dependencies:
       expo: 58.0.14(cc86306aa4f8dfce27c649085e6ef2a4)
@@ -11820,19 +11846,6 @@ snapshots:
   qified@0.10.1:
     dependencies:
       hookified: 2.2.0
-
-  quietmark-prosemirror@0.1.2(@tiptap/core@3.31.3(@tiptap/pm@3.31.3))(@tiptap/pm@3.31.3)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.3)(prosemirror-view@1.42.6):
-    dependencies:
-      prosemirror-model: 1.25.12
-      prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.3
-      prosemirror-view: 1.42.6
-      quietmark: 0.1.2
-    optionalDependencies:
-      '@tiptap/core': 3.31.3(@tiptap/pm@3.31.3)
-      '@tiptap/pm': 3.31.3
-
-  quietmark@0.1.2: {}
 
   range-parser@1.2.1: {}
 

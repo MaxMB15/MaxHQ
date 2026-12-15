@@ -18,7 +18,7 @@ import {
 	type IDockviewPanelProps,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { initInline as loadQuietmark } from "quietmark/inline";
+import { initInline as loadQuietmark } from "@quietmark/core/inline";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 

@@ -14,9 +14,9 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { type DrawnBlock, messageOptions, noteOptions, type Options } from "quietmark";
-import { posAt, quietmarkKey } from "quietmark-prosemirror";
-import { Quietmark } from "quietmark-prosemirror/tiptap";
+import { type DrawnBlock, messageOptions, noteOptions, type Options } from "@quietmark/core";
+import { posAt, quietmarkKey } from "@quietmark/prosemirror";
+import { Quietmark } from "@quietmark/tiptap";
 
 import { resolveMediaSource } from "@maxhq/shared/agent-view/media-source";
 import { type Visual, visualFence } from "@maxhq/shared/visuals/fence";
@@ -165,6 +165,9 @@ export const composerLook = () => {
 	return Quietmark.configure({
 		options,
 		tab: false,
+		// A click puts the caret in a link, as it did before Quietmark 0.3
+		// made a plain click open it.
+		linkClick: "edit",
 		onLinkClick: () => false,
 		renderBlock: drawBlock(false, null),
 		destroyBlock: letGo(null),
@@ -183,6 +186,10 @@ export const noteLook = (visuals: VisualHost) => {
 	return Quietmark.configure({
 		options,
 		tab: false,
+		// A plain click puts the caret in a link and Command-click, or
+		// Control-click off a Mac, opens it, as before Quietmark 0.3 made a
+		// plain click open it.
+		linkClick: "edit",
 		renderBlock: drawBlock(true, visuals),
 		destroyBlock: letGo(visuals),
 		renderFormula: formula,

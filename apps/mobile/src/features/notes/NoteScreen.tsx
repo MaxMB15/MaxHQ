@@ -36,7 +36,7 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { QuietmarkEditor } from "expo-quietmark";
+import { QuietmarkEditor } from "@quietmark/react-native";
 
 import type {
 	DeviceId,
