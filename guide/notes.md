@@ -42,7 +42,7 @@ A note is a Markdown editor that saves as you type. The pane's header says where
 - Off a Mac, Option reads Alt and ⌘-click is Ctrl-click.
 - **Edit the source**, the **</>** button, shows a block's Markdown until the caret leaves it.
 
-Spelling follows **Check spelling** in Settings, under **Editor**.
+Spelling follows **Check spelling** in Settings, under **Chat and agents**, in the **Composer** card.
 
 To put a visual an agent showed you into a note, use **Add to note** on the visual, or drop it on the note's row in the sidebar.
 
@@ -66,6 +66,17 @@ Rename or delete a note from its row in the sidebar or from its pane.
 - To delete, right-click the row and pick **Delete…**, or click **Delete** in the pane's header. MaxHQ asks first.
 
 A delete reaches every device. If a note you have open is deleted elsewhere, its pane says so and offers **Bring it back**.
+
+## Read and write notes on the phone
+<!-- id: notes/phone -->
+
+The phone app has a project's notes too, read and write, through a connected device that holds the project.
+
+1. On the phone, tap the **⋯** on a project's group in Agents and pick **Notes**, or **New note** to start one.
+2. Tap a note to read it. **Edit** turns it into a **Title** field and a Markdown editor, which saves as you type. **Done** goes back to reading.
+3. A tap on a task box ticks it and saves.
+
+The note's **More** has **History**, where **Restore** saves an old version as the newest and **Back to current** returns, and **Delete**, which asks first. A long press on a note in the list offers **Delete** too. When no connected device holds the project's notes, the list says why.
 
 ## Where notes live
 <!-- id: notes/storage -->

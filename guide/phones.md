@@ -24,15 +24,19 @@ The phone then lists the devices it can reach. If the code ran out, the phone sa
 ## What the phone app does
 <!-- id: phones/app -->
 
-The phone app shows the same agents as the desktop app, so you can follow and answer them away from your desk. The iPhone app comes through TestFlight. The Android app is an APK on MaxHQ's releases page, for Android 7.0 or later, and its update button reads Download update where an iPhone's reads Update in TestFlight.
+The phone app shows the same agents as the desktop app, so you can follow and answer them away from your desk. The iPhone app comes through TestFlight, by invitation for now. The Android app runs on Android 7.0 or later, but no release carries it yet, so you build it from source, as Android app in MaxHQ's README says.
 
-The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select.
+The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select. Pull requests reads Merge requests when every project with a list is on a GitLab, and Pull and merge requests when they're mixed.
 
 - Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Sub-agents, Ports and processes, or Move to… for another device.
-- A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings….
+- The composer takes the same pills as on your computer, `@`, `#` and `$`, and `/` at the start of a message lists the agent's commands. See [Agents and the composer](agents-composer.md).
+- Notes opens a project's notes, to read and write. See [Notes](notes.md).
+- A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings…. For a project on GitLab, Pull requests reads Merge requests.
 - Devices lists each device. Tap one for its page, with its workspaces, New workspace, test machine leases and licenses to accept.
 - Usage shows your plans' limits and any banked Codex resets, with when the next one expires. Only the desktop app can use one.
-- Settings has This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices. Where the phone's labels say Mac, they read PC once you pair Windows PCs, and computer for Linux, for a mix, or on Android before the first pairing, so Paired Macs reads Paired PCs or Paired computers.
+- Settings opens with Activity, a year of agent turns as a grid of days. Then come This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices. Where the phone's labels say Mac, they read PC once you pair Windows PCs, and computer for Linux, for a mix, or on Android before the first pairing, so Paired Macs reads Paired PCs or Paired computers.
+- About shows the app's version and the newest build, with the update button. See [Updates](updates.md).
+- App has Agent list, Composer, Above the conversation, Notifications, Prompts, Approvals, Dispatcher, Agent tools, Memory and Skills, which opens the skill library. Logins has Claude in workspaces, Codex in workspaces, Cursor in workspaces, GitHub App, GitLab, Phone pushes and Android pushes. OpenRouter isn't on the phone.
 - Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
 
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
@@ -50,7 +54,22 @@ By default the phone reaches a device over SSH. Turn on Network access on a devi
 
 Each signed-in phone has Revoke on the card. The phone has to pair again to reach that device.
 
+Your computer keeps each address a device listed in the last 30 days, up to eight, and phones get them after the ones it lists now. A phone away from home can still dial a tailnet address that the device dropped while Tailscale was off. On this computer's own card, a warning says when Tailscale is installed but not connected, such as "Tailscale is off on this Mac", since phones can't reach it over the tailnet until it is.
+
 When the phone can't reach a device this way, the device's page on the phone names the route, such as Tailnet or Local network, and shows where the connection stops: the phone's own network, then Network access, maxd and Agents. When nothing answers at the device's address, it says what to check: Tailscale connected on both the device and the phone for a tailnet address, or the phone on the same network for a local one.
+
+## Add a device by hand on the phone
+<!-- id: phones/by-hand -->
+
+A phone can reach a device without pairing through a computer, such as a server with no Mac nearby. The device needs maxd running, and the phone's key in its SSH authorized_keys.
+
+1. On the phone, open Settings and find Devices.
+2. Tap Add a device by hand. Under Let this phone in by hand, the phone shows a line for the device. Tap Share to send it to yourself.
+3. Add that line to ~/.ssh/authorized_keys on the device. It lets the phone run only maxd proxy.
+4. Under Add a device, type the device's Name, its route as user@host:22, and its Host key as ssh writes it, such as a line that starts with ssh-ed25519.
+5. Tap Add device.
+
+The devices you add this way sit apart from those your computers list. Adding one with the same name again replaces it.
 
 ## Set the address a phone dials
 <!-- id: phones/address -->
@@ -75,7 +94,7 @@ Each device pushes to your phone itself, with your own key: an Apple APNs key fo
 
 For an Android phone, send the Firebase key under Android pushes on the same tab instead: choose the Service account key file and send it under Send the Firebase key. Firebase keys devices hold lists which device holds it.
 
-An Android phone also needs an app built with your own Firebase project's google-services.json. The APK on MaxHQ's releases page has none yet, so it gets no pushes, and its settings say "This build gets no pushes".
+An Android phone also needs an app built with your own Firebase project's google-services.json in apps/mobile. A build without one gets no pushes, and its settings say "This build gets no pushes".
 
 After pairing, the Phones card names any device without the key that phone needs, with Add the key file. Every paired device sends pushes. What a push says is sealed to the phone's own key. See [Settings](settings.md).
 
@@ -84,13 +103,22 @@ After pairing, the Phones card names any device without the key that phone needs
 
 The phone's Notifications switches pick the kinds of push you get. Every kind is on until you turn it off.
 
-- Needs input: a permission, a question or a secret. Open it to answer.
+- Needs input: a permission, a question or a secret, or something an agent asks you to do. Open it to answer.
+- Approvals: a run waits for your review on GitHub, such as a release at its signing step. Open it to see the run. See [Runs that wait for your review](approvals.md).
 - Error: an agent stopped on an error.
 - Finished: a turn ended while you were away, with nothing left for the agent to wait for.
 - Updates: an agent asks you to look while it keeps working.
-- Limit: an agent waits for a usage limit to reset.
+- Limit: an agent waits for a usage limit to reset, or a process uses too much memory or CPU. The notice before a banked Codex reset expires comes under Limit too.
 
-None arrive for the agent on screen. A permission push has a Deny button that answers without opening the app, once the phone is unlocked. On Android before 12, Deny opens MaxHQ to answer. To allow, open the push and answer in the app. A push asking to let one agent reach another, lease a test device or start an agent has Allow once, For 1 hour and Deny. Allow once lets that one call go and nothing lasts. For 1 hour allows that kind of call for an hour. For another time, or for good, open the push and answer on its card. A phone app from before these pushes shows only Deny on them until you install the new build. If the phone's system keeps them off, the row says so, with Open Settings.
+None arrive for the agent on screen. Each button waits for the phone to be unlocked.
+
+- A permission push has Deny, which answers without opening the app. On Android before 12, Deny opens MaxHQ to answer. To allow, open the push and answer in the app.
+- A push asking to let one agent reach an agent you didn't name has Allow once and Deny. Allow once lets that one call go and nothing lasts.
+- A push asking for access, to lease a test device, start an agent or reach an agent you named, has Allow once, For 1 hour and Deny. For 1 hour allows that kind of call for an hour. For another time, or for good, open the push and answer on its card.
+- A push for something an agent asks you to do has Done, Remind me in 1 hour, and Can't do it…, which takes a reason. One that asks for a value has a field to send it in place of Done. One that asks for a secret has Open to enter, since a secret is never typed in a notification. An optional one has Use the fallback now in place of Can't do it….
+- An Approvals push has no buttons. Tap it to open the run's card.
+
+A phone app from before these pushes shows only Deny on them until you install the new build. If the phone's system keeps them off, the row says so, with Open Settings.
 
 On Android, prompts can sound while Do Not Disturb is on. Under Sound through Do Not Disturb, Allow opens Android's list of apps with Do Not Disturb access, which Android needs first. The other kinds arrive quietly, as on an iPhone.
 

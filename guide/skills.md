@@ -50,7 +50,7 @@ Nothing is deleted. Moved folders go to a dated backup folder, and Undo on the d
 
 One device holds the skill library. To move it, turn on Holds the skill library on the Skill library card of the device that should hold it.
 
-1. Open Settings and pick the device under Devices.
+1. Open Settings and pick the device's tab under Devices and phones.
 2. Find the Skill library card.
 3. Turn on Holds the skill library.
 
@@ -112,4 +112,13 @@ The Devflow pack row on a project's Skills tab installs a devflow pack into each
 2. In Devflow pack, pick the pack's source.
 3. Watch each checkout's line: Installing, then Installed. Click Retry on one that failed.
 
+On a Windows device the pack's installer runs in Git Bash. Without it, the checkout's line says the installer needs Git Bash. Install it from Tools on the device's page, or Git for Windows from git-scm.com, then click Retry.
+
 Update brings the pack to its newest version. Picking None opens Remove the devflow pack, which takes the pack, its links and its exclude lines out of each checkout. It leaves files such as CLAUDE.md, AGENTS.md and .mcp.json for you to delete.
+
+## Skills on the phone
+<!-- id: skills/phone -->
+
+The phone app shows the same skills. Skills, under App in the phone's Settings, opens the skill library: proposals waiting, the device that holds it, each source with its skills, the skills every agent gets, and each device's global skills. Skills in a project's menu opens that project's skills, with its devflow pack and what each CLI sees.
+
+Looking needs nothing. Adding, fetching, pushing or removing a source, tidying global skills and changing a project's skills each need Let this phone do everything for the device they go to. See [Phones](phones.md).
