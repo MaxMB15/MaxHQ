@@ -16,6 +16,7 @@ import { Home } from "./pages/Home";
 import { HowItWorks } from "./pages/HowItWorks";
 import { NotFound } from "./pages/NotFound";
 import { Quality } from "./pages/Quality";
+import { Security } from "./pages/Security";
 
 const Page = ({ page }: { page: PageData }) => {
 	switch (page.route) {
@@ -25,6 +26,8 @@ const Page = ({ page }: { page: PageData }) => {
 			return <Features />;
 		case "how":
 			return <HowItWorks />;
+		case "security":
+			return <Security />;
 		case "download":
 			return <Download release={page.release} />;
 		case "quality":

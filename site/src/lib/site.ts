@@ -28,6 +28,8 @@ export const guideUrl = (site: Site, page?: string): string =>
 export const buildUrl = (site: Site): string => `${repoUrl(site)}#build-from-source`;
 /** SECURITY.md as GitHub shows it, with the button to report a vulnerability. */
 export const securityUrl = (site: Site): string => `${repoUrl(site)}/security/policy`;
+/** GitHub's form for a private vulnerability report. */
+export const advisoryUrl = (site: Site): string => `${repoUrl(site)}/security/advisories/new`;
 
 /**
  * The repository a git remote points at, from any of the forms GitHub hands

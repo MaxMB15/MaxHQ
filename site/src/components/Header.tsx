@@ -18,6 +18,7 @@ export const Header = ({ route }: { route: Route }) => {
 	const pages: { page: Page; label: string }[] = [
 		{ page: "features", label: t("Features") },
 		{ page: "how", label: t("How it works") },
+		{ page: "security", label: t("Security") },
 		{ page: "quality", label: t("Quality") },
 	];
 	return (

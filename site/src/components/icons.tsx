@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
+import type { ReactNode } from "react";
+
 /** The app icon, drawn small, as the header's mark. */
 export const Logo = ({ size = 30 }: { size?: number }) => (
 	<svg width={size} height={size} viewBox="100 100 824 824" aria-hidden="true">
@@ -95,4 +97,102 @@ export const GlobeIcon = () => (
 		<circle cx="12" cy="12" r="9" />
 		<path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />
 	</svg>
+);
+
+/** A line icon at `size`, drawn like the ones above, for section heads and lists. */
+const Line = ({ size = 20, children }: { size?: number; children: ReactNode }) => (
+	<svg
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		strokeWidth="1.8"
+		strokeLinecap="round"
+		strokeLinejoin="round"
+		aria-hidden="true"
+	>
+		{children}
+	</svg>
+);
+
+type Sized = { size?: number };
+
+/** Two ends joined by one line: a connection with nothing in between. */
+export const DirectIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<circle cx="5" cy="12" r="2.5" />
+		<circle cx="19" cy="12" r="2.5" />
+		<path d="M7.5 12h9" />
+	</Line>
+);
+
+export const KeyIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<circle cx="8" cy="15" r="4" />
+		<path d="M10.9 12.1 20 3M16 7l3 3M18.5 4.5l2 2" />
+	</Line>
+);
+
+/** A plug, for the local socket. */
+export const PlugIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4" />
+	</Line>
+);
+
+export const PhoneIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+		<path d="M11 18h2" />
+	</Line>
+);
+
+/** A terminal prompt, for agents. */
+export const PromptIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<rect x="3" y="4" width="18" height="16" rx="2.5" />
+		<path d="m7 9 3 3-3 3M12.5 15H17" />
+	</Line>
+);
+
+export const LockIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<rect x="5" y="11" width="14" height="10" rx="2" />
+		<path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+	</Line>
+);
+
+/** A shield with a check, for what's signed and checked. */
+export const SignedIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<path d="M12 3 19 6v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6l7-3z" />
+		<path d="m8.8 12 2.2 2.2 4.2-4.4" />
+	</Line>
+);
+
+export const CodeIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<path d="m8 7-5 5 5 5M16 7l5 5-5 5" />
+	</Line>
+);
+
+export const WarnIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<path d="M12 3.5 21.5 20h-19L12 3.5z" />
+		<path d="M12 10v4.5M12 17.5h.01" />
+	</Line>
+);
+
+/** A shield, for reporting a security problem. */
+export const ShieldIcon = ({ size }: Sized) => (
+	<Line size={size}>
+		<path d="M12 3 19 6v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6l7-3z" />
+	</Line>
+);
+
+export const CheckIcon = ({ size = 16 }: Sized) => (
+	<Line size={size}>
+		<path d="m5 12.5 4.5 4.5L19 7.5" />
+	</Line>
 );

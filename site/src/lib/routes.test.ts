@@ -20,6 +20,8 @@ describe("routes", () => {
 		expect(pathOf("home", "en")).toBe("/MaxHQ/");
 		expect(pathOf("features", "en")).toBe("/MaxHQ/features/");
 		expect(pathOf("how", "nl")).toBe("/MaxHQ/nl/how-it-works/");
+		expect(pathOf("security", "en")).toBe("/MaxHQ/security/");
+		expect(pathOf("security", "fr")).toBe("/MaxHQ/fr/security/");
 		expect(pathOf("download", "de")).toBe("/MaxHQ/de/download/");
 		expect(pathOf("coverage", "fr")).toBe("/MaxHQ/fr/quality/coverage/");
 		expect(pathOf("downloads", "es")).toBe("/MaxHQ/es/quality/downloads/");
@@ -27,6 +29,7 @@ describe("routes", () => {
 			"https://example.org/MaxHQ/how-it-works/"
 		);
 		expect(fileOf("download", "de")).toBe("de/download/index.html");
+		expect(fileOf("security", "es")).toBe("es/security/index.html");
 		expect(fileOf("404", "en")).toBe("404.html");
 	});
 
@@ -55,6 +58,7 @@ describe("routes", () => {
 		expect(sectionOf("coverage")).toBe("quality");
 		expect(sectionOf("downloads")).toBe("quality");
 		expect(sectionOf("features")).toBe("features");
+		expect(sectionOf("security")).toBe("security");
 		expect(sectionOf("404")).toBeNull();
 		expect(currentOf("quality", "quality")).toBe("page");
 		expect(currentOf("coverage", "quality")).toBe("true");

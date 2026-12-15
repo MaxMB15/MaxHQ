@@ -2,29 +2,17 @@
 // Copyright (c) 2026 Max Boksem
 
 import type { ReactNode } from "react";
+import { Cards, GuideLink } from "../components/Cards";
 import { Command } from "../components/Command";
 import { Topology } from "../components/how/Topology";
-import { Trust } from "../components/how/Trust";
 import { ArrowIcon } from "../components/icons";
 import { PageHead } from "../components/PageHead";
-import { Reveal } from "../components/Reveal";
 import { SectionHead } from "../components/SectionHead";
 import { useI18n } from "../lib/i18n";
 import { pathOf } from "../lib/routes";
-import { guideUrl, securityUrl, useSite } from "../lib/site";
+import { guideUrl, useSite } from "../lib/site";
 
 const SECTION = "clamp(28px, 3.4vw, 40px)";
-
-const Cards = ({ items }: { items: { title: string; body: string }[] }) => (
-	<Reveal className={`grid-cards cards-${items.length}`}>
-		{items.map((item) => (
-			<div key={item.title} className="card piece">
-				<h3 className="h">{item.title}</h3>
-				<p>{item.body}</p>
-			</div>
-		))}
-	</Reveal>
-);
 
 const Step = ({ title, children }: { title: string; children: ReactNode }) => (
 	<li className="step">
@@ -33,14 +21,7 @@ const Step = ({ title, children }: { title: string; children: ReactNode }) => (
 	</li>
 );
 
-const GuideLink = ({ href, label }: { href: string; label: string }) => (
-	<a className="guide-link" href={href}>
-		{label}
-		<ArrowIcon />
-	</a>
-);
-
-/** The apps, maxd on each device, how they reach each other, and what keeps it safe. */
+/** The apps, maxd on each device, how they reach each other, and where trust comes in. */
 export const HowItWorks = () => {
 	const { locale, t } = useI18n();
 	const site = useSite();
@@ -249,44 +230,21 @@ export const HowItWorks = () => {
 						eyebrow={t("Trust")}
 						title={t("Your machines, your keys, your code.")}
 						size={SECTION}
-					/>
-					<Trust />
-					<div className="card notes-card">
-						<h3 className="h" style={{ fontSize: 19, fontStretch: "108%" }}>
-							{t("Good to know")}
-						</h3>
-						<ul>
-							<li>
-								{t(
-									"Agents do what their CLI's permission settings allow, with your user's rights on each device. MaxHQ passes their prompts on to you."
-								)}
-							</li>
-							<li>
-								{t(
-									"Agents on Windows run without a sandbox, so a command you let one run can do whatever your user can. They still ask as their permission mode says."
-								)}
-							</li>
-							<li>
-								{t(
-									"Secrets you give MaxHQ, such as setup-tokens and OpenRouter keys, stay with maxd on the device that uses them."
-								)}
-							</li>
-						</ul>
-					</div>
-					<div className="more-row">
-						<p style={{ margin: 0, color: "#b8c0cc" }}>
+					>
+						<p className="lede">
 							{t(
-								"Found a security problem? Report it privately through GitHub. The policy says what's in scope."
+								"There's no MaxHQ server in between, the key MaxHQ adds runs only maxd proxy, and updates are signed. The security page covers each part and its limits."
 							)}
 						</p>
-						<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-							<a className="btn btn-s" href={securityUrl(site)}>
-								{t("Security policy")}
-							</a>
-							<a className="btn btn-p" href={pathOf("download", locale)}>
-								{t("Download")}
-							</a>
-						</div>
+					</SectionHead>
+					<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+						<a className="btn btn-s" href={pathOf("security", locale)}>
+							{t("Read the security model")}
+							<ArrowIcon />
+						</a>
+						<a className="btn btn-p" href={pathOf("download", locale)}>
+							{t("Download")}
+						</a>
 					</div>
 				</section>
 			</div>

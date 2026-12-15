@@ -194,6 +194,7 @@ describe("prerender", () => {
 				prefix,
 				`${prefix}features/`,
 				`${prefix}how-it-works/`,
+				`${prefix}security/`,
 				`${prefix}download/`,
 				`${prefix}quality/`,
 				`${prefix}quality/coverage/`,
@@ -220,6 +221,7 @@ describe("prerender", () => {
 				?.map((a) => a.replace(/.*>/, ""));
 		expect(current("features")).toEqual(["Features"]);
 		expect(current("how")).toEqual(["How it works"]);
+		expect(current("security")).toEqual(["Security"]);
 		expect(current("quality")).toEqual(["Quality"]);
 		expect(current("coverage")).toEqual(["Quality"]);
 		expect(current("downloads")).toEqual(["Quality"]);
@@ -233,6 +235,7 @@ describe("prerender", () => {
 		const titles: [Route, string][] = [
 			["features", "Features · MaxHQ"],
 			["how", "How it works · MaxHQ"],
+			["security", "Security · MaxHQ"],
 			["download", "Download · MaxHQ"],
 			["quality", "Code quality · MaxHQ"],
 			["coverage", "Test coverage · MaxHQ"],
@@ -242,6 +245,49 @@ describe("prerender", () => {
 			expect(render(route, "en").page.head).toContain(`<title>${title}</title>`);
 		}
 		expect(render("features", "de").page.head).toContain("<title>Funktionen · MaxHQ</title>");
+		expect(render("security", "de").page.head).toContain("<title>Sicherheit · MaxHQ</title>");
+	});
+
+	it("gives each part of the security page an anchor, and ways to report a problem", () => {
+		const { page } = render("security", "en");
+		for (const id of [
+			"no-middleman",
+			"ssh",
+			"local-socket",
+			"phones",
+			"agents",
+			"secrets",
+			"updates",
+			"open-source",
+			"limits",
+			"report",
+		]) {
+			expect(page.html).toContain(`id="${id}"`);
+			expect(page.html).toContain(`href="#${id}"`);
+		}
+		const repo = "https://github.com/Example-User/MaxHQ";
+		for (const href of [
+			`${repo}/security/advisories/new`,
+			`${repo}/security/policy`,
+			`${repo}/blob/main/guide/permissions.md`,
+			`${repo}/blob/main/guide/updates.md`,
+			`${repo}#build-from-source`,
+			"/MaxHQ/quality/",
+			"/MaxHQ/quality/coverage/",
+		]) {
+			expect(page.html, href).toContain(`href="${href}"`);
+		}
+		expect(page.html).toContain("restrict");
+		expect(page.html).toContain("/.local/bin/maxd proxy");
+	});
+
+	it("sends the home page and how it works to the security page from their own text", () => {
+		// Every page links it from the header, the menu and the footer.
+		const links = (route: Route) =>
+			render(route, "nl").page.html.match(/href="\/MaxHQ\/nl\/security\/"/g)?.length ?? 0;
+		expect(links("features")).toBe(3);
+		expect(links("home")).toBe(4);
+		expect(links("how")).toBe(4);
 	});
 
 	it("gives each feature area an anchor and a guide page", () => {

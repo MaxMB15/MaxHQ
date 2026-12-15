@@ -20,6 +20,7 @@ export const Footer = ({ route }: { route: Route }) => {
 			links: [
 				{ href: pathOf("features", locale), label: t("Features") },
 				{ href: pathOf("how", locale), label: t("How it works") },
+				{ href: pathOf("security", locale), label: t("Security") },
 				{ href: pathOf("download", locale), label: t("Download") },
 				{ href: releasesUrl(site), label: t("Releases on GitHub") },
 			],
