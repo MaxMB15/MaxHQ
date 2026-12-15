@@ -1465,6 +1465,24 @@
           ]
         },
         {
+          "description": "What a [`ClientMessage::ReadChanges`] read. Since\n[`CHANGES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "read": {
+              "description": "What it found, or what to agree to first.",
+              "$ref": "#/$defs/ChangesRead"
+            },
+            "status": {
+              "type": "string",
+              "const": "changes"
+            }
+          },
+          "required": [
+            "status",
+            "read"
+          ]
+        },
+        {
           "description": "What a [`ClientMessage::FindGitItems`] found.",
           "type": "object",
           "properties": {
@@ -5808,6 +5826,268 @@
           "required": [
             "op",
             "key"
+          ]
+        }
+      ]
+    },
+    "ChangedFile": {
+      "description": "One file that changed.",
+      "type": "object",
+      "properties": {
+        "additions": {
+          "description": "Lines added.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "binary": {
+          "description": "Whether git takes it for something other than text.",
+          "type": "boolean"
+        },
+        "conflict": {
+          "description": "Whether a merge left it in conflict.",
+          "type": "boolean"
+        },
+        "deletions": {
+          "description": "Lines deleted.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "from": {
+          "description": "Where it was before it moved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Its path from the checkout's root, with `/` between parts.",
+          "type": "string"
+        },
+        "status": {
+          "description": "How it changed.",
+          "$ref": "#/$defs/PullFileStatus"
+        },
+        "untracked": {
+          "description": "Whether git doesn't track it yet.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "additions",
+        "deletions",
+        "binary",
+        "untracked",
+        "conflict"
+      ]
+    },
+    "ChangedPatch": {
+      "description": "One file's patch, or why there's none.",
+      "type": "object",
+      "properties": {
+        "missing": {
+          "description": "Why there's no patch.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoPatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "patch": {
+          "description": "The unified diff with its file headers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Its path, as asked.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "Changes": {
+      "description": "What changed in a checkout, and where its branch stands.",
+      "type": "object",
+      "properties": {
+        "additions": {
+          "description": "Lines added in all of them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ahead": {
+          "description": "How many commits it has that `upstream` doesn't.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "base": {
+          "description": "The branch [`ChangesOf::Branch`] compared with, such as\n`origin/main`. None for [`ChangesOf::Uncommitted`], and when the\nrepository has no branch to compare with, which reads what isn't\ncommitted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bases": {
+          "description": "The branches it can compare with, the likeliest first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "behind": {
+          "description": "How many commits `upstream` has that it doesn't.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "branch": {
+          "description": "The branch it's on, or none on a detached HEAD.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deletions": {
+          "description": "Lines deleted in all of them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "files": {
+          "description": "The changed files by path, at most [`MAX_CHANGED_FILES`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangedFile"
+          }
+        },
+        "files_total": {
+          "description": "How many files changed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "head": {
+          "description": "The commit it's on, in full, or none before the first commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unpushed": {
+          "description": "How many of its commits no remote has, as far as this checkout\nknows.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "upstream": {
+          "description": "The remote branch its branch follows, such as `origin/fix-login`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "bases",
+        "ahead",
+        "behind",
+        "unpushed",
+        "files",
+        "files_total",
+        "additions",
+        "deletions"
+      ]
+    },
+    "ChangesRead": {
+      "description": "What a read found.",
+      "oneOf": [
+        {
+          "description": "The agent's folder isn't in a git checkout.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "no_checkout"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The repository's config names programs or places git would use, so\nnothing was read. Ask again with `token` once the user agrees.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "needs_trust"
+            },
+            "settings": {
+              "description": "The settings, as `name = value`, for the user to read.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "token": {
+              "description": "What [`ChangesAsk::trusted`] takes.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "settings",
+            "token"
+          ]
+        },
+        {
+          "description": "The branch and the changed files.",
+          "type": "object",
+          "properties": {
+            "changes": {
+              "description": "What changed.",
+              "$ref": "#/$defs/Changes"
+            },
+            "kind": {
+              "type": "string",
+              "const": "files"
+            }
+          },
+          "required": [
+            "kind",
+            "changes"
+          ]
+        },
+        {
+          "description": "Patches, in the order asked. Ones that didn't fit in\n[`MAX_PATCHES_LEN`] are left out from the end, and at least one is\nalways here, so asking again for the rest gets there.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "patches"
+            },
+            "patches": {
+              "description": "One for each path read.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChangedPatch"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "patches"
           ]
         }
       ]
@@ -15002,6 +15282,26 @@
           "description": "MaxHQ hasn't checked yet.",
           "type": "string",
           "const": "unknown"
+        }
+      ]
+    },
+    "NoPatch": {
+      "description": "Why a file has no patch to show.",
+      "oneOf": [
+        {
+          "description": "It isn't text.",
+          "type": "string",
+          "const": "binary"
+        },
+        {
+          "description": "Its patch is longer than [`MAX_PATCH_LEN`].",
+          "type": "string",
+          "const": "too_long"
+        },
+        {
+          "description": "It no longer differs, since it changed after the list was read.",
+          "type": "string",
+          "const": "same"
         }
       ]
     },

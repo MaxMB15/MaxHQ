@@ -22,6 +22,8 @@ import type {
 	AgentSpec,
 	AttentionAnswer,
 	AttentionId,
+	ChangesAsk,
+	ChangesRead,
 	ChatAct,
 	CloneProgress,
 	CloneStage,
@@ -468,6 +470,13 @@ export type DataSource = HelperCalls & {
 	 * it and best first, at most 50. What `.gitignore` leaves out isn't there.
 	 */
 	readonly findPaths: (agent: AgentId, query: string) => Promise<PathMatch[]>;
+	/**
+	 * What changed in an agent's checkout: the branch and its files, or the
+	 * patches of some. Null when the device's maxd is too old to read it.
+	 * `needs_trust` waits for a yes to the settings it names, and asking
+	 * again with its token reads on.
+	 */
+	readonly readChanges: (agent: AgentId, ask: ChangesAsk) => Promise<ChangesRead | null>;
 	/**
 	 * Pull requests and issues in the repo of an agent's folder, on GitHub
 	 * or a GitLab its device reads, for the `#` menu. A query of digits

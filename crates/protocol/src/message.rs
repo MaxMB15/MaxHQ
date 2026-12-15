@@ -15,6 +15,7 @@ use crate::agents::{
     PeerBook, PeerRequest, Permission, ToolAnswer, ToolCall, ToolImage,
 };
 use crate::attention::{AnswerOutcome, AttentionAnswer};
+use crate::changes::{ChangesAsk, ChangesRead};
 use crate::context::InlineRef;
 use crate::cursor_rules::{CursorRuleCall, CursorRules};
 use crate::dispatch::{ChatAct, PlanOutcome};
@@ -864,6 +865,17 @@ pub enum ClientMessage {
         agent: AgentId,
         /// What you typed after `@`.
         query: String,
+    },
+    /// Reads what changed in an agent's checkout, and where its branch
+    /// stands. The outcome is [`ActionOutcome::Changes`]. A resend reads
+    /// again. Since protocol 94, [`CHANGES_SINCE`].
+    ReadChanges {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent whose checkout to read.
+        agent: AgentId,
+        /// What to read.
+        ask: ChangesAsk,
     },
     /// Looks for pull requests and issues in the GitHub repo of an agent's
     /// folder, for the composer's `#` menu. A query of digits looks that
@@ -2777,6 +2789,7 @@ impl ClientMessage {
             | Self::UnlinkPull { host: Some(_), .. }
             | Self::FindGitItems { host: Some(_), .. } => GITLAB_SINCE,
             Self::AnswerRunGate { .. } => RUN_GATE_ANSWERS_SINCE,
+            Self::ReadChanges { .. } => CHANGES_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
             Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
@@ -2840,6 +2853,7 @@ impl ClientMessage {
             | Self::OpenForward { key, .. }
             | Self::SetGuestSshKey { key, .. }
             | Self::FindPaths { key, .. }
+            | Self::ReadChanges { key, .. }
             | Self::FindGitItems { key, .. }
             | Self::ListProcesses { key, .. }
             | Self::SignalProcess { key, .. }
@@ -3731,6 +3745,11 @@ pub const GITLAB_SINCE: u32 = 91;
 /// no answer to an older `maxd`. Since protocol 92.
 pub const RUN_GATE_ANSWERS_SINCE: u32 = 92;
 
+/// The first protocol whose `maxd` reads what changed in an agent's
+/// checkout with [`ClientMessage::ReadChanges`]. The app asks an older one
+/// nothing and says the device needs an update.
+pub const CHANGES_SINCE: u32 = 94;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -3836,6 +3855,12 @@ pub enum ActionOutcome {
     Paths {
         /// At most [`crate::find::MAX_PATH_MATCHES`].
         matches: Vec<PathMatch>,
+    },
+    /// What a [`ClientMessage::ReadChanges`] read. Since
+    /// [`CHANGES_SINCE`].
+    Changes {
+        /// What it found, or what to agree to first.
+        read: ChangesRead,
     },
     /// What a [`ClientMessage::FindGitItems`] found.
     GitItems {
@@ -5420,6 +5445,108 @@ mod tests {
         ];
         for (tag, message) in messages {
             assert_eq!(round_trip(&message)["type"], tag);
+        }
+    }
+
+    #[test]
+    fn reading_changes_survives_a_round_trip_and_needs_protocol_94() {
+        use crate::changes::{
+            ChangedFile, ChangedPatch, ChangedPath, Changes, ChangesOf, ChangesPart, NoPatch,
+        };
+        use crate::pulls::PullFileStatus;
+
+        let files = ClientMessage::ReadChanges {
+            key: key(),
+            agent: agent(),
+            ask: ChangesAsk {
+                of: ChangesOf::Uncommitted,
+                part: ChangesPart::Files,
+                trusted: None,
+            },
+        };
+        assert_eq!(files.since(), 94);
+        assert_eq!(files.action_key(), Some(key()));
+        assert_eq!(
+            round_trip(&files)["ask"],
+            json!({
+                "of": { "kind": "uncommitted" },
+                "part": { "kind": "files" },
+                "trusted": null,
+            })
+        );
+        let patches = ClientMessage::ReadChanges {
+            key: key(),
+            agent: agent(),
+            ask: ChangesAsk {
+                of: ChangesOf::Branch {
+                    base: Some("origin/main".into()),
+                },
+                part: ChangesPart::Patches {
+                    paths: vec![ChangedPath {
+                        path: "src/new.rs".into(),
+                        from: Some("src/old.rs".into()),
+                    }],
+                },
+                trusted: Some("token".into()),
+            },
+        };
+        assert_eq!(
+            round_trip(&patches)["ask"]["of"],
+            json!({ "kind": "branch", "base": "origin/main" })
+        );
+
+        let answers = [
+            ("no_checkout", ChangesRead::NoCheckout),
+            (
+                "needs_trust",
+                ChangesRead::NeedsTrust {
+                    settings: vec!["filter.lfs.clean = git-lfs clean -- %f".into()],
+                    token: "token".into(),
+                },
+            ),
+            (
+                "files",
+                ChangesRead::Files {
+                    changes: Box::new(Changes {
+                        branch: Some("fix-login".into()),
+                        head: Some("4cb29ea38f70d7c61b2a3a25b02e3bdf44905402".into()),
+                        base: Some("origin/main".into()),
+                        bases: vec!["origin/main".into()],
+                        upstream: None,
+                        ahead: 0,
+                        behind: 0,
+                        unpushed: 2,
+                        files: vec![ChangedFile {
+                            path: "src/new.rs".into(),
+                            from: Some("src/old.rs".into()),
+                            status: PullFileStatus::Renamed,
+                            additions: 3,
+                            deletions: 1,
+                            binary: false,
+                            untracked: false,
+                            conflict: false,
+                        }],
+                        files_total: 1,
+                        additions: 3,
+                        deletions: 1,
+                    }),
+                },
+            ),
+            (
+                "patches",
+                ChangesRead::Patches {
+                    patches: vec![ChangedPatch {
+                        path: "picture.png".into(),
+                        patch: None,
+                        missing: Some(NoPatch::Binary),
+                    }],
+                },
+            ),
+        ];
+        for (kind, read) in answers {
+            let sent = round_trip(&ActionOutcome::Changes { read });
+            assert_eq!(sent["status"], "changes");
+            assert_eq!(sent["read"]["kind"], kind);
         }
     }
 

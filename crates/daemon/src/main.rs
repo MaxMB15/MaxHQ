@@ -48,6 +48,7 @@ mod app_keys;
 #[allow(dead_code)]
 mod agent_device;
 mod agents;
+mod changes;
 mod clone;
 mod codesign;
 mod db;

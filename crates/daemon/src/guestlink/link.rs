@@ -47,6 +47,10 @@ pub(crate) const REQUEST_WAIT: Duration = Duration::from_secs(120);
 /// walk well before this.
 pub(crate) const FIND_WAIT: Duration = Duration::from_secs(10);
 
+/// How long the host waits for a guest to read a checkout's changes,
+/// which gives up on its own before this.
+pub(crate) const CHANGES_WAIT: Duration = Duration::from_secs(30);
+
 /// How long the guest has to list or signal an agent's processes.
 pub(crate) const PROCESS_WAIT: Duration = Duration::from_secs(10);
 
@@ -454,6 +458,7 @@ impl Link {
             | GuestToHost::Holders { req, .. }
             | GuestToHost::WorktreeReady { req, .. }
             | GuestToHost::FoundPaths { req, .. }
+            | GuestToHost::ChangesRead { req, .. }
             | GuestToHost::Ignored { req, .. }
             | GuestToHost::Placed { req, .. }
             | GuestToHost::LeaseRan { req, .. }

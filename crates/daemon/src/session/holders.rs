@@ -19,6 +19,7 @@ use std::time::Duration;
 use futures::stream::{self, BoxStream, StreamExt};
 use maxhq_hold::{Holds, Writer};
 use maxhq_protocol::acp::AcpEnvValue;
+use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::find::PathMatch;
 use maxhq_protocol::guest::{FolderScan, WatchedHolder, Worktree};
 use maxhq_protocol::ids::{
@@ -194,6 +195,16 @@ pub trait HolderPlaces: Send + Sync + 'static {
         query: String,
     ) -> BoxFuture<Result<Vec<PathMatch>, String>> {
         let _ = (workspace, cwd, query);
+        Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
+    }
+    /// Has a workspace's guest read what changed in the checkout at `cwd`.
+    fn read_changes(
+        &self,
+        workspace: WorkspaceId,
+        cwd: String,
+        ask: ChangesAsk,
+    ) -> BoxFuture<Result<ChangesRead, String>> {
+        let _ = (workspace, cwd, ask);
         Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
     }
     /// Has a workspace's guest list the processes in `holder`'s tree, for

@@ -15,6 +15,7 @@ use maxhq_protocol::acp::{AcpAgent, AcpEnvValue};
 use maxhq_protocol::actions::ActionChange;
 use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission, TimedRight};
 use maxhq_protocol::attention::AttentionAnswer;
+use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
 use maxhq_protocol::dispatch::ChatAct;
@@ -200,6 +201,9 @@ pub enum Request {
     /// agent runs on. It gives at most 50 files and folders, relative to
     /// the folder, best first, and leaves out what `.gitignore` does.
     FindPaths { agent: AgentId, query: String },
+    /// Reads what changed in an agent's checkout, on the device the agent
+    /// runs on. Null when the device's `maxd` is too old to.
+    ReadChanges { agent: AgentId, ask: ChangesAsk },
     /// Looks up pull requests and issues in the repo of an agent's folder
     /// for the `#` menu, or in `repo`, "owner/name" or a GitLab project's
     /// path on `host`, such as one a pasted link names. A query of digits
@@ -1200,6 +1204,7 @@ pub enum Response {
     ContinueHere(ActionOutcome),
     TakeOver(ActionOutcome),
     FindPaths(Vec<PathMatch>),
+    ReadChanges(Option<ChangesRead>),
     FindGitItems(GitItemSearch),
     ExcerptAgent(AgentExcerpt),
     FindInTimeline(TimelineFind),
@@ -1447,6 +1452,7 @@ impl Request {
             Self::ContinueHere { .. } => "continue_here",
             Self::TakeOver { .. } => "take_over",
             Self::FindPaths { .. } => "find_paths",
+            Self::ReadChanges { .. } => "read_changes",
             Self::FindGitItems { .. } => "find_git_items",
             Self::ExcerptAgent { .. } => "excerpt_agent",
             Self::FindInTimeline { .. } => "find_in_timeline",
@@ -1690,6 +1696,7 @@ impl Response {
             Self::ContinueHere(_) => "continue_here",
             Self::TakeOver(_) => "take_over",
             Self::FindPaths(_) => "find_paths",
+            Self::ReadChanges(_) => "read_changes",
             Self::FindGitItems(_) => "find_git_items",
             Self::ExcerptAgent(_) => "excerpt_agent",
             Self::FindInTimeline(_) => "find_in_timeline",
@@ -2059,6 +2066,14 @@ impl<C: Connector> App<C> {
                 match devices.act(action).await? {
                     ActionOutcome::Paths { matches } => Response::FindPaths(matches),
                     other => return Err(lookup_failed(other)),
+                }
+            }
+            Request::ReadChanges { agent, ask } => {
+                let action = ClientMessage::ReadChanges { key, agent, ask };
+                match devices.act_unless_old(action).await? {
+                    None => Response::ReadChanges(None),
+                    Some(ActionOutcome::Changes { read }) => Response::ReadChanges(Some(read)),
+                    Some(other) => return Err(lookup_failed(other)),
                 }
             }
             Request::FindGitItems {
@@ -4133,6 +4148,11 @@ mod tests {
             json!({"kind": "continue_here", "agent": a}),
             json!({"kind": "take_over", "agent": a, "mode": "after_turn"}),
             json!({"kind": "find_paths", "agent": a, "query": "src/ma"}),
+            json!({
+                "kind": "read_changes",
+                "agent": a,
+                "ask": {"of": {"kind": "uncommitted"}, "part": {"kind": "files"}, "trusted": null},
+            }),
             json!({"kind": "list_processes", "agent": a}),
             json!({
                 "kind": "signal_process",
@@ -5404,7 +5424,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 185);
+        assert_eq!(kinds.len() + mac_only.len(), 186);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

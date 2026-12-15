@@ -18,6 +18,7 @@ use maxhq_core::prove::Challenge;
 use maxhq_os::fsmode;
 use maxhq_os::ipc::{self, Found, LocalListener, LocalStream};
 use maxhq_protocol::agents::ClientRole;
+use maxhq_protocol::changes::ChangesAsk;
 use maxhq_protocol::cursor_rules::CursorRuleCall;
 use maxhq_protocol::frame::{DecodeError, EncodeError, Frame, FrameDecoder};
 use maxhq_protocol::ids::{
@@ -891,6 +892,14 @@ impl Connection {
                         ..
                     }
                     | ClientMessage::FetchBegin { anyway: true, .. }
+                    // Agreeing lets the repository's own programs run.
+                    | ClientMessage::ReadChanges {
+                        ask: ChangesAsk {
+                            trusted: Some(_),
+                            ..
+                        },
+                        ..
+                    }
                     | ClientMessage::CursorRules {
                         call: CursorRuleCall::Remove { .. },
                         ..
@@ -1571,6 +1580,7 @@ impl Connection {
             | ClientMessage::CloseTimeline { .. }
             | ClientMessage::Watching { .. }
             | ClientMessage::FindPaths { .. }
+            | ClientMessage::ReadChanges { .. }
             | ClientMessage::ListProcesses { .. }
             | ClientMessage::SignalProcess { .. }
             | ClientMessage::StopProcess { .. }
@@ -4239,6 +4249,16 @@ pub(crate) mod tests {
                 key: key("full-access"),
                 agent: AgentId::derive("a"),
                 mode: PermissionMode::FullAccess,
+            },
+            // Agreeing runs the programs a repository's config names.
+            ClientMessage::ReadChanges {
+                key: key("changes-trusted"),
+                agent: AgentId::derive("a"),
+                ask: ChangesAsk {
+                    of: maxhq_protocol::changes::ChangesOf::Uncommitted,
+                    part: maxhq_protocol::changes::ChangesPart::Files,
+                    trusted: Some("token".into()),
+                },
             },
             // Removing a rule Cursor saved changes what it runs unasked.
             ClientMessage::CursorRules {

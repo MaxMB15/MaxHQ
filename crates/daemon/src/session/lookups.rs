@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 //! The composer's lookups: the `@` path search, the `#` GitHub lookup and
-//! an agent's excerpt. Each runs off the loop and answers the connection
+//! an agent's excerpt, and the Changes pane's read of a checkout. Each runs off the loop and answers the connection
 //! that asked. They skip the action keys, since asking again only looks
 //! again, and the app asks on every keystroke. The excerpt and the read
 //! tool read a timeline the same way, which is here too.
@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maxhq_core::excerpt::{self, Entry, Near, Whose};
+use maxhq_protocol::changes::ChangesAsk;
 use maxhq_protocol::find::GitItemSearch;
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, ServerMessage};
@@ -27,6 +28,7 @@ use super::reads::{read_history, Source};
 use super::timeline::{Limits, Stored, Timeline};
 use super::vendors::Vendors;
 use super::{refused, Input, Manager};
+use crate::changes;
 use crate::drive::PlaceHost;
 use crate::find;
 use crate::secrets;
@@ -137,6 +139,47 @@ impl Manager {
             let outcome = match result {
                 Ok(matches) => ActionOutcome::Paths { matches },
                 Err(reason) => refused(format!("Couldn't search the agent's folder: {reason}")),
+            };
+            let _ = tx.send(Input::Found {
+                conn,
+                key,
+                outcome: Box::new(outcome),
+            });
+        });
+    }
+
+    /// Answers `ReadChanges`: reads the agent's checkout where it is, on
+    /// this device or through its container's guest.
+    pub(super) fn read_changes(
+        &mut self,
+        conn: u64,
+        key: IdempotencyKey,
+        agent: AgentId,
+        ask: ChangesAsk,
+    ) {
+        let folder = match self.folder_of(agent) {
+            Ok(folder) => folder,
+            Err(reason) => return self.found(conn, key, refused(reason)),
+        };
+        let places = self.places.clone();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let result = match folder.host {
+                PlaceHost::Local => {
+                    let cwd = folder.cwd;
+                    let read = move || changes::read(&cwd, &ask, &changes::Place::Device);
+                    tokio::task::spawn_blocking(read)
+                        .await
+                        .unwrap_or_else(|err| Err(format!("the read stopped: {err}")))
+                }
+                PlaceHost::Guest { workspace } => {
+                    let cwd = folder.cwd.to_string_lossy().into_owned();
+                    places.read_changes(workspace, cwd, ask).await
+                }
+            };
+            let outcome = match result {
+                Ok(read) => ActionOutcome::Changes { read },
+                Err(reason) => refused(format!("Couldn't read what changed: {reason}")),
             };
             let _ = tx.send(Input::Found {
                 conn,
