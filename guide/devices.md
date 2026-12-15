@@ -146,7 +146,7 @@ Each change applies the next time MaxHQ connects. A route that works on one netw
 maxd is MaxHQ's service on each device. It runs the agents, keeps their history, and serves the app, your phone and the other devices.
 
 - Restart on a device's page has Restart maxd, which restarts it through the device's service manager. It shows Restarting until the device is back.
-- For a restart you plan, such as an update, pick a Window and click Wind down for restart first. Busy agents finish their step and start no long command, then pick up after the restart.
+- Restarting maxd doesn't stop your agents. A reboot of the device does, so before one you plan, pick a Window and click Wind down for restart. Busy agents finish their step and start no long command, then pick up after the reboot.
 - The page of the computer the app runs on has Start maxd and Uninstall maxd. maxd runs there as a login item on a Mac, a task that starts when you sign in on Windows, and a systemd user service on Linux. Uninstalling stops every agent on the computer and takes maxd out of what starts when you log in. Tick Also delete MaxHQ's data on this Mac (this PC on Windows, this computer on Linux) to remove that too. Start maxd puts it back.
 
 ## Remove a device

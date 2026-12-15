@@ -186,11 +186,11 @@ export const Features = () => {
 
 					<div className="card b2" style={{ gap: 16 }}>
 						<h3 className="h" style={cardTitle}>
-							{t("Agents outlive the app")}
+							{t("Restart-proof")}
 						</h3>
 						<p style={body}>
 							{t(
-								"A small holder process keeps each CLI running when you quit MaxHQ or maxd restarts."
+								"Quit, update or restart MaxHQ while agents work, and they keep going. Reboot, and each machine brings its agents back and tells you once if it cut any off."
 							)}
 						</p>
 						<div

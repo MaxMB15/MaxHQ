@@ -80,7 +80,7 @@ Start maxd won't install maxd from a copy of the app that runs from the wrong pl
 - On a Mac, from a disk image or a copy macOS moved aside: "Move MaxHQ to your Applications folder, open it from there, then start maxd again."
 - On Windows, from inside a zip in the temp folder: "Install MaxHQ with its setup and open it from the Start menu, then start maxd again."
 
-If maxd was uninstalled, Start maxd puts it back. To make a running maxd start fresh, click Restart maxd on the device's page. Wind down for restart first asks busy agents to finish the step they're on, so the restart doesn't cut them off.
+If maxd was uninstalled, Start maxd puts it back. To make a running maxd start fresh, click Restart maxd on the device's page. Agents keep running in their own processes and pick up once it's back. A reboot of the computer does cut them off, so before one, Wind down for restart asks busy agents to finish the step they're on.
 
 ## Stop macOS asking about folders
 <!-- id: troubleshooting/folder-prompts -->

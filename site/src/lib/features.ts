@@ -32,9 +32,15 @@ export const featureAreas = (t: Translate): Area[] => [
 				),
 			},
 			{
-				title: t("Agents outlive the app"),
+				title: t("Restart-proof"),
 				body: t(
-					"A small holder process keeps each CLI running when you quit MaxHQ or maxd restarts."
+					"Quit, update or restart MaxHQ while agents work, and they keep going. Reboot, and each machine brings its agents back and tells you once if it cut any off."
+				),
+			},
+			{
+				title: t("Back after a reboot"),
+				body: t(
+					"Agents resume from their saved sessions. A busy one hears what got cut off and is asked to check it before it goes on. You can turn this off for a project."
 				),
 			},
 			{

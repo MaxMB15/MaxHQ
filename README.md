@@ -56,8 +56,8 @@ Each agent shows what it's doing, where it runs and whether it needs you. Permis
 </td>
 <td width="33%" valign="top">
 
-**Agents outlive the app**<br>
-A small holder process keeps each CLI alive when you quit MaxHQ or `maxd` restarts, so long jobs keep going.
+**Restart-proof**<br>
+Quit, update or restart MaxHQ while agents work, and they keep going. Reboot, and each machine brings its agents back and tells you once if it cut any off.
 
 </td>
 <td width="33%" valign="top">
@@ -117,7 +117,7 @@ Each desktop app carries its own `maxd`, plus a static `maxd` for x86_64 and arm
 
 - Runs Claude Code, Codex and Cursor, and any agent that speaks the Agent Client Protocol (ACP), added as a local command or installed from the ACP registry.
 - Runs Local agents on models you host: llama.cpp on an Apple-silicon Mac, or any server that speaks the Anthropic Messages API, such as Ollama, LM Studio or vLLM. OpenRouter and other cloud APIs work the same way.
-- Keeps each agent's CLI in a small holder process, so it keeps working when the app quits or `maxd` restarts.
+- Keeps each agent's CLI in a small holder process, so it works on when the app quits or `maxd` updates, crashes or restarts. A reboot does stop the CLIs. `maxd` then resumes agents from their saved sessions and tells the busy ones what got cut off. It starts when you log in, or at boot on Linux with lingering on.
 - Puts permission prompts and questions in front of you as cards. Allow once, always allow a command, or deny. Needs you lists everything waiting on you, from every device.
 - Sets each agent's permission mode, effort and the context size it compacts at, with a default for each device.
 - Lists each CLI's `/` commands as you type. `@` attaches files, folders, agents and notes, `#` pull and merge requests, and `$` skills.
