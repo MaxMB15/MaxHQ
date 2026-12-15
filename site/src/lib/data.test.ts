@@ -4,9 +4,10 @@
 import { describe, expect, it } from "vitest";
 import downloadsHistory from "../../fixtures/data/downloads/history.json";
 import downloadsLatest from "../../fixtures/data/downloads/latest.json";
+import qualityFiles from "../../fixtures/data/quality/files.json";
 import qualityHistory from "../../fixtures/data/quality/history.json";
 import qualityLatest from "../../fixtures/data/quality/latest.json";
-import { DATA_FILES, loadSiteData } from "./data";
+import { DATA_FILES, loadSiteData, parseCoverageFiles, parseQualityRecord } from "./data";
 import { dailyInstalls, lastDays } from "./stats";
 
 const FIXTURES: Record<string, unknown> = {
@@ -14,6 +15,7 @@ const FIXTURES: Record<string, unknown> = {
 	[DATA_FILES.downloadsHistory.path]: downloadsHistory,
 	[DATA_FILES.qualityLatest.path]: qualityLatest,
 	[DATA_FILES.qualityHistory.path]: qualityHistory,
+	[DATA_FILES.qualityFiles.path]: qualityFiles,
 };
 
 const reader = (files: Record<string, string>) => async (path: string) => {
@@ -28,7 +30,7 @@ const allFixtures = () =>
 	);
 
 describe("loadSiteData", () => {
-	it("reads all four fixture files without a warning", async () => {
+	it("reads every fixture file without a warning", async () => {
 		const warnings: string[] = [];
 		const data = await loadSiteData(reader(allFixtures()), (w) => warnings.push(w));
 		expect(warnings).toEqual([]);
@@ -36,6 +38,8 @@ describe("loadSiteData", () => {
 		expect(data.downloadsHistory?.days.length).toBeGreaterThan(0);
 		expect(data.qualityLatest?.sha).toBe(qualityLatest.sha);
 		expect(data.qualityHistory?.records.length).toBeGreaterThan(0);
+		expect(data.qualityFiles?.sha).toBe(qualityLatest.sha);
+		expect(data.qualityFiles?.packages.length).toBeGreaterThan(0);
 	});
 
 	it("gives null and a warning for a missing file", async () => {
@@ -78,6 +82,196 @@ describe("loadSiteData", () => {
 			})
 		);
 		expect(data.qualityHistory?.records.map((r) => r.sha)).toEqual([first?.sha, second?.sha]);
+	});
+
+	it("leaves files.json out with a warning, and keeps everything else", async () => {
+		const files = allFixtures();
+		delete files[DATA_FILES.qualityFiles.path];
+		const warnings: string[] = [];
+		const data = await loadSiteData(reader(files), (w) => warnings.push(w));
+		expect(data.qualityFiles).toBeNull();
+		expect(data.qualityLatest).not.toBeNull();
+		expect(warnings).toEqual([expect.stringMatching(/quality\/files\.json is missing/)]);
+	});
+});
+
+describe("quality records", () => {
+	const base = qualityLatest as unknown as Record<string, unknown> & {
+		coverage: { packages: Record<string, unknown>[] };
+		tests: Record<string, unknown>;
+	};
+	const withPackages = (packages: unknown[], tests: Record<string, unknown> = base.tests) =>
+		parseQualityRecord({ ...base, coverage: { ...base.coverage, packages }, tests });
+
+	it("reads a record from before functions, branches, regions and suites were kept", () => {
+		const record = parseQualityRecord(qualityHistory.records[0]);
+		expect(record?.tests.suites).toBeNull();
+		const old = withPackages(
+			[
+				{
+					name: "apps/desktop",
+					language: "typescript",
+					lines: 90,
+					coveredLines: 9,
+					totalLines: 10,
+				},
+			],
+			{ rust: 1, typescript: 2, scripts: null, failed: 0, skipped: 0 }
+		);
+		expect(old?.coverage.packages).toEqual([
+			{
+				name: "apps/desktop",
+				language: "typescript",
+				lines: 90,
+				coveredLines: 9,
+				totalLines: 10,
+				functions: null,
+				branches: null,
+				regions: null,
+			},
+		]);
+		expect(old?.tests.suites).toBeNull();
+	});
+
+	it("reads the newer counts, and makes a bad one null without losing the package", () => {
+		const record = withPackages([
+			{
+				name: "crates/core",
+				language: "rust",
+				lines: 50,
+				coveredLines: 5,
+				totalLines: 10,
+				functions: { covered: 3, total: 4 },
+				regions: { covered: 9, total: 8 },
+				// Rust has no branches here, so this is ignored.
+				branches: { covered: 1, total: 1 },
+			},
+			{
+				name: "apps/mobile",
+				language: "typescript",
+				lines: 50,
+				coveredLines: 5,
+				totalLines: 10,
+				functions: "3 of 4",
+				branches: { covered: 1, total: 2 },
+			},
+		]);
+		expect(record?.coverage.packages.map((p) => [p.functions, p.branches, p.regions])).toEqual([
+			[{ covered: 3, total: 4 }, null, null],
+			[null, { covered: 1, total: 2 }, null],
+		]);
+	});
+
+	it("keeps the suites that match, and drops the rest", () => {
+		const suite = { name: "apps/desktop", runner: "vitest", passed: 3, failed: 0, skipped: 1 };
+		const record = withPackages(base.coverage.packages, {
+			...base.tests,
+			suites: [
+				suite,
+				{
+					...suite,
+					name: "scripts",
+					runner: "node",
+					passed: null,
+					failed: null,
+					skipped: null,
+				},
+				{ ...suite, runner: "jest" },
+				{ ...suite, passed: -1 },
+				"cargo",
+			],
+		});
+		expect(record?.tests.suites).toEqual([
+			suite,
+			{ name: "scripts", runner: "node", passed: null, failed: null, skipped: null },
+		]);
+		const odd = withPackages(base.coverage.packages, { ...base.tests, suites: "none" });
+		expect(odd?.tests.suites).toBeNull();
+	});
+});
+
+describe("files.json", () => {
+	const head = { version: 1, sha: "abcdef12", date: "2026-12-01T00:00:00.000Z" };
+
+	it("reads the fixture, with each file's counts by name", () => {
+		const files = parseCoverageFiles(qualityFiles);
+		expect(files?.packages.map((p) => p.language)).toContain("rust");
+		const ts = files?.packages.find((p) => p.language === "typescript");
+		const raw = qualityFiles.packages.find((p) => p.name === ts?.name);
+		expect(ts?.files).toHaveLength(raw?.files.length ?? -1);
+		const [first] = ts?.files ?? [];
+		expect(first?.statements).not.toBeNull();
+		expect(first?.regions).toBeNull();
+		const rust = files?.packages.find((p) => p.language === "rust");
+		expect(rust?.files[0]?.regions).not.toBeNull();
+		expect(rust?.files[0]?.branches).toBeNull();
+	});
+
+	it("drops files, packages and whole files that don't match", () => {
+		const files = parseCoverageFiles({
+			...head,
+			packages: [
+				{
+					name: "apps/desktop",
+					language: "typescript",
+					report: "typescript/desktop",
+					files: [
+						["src/a.ts", 1, 2, 1, 1, 0, 0, 3, 4],
+						// Too short, more covered than there is, and paths that leave the package.
+						["src/b.ts", 1, 2, 1, 1, 0, 0],
+						["src/c.ts", 3, 2, 1, 1, 0, 0, 3, 4],
+						["../d.ts", 1, 2, 1, 1, 0, 0, 3, 4],
+						["/e.ts", 1, 2, 1, 1, 0, 0, 3, 4],
+						["src//f.ts", 1, 2, 1, 1, 0, 0, 3, 4],
+						["src\\g.ts", 1, 2, 1, 1, 0, 0, 3, 4],
+					],
+				},
+				{
+					name: "crates/core",
+					language: "rust",
+					report: null,
+					files: [["src/lib.rs", 5, 10, 1, 2, 7, 9]],
+				},
+				{ name: "crates/os", language: "rust", report: "../../x", files: [] },
+				{ name: "crates/vm", language: "go", report: null, files: [] },
+			],
+		});
+		expect(files?.packages).toEqual([
+			{
+				name: "apps/desktop",
+				language: "typescript",
+				report: "typescript/desktop",
+				files: [
+					{
+						path: "src/a.ts",
+						lines: { covered: 1, total: 2 },
+						functions: { covered: 1, total: 1 },
+						branches: { covered: 0, total: 0 },
+						statements: { covered: 3, total: 4 },
+						regions: null,
+					},
+				],
+			},
+			{
+				name: "crates/core",
+				language: "rust",
+				report: null,
+				files: [
+					{
+						path: "src/lib.rs",
+						lines: { covered: 5, total: 10 },
+						functions: { covered: 1, total: 2 },
+						branches: null,
+						statements: null,
+						regions: { covered: 7, total: 9 },
+					},
+				],
+			},
+		]);
+		expect(parseCoverageFiles({ ...head, version: 2, packages: [] })).toBeNull();
+		expect(parseCoverageFiles({ ...head, sha: "main", packages: [] })).toBeNull();
+		expect(parseCoverageFiles({ ...head, packages: {} })).toBeNull();
+		expect(parseCoverageFiles([])).toBeNull();
 	});
 });
 
