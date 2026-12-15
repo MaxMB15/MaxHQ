@@ -25,7 +25,7 @@ Each page covers one part of MaxHQ in short, task-shaped sections. Start with Ge
 - [Skills](skills.md): the skill library, global skills and each project's skills.
 - [Scheduled tasks](scheduled-tasks.md): prompts on a schedule, from a webhook or on GitHub events.
 - [Notifications](notifications.md): alerts, sounds, the app's badge and phone pushes.
-- [Runs that wait for your review](approvals.md): GitHub runs held for your review, such as a release's signing step, and the device that watches for them.
+- [Runs that wait for your review](approvals.md): GitHub runs held for your review, such as a release's signing step, approving or rejecting them from MaxHQ, and the device that watches for them.
 - [Permissions](permissions.md): what agents may do without asking, and how far agent tools go.
 - [Updates](updates.md): keeping the app, the phone app, maxd and the agent CLIs up to date.
 - [Settings](settings.md): every Settings page and what its labels do.

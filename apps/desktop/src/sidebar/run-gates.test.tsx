@@ -5,14 +5,24 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "@/App";
+import { DEFAULT_APPROVAL_PREFS, setApprovalPrefs } from "@/app/approval-prefs";
 import { mockSource } from "@/data/mock-source";
-import type { RunGate } from "@maxhq/shared/bindings";
+import type { ActionOutcome, Entity, RunGate } from "@maxhq/shared/bindings";
+import type { DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore, type SidebarMode } from "@maxhq/shared/ui/store";
 
 import { openRunGate, openRunGateNow, resetRunGateOpen } from "./run-gate-store";
-import { gate, GATE_TITLE as TITLE, RUN_URL, withGates } from "./run-gate-testing";
+import {
+	gate,
+	GATE_TITLE as TITLE,
+	review,
+	RUN_URL,
+	SIGNED_IN,
+	withEntities,
+	withGates,
+} from "./run-gate-testing";
 
 const renderApp = (gates: RunGate[], mode: SidebarMode = "projects") => {
 	const source = withGates(mockSource({ now: () => NOW, tick: false }), gates);
@@ -119,6 +129,129 @@ describe("the sidebar's runs that wait for your review", () => {
 		await screen.findAllByRole("button", { name: /Agents|Devices/ });
 		await waitFor(() =>
 			expect(screen.queryByRole("region", { name: /waiting for your review/ })).toBeNull()
+		);
+	});
+});
+
+/** The app with `extra` in the view and the answer `said` for any gate, recording each answer. */
+const renderAnswering = (
+	extra: Entity[],
+	said: ActionOutcome = { status: "run_gate_answered", outcome: "approved" }
+) => {
+	const answers: [string, string, string][] = [];
+	const source: DataSource = {
+		...withEntities(mockSource({ now: () => NOW, tick: false }), extra),
+		answerRunGate: async (id, answer, comment) => {
+			answers.push([id, answer, comment]);
+			return { status: "ok", data: said };
+		},
+	};
+	render(
+		<FixedNow value={NOW}>
+			<App source={source} ui={createUiStore()} />
+		</FixedNow>
+	);
+	return answers;
+};
+
+const GATE: Entity = { entity: "run_gate", ...gate() };
+
+/** Opens the sample gate's card. */
+const openCard = async () => {
+	fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+	return screen.getByRole("region", { name: TITLE });
+};
+
+describe("approving and rejecting a run from its card", () => {
+	afterEach(() => setApprovalPrefs(DEFAULT_APPROVAL_PREFS));
+
+	it("approves after a second step that names what it starts, with your comment", async () => {
+		const answers = renderAnswering([GATE, SIGNED_IN]);
+		const card = await openCard();
+		fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+		expect(answers).toEqual([]);
+		const step = within(card).getByRole("form", {
+			name: "Approve macos-signing for app v0.1.12?",
+		});
+		expect(step).toHaveTextContent(
+			"Approving starts 6 jobs in macos-signing for app v0.1.12 at 4f1c2a9. Jobs in this environment can read its secrets"
+		);
+		expect(step).toHaveTextContent(
+			"On a public repository, anyone can read your review and its comment."
+		);
+		fireEvent.change(within(step).getByLabelText("Comment for GitHub"), {
+			target: { value: "  Ship it  " },
+		});
+		fireEvent.click(within(step).getByRole("button", { name: "Approve and start" }));
+		await waitFor(() => expect(answers).toEqual([[gate().id, "approve", "Ship it"]]));
+	});
+
+	it("cancels the step without sending anything", async () => {
+		const answers = renderAnswering([GATE, SIGNED_IN]);
+		const card = await openCard();
+		fireEvent.click(within(card).getByRole("button", { name: "Reject" }));
+		const step = within(card).getByRole("form", {
+			name: "Reject macos-signing for app v0.1.12?",
+		});
+		expect(step).toHaveTextContent("Rejecting fails the 6 jobs that wait in macos-signing");
+		fireEvent.click(within(step).getByRole("button", { name: "Cancel" }));
+		expect(within(card).queryByRole("form")).toBeNull();
+		expect(answers).toEqual([]);
+	});
+
+	it("says plainly why GitHub didn't take it", async () => {
+		const answers = renderAnswering([GATE, SIGNED_IN], {
+			status: "run_gate_answered",
+			outcome: "not_granted",
+		});
+		const card = await openCard();
+		fireEvent.click(within(card).getByRole("button", { name: "Reject" }));
+		fireEvent.click(within(card).getByRole("button", { name: "Reject the run" }));
+		expect(await within(card).findByRole("alert")).toHaveTextContent(
+			"The GitHub App can't review deployments yet."
+		);
+		expect(answers).toEqual([[gate().id, "reject", ""]]);
+	});
+
+	it("sends at once with no comment when this Mac doesn't ask first", async () => {
+		setApprovalPrefs({ confirm: false });
+		const answers = renderAnswering([GATE, SIGNED_IN]);
+		const card = await openCard();
+		fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+		await waitFor(() => expect(answers).toEqual([[gate().id, "approve", ""]]));
+		expect(within(card).queryByRole("form")).toBeNull();
+	});
+
+	it("offers no buttons where the watching device can't answer as you", async () => {
+		renderAnswering([GATE]);
+		const card = await openCard();
+		expect(within(card).queryByRole("button", { name: "Approve" })).toBeNull();
+		expect(card).toHaveTextContent("Sign in to GitHub on devbox to approve or reject here.");
+		cleanup();
+		resetRunGateOpen();
+
+		renderAnswering([{ entity: "run_gate", ...gate({ you_may_review: false }) }, SIGNED_IN]);
+		const refused = await openCard();
+		expect(within(refused).queryByRole("button", { name: "Approve" })).toBeNull();
+	});
+
+	it("shows the review in the gate's place, with the run's jobs as they move", async () => {
+		renderAnswering([{ entity: "run_review", ...review() }]);
+		const list = await screen.findByRole("region", { name: "Runs you answered" });
+		const row = within(list).getByRole("button", { name: /app v0\.1\.12 for macos-signing/ });
+		fireEvent.click(row);
+		const card = screen.getByRole("region", { name: "app v0.1.12 for macos-signing" });
+		expect(card).toHaveTextContent("Approved by octo from MaxHQ, 1 min ago");
+		expect(card).toHaveTextContent("Running: 1 of 3 jobs done");
+		const jobs = within(card).getByRole("list", { name: "Jobs" });
+		expect(
+			within(jobs)
+				.getAllByRole("listitem")
+				.map((each) => each.textContent)
+		).toEqual(["sign-macos", "sign-fleet", "publish"]);
+		expect(within(card).getByRole("link", { name: "Open on GitHub" })).toHaveAttribute(
+			"href",
+			RUN_URL
 		);
 	});
 });

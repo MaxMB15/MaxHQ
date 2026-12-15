@@ -1573,5 +1573,6 @@
 	"No pipeline on this merge request": "No pipeline on this merge request",
 	"Reply on GitLab": "Reply on GitLab",
 	"{{countText}} merge requests ready to merge_one": "{{countText}} merge request ready to merge",
-	"{{countText}} merge requests ready to merge_other": "{{countText}} merge requests ready to merge"
+	"{{countText}} merge requests ready to merge_other": "{{countText}} merge requests ready to merge",
+	"Runs you answered": "Runs you answered"
 }

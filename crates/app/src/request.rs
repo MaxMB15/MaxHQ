@@ -25,7 +25,7 @@ use maxhq_protocol::gitlab::ForgeHostSetup;
 use maxhq_protocol::hosts::MoveStep;
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttentionId, CredentialId, DeviceId, ForwardId, IdempotencyKey,
-    LeaseId, LinkId, MoveId, PermissionId, PortId, ProjectId, SignInId, SkillProposalId,
+    LeaseId, LinkId, MoveId, PermissionId, PortId, ProjectId, RunGateId, SignInId, SkillProposalId,
     SkillSourceId, TaskId, TerminalId, TestHostId, TransferId, WorkspaceId,
 };
 use maxhq_protocol::limits::RunawayKind;
@@ -42,6 +42,7 @@ use maxhq_protocol::notes::{NoteId, NoteVersion, NoteVersionInfo, VersionHash};
 use maxhq_protocol::notices::NoticePage;
 use maxhq_protocol::processes::{ProcessList, ProcessSignal};
 use maxhq_protocol::pulls::{PullAction, PullListState};
+use maxhq_protocol::run_gates::GateAnswer;
 use maxhq_protocol::secret::Secret;
 use maxhq_protocol::skills::{
     ProposalAction, ProposalSeen, SkillLock, SkillProposal, SourceKind, SourceTrust, TreeHash,
@@ -569,6 +570,15 @@ pub enum Request {
         number: u64,
         action: PullAction,
         expect_sha: String,
+    },
+    /// Approves or rejects a run that waits on your review, as you, on the
+    /// device that published its gate. `comment` goes with the review and
+    /// may be empty.
+    AnswerRunGate {
+        gate: RunGateId,
+        answer: GateAnswer,
+        #[serde(default)]
+        comment: String,
     },
     /// Has the device named read a repository's linked PRs again now.
     PullsDue {
@@ -1262,6 +1272,7 @@ pub enum Response {
     PullComments(ActionOutcome),
     PullChecks(ActionOutcome),
     PullAction(ActionOutcome),
+    AnswerRunGate(ActionOutcome),
     PullsDue(ActionOutcome),
     LinkPull(ActionOutcome),
     UnlinkPull(ActionOutcome),
@@ -1504,6 +1515,7 @@ impl Request {
             Self::PullComments { .. } => "pull_comments",
             Self::PullChecks { .. } => "pull_checks",
             Self::PullAction { .. } => "pull_action",
+            Self::AnswerRunGate { .. } => "answer_run_gate",
             Self::PullsDue { .. } => "pulls_due",
             Self::LinkPull { .. } => "link_pull",
             Self::UnlinkPull { .. } => "unlink_pull",
@@ -1746,6 +1758,7 @@ impl Response {
             Self::PullComments(_) => "pull_comments",
             Self::PullChecks(_) => "pull_checks",
             Self::PullAction(_) => "pull_action",
+            Self::AnswerRunGate(_) => "answer_run_gate",
             Self::PullsDue(_) => "pulls_due",
             Self::LinkPull(_) => "link_pull",
             Self::UnlinkPull(_) => "unlink_pull",
@@ -2537,6 +2550,11 @@ impl<C: Connector> App<C> {
                 )
                 .await?,
             ),
+            Request::AnswerRunGate {
+                gate,
+                answer,
+                comment,
+            } => Response::AnswerRunGate(self.answer_run_gate(gate, answer, comment).await?),
             Request::PullsDue { device, repo, host } => Response::PullsDue(
                 self.act_on_pulls(device, |key| ClientMessage::PullsDue { key, repo, host })
                     .await?,

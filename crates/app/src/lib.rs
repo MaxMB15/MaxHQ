@@ -42,6 +42,7 @@ pub mod registry;
 pub mod request;
 #[cfg(feature = "desktop")]
 pub mod restart;
+pub mod run_gates;
 #[cfg(feature = "desktop")]
 pub mod screen;
 #[cfg(feature = "desktop")]

@@ -132,6 +132,13 @@ class PushNoteTest {
   }
 
   @Test
+  fun aRunThatWaitsKeepsItsCategoryForReject() {
+    assertEquals("run-gate", PushNote.categoryOf("run-gate", null))
+    val note = PushNote.of(data + ("a" to "run-gate"), "fallback", key)
+    assertEquals("run-gate", note.category)
+  }
+
+  @Test
   fun aMessageKeepsWhatAnActionAsks() {
     val whole = """"title":"T","body":"B","agent":"A","device":"D""""
     val message =

@@ -686,5 +686,6 @@
 	"MaxHQ doesn't know a device yet.": "MaxHQ kent nog geen apparaat.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "Gebruik Instellingen op je Mac om aan te melden met een token dat je zelf hebt gemaakt, of om een eigen CA-certificaat te vertrouwen.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "Gebruik Instellingen op je pc om aan te melden met een token dat je zelf hebt gemaakt, of om een eigen CA-certificaat te vertrouwen.",
-	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "Gebruik Instellingen op je computer om aan te melden met een token dat je zelf hebt gemaakt, of om een eigen CA-certificaat te vertrouwen."
+	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "Gebruik Instellingen op je computer om aan te melden met een token dat je zelf hebt gemaakt, of om een eigen CA-certificaat te vertrouwen.",
+	"Run you answered: {{title}}": "Run die je beantwoordde: {{title}}"
 }

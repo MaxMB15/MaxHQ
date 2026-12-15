@@ -2235,6 +2235,24 @@
           ]
         },
         {
+          "description": "What [`ClientMessage::AnswerRunGate`] came to. Since\n[`RUN_GATE_ANSWERS_SINCE`].",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "description": "Whether the forge took it, or why it didn't. One from a newer\n`maxd` reads as unknown.",
+              "$ref": "#/$defs/GateOutcome"
+            },
+            "status": {
+              "type": "string",
+              "const": "run_gate_answered"
+            }
+          },
+          "required": [
+            "status",
+            "outcome"
+          ]
+        },
+        {
           "description": "A workspace's snapshots, from [`ClientMessage::ListSnapshots`].",
           "type": "object",
           "properties": {
@@ -5540,6 +5558,11 @@
         },
         "pulls": {
           "description": "Watches the PRs its agents link to and answers `ListPulls`,\n`GetPull`, `PullFiles`, `PullComments`, `PullChecks`, `PullsDue`,\n`LinkPull` and `UnlinkPull`. A `maxd` from before it leaves this\nout, and reads as false.",
+          "type": "boolean",
+          "default": false
+        },
+        "run_gate_answers": {
+          "description": "Approves and rejects the runs it watches as you, with\n[`ClientMessage::AnswerRunGate`], and publishes\n[`crate::run_gates::RunReview`]. A `maxd` from before\n[`RUN_GATE_ANSWERS_SINCE`] leaves this out, and reads as false.",
           "type": "boolean",
           "default": false
         },
@@ -9369,6 +9392,20 @@
           "required": [
             "entity"
           ]
+        },
+        {
+          "description": "A gate you answered from MaxHQ and how its run goes on, in the\ngate's place. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`].",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "run_review"
+            }
+          },
+          "$ref": "#/$defs/RunReview",
+          "required": [
+            "entity"
+          ]
         }
       ]
     },
@@ -10175,6 +10212,23 @@
             "entity",
             "id"
           ]
+        },
+        {
+          "description": "A review of a run gate, named by the gate.",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": "string",
+              "const": "run_review"
+            },
+            "id": {
+              "$ref": "#/$defs/RunGateId"
+            }
+          },
+          "required": [
+            "entity",
+            "id"
+          ]
         }
       ]
     },
@@ -10821,6 +10875,21 @@
         "reason"
       ]
     },
+    "GateAnswer": {
+      "description": "How you answer a gate.",
+      "oneOf": [
+        {
+          "description": "Let the jobs that wait run.",
+          "type": "string",
+          "const": "approve"
+        },
+        {
+          "description": "Fail the jobs that wait, so nothing after them runs.",
+          "type": "string",
+          "const": "reject"
+        }
+      ]
+    },
     "GateKind": {
       "description": "What holds a run for you.",
       "oneOf": [
@@ -10836,6 +10905,46 @@
         },
         {
           "description": "A kind from a newer `maxd`.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "GateOutcome": {
+      "description": "What answering a gate came to, from\n[`crate::message::ActionOutcome::RunGateAnswered`].",
+      "oneOf": [
+        {
+          "description": "The forge took your approval: the jobs that waited start.",
+          "type": "string",
+          "const": "approved"
+        },
+        {
+          "description": "The forge took your rejection: the jobs that waited fail.",
+          "type": "string",
+          "const": "rejected"
+        },
+        {
+          "description": "The forge won't let MaxHQ review deployments: on GitHub, the App\nlacks Deployments: Read and write, or the account it's installed on\nhasn't accepted it.",
+          "type": "string",
+          "const": "not_granted"
+        },
+        {
+          "description": "The forge doesn't let you review it, such as when the environment\ndoesn't name you, or doesn't let the person who started the run\nreview it.",
+          "type": "string",
+          "const": "not_reviewer"
+        },
+        {
+          "description": "It doesn't wait anymore: someone answered it first, on the forge or\nfrom another device.",
+          "type": "string",
+          "const": "already_answered"
+        },
+        {
+          "description": "The run is gone, or a newer attempt of it took its place.",
+          "type": "string",
+          "const": "gone"
+        },
+        {
+          "description": "An outcome from a newer `maxd`.",
           "type": "string",
           "const": "unknown"
         }
@@ -12650,6 +12759,24 @@
           "type": "string",
           "const": "interrupted"
         }
+      ]
+    },
+    "JobProgress": {
+      "description": "One job of a run, as it stands.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "state": {
+          "description": "Where it stands. One from a newer `maxd` reads as unknown.",
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "name",
+        "state"
       ]
     },
     "KeepAwake": {
@@ -19024,12 +19151,22 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "finished_minutes": {
+          "description": "Minutes a run you answered stays on its card after it ends, at most\n[`MAX_FINISHED_MINUTES`]; 0 takes it off as it ends. Since\n[`crate::message::RUN_GATE_ANSWERS_SINCE`]; left out, it reads as\n[`DEFAULT_FINISHED_MINUTES`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
         "muted": {
           "description": "The repositories not watched, as [`muted_key`] names them.",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "phones_approve": {
+          "description": "Whether a phone may approve a gate here. Even then only a phone the\nMac lets do everything on this device may; any paired phone may\nreject. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`]; left out,\nit reads as true, the default.",
+          "type": "boolean"
         },
         "watch": {
           "description": "Whether this device watches. None leaves it to the default: it\nwatches while it holds your GitHub sign-in. Picking a device in\nSettings turns it on there and off everywhere else.",
@@ -19255,6 +19392,105 @@
         "nodes"
       ]
     },
+    "RunProgress": {
+      "description": "How a run stands, as the forge last said.",
+      "type": "object",
+      "properties": {
+        "ended_at": {
+          "description": "When it ended, once it did.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job_count": {
+          "description": "How many jobs the attempt has, which may be more than `jobs` names.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jobs": {
+          "description": "Its jobs in the attempt answered, at most [`MAX_GATE_JOBS`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JobProgress"
+          }
+        },
+        "state": {
+          "description": "The run as a whole. One from a newer `maxd` reads as unknown.",
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "state",
+        "jobs",
+        "job_count"
+      ]
+    },
+    "RunReview": {
+      "description": "A gate you answered from MaxHQ, and how its run goes on since. The\ndevice that answered publishes it in the gate's place, follows the run\nas often as it looks for runs that wait, and takes it off\n[`RunGateSettings::finished_minutes`] after the run ends. It lives only\nwhile that `maxd` runs. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`];\nan older client skips it.",
+      "type": "object",
+      "properties": {
+        "answer": {
+          "description": "How you answered.",
+          "$ref": "#/$defs/GateAnswer"
+        },
+        "at": {
+          "description": "When.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "by": {
+          "description": "Your login on the forge, which the review went as.",
+          "type": "string"
+        },
+        "device": {
+          "description": "The device that answered it, which published the gate.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "gate": {
+          "description": "The gate as it was when you answered it.",
+          "$ref": "#/$defs/RunGate"
+        },
+        "id": {
+          "description": "The gate's ID.",
+          "$ref": "#/$defs/RunGateId"
+        },
+        "phone": {
+          "description": "The phone that answered, or none for the app.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhoneId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "progress": {
+          "description": "How the run stands since, none until it was first read.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "device",
+        "gate",
+        "answer",
+        "by",
+        "at"
+      ]
+    },
     "RunShape": {
       "description": "What a run looks like, apart from where it stands. Sent again only\nwhen it changes.",
       "type": "object",
@@ -19347,6 +19583,51 @@
         "nodes",
         "loops",
         "header"
+      ]
+    },
+    "RunState": {
+      "description": "Where a run, or one of its jobs, stands.",
+      "oneOf": [
+        {
+          "description": "Queued, not started yet.",
+          "type": "string",
+          "const": "queued"
+        },
+        {
+          "description": "Running.",
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "description": "Waiting for a review, or a timer.",
+          "type": "string",
+          "const": "waiting"
+        },
+        {
+          "description": "Ended well.",
+          "type": "string",
+          "const": "succeeded"
+        },
+        {
+          "description": "Ended in failure, such as a step that failed, a timeout, or a\nrejected review.",
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "description": "Canceled.",
+          "type": "string",
+          "const": "canceled"
+        },
+        {
+          "description": "Skipped: it didn't need to run.",
+          "type": "string",
+          "const": "skipped"
+        },
+        {
+          "description": "A state from a newer `maxd`, or one the forge didn't say.",
+          "type": "string",
+          "const": "unknown"
+        }
       ]
     },
     "RunSummary": {

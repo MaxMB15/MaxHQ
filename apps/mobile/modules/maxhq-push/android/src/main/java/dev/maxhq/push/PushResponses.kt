@@ -19,7 +19,8 @@ import expo.modules.notifications.service.interfaces.PresentationDelegate
  * manifest entry outranks expo's own, so expo sends every event here.
  *
  * A Deny that doesn't open the app, or a reach or access request's Allow
- * once or an access request's For 1 hour, or an action's button, goes
+ * once or an access request's For 1 hour, or an action's button, or Reject
+ * on a run that waits for your review, goes
  * to [DenyTask], which answers through the app's code in the background,
  * and the notification goes,
  * as an iPhone's does once a button is pressed. If the task can't start,
@@ -79,8 +80,11 @@ open class PushResponses : NotificationsService() {
     internal val ACTION_BUTTONS =
       setOf("action-done", "action-send", "action-cant", "action-fallback", "action-remind")
 
+    /** Reject on a run that waits for your review, which answers the same way. */
+    internal const val RUN_GATE_REJECT = "run-gate-reject"
+
     /** The buttons that answer without opening the app. */
-    private val IN_PLACE = setOf(DENY, ALLOW_ONCE, FOR_HOUR) + ACTION_BUTTONS
+    private val IN_PLACE = setOf(DENY, ALLOW_ONCE, FOR_HOUR, RUN_GATE_REJECT) + ACTION_BUTTONS
 
     internal fun isBackgroundAnswer(response: NotificationResponse): Boolean =
       response.actionIdentifier in IN_PLACE && !response.action.opensAppToForeground()

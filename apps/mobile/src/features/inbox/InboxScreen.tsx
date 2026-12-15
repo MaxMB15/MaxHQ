@@ -43,6 +43,7 @@ import type {
 	NodeStatus,
 	Project,
 	RunGate,
+	RunReview,
 	ProjectId,
 	SkillProposal,
 } from "@maxhq/shared/bindings";
@@ -59,6 +60,7 @@ import {
 	watchAutoSettles,
 } from "@maxhq/shared/ui/inbox-notice";
 import { openAdmissions } from "@maxhq/shared/ui/admission";
+import { openRunReviews } from "@maxhq/shared/run-gates/answer";
 import { openRunGates } from "@maxhq/shared/run-gates/gates";
 import { type Picked, togglePick, unpickDeleted } from "@maxhq/shared/ui/selection";
 import type { InboxStep } from "@maxhq/shared/view/inbox-actions";
@@ -87,6 +89,7 @@ import { ActionEventCard } from "../attention/ActionCard";
 import { AdmissionCard } from "../attention/AdmissionCard";
 import { FOCUS_MS, focusIndex, gateFocus, gateKey, isFocused } from "../attention/run-gate-focus";
 import { RunGateCard } from "../attention/RunGateCard";
+import { RunReviewCard } from "../attention/RunReviewCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfEvent } from "../attention/prompt";
 import { usePromptTones } from "../attention/prompt-prefs";
@@ -123,6 +126,7 @@ import { tc } from "../macs/wording";
 type Item =
 	| { readonly kind: "admission"; readonly key: string; readonly admission: Admission }
 	| { readonly kind: "gate"; readonly key: string; readonly gate: RunGate }
+	| { readonly kind: "review"; readonly key: string; readonly review: RunReview }
 	| {
 			readonly kind: "needs";
 			readonly key: string;
@@ -200,6 +204,9 @@ const itemsOf = (
 	}
 	for (const gate of openRunGates(view)) {
 		items.push({ kind: "gate", key: gateKey(gate.id), gate });
+	}
+	for (const review of openRunReviews(view)) {
+		items.push({ kind: "review", key: `review:${review.id}`, review });
 	}
 	if (list.waiting.length + list.later.length > 0)
 		items.push({ kind: "needs", key: "needs", items: list.waiting, later: list.later });
@@ -396,6 +403,8 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 						marked={isFocused(focus, item.gate.id)}
 					/>
 				);
+			case "review":
+				return <RunReviewCard review={item.review} view={view} now={now} />;
 			case "needs":
 				return (
 					<NeedsYou

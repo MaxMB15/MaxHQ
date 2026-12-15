@@ -189,7 +189,17 @@ describe("the settings", () => {
 
 	it("fill in the defaults and go back on the wire as they came", () => {
 		expect(filledRunGateSettings(undefined)).toEqual(DEFAULT_RUN_GATE_SETTINGS);
-		expect(runGateWire(DEFAULT_RUN_GATE_SETTINGS)).toEqual({ every_seconds: 60, muted: [] });
+		expect(runGateWire(DEFAULT_RUN_GATE_SETTINGS)).toEqual({
+			every_seconds: 60,
+			muted: [],
+			phones_approve: true,
+			finished_minutes: 60,
+		});
+		// A maxd from before answers sends neither; they read as the defaults.
+		expect(filledRunGateSettings({ every_seconds: 60 })).toEqual(DEFAULT_RUN_GATE_SETTINGS);
+		expect(
+			filledRunGateSettings({ every_seconds: 60, phones_approve: false, finished_minutes: 0 })
+		).toMatchObject({ phones_approve: false, finished_minutes: 0 });
 		const muted = withMuted(DEFAULT_RUN_GATE_SETTINGS, "github.com", "Octo/App", true);
 		expect(muted.muted).toEqual([mutedKey("github.com", "octo/app")]);
 		expect(withMuted(muted, "github.com", "octo/app", false).muted).toEqual([]);

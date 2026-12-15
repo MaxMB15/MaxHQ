@@ -42,7 +42,9 @@ describe("pushCategories", () => {
 		const ids = pushCategories(false)
 			.filter((category) => !category.id.startsWith("action"))
 			.flatMap((category) => category.actions.map((action) => action.identifier));
-		expect(new Set(ids)).toEqual(new Set(["allow_once", "allow_for:60", "deny"]));
+		expect(new Set(ids)).toEqual(
+			new Set(["allow_once", "allow_for:60", "deny", "run-gate-reject"])
+		);
 	});
 
 	it("gives each kind of action its buttons, with a field only for a reason or a plain value", () => {
@@ -74,9 +76,11 @@ describe("pushCategories", () => {
 		]);
 	});
 
-	it("gives a run that waits for your review no buttons, so a tap opens its card", () => {
+	it("gives a run that waits for your review Reject only, so approving takes its card", () => {
 		const gate = pushCategories(false).find((category) => category.id === RUN_GATE_CATEGORY);
-		expect(gate).toEqual({ id: "run-gate", actions: [] });
+		expect(gate!.actions.map((action) => [action.identifier, action.buttonTitle])).toEqual([
+			["run-gate-reject", "Reject"],
+		]);
 	});
 
 	it("waits for the unlock on every button, and opens the app where it must", () => {
@@ -86,7 +90,8 @@ describe("pushCategories", () => {
 					expect(action.options).toMatchObject({
 						opensAppToForeground: opensApp || action.identifier === "action-open",
 						isAuthenticationRequired: true,
-						isDestructive: action.identifier === "deny",
+						isDestructive:
+							action.identifier === "deny" || action.identifier === "run-gate-reject",
 					});
 	});
 
@@ -94,6 +99,7 @@ describe("pushCategories", () => {
 		expect(answersInPlace("deny")).toBe(true);
 		expect(answersInPlace("allow_once")).toBe(true);
 		expect(answersInPlace("allow_for:60")).toBe(true);
+		expect(answersInPlace("run-gate-reject")).toBe(true);
 		expect(answersInPlace("always")).toBe(false);
 		for (const id of ["done", "send", "cant", "fallback", "remind"])
 			expect(answersInPlace(`action-${id}`)).toBe(true);

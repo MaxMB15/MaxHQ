@@ -34,7 +34,7 @@ use crate::model::{
 use crate::netaccess::{NetworkAccess, PhoneSession};
 use crate::notes::ProjectNotes;
 use crate::phones::{Phone, PhoneBook};
-use crate::run_gates::{RunGate, RunGateWatch};
+use crate::run_gates::{RunGate, RunGateWatch, RunReview};
 use crate::skills::{ProjectSkills, SkillLibrary, SkillProposal};
 use crate::slash::AgentCommands;
 use crate::tasks::DeviceTasks;
@@ -169,6 +169,9 @@ pub enum Entity {
     /// How a device's watch for runs that wait on you stands. Since
     /// [`crate::message::RUN_GATES_SINCE`].
     RunGateWatch(RunGateWatch),
+    /// A gate you answered from MaxHQ and how its run goes on, in the
+    /// gate's place. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`].
+    RunReview(RunReview),
 }
 
 /// Names one entity, for removal and lookup.
@@ -299,6 +302,8 @@ pub enum EntityKey {
     RunGate(RunGateId),
     /// A device's watch for runs that wait, named by the device.
     RunGateWatch(DeviceId),
+    /// A review of a run gate, named by the gate.
+    RunReview(RunGateId),
 }
 
 impl Entity {
@@ -363,6 +368,7 @@ impl Entity {
             Self::AgentCommands(commands) => EntityKey::AgentCommands(commands.agent),
             Self::RunGate(gate) => EntityKey::RunGate(gate.id),
             Self::RunGateWatch(watch) => EntityKey::RunGateWatch(watch.device),
+            Self::RunReview(review) => EntityKey::RunReview(review.id),
         }
     }
 

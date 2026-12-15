@@ -91,6 +91,11 @@ const NOT_FOR_CURSOR_RULES: &str = "Only the MaxHQ app and phones that proved th
 const NOT_FOR_USAGE_DAYS: &str = "Only the MaxHQ app and phones that proved their keys may \
                                   count this device's turns.";
 
+/// The refusal for a run's review from a connection that isn't the app or
+/// a proven phone.
+const NOT_FOR_RUN_GATES: &str = "Only the MaxHQ app and phones that proved their keys may \
+                                 approve or reject a run on this device.";
+
 /// The refusal for spending a banked reset from anything but the app.
 const NOT_FOR_RESETS: &str = "Only the MaxHQ desktop app may use a Codex reset, after you \
                               confirm it there.";
@@ -1496,6 +1501,31 @@ impl Connection {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_RESETS)
                     .await
             }
+            // A run's review goes to the forge as you, so only the app or a
+            // phone that proved its key answers one, never agents' tools or
+            // a link from another device. A phone may reject; whether it
+            // may approve takes its switch and this device's settings,
+            // which the watch checks.
+            ClientMessage::AnswerRunGate {
+                key,
+                gate,
+                answer,
+                comment,
+            } if self.terminal_caller().is_some() => {
+                let asker = match self.terminal_caller() {
+                    Some(Caller::Phone { phone, everything }) => {
+                        crate::run_gates::Asker::Phone { phone, everything }
+                    }
+                    _ => crate::run_gates::Asker::App,
+                };
+                let answer = crate::run_gates::answer(gate, answer, comment, asker);
+                self.answer_when(key, tokio::spawn(answer));
+                Ok(())
+            }
+            message @ ClientMessage::AnswerRunGate { .. } => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_RUN_GATES)
+                    .await
+            }
             // A phone without its switch on never gets here for the actions
             // only the Mac takes, as the gate above says.
             ClientMessage::ModelAction { key, action } => {
@@ -2037,6 +2067,7 @@ impl Connection {
                 local_models: crate::local_models::running(),
                 run_gates: true,
                 gitlab: true,
+                run_gate_answers: true,
             },
             challenge: self.challenge.map(|challenge| challenge.encode()),
         }
@@ -3524,6 +3555,45 @@ pub(crate) mod tests {
             ActionOutcome::Refused {
                 reason: "maxd doesn't know that account.".into()
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn agents_never_answer_a_run_gate() {
+        let served = serve();
+        let answer = || ClientMessage::AnswerRunGate {
+            key: IdempotencyKey::generate(),
+            gate: maxhq_protocol::ids::RunGateId::derive("octo/app:42:1:macos-signing"),
+            answer: maxhq_protocol::run_gates::GateAnswer::Approve,
+            comment: String::new(),
+        };
+
+        // Agents' tools, the dispatcher's among them, can't.
+        let mut tools = TestClient::connect(&served.socket).await;
+        let ClientMessage::Hello(mut hello) = hello(ProtocolRange::OURS) else {
+            unreachable!()
+        };
+        hello.role = ClientRole::Mcp;
+        tools.send(&ClientMessage::Hello(hello)).await;
+        assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
+        tools.send(&answer()).await;
+        assert!(matches!(
+            tools.recv().await,
+            ServerMessage::Error {
+                code: ErrorCode::NotAllowed,
+                ..
+            }
+        ));
+
+        // The app gets through to the watch, which a test instance doesn't
+        // run, so it says so and nothing goes to GitHub.
+        let (mut app, _) = TestClient::greeted(&served.socket).await;
+        let message = answer();
+        app.send(&message).await;
+        let outcome = app.outcome(message.action_key().unwrap()).await;
+        assert!(
+            matches!(&outcome, ActionOutcome::Refused { reason } if reason != NOT_FOR_RUN_GATES),
+            "{outcome:?}"
         );
     }
 

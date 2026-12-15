@@ -12,6 +12,7 @@ import { t } from "@maxhq/shared/i18n";
 import {
 	type DeviceId,
 	type DeviceSettings,
+	FINISHED_MINUTES_MAX,
 	RUN_GATE_EVERY_MAX,
 	RUN_GATE_EVERY_MIN,
 	type RunGateWatch,
@@ -43,6 +44,9 @@ export const EVERY_RANGE: Range = {
 	low: RUN_GATE_EVERY_MIN,
 	high: RUN_GATE_EVERY_MAX,
 };
+
+/** The minutes a typed time a finished run's card stays may be, as maxd keeps them. */
+export const FINISHED_RANGE: Range = { unit: "minutes", low: 0, high: FINISHED_MINUTES_MAX };
 
 /** The picker's value for no device picked. */
 export const AUTO = "auto";
@@ -105,7 +109,8 @@ export const allDefault = (view: ViewState): boolean =>
 
 /**
  * What Reset to default saves: each device that can watch back at no pick,
- * a check every minute and nothing muted. Only those that differ.
+ * a check every minute, nothing muted, phones that may approve and an
+ * hour for a finished run's card. Only those that differ.
  */
 export const resetChanges = (
 	view: ViewState

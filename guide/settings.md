@@ -206,7 +206,7 @@ The Notifications group sets which alerts this computer shows, which of them pla
 - Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock, the taskbar on Windows, or your dock or panel on Linux. Each agent counts once. Pick what counts: Waiting on you, Finished, Updates, and Failed or stopped with an error.
 - macOS hides the Dock badge while MaxHQ's notifications or badges are off in System Settings. Windows and Linux show the count either way. The bell still counts.
 - Prompts: the colors of question and action cards, how this computer shows actions in Needs you, and each device's Action timing, such as when an action reminds you. See [Notifications](notifications.md).
-- Approvals: which device watches GitHub for runs that wait for your review, how often it checks and which repositories it mutes. See [Runs that wait for your review](approvals.md).
+- Approvals: which device watches GitHub for runs that wait for your review, how often it checks, which repositories it mutes, whether this computer asks before you approve or reject, whether phones may approve, and how long a run you answered stays on its card. See [Runs that wait for your review](approvals.md).
 
 ## Updates: version and checking for updates
 

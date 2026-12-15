@@ -26,36 +26,68 @@
 //!
 //! Every device that can watch publishes a [`RunGateWatch`] saying how its
 //! watch stands, so Settings shows which one watches and why the others
-//! don't. The watch only reads: you review on the forge.
+//! don't.
+//!
+//! You answer a gate from the app or a phone with [`answer`]: the device
+//! that published it approves or rejects it on the forge as you, with your
+//! own sign-in, never an agent. A phone may reject; it may approve only
+//! where the Mac lets it do everything and
+//! [`RunGateSettings::phones_approve`] is on. Once the forge takes it, a
+//! [`RunReview`] stands in the gate's place and follows the run, as often
+//! as the watch looks, until it ends and
+//! [`RunGateSettings::finished_minutes`] after. The gate stays off until
+//! the repository is read again, so a list GitHub hasn't caught up on
+//! doesn't bring it back; a later job that asks again is a new gate.
 
 pub mod source;
 #[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use maxhq_core::forge::RepoRef;
 use maxhq_core::notify::run_gate_notice;
 use maxhq_core::pulls::cadence;
-use maxhq_protocol::ids::{DeviceId, RunGateId};
+use maxhq_protocol::ids::{DeviceId, PhoneId, RunGateId};
+use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::run_gates::{
-    GateRun, RunGate, RunGateSettings, RunGateWatch, WatchState, WatchedRepo,
+    GateAnswer, GateOutcome, GateRun, JobProgress, RunGate, RunGateSettings, RunGateWatch,
+    RunProgress, RunReview, RunState, WatchState, WatchedRepo, MAX_GATE_COMMENT, MAX_GATE_JOBS,
 };
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use rusqlite::{params, Connection};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
-use self::source::{GateSource, Held, Reach};
+use self::source::{GateSource, Held, Reach, Refusal, RunStanding};
 use crate::db::Db;
 use crate::forge::ForgeError;
 use crate::hub::{default_settings, Hub};
 use crate::notices::{self, Raised};
 use crate::secrets::Fetched;
+
+/// The refusal for an answer on a device that doesn't watch.
+const NOT_WATCHING: &str =
+    "This device doesn't watch for runs that wait on you, so it can't answer one.";
+
+/// The refusal for Approve from a phone the Mac doesn't let do everything.
+const PHONE_NEEDS_SWITCH: &str = concat!(
+    "To approve from the phone, turn on Let this phone do everything for this device in ",
+    maxhq_core::the_computer!(),
+    "'s Settings, under Phones. Reject works from any paired phone."
+);
+
+/// The refusal for Approve from a phone where Settings say phones don't.
+const PHONES_DONT_APPROVE: &str = concat!(
+    "Phones don't approve runs on this device. Approve from ",
+    maxhq_core::the_computer!(),
+    ", or turn on Phones may approve under Settings, Notifications, Approvals."
+);
 
 /// How often the environments are read again, to find the repositories
 /// that name you.
@@ -65,8 +97,9 @@ const ENVIRONMENTS_RETRY: Duration = Duration::from_secs(5 * 60);
 /// How long the watch sleeps while it doesn't watch, unless a change to
 /// the settings or the sign-in wakes it first.
 const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
-/// The category of a gate's push, which picks the phone's buttons. It has
-/// none yet: a tap opens the card.
+/// The category of a gate's push, which picks the phone's buttons: Reject
+/// only, since a notification shows only part of the run. A tap opens the
+/// card, where Approve is.
 pub const PUSH_CATEGORY: &str = "run-gate";
 /// What a gate's push names where an agent's ID would be, before the
 /// gate's ID, so the phone opens the gate's card.
@@ -111,6 +144,217 @@ struct Swept {
     problem: Option<String>,
 }
 
+/// A run you answered, which the watch follows.
+struct Followed {
+    repo: RepoRef,
+    review: RunReview,
+    /// The run as a whole as last read, and the ETag it came with.
+    standing: Option<(RunStanding, Option<String>)>,
+    /// Its jobs as last read, and the ETag they came with.
+    jobs: Option<(Vec<JobProgress>, Option<String>)>,
+    /// When it's read next, or once it ended, when it goes.
+    next: Timestamp,
+}
+
+/// Who answers a gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asker {
+    /// The app.
+    App,
+    /// A paired phone that proved its key.
+    Phone {
+        /// The phone.
+        phone: PhoneId,
+        /// Whether the Mac turned on its "Let this phone do everything"
+        /// switch for this device.
+        everything: bool,
+    },
+}
+
+/// What came since the last look, from the answers.
+enum News {
+    /// A gate you answered, whose run the watch follows now.
+    Answered(Box<RunReview>, RepoRef),
+    /// A repository whose gates may have moved on, to read again at once.
+    Recheck(String),
+}
+
+/// What the watch and the answers share.
+#[derive(Default)]
+struct Shared {
+    /// The gates answered, with their repository's key. The watch leaves
+    /// them unpublished until it reads the repository again.
+    answered: HashMap<RunGateId, String>,
+    news: Vec<News>,
+}
+
+/// Answers the gates this device's watch publishes, from any task. The
+/// watch wakes when one is answered.
+#[derive(Clone)]
+pub struct Answers {
+    hub: Hub,
+    source: Arc<dyn GateSource>,
+    shared: Arc<Mutex<Shared>>,
+    wake: Arc<Notify>,
+}
+
+/// The answers of the watch `maxd` runs, once it started.
+static ANSWERS: OnceLock<Answers> = OnceLock::new();
+
+/// Answers gate `gate` as you, for `asker`, with `comment`, through the
+/// watch `maxd` runs.
+pub async fn answer(
+    gate: RunGateId,
+    answer: GateAnswer,
+    comment: String,
+    asker: Asker,
+) -> ActionOutcome {
+    match ANSWERS.get() {
+        Some(answers) => {
+            answers
+                .answer(gate, answer, &comment, asker, Timestamp::now())
+                .await
+        }
+        None => refused(NOT_WATCHING),
+    }
+}
+
+fn refused(reason: &str) -> ActionOutcome {
+    ActionOutcome::Refused {
+        reason: reason.to_owned(),
+    }
+}
+
+fn answered(outcome: GateOutcome) -> ActionOutcome {
+    ActionOutcome::RunGateAnswered { outcome }
+}
+
+fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// This device's watch settings, or the defaults before any are stored.
+fn settings_of(hub: &Hub) -> RunGateSettings {
+    match hub.get(&EntityKey::DeviceSettings(hub.device().id)) {
+        Some(Entity::DeviceSettings(settings)) => settings.run_gates,
+        _ => default_settings(hub.device()).run_gates,
+    }
+}
+
+/// The repository a gate is in, as the watch keyed it.
+fn repo_of(gate: &RunGate) -> Option<RepoRef> {
+    let host = (!gate.host.eq_ignore_ascii_case("github.com")).then_some(gate.host.as_str());
+    RepoRef::at(host, &gate.repo)
+}
+
+impl Answers {
+    /// Answers gate `id` as you, for `asker`, with `comment`, at `now`.
+    /// Only a gate this device published and still holds takes it. A
+    /// phone may reject; it approves only with its switch on and this
+    /// device's settings letting phones approve.
+    pub async fn answer(
+        &self,
+        id: RunGateId,
+        answer: GateAnswer,
+        comment: &str,
+        asker: Asker,
+        now: Timestamp,
+    ) -> ActionOutcome {
+        let comment = comment.trim();
+        if comment.chars().count() > MAX_GATE_COMMENT {
+            return refused(&format!(
+                "A review's comment takes at most {MAX_GATE_COMMENT} characters."
+            ));
+        }
+        let me = self.hub.device().id;
+        let gate = match self.hub.get(&EntityKey::RunGate(id)) {
+            Some(Entity::RunGate(gate)) if gate.device == me => gate,
+            _ => {
+                // Answered here before, as from another window or phone.
+                let reviewed = self.hub.get(&EntityKey::RunReview(id)).is_some();
+                return answered(if reviewed {
+                    GateOutcome::AlreadyAnswered
+                } else {
+                    GateOutcome::Gone
+                });
+            }
+        };
+        if let Asker::Phone { everything, .. } = asker
+            && answer == GateAnswer::Approve
+        {
+            if !everything {
+                return refused(PHONE_NEEDS_SWITCH);
+            }
+            if !settings_of(&self.hub).phones_approve {
+                return refused(PHONES_DONT_APPROVE);
+            }
+        }
+        let Some(repo) = repo_of(&gate) else {
+            return refused(&crate::forge::not_a_repo().to_string());
+        };
+        let said = self
+            .source
+            .answer(&repo, &gate.run, &gate.environment, answer, comment)
+            .await;
+        let by = match said {
+            Ok(by) => by,
+            Err(refusal) => {
+                if matches!(refusal, Refusal::AlreadyAnswered | Refusal::Gone) {
+                    lock(&self.shared).news.push(News::Recheck(repo.key()));
+                    self.wake.notify_one();
+                }
+                return match refusal {
+                    Refusal::NotGranted => answered(GateOutcome::NotGranted),
+                    Refusal::NotReviewer => answered(GateOutcome::NotReviewer),
+                    Refusal::AlreadyAnswered => answered(GateOutcome::AlreadyAnswered),
+                    Refusal::Gone => answered(GateOutcome::Gone),
+                    Refusal::Failed(err) => refused(&err.to_string()),
+                };
+            }
+        };
+        info!(
+            repo = %gate.repo,
+            run = gate.run.id,
+            environment = %gate.environment,
+            ?answer,
+            "answered a run that waited on you"
+        );
+        let review = RunReview {
+            id,
+            device: me,
+            gate,
+            answer,
+            by,
+            phone: match asker {
+                Asker::App => None,
+                Asker::Phone { phone, .. } => Some(phone),
+            },
+            at: now,
+            progress: None,
+        };
+        {
+            let mut shared = lock(&self.shared);
+            shared.answered.insert(id, repo.key());
+            shared
+                .news
+                .push(News::Answered(Box::new(review.clone()), repo));
+        }
+        self.hub.apply([
+            Change::Remove {
+                key: EntityKey::RunGate(id),
+            },
+            Change::Upsert {
+                value: Entity::RunReview(review),
+            },
+        ]);
+        self.wake.notify_one();
+        answered(match answer {
+            GateAnswer::Approve => GateOutcome::Approved,
+            GateAnswer::Reject => GateOutcome::Rejected,
+        })
+    }
+}
+
 /// What the watch keeps between looks.
 pub struct Watcher {
     hub: Hub,
@@ -123,12 +367,21 @@ pub struct Watcher {
     published: HashMap<RunGateId, RunGate>,
     /// The watch as published.
     shown: Option<RunGateWatch>,
+    /// The runs you answered, by their gate's ID.
+    following: BTreeMap<RunGateId, Followed>,
+    answers: Answers,
 }
 
 impl Watcher {
     /// A watch that hasn't looked yet.
     pub fn new(hub: Hub, db: Db, source: Arc<dyn GateSource>) -> Self {
         let me = hub.device().id;
+        let answers = Answers {
+            hub: hub.clone(),
+            source: source.clone(),
+            shared: Arc::default(),
+            wake: Arc::default(),
+        };
         Self {
             hub,
             db,
@@ -138,21 +391,71 @@ impl Watcher {
             repos: BTreeMap::new(),
             published: HashMap::new(),
             shown: None,
+            following: BTreeMap::new(),
+            answers,
         }
+    }
+
+    /// What answers the gates this watch publishes.
+    pub fn answers(&self) -> Answers {
+        self.answers.clone()
     }
 
     /// This device's watch settings, or the defaults before any are
     /// stored.
     fn settings(&self) -> RunGateSettings {
-        match self.hub.get(&EntityKey::DeviceSettings(self.me)) {
-            Some(Entity::DeviceSettings(settings)) => settings.run_gates,
-            _ => default_settings(self.hub.device()).run_gates,
+        settings_of(&self.hub)
+    }
+
+    /// Takes in what the answers did since the last look: runs to follow,
+    /// and repositories to read again at once.
+    fn take_news(&mut self, now: Timestamp) {
+        let news = std::mem::take(&mut lock(&self.answers.shared).news);
+        for news in news {
+            let key = match news {
+                News::Answered(review, repo) => {
+                    let key = repo.key();
+                    self.published.remove(&review.id);
+                    // A later job of the same attempt that asks again, even
+                    // before the next read, is a new gate and pushes again.
+                    let conn = self.db.lock();
+                    if let Err(err) = conn.execute(
+                        "DELETE FROM run_gates WHERE id = ?1",
+                        params![review.id.to_string()],
+                    ) {
+                        warn!(%err, "couldn't forget a run gate you answered");
+                    }
+                    drop(conn);
+                    self.following.insert(
+                        review.id,
+                        Followed {
+                            repo,
+                            review: *review,
+                            standing: None,
+                            jobs: None,
+                            next: now,
+                        },
+                    );
+                    key
+                }
+                News::Recheck(key) => key,
+            };
+            if let Some(watched) = self.repos.get_mut(&key) {
+                watched.etag = None;
+                watched.next = now;
+                // What holds each run is read again, whatever the list says.
+                for run in watched.runs.values_mut() {
+                    run.updated.clear();
+                }
+            }
         }
     }
 
-    /// Looks for runs that wait, as far as is due at `now`, publishes what
-    /// changed, and says how long until the next look.
+    /// Looks for runs that wait, and follows the runs you answered, as far
+    /// as is due at `now`, publishes what changed, and says how long until
+    /// the next look.
     pub async fn look(&mut self, now: Timestamp) -> Duration {
+        self.take_news(now);
         let settings = self.settings();
         let reach = self.source.reach().await;
         let state = state_of(&settings, &reach);
@@ -166,9 +469,14 @@ impl Watcher {
             }
             self.repos.clear();
             self.swept = None;
+            lock(&self.answers.shared).answered.clear();
             self.publish_gates(now, &[]);
             self.publish_watch(state, &reach, &settings);
-            return LOOK_AGAIN;
+            let followed = self.follow(now, &settings).await;
+            return followed.map_or(LOOK_AGAIN, |at| {
+                Duration::from_millis(at.0.saturating_sub(now.0))
+                    .clamp(Duration::from_secs(1), LOOK_AGAIN)
+            });
         };
         self.sweep(&reach, &login, now).await;
         let every = Duration::from_secs(u64::from(settings.every_seconds));
@@ -191,19 +499,108 @@ impl Watcher {
             let wait = cadence::stretch(every, source.pacing(&watched.repo));
             watched.next = now.after(wait);
         }
+        // What a fresh read says of an answered gate holds from now on: a
+        // later job that asks again is a gate again.
+        lock(&self.answers.shared)
+            .answered
+            .retain(|_, key| !fresh.contains(key));
         self.publish_gates(now, &fresh);
         self.publish_watch(WatchState::Watching, &reach, &settings);
+        let followed = self.follow(now, &settings).await;
         let soonest = self
             .repos
             .values()
             .filter(|watched| !settings.mutes(watched.repo.host(), watched.repo.path()))
             .map(|watched| watched.next)
             .chain(self.swept.as_ref().map(|swept| swept.next))
+            .chain(followed)
             .min()
             .map_or(every, |at| {
                 Duration::from_millis(at.0.saturating_sub(now.0))
             });
         soonest.clamp(Duration::from_secs(1), every)
+    }
+
+    /// Reads how each run you answered stands, where that's due, publishes
+    /// what changed, and takes off those that ended long enough ago.
+    /// Returns when the next one is due.
+    async fn follow(&mut self, now: Timestamp, settings: &RunGateSettings) -> Option<Timestamp> {
+        let every = Duration::from_secs(u64::from(settings.every_seconds));
+        let keep = Duration::from_secs(u64::from(settings.finished_minutes) * 60);
+        let source = self.source.clone();
+        let mut changes = Vec::new();
+        let mut gone = Vec::new();
+        for (id, followed) in &mut self.following {
+            let ended = followed
+                .review
+                .progress
+                .as_ref()
+                .and_then(|progress| progress.ended_at);
+            if let Some(ended) = ended {
+                // An ended run isn't read again; its card stays a while.
+                followed.next = ended.after(keep).max(followed.review.at);
+                if followed.next <= now {
+                    gone.push(*id);
+                }
+                continue;
+            }
+            if followed.next > now {
+                continue;
+            }
+            let run = followed.review.gate.run.clone();
+            let etag = followed
+                .standing
+                .as_ref()
+                .and_then(|(_, etag)| etag.clone());
+            match source.standing(&followed.repo, &run, etag.as_deref()).await {
+                Ok(Fetched::Unchanged) => {}
+                Ok(Fetched::Fresh { value, etag }) => followed.standing = Some((value, etag)),
+                Err(ForgeError::Refused { status: 404, .. }) => {
+                    debug!(run = run.id, "a run you answered is gone");
+                    gone.push(*id);
+                    continue;
+                }
+                Err(err) => debug!(run = run.id, "couldn't read a run you answered: {err}"),
+            }
+            let etag = followed.jobs.as_ref().and_then(|(_, etag)| etag.clone());
+            match source.jobs(&followed.repo, &run, etag.as_deref()).await {
+                Ok(Fetched::Unchanged) => {}
+                Ok(Fetched::Fresh { value, etag }) => followed.jobs = Some((value, etag)),
+                Err(err) => debug!(
+                    run = run.id,
+                    "couldn't read the jobs of a run you answered: {err}"
+                ),
+            }
+            let progress = progress_of(followed, now);
+            if progress.is_some() && followed.review.progress != progress {
+                followed.review.progress = progress;
+                changes.push(Change::Upsert {
+                    value: Entity::RunReview(followed.review.clone()),
+                });
+            }
+            followed.next = now.after(cadence::stretch(every, source.pacing(&followed.repo)));
+            if let Some(ended) = followed
+                .review
+                .progress
+                .as_ref()
+                .and_then(|progress| progress.ended_at)
+            {
+                followed.next = ended.after(keep).max(now);
+                if keep.is_zero() {
+                    gone.push(*id);
+                }
+            }
+        }
+        for id in gone {
+            self.following.remove(&id);
+            changes.push(Change::Remove {
+                key: EntityKey::RunReview(id),
+            });
+        }
+        if !changes.is_empty() {
+            self.hub.apply(changes);
+        }
+        self.following.values().map(|followed| followed.next).min()
     }
 
     /// Reads the environments of every repository the App reaches, when
@@ -279,12 +676,18 @@ impl Watcher {
     /// now, are forgotten.
     fn publish_gates(&mut self, now: Timestamp, fresh: &[String]) {
         let settings = self.settings();
+        let answered: HashSet<RunGateId> = lock(&self.answers.shared)
+            .answered
+            .keys()
+            .copied()
+            .collect();
         let gates: HashMap<RunGateId, RunGate> = self
             .repos
             .values()
             .filter(|watched| !settings.mutes(watched.repo.host(), watched.repo.path()))
             .flat_map(|watched| watched.runs.values())
             .flat_map(|run| run.gates.iter().cloned())
+            .filter(|gate| !answered.contains(&gate.id))
             .map(|gate| (gate.id, gate))
             .collect();
         let mut changes = Vec::new();
@@ -430,6 +833,37 @@ impl Watcher {
             _ => false,
         }
     }
+}
+
+/// How a run you answered stands, from what was last read of it, none
+/// before anything was. One that ended says when, as the forge said, else
+/// when the watch saw it.
+fn progress_of(followed: &Followed, now: Timestamp) -> Option<RunProgress> {
+    let standing = followed.standing.as_ref().map(|(standing, _)| *standing);
+    let jobs = followed.jobs.as_ref().map(|(jobs, _)| jobs.as_slice());
+    if standing.is_none() && jobs.is_none() {
+        return None;
+    }
+    let state = standing.map_or(RunState::Unknown, |standing| standing.state);
+    let jobs = jobs.unwrap_or_default();
+    let ended_at = state.ended().then(|| {
+        standing
+            .and_then(|standing| standing.ended_at)
+            .or_else(|| {
+                followed
+                    .review
+                    .progress
+                    .as_ref()
+                    .and_then(|progress| progress.ended_at)
+            })
+            .unwrap_or(now)
+    });
+    Some(RunProgress {
+        state,
+        jobs: jobs.iter().take(MAX_GATE_JOBS).cloned().collect(),
+        job_count: u32::try_from(jobs.len()).unwrap_or(u32::MAX),
+        ended_at,
+    })
 }
 
 /// How a device's watch stands with these settings and this reach.
@@ -592,11 +1026,17 @@ fn forget(conn: &Connection, key: &str, kept: &HashSet<String>) -> rusqlite::Res
     Ok(())
 }
 
-/// Watches for runs that wait on you, for as long as `maxd` runs. A change
-/// to this device's settings or to a credential here looks again at once.
+/// Watches for runs that wait on you, for as long as `maxd` runs, and
+/// takes the answers [`answer`] sends. A change to this device's settings
+/// or to a credential here, or an answer, looks again at once.
 pub async fn watch(hub: Hub, db: Db, source: Arc<dyn GateSource>) {
     let mut deltas = hub.subscribe(None).deltas;
     let mut watcher = Watcher::new(hub, db, source);
+    let answers = watcher.answers();
+    let wake = answers.wake.clone();
+    if ANSWERS.set(answers).is_err() {
+        warn!("a second watch for runs that wait started; the first one answers");
+    }
     loop {
         let wait = watcher.look(Timestamp::now()).await;
         let deadline = tokio::time::Instant::now() + wait;
@@ -607,6 +1047,7 @@ pub async fn watch(hub: Hub, db: Db, source: Arc<dyn GateSource>) {
                     Ok(_) | Err(RecvError::Lagged(_)) => break,
                     Err(RecvError::Closed) => return,
                 },
+                () = wake.notified() => break,
                 () = tokio::time::sleep_until(deadline) => break,
             }
         }

@@ -1816,6 +1816,11 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...mockNotices(now),
 		...mockCursorRules(),
 		...mockUsageDays(),
+		// The sample data holds no run that waits, so any answer finds it gone.
+		answerRunGate: async () => ({
+			status: "ok",
+			data: { status: "run_gate_answered", outcome: "gone" },
+		}),
 		...mockResetCredits({
 			get: (id) => {
 				const e = current.get(`account:${id}`);

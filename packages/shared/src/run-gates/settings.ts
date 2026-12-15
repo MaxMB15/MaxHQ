@@ -3,16 +3,21 @@
 
 // The settings for runs that wait on your review. maxd acts on them, so
 // they live with each device's settings: whether the device watches, how
-// often it looks, and the repositories it leaves out. One device watches:
-// the one you pick, which turns it on there and off on every other, or
-// with no pick, the one holding your GitHub sign-in. A `maxd` from before
-// RUN_GATES_SINCE keeps none, and can't watch.
+// often it looks, the repositories it leaves out, whether phones may
+// approve there, and how long a run you answered stays on its card after
+// it ends. One device watches: the one you pick, which turns it on there
+// and off on every other, or with no pick, the one holding your GitHub
+// sign-in. A `maxd` from before RUN_GATES_SINCE keeps none, and can't
+// watch; one from before RUN_GATE_ANSWERS_SINCE drops the two about
+// answers, since it can't answer.
 
 import { t } from "../i18n";
 
 import {
 	type DeviceId,
 	type DeviceSettings,
+	FINISHED_MINUTES_DEFAULT,
+	FINISHED_MINUTES_MAX,
 	RUN_GATE_DEFAULTS,
 	RUN_GATE_EVERY_MAX,
 	RUN_GATE_EVERY_MIN,
@@ -37,13 +42,23 @@ export type RunGateFields = {
 	readonly watch: boolean | null;
 	readonly every_seconds: number;
 	readonly muted: readonly string[];
+	/** Whether a phone the Mac lets do everything may approve here. */
+	readonly phones_approve: boolean;
+	/** Minutes a run you answered stays on its card after it ends; 0 takes it off as it ends. */
+	readonly finished_minutes: number;
 };
 
-/** The defaults, as maxd has them: no pick, a look every minute, nothing muted. */
+/**
+ * The defaults, as maxd has them: no pick, a look every minute, nothing
+ * muted, phones may approve, and an answered run's card stays an hour
+ * after the run ends.
+ */
 export const DEFAULT_RUN_GATE_SETTINGS: RunGateFields = {
 	watch: null,
 	every_seconds: RUN_GATE_DEFAULTS.every_seconds,
 	muted: [],
+	phones_approve: true,
+	finished_minutes: FINISHED_MINUTES_DEFAULT,
 };
 
 /** Settings as a device sent them, with the defaults for what's missing. */
@@ -51,6 +66,8 @@ export const filledRunGateSettings = (kept: RunGateSettings | null | undefined):
 	watch: kept?.watch ?? null,
 	every_seconds: kept?.every_seconds ?? DEFAULT_RUN_GATE_SETTINGS.every_seconds,
 	muted: [...(kept?.muted ?? [])],
+	phones_approve: kept?.phones_approve ?? DEFAULT_RUN_GATE_SETTINGS.phones_approve,
+	finished_minutes: kept?.finished_minutes ?? DEFAULT_RUN_GATE_SETTINGS.finished_minutes,
 });
 
 /** A device's settings for runs that wait, with the defaults for any it leaves out. */
@@ -61,6 +78,8 @@ export const runGateSettingsOf = (view: ViewState, device: DeviceId): RunGateFie
 export const sameRunGateSettings = (a: RunGateFields, b: RunGateFields): boolean =>
 	a.watch === b.watch &&
 	a.every_seconds === b.every_seconds &&
+	a.phones_approve === b.phones_approve &&
+	a.finished_minutes === b.finished_minutes &&
 	a.muted.length === b.muted.length &&
 	a.muted.every((repo) => b.muted.includes(repo));
 
@@ -69,6 +88,8 @@ export const runGateWire = (fields: RunGateFields): RunGateSettings => ({
 	...(fields.watch === null ? {} : { watch: fields.watch }),
 	every_seconds: fields.every_seconds,
 	muted: [...fields.muted],
+	phones_approve: fields.phones_approve,
+	finished_minutes: fields.finished_minutes,
 });
 
 /** How a muted repository is kept, as maxd matches it: its host and path in lower case. */
@@ -107,6 +128,26 @@ export const everyOptions = (current: number): Option[] =>
 /** A time between looks brought into the range maxd keeps, in whole seconds. */
 export const everyInRange = (seconds: number): number =>
 	Math.min(RUN_GATE_EVERY_MAX, Math.max(RUN_GATE_EVERY_MIN, Math.round(seconds)));
+
+/** How long a finished run's card stays, as Settings offers it, in minutes. 0 is "As it ends". */
+export const FINISHED_PRESETS = [0, 15, 60, 240, 1440] as const;
+
+/** How long a finished run's card stays, in words, such as "1 hour" or "As it ends". */
+export const finishedText = (minutes: number): string =>
+	minutes === 0 ? t("As it ends") : minutesText(minutes);
+
+/** The times a finished run's card stays to pick from, with one set elsewhere among them. */
+export const finishedOptions = (current: number): Option[] =>
+	(FINISHED_PRESETS.includes(current as (typeof FINISHED_PRESETS)[number])
+		? [...FINISHED_PRESETS]
+		: [...FINISHED_PRESETS, current]
+	)
+		.sort((a, b) => a - b)
+		.map((minutes) => ({ value: String(minutes), label: finishedText(minutes) }));
+
+/** A finished run's time on its card brought into the range maxd keeps, in whole minutes. */
+export const finishedInRange = (minutes: number): number =>
+	Math.min(FINISHED_MINUTES_MAX, Math.max(0, Math.round(minutes)));
 
 /** The devices that can watch, by name. */
 export const watchDevices = (view: ViewState): DeviceId[] =>
@@ -234,6 +275,38 @@ export const RUN_GATE_SETTING_WORDS = {
 	},
 	get custom() {
 		return t("Custom…");
+	},
+	get answering() {
+		return t("Approve and Reject");
+	},
+	get answeringHint() {
+		return t(
+			"MaxHQ approves and rejects as you, with the GitHub sign-in on the watching device."
+		);
+	},
+	get confirm() {
+		return t("Confirm before answering");
+	},
+	get confirmHint() {
+		return t(
+			"Approve and Reject open a second step on the card that names the environment and the jobs, with room for a comment."
+		);
+	},
+	get phones() {
+		return t("Phones may approve");
+	},
+	get phonesHint() {
+		return t(
+			"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject."
+		);
+	},
+	get finished() {
+		return t("Keep a finished run's card");
+	},
+	get finishedHint() {
+		return t(
+			"After you answer, the card follows the run. This is how long it stays once the run ends."
+		);
 	},
 };
 

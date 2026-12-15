@@ -7,7 +7,9 @@
 // can't reach the device leaves a note to open MaxHQ instead. An action's
 // buttons answer the same way, with what you typed in the notification:
 // a value that fails its check, or an answer the device turns down,
-// leaves a note saying why.
+// leaves a note saying why. Reject on a run that waits for your review
+// rejects it with no comment, and one GitHub doesn't take leaves a note
+// saying why.
 //
 // On an iPhone, the app's push listener calls `answerInPlace`. On Android
 // the push module runs the task registered here instead (DenyTask.kt), in
@@ -22,6 +24,7 @@ import * as Notifications from "expo-notifications";
 import { AppRegistry, AppState } from "react-native";
 
 import { answerActionButton, isActionButton } from "@maxhq/shared/push/action-buttons";
+import { rejectFromButton, RUN_GATE_REJECT_ACTION } from "@maxhq/shared/run-gates/answer";
 import {
 	answerPushButton,
 	DENY_ACTION,
@@ -83,6 +86,13 @@ export const answerInPlace = async (
 ): Promise<void> => {
 	const { source, phone } = services;
 	if (phone && AppState.currentState !== "active") await wakeLinks(phone);
+	if (action === RUN_GATE_REJECT_ACTION) {
+		const outcome = await rejectFromButton(target, source);
+		if (outcome.outcome === "unreached") await note(target);
+		if (outcome.outcome === "refused") await note(target, outcome.reason);
+		if (phone && AppState.currentState !== "active") phone.appState("background");
+		return;
+	}
 	if (isActionButton(action)) {
 		const outcome = await answerActionButton(action, text, target, source, Date.now());
 		if (outcome.outcome === "unreached") await note(target);

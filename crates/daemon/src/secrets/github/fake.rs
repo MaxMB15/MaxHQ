@@ -14,8 +14,9 @@
 //! them. It also signs you in through the App's device flow and hands out
 //! user tokens such as `ghu_test-not-a-real-token-1`. Where the account
 //! granted reading Actions, a repo token lists environments, the runs
-//! that wait and their jobs, and a user token reads what holds each run,
-//! as GitHub would say it to that user.
+//! that wait, each run and its jobs, and a user token reads what holds
+//! each run, as GitHub would say it to that user, and reviews it where the
+//! App may review deployments.
 //!
 //! The run IDs a test gives are its own: every repo shares them.
 
@@ -142,6 +143,14 @@ pub struct State {
     pub pending: HashMap<u64, Vec<Value>>,
     /// Each run's jobs, by run ID.
     pub jobs: HashMap<u64, Vec<Value>>,
+    /// Each run, by run ID, as `/actions/runs/{id}` and its attempts give
+    /// it. A run not here is one GitHub doesn't find.
+    pub gate_runs: HashMap<u64, Value>,
+    /// Whether the App may review deployments, which a user token's review
+    /// needs: Deployments: Read and write, accepted.
+    pub app_deployments: bool,
+    /// Each review a user token posted, with its run, as it came.
+    pub gate_reviews: Vec<(u64, Value)>,
     hook_ids: u64,
     /// What `gh` is on the device.
     pub gh: GhLogin,
@@ -298,6 +307,9 @@ impl Fake {
             waiting: HashMap::new(),
             pending: HashMap::new(),
             jobs: HashMap::new(),
+            gate_runs: HashMap::new(),
+            app_deployments: true,
+            gate_reviews: Vec::new(),
             hook_ids: 0,
             gh: GhLogin::Missing,
             gh_runs: Vec::new(),
@@ -557,6 +569,9 @@ impl State {
         if let Some(reply) = self.sign_in(method, path, auth, &form) {
             return reply;
         }
+        if let Some(reply) = self.review_gate(method, &parts, auth, body) {
+            return reply;
+        }
         if let Some(reply) = self.gates(method, &parts, query, auth) {
             return reply;
         }
@@ -764,6 +779,89 @@ impl State {
         })
     }
 
+    /// Takes a review of a run's waiting environments from a user token,
+    /// as GitHub does: only where the App may review deployments, the run
+    /// exists, each environment waits and the user may approve it. A
+    /// review takes the environments it answers off the run, and a run
+    /// nothing holds anymore off the list of those that wait. None for any
+    /// other request.
+    fn review_gate(
+        &mut self,
+        method: &str,
+        parts: &[&str],
+        auth: Option<&str>,
+        body: &[u8],
+    ) -> Option<(u16, Value)> {
+        let ("POST", ["repos", owner, name, "actions", "runs", id, "pending_deployments"]) =
+            (method, parts)
+        else {
+            return None;
+        };
+        if !auth.is_some_and(|token| self.users.contains_key(token)) {
+            return Some((401, json!({ "message": "Bad credentials" })));
+        }
+        if !self.app_deployments {
+            return Some((
+                403,
+                json!({ "message": "Resource not accessible by integration" }),
+            ));
+        }
+        let id: u64 = id.parse().unwrap_or(0);
+        if !self.gate_runs.contains_key(&id) {
+            return Some((404, json!({ "message": "Not Found" })));
+        }
+        let asked: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+        let ids: Vec<u64> = asked["environment_ids"]
+            .as_array()
+            .map(|ids| ids.iter().filter_map(Value::as_u64).collect())
+            .unwrap_or_default();
+        let state = asked["state"].as_str().unwrap_or_default();
+        let pending = self.pending.get(&id).cloned().unwrap_or_default();
+        let waits = |env: u64| {
+            pending
+                .iter()
+                .find(|each| each["environment"]["id"].as_u64() == Some(env))
+        };
+        if ids.is_empty()
+            || !matches!(state, "approved" | "rejected")
+            || asked["comment"].as_str().is_none()
+        {
+            return Some((422, json!({ "message": "Invalid request." })));
+        }
+        if ids.iter().any(|env| waits(*env).is_none()) {
+            return Some((
+                422,
+                json!({ "message": "There are no pending deployment requests to approve or reject" }),
+            ));
+        }
+        if ids
+            .iter()
+            .any(|env| waits(*env).is_some_and(|each| each["current_user_can_approve"] != true))
+        {
+            return Some((
+                422,
+                json!({ "message": "User is not allowed to review this deployment" }),
+            ));
+        }
+        self.gate_reviews.push((id, asked));
+        let left: Vec<Value> = pending
+            .into_iter()
+            .filter(|each| {
+                !each["environment"]["id"]
+                    .as_u64()
+                    .is_some_and(|env| ids.contains(&env))
+            })
+            .collect();
+        if left.is_empty() {
+            let key = format!("{owner}/{name}").to_ascii_lowercase();
+            if let Some(runs) = self.waiting.get_mut(&key) {
+                runs.retain(|run| run["id"].as_u64() != Some(id));
+            }
+        }
+        self.pending.insert(id, left);
+        Some((200, json!([])))
+    }
+
     /// Answers what the watch for runs that wait reads: a repo's
     /// environments, its runs that wait and a run's jobs, for a repo token
     /// that may read Actions there, and what holds a run, for that or a
@@ -787,6 +885,7 @@ impl State {
         let ours = match rest {
             ["environments"] | ["actions", "runs", _, "attempts", _, "jobs"] => true,
             ["actions", "runs", _, "pending_deployments"] => true,
+            ["actions", "runs", _] | ["actions", "runs", _, "attempts", _] => true,
             ["actions", "runs"] => waiting,
             _ => false,
         };
@@ -823,6 +922,14 @@ impl State {
                 let id: u64 = id.parse().unwrap_or(0);
                 let jobs = self.jobs.get(&id).cloned().unwrap_or_default();
                 reply(json!({ "total_count": jobs.len(), "jobs": jobs }))
+            }
+            ["actions", "runs", id] | ["actions", "runs", id, "attempts", _] => {
+                let id: u64 = id.parse().unwrap_or(0);
+                match self.gate_runs.get(&id) {
+                    Some(run) => reply(run.clone()),
+                    None if reads == Some(true) => (404, json!({ "message": "Not Found" })),
+                    None => reply(Value::Null),
+                }
             }
             ["actions", "runs", id, "pending_deployments"] => {
                 let id: u64 = id.parse().unwrap_or(0);

@@ -8,22 +8,38 @@
 //! you, so GitHub says whether you may review it; where your token can't
 //! read it, the App's token reads it and the reviewers say whether it
 //! names you.
+//!
+//! An answer goes as you, with your user token: only a required
+//! reviewer's review counts, and the App's bot is never one. It needs
+//! Deployments: Read and write on the App, accepted where it's installed.
+//! Before it goes, the run's attempt and what holds it are read again, so
+//! an answer meant for one attempt never reaches a newer one, and a
+//! refusal says why. What follows the answer, the run as a whole and its
+//! jobs, reads with the App's token and the ETags.
 
 use std::time::Duration;
 
 use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::cadence::Budget;
-use maxhq_protocol::run_gates::{GateKind, GateRun, MAX_GATE_JOBS};
+use maxhq_protocol::run_gates::{
+    GateAnswer, GateKind, GateRun, JobProgress, RunState, MAX_GATE_JOBS,
+};
 use maxhq_protocol::time::Timestamp;
+use reqwest::Method;
 use serde::Deserialize;
+use serde_json::json;
 
 use super::api::Fetched;
-use super::{lock, GithubError};
+use super::{lock, GithubError, UserToken};
 use crate::forge::ForgeError;
 use crate::observe::claude::time::parse_iso8601;
-use crate::run_gates::source::{GateSource, Held, Reach, Waiting};
+use crate::run_gates::source::{GateSource, Held, Reach, Refusal, RunStanding, Waiting};
 use crate::secrets::Secrets;
+
+/// What GitHub says when the App lacks a permission a request needs, even
+/// for your own token, since that acts through the App.
+const NOT_BY_INTEGRATION: &str = "not accessible by integration";
 
 /// Items per page.
 const PAGE: usize = 100;
@@ -66,9 +82,12 @@ struct Reviewer {
     reviewer: Option<Named>,
 }
 
-/// A user's login, or a team's slug and name.
+/// A user's login, a team's slug and name, or an environment's ID and
+/// name.
 #[derive(Deserialize)]
 struct Named {
+    #[serde(default)]
+    id: Option<u64>,
     #[serde(default)]
     login: Option<String>,
     #[serde(default)]
@@ -203,9 +222,54 @@ struct Job {
     #[serde(default)]
     status: String,
     #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
     created_at: Option<String>,
     #[serde(default)]
     started_at: Option<String>,
+}
+
+/// `GET .../actions/runs/{id}`, or one attempt of it, as far as following
+/// it goes.
+#[derive(Deserialize)]
+struct Standing {
+    #[serde(default = "first_attempt")]
+    run_attempt: u32,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
+}
+
+/// Where a run or a job stands, from GitHub's status and conclusion.
+fn state_of(status: &str, conclusion: Option<&str>) -> RunState {
+    match status {
+        "completed" => match conclusion.unwrap_or_default() {
+            "success" => RunState::Succeeded,
+            "failure" | "timed_out" | "startup_failure" | "action_required" => RunState::Failed,
+            "cancelled" => RunState::Canceled,
+            "skipped" | "neutral" => RunState::Skipped,
+            _ => RunState::Unknown,
+        },
+        "in_progress" => RunState::Running,
+        "queued" | "requested" | "pending" => RunState::Queued,
+        "waiting" => RunState::Waiting,
+        _ => RunState::Unknown,
+    }
+}
+
+/// A refusal for what GitHub said, telling a permission the App lacks
+/// from the rest.
+fn refusal(err: GithubError) -> Refusal {
+    match &err {
+        GithubError::Refused {
+            status: 403,
+            message,
+        } if message.to_ascii_lowercase().contains(NOT_BY_INTEGRATION) => Refusal::NotGranted,
+        _ => Refusal::Failed(err.into()),
+    }
 }
 
 /// The jobs that wait, by name, at most [`MAX_GATE_JOBS`], how many wait,
@@ -292,6 +356,61 @@ impl GithubGates {
             | Err(GithubError::NotSignedIn) => self.read(repo, path).await,
             read => read,
         }
+    }
+}
+
+impl GithubGates {
+    /// The API's path to run `id` of `repo`, such as
+    /// `/repos/o/n/actions/runs/42`.
+    fn run_path(repo: &RepoRef, id: u64) -> String {
+        format!("/repos/{}/{}/actions/runs/{id}", repo.owner(), repo.name())
+    }
+
+    /// What holds run `id`, read as you only, so `current_user_can_approve`
+    /// is yours. A run GitHub doesn't find is gone.
+    async fn pending_as_you(
+        &self,
+        user: &UserToken,
+        repo: &RepoRef,
+        id: u64,
+    ) -> Result<Vec<Pending>, Refusal> {
+        let path = format!("{}/pending_deployments", Self::run_path(repo, id));
+        let api = &self.0.inner.github.api;
+        let path = path.as_str();
+        let read = self
+            .0
+            .again_if_refused(user.clone(), |user| async move {
+                match api.get_paced(&user.value, path, None).await? {
+                    (Fetched::Fresh { value, .. }, _) => Ok(value),
+                    (Fetched::Unchanged, _) => Err(GithubError::BadReply),
+                }
+            })
+            .await;
+        match read {
+            Ok(pending) => Ok(pending),
+            Err(GithubError::Refused { status: 404, .. }) => Err(Refusal::Gone),
+            Err(err) => Err(refusal(err)),
+        }
+    }
+
+    /// The ID of `environment` while it waits on you, as `pending` says,
+    /// or why it can't take your answer: it doesn't wait anymore, or
+    /// GitHub doesn't let you review it.
+    fn waits_on_you(pending: &[Pending], environment: &str) -> Result<u64, Refusal> {
+        let Some(held) = pending.iter().find(|held| {
+            held.environment
+                .name
+                .as_deref()
+                .is_some_and(|name| name.eq_ignore_ascii_case(environment))
+        }) else {
+            return Err(Refusal::AlreadyAnswered);
+        };
+        if !held.current_user_can_approve {
+            return Err(Refusal::NotReviewer);
+        }
+        held.environment
+            .id
+            .ok_or_else(|| Refusal::Failed(GithubError::BadReply.into()))
     }
 }
 
@@ -449,5 +568,131 @@ impl GateSource for GithubGates {
                 .map(|reset| Duration::from_millis(reset.saturating_mul(1000).saturating_sub(now))),
             ..Budget::default()
         }
+    }
+
+    fn answer<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        run: &'a GateRun,
+        environment: &'a str,
+        answer: GateAnswer,
+        comment: &'a str,
+    ) -> BoxFuture<'a, Result<String, Refusal>> {
+        Box::pin(async move {
+            let user = self
+                .0
+                .github_user()
+                .await
+                .map_err(|err| Refusal::Failed(err.into()))?;
+            // A newer attempt took this one's place: the answer was meant
+            // for the run you saw.
+            let latest: Standing = match self.read(repo, &Self::run_path(repo, run.id)).await {
+                Ok(latest) => latest,
+                Err(GithubError::Refused { status: 404, .. }) => return Err(Refusal::Gone),
+                Err(err) => return Err(Refusal::Failed(err.into())),
+            };
+            if latest.run_attempt != run.attempt {
+                return Err(Refusal::Gone);
+            }
+            let pending = self.pending_as_you(&user, repo, run.id).await?;
+            let id = Self::waits_on_you(&pending, environment)?;
+            let state = match answer {
+                GateAnswer::Approve => "approved",
+                GateAnswer::Reject => "rejected",
+            };
+            // GitHub asks for a comment; one you didn't type goes empty, as
+            // a review on GitHub's own page does.
+            let body = json!({
+                "environment_ids": [id],
+                "state": state,
+                "comment": comment,
+            });
+            let path = format!("{}/pending_deployments", Self::run_path(repo, run.id));
+            let api = &self.0.inner.github.api;
+            let (path, body) = (path.as_str(), &body);
+            let login = user.login.clone();
+            let posted = self
+                .0
+                .again_if_refused(user.clone(), |user| async move {
+                    api.send(Method::POST, path, &user.value, body).await
+                })
+                .await;
+            match posted {
+                Ok(_) => Ok(login),
+                Err(GithubError::Refused { status: 404, .. }) => Err(Refusal::Gone),
+                // Someone answered between the read and the post, or GitHub
+                // changed its mind about you: read again to say which.
+                Err(
+                    err @ GithubError::Refused {
+                        status: 403 | 422, ..
+                    },
+                ) => match refusal(err.clone()) {
+                    Refusal::NotGranted => Err(Refusal::NotGranted),
+                    _ => {
+                        let again = self.pending_as_you(&user, repo, run.id).await?;
+                        match Self::waits_on_you(&again, environment) {
+                            Ok(_) => Err(Refusal::Failed(err.into())),
+                            Err(why) => Err(why),
+                        }
+                    }
+                },
+                Err(err) => Err(refusal(err)),
+            }
+        })
+    }
+
+    fn standing<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        run: &'a GateRun,
+        etag: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Fetched<RunStanding>, ForgeError>> {
+        Box::pin(async move {
+            let path = format!("{}/attempts/{}", Self::run_path(repo, run.id), run.attempt);
+            Ok(match self.get::<Standing>(repo, &path, etag).await? {
+                Fetched::Unchanged => Fetched::Unchanged,
+                Fetched::Fresh { value, etag } => {
+                    let state = state_of(&value.status, value.conclusion.as_deref());
+                    let ended_at = if state.ended() {
+                        value.updated_at.as_deref().and_then(parse_iso8601)
+                    } else {
+                        None
+                    };
+                    Fetched::Fresh {
+                        value: RunStanding { state, ended_at },
+                        etag,
+                    }
+                }
+            })
+        })
+    }
+
+    fn jobs<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        run: &'a GateRun,
+        etag: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Fetched<Vec<JobProgress>>, ForgeError>> {
+        Box::pin(async move {
+            let path = format!(
+                "{}/attempts/{}/jobs?per_page={PAGE}",
+                Self::run_path(repo, run.id),
+                run.attempt
+            );
+            Ok(match self.get::<Jobs>(repo, &path, etag).await? {
+                Fetched::Unchanged => Fetched::Unchanged,
+                Fetched::Fresh { value, etag } => Fetched::Fresh {
+                    value: value
+                        .jobs
+                        .into_iter()
+                        .map(|job| JobProgress {
+                            state: state_of(&job.status, job.conclusion.as_deref()),
+                            name: job.name,
+                        })
+                        .collect(),
+                    etag,
+                },
+            })
+        })
     }
 }

@@ -1597,5 +1597,6 @@
 	"Reply on GitLab": "Responder en GitLab",
 	"{{countText}} merge requests ready to merge_one": "{{countText}} merge request lista para fusionar",
 	"{{countText}} merge requests ready to merge_other": "{{countText}} merge requests listas para fusionar",
-	"{{countText}} merge requests ready to merge_many": "{{countText}} merge requests listas para fusionar"
+	"{{countText}} merge requests ready to merge_many": "{{countText}} merge requests listas para fusionar",
+	"Runs you answered": "Ejecuciones que respondiste"
 }

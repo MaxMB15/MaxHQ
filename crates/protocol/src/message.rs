@@ -322,6 +322,12 @@ pub struct Capabilities {
     /// false.
     #[serde(default)]
     pub gitlab: bool,
+    /// Approves and rejects the runs it watches as you, with
+    /// [`ClientMessage::AnswerRunGate`], and publishes
+    /// [`crate::run_gates::RunReview`]. A `maxd` from before
+    /// [`RUN_GATE_ANSWERS_SINCE`] leaves this out, and reads as false.
+    #[serde(default)]
+    pub run_gate_answers: bool,
 }
 
 /// A message from a client to `maxd`.
@@ -1728,6 +1734,27 @@ pub enum ClientMessage {
         /// The head commit you saw. The action fails if the PR moved on.
         expect_sha: String,
     },
+    /// Approves or rejects a run that waits on your review, as you. Only
+    /// the device that published the gate takes it, with your sign-in on
+    /// the gate's forge, and only from the app or a paired phone: a phone
+    /// may reject, and approve only where the Mac lets it do everything
+    /// and [`crate::run_gates::RunGateSettings::phones_approve`] is on. The
+    /// outcome is [`ActionOutcome::RunGateAnswered`], or a refusal. Since
+    /// [`RUN_GATE_ANSWERS_SINCE`].
+    AnswerRunGate {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The gate, which names the run's attempt, so an answer meant for
+        /// one attempt never reaches a newer one.
+        gate: crate::ids::RunGateId,
+        /// How you answer.
+        answer: crate::run_gates::GateAnswer,
+        /// What the forge keeps with the review, at most
+        /// [`crate::run_gates::MAX_GATE_COMMENT`] characters, empty unless
+        /// you typed one. On a public repository anyone can read it.
+        #[serde(default)]
+        comment: String,
+    },
     /// Tells the device a repository's PRs changed, such as after a merge
     /// from the app, so it reads them again now.
     PullsDue {
@@ -2749,6 +2776,7 @@ impl ClientMessage {
             | Self::PullsDue { host: Some(_), .. }
             | Self::UnlinkPull { host: Some(_), .. }
             | Self::FindGitItems { host: Some(_), .. } => GITLAB_SINCE,
+            Self::AnswerRunGate { .. } => RUN_GATE_ANSWERS_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
             Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
@@ -2885,6 +2913,7 @@ impl ClientMessage {
             | Self::PullComments { key, .. }
             | Self::PullChecks { key, .. }
             | Self::PullAction { key, .. }
+            | Self::AnswerRunGate { key, .. }
             | Self::PullsDue { key, .. }
             | Self::LinkPull { key, .. }
             | Self::UnlinkPull { key, .. }
@@ -3692,6 +3721,16 @@ pub const RUN_GATES_SINCE: u32 = 90;
 /// older `maxd`. Since protocol 91.
 pub const GITLAB_SINCE: u32 = 91;
 
+/// The protocol version whose `maxd` answers a run that waits on your
+/// review: it takes [`ClientMessage::AnswerRunGate`], answers it with
+/// [`ActionOutcome::RunGateAnswered`], publishes
+/// [`crate::run_gates::RunReview`] in the gate's place, and keeps
+/// [`crate::run_gates::RunGateSettings::phones_approve`] and
+/// [`crate::run_gates::RunGateSettings::finished_minutes`]. An older client
+/// skips the review and never offers Approve or Reject, and the app sends
+/// no answer to an older `maxd`. Since protocol 92.
+pub const RUN_GATE_ANSWERS_SINCE: u32 = 92;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4022,6 +4061,15 @@ pub enum ActionOutcome {
         /// GitHub took the merge but the PR is still open, as in a merge
         /// queue.
         queued: bool,
+    },
+    /// What [`ClientMessage::AnswerRunGate`] came to. Since
+    /// [`RUN_GATE_ANSWERS_SINCE`].
+    RunGateAnswered {
+        /// Whether the forge took it, or why it didn't. One from a newer
+        /// `maxd` reads as unknown.
+        #[serde(deserialize_with = "crate::tolerant::or_unknown")]
+        #[specta(type = crate::run_gates::GateOutcome)]
+        outcome: crate::run_gates::GateOutcome,
     },
     /// A workspace's snapshots, from [`ClientMessage::ListSnapshots`].
     Snapshots {
@@ -6193,6 +6241,7 @@ mod tests {
                 local_models: false,
                 run_gates: false,
                 gitlab: false,
+                run_gate_answers: false,
             },
             challenge: None,
         });
@@ -6231,6 +6280,7 @@ mod tests {
                 "local_models": false,
                 "run_gates": false,
                 "gitlab": false,
+                "run_gate_answers": false,
             })
         );
         assert_eq!(value["build"], json!("0123456789abcdef"));
@@ -7416,6 +7466,45 @@ mod tests {
         };
         assert_eq!(token.since(), GITLAB_SINCE);
         assert_eq!(round_trip(&token)["type"], json!("set_forge_token"));
+    }
+
+    #[test]
+    fn an_answer_to_a_run_gate_goes_only_to_a_maxd_that_takes_it() {
+        use crate::run_gates::{GateAnswer, GateOutcome};
+
+        let key: IdempotencyKey = "0199a7c2-0000-7000-8000-0000000000e3".parse().unwrap();
+        let answer = ClientMessage::AnswerRunGate {
+            key,
+            gate: "0199a7c2-0000-7000-8000-0000000000e4".parse().unwrap(),
+            answer: GateAnswer::Reject,
+            comment: String::new(),
+        };
+        assert_eq!(answer.since(), RUN_GATE_ANSWERS_SINCE);
+        assert!(!answer.reaches(Some(RUN_GATE_ANSWERS_SINCE - 1)));
+        assert_eq!(answer.action_key(), Some(key));
+        let value = round_trip(&answer);
+        assert_eq!(value["type"], json!("answer_run_gate"));
+        assert_eq!(value["answer"], json!("reject"));
+        assert_eq!(value["comment"], json!(""));
+
+        let outcome = ActionOutcome::RunGateAnswered {
+            outcome: GateOutcome::NotGranted,
+        };
+        let value = serde_json::to_value(&outcome).unwrap();
+        assert_eq!(
+            value,
+            json!({ "status": "run_gate_answered", "outcome": "not_granted" })
+        );
+        let newer: ActionOutcome = serde_json::from_value(
+            json!({ "status": "run_gate_answered", "outcome": "held_by_policy" }),
+        )
+        .unwrap();
+        assert_eq!(
+            newer,
+            ActionOutcome::RunGateAnswered {
+                outcome: GateOutcome::Unknown
+            }
+        );
     }
 
     #[test]

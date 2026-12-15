@@ -4,7 +4,7 @@
 // Runs that wait for your review, for tests: a gate devbox found, and the
 // mock source with gates and watches added to its snapshot.
 
-import type { Entity, RunGate, RunGateWatch } from "@maxhq/shared/bindings";
+import type { Entity, RunGate, RunGateWatch, RunReview } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { MIN, NOW } from "@maxhq/shared/test/build";
 
@@ -79,3 +79,35 @@ export const withGates = (source: DataSource, gates: RunGate[]): DataSource =>
 		source,
 		gates.map((each): Entity => ({ entity: "run_gate", ...each }))
 	);
+
+/** Your GitHub sign-in on devbox, which answers as you. */
+export const SIGNED_IN: Entity = {
+	entity: "credential",
+	id: "cred-github-user",
+	device: "dev-devbox",
+	kind: { type: "github_user", login: "octo" },
+	stored_at: NOW - 60 * MIN,
+	problem: null,
+};
+
+/** The review devbox published once you approved the sample gate from the app, a minute ago. */
+export const review = (over: Partial<RunReview> = {}): RunReview => ({
+	id: gate().id,
+	device: "dev-devbox",
+	gate: gate(),
+	answer: "approve",
+	by: "octo",
+	phone: null,
+	at: NOW - MIN,
+	progress: {
+		state: "running",
+		jobs: [
+			{ name: "sign-macos", state: "succeeded" },
+			{ name: "sign-fleet", state: "running" },
+			{ name: "publish", state: "queued" },
+		],
+		job_count: 3,
+		ended_at: null,
+	},
+	...over,
+});

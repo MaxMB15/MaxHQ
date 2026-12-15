@@ -134,6 +134,7 @@ import type { PullHost } from "../forge/forges";
 import type { CursorRuleCalls } from "../settings/cursor-rules";
 import type { UsageDayCalls } from "../settings/usage-calendar";
 import type { ResetCreditCalls } from "../status/reset-credits";
+import type { RunGateCalls } from "../run-gates/answer";
 import type { NoticeCalls } from "../notices/requests";
 import type { GitItemRef } from "../pills/draft";
 import type { TerminalCalls } from "../terminal/requests";
@@ -361,6 +362,7 @@ type HelperCalls = TerminalCalls &
 	CursorRuleCalls &
 	UsageDayCalls &
 	ResetCreditCalls &
+	RunGateCalls &
 	OpenRouterCalls;
 
 /**

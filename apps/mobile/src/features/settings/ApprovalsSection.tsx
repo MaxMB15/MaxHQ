@@ -3,7 +3,10 @@
 
 // The Approvals page, as the Mac's Approvals card has it: which device
 // watches GitHub for runs that wait for your review, how often it checks,
-// and which repositories it leaves out. The device's maxd acts on these,
+// which repositories it leaves out, whether phones may approve there, and
+// how long a run you answered stays on its card after it ends. Asking
+// before answering is the Mac's alone: the phone always asks, in a sheet.
+// The device's maxd acts on these,
 // so each change saves that device's settings with this part changed;
 // picking a device turns its watch on and every other's off. The Mac lets
 // this phone change a device's settings only with its switch on for it, so
@@ -20,6 +23,8 @@ import { failureOf } from "@maxhq/shared/data/failure";
 import {
 	everyInRange,
 	everyOptions,
+	finishedInRange,
+	finishedOptions,
 	missingAccessText,
 	RUN_GATE_SETTING_WORDS,
 	type RunGateFields,
@@ -43,6 +48,7 @@ import {
 	allDefault,
 	AUTO,
 	EVERY_RANGE,
+	FINISHED_RANGE,
 	pickOptions,
 	resetChanges,
 	savedSettings,
@@ -163,6 +169,36 @@ export const ApprovalsSection = () => {
 						<NoteLine note={note} />
 					</CardBody>
 				) : null}
+			</Card>
+			<Card
+				title={RUN_GATE_SETTING_WORDS.answering}
+				note={t("{{hint}} On {{device}}.", {
+					hint: RUN_GATE_SETTING_WORDS.answeringHint,
+					device: deviceName(view, target),
+				})}
+			>
+				<CardRow
+					label={RUN_GATE_SETTING_WORDS.phones}
+					note={RUN_GATE_SETTING_WORDS.phonesHint}
+				>
+					<GatedToggle
+						label={RUN_GATE_SETTING_WORDS.phones}
+						value={fields.phones_approve}
+						disabled={targetOff}
+						onChange={(on) => save({ ...fields, phones_approve: on })}
+					/>
+				</CardRow>
+				<PresetRow
+					label={RUN_GATE_SETTING_WORDS.finished}
+					sub={RUN_GATE_SETTING_WORDS.finishedHint}
+					value={fields.finished_minutes}
+					options={finishedOptions(fields.finished_minutes)}
+					range={FINISHED_RANGE}
+					off={targetOff}
+					onSave={(minutes) =>
+						save({ ...fields, finished_minutes: finishedInRange(minutes) })
+					}
+				/>
 			</Card>
 			<Card
 				title={RUN_GATE_SETTING_WORDS.repos}

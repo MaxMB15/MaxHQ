@@ -917,6 +917,8 @@ pub(crate) enum Needs {
     ToolInstalls,
     /// Phones, and the APNs key that pushes to them.
     Phones,
+    /// Answering the runs that wait on your review.
+    RunGateAnswers,
     /// Local models: model servers, downloads and loads.
     LocalModels,
 }
@@ -946,6 +948,7 @@ pub(crate) fn check_can(merge: &Merge, device: DeviceId, needs: Needs) -> Result
         Needs::ToolInstalls => (does.tool_installs, "install tools"),
         Needs::Phones => (does.phones, "push to phones"),
         Needs::LocalModels => (does.local_models, "run local models"),
+        Needs::RunGateAnswers => (does.run_gate_answers, "approve or reject runs"),
     };
     if can {
         Ok(())
