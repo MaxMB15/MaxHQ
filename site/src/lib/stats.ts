@@ -86,11 +86,11 @@ const platformRows = (latest: DownloadsLatest, t: Translate, fmt: Format): Platf
 	if (hasInstallers(latest, "macos")) {
 		rows.push(row(`macOS · ${t("Apple silicon")}`, ["MaxHQ_aarch64.dmg"]));
 		rows.push(row("macOS · Intel", ["MaxHQ_x64.dmg"]));
-	} else rows.push(none("macOS", t("from the next release")));
+	} else rows.push(none("macOS", t("none counted yet")));
 	if (hasInstallers(latest, "windows")) {
 		rows.push(row("Windows · x64", ["MaxHQ_x64-setup.exe", "MaxHQ_x64.msi"]));
 		rows.push(row("Windows · Arm64", ["MaxHQ_aarch64-setup.exe", "MaxHQ_aarch64.msi"]));
-	} else rows.push(none("Windows", t("from the next release")));
+	} else rows.push(none("Windows", t("none counted yet")));
 	if (hasInstallers(latest, "linux")) {
 		rows.push(row("Linux · x64", ["MaxHQ_x64.AppImage", "MaxHQ_x64.deb", "MaxHQ_x64.rpm"]));
 		rows.push(
@@ -100,7 +100,7 @@ const platformRows = (latest: DownloadsLatest, t: Translate, fmt: Format): Platf
 				"MaxHQ_aarch64.rpm",
 			])
 		);
-	} else rows.push(none("Linux", t("from the next release")));
+	} else rows.push(none("Linux", t("none counted yet")));
 	if (hasInstallers(latest, "android")) rows.push(row("Android", ["MaxHQ.apk"]));
 	else rows.push(none("Android", t("from a coming release")));
 	rows.push(none("iPhone", t("TestFlight, not counted here")));
@@ -128,7 +128,7 @@ const tiles = (latest: DownloadsLatest, t: Translate, fmt: Format): Tile[] => {
 		{
 			label: t("maxd downloads"),
 			value: fmt.number(totals.maxd),
-			note: t("daemon copies for Linux machines"),
+			note: t("daemon builds for Linux and Windows"),
 		},
 		{
 			label: t("Update checks"),

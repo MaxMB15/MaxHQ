@@ -27,7 +27,7 @@ export const NotFound = () => {
 				<a className="btn btn-p" href={pathOf("home", locale)}>
 					{t("Go to the home page")}
 				</a>
-				<a className="btn btn-s" href={`${pathOf("home", locale)}#download`}>
+				<a className="btn btn-s" href={pathOf("download", locale)}>
 					{t("Download")}
 				</a>
 			</div>

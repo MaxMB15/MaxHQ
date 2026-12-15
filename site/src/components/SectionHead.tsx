@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 
-/** A section's eyebrow, heading and lede, the same on every section of the home page. */
+/** A section's eyebrow, heading and lede, the same on every section of every page. */
 export const SectionHead = ({
 	id,
 	eyebrow,

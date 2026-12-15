@@ -54,8 +54,8 @@ export const Numbers = ({ numbers }: { numbers: Figures }) => {
 						<a className="btn btn-s" href={pathOf("quality", locale)}>
 							{t("Code quality")}
 						</a>
-						<a className="btn btn-s" href={pathOf("downloads", locale)}>
-							{t("Download stats")}
+						<a className="btn btn-s" href={pathOf("coverage", locale)}>
+							{t("Test coverage")}
 						</a>
 					</div>
 				</div>

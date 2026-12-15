@@ -34,6 +34,20 @@ export type QualityPage = (typeof QUALITY_PAGES)[number];
 /** A page, or the one GitHub Pages serves for a path it doesn't have. */
 export type Route = Page | "404";
 
+/**
+ * The page whose link the header marks for a route: Quality for each of its
+ * pages, and nothing for the 404 page.
+ */
+export const sectionOf = (route: Route): Page | null =>
+	route === "404" ? null : (QUALITY_PAGES as readonly Page[]).includes(route) ? "quality" : route;
+
+/**
+ * How a link to a page marks where the reader is: "page" on the page it
+ * opens, "true" on the Quality link from the other Quality pages.
+ */
+export const currentOf = (route: Route, page: Page): "page" | "true" | undefined =>
+	route === page ? "page" : sectionOf(route) === page ? "true" : undefined;
+
 /** Pages serves the repository's site under its name. */
 export const BASE = "/MaxHQ/";
 

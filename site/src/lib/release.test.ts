@@ -73,6 +73,8 @@ describe("pickFiles", () => {
 		expect(offer.daemons.map((f) => f.name)).toEqual([
 			"maxd-x86_64-unknown-linux-musl",
 			"maxd-aarch64-unknown-linux-musl",
+			"maxd-x86_64-pc-windows-msvc",
+			"maxd-aarch64-pc-windows-msvc",
 		]);
 		expect(offer.checksums?.name).toBe("SHA256SUMS");
 		const named = [...Object.values(offer.files).flat(), ...offer.daemons, offer.checksums].map(

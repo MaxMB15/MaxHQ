@@ -42,7 +42,7 @@ export const titleOf = (route: Route, t: Translate): { title: string; descriptio
 			return {
 				title: `MaxHQ · ${t("Run five agents.")} ${t("Watch all of them.")}`,
 				description: t(
-					"Claude Code, Codex and Cursor on your Mac, your Linux servers, their containers and WSL. One window, and your phone when you're away."
+					"Claude Code, Codex and Cursor on your computer, your Linux servers, their containers and WSL. One window on macOS, Windows or Linux, and your phone when you're away."
 				),
 			};
 		case "features":

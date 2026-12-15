@@ -47,6 +47,39 @@ export const GitHubIcon = () => (
 	</svg>
 );
 
+/** Three bars, which turn into a cross while the menu is open. */
+export const MenuIcon = () => (
+	<svg
+		width="22"
+		height="22"
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		strokeWidth="2"
+		strokeLinecap="round"
+		aria-hidden="true"
+	>
+		<path className="menu-bars" d="M4 7h16M4 12h16M4 17h16" />
+		<path className="menu-cross" d="M6 6l12 12M18 6L6 18" />
+	</svg>
+);
+
+export const ArrowIcon = () => (
+	<svg
+		width="16"
+		height="16"
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		strokeWidth="2.2"
+		strokeLinecap="round"
+		strokeLinejoin="round"
+		aria-hidden="true"
+	>
+		<path d="M5 12h14M13 6l6 6-6 6" />
+	</svg>
+);
+
 export const GlobeIcon = () => (
 	<svg
 		width="18"

@@ -4,6 +4,7 @@
 import { m, useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n, type Translate } from "../../lib/i18n";
+import { pathOf } from "../../lib/routes";
 import { repoUrl, useSite } from "../../lib/site";
 import { DownloadIcon, GitHubIcon } from "../icons";
 
@@ -91,7 +92,7 @@ const useLoop = (ref: React.RefObject<HTMLElement | null>) => {
 };
 
 export const Hero = ({ cta }: { cta: string }) => {
-	const { t } = useI18n();
+	const { locale, t } = useI18n();
 	const site = useSite();
 	const panesRef = useRef<HTMLDivElement>(null);
 	const tick = useLoop(panesRef);
@@ -136,11 +137,15 @@ export const Hero = ({ cta }: { cta: string }) => {
 							}}
 						>
 							{t(
-								"Claude Code, Codex and Cursor on your Mac, your Linux servers, their containers and WSL. One window, and your phone when you're away."
+								"Claude Code, Codex and Cursor on your computer, your Linux servers, their containers and WSL. One window on macOS, Windows or Linux, and your phone when you're away."
 							)}
 						</p>
 						<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-							<a className="btn btn-p" href="#download" style={{ borderRadius: 10 }}>
+							<a
+								className="btn btn-p"
+								href={pathOf("download", locale)}
+								style={{ borderRadius: 10 }}
+							>
 								<DownloadIcon />
 								{cta}
 							</a>
