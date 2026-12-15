@@ -33,6 +33,7 @@ const NEW_SETTINGS = {
 	claude_artifacts: true,
 	reset_notice_hours: 24,
 	unmarked_work: "left_running",
+	workflow_quiet_minutes: 60,
 	claude_compact_at: 200_000,
 	codex_compact_at: 200_000,
 } as Entity;
@@ -205,6 +206,7 @@ describe("settingsWhy", () => {
 			unmarked: offline,
 			actions: offline,
 			gitlab: offline,
+			workflowQuiet: offline,
 		});
 	});
 
@@ -229,6 +231,7 @@ describe("settingsWhy", () => {
 			unmarked: null,
 			actions: null,
 			gitlab: null,
+			workflowQuiet: null,
 		});
 	});
 
@@ -238,6 +241,7 @@ describe("settingsWhy", () => {
 		expect(why.inbox).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.memory).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.limits).toBe("oldbox's maxd is too old for this. Update it first.");
+		expect(why.workflowQuiet).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.resetNotice).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.idle).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.effort).toBe("oldbox's maxd is too old for this. Update it first.");

@@ -3,7 +3,8 @@
 
 // A device's tab in Settings: how it's reached, the mode new agents on it
 // start in with their usage limits, the notice before a banked reset
-// expires and placement, when its idle agents settle, the resources its
+// expires and placement, when its idle agents settle and when a workflow
+// run that may go on without its agents shows as quiet, the resources its
 // agents get (how long an idle agent keeps its CLI running, how much of
 // each agent's timeline its `maxd` keeps, and on a Mac when it keeps the
 // Mac awake), how it fits pictures for agents, whether its terminals mark
@@ -84,6 +85,13 @@ import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/setup-tokens";
 import { knowsShellIntegration } from "@maxhq/shared/settings/shell-integration";
 import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
+import {
+	DEFAULT_QUIET_MINUTES,
+	MAX_QUIET_MINUTES,
+	quietInRange,
+	WORKFLOW_QUIET_WORDS,
+	workflowQuietOptions,
+} from "@maxhq/shared/settings/workflow-quiet";
 import { picksWindowsShell } from "@maxhq/shared/settings/windows-shell";
 import { offersSkills, skillLibrary } from "@maxhq/shared/skills/library";
 import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
@@ -109,6 +117,7 @@ import {
 import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
 import { CompactAtDefaultRows, EffortDefaultRows } from "./effort-defaults";
 import { GitlabReadsCard, gitlabReadsTerms } from "./gitlab-reads";
+import { minutes, PresetPick, ResetRow } from "./prompts-settings";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
 import { PictureRows, pictureTerms } from "./picture-fit";
@@ -143,6 +152,7 @@ type Part =
 	| "tokens"
 	| "pictures"
 	| "gitlab"
+	| "workflow-quiet"
 	| AgentLimitsPart;
 
 /**
@@ -270,6 +280,8 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Snooze at the limit"),
 				translate("Agent status"),
 				translate("Background commands it didn't mark"),
+				WORKFLOW_QUIET_WORDS.group,
+				WORKFLOW_QUIET_WORDS.quiet,
 			],
 		},
 		{
@@ -733,6 +745,41 @@ const Cards = ({
 								))}
 							</div>
 						</Row>
+					</CardPart>
+					<CardPart
+						title={WORKFLOW_QUIET_WORDS.group}
+						label={translate("Workflow runs on {{name}}", { name: name })}
+						hint={WORKFLOW_QUIET_WORDS.hint}
+					>
+						<Row
+							title={WORKFLOW_QUIET_WORDS.quiet}
+							sub={why.workflowQuiet ?? WORKFLOW_QUIET_WORDS.quietHint}
+						>
+							<PresetPick
+								label={WORKFLOW_QUIET_WORDS.quiet}
+								value={shown.workflow_quiet_minutes}
+								options={workflowQuietOptions(shown.workflow_quiet_minutes)}
+								custom={minutes(1, MAX_QUIET_MINUTES)}
+								onPick={(value) =>
+									void save("workflow-quiet", {
+										workflow_quiet_minutes: quietInRange(value),
+									})
+								}
+								disabled={why.workflowQuiet !== null}
+							/>
+						</Row>
+						<ResetRow
+							note={noteFor("workflow-quiet")}
+							disabled={
+								why.workflowQuiet !== null ||
+								shown.workflow_quiet_minutes === DEFAULT_QUIET_MINUTES
+							}
+							onReset={() =>
+								void save("workflow-quiet", {
+									workflow_quiet_minutes: DEFAULT_QUIET_MINUTES,
+								})
+							}
+						/>
 					</CardPart>
 				</Section>
 			) : null}

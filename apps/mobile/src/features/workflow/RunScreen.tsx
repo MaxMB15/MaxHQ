@@ -11,11 +11,11 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import type { AgentId, NodeShape, NodeState, RunKey } from "@maxhq/shared/bindings";
+import type { AgentId, NodeShape, NodeState, RunKey, WorkflowRun } from "@maxhq/shared/bindings";
 import { formatNumber } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { badgeTone } from "@maxhq/shared/workflow/glyphs";
-import { leadOf, runAt } from "@maxhq/shared/workflow/select";
+import { leadOf, runAt, runStallText, runStatus } from "@maxhq/shared/workflow/select";
 import {
 	useRunHeader,
 	useRunLoad,
@@ -49,6 +49,17 @@ type Part = "steps" | "timeline";
 const Timeline = (props: Omit<Parameters<typeof RunTimeline>[0], "now">) => {
 	const now = useNow(5000);
 	return <RunTimeline {...props} now={now} />;
+};
+
+/**
+ * What a run whose agents stopped, or that went quiet, says, with its own
+ * clock too. The run's file can still say it's busy.
+ */
+const StallNote = ({ run }: { run: WorkflowRun }) => {
+	const said = runStallText(run, useNow(30_000));
+	return said === null ? null : (
+		<Text style={[styles.notice, { color: color.mutedForeground }]}>{said}</Text>
+	);
 };
 
 export const RunScreen = ({ navigation, route }: ScreenProps<"Run">) => {
@@ -135,7 +146,14 @@ export const RunScreen = ({ navigation, route }: ScreenProps<"Run">) => {
 						onPress={() => openAgent(lead)}
 						style={({ pressed }) => [styles.lead, pressed && styles.pressed]}
 					>
-						{header ? <NodeGlyph status={header.status} decorative /> : null}
+						{header ? (
+							<NodeGlyph
+								// The run's file can still say it's busy after its
+								// agents stopped, which the device tells apart.
+								status={run?.stall && !run.done ? runStatus(run) : header.status}
+								decorative
+							/>
+						) : null}
 						<Text style={styles.leadKey}>{t("Lead")}</Text>
 						<Text numberOfLines={1} style={styles.leadTitle}>
 							{leadTitle}
@@ -158,6 +176,7 @@ export const RunScreen = ({ navigation, route }: ScreenProps<"Run">) => {
 						{load.notice.text}
 					</Text>
 				) : null}
+				{run ? <StallNote run={run} /> : null}
 				<Tabs<Part>
 					tabs={[
 						{ value: "steps", label: t("Steps") },

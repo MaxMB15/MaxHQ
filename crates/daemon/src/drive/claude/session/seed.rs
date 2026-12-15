@@ -13,6 +13,9 @@ use std::path::Path;
 use maxhq_protocol::timeline::{ItemBody, ItemId, TimelineItem};
 use serde_json::Value;
 
+use maxhq_core::names;
+
+use super::ends::Ends;
 use super::{ClaudeSession, TITLE_CHARS};
 use crate::drive::claude::convo::Convo;
 use crate::drive::claude::history;
@@ -40,6 +43,8 @@ pub enum Later {
 struct Seeded {
     convo: Convo,
     last_turn: LastTurn,
+    /// How the transcript's sub-agents ended.
+    ends: Ends,
     /// The items from the transcript that didn't go out live, or none
     /// when there's no transcript.
     older: Option<Vec<TimelineItem>>,
@@ -56,10 +61,12 @@ impl ClaudeSession {
         let config_dir = self.login.config_dir.clone();
         let session = session.to_owned();
         fx.jobs.push(Job::new(move || {
-            let older = seed(&config_dir, &session, &mut convo, &mut last_turn);
+            let mut ends = Ends::default();
+            let older = seed(&config_dir, &session, &mut convo, &mut last_turn, &mut ends);
             Box::new(Seeded {
                 convo,
                 last_turn,
+                ends,
                 older,
             }) as JobDone
         }));
@@ -89,10 +96,12 @@ impl ClaudeSession {
                 let Seeded {
                     convo,
                     last_turn,
+                    ends,
                     older,
                 } = *seeded;
                 self.convo = convo;
                 self.last_turn = last_turn;
+                self.take_ends(&ends);
                 if let Some(older) = older {
                     self.seeded(older, fx);
                 }
@@ -125,6 +134,20 @@ impl ClaudeSession {
         })
     }
 
+    /// Takes in how the transcript's sub-agents ended. Each one whose last
+    /// notification says it ended is told as ended, unless the driver shows
+    /// it now. One that went on since says so in its own files, which the
+    /// hub checks.
+    fn take_ends(&mut self, ends: &Ends) {
+        self.agent_tasks.extend(ends.agents.iter().cloned());
+        for (task, at) in ends.ended() {
+            let agent = names::subagent(self.lead(), task);
+            if !self.subs.contains_key(&agent) {
+                self.ended.push((agent, at));
+            }
+        }
+    }
+
     /// Takes in the `older` items the seed found.
     fn seeded(&mut self, older: Vec<TimelineItem>, fx: &mut Effects) {
         self.join_tool_turns();
@@ -153,6 +176,7 @@ fn seed(
     session: &str,
     convo: &mut Convo,
     last_turn: &mut LastTurn,
+    ends: &mut Ends,
 ) -> Option<Vec<TimelineItem>> {
     let known: HashSet<ItemId> = convo.book.items().map(|item| item.id.clone()).collect();
     convo.book.set_quiet(true);
@@ -161,6 +185,7 @@ fn seed(
         {
             last_turn.read_line(line, true);
         }
+        ends.read(record);
     };
     let older = history::seed(config_dir, session, convo, lead).map(|()| {
         convo

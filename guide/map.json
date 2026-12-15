@@ -639,7 +639,9 @@
         "Auto-settle after",
         "Snooze at the limit",
         "Agent status",
-        "Background commands it didn't mark"
+        "Background commands it didn't mark",
+        "Workflow runs",
+        "Show a run as quiet after"
       ],
       "title": "Inbox"
     },

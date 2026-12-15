@@ -13,8 +13,8 @@ use maxhq_protocol::ids::{AgentId, DeviceId, ProjectId};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::workflow::{
     AttemptSpan, Badge, DetailList, EdgeShape, GroupShape, Link, LoopState, NodeDetail, NodeShape,
-    NodeState, NodeStatus, Progress, RunHeader, RunKey, RunNotice, RunShape, RunSnapshot, Tone,
-    WorkflowRun,
+    NodeState, NodeStatus, Progress, RunHeader, RunKey, RunNotice, RunShape, RunSnapshot, RunStall,
+    Tone, WorkflowRun,
 };
 use serde_json::{json, Map, Value as Json};
 use sha2::{Digest, Sha256};
@@ -35,6 +35,10 @@ use crate::load::local_url;
 const QUIET: Duration = Duration::from_secs(10 * 60);
 /// How often a run file that doesn't parse is read again before giving up.
 const RETRIES: u32 = 3;
+/// How long after its leads last did anything a run may still change and
+/// count as theirs. A lead's turn often ends just after a script it ran
+/// wrote the run, and a change later than this came from something else.
+const LEADS_SLACK: Duration = Duration::from_secs(60);
 
 /// Where a run's state comes from.
 #[derive(Clone, Debug)]
@@ -74,6 +78,71 @@ pub struct Run {
     header: Vec<Badge>,
     last_activity: Option<Timestamp>,
     last: Option<RunSnapshot>,
+    /// Who worked on it as of the last derive.
+    drive: Drive,
+}
+
+/// Who works on a run, which says whether one that hasn't finished still
+/// runs. See [`stall`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drive {
+    /// Whether it has leads at all, counting ones that went.
+    pub led: bool,
+    /// Whether a lead, or an agent on one of its nodes, is busy or waits
+    /// for you now.
+    pub working: bool,
+    /// When its leads last did anything, of those still known.
+    pub leads_last: Option<Timestamp>,
+}
+
+impl Drive {
+    /// Who works on a run led by `leads`, with `bound` on its nodes, as
+    /// `facts` have them.
+    pub fn of<'a>(
+        leads: &[AgentId],
+        bound: impl IntoIterator<Item = &'a AgentId>,
+        facts: &[AgentFacts],
+    ) -> Self {
+        let state = |id: &AgentId| facts.iter().find(|f| f.id == *id).map(|f| f.state);
+        let works =
+            |id: &AgentId| matches!(state(id), Some(AgentState::Busy | AgentState::Waiting));
+        Self {
+            led: !leads.is_empty(),
+            working: leads.iter().any(works) || bound.into_iter().any(works),
+            leads_last: leads
+                .iter()
+                .filter_map(|id| facts.iter().find(|f| f.id == *id))
+                .filter_map(|f| f.last_write.or(f.started))
+                .max(),
+        }
+    }
+}
+
+/// Why `run`, which hasn't finished, no longer runs as of `now`, or none
+/// while it does. One that waits for you, or that a lead or an agent on
+/// a node works on, runs. One whose leads all stopped, ended or went
+/// stopped with them, unless it changed after they last did anything:
+/// then something else moves it, as it does a run with no leads at all,
+/// and it goes quiet once it hasn't changed for `quiet`, if that's set.
+pub fn stall(
+    run: &WorkflowRun,
+    drive: Drive,
+    now: Timestamp,
+    quiet: Option<Duration>,
+) -> Option<RunStall> {
+    if run.done || run.needs_you || drive.working {
+        return None;
+    }
+    let slack = LEADS_SLACK.as_millis() as u64;
+    let moved_on = match (run.last_activity, drive.leads_last) {
+        (Some(changed), Some(leads)) => changed.0 > leads.0.saturating_add(slack),
+        _ => false,
+    };
+    if drive.led && !moved_on {
+        return Some(RunStall::Stopped);
+    }
+    let (quiet, changed) = (quiet?, run.last_activity?);
+    (now.0.saturating_sub(changed.0) >= quiet.as_millis() as u64).then_some(RunStall::Quiet)
 }
 
 impl Run {
@@ -114,6 +183,7 @@ impl Run {
             header: Vec::new(),
             last_activity: None,
             last: None,
+            drive: Drive::default(),
         }
     }
 
@@ -382,10 +452,20 @@ impl Run {
         self.doc = Some(doc);
         self.facts = run;
         self.rows = rows;
+        // A run whose leads you deleted can't bind them any more, but it
+        // had leads all the same, so it stopped rather than went quiet.
+        let led = self.drive.led;
+        self.drive = Drive::of(&binding.orchestrators, bound.values().flatten(), &facts);
+        self.drive.led |= led;
         self.orchestrator = orchestrator;
         self.orchestrators = binding.orchestrators;
         self.last = Some(snapshot.clone());
         snapshot
+    }
+
+    /// Who worked on the run as of the last derive.
+    pub fn drive(&self) -> Drive {
+        self.drive
     }
 
     /// The run as the view lists it, as of the last derive.
@@ -569,6 +649,7 @@ pub fn summarize(
         done,
         failed: last.header.status == NodeStatus::Failed,
         agents,
+        stall: None,
     }
 }
 
@@ -1587,6 +1668,139 @@ loops:
         assert_eq!(test.agents, vec![second]);
         assert_eq!(test.attempts[0].agent, Some(first));
         assert_eq!(test.attempts[1].agent, Some(second));
+    }
+
+    /// A run that hasn't finished, as the view lists it, last changed at
+    /// `changed` milliseconds.
+    fn listed(changed: Option<u64>) -> WorkflowRun {
+        let key = RunKey {
+            device: DeviceId::derive("d"),
+            project: ProjectId::derive("p"),
+            workflow: "example".into(),
+            run: "r1".into(),
+        };
+        WorkflowRun {
+            id: key.id(),
+            key,
+            label: "Example run".into(),
+            progress: Progress { done: 1, total: 3 },
+            current: vec!["a".into()],
+            needs_you: false,
+            orchestrators: Vec::new(),
+            last_activity: changed.map(Timestamp),
+            done: false,
+            failed: false,
+            agents: Vec::new(),
+            stall: None,
+        }
+    }
+
+    const MINUTE: u64 = 60_000;
+    const HOUR: Option<Duration> = Some(Duration::from_secs(60 * 60));
+
+    #[test]
+    fn a_run_stops_with_its_leads_unless_something_moved_it_since() {
+        let stopped = Drive {
+            led: true,
+            working: false,
+            leads_last: Some(Timestamp(2 * MINUTE)),
+        };
+        let at = |ms| Timestamp(ms);
+        let run = listed(Some(MINUTE));
+        assert_eq!(
+            stall(&run, stopped, at(3 * MINUTE), HOUR),
+            Some(RunStall::Stopped)
+        );
+        let working = Drive {
+            working: true,
+            ..stopped
+        };
+        assert_eq!(stall(&run, working, at(3 * MINUTE), HOUR), None);
+        // A lead you deleted is known no more, and drives nothing.
+        let deleted = Drive {
+            leads_last: None,
+            ..stopped
+        };
+        assert_eq!(
+            stall(&run, deleted, at(3 * MINUTE), HOUR),
+            Some(RunStall::Stopped)
+        );
+        // A script the lead ran writes the run just before its turn ends.
+        let written_late = listed(Some(2 * MINUTE + MINUTE / 2));
+        assert_eq!(
+            stall(&written_late, stopped, at(3 * MINUTE), HOUR),
+            Some(RunStall::Stopped)
+        );
+        // Something else moves it after the lead stopped, so it runs on
+        // until it's quiet for the hour.
+        let moved_on = listed(Some(10 * MINUTE));
+        assert_eq!(stall(&moved_on, stopped, at(11 * MINUTE), HOUR), None);
+        assert_eq!(
+            stall(&moved_on, stopped, at(70 * MINUTE), HOUR),
+            Some(RunStall::Quiet)
+        );
+        assert_eq!(stall(&moved_on, stopped, at(70 * MINUTE), None), None);
+
+        let done = WorkflowRun {
+            done: true,
+            ..listed(Some(MINUTE))
+        };
+        assert_eq!(stall(&done, stopped, at(3 * MINUTE), HOUR), None);
+        let waits = WorkflowRun {
+            needs_you: true,
+            ..listed(Some(MINUTE))
+        };
+        assert_eq!(stall(&waits, stopped, at(3 * MINUTE), HOUR), None);
+    }
+
+    #[test]
+    fn a_run_no_agent_leads_goes_quiet_after_the_quiet_period() {
+        let alone = Drive::default();
+        let run = listed(Some(MINUTE));
+        let at = |ms| Timestamp(ms);
+        assert_eq!(stall(&run, alone, at(60 * MINUTE), HOUR), None);
+        assert_eq!(
+            stall(&run, alone, at(61 * MINUTE), HOUR),
+            Some(RunStall::Quiet)
+        );
+        assert_eq!(stall(&run, alone, at(600 * MINUTE), None), None, "never");
+        assert_eq!(stall(&listed(None), alone, at(600 * MINUTE), HOUR), None);
+    }
+
+    #[test]
+    fn the_drive_follows_the_leads_and_the_agents_on_nodes() {
+        let mut files = MemFiles::default();
+        files.put(
+            FILE,
+            "nodes: [{ id: a, status: busy }, { id: b, status: queued }]",
+        );
+        let desc = descriptor("bind: { node: [{ title: '^(?<node>\\w+)$' }] }\n");
+        let mut agents = FakeAgents::default();
+        let lead = agents.add("lead", None);
+        let a = agents.add("a", Some(lead));
+        agents.wrote(lead, 5 * MINUTE, false);
+        let mut run = new_run();
+        run.derive(&desc, &files, &agents);
+        assert!(run.drive().led);
+        assert!(run.drive().working, "the lead works on it");
+        agents.state(lead, AgentState::Idle);
+        run.derive(&desc, &files, &agents);
+        assert!(run.drive().working, "the agent on a does");
+        agents.state(a, AgentState::Gone);
+        run.derive(&desc, &files, &agents);
+        assert_eq!(
+            run.drive(),
+            Drive {
+                led: true,
+                working: false,
+                leads_last: Some(Timestamp(5 * MINUTE)),
+            }
+        );
+        let listed = run.summary().unwrap();
+        assert_eq!(
+            stall(&listed, run.drive(), Timestamp(6 * MINUTE), HOUR),
+            Some(RunStall::Stopped)
+        );
     }
 
     #[test]

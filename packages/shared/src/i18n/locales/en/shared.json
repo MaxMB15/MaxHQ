@@ -2209,5 +2209,11 @@
 	"Phones may approve": "Phones may approve",
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.",
 	"Keep a finished run's card": "Keep a finished run's card",
-	"After you answer, the card follows the run. This is how long it stays once the run ends.": "After you answer, the card follows the run. This is how long it stays once the run ends."
+	"After you answer, the card follows the run. This is how long it stays once the run ends.": "After you answer, the card follows the run. This is how long it stays once the run ends.",
+	"No updates since {{when}}": "No updates since {{when}}",
+	", stopped": ", stopped",
+	", no recent updates": ", no recent updates",
+	"Workflow runs": "Workflow runs",
+	"Show a run as quiet after": "Show a run as quiet after",
+	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once."
 }

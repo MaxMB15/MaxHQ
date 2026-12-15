@@ -59,6 +59,8 @@ pub struct Task {
     /// What it was started to do, which progress repeats while it has
     /// nothing newer to say.
     pub description: Option<String>,
+    /// Whether it's a sub-agent, shown as an agent of its own or not.
+    pub agent: bool,
 }
 
 /// How a task ended, from its status.
@@ -140,12 +142,16 @@ impl ClaudeSession {
             sub = Some(agent);
         }
         let description = text(line, "description").map(str::to_owned);
+        if is_agent {
+            self.agent_tasks.insert(task.to_owned());
+        }
         self.tasks.insert(
             task.to_owned(),
             Task {
                 tool_use_id,
                 sub,
                 description,
+                agent: is_agent,
             },
         );
     }
@@ -162,10 +168,16 @@ impl ClaudeSession {
                 .get(call)
                 .is_some_and(|tool| tool.state != ToolState::Ended)
         {
+            let agent = self
+                .convo
+                .tools
+                .get(call)
+                .is_some_and(|tool| tools::is_subagent(&tool.name));
             let known = Task {
                 tool_use_id: Some(call.to_owned()),
                 sub: None,
                 description: None,
+                agent,
             };
             self.tasks.insert(task.to_owned(), known);
         }
@@ -218,10 +230,15 @@ impl ClaudeSession {
     }
 
     /// Ends a task, on its item and, for a sub-agent, its agent. A command
-    /// still in the foreground waits for its result instead.
-    fn task_ended(&mut self, task: &str, status: ItemStatus, summary: Option<&str>, at: Timestamp) {
-        self.marked.remove(task);
-        let Some(task) = self.tasks.remove(task) else {
+    /// still in the foreground waits for its result instead. A sub-agent
+    /// the driver never showed, such as one that started before a restart,
+    /// is told as ended, since its files can still read as running.
+    fn task_ended(&mut self, id: &str, status: ItemStatus, summary: Option<&str>, at: Timestamp) {
+        self.marked.remove(id);
+        let Some(task) = self.tasks.remove(id) else {
+            if self.agent_tasks.contains(id) {
+                self.ended.push((names::subagent(self.lead(), id), at));
+            }
             return;
         };
         self.drop_progress(&task);
@@ -256,6 +273,8 @@ impl ClaudeSession {
         }
         if let Some(sub) = task.sub {
             self.sub_done(sub);
+        } else if task.agent {
+            self.ended.push((names::subagent(self.lead(), id), at));
         }
     }
 

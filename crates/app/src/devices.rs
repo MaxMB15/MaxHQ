@@ -4578,6 +4578,7 @@ pub(crate) mod tests {
             actions: Default::default(),
             run_gates: Default::default(),
             gitlab: Default::default(),
+            workflow_quiet_minutes: 60,
         }
     }
 
@@ -4727,6 +4728,7 @@ pub(crate) mod tests {
                 actions: Default::default(),
                 run_gates: Default::default(),
                 gitlab: Default::default(),
+                workflow_quiet_minutes: 60,
             }),
         };
         act(settings("nl")).unwrap();
@@ -5353,6 +5355,7 @@ pub(crate) mod tests {
             done: false,
             failed: false,
             agents: agents.iter().map(|name| AgentId::derive(name)).collect(),
+            stall: None,
         })
     }
 
