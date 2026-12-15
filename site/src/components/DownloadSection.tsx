@@ -2,12 +2,11 @@
 // Copyright (c) 2026 Max Boksem
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { Detected } from "../../lib/detect";
-import { SYSTEMS, type Arch, type FileKind, type System } from "../../lib/files";
-import type { FileView, ReleaseView } from "../../lib/home";
-import { useI18n, type Translate } from "../../lib/i18n";
-import { releasesUrl, repoUrl, useSite } from "../../lib/site";
-import { SectionHead } from "./SectionHead";
+import type { Detected } from "../lib/detect";
+import { SYSTEMS, type Arch, type FileKind, type System } from "../lib/files";
+import { suggestedArch, type FileView, type ReleaseView } from "../lib/home";
+import { useI18n, type Translate } from "../lib/i18n";
+import { buildUrl, releasesUrl, useSite } from "../lib/site";
 
 export const SYSTEM_NAMES: Record<System, string> = {
 	macos: "macOS",
@@ -17,21 +16,8 @@ export const SYSTEM_NAMES: Record<System, string> = {
 	android: "Android",
 };
 
-const CHECK_COMMAND = "shasum -a 256 -c SHA256SUMS --ignore-missing";
-
 const filesOf = (release: ReleaseView, system: System): FileView[] =>
 	system === "iphone" ? [] : release.files[system];
-
-/**
- * The architecture to put first on a system's panel: the visitor's own when
- * the browser told us, else the one most people on that system have.
- */
-const suggestedArch = (system: System, detected: Detected | null): Arch =>
-	detected?.system === system && detected.arch
-		? detected.arch
-		: system === "macos"
-			? "arm64"
-			: "x64";
 
 /** Whether the browser said enough to call a file the visitor's own. */
 const isYours = (system: System, arch: Arch | null, detected: Detected | null): boolean =>
@@ -62,9 +48,9 @@ const Card = ({ children, soon = false }: { children: ReactNode; soon?: boolean 
 
 const CardHead = ({ title, note, chip }: { title: string; note?: string; chip?: string }) => (
 	<div style={{ display: "flex", alignItems: "center", gap: "6px 12px", flexWrap: "wrap" }}>
-		<h3 className="h" style={{ fontSize: 22, fontStretch: "108%" }}>
+		<h2 className="h" style={{ fontSize: 22, fontStretch: "108%" }}>
 			{title}
-		</h3>
+		</h2>
 		{note ? <span className="small">{note}</span> : null}
 		{chip ? (
 			<span className="chip" style={{ marginLeft: "auto" }}>
@@ -123,22 +109,39 @@ const FileRow = ({
 	</div>
 );
 
-const SoonCard = ({ title, body, files }: { title: string; body: string; files?: string }) => {
+/** The links a system without files offers instead: earlier releases, and the source. */
+const ElsewhereLinks = ({ releases }: { releases: string }) => {
 	const { t } = useI18n();
 	const site = useSite();
 	return (
+		<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+			<a className="btn btn-s btn-sm" href={releasesUrl(site)}>
+				{releases}
+			</a>
+			<a className="btn btn-s btn-sm" href={buildUrl(site)}>
+				{t("Build from source")}
+			</a>
+		</div>
+	);
+};
+
+/**
+ * A desktop system the latest release has no files for. Every release ships
+ * all three, so this shows only when one failed to upload.
+ */
+const MissingCard = ({ system }: { system: System }) => {
+	const { t } = useI18n();
+	const os = SYSTEM_NAMES[system];
+	return (
 		<Card soon>
-			<CardHead title={title} chip={t("Coming soon")} />
-			<p style={{ margin: 0, color: "#b8c0cc" }}>{body}</p>
-			{files ? <span className="mono small">{files}</span> : null}
-			<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-				<a className="btn btn-s btn-sm" href={releasesUrl(site)}>
-					{t("Watch releases on GitHub")}
-				</a>
-				<a className="btn btn-s btn-sm" href={`${repoUrl(site)}#build`}>
-					{t("Build from source")}
-				</a>
-			</div>
+			<CardHead title={os} />
+			<p style={{ margin: 0, color: "#b8c0cc" }}>
+				{t(
+					"The latest release has no files for {{os}}. An earlier release on GitHub may have them, or you can build MaxHQ from source.",
+					{ os }
+				)}
+			</p>
+			<ElsewhereLinks releases={t("All releases")} />
 		</Card>
 	);
 };
@@ -146,19 +149,12 @@ const SoonCard = ({ title, body, files }: { title: string; body: string; files?:
 const MacPanel = ({ release, detected }: { release: ReleaseView; detected: Detected | null }) => {
 	const { t } = useI18n();
 	const files = release.files.macos;
-	if (!files.length) {
-		return (
-			<SoonCard
-				title="macOS"
-				body={t("Arrives with the next release. Until then you can build it from source.")}
-			/>
-		);
-	}
+	if (!files.length) return <MissingCard system="macos" />;
 	const suggested = suggestedArch("macos", detected);
 	return (
 		<div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
 			{/* The tabs name the panel; this heading names it when the page shows every panel without its script. */}
-			<h3 className="sr-only panel-title">macOS</h3>
+			<h2 className="sr-only panel-title">macOS</h2>
 			<div
 				style={{
 					display: "grid",
@@ -231,17 +227,7 @@ const WindowsPanel = ({
 }) => {
 	const { t } = useI18n();
 	const files = release.files.windows;
-	if (!files.length) {
-		return (
-			<SoonCard
-				title="Windows"
-				body={t(
-					"Windows builds arrive with the next release. Windows 10 or later. The setup installs for your user alone and needs no admin rights. It has no code signature yet, so SmartScreen warns the first time: choose More info, then Run anyway. WSL distributions show up as devices of their own."
-				)}
-				files="MaxHQ_x64-setup.exe · MaxHQ_x64.msi · MaxHQ_aarch64-setup.exe · MaxHQ_aarch64.msi"
-			/>
-		);
-	}
+	if (!files.length) return <MissingCard system="windows" />;
 	const suggested = suggestedArch("windows", detected);
 	const setups = files.filter((f) => f.kind === "setup");
 	const msis = files.filter((f) => f.kind === "msi");
@@ -314,17 +300,7 @@ const WindowsPanel = ({
 const LinuxPanel = ({ release, detected }: { release: ReleaseView; detected: Detected | null }) => {
 	const { t } = useI18n();
 	const files = release.files.linux;
-	if (!files.length) {
-		return (
-			<SoonCard
-				title="Linux"
-				body={t(
-					"The Linux desktop app arrives with the next release, as an AppImage, a .deb and an .rpm for x64 and arm64. It needs the glibc of Ubuntu 22.04 or newer. Running agents on a Linux server already works today: the app copies maxd there over SSH, nothing to install."
-				)}
-				files="MaxHQ_x64.AppImage · .deb · .rpm · MaxHQ_aarch64.AppImage · .deb · .rpm"
-			/>
-		);
-	}
+	if (!files.length) return <MissingCard system="linux" />;
 	const suggested = suggestedArch("linux", detected);
 	const arches = (["x64", "arm64"] as const).filter((arch) => files.some((f) => f.arch === arch));
 	return (
@@ -370,6 +346,9 @@ const LinuxPanel = ({ release, detected }: { release: ReleaseView; detected: Det
 				);
 			})}
 			<p className="small" style={{ margin: 0 }}>
+				{t(
+					"The AppImage runs on most distributions without installing. The .deb is for Debian and Ubuntu, the .rpm for Fedora and RHEL."
+				)}{" "}
 				<ReleaseLinks release={release} />
 			</p>
 		</Card>
@@ -387,13 +366,15 @@ const AndroidPanel = ({
 	const files = release.files.android;
 	if (!files.length) {
 		return (
-			<SoonCard
-				title="Android"
-				body={t(
-					"The Android app arrives with a coming release, for Android 7.0 or later. Push notifications need a build with your own Firebase project, so the release APK has none yet."
-				)}
-				files="MaxHQ.apk"
-			/>
+			<Card soon>
+				<CardHead title="Android" chip={t("Coming soon")} />
+				<p style={{ margin: 0, color: "#b8c0cc" }}>
+					{t(
+						"No release carries the APK yet, so for now you build it from source. It runs on Android 7.0 or later, and push notifications need a build with your own Firebase project."
+					)}
+				</p>
+				<ElsewhereLinks releases={t("Watch releases on GitHub")} />
+			</Card>
 		);
 	}
 	return (
@@ -433,90 +414,24 @@ const IphonePanel = () => {
 	);
 };
 
-/** The maxd builds and checksums: rarely needed, so they stay folded away. */
-const OtherFiles = ({ release }: { release: ReleaseView }) => {
-	const { t } = useI18n();
-	if (!release.daemons.length && !release.checksums) return null;
-	return (
-		<details className="card" style={{ padding: "4px 24px", maxWidth: 820 }}>
-			<summary
-				style={{
-					cursor: "pointer",
-					color: "#e8ecf2",
-					minHeight: 48,
-					display: "flex",
-					alignItems: "center",
-					fontWeight: 600,
-				}}
-			>
-				{t("Other files")}
-			</summary>
-			<div
-				style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 0 20px" }}
-			>
-				{release.daemons.length ? (
-					<div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-						<span style={{ color: "#c9d0da", fontSize: 15 }}>
-							{t(
-								"maxd for Linux. The app copies it to your machines itself, so you only need it to set one up by hand."
-							)}
-						</span>
-						<ul
-							className="mono small"
-							style={{
-								margin: 0,
-								padding: 0,
-								listStyle: "none",
-								display: "flex",
-								flexDirection: "column",
-								gap: 4,
-							}}
-						>
-							{release.daemons.map((file) => (
-								<li key={file.name} style={{ overflowWrap: "anywhere" }}>
-									<a href={file.url}>{file.name}</a> · {file.size}
-								</li>
-							))}
-						</ul>
-					</div>
-				) : null}
-				{release.checksums ? (
-					<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-						<span style={{ color: "#c9d0da", fontSize: 15 }}>
-							<a href={release.checksums.url}>SHA256SUMS</a>{" "}
-							{t(
-								"lists a checksum for every file. To check a download, run this in the folder you saved it to:"
-							)}
-						</span>
-						<code
-							className="mono"
-							style={{
-								fontSize: 13,
-								color: "#e8ecf2",
-								background: "#0b0e12",
-								border: "1px solid #1c2129",
-								borderRadius: 8,
-								padding: "8px 12px",
-								overflowX: "auto",
-								whiteSpace: "nowrap",
-							}}
-						>
-							{CHECK_COMMAND}
-						</code>
-					</div>
-				) : null}
-			</div>
-		</details>
-	);
-};
-
-const tagOf = (release: ReleaseView, system: System, t: Translate): string =>
-	system === "iphone" ? t("beta") : filesOf(release, system).length ? release.tag : t("soon");
+/**
+ * The tab's tag: the release for a system with files, beta for the iPhone,
+ * soon for Android until its APK ships, and nothing for a desktop system a
+ * release lacks.
+ */
+const tagOf = (release: ReleaseView, system: System, t: Translate): string | null =>
+	system === "iphone"
+		? t("beta")
+		: filesOf(release, system).length
+			? release.tag
+			: system === "android"
+				? t("soon")
+				: null;
 
 /**
- * The download section: a tab per system, the visitor's own opening first.
- * The prerendered page opens macOS; once the script knows the system it
- * switches, unless the reader already picked a tab.
+ * A tab per system, the visitor's own opening first. The prerendered page
+ * opens macOS; once the script knows the system it switches, unless the
+ * reader already picked a tab.
  */
 export const DownloadSection = ({
 	release,
@@ -557,7 +472,6 @@ export const DownloadSection = ({
 		choose(next, true);
 	};
 
-	const version = release.tag.replace(/^v/, "");
 	const panels: Record<System, ReactNode> = {
 		macos: <MacPanel release={release} detected={detected} />,
 		windows: <WindowsPanel release={release} detected={detected} />,
@@ -567,61 +481,51 @@ export const DownloadSection = ({
 	};
 
 	return (
-		<section id="download" aria-labelledby="download-title" style={{ padding: "112px 0" }}>
-			<div className="wrap" style={{ display: "flex", flexDirection: "column", gap: 32 }}>
-				<SectionHead id="download-title" eyebrow={t("Download")} title={t("Get MaxHQ")}>
-					<p className="lede">
-						{t(
-							"Version {{version}}, released {{date}}. The app checks for updates itself, and adds maxd to your Linux machines for you.",
-							{ version, date: release.date }
-						)}
-					</p>
-				</SectionHead>
-				<div
-					role="tablist"
-					aria-label={t("Systems")}
-					style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
-				>
-					{SYSTEMS.map((system) => {
-						const on = system === selected;
-						const empty = system !== "iphone" && !filesOf(release, system).length;
-						return (
-							<button
-								key={system}
-								ref={(el) => {
-									tabs.current[system] = el;
-								}}
-								type="button"
-								role="tab"
-								id={`tab-${system}`}
-								aria-controls={`panel-${system}`}
-								aria-selected={on}
-								tabIndex={on ? 0 : -1}
-								className={`tab${empty ? " dim" : ""}`}
-								onClick={() => choose(system)}
-								onKeyDown={onKey}
-							>
-								{SYSTEM_NAMES[system]}
-								<span className="tag">{tagOf(release, system, t)}</span>
-							</button>
-						);
-					})}
-				</div>
-				{SYSTEMS.map((system) => (
-					<div
-						key={system}
-						role="tabpanel"
-						id={`panel-${system}`}
-						aria-labelledby={`tab-${system}`}
-						hidden={system !== selected}
-						// The iPhone panel has nothing to focus, so the panel itself takes focus.
-						tabIndex={system === "iphone" ? 0 : undefined}
-					>
-						{panels[system]}
-					</div>
-				))}
-				<OtherFiles release={release} />
+		<div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+			<div
+				role="tablist"
+				aria-label={t("Systems")}
+				style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+			>
+				{SYSTEMS.map((system) => {
+					const on = system === selected;
+					const empty = system !== "iphone" && !filesOf(release, system).length;
+					const tag = tagOf(release, system, t);
+					return (
+						<button
+							key={system}
+							ref={(el) => {
+								tabs.current[system] = el;
+							}}
+							type="button"
+							role="tab"
+							id={`tab-${system}`}
+							aria-controls={`panel-${system}`}
+							aria-selected={on}
+							tabIndex={on ? 0 : -1}
+							className={`tab${empty ? " dim" : ""}`}
+							onClick={() => choose(system)}
+							onKeyDown={onKey}
+						>
+							{SYSTEM_NAMES[system]}
+							{tag ? <span className="tag">{tag}</span> : null}
+						</button>
+					);
+				})}
 			</div>
-		</section>
+			{SYSTEMS.map((system) => (
+				<div
+					key={system}
+					role="tabpanel"
+					id={`panel-${system}`}
+					aria-labelledby={`tab-${system}`}
+					hidden={system !== selected}
+					// The iPhone panel has nothing to focus, so the panel itself takes focus.
+					tabIndex={system === "iphone" ? 0 : undefined}
+				>
+					{panels[system]}
+				</div>
+			))}
+		</div>
 	);
 };

@@ -101,10 +101,28 @@ Type a trigger in the composer to pick something, and it goes in as a pill the a
 - `@` picks files, folders, agents and notes.
 - `#` picks pull requests and issues. Pasting a GitHub link to one, such as a pull request on owner/repo, turns it into a pill too. In a GitLab project `#` picks merge requests and issues, a pasted link to one on a GitLab a device is signed in to becomes a pill, and so does a project's path with a number typed after it, such as group/sub/app#12.
 - `$` picks skills.
+- `/` as the first word lists the agent's commands. See the next section.
 
 To quote part of a conversation, select the text and choose **Add to chat**.
 
 A message that starts with `!` runs as a shell command instead, and `!!` keeps it from the agent. See [Terminals](terminals.md).
+
+## Use an agent's / commands
+<!-- id: agents-composer/slash-commands -->
+
+Type `/` as the first word of a message to list the commands the agent's CLI offers, such as `/compact` or `/review`. Each row shows the command, what it takes in dim text, such as `[instructions]`, and what it does. A tag says where it comes from: Project, User, Plugin, Skill or MCP. The CLI's own commands have no tag.
+
+1. Type `/` at the start of the message, then part of a command's name or of what it does.
+2. Pick a command. It goes in the box as `/name`, with what it takes shown dimmed until you type.
+3. Type what it takes, if anything, and send.
+
+- Some commands open MaxHQ's own control instead, so MaxHQ and the CLI keep the same setting. `/model` opens the model picker and `/effort` the **Effort** slider, and on Codex `/permissions` opens **Permission mode**.
+- `/clear` on Claude Code and `/new` on Codex open **New agent** in the same project. The CLI's own would start a session the agent doesn't follow.
+- Codex gives MaxHQ no list, so its menu has the commands MaxHQ can run for it: `/model`, `/permissions`, `/review`, `/compact` and `/new`. `/review` alone reviews your uncommitted changes, and with words after it reviews what they ask for.
+- Commands that only work in the CLI's own terminal are left out, and so is one whose control the agent doesn't have, such as `/effort` for a model with no effort levels.
+- Until the agent's CLI has started, the menu borrows the list another agent of the same CLI had in the project, marked **From an earlier session**. With none, it says "Commands show once the agent has started".
+
+The phone's composer lists the same commands.
 
 ## Give an agent control with a pill
 
@@ -139,6 +157,8 @@ Give an agent files, folders or pictures along with your message.
 
 The attachments show above the text, and go with the next message you send. A queued message keeps its attachments.
 
+On a Mac, photos you copy on an iPhone paste into the composer through Universal Clipboard, several at once.
+
 ## Fit pictures for agents
 
 <!-- id: agents-composer/pictures -->
@@ -169,7 +189,7 @@ Click a picture in a conversation to see it whole over the window. It zooms and 
 - Scroll or drag to move around a picture bigger than its frame.
 - Double click to go between fitted and actual size.
 - Press + or - to zoom, 0 to fit it and 1 for actual size.
-- The control in the corner has **Zoom out**, **Actual size**, **Zoom in** and **Zoom to fit**.
+- The control in the corner has **Zoom out**, **Actual size**, **Zoom in** and **Zoom to fit**, then **Save image…** to save it as a file and **Copy image** to put it on the clipboard.
 
 A picture zooms from 10% to 800%.
 
@@ -365,6 +385,39 @@ Press ⌘F in an agent's pane to search its conversation.
 
 The **Next match** and **Previous match** buttons beside the field do the same as Enter and Shift-Enter. To find an agent rather than words inside one, use **Filter** at the top of the sidebar (⌥⌘F).
 
+## Step between your prompts
+<!-- id: agents-composer/prompt-rail -->
+
+A conversation with two or more of your prompts has a rail along its right edge, with a tick for each prompt. The tick of the prompt at the top of the view is longer and colored.
+
+- Click a tick to go to that prompt. Point at one to read how it starts.
+- The small arrows at the rail's ends, **Earlier prompt** and **Later prompt**, step to the prompt before or after. A step back past what's loaded loads the older part of the conversation.
+- With the conversation in focus, not the composer, Option-Up and Option-Down step the same way. Off a Mac, Option is Alt.
+
+Scroll up and a **Jump to latest** pill shows at the bottom. It reads "3 new items" instead when that many came in since. Click it to go back to the end, where the view follows the agent again. Its arrows step between prompts too, next to where you are, such as 4 / 12.
+
+## Copy from a reply
+<!-- id: agents-composer/copy -->
+
+Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard twice: as Markdown, for a composer, a terminal or an editor, and as plain HTML, for a document, a chat or a mail.
+
+- Headings, lists, links, tables and code blocks keep their Markdown. Math comes back as `$...$`, and a Mermaid diagram as its source.
+- A selection inside one code block copies just the code. A formula or a diagram copies whole, even from part of it.
+- A selection that runs past one reply, or one in a message you wrote, copies the way a browser would.
+- To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**. It puts the HTML on the clipboard too.
+- **Copy as Markdown** in the agent's **More** menu copies the whole conversation, and **Export as Markdown…** saves it in a file.
+- **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. See [Settings](settings.md).
+
+## Download a remote agent's files
+<!-- id: agents-composer/download -->
+
+A file an agent on another device shows you, as a file row, an attachment or a picture, has a download button, **Download to this Mac**. It reads Download to this PC on Windows and Download to this computer on Linux.
+
+1. Click the download button. It shows how far it has got, and a click while it runs cancels it.
+2. Once it's done, the button shows the file in Finder, File Explorer on Windows, or its folder on Linux.
+
+Files land in a MaxHQ folder inside your Downloads folder. A download keeps going while you scroll away, pauses while the device's connection is down, and waits when this computer is short of room. One that fails says why, with a button to try again. An agent on this computer has no download buttons, since its files are already here.
+
 ## Open an agent's folder in an editor
 
 <!-- id: agents-composer/open-in -->
@@ -442,6 +495,8 @@ Agents can tie themselves to pull requests and follow them, with no permission n
 - **List your pull requests** lists the ones linked to the agent, with each one's state and checks.
 - **Watch a pull request** wakes the agent when checks fail, all checks pass, comments or reviews arrive, or the pull request conflicts.
 - **Stop watching a pull request** ends that.
+
+In a GitLab project the same tools work on merge requests, and the **More** menu reads **Link a merge request**.
 
 ## Let an agent test on a leased machine
 

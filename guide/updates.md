@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Updates
 
-How to keep the app, maxd on your other devices and their agent CLIs up to date, and how to see which versions you run.
+How to keep the app, the phone app, maxd on your other devices and their agent CLIs up to date, and how to see which versions you run.
 
 ## Update the app
 <!-- id: updates/app -->
@@ -13,7 +13,7 @@ How to keep the app, maxd on your other devices and their agent CLIs up to date,
 
 Settings › Updates shows the app's version and whether a newer one is out. Click Check now to look, and Update now to install it.
 
-1. Open Settings and pick Updates.
+1. Open Settings and find the Updates card, under General.
 2. Read the Version row. It says MaxHQ is up to date, or which version is available.
 3. Click What's new to read about it, then Update now.
 
@@ -80,6 +80,18 @@ A device's Agent CLIs card lists Claude, Codex and Cursor there with their versi
 Each row reads its version, whether a newer one is out, and who installed it with what, such as "Version 2.1.38, 2.1.42 is out. You installed it with npm."
 
 A CLI you installed yourself shows Let MaxHQ update. Turn it on to let MaxHQ update it. When MaxHQ doesn't update one, the row ends "MaxHQ doesn't update it." When you have to update it yourself, the row reads "Update it yourself with" and the command, with Copy command.
+
+## Update the phone app
+<!-- id: updates/phone -->
+
+The phone app looks for a newer build itself. Its About card, in the phone's Settings, shows where that stands.
+
+- Version is the build you run. Newest is the newest release's build for this phone, with when it last looked.
+- When a newer one is out, Newest has Update in TestFlight on an iPhone. On Android it reads Install update when the app can install the new APK itself, and Download update otherwise.
+- Check for updates, Also when the app opens, looks each time the app opens or comes back, at most once an hour. Check now looks at once.
+- A build you made yourself says "This build doesn't look for updates." Build the new version the same way.
+
+A newer build also shows a banner over the agent list, such as "MaxHQ 0.1.12 is ready", with Open, or Install when the app installs the APK itself, and Dismiss, which hides it for that version. When a device's maxd and the phone share no protocol, a banner names the device. "needs a newer app" means update the phone. "runs an older MaxHQ" means update MaxHQ on that device.
 
 ## See which versions you run
 <!-- id: updates/versions -->

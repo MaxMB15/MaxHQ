@@ -4,12 +4,14 @@
 import type { ReactNode } from "react";
 import { ChartCard } from "../components/charts/ChartCard";
 import { Empty } from "../components/Empty";
+import { ArrowIcon } from "../components/icons";
+import { QualityNav } from "../components/QualityNav";
 import { TableScroll } from "../components/TableScroll";
 import { COLORS } from "../lib/chart";
 import { fit } from "../lib/fit";
 import { useI18n, type Translate } from "../lib/i18n";
 import type { CheckState, PackageRow, QualityModel, QualityTile } from "../lib/quality";
-import { assetPath } from "../lib/routes";
+import { assetPath, pathOf } from "../lib/routes";
 
 const LANGUAGE_NAMES = { typescript: "TypeScript", rust: "Rust" } as const;
 
@@ -57,7 +59,7 @@ const Tile = ({ tile }: { tile: QualityTile }) => (
 );
 
 const Packages = ({ rows }: { rows: PackageRow[] }) => {
-	const { t } = useI18n();
+	const { locale, t } = useI18n();
 	return (
 		<Card>
 			<CardTitle
@@ -171,6 +173,10 @@ const Packages = ({ rows }: { rows: PackageRow[] }) => {
 					note={t("Coverage is measured on each merge to main.")}
 				/>
 			)}
+			<a className="guide-link" href={pathOf("coverage", locale)}>
+				{t("Coverage by folder and file")}
+				<ArrowIcon />
+			</a>
 		</Card>
 	);
 };
@@ -306,6 +312,7 @@ export const Quality = ({ quality }: { quality: QualityModel }) => {
 				paddingBottom: 72,
 			}}
 		>
+			<QualityNav page="quality" />
 			<div style={{ display: "flex", gap: 24, alignItems: "end", flexWrap: "wrap" }}>
 				<div
 					style={{

@@ -71,7 +71,7 @@ Pick **Projects** at the top of the sidebar to list your agents by project. A pr
 
 - **Needs you** at the top lists the agents waiting on an answer from you, the longest waiting first.
 - Under each project sit its active agents. Idle agents over a day old fold into an **older** row.
-- A project also shows **Pull requests** when a GitHub App reaches it, and **Notes** when it has notes.
+- A project also shows **Pull requests** once a GitHub App reaches its repository and it has a pull request, open, merged or closed. On GitLab the entry reads **Merge requests**, and needs a device signed in to the project's host. A project shows **Notes** when it has notes.
 - **Hidden projects** at the bottom holds the projects you hid.
 
 Type in **Filter** (⌥⌘F) to narrow the list. Enter opens the first agent it shows, and Esc clears the filter, then leaves it. With an agent in focus, the Up and Down arrows move between agents and Enter opens one.
@@ -87,7 +87,7 @@ MaxHQ builds the project list from where your agents work, so you never add a pr
 
 To start an agent in a folder MaxHQ doesn't know yet, pick **Use a local folder** in the New agent form.
 
-Right-click a project, or click its **⋯** button, for **New agent**, **Pull requests**, **New note**, **Copy to another device…**, **Hide project** and **Project settings…**.
+Right-click a project, or click its **⋯** button, for **New agent**, **Pull requests** (**Merge requests** on GitLab), **New note**, **Copy to another device…**, **Hide project** and **Project settings…**.
 
 ## See your devices
 <!-- id: getting-started/devices -->
@@ -124,9 +124,9 @@ Click the gear at the right of the title bar, or press ⌘,, to open Settings.
 Settings is one page of groups. Click a group in the left column to scroll to it:
 
 - **General**: **Appearance**, **Updates**, **Memory** and **Keyboard**.
-- **Chat and agents**: the **Composer**, **Open in**, **Sidebar** and **Dispatcher**.
-- **Notifications**: alerts, sounds and the badge.
-- **Accounts**: your Claude, Codex, Cursor and GitHub sign-ins on each device.
+- **Chat and agents**: the **Composer**, **Open in**, **Above the conversation**, **Sidebar** and **Dispatcher**.
+- **Notifications**: alerts, sounds, the badge, **Prompts** and **Approvals**.
+- **Accounts**: your Claude, Codex, Cursor, OpenRouter, GitHub and GitLab sign-ins on each device, and **Cursor usage**.
 - **Devices and phones**: a tab for each device's own settings, such as the mode new agents start in, and one for **Phones**.
 - **Permissions**: what agents may do to each other, and access keys for outside tools.
 - **Projects**: each project's defaults and skills.

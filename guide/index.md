@@ -15,7 +15,7 @@ Each page covers one part of MaxHQ in short, task-shaped sections. Start with Ge
 - [Getting started](getting-started.md): what MaxHQ does, a tour of its window, and your first agent.
 - [Agents and the composer](agents-composer.md): starting agents, talking to them, answering them and keeping track of many.
 - [The dispatcher](dispatcher.md): asking for work in plain words, changes it makes and can undo, plans you confirm, and how-to questions.
-- [Projects and workspaces](projects.md): projects, their settings, workspaces in containers and pull requests.
+- [Projects and workspaces](projects.md): projects, their settings, workspaces in containers, pull requests and GitLab merge requests.
 - [Devices and links](devices.md): adding devices, maxd, links between devices and each device's settings.
 - [Local models](local-models.md): Local agents on your own hardware or a server you pick, and the Local models page.
 - [Phones](phones.md): pairing an iPhone or Android phone, what the phone app does and how pushes reach it.
@@ -27,10 +27,10 @@ Each page covers one part of MaxHQ in short, task-shaped sections. Start with Ge
 - [Notifications](notifications.md): alerts, sounds, the app's badge and phone pushes.
 - [Runs that wait for your review](approvals.md): GitHub runs held for your review, such as a release's signing step, and the device that watches for them.
 - [Permissions](permissions.md): what agents may do without asking, and how far agent tools go.
-- [Updates](updates.md): keeping the app, maxd and the agent CLIs up to date.
+- [Updates](updates.md): keeping the app, the phone app, maxd and the agent CLIs up to date.
 - [Settings](settings.md): every Settings page and what its labels do.
 - [Keyboard shortcuts](shortcuts.md): every key MaxHQ listens for.
-- [Troubleshooting](troubleshooting.md): devices that won't connect, expired sign-ins, limits and stuck agents.
+- [Troubleshooting](troubleshooting.md): devices and phones that won't connect, expired sign-ins, limits and stuck agents.
 
 ## Ask the dispatcher
 <!-- id: index/ask -->

@@ -5,15 +5,152 @@
 	"runUrl": null,
 	"appVersion": "0.1.8",
 	"coverage": {
-		"typescript": null,
-		"rust": null,
+		"typescript": {
+			"lines": 75.9,
+			"statements": 75.1,
+			"functions": 66.4,
+			"branches": 72.8
+		},
+		"rust": {
+			"lines": 86,
+			"functions": 86.6,
+			"regions": 86.8
+		},
 		"packages": [
+			{
+				"name": "apps/desktop",
+				"language": "typescript",
+				"lines": 95.2,
+				"coveredLines": 2717,
+				"totalLines": 2855,
+				"functions": {
+					"covered": 777,
+					"total": 869
+				},
+				"branches": {
+					"covered": 1866,
+					"total": 2178
+				}
+			},
+			{
+				"name": "apps/mobile",
+				"language": "typescript",
+				"lines": 16,
+				"coveredLines": 254,
+				"totalLines": 1588,
+				"functions": {
+					"covered": 80,
+					"total": 595
+				},
+				"branches": {
+					"covered": 222,
+					"total": 1126
+				}
+			},
 			{
 				"name": "packages/shared",
 				"language": "typescript",
-				"lines": 85.4,
-				"coveredLines": 15017,
-				"totalLines": 17591
+				"lines": 87.1,
+				"coveredLines": 3104,
+				"totalLines": 3565,
+				"functions": {
+					"covered": 984,
+					"total": 1308
+				},
+				"branches": {
+					"covered": 2426,
+					"total": 2894
+				}
+			},
+			{
+				"name": "apps/desktop/src-tauri",
+				"language": "rust",
+				"lines": 49,
+				"coveredLines": 2727,
+				"totalLines": 5560,
+				"functions": {
+					"covered": 120,
+					"total": 241
+				},
+				"regions": {
+					"covered": 4404,
+					"total": 8893
+				}
+			},
+			{
+				"name": "crates/client",
+				"language": "rust",
+				"lines": 80.7,
+				"coveredLines": 3446,
+				"totalLines": 4269,
+				"functions": {
+					"covered": 158,
+					"total": 195
+				},
+				"regions": {
+					"covered": 5564,
+					"total": 6825
+				}
+			},
+			{
+				"name": "crates/core",
+				"language": "rust",
+				"lines": 97.4,
+				"coveredLines": 7262,
+				"totalLines": 7456,
+				"functions": {
+					"covered": 327,
+					"total": 334
+				},
+				"regions": {
+					"covered": 11724,
+					"total": 11921
+				}
+			},
+			{
+				"name": "crates/daemon",
+				"language": "rust",
+				"lines": 91.8,
+				"coveredLines": 10671,
+				"totalLines": 11629,
+				"functions": {
+					"covered": 484,
+					"total": 528
+				},
+				"regions": {
+					"covered": 17216,
+					"total": 18591
+				}
+			},
+			{
+				"name": "crates/protocol",
+				"language": "rust",
+				"lines": 99,
+				"coveredLines": 3260,
+				"totalLines": 3293,
+				"functions": {
+					"covered": 151,
+					"total": 151
+				},
+				"regions": {
+					"covered": 5247,
+					"total": 5263
+				}
+			},
+			{
+				"name": "crates/workflow",
+				"language": "rust",
+				"lines": 96.8,
+				"coveredLines": 2932,
+				"totalLines": 3028,
+				"functions": {
+					"covered": 134,
+					"total": 138
+				},
+				"regions": {
+					"covered": 4731,
+					"total": 4842
+				}
 			}
 		]
 	},
@@ -22,7 +159,44 @@
 		"typescript": 5319,
 		"scripts": 27,
 		"failed": 0,
-		"skipped": 22
+		"skipped": 22,
+		"suites": [
+			{
+				"name": "apps/desktop",
+				"runner": "vitest",
+				"passed": 2766,
+				"failed": 0,
+				"skipped": 4
+			},
+			{
+				"name": "apps/mobile",
+				"runner": "vitest",
+				"passed": 479,
+				"failed": 0,
+				"skipped": 0
+			},
+			{
+				"name": "packages/shared",
+				"runner": "vitest",
+				"passed": 2074,
+				"failed": 0,
+				"skipped": 1
+			},
+			{
+				"name": "workspace",
+				"runner": "cargo",
+				"passed": 5058,
+				"failed": 0,
+				"skipped": 17
+			},
+			{
+				"name": "scripts",
+				"runner": "node",
+				"passed": 27,
+				"failed": 0,
+				"skipped": 0
+			}
+		]
 	},
 	"lint": {
 		"clippyWarnings": null,

@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 import { useI18n } from "../../lib/i18n";
+import { pathOf } from "../../lib/routes";
 import { Reveal } from "../Reveal";
-import { SectionHead } from "./SectionHead";
+import { SectionHead } from "../SectionHead";
 
 const note = {
 	borderRadius: 20,
@@ -23,7 +24,7 @@ const answer = {
 } as const;
 
 export const Phone = () => {
-	const { t } = useI18n();
+	const { locale, t } = useI18n();
 	return (
 		<section id="phone" aria-labelledby="phone-title" style={{ padding: "112px 0" }}>
 			<div
@@ -55,12 +56,15 @@ export const Phone = () => {
 						<span className="chip">{t("Pinned TLS")}</span>
 						<span className="chip">{t("Your own push keys")}</span>
 					</div>
+					<a href={`${pathOf("how", locale)}#phones`} style={{ alignSelf: "flex-start" }}>
+						{t("How phones reach your devices")}
+					</a>
 				</div>
 				<Reveal style={{ flex: "0 1 320px", margin: "0 auto", maxWidth: "100%" }}>
 					<div
 						role="img"
 						aria-label={t(
-							"A phone's lock screen with a MaxHQ notification: checkout-flow needs you, with Allow and Deny buttons."
+							"A phone's lock screen with a MaxHQ notification: checkout-flow needs you, with a Deny button."
 						)}
 						style={{
 							width: 300,
@@ -113,12 +117,8 @@ export const Phone = () => {
 									command: "pnpm test src/webhooks",
 								})}
 							</span>
+							{/* A permission push answers Deny alone: allowing opens the app. */}
 							<div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-								<span
-									style={{ ...answer, background: "#4692f6", color: "#071225" }}
-								>
-									{t("Allow")}
-								</span>
 								<span
 									style={{ ...answer, background: "#2c333e", color: "#e8ecf2" }}
 								>

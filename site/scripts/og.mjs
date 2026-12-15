@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // Redraws public/og.png, the 1200×630 card a link to the site shows when it's
-// shared. The card is the hero in miniature: the logo, the two title lines and
-// the first sentence of the tagline, taken from the English strings so the
-// card follows the site's own copy, in the site's fonts and colors.
+// shared. The card is the hero in miniature: the logo, the title with a line
+// for each sentence, and the first sentence of the tagline, taken from the
+// English strings so the card follows the site's own copy, in the site's
+// fonts and colors.
 //
 //   pnpm --filter @maxhq/site og
 //
@@ -29,7 +30,7 @@ const text = (key) => {
 	return en[key];
 };
 const TAGLINE =
-	"Claude Code, Codex and Cursor on your Mac, your Linux servers, their containers and WSL. One window, and your phone when you're away.";
+	"Claude Code, Codex, Cursor and any ACP agent, on your computer, your Linux servers, their containers and WSL. Watch them on macOS, Windows or Linux, and answer from your phone when you're away.";
 // The card has room for the first sentence only.
 const tagline = text(TAGLINE).split(/(?<=\.)\s/)[0];
 
@@ -42,6 +43,9 @@ const logo = readFileSync(join(site, "public", "favicon.svg"), "utf8").replace(
 	"<svg ",
 	'<svg class="logo" '
 );
+
+// Each sentence of the title gets a line of its own, so none breaks midway.
+const sentences = (s) => s.split(/(?<=\.)\s/);
 
 const chip = (dot, label) =>
 	`<span class="chip"><span class="dot" style="background:${dot}"></span>${escape(label)}</span>`;
@@ -72,8 +76,8 @@ const html = `<!doctype html>
 	.logo { width: 56px; height: 56px; }
 	.name { font-size: 30px; font-weight: 760; font-stretch: 118%; }
 	h1 {
-		margin: 66px 0 0;
-		font-size: 90px;
+		margin: 44px 0 0;
+		font-size: 80px;
 		font-weight: 780;
 		font-stretch: 122%;
 		letter-spacing: -0.03em;
@@ -82,8 +86,8 @@ const html = `<!doctype html>
 	h1 span { display: block; }
 	h1 .accent { color: #4692f6; }
 	p {
-		margin: 40px 0 0;
-		max-width: 490px;
+		margin: 30px 0 0;
+		max-width: 760px;
 		font-size: 22px;
 		line-height: 1.6;
 		color: #c9d0da;
@@ -105,7 +109,9 @@ const html = `<!doctype html>
 </head>
 <body>
 	<div class="brand">${logo}<span class="name">MaxHQ</span></div>
-	<h1><span>${escape(text("Run five agents."))}</span><span class="accent">${escape(text("Watch all of them."))}</span></h1>
+	<h1>${sentences(text("Any agent. Any machine."))
+		.map((line) => `<span>${escape(line)}</span>`)
+		.join("")}<span class="accent">${escape(text("One window."))}</span></h1>
 	<p>${escape(tagline)}</p>
 	<div class="chips">${chip("#3fb37f", text("Working"))}${chip("#e8c547", text("Needs you"))}${chip("#5b6472", text("Done"))}</div>
 </body>

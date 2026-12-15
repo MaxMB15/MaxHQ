@@ -8,17 +8,32 @@ import { Header } from "./components/Header";
 import { I18nContext, translator, type Dict } from "./lib/i18n";
 import { SiteContext } from "./lib/site";
 import type { PageData } from "./model";
+import { Coverage } from "./pages/Coverage";
+import { Download } from "./pages/Download";
 import { Downloads } from "./pages/Downloads";
+import { Features } from "./pages/Features";
 import { Home } from "./pages/Home";
+import { HowItWorks } from "./pages/HowItWorks";
 import { NotFound } from "./pages/NotFound";
 import { Quality } from "./pages/Quality";
+import { Security } from "./pages/Security";
 
 const Page = ({ page }: { page: PageData }) => {
 	switch (page.route) {
 		case "home":
 			return <Home release={page.release} numbers={page.numbers} />;
+		case "features":
+			return <Features />;
+		case "how":
+			return <HowItWorks />;
+		case "security":
+			return <Security />;
+		case "download":
+			return <Download release={page.release} />;
 		case "quality":
 			return <Quality quality={page.quality} />;
+		case "coverage":
+			return <Coverage coverage={page.coverage} />;
 		case "downloads":
 			return <Downloads downloads={page.downloads} />;
 		case "404":

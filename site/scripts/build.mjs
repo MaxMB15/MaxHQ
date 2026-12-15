@@ -35,6 +35,7 @@ const DATA_FILES = [
 	"downloads/history.json",
 	"quality/latest.json",
 	"quality/history.json",
+	"quality/files.json",
 ];
 
 // The fonts are under the SIL Open Font License, which travels with every
@@ -81,6 +82,16 @@ const main = async () => {
 		const file = join(dist, page.file);
 		await mkdir(dirname(file), { recursive: true });
 		await writeFile(file, entry.fillTemplate(template, page));
+	}
+
+	// A page that moved keeps a forwarding page at its old path.
+	for (const { segment, page: moved } of entry.MOVED) {
+		for (const locale of entry.LOCALES) {
+			const page = entry.renderMoved(segment, moved, locale, inputs);
+			const file = join(dist, page.file);
+			await mkdir(dirname(file), { recursive: true });
+			await writeFile(file, page.html);
+		}
 	}
 
 	// The raw JSON the stats pages link to. A file the data folder lacks is

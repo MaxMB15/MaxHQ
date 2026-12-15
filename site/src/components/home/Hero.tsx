@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 import { m, useInView, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n, type Translate } from "../../lib/i18n";
+import { pathOf } from "../../lib/routes";
 import { repoUrl, useSite } from "../../lib/site";
 import { DownloadIcon, GitHubIcon } from "../icons";
 
@@ -91,11 +92,13 @@ const useLoop = (ref: React.RefObject<HTMLElement | null>) => {
 };
 
 export const Hero = ({ cta }: { cta: string }) => {
-	const { t } = useI18n();
+	const { locale, t } = useI18n();
 	const site = useSite();
 	const panesRef = useRef<HTMLDivElement>(null);
 	const tick = useLoop(panesRef);
 	const panes = panesOf(t);
+	const title = [...t("Any agent. Any machine.").split(/(?<=\.)\s/), t("One window.")];
+	const longest = Math.max(...title.map((line) => [...line].length));
 	return (
 		<div className="grid-bg">
 			<section
@@ -110,15 +113,27 @@ export const Hero = ({ cta }: { cta: string }) => {
 				}}
 			>
 				<div style={{ display: "flex", gap: 40, alignItems: "end", flexWrap: "wrap" }}>
-					<h1
-						id="hero-title"
-						className="hero-title"
-						style={{ flex: "1 1 640px", textWrap: "balance" }}
-					>
-						{t("Run five agents.")}
-						<br />
-						<span style={{ color: "#4692f6" }}>{t("Watch all of them.")}</span>
-					</h1>
+					{/* Each sentence of the title gets a line of its own, and the font
+					    shrinks with the box and the longest line, so in every language
+					    no sentence breaks midway. */}
+					<div className="hero-title-box" style={{ flex: "1 1 640px" }}>
+						<h1
+							id="hero-title"
+							className="hero-title"
+							style={{ "--title-len": longest } as CSSProperties}
+						>
+							{title.map((line, i) => (
+								<span
+									key={line}
+									style={
+										i === title.length - 1 ? { color: "#4692f6" } : undefined
+									}
+								>
+									{line}
+								</span>
+							))}
+						</h1>
+					</div>
 					<div
 						style={{
 							flex: "0 1 380px",
@@ -136,11 +151,15 @@ export const Hero = ({ cta }: { cta: string }) => {
 							}}
 						>
 							{t(
-								"Claude Code, Codex and Cursor on your Mac, your Linux servers, their containers and WSL. One window, and your phone when you're away."
+								"Claude Code, Codex, Cursor and any ACP agent, on your computer, your Linux servers, their containers and WSL. Watch them on macOS, Windows or Linux, and answer from your phone when you're away."
 							)}
 						</p>
 						<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-							<a className="btn btn-p" href="#download" style={{ borderRadius: 10 }}>
+							<a
+								className="btn btn-p"
+								href={pathOf("download", locale)}
+								style={{ borderRadius: 10 }}
+							>
 								<DownloadIcon />
 								{cta}
 							</a>

@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 import { useI18n } from "../../lib/i18n";
+import { pathOf } from "../../lib/routes";
+import { ArrowIcon } from "../icons";
 import { Reveal } from "../Reveal";
-import { SectionHead } from "./SectionHead";
+import { SectionHead } from "../SectionHead";
 
 const vendor = { fontWeight: 700, fontStretch: "112%", fontSize: 22, color: "#c9d0da" } as const;
 const cardTitle = { fontSize: 22, fontStretch: "110%" } as const;
@@ -29,13 +31,14 @@ export const VendorStrip = () => {
 				<span style={vendor}>Codex</span>
 				<span style={vendor}>Cursor</span>
 				<span style={{ ...vendor, color: "#8b94a3" }}>{t("any ACP agent")}</span>
+				<span style={{ ...vendor, color: "#8b94a3" }}>{t("local models")}</span>
 			</div>
 		</section>
 	);
 };
 
 export const Features = () => {
-	const { t } = useI18n();
+	const { locale, t } = useI18n();
 	const agents = [
 		{
 			name: "checkout-flow",
@@ -300,7 +303,7 @@ export const Features = () => {
 						</h3>
 						<p style={body}>
 							{t(
-								"A dispatcher turns a plain request into a plan and runs it once you confirm. Agents you allow can start, message and wait on others, on any device."
+								"Ask the dispatcher in plain words. Safe changes happen at once with Undo, and risky ones wait in a plan you confirm. Agents you allow can start, message and wait on others, on any device."
 							)}
 						</p>
 						<div
@@ -353,6 +356,17 @@ export const Features = () => {
 						</div>
 					</div>
 				</Reveal>
+				<div className="more-row">
+					<p style={{ margin: 0, color: "#b8c0cc" }}>
+						{t(
+							"Pull and merge requests, scheduled tasks, notes, terminals, ports, skills, local models and more."
+						)}
+					</p>
+					<a className="btn btn-s" href={pathOf("features", locale)}>
+						{t("See every feature")}
+						<ArrowIcon />
+					</a>
+				</div>
 			</div>
 		</section>
 	);

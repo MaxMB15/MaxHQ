@@ -18,13 +18,24 @@ sh "$top/scripts/check-license-headers.sh" || exit 1
 # the main checkout. docs/ is untracked, so a clone without the file skips
 # this step. The common git dir finds it from linked worktrees too. Only the
 # lines a commit adds are checked, not the files around them.
-patterns="$(git rev-parse --path-format=absolute --git-common-dir)/../docs/private-patterns.txt"
+#
+# docs/private-allow.txt, in the same form, lists text a commit may add even
+# though a private pattern matches it, such as the project's public website
+# address. Each match of an allowed pattern is taken out of the line before
+# the check, so the rest of the line is still checked.
+docs="$(git rev-parse --path-format=absolute --git-common-dir)/../docs"
+patterns="$docs/private-patterns.txt"
+allowed="$docs/private-allow.txt"
 if [ -f "$patterns" ]; then
 	list=$(mktemp) || exit 1
-	trap 'rm -f "$list"' EXIT
+	allow=$(mktemp) || exit 1
+	trap 'rm -f "$list" "$allow"' EXIT
 	# grep -f would match every line on a blank pattern, and the comments
 	# aren't patterns.
 	grep -vE '^[[:space:]]*(#|$)' "$patterns" >"$list"
+	if [ -f "$allowed" ]; then
+		grep -vE '^[[:space:]]*(#|$)' "$allowed" >"$allow"
+	fi
 	# Each file's added lines, without the headers git prints before the
 	# first hunk, so an added line that starts with ++ is still checked.
 	hits=$(git diff --cached --name-only --diff-filter=d | while IFS= read -r file; do
@@ -33,11 +44,15 @@ if [ -f "$patterns" ]; then
 				head && /^@@/ { head = 0; next }
 				head { next }
 				/^\+/ { print substr($0, 2) }' |
+			# The allowed patterns come from a file, so awk takes each one
+			# as written, backslashes and all.
+			awk -v file="$allow" 'BEGIN { while ((getline line < file) > 0) allowed[n++] = line }
+				{ for (i = 0; i < n; i++) gsub(allowed[i], ""); print }' |
 			grep -qE -f "$list"; then
 			printf '  %s\n' "$file"
 		fi
 	done)
-	rm -f "$list"
+	rm -f "$list" "$allow"
 	if [ -n "$hits" ]; then
 		echo "pre-commit: these staged files add a line that matches docs/private-patterns.txt:" >&2
 		printf '%s\n' "$hits" >&2

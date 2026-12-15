@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+name: Bug report
+description: Something in MaxHQ doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. For a security problem, don't open an issue: report it privately as the security policy says.
+        Leave out host names, IP addresses, tokens and paths you'd rather keep private. Placeholders such as `devbox` and `/home/me` are fine.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what MaxHQ did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add a Linux device from the SSH config
+        2. Start a Codex agent on it
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MaxHQ version
+      description: Settings > Updates shows it.
+      placeholder: v0.1.11
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Where it happens
+      multiple: true
+      options:
+        - macOS app
+        - Windows app
+        - Linux app
+        - iPhone app
+        - Android app
+        - maxd on a Linux host
+        - maxd in a container workspace
+        - maxd in WSL
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - Cursor
+        - A local model
+        - Another ACP agent
+        - Not about an agent
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste maxd's log lines or attach a screenshot if you have one.
+      render: text

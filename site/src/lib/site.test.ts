@@ -2,7 +2,17 @@
 // Copyright (c) 2026 Max Boksem
 
 import { describe, expect, it } from "vitest";
-import { commitUrl, releasesUrl, repoOfRemote, repoUrl, siteOf } from "./site";
+import {
+	buildUrl,
+	commitUrl,
+	fileUrl,
+	guideUrl,
+	releasesUrl,
+	repoOfRemote,
+	repoUrl,
+	securityUrl,
+	siteOf,
+} from "./site";
 
 describe("repoOfRemote", () => {
 	it("reads the repository from each form of GitHub remote", () => {
@@ -34,6 +44,15 @@ describe("siteOf", () => {
 		expect(repoUrl(site)).toBe("https://github.com/Example-User/MaxHQ");
 		expect(releasesUrl(site)).toBe("https://github.com/Example-User/MaxHQ/releases");
 		expect(commitUrl(site, "abc")).toBe("https://github.com/Example-User/MaxHQ/commit/abc");
+		expect(guideUrl(site)).toBe("https://github.com/Example-User/MaxHQ/tree/main/guide");
+		expect(guideUrl(site, "phones")).toBe(
+			"https://github.com/Example-User/MaxHQ/blob/main/guide/phones.md"
+		);
+		expect(fileUrl(site, "LICENSE")).toBe(
+			"https://github.com/Example-User/MaxHQ/blob/main/LICENSE"
+		);
+		expect(buildUrl(site)).toBe("https://github.com/Example-User/MaxHQ#build-from-source");
+		expect(securityUrl(site)).toBe("https://github.com/Example-User/MaxHQ/security/policy");
 	});
 
 	it("falls back to the origin remote, and lets SITE_URL name another address", () => {

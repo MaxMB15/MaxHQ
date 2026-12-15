@@ -34,8 +34,39 @@
 //   Cargo.lock, pnpm-lock.yaml                         dependency counts
 //   apps/desktop/dist/                                 the desktop bundle's size, if it was built
 //
-// Writes <dataDir>/quality/latest.json (the record) and
-// <dataDir>/quality/history.json (every record, oldest first).
+// Writes <dataDir>/quality/latest.json (the record),
+// <dataDir>/quality/history.json (every record, oldest first) and
+// <dataDir>/quality/files.json (coverage per file, this run only).
+//
+// The record is version 1. Fields added later are optional, so the site reads
+// older records without them: each coverage package's `functions` and
+// `branches` (TypeScript) or `regions` (Rust) as { covered, total }, and
+// `tests.suites`, the counts per test suite.
+//
+// files.json replaces the last run's, so it always matches latest.json:
+//
+//   {
+//     "version": 1, "sha": "<commit>", "date": "<iso>",
+//     "packages": [
+//       { "name": "apps/desktop", "language": "typescript", "report": "typescript/desktop",
+//         "files": [["src/App.tsx", 18, 18, 9, 9, 22, 24, 25, 25], ...] },
+//       { "name": "crates/core", "language": "rust", "report": "rust/coverage/<checkout>/crates/core",
+//         "files": [["src/lib.rs", 90, 100, 8, 10, 120, 150], ...] }
+//     ]
+//   }
+//
+// A package's name is its folder in the repository, and each file's path is
+// relative to that folder, so `<name>/<path>` is the file's path in the
+// repository. Each file is an array of covered and total counts, in pairs:
+//
+//   TypeScript  [path, lines, lines total, functions, functions total,
+//                branches, branches total, statements, statements total]
+//   Rust        [path, lines, lines total, functions, functions total,
+//                regions, regions total]
+//
+// `report` is the folder under quality/reports/ that holds the HTML report's
+// page for each file, at `<report>/<path>.html`, or null when it's unknown.
+// One file per line keeps the file small and its changes readable.
 
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -98,11 +129,19 @@ const jsonLines = (text) =>
 
 const isCount = (value) => Number.isFinite(value) && value >= 0;
 
-// One metric of an istanbul summary: { total, covered }.
-const metric = (summary, name) => {
-	const entry = summary?.total?.[name];
-	return isCount(entry?.total) && isCount(entry?.covered) ? entry : null;
-};
+// A { covered, total } pair, or null unless both are counts and the covered
+// part fits in the total.
+const pair = (covered, total) =>
+	isCount(covered) && isCount(total) && covered <= total ? { covered, total } : null;
+
+// One metric of an istanbul summary entry: { total, covered }.
+const istanbul = (entry, name) => pair(entry?.[name]?.covered, entry?.[name]?.total);
+
+// One metric of an llvm-cov summary: { count, covered }.
+const llvm = (summary, name) => pair(summary?.[name]?.covered, summary?.[name]?.count);
+
+const TYPESCRIPT_METRICS = ["lines", "functions", "branches", "statements"];
+const RUST_METRICS = ["lines", "functions", "regions"];
 
 /**
  * Coverage of the TypeScript packages from their coverage-summary.json texts,
@@ -121,7 +160,7 @@ export const typescriptCoverage = (summaries) => {
 	for (const { name } of TYPESCRIPT_PACKAGES) {
 		const summary = parseJson(summaries[name] ?? null);
 		const metrics = Object.fromEntries(
-			Object.keys(sums).map((key) => [key, metric(summary, key)])
+			Object.keys(sums).map((key) => [key, istanbul(summary?.total, key)])
 		);
 		if (Object.values(metrics).some((value) => !value)) {
 			complete = false;
@@ -138,6 +177,8 @@ export const typescriptCoverage = (summaries) => {
 			lines: percent(metrics.lines.covered, metrics.lines.total),
 			coveredLines: metrics.lines.covered,
 			totalLines: metrics.lines.total,
+			functions: metrics.functions,
+			branches: metrics.branches,
 		});
 	}
 	const total = complete
@@ -148,10 +189,96 @@ export const typescriptCoverage = (summaries) => {
 	return { total, packages };
 };
 
-// The package a covered file belongs to, from its path.
-const rustPackageOf = (filename) => {
+// A covered file's path relative to its package's folder, from the absolute
+// path the coverage tool wrote, or null when it isn't under that folder.
+const relativeTo = (filename, name) => {
 	const path = filename.replaceAll("\\", "/");
-	return /(?:^|\/)(crates\/[^/]+|apps\/desktop\/src-tauri)\//.exec(path)?.[1] ?? null;
+	if (path.startsWith(`${name}/`)) return path.slice(name.length + 1);
+	const at = path.indexOf(`/${name}/`);
+	return at < 0 ? null : path.slice(at + name.length + 2);
+};
+
+// A file as files.json stores it: its path, then covered and total in pairs.
+const flatten = (path, counts) => [
+	path,
+	...counts.flatMap(({ covered, total }) => [covered, total]),
+];
+
+const byPath = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+
+/**
+ * Each TypeScript package's files, from the same coverage-summary.json texts,
+ * for files.json. A file missing a metric is left out.
+ */
+export const typescriptFiles = (summaries) =>
+	TYPESCRIPT_PACKAGES.flatMap(({ report: folder, name }) => {
+		const summary = parseJson(summaries[name] ?? null);
+		if (!summary || typeof summary !== "object" || Array.isArray(summary)) return [];
+		const files = [];
+		for (const [filename, entry] of Object.entries(summary)) {
+			if (filename === "total") continue;
+			const path = relativeTo(filename, name);
+			const counts = TYPESCRIPT_METRICS.map((key) => istanbul(entry, key));
+			if (!path || counts.some((value) => !value)) continue;
+			files.push(flatten(path, counts));
+		}
+		if (!files.length) return [];
+		// quality.yml publishes each package's HTML report under its folder.
+		const report = `typescript/${folder}`;
+		return [{ name, language: "typescript", report, files: files.sort(byPath) }];
+	});
+
+// The crate a covered file belongs to, its path inside the crate and the
+// folder the crate sits in, from the file's path.
+const rustFileOf = (filename) => {
+	const path = filename.replaceAll("\\", "/");
+	const match = /(?:^|\/)(crates\/[^/]+|apps\/desktop\/src-tauri)\//.exec(path);
+	if (!match) return null;
+	const start = match.index + (match[0].startsWith("/") ? 1 : 0);
+	return {
+		name: match[1],
+		path: path.slice(start + match[1].length + 1),
+		root: path.slice(0, Math.max(0, start - 1)),
+	};
+};
+
+/**
+ * The llvm-cov summary's totals, and each crate's sums and files. A crate's
+ * functions or regions are null when one of its files lacks them.
+ */
+const readRust = (text) => {
+	const report = parseJson(text);
+	const data = Array.isArray(report?.data) ? report.data[0] : null;
+	const totals = RUST_METRICS.map((key) => llvm(data?.totals, key));
+	if (totals.some((value) => !value)) return null;
+	const crates = new Map();
+	for (const file of Array.isArray(data.files) ? data.files : []) {
+		const where = rustFileOf(String(file?.filename ?? ""));
+		const counts = RUST_METRICS.map((key) => llvm(file?.summary, key));
+		if (!where || !counts[0]) continue;
+		const crate = crates.get(where.name) ?? {
+			sums: RUST_METRICS.map(() => ({ covered: 0, total: 0 })),
+			files: [],
+			// llvm-cov writes each file's page under its absolute path.
+			report: where.root.startsWith("/") ? `rust/coverage${where.root}/${where.name}` : null,
+		};
+		crate.sums = crate.sums.map((sum, index) => {
+			const value = counts[index];
+			if (!sum || !value) return null;
+			return { covered: sum.covered + value.covered, total: sum.total + value.total };
+		});
+		if (where.path && counts.every(Boolean)) crate.files.push(flatten(where.path, counts));
+		crates.set(where.name, crate);
+	}
+	const [lines, functions, regions] = totals;
+	return {
+		total: {
+			lines: percent(lines.covered, lines.total),
+			functions: percent(functions.covered, functions.total),
+			regions: percent(regions.covered, regions.total),
+		},
+		crates: [...crates.entries()].sort(([a], [b]) => (a < b ? -1 : 1)),
+	};
 };
 
 /**
@@ -159,45 +286,35 @@ const rustPackageOf = (filename) => {
  * entry per crate.
  */
 export const rustCoverage = (text) => {
-	const report = parseJson(text);
-	const data = Array.isArray(report?.data) ? report.data[0] : null;
-	const totals = data?.totals;
-	const lines = totals?.lines;
-	const functions = totals?.functions;
-	const regions = totals?.regions;
-	if (
-		![lines, functions, regions].every(
-			(entry) => isCount(entry?.count) && isCount(entry?.covered)
-		)
-	)
-		return { total: null, packages: [] };
-	const crates = new Map();
-	for (const file of Array.isArray(data.files) ? data.files : []) {
-		const name = rustPackageOf(String(file?.filename ?? ""));
-		const fileLines = file?.summary?.lines;
-		if (!name || !isCount(fileLines?.count) || !isCount(fileLines?.covered)) continue;
-		const entry = crates.get(name) ?? { covered: 0, total: 0 };
-		entry.covered += fileLines.covered;
-		entry.total += fileLines.count;
-		crates.set(name, entry);
-	}
+	const rust = readRust(text);
+	if (!rust) return { total: null, packages: [] };
 	return {
-		total: {
-			lines: percent(lines.covered, lines.count),
-			functions: percent(functions.covered, functions.count),
-			regions: percent(regions.covered, regions.count),
-		},
-		packages: [...crates.entries()]
-			.sort(([a], [b]) => (a < b ? -1 : 1))
-			.map(([name, { covered, total }]) => ({
+		total: rust.total,
+		packages: rust.crates.map(([name, { sums }]) => {
+			const [lines, functions, regions] = sums;
+			return {
 				name,
 				language: "rust",
-				lines: percent(covered, total),
-				coveredLines: covered,
-				totalLines: total,
-			})),
+				lines: percent(lines.covered, lines.total),
+				coveredLines: lines.covered,
+				totalLines: lines.total,
+				functions,
+				regions,
+			};
+		}),
 	};
 };
+
+/** Each crate's files from the same llvm-cov summary, for files.json. */
+export const rustFiles = (text) =>
+	(readRust(text)?.crates ?? [])
+		.filter(([, crate]) => crate.files.length > 0)
+		.map(([name, crate]) => ({
+			name,
+			language: "rust",
+			report: crate.report,
+			files: crate.files.sort(byPath),
+		}));
 
 /** Passed, failed and skipped tests in one vitest JSON report, or null. */
 export const vitestCounts = (text) => {
@@ -417,25 +534,40 @@ export const bundleSize = async (directory) => {
 	return files ? { bytes, gzipBytes } : { bytes: null, gzipBytes: null };
 };
 
+// The coverage-summary.json texts keyed by package name, as the coverage
+// readers take them.
+const summariesOf = (reports) =>
+	Object.fromEntries(
+		TYPESCRIPT_PACKAGES.map(({ report, name }) => [name, reports.typescriptCoverage[report]])
+	);
+
+// One test suite's counts, all null when its report is missing.
+const suite = (name, runner, counts) => ({
+	name,
+	runner,
+	passed: counts?.passed ?? null,
+	failed: counts?.failed ?? null,
+	skipped: counts?.skipped ?? null,
+});
+
 /**
  * Builds the record from report texts (null for a missing one) and facts
  * about the checkout.
  */
 export const buildRecord = ({ reports, repo, sha, date, runUrl }) => {
-	const typescript = typescriptCoverage(
-		Object.fromEntries(
-			TYPESCRIPT_PACKAGES.map(({ report, name }) => [
-				name,
-				reports.typescriptCoverage[report],
-			])
-		)
-	);
+	const typescript = typescriptCoverage(summariesOf(reports));
 	const rust = rustCoverage(reports.rustCoverage);
 
 	const vitest = TYPESCRIPT_PACKAGES.map(({ report }) => vitestCounts(reports.vitest[report]));
 	const cargo = cargoTestCounts(reports.cargoTest);
 	const node = nodeTestCounts(reports.nodeTest);
 	const ran = [...vitest, cargo, node].filter(Boolean);
+	// Every suite the workflow runs, so one that didn't report shows as such.
+	const suites = [
+		...TYPESCRIPT_PACKAGES.map(({ name }, index) => suite(name, "vitest", vitest[index])),
+		suite("workspace", "cargo", cargo),
+		suite("scripts", "node", node),
+	];
 
 	const eslint = eslintCounts(reports.eslint);
 	return {
@@ -458,6 +590,7 @@ export const buildRecord = ({ reports, repo, sha, date, runUrl }) => {
 			scripts: node?.passed ?? null,
 			failed: ran.reduce((sum, counts) => sum + counts.failed, 0),
 			skipped: ran.reduce((sum, counts) => sum + counts.skipped, 0),
+			suites,
 		},
 		lint: {
 			clippyWarnings: clippyWarnings(reports.clippy),
@@ -477,6 +610,38 @@ export const buildRecord = ({ reports, repo, sha, date, runUrl }) => {
 		},
 		dependencies: { cargo: repo.cargoDependencies, npm: repo.npmDependencies },
 	};
+};
+
+/**
+ * Coverage per file for files.json, from the same reports as the record. A
+ * run without coverage reports still writes one, with no packages, so the
+ * site never shows files from an older run beside a newer record.
+ */
+export const buildFiles = ({ reports, sha, date }) => ({
+	version: 1,
+	sha,
+	date,
+	packages: [...typescriptFiles(summariesOf(reports)), ...rustFiles(reports.rustCoverage)],
+});
+
+/** files.json's text: indented like the other files, with one file per line. */
+export const filesJson = ({ packages, ...head }) => {
+	const out = ["{"];
+	for (const [key, value] of Object.entries(head))
+		out.push(`\t${JSON.stringify(key)}: ${JSON.stringify(value)},`);
+	out.push('\t"packages": [');
+	packages.forEach(({ files, ...about }, index) => {
+		out.push("\t\t{");
+		for (const [key, value] of Object.entries(about))
+			out.push(`\t\t\t${JSON.stringify(key)}: ${JSON.stringify(value)},`);
+		out.push('\t\t\t"files": [');
+		out.push(files.map((file) => `\t\t\t\t${JSON.stringify(file)}`).join(",\n"));
+		out.push("\t\t\t]");
+		out.push(index < packages.length - 1 ? "\t\t}," : "\t\t}");
+	});
+	out.push("\t]", "}");
+	// A package with no files would leave an empty line where its files go.
+	return `${out.filter((line) => line !== "").join("\n")}\n`;
 };
 
 const isHistory = (value) =>
@@ -590,19 +755,22 @@ export const run = async ({
 	runUrl,
 	now = new Date(),
 }) => {
+	const texts = await readReports(reports);
 	const record = buildRecord({
-		reports: await readReports(reports),
+		reports: texts,
 		repo: await readRepository(root),
 		sha: sha || headOf(root),
 		date: isoDate(date, now.toISOString()),
 		runUrl: runUrl || null,
 	});
+	const files = buildFiles({ reports: texts, sha: record.sha, date: record.date });
 	const directory = join(out, "quality");
 	await mkdir(directory, { recursive: true });
 	const history = mergeHistory(await readJson(join(directory, "history.json")), record);
 	await writeJson(join(directory, "latest.json"), record);
 	await writeJson(join(directory, "history.json"), history);
-	return { record, history };
+	await writeFile(join(directory, "files.json"), filesJson(files));
+	return { record, history, files };
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -622,7 +790,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 		);
 		process.exit(2);
 	}
-	const { record, history } = await run({
+	const { record, history, files } = await run({
 		reports: values.reports && resolve(values.reports),
 		out: resolve(values.out),
 		root: resolve(values.root ?? "."),
@@ -638,8 +806,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 				walk(child, path ? `${path}.${key}` : key);
 	};
 	walk(record, "");
+	const fileCount = files.packages.reduce((sum, entry) => sum + entry.files.length, 0);
 	console.log(
-		`Recorded ${record.sha ?? "an unknown commit"}; history has ${history.records.length} records.`
+		`Recorded ${record.sha ?? "an unknown commit"}; history has ${history.records.length} records; files.json has ${fileCount} files.`
 	);
 	if (missing.length) console.log(`Not measured: ${missing.join(", ")}.`);
 }

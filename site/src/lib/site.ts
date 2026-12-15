@@ -19,6 +19,17 @@ const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 export const repoUrl = (site: Site): string => `https://github.com/${site.repo}`;
 export const releasesUrl = (site: Site): string => `${repoUrl(site)}/releases`;
 export const commitUrl = (site: Site, sha: string): string => `${repoUrl(site)}/commit/${sha}`;
+/** A file in the repository on main, such as README.md or guide/phones.md. */
+export const fileUrl = (site: Site, path: string): string => `${repoUrl(site)}/blob/main/${path}`;
+/** The guide's folder on GitHub, or one of its pages by file name without .md. */
+export const guideUrl = (site: Site, page?: string): string =>
+	page ? fileUrl(site, `guide/${page}.md`) : `${repoUrl(site)}/tree/main/guide`;
+/** The README's steps to build MaxHQ from source, under its "Build from source" heading. */
+export const buildUrl = (site: Site): string => `${repoUrl(site)}#build-from-source`;
+/** SECURITY.md as GitHub shows it, with the button to report a vulnerability. */
+export const securityUrl = (site: Site): string => `${repoUrl(site)}/security/policy`;
+/** GitHub's form for a private vulnerability report. */
+export const advisoryUrl = (site: Site): string => `${repoUrl(site)}/security/advisories/new`;
 
 /**
  * The repository a git remote points at, from any of the forms GitHub hands

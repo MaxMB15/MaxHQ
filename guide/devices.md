@@ -57,7 +57,7 @@ Click a device under Devices to open its page. It reads from the top:
 - Leases: the test machines agents there hold now.
 - Routes.
 - ACP agents, then Device links.
-- Identity, then Restart. The page of the computer the app runs on also has Start maxd and Uninstall maxd here.
+- Identity, then Restart. The page of the computer the app runs on also has Start maxd and Uninstall maxd here. Every other device's page has Remove device instead.
 - Agents here, or Agents last seen here while it's offline, settled ones included.
 
 A section that needs the device says "Connect to" it while it's offline.
@@ -148,6 +148,18 @@ maxd is MaxHQ's service on each device. It runs the agents, keeps their history,
 - Restart on a device's page has Restart maxd, which restarts it through the device's service manager. It shows Restarting until the device is back.
 - For a restart you plan, such as an update, pick a Window and click Wind down for restart first. Busy agents finish their step and start no long command, then pick up after the restart.
 - The page of the computer the app runs on has Start maxd and Uninstall maxd. maxd runs there as a login item on a Mac, a task that starts when you sign in on Windows, and a systemd user service on Linux. Uninstalling stops every agent on the computer and takes maxd out of what starts when you log in. Tick Also delete MaxHQ's data on this Mac (this PC on Windows, this computer on Linux) to remove that too. Start maxd puts it back.
+
+## Remove a device
+<!-- id: devices/remove -->
+<!-- covers: view/device -->
+
+Remove device, under Remove after Restart on a device's page, takes a device out of MaxHQ. The computer the app runs on has none.
+
+1. Open the device's page from Devices in the sidebar.
+2. Under Remove, click Remove device.
+3. Confirm with Remove.
+
+MaxHQ forgets the device and closes its link. Your other devices each take out its key, cut their link to it and stop what it started on them, as soon as MaxHQ reaches them. Nothing on the device itself is deleted. To use it again, add it again.
 
 ## Link devices so agents reach each other
 <!-- id: devices/links -->
@@ -272,6 +284,22 @@ The Memory group of the Resources card also sets what maxd does when the device 
 
 Under the settings, a bar shows how much of the device's memory agents use, with the agents that use the most. Each agent's menu has its own Memory limit (Auto, 2, 4 or 8 GB, or No limit), Keep loaded and Full speed.
 
+## When an agent's process runs away
+<!-- id: devices/runaway -->
+<!-- covers: settings/device/resources -->
+
+maxd watches the processes each agent starts. When one runs away, a card above the agent's composer names it and asks what to do. Nothing stops on its own.
+
+- A process runs away when it grows big while memory is short, keeps more than 4 cores busy for minutes, or stays busy after the agent's turn ended. The card says which, such as "Release notes left vite running".
+- Stop asks first, then gives the process 5 seconds to quit before it's ended. The agent and its conversation keep going, but what the process did for it stops too, such as a build, a test run or a dev server.
+- Let it run stops the warning for as long as that process runs.
+- Each runaway also gets a row under Now in the bell, counts on the badge, and pushes once to your phones under Limit. Clearing the row clears it on every device, and a new runaway shows again. The card stays until you pick Stop or Let it run.
+- On the phone, Stop and Let it run need Let this phone do everything.
+
+An agent's row in the sidebar shows a usage chip once it keeps more than one core busy for a minute, such as 180% CPU. Otherwise the chip shows its memory once that passes 1 GB or keeps growing, with an arrow while it grows. Point at the chip for both readings. Most rows show none.
+
+The agent's menu, in the sidebar or under More in its header, shows what it uses now, split into its CLI and the tools it started, and lists its busiest processes, each with Stop. Then come Full speed, Memory limit, Compact at, Keep loaded and Restart CLI now, which restarts the CLI on the same session between turns.
+
 ## Terminals: shell integration
 <!-- id: devices/terminals -->
 <!-- covers: settings/device/terminals -->
@@ -350,8 +378,9 @@ The Network access card lets phones on the same network or tailnet reach the dev
 
 - Network access: the switch.
 - Port: the port phones reach the device on. It's 7466 by default.
-- Addresses for phones: the addresses the device gives phones to dial.
+- Addresses for phones: the addresses the device gives phones to dial. Phones also keep the ones it listed in the last 30 days, up to eight, so a tailnet address still works after it drops off the list for a while.
 - Each signed-in phone has Revoke. The phone has to pair again to reach it.
+- On this computer's tab, while Network access is on and Tailscale is installed but not connected, the card warns, such as "Tailscale is off on this Mac", and says phones can't reach it over the tailnet until Tailscale is connected. Nothing shows when Tailscale isn't installed.
 
 See [Phones](phones.md).
 

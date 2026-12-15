@@ -29,8 +29,8 @@ At the top, Activity shows a year of agent turns on all your devices as a grid o
 
 Each card has a tag that says where it applies.
 
-- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, Memory, Keyboard, the Chat and agents cards, Notifications, Badge and Remembered answers are kept on this computer.
-- Every device: the card covers all your devices, with a row for each one where it differs. Approvals, the accounts table, Cursor usage, Other agents, Grants, New permissions, Access keys, App keys and the projects list cover every device.
+- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, Memory, Keyboard, the Chat and agents cards, Notifications, Badge, Prompts, Remembered answers and Full Disk Access are kept on this computer. Prompts' Action timing is the one part each device keeps itself.
+- Every device: the card covers all your devices, with a row for each one where it differs. Approvals, the accounts table, Cursor usage, Other agents, Grants, New permissions, claude.ai pages, Access keys, App keys and the projects list cover every device.
 - A device's name: the card is on that device's tab under Devices and phones, and a change goes to that device only. See [Devices and links](devices.md).
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
 
@@ -138,9 +138,9 @@ The Devices and phones group has a tab for each linked device and one for Phones
 
 - Connection, at the top of a device's tab: how this computer reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
 - Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
-- Below Connection come the device's cards: New agents, Inbox, Resources, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab and Test machines. See [Devices and links](devices.md).
+- Below Connection come the device's cards: New agents, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab and Test machines. See [Devices and links](devices.md).
 - A device's page has Settings, which opens its tab here. A link to one of its cards opens the tab at that card.
-- The Phones tab has Phones and Phone pushes.
+- The Phones tab has Phones, Phone pushes and Android pushes.
 
 ## Projects: each project's settings
 
@@ -197,14 +197,15 @@ Skills opens as a view of its own, from the left column. It holds the skill libr
 <!-- id: settings/notifications -->
 <!-- covers: settings/notifications settings/badge -->
 
-The Notifications group sets which alerts this computer shows, which of them play a sound, and what the badge on the bell and the Dock badge count. The Dock badge reads Taskbar badge on Windows and Icon badge on Linux.
+The Notifications group sets which alerts this computer shows, which of them play a sound, what the badge on the bell and the Dock badge count, how prompts look and wait, and who watches for runs that wait for your review. The Dock badge reads Taskbar badge on Windows and Icon badge on Linux.
 
 - The top line says what the system allows. When MaxHQ's notifications are off there, Open System Settings takes you to them. On Windows it reads Open Windows Settings. Linux has no such button.
 - Show notifications: alerts from your agents, in Notification Center on a Mac, the notification center on Windows, and as desktop notifications on Linux. Send a test notification shows one, whichever kinds are on. The first test makes macOS ask. Linux needs a notification server running, or the line reads "This build can't show notifications."
-- Alerts, the same kinds as on your phones: Needs input (a permission, a question or a secret), Approvals (a run waits for your review on GitHub), Error (an agent stopped on an error), Finished (a turn ended while you were away, with nothing left for the agent to wait for), Updates (an agent asks you to look while it keeps working) and Limit (an agent waits for a usage limit to reset).
+- Alerts, the same kinds as on your phones: Needs input (a permission, a question or a secret, or something an agent asks you to do), Approvals (a run waits for your review on GitHub), Error (an agent stopped on an error), Finished (a turn ended while you were away, with nothing left for the agent to wait for), Updates (an agent asks you to look while it keeps working) and Limit (an agent waits for a usage limit to reset, or a process uses too much memory or CPU). The notice before a banked Codex reset expires comes under Limit too.
 - Sounds: Prompts plays one for an alert that waits on you, needs input, a run that waits for your review or an error. Other alerts plays one for Finished, Updates and Limit.
 - Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock, the taskbar on Windows, or your dock or panel on Linux. Each agent counts once. Pick what counts: Waiting on you, Finished, Updates, and Failed or stopped with an error.
 - macOS hides the Dock badge while MaxHQ's notifications or badges are off in System Settings. Windows and Linux show the count either way. The bell still counts.
+- Prompts: the colors of question and action cards, how this computer shows actions in Needs you, and each device's Action timing, such as when an action reminds you. See [Notifications](notifications.md).
 - Approvals: which device watches GitHub for runs that wait for your review, how often it checks and which repositories it mutes. See [Runs that wait for your review](approvals.md).
 
 ## Updates: version and checking for updates
@@ -241,7 +242,7 @@ The Phones card, on the Phones tab under Devices and phones, pairs a new phone w
 2. With more than one ticked, pick the one to Pair through.
 3. Click Show the code. Scan the code with MaxHQ on the phone: on the phone, choose Scan the code. The pairing code works once, for 10 minutes. A new code doesn't cancel the one before.
 
-- A device without the APNs key says so, since it can't push to the phone. Add the key file goes to Phone pushes.
+- A device without the key a phone needs, APNs for an iPhone or Firebase for an Android phone, says so, since it can't push to that phone. Add the key file goes to the card that sends it.
 - Each paired phone shows the devices that let it in, with Remove.
 - New code: for the devices a phone hasn't signed in to over the network yet. Open MaxHQ on the phone within 10 minutes.
 - Let this phone do everything: off by default, and it asks first. Anyone holding the phone could then start agents that run commands on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs this computer.

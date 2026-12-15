@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
+import { useEffect, useState } from "react";
 import type { Arch, System } from "./files";
 
 /**
@@ -57,4 +58,22 @@ export const detect = async (nav: {
 		// A browser may refuse the hint. The user agent's answer stands.
 	}
 	return { system, arch };
+};
+
+/**
+ * The visitor's system once the browser has said. Null on the server and on
+ * the first render in the browser, so the two match; it arrives in an effect.
+ */
+export const useDetected = (): Detected | null => {
+	const [detected, setDetected] = useState<Detected | null>(null);
+	useEffect(() => {
+		let live = true;
+		void detect(navigator).then((found) => {
+			if (live) setDetected(found);
+		});
+		return () => {
+			live = false;
+		};
+	}, []);
+	return detected;
 };
