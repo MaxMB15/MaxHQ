@@ -52,6 +52,7 @@ import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
 import { DEFAULT_UNMARKED_WORK, knowsUnmarkedWork } from "./unmarked-work";
+import { DEFAULT_QUIET_MINUTES, knowsWorkflowQuiet } from "./workflow-quiet";
 
 /** Every setting a save sends. */
 export type DeviceFields = Required<Omit<DeviceSettings, "device">>;
@@ -97,6 +98,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		actions: actionSettingsOf(view, device),
 		run_gates: runGateWire(runGateSettingsOf(view, device)),
 		gitlab: gitlabSettingsOf(view, device),
+		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
 	};
 };
 
@@ -133,6 +135,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.chat_gap_minutes === b.chat_gap_minutes &&
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
+	a.workflow_quiet_minutes === b.workflow_quiet_minutes &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -299,6 +302,8 @@ export type SettingsWhy = {
 	readonly actions: string | null;
 	/** How often GitLab is read, which needs a `maxd` that reads it. */
 	readonly gitlab: string | null;
+	/** When a workflow run goes quiet, which needs a `maxd` that says so. */
+	readonly workflowQuiet: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -345,5 +350,6 @@ export const settingsWhy = (
 		compactAt: tooOld(knowsCompactAt(view, device), false),
 		actions: tooOld(keepsActionSettings(view, device), true),
 		gitlab: tooOld(readsGitlab(view, device), true),
+		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
 	};
 };

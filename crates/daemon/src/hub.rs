@@ -15,7 +15,11 @@
 //! about those agents, since an observer that finds a held CLI's session
 //! files would otherwise report it again as one you started yourself. It
 //! drops what observers report about agents you deleted for good, for the
-//! same reason.
+//! same reason. It drops what they report about a held lead's sub-agent
+//! that ended, too, until the sub-agent does something again: Claude Code
+//! marks a sub-agent's files finished only when it completes, so one that
+//! was stopped or killed would come back as running for as long as its
+//! lead's CLI runs. See [`Hub::sub_ended`].
 //!
 //! A session you started in a terminal stays once its CLI ends there, as an
 //! ended agent MaxHQ can continue, until it runs again, MaxHQ holds it, or
@@ -47,6 +51,16 @@ use crate::db::Db;
 
 /// How many deltas the hub keeps for clients that reconnect.
 pub const KEEP_DELTAS: usize = 4096;
+
+/// How long after a sub-agent ended its files may still change from its
+/// end, as when its CLI writes the note that it was interrupted just after
+/// saying so. A change later than this means it runs again.
+const ENDED_SLACK_MS: u64 = 10_000;
+
+/// The most ended sub-agents the hub remembers. Past it the oldest half
+/// goes, which only lets an observer show those again if their files
+/// still say they run.
+const MAX_ENDED_SUBS: usize = 4096;
 
 /// What a client asked `maxd` to do, for the task that does it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,6 +130,9 @@ struct State {
     held: HashSet<AgentId>,
     /// Agents you deleted, which observers never bring back.
     deleted: HashSet<AgentId>,
+    /// Sub-agents of held leads that ended, with when. Observers bring one
+    /// back only once it did something after that.
+    ended_subs: HashMap<AgentId, Timestamp>,
     /// Sessions you started in a terminal that ended there, kept outside
     /// every observer's scope.
     ended: HashSet<AgentId>,
@@ -238,6 +255,7 @@ impl Hub {
                     folders: HashMap::new(),
                     held: HashSet::new(),
                     deleted: HashSet::new(),
+                    ended_subs: HashMap::new(),
                     ended: HashSet::new(),
                     ended_db: None,
                     taking_over: HashSet::new(),
@@ -326,6 +344,7 @@ impl Hub {
                     } => {
                         state.held.insert(agent.id);
                         state.forget_ended(agent.id);
+                        state.ended_subs.remove(&agent.id);
                     }
                     Change::Remove {
                         key: EntityKey::Agent(agent),
@@ -571,6 +590,37 @@ impl Hub {
             .collect();
         let delta = state.store.apply(shown);
         self.publish(delta);
+    }
+
+    /// Notes that a held lead's sub-agent ended at `at`, as its driver
+    /// says, and takes away what an observer showed of it. An observer's
+    /// report of it is dropped from now on, unless the sub-agent did
+    /// something since, as one sent a message again does.
+    pub fn sub_ended(&self, agent: AgentId, at: Timestamp) {
+        let mut state = self.lock();
+        if state.held.contains(&agent) {
+            return;
+        }
+        let at = state
+            .ended_subs
+            .get(&agent)
+            .map_or(at, |known| at.max(*known));
+        if state.ended_subs.len() >= MAX_ENDED_SUBS && !state.ended_subs.contains_key(&agent) {
+            let mut times: Vec<Timestamp> = state.ended_subs.values().copied().collect();
+            times.sort_unstable();
+            let cut = times[times.len() / 2];
+            state.ended_subs.retain(|_, ended| *ended > cut);
+        }
+        state.ended_subs.insert(agent, at);
+        let key = EntityKey::Agent(agent);
+        let shown = state
+            .store
+            .get(&key)
+            .is_some_and(|entity| state.ended_sub(entity));
+        if shown {
+            let delta = state.store.apply([Change::Remove { key }]);
+            self.publish(delta);
+        }
     }
 
     /// Whether you deleted the agent.
@@ -1082,6 +1132,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         actions: Default::default(),
         run_gates: Default::default(),
         gitlab: Default::default(),
+        workflow_quiet_minutes: maxhq_protocol::model::DEFAULT_WORKFLOW_QUIET_MINUTES,
     }
 }
 
@@ -1223,7 +1274,19 @@ impl State {
     /// Whether observers' reports of the entity are dropped: it's a held
     /// agent or one you deleted, or an attention event of one.
     fn drops(&self, entity: &Entity) -> bool {
-        is_held(&self.held, entity) || is_deleted(&self.deleted, entity)
+        is_held(&self.held, entity) || is_deleted(&self.deleted, entity) || self.ended_sub(entity)
+    }
+
+    /// Whether the entity is a sub-agent that ended and hasn't done
+    /// anything since.
+    fn ended_sub(&self, entity: &Entity) -> bool {
+        let Entity::Agent(agent) = entity else {
+            return false;
+        };
+        agent.parent.is_some()
+            && self.ended_subs.get(&agent.id).is_some_and(|ended| {
+                agent.last_activity_at.0 <= ended.0.saturating_add(ENDED_SLACK_MS)
+            })
     }
 
     /// Whether an observer's change touches a held or deleted agent or one
@@ -1659,6 +1722,66 @@ mod tests {
         assert!(
             matches!(observed_again, Some(Entity::Agent(a)) if a.control == Control::Observed),
             "released agents are observed again"
+        );
+    }
+
+    /// A sub-agent of the lead `a`, last active at `at`, as `control`
+    /// reports it.
+    fn sub(control: Control, at: u64) -> Entity {
+        let Entity::Agent(mut sub) = agent(Activity::Busy, at) else {
+            unreachable!()
+        };
+        sub.id = AgentId::derive("sub");
+        sub.parent = Some(AgentId::derive("a"));
+        sub.control = control;
+        Entity::Agent(sub)
+    }
+
+    #[test]
+    fn observers_dont_bring_back_a_held_sub_agent_that_ended_until_it_runs_again() {
+        // Claude Code leaves a stopped sub-agent's files reading as
+        // running, so an observer reports it after its driver ended it.
+        let hub = hub();
+        let observed = |e: &Entity| matches!(e, Entity::Agent(_) | Entity::Attention(_));
+        let key = EntityKey::Agent(AgentId::derive("sub"));
+        hub.apply_held([Change::Upsert {
+            value: sub(Control::Held, 1_000),
+        }]);
+        hub.apply_held([Change::Remove { key }]);
+        hub.sub_ended(AgentId::derive("sub"), Timestamp(2_000));
+        hub.replace(observed, [sub(Control::Observed, 1_500)]);
+        assert!(hub.get(&key).is_none(), "an ended sub-agent stays ended");
+        // Its CLI notes the interruption a moment after the end.
+        hub.replace(observed, [sub(Control::Observed, 2_100)]);
+        assert!(hub.get(&key).is_none());
+
+        // Sent a message again, it writes long after it ended.
+        hub.replace(observed, [sub(Control::Observed, 60_000)]);
+        assert!(matches!(hub.get(&key), Some(Entity::Agent(a)) if a.control == Control::Observed));
+    }
+
+    #[test]
+    fn an_end_told_after_a_restart_takes_away_what_an_observer_showed() {
+        let hub = hub();
+        let observed = |e: &Entity| matches!(e, Entity::Agent(_) | Entity::Attention(_));
+        let key = EntityKey::Agent(AgentId::derive("sub"));
+        hub.replace(observed, [sub(Control::Observed, 1_500)]);
+        assert!(hub.get(&key).is_some());
+        hub.sub_ended(AgentId::derive("sub"), Timestamp(2_000));
+        assert!(hub.get(&key).is_none(), "the stale row goes at once");
+        hub.replace(observed, [sub(Control::Observed, 1_500)]);
+        assert!(hub.get(&key).is_none());
+
+        // Shown by its driver again, it's held, and no end applies.
+        hub.apply_held([Change::Upsert {
+            value: sub(Control::Held, 3_000),
+        }]);
+        assert!(hub.get(&key).is_some());
+        hub.apply_held([Change::Remove { key }]);
+        hub.replace(observed, [sub(Control::Observed, 1_500)]);
+        assert!(
+            hub.get(&key).is_some(),
+            "an end it outlived no longer applies"
         );
     }
 

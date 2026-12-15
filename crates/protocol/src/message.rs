@@ -3731,6 +3731,13 @@ pub const GITLAB_SINCE: u32 = 91;
 /// no answer to an older `maxd`. Since protocol 92.
 pub const RUN_GATE_ANSWERS_SINCE: u32 = 92;
 
+/// The protocol version whose `maxd` says when a workflow run that hasn't
+/// finished no longer runs, as [`crate::workflow::WorkflowRun::stall`],
+/// and keeps [`crate::model::DeviceSettings::workflow_quiet_minutes`]. An
+/// older client shows such a run as running, and the app sends the
+/// setting to no older `maxd`. Since protocol 93.
+pub const RUN_STALLS_SINCE: u32 = 93;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5387,6 +5394,7 @@ mod tests {
                         actions: Default::default(),
                         run_gates: Default::default(),
                         gitlab: Default::default(),
+                        workflow_quiet_minutes: 60,
                     }),
                 },
             ),
@@ -6685,6 +6693,7 @@ mod tests {
             actions: Default::default(),
             run_gates: Default::default(),
             gitlab: Default::default(),
+            workflow_quiet_minutes: 60,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

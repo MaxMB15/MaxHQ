@@ -2209,5 +2209,11 @@
 	"Phones may approve": "Telefone dürfen genehmigen",
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Nur Telefone, denen du unter Telefone auf dem beobachtenden Gerät alles erlaubst. Jedes gekoppelte Telefon darf ablehnen.",
 	"Keep a finished run's card": "Karte eines beendeten Laufs behalten",
-	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Nach deiner Antwort folgt die Karte dem Lauf. So lange bleibt sie, wenn der Lauf endet."
+	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Nach deiner Antwort folgt die Karte dem Lauf. So lange bleibt sie, wenn der Lauf endet.",
+	"No updates since {{when}}": "Keine Updates seit {{when}}",
+	", stopped": ", gestoppt",
+	", no recent updates": ", keine neuen Updates",
+	"Workflow runs": "Workflow-Läufe",
+	"Show a run as quiet after": "Einen Lauf als still zeigen nach",
+	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Ein Lauf, der ohne seine Agenten weitergehen kann, etwa einer, den ein Skript oder ein anderes Werkzeug voranbringt, zeigt keine Updates mehr, sobald er sich so lange nicht geändert hat. Ein Lauf, dessen Agenten gestoppt sind, zeigt sich sofort als gestoppt."
 }

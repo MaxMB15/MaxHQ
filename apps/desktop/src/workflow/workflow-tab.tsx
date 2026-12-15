@@ -33,8 +33,10 @@ import type {
 	WorkflowRun,
 	WorkflowRunId,
 } from "@maxhq/shared/bindings";
+import { useNow } from "@maxhq/shared/lib/clock";
 import { formatDuration, plural } from "@maxhq/shared/status/format";
 import { pathThrough } from "@maxhq/shared/workflow/canvas";
+import { runStallText } from "@maxhq/shared/workflow/select";
 import { badgeTone, glyphOf } from "@maxhq/shared/workflow/glyphs";
 import type { RunLoad } from "@maxhq/shared/workflow/use-run";
 
@@ -588,6 +590,9 @@ export const WorkflowTab = ({
 	const { t } = useI18n();
 
 	const progress = header?.progress ?? run.progress;
+	// A run whose agents stopped, or that went quiet, says so: the run's
+	// own file can still say it's busy.
+	const stalled = runStallText(run, useNow(30_000));
 	return (
 		<div className="flex min-h-0 flex-col gap-1.5">
 			<div className="flex flex-col gap-1 px-1.5 pb-1">
@@ -639,6 +644,11 @@ export const WorkflowTab = ({
 						className={cn("text-[11px]", LOOP_TONE[load.notice.tone].text)}
 					>
 						{load.notice.text}
+					</p>
+				) : null}
+				{stalled !== null ? (
+					<p role="status" className="text-[11px] text-muted-foreground">
+						{stalled}
 					</p>
 				) : null}
 			</div>

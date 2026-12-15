@@ -12,10 +12,10 @@ import type { ViewState } from "../view/replica";
 /**
  * The agents Stop run stops the turn of: the run's leads, then the agents
  * its nodes are bound to, those the view still has. None for a run that
- * finished.
+ * finished, stopped with its agents or went quiet, since none works on it.
  */
 export const stopTargets = (view: ViewState, run: WorkflowRun): AgentId[] =>
-	run.done
+	run.done || run.stall
 		? []
 		: [...new Set([...run.orchestrators, ...(run.agents ?? [])])].filter((agent) =>
 				view.tables.agent.has(agent)

@@ -66,6 +66,16 @@ describe("runLine", () => {
 		expect(runLine(SYNC, NOW)).toMatchObject({ status: "done", side: "15m", needsYou: false });
 		expect(runLine({ ...SYNC, last_activity: null }, NOW).side).toBe("");
 	});
+
+	it("says a run stopped with its agents in place of its progress", () => {
+		const stopped = { ...SETTINGS, needs_you: false, stall: "stopped" as const };
+		const line = runLine(stopped, NOW);
+		expect(line).toMatchObject({ status: "stale", side: "Stopped", needsYou: false });
+		expect(line.spoken).toMatch(/, stopped$/);
+		const quiet = runLine({ ...stopped, stall: "quiet" as const }, NOW);
+		expect(quiet.side).toMatch(/^No updates since /);
+		expect(quiet.spoken).toMatch(/, no recent updates$/);
+	});
 });
 
 describe("workflowsEntry", () => {

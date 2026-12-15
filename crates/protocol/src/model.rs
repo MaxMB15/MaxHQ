@@ -1551,6 +1551,14 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::gitlab::GitlabSettings::is_default"
     )]
     pub gitlab: crate::gitlab::GitlabSettings,
+    /// Minutes a workflow run that may run without its agents can go
+    /// without a change before it shows as having no updates rather than
+    /// running, from 1 to [`WORKFLOW_QUIET_MAX_MINUTES`], or 0 for never.
+    /// A run whose agents stopped shows as stopped at once either way. A
+    /// `maxd` from before [`crate::message::RUN_STALLS_SINCE`] leaves it
+    /// out, and shows every run that hasn't finished as running.
+    #[serde(default = "default_workflow_quiet_minutes")]
+    pub workflow_quiet_minutes: u16,
 }
 
 impl DeviceSettings {
@@ -1599,6 +1607,7 @@ impl DeviceSettings {
             actions,
             run_gates,
             gitlab,
+            workflow_quiet_minutes,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1781,6 +1790,11 @@ impl DeviceSettings {
                 value: gitlab.clone(),
             });
         }
+        if differs(&|old| old.workflow_quiet_minutes == *workflow_quiet_minutes) {
+            changes.push(Change::WorkflowQuietMinutes {
+                value: *workflow_quiet_minutes,
+            });
+        }
         changes
     }
 
@@ -1828,6 +1842,9 @@ impl DeviceSettings {
             DeviceSettingChange::Actions { value } => self.actions = value,
             DeviceSettingChange::RunGates { value } => self.run_gates = value,
             DeviceSettingChange::Gitlab { value } => self.gitlab = value,
+            DeviceSettingChange::WorkflowQuietMinutes { value } => {
+                self.workflow_quiet_minutes = value;
+            }
         }
     }
 
@@ -1840,6 +1857,7 @@ impl DeviceSettings {
         self.actions = self.actions.in_range();
         self.run_gates = self.run_gates.in_range();
         self.gitlab = self.gitlab.in_range();
+        self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self
     }
 
@@ -1902,6 +1920,17 @@ impl DeviceSettings {
             minutes => Some(std::time::Duration::from_secs(u64::from(minutes) * 60)),
         }
     }
+
+    /// How long a workflow run that may run without its agents goes
+    /// without a change before it shows as having no updates, or none for
+    /// never.
+    #[must_use]
+    pub fn workflow_quiet(&self) -> Option<std::time::Duration> {
+        match self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES) {
+            0 => None,
+            minutes => Some(std::time::Duration::from_secs(u64::from(minutes) * 60)),
+        }
+    }
 }
 
 impl DeviceSettingChange {
@@ -1929,6 +1958,7 @@ impl DeviceSettingChange {
             Self::Actions { .. } => crate::message::ACTIONS_SINCE,
             Self::RunGates { .. } => crate::message::RUN_GATES_SINCE,
             Self::Gitlab { .. } => crate::message::GITLAB_SINCE,
+            Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
             _ => 26,
         }
     }
@@ -2137,6 +2167,11 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: crate::gitlab::GitlabSettings,
     },
+    /// See [`DeviceSettings::workflow_quiet_minutes`].
+    WorkflowQuietMinutes {
+        /// What it becomes.
+        value: u16,
+    },
 }
 
 /// What `maxd` does when an agent needs access it doesn't have.
@@ -2266,6 +2301,14 @@ pub const DEFAULT_CHAT_GAP_MINUTES: u16 = 30;
 /// otherwise.
 pub const DEFAULT_RESET_NOTICE_HOURS: u16 = 24;
 
+/// A workflow run that may run without its agents shows as having no
+/// updates after an hour without a change unless you pick otherwise.
+pub const DEFAULT_WORKFLOW_QUIET_MINUTES: u16 = 60;
+
+/// The longest quiet period [`DeviceSettings::workflow_quiet_minutes`]
+/// keeps: a week.
+pub const WORKFLOW_QUIET_MAX_MINUTES: u16 = 7 * 24 * 60;
+
 /// An agent keeps its newest 256 items in memory unless you pick otherwise.
 pub const DEFAULT_MEMORY_ITEMS: u16 = 256;
 
@@ -2310,6 +2353,10 @@ fn default_reset_notice_hours() -> u16 {
 
 fn default_memory_items() -> u16 {
     DEFAULT_MEMORY_ITEMS
+}
+
+fn default_workflow_quiet_minutes() -> u16 {
+    DEFAULT_WORKFLOW_QUIET_MINUTES
 }
 
 fn default_compact_at() -> u32 {
@@ -2826,6 +2873,37 @@ mod tests {
         changed.change(never.clone());
         assert_eq!(changed.idle_release_minutes, 0);
         assert_eq!(changed.changes_from(Some(&settings)), [never]);
+    }
+
+    #[test]
+    fn a_quiet_workflow_run_shows_after_an_hour_until_you_pick_otherwise() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(settings.workflow_quiet_minutes, 60);
+        assert_eq!(
+            settings.workflow_quiet(),
+            Some(std::time::Duration::from_secs(3600))
+        );
+        let never = DeviceSettingChange::WorkflowQuietMinutes { value: 0 };
+        assert_eq!(
+            serde_json::to_value(&never).unwrap(),
+            json!({ "field": "workflow_quiet_minutes", "value": 0 })
+        );
+        assert_eq!(never.since(), crate::message::RUN_STALLS_SINCE);
+        let mut changed = settings.clone();
+        changed.change(never.clone());
+        assert_eq!(changed.workflow_quiet(), None);
+        assert_eq!(changed.changes_from(Some(&settings)), [never]);
+        changed.workflow_quiet_minutes = u16::MAX;
+        assert_eq!(
+            changed.clamped().workflow_quiet_minutes,
+            WORKFLOW_QUIET_MAX_MINUTES
+        );
     }
 
     #[test]

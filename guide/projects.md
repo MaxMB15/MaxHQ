@@ -51,6 +51,7 @@ The switch at the top of the sidebar reads Projects and Devices. Projects lists 
 A workflow runs work in steps, such as a build pipeline or an agent that starts other agents. When a run writes its progress the way MaxHQ reads it, MaxHQ draws it under its project. MaxHQ never runs a workflow itself.
 
 - Under a project in the sidebar, a Workflows row counts its runs and folds open to list them. Each run shows how far it got, such as 11/18, or how long ago it ended. A project with no runs has no such row.
+- A run that hasn't finished shows Stopped once the agents that led it stopped, ended, failed or were deleted and nothing changed in it since. A run that goes on without its agents, such as one a script moves, shows No updates since its last change once it hasn't changed for the time set under Workflow runs in the device's Inbox card. Either one goes back to running as soon as its agents work on it again.
 - An agent running a workflow carries a chip on its sidebar row and in its header, such as "pipeline 11/18".
 - In the agent's view, the Sub-agents and Workflow tabs slide out from the side. Open canvas puts the run in a pane of its own, where Show the run as picks Graph or Timeline, and Show possible loops marks steps that can repeat.
 - Right-click the Workflows row for Collapse all and Expand all. Right-click a run for Stop run… and Copy run ID.

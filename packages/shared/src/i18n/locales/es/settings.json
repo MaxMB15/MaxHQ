@@ -1515,5 +1515,6 @@
 	"Signed in to {{host}}.": "Sesión iniciada en {{host}}.",
 	"requests": "solicitudes",
 	"GitLab settings for {{name}}": "Ajustes de GitLab para {{name}}",
-	"Every 2 to 10 minutes by default": "Cada 2 a 10 minutos por defecto"
+	"Every 2 to 10 minutes by default": "Cada 2 a 10 minutos por defecto",
+	"Workflow runs on {{name}}": "Ejecuciones de flujos de trabajo en {{name}}"
 }
