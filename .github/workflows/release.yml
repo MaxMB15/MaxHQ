@@ -1290,6 +1290,12 @@ jobs:
   # Brings the version bump on main back into dev.
   sync-dev:
     needs: [publish-latest-json]
+    # Without its own condition a job is skipped whenever any job before it
+    # failed or was skipped. A platform that failed, or the Mac signing and
+    # TestFlight skipping what an earlier attempt finished, would then leave
+    # dev without the release's version, so it runs whenever the manifests
+    # went out.
+    if: ${{ !cancelled() && needs.publish-latest-json.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
