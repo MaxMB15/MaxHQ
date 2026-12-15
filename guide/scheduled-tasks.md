@@ -114,6 +114,8 @@ Where it goes, in the task's editor, picks the agent that gets the prompt and th
 2. For A new agent, set it up in the agent pickers that appear, as you would for any new agent.
 3. In Lives on, pick the device that runs the task. You can't change it after saving.
 
+For an agent you already have, tick Start a fresh session each run to give each run a clean context. Each run then starts the agent on a new session in the same place, with the same model and mode, and the prompt is its first message. A run that finds the agent busy waits for its turn to end. The conversation keeps what came before, and a line reads "New session, for a scheduled task's run" where each one starts. When the task's device or the agent's runs a maxd too old for it, the editor says so and the box stays off.
+
 An agent that a task sends to shows the task under Automations in its header, with Run now and an on/off switch.
 
 ## See what a task did

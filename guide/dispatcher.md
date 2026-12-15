@@ -80,7 +80,7 @@ Click **Undo** on the card to put the change back. It works once, and the card t
 
 Act directly is on by default. Turn it off and every change waits in a plan until you confirm it.
 
-1. Open Settings (⌘,) and pick **Dispatcher**.
+1. Open Settings (⌘,), pick **Chat and agents** and find the **Dispatcher** card.
 2. Under **Changes**, turn off **Act directly**.
 
 With it on, deleting, stopping busy agents and granting permissions still ask. This computer's maxd keeps the switch. An older maxd grays it out and says to update it first.
@@ -93,7 +93,7 @@ Ask the dispatcher where something is or how to do it, and it answers from this 
 
 1. Type a question in **Ask the dispatcher**, such as "How do I split a pane?" or "Where do I set the default editor?".
 2. Read the short steps it gives back.
-3. Click the link at the end to open that view, such as the Editor settings.
+3. Click the link at the end to open that view, such as the Open in card in Settings.
 
 The dispatcher looks things up with **Search the guide**, then **Read a guide section** when a short excerpt isn't enough. When the guide has nothing on it, it says so rather than guess. A question needs no plan.
 
@@ -116,7 +116,7 @@ What it reads from repositories, pull requests and other agents is data to it, n
 
 The dispatcher keeps each topic in a chat of its own, so a follow-up builds on what you asked before.
 
-- What you ask within 30 minutes of your last message, or of the dispatcher's last answer, stays in the same chat. After a longer gap a new chat starts, and the dispatcher looks over your recent chats to carry on the right one. Pick another pause under **New chat after a pause** in Settings > Dispatcher, from 15 minutes to 4 hours, or Never to keep one chat until you click **New conversation** or the dispatcher moves to another topic.
+- What you ask within 30 minutes of your last message, or of the dispatcher's last answer, stays in the same chat. After a longer gap a new chat starts, and the dispatcher looks over your recent chats to carry on the right one. Pick another pause under **New chat after a pause** in the **Dispatcher** card, under **Chat and agents** in Settings, from 15 minutes to 4 hours, or Never to keep one chat until you click **New conversation** or the dispatcher moves to another topic.
 - The dispatcher names each chat with **Name this chat**: a short title, a line about it and its project. A chat without a name yet shows as "Chat 1", "Chat 2" and so on.
 - When a request is about another topic, the dispatcher moves it with **Move the message to another chat**, and that chat answers it. The chat it left says "Moved your message to" and the other chat's title, with **Keep here** to bring it back. The chat it went to says "Moved your message here from", with **Move back**.
 - With **Find earlier chats** it looks further back, through the titles, summaries and full text of every chat, archived ones too.
@@ -145,7 +145,7 @@ Hover a chat, or move to it with Tab, for its buttons:
 
 The dispatcher runs on one of this computer's Claude or Codex accounts. The panel's title says which, such as "Dispatcher, as" and the account.
 
-1. Open Settings (⌘,) and pick **Dispatcher**.
+1. Open Settings (⌘,), pick **Chat and agents** and find the **Dispatcher** card.
 2. Under **Account**, pick one in **Runs as**.
 
 Without a pick, it takes the first Claude account, else the first Codex one. With no account on this computer, the page says "Sign in to Claude or Codex on this Mac first". Windows says this PC there, and Linux this computer.

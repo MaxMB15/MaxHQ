@@ -39,7 +39,7 @@ A project can't be renamed.
 The switch at the top of the sidebar reads Projects and Devices. Projects lists each project with its active agents, and older idle agents fold into an "older" row.
 
 - The + on a project's row opens New agent in that project.
-- ⋯ (More), or a right-click on the project, opens its menu: New note, New agent, Pull requests, Copy to another device…, Hide project and Project settings….
+- ⋯ (More), or a right-click on the project, opens its menu: New agent, Pull requests (Merge requests on GitLab), New note, Copy to another device…, Hide project and Project settings…. Pull requests shows while a device can read the project's, and New note while a device can take one.
 - Hide project takes the project out of the sidebar. It still shows while one of its agents works, needs you, has news or hit an error.
 - To bring a hidden project back, open Hidden projects under the groups and click Show project.
 
@@ -160,7 +160,7 @@ It keeps going if you close this. A copy over 100 MB says it takes a while, and 
 <!-- id: projects/pulls -->
 <!-- covers: view/pulls -->
 
-A project's pull requests open from the Pull requests entry at the top of its group in the sidebar, which counts how many are ready to merge. It shows once a GitHub App reaches the project's repository.
+A project's pull requests open from the Pull requests entry at the top of its group in the sidebar, which counts how many are ready to merge. It shows once a GitHub App reaches the project's repository and the project has a pull request, open, merged or closed. It also stays after a read fails, so the page can say why. Until then, Pull requests in the project's menu opens the same page.
 
 1. Click Pull requests under the project, or choose Pull requests from its ⋯ menu.
 2. Pick Open or Closed, and change the order with Sort:.

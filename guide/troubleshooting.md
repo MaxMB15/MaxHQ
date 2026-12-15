@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Troubleshooting
 
-What to do when a device won't connect, a sign-in runs out, an agent waits on a usage limit or seems stuck, what the agent states mean, and where maxd's log is.
+What to do when a device or a phone won't connect, a sign-in runs out, an agent waits on a usage limit or seems stuck, what the agent states mean, and where maxd's log is.
 
 ## Fix a device that won't connect
 <!-- id: troubleshooting/device-wont-connect -->
@@ -18,6 +18,26 @@ A device's page shows where the connection stops. Open it from the Devices view 
 4. Fix that step, then click Try now to run every check again from the top.
 
 For an SSH route, Copy SSH command lets you try the same login in a terminal. Tailscale is optional, so the Tailnet checks only matter for devices you reach through it. MaxHQ keeps trying in the background meanwhile.
+
+## Fix a phone that can't reach a device
+<!-- id: troubleshooting/phone-wont-connect -->
+
+The phone's page for a device shows where its connection stops, the same way the desktop does. Open it from Devices in the phone's header and tap the device.
+
+1. Read Where the connection stops. The first row is This phone's network: online on Wi-Fi or cellular, or offline. Then come Network access, or SSH when the phone reaches the device over SSH, then maxd and Agents. The page names the route it dials, such as Tailnet or Local network with the address.
+2. Fix the first row that failed, then tap Try now to run every check again from the top.
+
+When nothing answers at the device's address, the row says what to check:
+
+- A tailnet address needs Tailscale connected on both the device and the phone.
+- A local network address needs the phone on the same network. On cellular, the phone can't reach it at all, so connect it to the same Wi-Fi.
+- Phones keep the addresses a device listed in the last 30 days, so a phone still has the tailnet address of a device that dropped it while Tailscale was off there.
+
+Other things to try:
+
+- Not signed in, next to the phone on the Phones tab of Settings on your computer, means the phone hasn't signed in over the network there yet. Click New code, then open MaxHQ on the phone within 10 minutes.
+- A phone that reaches a device over SSH dials the address your computer uses. Set another in Address for the phone, in the device's Connection card. See [Phones](phones.md).
+- A banner that says a device "needs a newer app" means the phone app is too old for that device's maxd. Update the phone app. See [Updates](updates.md).
 
 ## Read the reconnect banner
 <!-- id: troubleshooting/banner -->
@@ -85,7 +105,7 @@ When a CLI's login runs out, the agent's feed shows an error with a Sign in agai
 2. Finish the login in the window that opens.
 3. Send the agent a message to carry on.
 
-You can also sign in from Settings, under Accounts: click Manage on the Claude, Codex or Cursor row. A login marked Signed out shows Sign in instead.
+You can also sign in from Settings, under Accounts: click Manage on the login's row, such as Claude, Codex, Cursor, OpenRouter, GitHub or GitLab. A login marked Signed out shows Sign in instead.
 
 ## Wait out a usage limit
 <!-- id: troubleshooting/usage-limit -->

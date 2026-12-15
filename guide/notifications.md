@@ -14,6 +14,7 @@ How MaxHQ tells you an agent needs you: the bell in the title bar, alerts from y
 The bell in the title bar counts the agents that need you, the same ones the badge on MaxHQ's icon counts. Click it to see them, and the notifications before them.
 
 - Now lists the agents that need you, each with why, such as "Asking you a question", "Asks you to do something" or "Reported an error". An agent waiting on you "Stays until you answer it", and one that failed "Stays until it runs again". Click a row to open the agent at its prompt or the action it asked of you.
+- Now also has a row for each agent process that runs away with memory or CPU, saying what the agent's card says, such as "Release notes left vite running". Each counts on the badge until the process ends or someone clears it, on any device. See [Devices and links](devices.md).
 - Earlier lists past notifications from every connected device, newest first. Unread ones have a dot. Show more loads the next 20. An agent you deleted reads "This agent is gone".
 - Mark all as read marks every notification read, and Clear forgets the ones under Earlier.
 - Notification settings opens Settings › Notifications.
@@ -41,12 +42,12 @@ The test shows one notification whichever alert kinds are on. The top line says 
 
 The Alerts section of Settings › Notifications picks the kinds you get. They are the same kinds your phones get.
 
-- Needs input: an agent asks for a permission, an answer or a secret. It alerts at once, unless that agent's pane has focus.
+- Needs input: an agent asks for a permission, an answer or a secret, or asks you to do something. It alerts at once, unless that agent's pane has focus.
 - Approvals: a run waits for your review on GitHub, such as a release at its signing step. It alerts once for each environment the run waits on, and goes when the run is reviewed. See [Runs that wait for your review](approvals.md).
 - Error: an agent stopped on an error.
 - Finished: a turn ended while you were away, with nothing left for the agent to wait for.
 - Updates: an agent asks you to look while it keeps working.
-- Limit: an agent waits for a usage limit to reset.
+- Limit: an agent waits for a usage limit to reset. The notice before a banked Codex reset expires comes under Limit too. Your phones also get a Limit push when an agent's process uses too much memory or CPU.
 
 Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. Click one to open the agent's pane, at the card it waits on when it waits on you.
 
@@ -113,11 +114,11 @@ A device whose maxd is older than actions keeps none of these, and the part says
 
 <!-- id: notifications/phone -->
 
-Every paired device pushes the same alert kinds to your phones, so you hear about an agent with your computer closed. The pushes need a key set up once, in Settings › Phone pushes.
+Every paired device pushes the same alert kinds to your phones, so you hear about an agent with your computer closed. The pushes need a key set up once, on the Phones tab of Settings › Devices and phones: Phone pushes for an iPhone, Android pushes for an Android phone.
 
 1. Pair the phone on the Phones tab of Settings › Devices and phones.
-2. Set up the key in Settings › Phone pushes. Each device then holds it and sends pushes itself.
-3. On the phone, open Settings › Notifications and tap Turn on. iOS asks once, and so does Android 13 or later.
+2. Send the key from Phone pushes, an Apple APNs key, or from Android pushes, a Firebase service account key. Each device then holds it and sends pushes itself. An Android phone also needs an app built with your own Firebase project. See [Phones](phones.md).
+3. On the phone, open Settings, then Notifications under App, and tap Turn on. iOS asks once, and so does Android 13 or later.
 4. Pick the kinds the phone gets on the same page.
 
 No push arrives for the agent the phone has on screen.

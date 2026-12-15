@@ -46,6 +46,8 @@ General keys work in any view. The raw text keys hold Control on every system, a
 | Pick the main option, on an approval card with focus | `⏎` |
 | Pick that option, on a question card with focus | `1` to `9` |
 
+With an agent's conversation in focus, not its composer, `⌥↑` and `⌥↓` step to your prompt before or after. The list in the app doesn't show this key yet. See [Agents and the composer](agents-composer.md).
+
 ## Sidebar
 <!-- id: shortcuts/sidebar -->
 <!-- covers: settings/shortcuts shortcut/show-or-hide-the-sidebar shortcut/filter-the-agents shortcut/open-the-first-agent-the-filter-shows shortcut/clear-the-filter-then-leave-it shortcut/resize-the-sidebar-on-its-edge-with-focus shortcut/move-between-the-agents-on-an-agent-with-focus shortcut/open-the-agent-on-an-agent-with-focus -->
@@ -124,7 +126,7 @@ Off a Mac, jump between commands with `Ctrl+Shift+Up` or `Ctrl+Shift+Down`.
 | Stop the agent's turn | `⌘.` |
 | Attach files | `⌘U` |
 
-With Settings, Editor, While an agent works, Enter set to Steer, the two swap: `⏎` sends, or steers while the agent works, and `⌘⏎` queues until the agent finishes.
+Set While an agent works, Enter to Steer, in the Composer card under Chat and agents in Settings, and the two swap: `⏎` sends, or steers while the agent works, and `⌘⏎` queues until the agent finishes.
 
 ## Notes
 <!-- id: shortcuts/notes -->
