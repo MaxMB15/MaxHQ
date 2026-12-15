@@ -41,7 +41,7 @@ One window on the desktop, and your phone when you're away.
 
 ## What MaxHQ is
 
-MaxHQ is a desktop app for macOS, Windows and Linux that runs coding agents on several machines at once. You start, watch and answer Claude Code, Codex, Cursor and other ACP agents from one window, including agents on models you host yourself. They can run on the computer in front of you, on a Linux server, in Incus containers on that server, or in WSL on a Windows PC. Apps for iPhone and Android show the same agents, so you can answer them away from your desk.
+MaxHQ is a desktop app for macOS, Windows and Linux that runs coding agents on several machines at once. You start, watch and answer Claude Code, Codex, Cursor and other ACP agents from one window, including agents on models you host yourself. They can run on the computer in front of you, on a Linux server or another Windows PC, in Incus containers on a Linux server, or in WSL. Apps for iPhone and Android show the same agents, so you can answer them away from your desk.
 
 A daemon called `maxd` runs on every device. It starts the agent CLIs, keeps them running after you close the app, and tells the apps what they're doing. The apps reach each `maxd` over your own SSH, and a WSL distribution's through `wsl.exe`. Nothing sits between the app and your devices: no MaxHQ server, no account and no relay.
 
@@ -108,7 +108,7 @@ The [download page](https://maxmb15.github.io/MaxHQ/download/) picks the right f
 - **Linux.** The AppImage runs on most distributions without installing. The `.deb` is for Debian and Ubuntu, the `.rpm` for Fedora and RHEL. Each needs Ubuntu 22.04's glibc or newer.
 - **Android 7.0 or later**, once the APK ships.
 
-Each desktop app carries its own `maxd`, plus a static `maxd` for x86_64 and arm64 Linux that it copies to the Linux devices you add. The Windows and Linux apps also carry `maxd` for both Windows CPUs. The same binaries are on each release, with their checksums in `SHA256SUMS`. The app updates itself from the latest release, and Update everything copies the new `maxd` to your devices, which check its signature before they run it.
+Each desktop app carries its own `maxd`, plus a static `maxd` for x86_64 and arm64 Linux that it copies to the Linux devices you add. The Windows and Linux apps also carry `maxd` for both Windows CPUs, for the Windows PCs you add. The same binaries are on each release, with their checksums in `SHA256SUMS`. The app updates itself from the latest release, and Update everything copies the new `maxd` to your devices, which check its signature before they run it.
 
 ## Features
 
@@ -125,7 +125,7 @@ Each desktop app carries its own `maxd`, plus a static `maxd` for x86_64 and arm
 
 ### Devices, servers and containers
 
-- Adds a Linux machine from your SSH config. The app checks the host key with you, copies a static `maxd` there, and adds a key to `authorized_keys` that can only run `maxd proxy`.
+- Adds a Linux machine or a Windows PC from your SSH config. The app checks the host key with you, copies `maxd` there, and adds a key to `authorized_keys` that can only run `maxd proxy`. A Windows PC needs the OpenSSH Server that comes with Windows.
 - Adds each WSL distribution on a Windows PC as a device of its own, reached through `wsl.exe`.
 - Creates container workspaces on a Linux host with Incus, with start, stop, snapshots and egress rules, and copies a project to another device.
 - Checks a Linux host against one spec file, `maxhq-host.toml`, and fixes what it can (`maxd host check`, `maxd host apply`). On NixOS the module in `nix/` reads the same file.
@@ -180,7 +180,7 @@ flowchart LR
     app["MaxHQ app<br/>macOS · Windows · Linux"]
     phone["Phone app<br/>iPhone · Android"]
     local["maxd on this computer"]
-    host["maxd on a Linux host"]
+    host["maxd on a Linux host<br/>or a Windows PC"]
     guest["guest maxd in each<br/>Incus container"]
     wsl["maxd in a WSL distribution"]
     clis["Claude Code · Codex · Cursor<br/>and other ACP agents"]

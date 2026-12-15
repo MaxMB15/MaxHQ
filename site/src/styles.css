@@ -42,6 +42,23 @@
 		color-scheme: dark;
 		background: var(--color-page);
 	}
+	/* Without a script the tabs and chart toggles can't work, so every
+	   download panel and every chart's table shows instead. These rules sit
+	   in the base layer because Tailwind's preflight hides [hidden] there
+	   with !important, which beats any rule outside a layer, such as the
+	   <noscript> style in index.html that older browsers still use. Here the
+	   longer selectors win. */
+	@media (scripting: none) {
+		[role="tablist"],
+		[data-toggle],
+		[data-chart-plot] {
+			display: none !important;
+		}
+		[role="tabpanel"][hidden],
+		[data-chart-table][hidden] {
+			display: block !important;
+		}
+	}
 	body {
 		margin: 0;
 		background: var(--color-page);
