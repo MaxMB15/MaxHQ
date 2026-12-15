@@ -108,9 +108,7 @@ const Browser = ({
 	const allOpen = folders.length > 0 && folders.every((path) => open.has(path));
 	// A filter opens every folder it leaves, so the matches show at once.
 	const reset = (nextPkg: typeof pkg, nextFilter: string) => {
-		setOpen(
-			new Set(nextFilter.trim() ? folderPaths(buildTree(nextPkg, nextFilter).root) : [])
-		);
+		setOpen(new Set(nextFilter.trim() ? folderPaths(buildTree(nextPkg, nextFilter).root) : []));
 	};
 	const toggle = (path: string) => {
 		const next = new Set(open);
@@ -227,19 +225,20 @@ const Browser = ({
 				<Empty title={t("No file matches this filter.")} />
 			)}
 			<span id={`${id}-note`} className="small">
-				{t(
-					"Folders add up the files inside them. Uncovered lines are lines no test runs."
-				)}
+				{t("Folders add up the files inside them. Uncovered lines are lines no test runs.")}
 			</span>
 		</>
 	);
 };
 
 const sumLines = (files: { lines: Count }[]): Count =>
-	files.reduce((a, f) => ({ covered: a.covered + f.lines.covered, total: a.total + f.lines.total }), {
-		covered: 0,
-		total: 0,
-	});
+	files.reduce(
+		(a, f) => ({ covered: a.covered + f.lines.covered, total: a.total + f.lines.total }),
+		{
+			covered: 0,
+			total: 0,
+		}
+	);
 
 const Row = ({
 	node,
@@ -292,7 +291,9 @@ const Row = ({
 					</button>
 				)}
 			</th>
-			<td style={{ minWidth: 160 }}>{lines ? <Meter share={lines} color={color} /> : none}</td>
+			<td style={{ minWidth: 160 }}>
+				{lines ? <Meter share={lines} color={color} /> : none}
+			</td>
 			<td className="num small">
 				{fmt.number(node.lines.covered)} / {fmt.number(node.lines.total)}
 			</td>
@@ -343,7 +344,9 @@ export const Explorer = ({ files, order }: { files: FilesSummary | null; order: 
 			return (
 				<Empty
 					title={t("The file explorer needs JavaScript.")}
-					note={t("The least covered files above and each package's report work without it.")}
+					note={t(
+						"The least covered files above and each package's report work without it."
+					)}
 				/>
 			);
 		}
@@ -357,7 +360,9 @@ export const Explorer = ({ files, order }: { files: FilesSummary | null; order: 
 		if (state.kind === "error") {
 			return (
 				<div className="empty" role="alert">
-					<span style={{ color: "#c9d0da" }}>{t("The file list couldn't be loaded.")}</span>
+					<span style={{ color: "#c9d0da" }}>
+						{t("The file list couldn't be loaded.")}
+					</span>
 					<button
 						type="button"
 						className="seg-btn"
@@ -381,9 +386,12 @@ export const Explorer = ({ files, order }: { files: FilesSummary | null; order: 
 				id="cov-files"
 				note={
 					files
-						? t("Every file the tests measured, folder by folder. From commit {{sha}}.", {
-								sha: files.sha,
-							})
+						? t(
+								"Every file the tests measured, folder by folder. From commit {{sha}}.",
+								{
+									sha: files.sha,
+								}
+							)
 						: undefined
 				}
 			>

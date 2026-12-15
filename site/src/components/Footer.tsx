@@ -54,7 +54,7 @@ export const Footer = ({ route }: { route: Route }) => {
 						<span>MaxHQ</span>
 					</a>
 					<p className="small" style={{ margin: 0 }}>
-						{t("Run five agents. Watch all of them.")}
+						{t("Any agent. Any machine. One window.")}
 					</p>
 				</div>
 				<nav aria-label={t("Site map")} className="footer-map">

@@ -4,10 +4,10 @@
 
 # MaxHQ
 
-**Run five agents. Watch all of them.**
+**Any agent. Any machine. One window.**
 
-Claude Code, Codex and Cursor on your computer, your Linux servers, their containers and WSL.<br>
-One window on the desktop, and your phone when you're away.
+Claude Code, Codex, Cursor and any ACP agent, on your computer, your Linux servers, their containers and WSL.<br>
+Watch them on macOS, Windows or Linux, and answer from your phone when you're away.
 
 [**Website**](https://maxmb15.github.io/MaxHQ/) ·
 [Download](https://maxmb15.github.io/MaxHQ/download/) ·

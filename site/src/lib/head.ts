@@ -40,9 +40,9 @@ export const titleOf = (route: Route, t: Translate): { title: string; descriptio
 	switch (route) {
 		case "home":
 			return {
-				title: `MaxHQ · ${t("Run five agents.")} ${t("Watch all of them.")}`,
+				title: `MaxHQ · ${t("Any agent. Any machine.")} ${t("One window.")}`,
 				description: t(
-					"Claude Code, Codex and Cursor on your computer, your Linux servers, their containers and WSL. One window on macOS, Windows or Linux, and your phone when you're away."
+					"Claude Code, Codex, Cursor and any ACP agent, on your computer, your Linux servers, their containers and WSL. Watch them on macOS, Windows or Linux, and answer from your phone when you're away."
 				),
 			};
 		case "features":
@@ -134,7 +134,7 @@ export const headHtml = (
 		meta("property", "og:image", `${site.url}og.png`);
 		meta("property", "og:image:width", "1200");
 		meta("property", "og:image:height", "630");
-		meta("property", "og:image:alt", t("Run five agents. Watch all of them."));
+		meta("property", "og:image:alt", t("Any agent. Any machine. One window."));
 		meta("name", "twitter:card", "summary_large_image");
 		meta("name", "twitter:title", title);
 		meta("name", "twitter:description", description);

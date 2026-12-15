@@ -617,14 +617,28 @@
 			linear-gradient(90deg, #161a21 1px, transparent 1px);
 		background-size: 48px 48px;
 	}
+	/* The title's box is a size container, so the title can size itself to
+	   the box. --title-len is the longest line's length in characters, and
+	   an Archivo character at this width and weight averages under 0.66em,
+	   so the longest line fits on one line and the title keeps to three
+	   rows at any width. The 20px floor is only for screens narrower than
+	   any phone. */
+	.hero-title-box {
+		container-type: inline-size;
+		min-width: 0;
+	}
 	.hero-title {
 		font-weight: 780;
 		font-stretch: 122%;
 		letter-spacing: -0.03em;
-		font-size: clamp(48px, 8vw, 112px);
+		font-size: clamp(20px, calc(100cqi / (var(--title-len, 12) * 0.66)), 112px);
 		line-height: 0.92;
 		margin: 0;
 		color: var(--color-head);
+	}
+	.hero-title > span {
+		display: block;
+		text-wrap: balance;
 	}
 	.panes {
 		display: grid;
@@ -1073,6 +1087,11 @@
 	}
 	.menu[open] .menu-cross {
 		display: inline;
+	}
+	/* Chrome lays out a closed details element's content, out of sight but
+	   wide enough to scroll a 320px page sideways. */
+	.menu:not([open]) .menu-panel {
+		display: none;
 	}
 	.menu-panel {
 		position: absolute;
