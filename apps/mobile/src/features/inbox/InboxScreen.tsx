@@ -102,6 +102,7 @@ import { reachSummary } from "../devices/summary";
 import { Dispatcher } from "../dispatcher/Dispatcher";
 import { NewAgentPlus, newAgentAction } from "../new-agent/NewAgentPlus";
 import { openNewNote } from "../notes/NotesScreen";
+import { pullsEntryTitle } from "../pulls/pulls";
 import { SkillChanges } from "../skills/SkillChanges";
 import { NodeGlyph } from "../workflow/NodeGlyph";
 import { RowRunChip, useOpenRun } from "../workflow/RunChips";
@@ -662,7 +663,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 											pick: () => navigation.navigate("NewAgent"),
 										},
 										{
-											label: t("Pull requests"),
+											label: pullsEntryTitle(whole, Date.now()),
 											pick: () => navigation.navigate("Pulls"),
 										},
 										{

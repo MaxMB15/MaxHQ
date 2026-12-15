@@ -28,7 +28,8 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 
 import type { Screens } from "../../navigation";
 import { LinkPullSheet } from "../pulls";
-import { useServices } from "../../services";
+import { agentForge } from "../pulls/pulls";
+import { useServices, useView } from "../../services";
 import { confirm, showSheet } from "../../ui/choose";
 import { IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
@@ -80,6 +81,7 @@ export const AgentMore = ({
 	const { source } = services;
 	const [dialog] = useState(() => createRenameDialog(renamesOf(services)));
 	const [linking, setLinking] = useState(false);
+	const forge = useView((s) => agentForge(s.view, agent));
 	const title = useShownTitle(agent);
 	const controls = useControlPages(agent);
 	const { run } = controls;
@@ -139,7 +141,12 @@ export const AgentMore = ({
 				<More />
 			</IconButton>
 			<RenameDialog dialog={dialog} />
-			<LinkPullSheet agent={agent} open={linking} onClose={() => setLinking(false)} />
+			<LinkPullSheet
+				agent={agent}
+				forge={forge}
+				open={linking}
+				onClose={() => setLinking(false)}
+			/>
 			{controls.effortDialog}
 		</>
 	);

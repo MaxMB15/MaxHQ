@@ -57,6 +57,15 @@ describe("pullScreenId", () => {
 			pullScreenId({ params: { ...pull, repo: "Owner/Repo" } })
 		);
 	});
+
+	it("keeps a merge request on a GitLab apart from a GitHub PR of the same path", () => {
+		const pull = { device: "d1", repo: "owner/repo", number: 7 };
+		const mr = { ...pull, host: "gitlab.com", forge: "gitlab" } as const;
+		expect(pullScreenId({ params: mr })).not.toBe(pullScreenId({ params: pull }));
+		expect(pullScreenId({ params: mr })).toBe(
+			pullScreenId({ params: { ...mr, host: "GitLab.com" } })
+		);
+	});
 });
 
 describe("runScreenId", () => {

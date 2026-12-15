@@ -108,7 +108,7 @@ export const PullSize = ({ pull }: { pull: Pick<PullSnapshot, "additions" | "del
 	) : null;
 };
 
-/** Opens a GitHub page in the browser. */
+/** Opens a page on GitHub or a GitLab in the browser. */
 export const openOut = (url: string) => {
 	if (opensInBrowser(url)) void Linking.openURL(url);
 };

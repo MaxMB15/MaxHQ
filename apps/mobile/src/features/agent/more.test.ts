@@ -14,7 +14,16 @@ import {
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { keptConsent } from "@maxhq/shared/settings/auto-mode";
 import { pullLink } from "@maxhq/shared/test/pulls";
-import { account, agent, device, entities, link, NOW, workspace } from "@maxhq/shared/test/build";
+import {
+	account,
+	agent,
+	device,
+	entities,
+	link,
+	NOW,
+	project,
+	workspace,
+} from "@maxhq/shared/test/build";
 import { createRenames, shownTitle } from "@maxhq/shared/ui/rename-agent";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 import { createViewStore } from "@maxhq/shared/view/store";
@@ -514,6 +523,17 @@ describe("the More page", () => {
 			["Ports and processes", "Agent access"],
 			["Link a pull request", "Copy and export"],
 		]);
+	});
+
+	it("links a merge request for an agent in a GitLab project", () => {
+		const { view, agent: target } = controls({ workspace: "w-lab" }, [
+			{ entity: "workspace", ...workspace({ id: "w-lab", project: "p-lab" }) },
+			{ entity: "project", ...project("p-lab", "Lab"), repo: "git@gitlab.com:group/lab.git" },
+		]);
+		const page = morePage(view, target, "x", plainPicks([]), NOW);
+		const labels = rows(page).map((c) => c.label);
+		expect(labels).toContain("Link a merge request");
+		expect(labels).not.toContain("Link a pull request");
 	});
 
 	it("shows the effort level beside Effort", () => {
