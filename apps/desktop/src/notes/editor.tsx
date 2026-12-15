@@ -62,7 +62,7 @@ import { useEditorTyping, useSpellingSwitch } from "@/composer/typing-prefs";
 import { markedTextOf } from "@/composer/doc";
 import { noteLook, visualLinesAt } from "@/composer/look";
 import { registerRawTarget } from "@/raw-clipboard/targets";
-import { coreOf, editTransaction, selectionOf } from "quietmark-prosemirror";
+import { coreOf, editTransaction, selectionOf } from "@quietmark/prosemirror";
 
 import { NoteVisualBlocks, useNoteVisuals } from "./visual-block";
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { initInline as loadQuietmark } from "quietmark/inline";
+import { initInline as loadQuietmark } from "@quietmark/core/inline";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { setInterfaceOs } from "@maxhq/shared/i18n";

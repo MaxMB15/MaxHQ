@@ -3,7 +3,7 @@
 
 /* The text box. TipTap draws it, so Tailwind classes can't reach its parts. */
 
-@import "quietmark-prosemirror/style.css";
+@import "@quietmark/prosemirror/style.css";
 
 .composer-editor {
 	min-height: 46px;

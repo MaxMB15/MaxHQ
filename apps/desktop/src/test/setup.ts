@@ -4,7 +4,7 @@
 import "@testing-library/jest-dom/vitest";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import { cleanup, configure } from "@testing-library/react";
-import { initInline } from "quietmark/inline";
+import { initInline } from "@quietmark/core/inline";
 import { afterEach } from "vitest";
 
 // The text boxes' Markdown core, which the app loads before it draws.
