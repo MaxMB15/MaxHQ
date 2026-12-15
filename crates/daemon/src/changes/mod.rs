@@ -51,7 +51,9 @@ pub(crate) enum Place {
     /// A folder on this device. The repository's own programs wait for
     /// your yes.
     Device,
-    /// A container, where git runs as the agent's user.
+    /// A container, where git runs as the agent's user. Only a guest reads
+    /// one, and Windows runs none.
+    #[cfg_attr(not(unix), allow(dead_code))]
     Container(Option<RunAs>),
 }
 
