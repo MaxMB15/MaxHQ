@@ -210,11 +210,11 @@ MaxHQ starts agents that read files and run commands on every device you add, so
 - **A key that does one thing.** Adding a Linux machine or a Windows PC asks you to confirm its host key, copies `maxd` there, and adds a key whose forced command can only run `maxd proxy`.
 - **No program gets in unasked.** A program on a device that wants to control `maxd` without a key it trusts waits behind a "Let this program control …?" card until you allow it.
 - **Phones pinned at pairing.** A phone pairs with a one-time QR code and reaches your devices over SSH, or over TLS pinned at pairing with tokens you can revoke. It watches and answers until you let it do more.
-- **Agents ask first.** Each agent's permission mode decides what it may do on its own, and everything else comes to you as a prompt. Agents ask before changing hooks, CI or task files, need a grant before they start or reach another agent, and a container workspace can't reach your LAN or tailnet.
+- **You set what agents may do.** Each agent's permission mode decides what it may do on its own, and everything else comes to you as a prompt. An agent needs a grant before it starts or reaches another agent, and a container workspace can't reach your LAN or tailnet.
 - **Secrets stay on the device.** Keys and tokens you give MaxHQ stay with the `maxd` that uses them, in files only your user can read.
 - **Signed updates.** App updates and new `maxd` versions are signed, and `maxd` checks the signature before it runs one.
 
-Some limits are worth knowing. Agents run with your user's permissions on each device. On Windows they run without a sandbox, and the Windows installer has no code signature yet.
+Some limits are worth knowing. Agents run with your user's permissions on each device. New agents on a Linux or Windows device start in Full access, which never asks, until you change that device's default. On Windows agents run without a sandbox, and the Windows installer has no code signature yet.
 
 The [Security page](https://maxmb15.github.io/MaxHQ/security/) explains each part. To report a vulnerability, use GitHub's private reporting as [SECURITY.md](SECURITY.md) explains, not a public issue.
 
