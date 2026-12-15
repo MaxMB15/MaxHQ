@@ -21,9 +21,9 @@ use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::cadence::Budget;
 use maxhq_protocol::pulls::{
-    CheckState, ChecksState, MergeMethod, Mergeable, PullCheck, PullComment, PullDetail, PullFile,
-    PullFileStatus, PullKey, PullReview, PullSnapshot, PullState, PullSummary, ReviewState,
-    ReviewVerdict,
+    CheckState, ChecksState, MergeMethod, Mergeable, NewPull, PullCheck, PullComment, PullDetail,
+    PullFile, PullFileStatus, PullKey, PullReview, PullSnapshot, PullState, PullSummary,
+    ReviewState, ReviewVerdict,
 };
 use maxhq_protocol::time::Timestamp;
 use reqwest::Method;
@@ -31,8 +31,9 @@ use serde_json::{json, Value};
 
 use super::github::read::checks_state;
 use super::github::{MOVED_APPROVE, MOVED_MERGE, NOT_OPEN};
+use super::open::{self, encoded, sent_title, Found, Opened, Opening};
 use super::source::{Branches, Listed, PullSource, ReadPull};
-use crate::forge::ForgeError;
+use crate::forge::{gitlab_open, ForgeError};
 use crate::observe::claude::time::parse_iso8601;
 use crate::secrets::{GitlabError, UserToken};
 
@@ -110,7 +111,7 @@ pub trait GitlabReads: Send + Sync {
 
 /// A project's ID in a REST path: its full path, URL-encoded.
 pub fn project_id(repo: &RepoRef) -> String {
-    url::form_urlencoded::byte_serialize(repo.path().as_bytes()).collect()
+    encoded(repo.path())
 }
 
 /// GitLab's merge requests, read through `S`.
@@ -409,6 +410,22 @@ where
         })
     }
 
+    fn open<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        pull: &'a NewPull,
+    ) -> BoxFuture<'a, Result<Opened, ForgeError>> {
+        Box::pin(async move {
+            let as_you = AsYou {
+                gitlab: &*self.0,
+                user,
+                repo,
+            };
+            open::open(&as_you, repo, pull).await
+        })
+    }
+
     fn merged<'a>(&'a self, repo: &'a RepoRef, number: u64) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             self.one(repo, number, Duration::ZERO)
@@ -424,6 +441,104 @@ where
     fn forget(&self, repo: &RepoRef, number: Option<u64>) {
         self.0.forget(repo, number);
     }
+}
+
+/// Opening an MR on a GitLab as you.
+struct AsYou<'s, G: ?Sized> {
+    gitlab: &'s G,
+    user: &'s UserToken,
+    repo: &'s RepoRef,
+}
+
+impl<G: GitlabReads + ?Sized> AsYou<'_, G> {
+    /// `method` on what `path` names under the project, past the cache.
+    async fn ask(&self, method: Method, path: &str, body: Value) -> Result<Value, ForgeError> {
+        let path = format!("/projects/{}{path}", project_id(self.repo));
+        self.gitlab
+            .send(self.user, self.repo, method, path, body)
+            .await
+            .map_err(gitlab_open)
+    }
+}
+
+impl<G: GitlabReads + ?Sized> Opening for AsYou<'_, G> {
+    fn is_fork(&self) -> BoxFuture<'_, Result<bool, ForgeError>> {
+        Box::pin(async move {
+            let project = self.ask(Method::GET, "", Value::Null).await?;
+            Ok(!project["forked_from_project"].is_null())
+        })
+    }
+
+    fn has_branch<'a>(&'a self, branch: &'a str) -> BoxFuture<'a, Result<bool, ForgeError>> {
+        Box::pin(async move {
+            let path = format!("/repository/branches/{}", encoded(branch));
+            match self.ask(Method::GET, &path, Value::Null).await {
+                Ok(_) => Ok(true),
+                Err(ForgeError::Refused { status: 404, .. }) => Ok(false),
+                Err(err) => Err(err),
+            }
+        })
+    }
+
+    fn open_from<'a>(&'a self, head: &'a str) -> BoxFuture<'a, Result<Vec<Found>, ForgeError>> {
+        Box::pin(async move {
+            let path = format!(
+                "/merge_requests?state=opened&source_branch={}&per_page=100",
+                encoded(head)
+            );
+            let open = self.ask(Method::GET, &path, Value::Null).await?;
+            // A fork's MR comes from another project, and its branch may
+            // have the same name.
+            Ok(open
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter(|mr| mr["source_project_id"] == mr["target_project_id"])
+                .filter_map(found)
+                .collect())
+        })
+    }
+
+    fn has_commits<'a>(
+        &'a self,
+        base: &'a str,
+        head: &'a str,
+    ) -> BoxFuture<'a, Result<bool, ForgeError>> {
+        // GitLab opens an MR with nothing in it, so it's asked first.
+        Box::pin(async move {
+            let range = encoded(&format!("{base}..{head}"));
+            let path = format!("/repository/commits?ref_name={range}&per_page=1");
+            let commits = self.ask(Method::GET, &path, Value::Null).await?;
+            Ok(commits.as_array().is_none_or(|commits| !commits.is_empty()))
+        })
+    }
+
+    fn no_commits(&self, _: &ForgeError) -> bool {
+        false
+    }
+
+    fn create<'a>(&'a self, pull: &'a NewPull) -> BoxFuture<'a, Result<Found, ForgeError>> {
+        Box::pin(async move {
+            let body = json!({
+                "source_branch": pull.head,
+                "target_branch": pull.base,
+                "title": sent_title(self.repo.forge(), pull),
+                "description": pull.body,
+            });
+            let opened = self.ask(Method::POST, "/merge_requests", body).await?;
+            found(&opened).ok_or_else(|| GitlabError::BadReply.into())
+        })
+    }
+}
+
+/// An MR from GitLab's REST API as opening one needs it.
+fn found(mr: &Value) -> Option<Found> {
+    Some(Found {
+        number: mr["iid"].as_u64()?,
+        url: mr["web_url"].as_str()?.to_owned(),
+        base: mr["target_branch"].as_str()?.to_owned(),
+    })
 }
 
 /// A refusal in words.

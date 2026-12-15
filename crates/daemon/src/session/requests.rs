@@ -353,6 +353,7 @@ impl Manager {
             | ClientMessage::PullComments { .. }
             | ClientMessage::PullChecks { .. }
             | ClientMessage::PullAction { .. }
+            | ClientMessage::OpenPull { .. }
             | ClientMessage::AnswerRunGate { .. }
             | ClientMessage::ReadNote { .. }
             | ClientMessage::SaveNote { .. }

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use maxhq_core::github_events::is_sha;
-use maxhq_protocol::pulls::MergeMethod;
+use maxhq_protocol::pulls::{MergeMethod, NewPull};
 use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -21,7 +21,9 @@ use super::cache::Reader;
 use super::{lock, GithubError, RepoRef, UserToken};
 use crate::pulls::github::rest::{
     CheckRuns, Comment, File, GithubPulls, Pacing, Pull, RepoSettings, Review, Runs, Statuses,
+    YourRepo,
 };
+use crate::pulls::open::encoded;
 use crate::secrets::Secrets;
 
 /// How long the open list is used without asking.
@@ -97,14 +99,24 @@ impl Secrets {
         method: Method,
         path: &str,
         body: Value,
-    ) -> Result<(), GithubError> {
+    ) -> Result<Value, GithubError> {
         let api = &self.inner.github.api;
         let body = &body;
         self.again_if_refused(user.clone(), |user| {
             let method = method.clone();
-            async move { api.send(method, path, &user.value, body).await.map(drop) }
+            async move { api.send(method, path, &user.value, body).await }
         })
         .await
+    }
+
+    /// `GET path` as you, past the cache.
+    async fn read_as_you<T: DeserializeOwned>(
+        &self,
+        user: &UserToken,
+        path: &str,
+    ) -> Result<T, GithubError> {
+        let value = self.as_you(user, Method::GET, path, Value::Null).await?;
+        T::deserialize(&value).map_err(|_| GithubError::BadReply)
     }
 }
 
@@ -263,7 +275,7 @@ impl GithubPulls for Secrets {
                 MergeMethod::Rebase => "rebase",
             };
             let body = json!({ "merge_method": method, "sha": sha });
-            self.as_you(user, Method::PUT, &path, body).await
+            self.as_you(user, Method::PUT, &path, body).await.map(drop)
         })
     }
 
@@ -278,7 +290,67 @@ impl GithubPulls for Secrets {
             let (owner, name) = (repo.owner(), repo.name());
             let path = format!("/repos/{owner}/{name}/pulls/{number}/reviews");
             let body = json!({ "event": "APPROVE", "commit_id": sha });
-            self.as_you(user, Method::POST, &path, body).await
+            self.as_you(user, Method::POST, &path, body).await.map(drop)
+        })
+    }
+
+    fn your_repo<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+    ) -> BoxFuture<'a, Result<YourRepo, GithubError>> {
+        Box::pin(async move {
+            let path = format!("/repos/{}/{}", repo.owner(), repo.name());
+            self.read_as_you(user, &path).await
+        })
+    }
+
+    fn has_branch<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        branch: &'a str,
+    ) -> BoxFuture<'a, Result<bool, GithubError>> {
+        Box::pin(async move {
+            let (owner, name) = (repo.owner(), repo.name());
+            // A branch's slashes are the path's own here. `branches/` would
+            // follow a rename, and the old name opens no PR.
+            let branch = encoded(branch).replace("%2F", "/");
+            let path = format!("/repos/{owner}/{name}/git/ref/heads/{branch}");
+            match self.as_you(user, Method::GET, &path, Value::Null).await {
+                Ok(_) => Ok(true),
+                Err(GithubError::Refused { status: 404, .. }) => Ok(false),
+                Err(err) => Err(err),
+            }
+        })
+    }
+
+    fn open_from<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        head: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
+        Box::pin(async move {
+            let (owner, name) = (repo.owner(), repo.name());
+            let path = format!(
+                "/repos/{owner}/{name}/pulls?state=open&head={}&per_page={PAGE}",
+                encoded(&format!("{owner}:{head}"))
+            );
+            self.read_as_you(user, &path).await
+        })
+    }
+
+    fn open<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        pull: &'a NewPull,
+    ) -> BoxFuture<'a, Result<Pull, GithubError>> {
+        Box::pin(async move {
+            let path = format!("/repos/{}/{}/pulls", repo.owner(), repo.name());
+            let opened = self.as_you(user, Method::POST, &path, json!(pull)).await?;
+            Pull::deserialize(&opened).map_err(|_| GithubError::BadReply)
         })
     }
 

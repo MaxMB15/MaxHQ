@@ -3695,6 +3695,41 @@
       ]
     },
     {
+      "description": "Opens a PR as you, for a branch that's on the forge. Only a device\nholding your sign-in on the repository's forge takes it, and only\nfrom the app or a paired phone. A resend under the same key opens\nnothing twice and gets the first answer. The outcome is\n[`ActionOutcome::PullOpened`], or a refusal that says why in words.\nSince protocol 95, [`OPEN_PULL_SINCE`].",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "The host, for a repository on any but github.com.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "pull": {
+          "description": "What to open.",
+          "$ref": "#/$defs/NewPull"
+        },
+        "repo": {
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "open_pull"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "repo",
+        "pull"
+      ]
+    },
+    {
       "description": "Approves or rejects a run that waits on your review, as you. Only\nthe device that published the gate takes it, with your sign-in on\nthe gate's forge, and only from the app or a paired phone: a phone\nmay reject, and approve only where the Mac lets it do everything\nand [`crate::run_gates::RunGateSettings::phones_approve`] is on. The\noutcome is [`ActionOutcome::RunGateAnswered`], or a refusal. Since\n[`RUN_GATE_ANSWERS_SINCE`].",
       "type": "object",
       "properties": {
@@ -7169,6 +7204,34 @@
           "required": [
             "status",
             "queued"
+          ]
+        },
+        {
+          "description": "The PR from [`ClientMessage::OpenPull`]. Since [`OPEN_PULL_SINCE`].",
+          "type": "object",
+          "properties": {
+            "existing": {
+              "description": "Whether one for the branch was open already, so this is that\none and nothing was opened.",
+              "type": "boolean"
+            },
+            "pull": {
+              "description": "Which PR.",
+              "$ref": "#/$defs/PullKey"
+            },
+            "status": {
+              "type": "string",
+              "const": "pull_opened"
+            },
+            "url": {
+              "description": "Its page on its forge.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "pull",
+            "url",
+            "existing"
           ]
         },
         {
@@ -13604,6 +13667,39 @@
           "minimum": 0
         }
       }
+    },
+    "NewPull": {
+      "description": "A PR to open as yourself, through the device holding your sign-in on\nits forge. Both branches are in the repository itself and named as the\nforge names them, so \"main\" and not \"origin/main\".",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The branch it goes into.",
+          "type": "string"
+        },
+        "body": {
+          "description": "What it says, as Markdown, at most [`MAX_PULL_BODY`] characters. It\ngoes to the forge as typed, and may be empty.",
+          "type": "string"
+        },
+        "draft": {
+          "description": "Whether to open it as a draft.",
+          "type": "boolean"
+        },
+        "head": {
+          "description": "The branch it brings in.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title, at most [`MAX_PULL_TITLE`] characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "head",
+        "base",
+        "title",
+        "body",
+        "draft"
+      ]
     },
     "NoPatch": {
       "description": "Why a file has no patch to show.",

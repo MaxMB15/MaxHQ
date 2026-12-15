@@ -2253,6 +2253,34 @@
           ]
         },
         {
+          "description": "The PR from [`ClientMessage::OpenPull`]. Since [`OPEN_PULL_SINCE`].",
+          "type": "object",
+          "properties": {
+            "existing": {
+              "description": "Whether one for the branch was open already, so this is that\none and nothing was opened.",
+              "type": "boolean"
+            },
+            "pull": {
+              "description": "Which PR.",
+              "$ref": "#/$defs/PullKey"
+            },
+            "status": {
+              "type": "string",
+              "const": "pull_opened"
+            },
+            "url": {
+              "description": "Its page on its forge.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "pull",
+            "url",
+            "existing"
+          ]
+        },
+        {
           "description": "What [`ClientMessage::AnswerRunGate`] came to. Since\n[`RUN_GATE_ANSWERS_SINCE`].",
           "type": "object",
           "properties": {

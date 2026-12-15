@@ -42,7 +42,7 @@ use maxhq_protocol::model::{
 use maxhq_protocol::notes::{NoteId, NoteVersion, NoteVersionInfo, VersionHash};
 use maxhq_protocol::notices::NoticePage;
 use maxhq_protocol::processes::{ProcessList, ProcessSignal};
-use maxhq_protocol::pulls::{PullAction, PullListState};
+use maxhq_protocol::pulls::{NewPull, PullAction, PullListState};
 use maxhq_protocol::run_gates::GateAnswer;
 use maxhq_protocol::secret::Secret;
 use maxhq_protocol::skills::{
@@ -72,6 +72,7 @@ use crate::fleet::{check_can, Needs};
 use crate::forwards::{self, OpenedForward};
 use crate::merge::Merge;
 use crate::offered::Offered;
+use crate::pulls::OpenedPull;
 #[cfg(feature = "desktop")]
 use crate::setup::{self, SetupHost};
 #[cfg(feature = "desktop")]
@@ -575,6 +576,12 @@ pub enum Request {
         action: PullAction,
         expect_sha: String,
     },
+    /// Opens a PR as you for an agent's branch, in its project's
+    /// repository, on a device holding your sign-in on that forge, and
+    /// links it to the agent. Null when that device's `maxd` is too old to.
+    /// A PR that didn't open fails with the reason in words, and one that
+    /// did and couldn't be linked says so in its answer.
+    OpenPull { agent: AgentId, pull: NewPull },
     /// Approves or rejects a run that waits on your review, as you, on the
     /// device that published its gate. `comment` goes with the review and
     /// may be empty.
@@ -1277,6 +1284,7 @@ pub enum Response {
     PullComments(ActionOutcome),
     PullChecks(ActionOutcome),
     PullAction(ActionOutcome),
+    OpenPull(Option<OpenedPull>),
     AnswerRunGate(ActionOutcome),
     PullsDue(ActionOutcome),
     LinkPull(ActionOutcome),
@@ -1521,6 +1529,7 @@ impl Request {
             Self::PullComments { .. } => "pull_comments",
             Self::PullChecks { .. } => "pull_checks",
             Self::PullAction { .. } => "pull_action",
+            Self::OpenPull { .. } => "open_pull",
             Self::AnswerRunGate { .. } => "answer_run_gate",
             Self::PullsDue { .. } => "pulls_due",
             Self::LinkPull { .. } => "link_pull",
@@ -1765,6 +1774,7 @@ impl Response {
             Self::PullComments(_) => "pull_comments",
             Self::PullChecks(_) => "pull_checks",
             Self::PullAction(_) => "pull_action",
+            Self::OpenPull(_) => "open_pull",
             Self::AnswerRunGate(_) => "answer_run_gate",
             Self::PullsDue(_) => "pulls_due",
             Self::LinkPull(_) => "link_pull",
@@ -2565,6 +2575,9 @@ impl<C: Connector> App<C> {
                 )
                 .await?,
             ),
+            Request::OpenPull { agent, pull } => {
+                Response::OpenPull(self.open_pull(agent, pull).await?)
+            }
             Request::AnswerRunGate {
                 gate,
                 answer,
@@ -4153,6 +4166,11 @@ mod tests {
                 "agent": a,
                 "ask": {"of": {"kind": "uncommitted"}, "part": {"kind": "files"}, "trusted": null},
             }),
+            json!({
+                "kind": "open_pull",
+                "agent": a,
+                "pull": {"head": "fix", "base": "main", "title": "Fix it", "body": "", "draft": false},
+            }),
             json!({"kind": "list_processes", "agent": a}),
             json!({
                 "kind": "signal_process",
@@ -5424,7 +5442,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 186);
+        assert_eq!(kinds.len() + mac_only.len(), 187);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting
@@ -5434,6 +5452,7 @@ mod tests {
             "ask_link_claim_again",
             "load_older",
             "open_forward",
+            "open_pull",
             "pull_action",
             "skill_proposal_action",
             "skill_proposal_diff",

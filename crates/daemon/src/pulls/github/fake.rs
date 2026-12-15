@@ -9,10 +9,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
-use maxhq_protocol::pulls::MergeMethod;
+use maxhq_protocol::pulls::{MergeMethod, NewPull};
 
 use super::rest::{
-    CheckRuns, Comment, File, GithubPulls, Pacing, Pull, RepoSettings, Review, Runs, Statuses,
+    Branch, CheckRuns, Comment, File, GithubPulls, Pacing, Pull, Repo, RepoSettings, Review, Runs,
+    Statuses, YourRepo,
 };
 use crate::secrets::{GithubError, UserToken};
 
@@ -47,6 +48,19 @@ pub struct State {
     pub pacing: Pacing,
     /// What [`GithubPulls::bot`] says.
     pub bot: Option<String>,
+    /// Each repository that's a fork.
+    pub forks: Vec<String>,
+    /// The branches with no commits their base lacks.
+    pub level: Vec<String>,
+    /// Each PR opened: the repository, what was asked and the login it was
+    /// opened as.
+    pub opened: Vec<(String, NewPull, String)>,
+    /// A PR someone else opens just before the next one asked for.
+    pub beaten: Option<Pull>,
+    /// Whether the answer to the next PR opened gets lost.
+    pub loses_answer: bool,
+    /// What opening a PR is refused with, if anything.
+    pub open_refused: Option<GithubError>,
     /// While set, every call fails with it.
     pub failing: Option<GithubError>,
     /// Each call, such as "pull owner/repo#12", in order.
@@ -255,6 +269,112 @@ impl GithubPulls for FakePulls {
             let approval = ((repo.key(), number), sha.to_owned(), user.login.clone());
             state.approved.push(approval);
             Ok(())
+        })
+    }
+
+    fn your_repo<'a>(
+        &'a self,
+        _: &'a UserToken,
+        repo: &'a RepoRef,
+    ) -> BoxFuture<'a, Result<YourRepo, GithubError>> {
+        self.answer(format!("your_repo {repo}"), |state| {
+            Ok(YourRepo {
+                fork: state.forks.contains(&repo.key()),
+            })
+        })
+    }
+
+    fn has_branch<'a>(
+        &'a self,
+        _: &'a UserToken,
+        repo: &'a RepoRef,
+        branch: &'a str,
+    ) -> BoxFuture<'a, Result<bool, GithubError>> {
+        self.answer(format!("has_branch {repo} {branch}"), |state| {
+            let branches = state.branches.get(&repo.key());
+            Ok(branches.is_some_and(|all| all.iter().any(|name| name == branch)))
+        })
+    }
+
+    fn open_from<'a>(
+        &'a self,
+        _: &'a UserToken,
+        repo: &'a RepoRef,
+        head: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>> {
+        self.answer(format!("open_from {repo} {head}"), |state| {
+            let pulls = state.pulls.get(&repo.key()).into_iter().flatten();
+            Ok(pulls
+                .filter(|pull| pull.state == "open" && pull.head.branch == head)
+                .cloned()
+                .collect())
+        })
+    }
+
+    fn open<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        pull: &'a NewPull,
+    ) -> BoxFuture<'a, Result<Pull, GithubError>> {
+        self.answer(format!("open {repo} {}", pull.head), |state| {
+            if let Some(err) = state.open_refused.clone() {
+                return Err(err);
+            }
+            let refused = |message: String| {
+                Err(GithubError::Refused {
+                    status: 422,
+                    message,
+                })
+            };
+            if state.level.contains(&pull.head) {
+                let NewPull { base, head, .. } = pull;
+                return refused(format!("No commits between {base} and {head}"));
+            }
+            let beaten = state.beaten.take();
+            let pulls = state.pulls.entry(repo.key()).or_default();
+            pulls.extend(beaten);
+            let taken = pulls.iter().any(|open| {
+                open.state == "open"
+                    && open
+                        .head
+                        .repo
+                        .as_ref()
+                        .is_none_or(|head| head.full_name == repo.path())
+                    && open.head.branch == pull.head
+                    && open.base.branch == pull.base
+            });
+            if taken {
+                let (owner, head) = (repo.owner(), &pull.head);
+                return refused(format!("A pull request already exists for {owner}:{head}."));
+            }
+            let number = pulls.iter().map(|open| open.number).max().unwrap_or(0) + 1;
+            let branch = |name: &str| Branch {
+                branch: name.to_owned(),
+                sha: "abc".to_owned(),
+                repo: Some(Repo {
+                    full_name: repo.path().to_owned(),
+                }),
+            };
+            let opened = Pull {
+                number,
+                title: pull.title.clone(),
+                state: "open".to_owned(),
+                draft: pull.draft,
+                head: branch(&pull.head),
+                base: branch(&pull.base),
+                body: Some(pull.body.clone()),
+                html_url: repo.pull_url(number),
+                ..Pull::default()
+            };
+            pulls.push(opened.clone());
+            state
+                .opened
+                .push((repo.key(), pull.clone(), user.login.clone()));
+            if std::mem::take(&mut state.loses_answer) {
+                return Err(GithubError::Unreachable("the answer got lost".to_owned()));
+            }
+            Ok(opened)
         })
     }
 

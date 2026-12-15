@@ -3,30 +3,67 @@
 
 //! Pull requests. A project's list goes to a device with a checkout of
 //! it, the viewer's reads and `PullsDue` to the device the caller names,
-//! a link change to the agent's device, and a merge or an approval to the
-//! device holding your sign-in on the PR's forge: for GitHub the one that
+//! a link change to the agent's device, and a new PR, a merge or an
+//! approval to the device holding your sign-in on the PR's forge: for GitHub the one that
 //! holds it, for a GitLab host one signed in to that host, not just to
 //! read. Each comes back as the device's outcome, for the window to read.
 //! A request about a PR on any host but github.com goes only to a `maxd`
 //! that reads GitLab.
 
-use maxhq_core::forge::{self, Forge};
+use maxhq_core::forge::{self, Forge, KnownHost, RepoRef};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, ProjectId};
 use maxhq_protocol::link::LinkState;
 use maxhq_protocol::message::{ActionOutcome, GITLAB_SINCE};
 use maxhq_protocol::model::CredentialKind;
-use maxhq_protocol::pulls::{PullAction, PullListState};
+use maxhq_protocol::pulls::{NewPull, PullAction, PullKey, PullListState};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::ClientMessage;
+use serde::Serialize;
+use specta::Type;
 
 use crate::devices::{agent_device, capabilities, device_links, is_local, Connector};
 use crate::fleet::{check_can, Needs};
 use crate::merge::Merge;
-use crate::request::CommandError;
+use crate::request::{lookup_failed, CommandError};
 use crate::App;
 
-/// Why a merge or an approval has nowhere to go.
-const NO_SIGN_IN: &str = "Sign in to GitHub in Settings to merge and approve here.";
+/// Why an agent's work has nowhere to open a PR.
+const NO_REPO: &str = "This agent's project names no repository on GitHub or on a GitLab you \
+                       signed in to.";
+
+/// What needs your sign-in, for a refusal to name.
+#[derive(Clone, Copy)]
+enum Needing {
+    /// A merge or an approval.
+    Merge,
+    /// A new PR.
+    Open,
+}
+
+impl Needing {
+    /// What it does on `forge`.
+    fn words(self, forge: Forge) -> &'static str {
+        match (self, forge) {
+            (Self::Merge, _) => "merge and approve",
+            (Self::Open, Forge::Github) => "open pull requests",
+            (Self::Open, Forge::Gitlab) => "open merge requests",
+        }
+    }
+}
+
+/// The PR that's open for an agent's branch now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct OpenedPull {
+    /// Which PR.
+    pub pull: PullKey,
+    /// Its page on its forge.
+    pub url: String,
+    /// Whether it was open already, so nothing was opened.
+    pub existing: bool,
+    /// Why the agent's device didn't link it to the agent, or null when it
+    /// did. The PR is open either way, so asking again opens no other.
+    pub link_problem: Option<String>,
+}
 
 /// Where a PR is, as its key names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,16 +166,9 @@ impl<C: Connector> App<C> {
         expect_sha: String,
     ) -> Result<ActionOutcome, CommandError> {
         let PullAt { repo, host, forge } = at;
-        let holder = self.view.read(|merge| {
-            let holder = match (forge, &host) {
-                (Forge::Gitlab, Some(host)) => gitlab_holder(merge, host)?,
-                _ => sign_in_holder(merge, Forge::Github).ok_or_else(|| CommandError::Failed {
-                    message: NO_SIGN_IN.to_owned(),
-                })?,
-            };
-            check_can(merge, holder, signed_in(forge))?;
-            Ok::<_, CommandError>(holder)
-        })?;
+        let holder = self
+            .view
+            .read(|merge| holder(merge, forge, host.as_deref(), Needing::Merge))?;
         let action = ClientMessage::PullAction {
             key: IdempotencyKey::generate(),
             repo,
@@ -148,6 +178,55 @@ impl<C: Connector> App<C> {
             expect_sha,
         };
         self.devices.act_on(holder, action).await
+    }
+
+    /// Opens a PR as you for an agent's branch, in its project's
+    /// repository, on a device holding your sign-in on that forge, then
+    /// links it to the agent on the agent's device. None when the holder's
+    /// `maxd` is too old to open one.
+    pub async fn open_pull(
+        &self,
+        agent: AgentId,
+        pull: NewPull,
+    ) -> Result<Option<OpenedPull>, CommandError> {
+        let (holder, repo) = self.view.read(|merge| {
+            let repo = agent_repo(merge, agent)?;
+            let host = repo.key_host();
+            let holder = holder(merge, repo.forge(), host.as_deref(), Needing::Open)?;
+            Ok::<_, CommandError>((holder, repo))
+        })?;
+        let open = ClientMessage::OpenPull {
+            key: IdempotencyKey::generate(),
+            repo: repo.path().to_owned(),
+            host: repo.key_host(),
+            pull,
+        };
+        let (pull, url, existing) = match self.devices.act_on_unless_old(holder, open).await? {
+            None => return Ok(None),
+            Some(ActionOutcome::PullOpened {
+                pull,
+                url,
+                existing,
+            }) => (pull, url, existing),
+            Some(other) => return Err(lookup_failed(other)),
+        };
+        let number = pull.number;
+        // It's open from here on, so nothing below may read as a failure to
+        // open it.
+        let linked = self
+            .act_on_pull_link(agent, |key| ClientMessage::LinkPull { key, agent, number })
+            .await;
+        let link_problem = match linked {
+            Ok(ActionOutcome::Done) => None,
+            Ok(other) => Some(lookup_failed(other).to_string()),
+            Err(err) => Some(err.to_string()),
+        };
+        Ok(Some(OpenedPull {
+            pull,
+            url,
+            existing,
+            link_problem,
+        }))
     }
 
     /// Sends a sign-in step to `device`, once its `maxd` holds a GitHub
@@ -183,6 +262,73 @@ fn project_forge(merge: &Merge, project: ProjectId) -> Option<(Forge, String)> {
         .forge
         .or_else(|| forge::known(&host).map(|known| known.forge))?;
     Some((forge, host))
+}
+
+/// The repository of an agent's project, the only one its PRs are linked
+/// and watched in. The app knows a GitLab of your own by your sign-ins.
+fn agent_repo(merge: &Merge, agent: AgentId) -> Result<RepoRef, CommandError> {
+    let gone = || CommandError::NotFound {
+        what: "This agent".to_owned(),
+    };
+    let store = merge.store();
+    let Some(Entity::Agent(agent)) = store.get(&EntityKey::Agent(agent)) else {
+        return Err(gone());
+    };
+    let Some(Entity::Workspace(workspace)) = store.get(&EntityKey::Workspace(agent.workspace))
+    else {
+        return Err(gone());
+    };
+    let remote =
+        workspace
+            .project
+            .and_then(|project| match store.get(&EntityKey::Project(project)) {
+                Some(Entity::Project(project)) => project.repo.as_deref(),
+                _ => None,
+            });
+    remote
+        .and_then(|remote| {
+            RepoRef::parse(remote).or_else(|| {
+                let host = forge::remote_host(remote)?;
+                RepoRef::parse_on(remote, signed_in_host(merge, &host)?)
+            })
+        })
+        .ok_or_else(|| CommandError::Failed {
+            message: NO_REPO.to_owned(),
+        })
+}
+
+/// The GitLab at `host`, as a device's sign-in to it says where it is.
+fn signed_in_host(merge: &Merge, host: &str) -> Option<KnownHost> {
+    merge.store().entities().find_map(|entity| match entity {
+        Entity::Credential(credential) => match &credential.kind {
+            CredentialKind::GitlabUser {
+                host: signed, url, ..
+            } if signed.eq_ignore_ascii_case(host) => KnownHost::gitlab(url),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The device that acts as you on `forge`, at `host` for a GitLab, once
+/// its `maxd` can.
+fn holder(
+    merge: &Merge,
+    forge: Forge,
+    host: Option<&str>,
+    needing: Needing,
+) -> Result<DeviceId, CommandError> {
+    let holder = match (forge, host) {
+        (Forge::Gitlab, Some(host)) => gitlab_holder(merge, host, needing)?,
+        _ => sign_in_holder(merge, Forge::Github).ok_or_else(|| CommandError::Failed {
+            message: format!(
+                "Sign in to GitHub in Settings to {} here.",
+                needing.words(Forge::Github)
+            ),
+        })?,
+    };
+    check_can(merge, holder, signed_in(forge))?;
+    Ok(holder)
 }
 
 /// Whether a device holds what reads a project's PRs on `forge` at
@@ -263,10 +409,11 @@ pub(crate) fn signs_in(kind: &CredentialKind, forge: Forge) -> bool {
     }
 }
 
-/// The device signed in to the GitLab at `host` in a way that may merge
-/// and approve, a connected one first, then this machine. A sign-in that
+/// The device signed in to the GitLab at `host` in a way that may act as
+/// you, a connected one first, then this machine. A sign-in that
 /// only reads doesn't count, and the refusal says so.
-fn gitlab_holder(merge: &Merge, host: &str) -> Result<DeviceId, CommandError> {
+fn gitlab_holder(merge: &Merge, host: &str, needing: Needing) -> Result<DeviceId, CommandError> {
+    let does = needing.words(Forge::Gitlab);
     let mut signed: Vec<(DeviceId, bool)> = merge
         .store()
         .entities()
@@ -284,7 +431,7 @@ fn gitlab_holder(merge: &Merge, host: &str) -> Result<DeviceId, CommandError> {
         .collect();
     if signed.is_empty() {
         return Err(CommandError::Failed {
-            message: format!("Sign in to {host} in Settings to merge and approve here."),
+            message: format!("Sign in to {host} in Settings to {does} here."),
         });
     }
     signed.retain(|(_, read_only)| !read_only);
@@ -295,7 +442,7 @@ fn gitlab_holder(merge: &Merge, host: &str) -> Result<DeviceId, CommandError> {
         .map(|(device, _)| *device)
         .ok_or_else(|| CommandError::Failed {
             message: format!(
-                "Your sign-in to {host} only reads. Sign in again without Read only to merge and approve here."
+                "Your sign-in to {host} only reads. Sign in again without Read only to {does} here."
             ),
         })
 }
@@ -578,7 +725,10 @@ mod tests {
     #[test]
     fn a_merge_goes_to_the_sign_in_s_holder() {
         let (unsigned, fake, _, _) = app(|_, _, _| {});
-        assert_eq!(merge(&unsigned).unwrap_err().to_string(), NO_SIGN_IN);
+        assert_eq!(
+            merge(&unsigned).unwrap_err().to_string(),
+            "Sign in to GitHub in Settings to merge and approve here."
+        );
         assert!(sent(&fake).is_empty());
 
         let (app, fake, local, _) = app(|h, local, _| credential(h, local, "mac", user()));
@@ -591,6 +741,216 @@ mod tests {
             panic!("sent {calls:?}");
         };
         assert_eq!((*link, expect_sha.as_str()), (local.id, "abc"));
+    }
+
+    /// Has `link` publish the project of the remote `repo`, and that agent
+    /// "b" works in a checkout of it.
+    fn project(h: &Harness, link: &LinkSpec, repo: &str) {
+        let device = DeviceId::derive("nl");
+        let named = maxhq_core::names::project(device, "", Some(repo));
+        let Entity::Workspace(mut checkout) = on("nl", workspace("w-nl", "p")) else {
+            unreachable!("it's a workspace");
+        };
+        checkout.project = Some(named.id);
+        let project = maxhq_protocol::model::Project {
+            id: named.id,
+            name: named.name,
+            repo: Some(repo.to_owned()),
+            default_vendor: None,
+            default_account: None,
+            default_workspace: None,
+            forge: None,
+            web_url: None,
+        };
+        let changes = [Entity::Project(project), Entity::Workspace(checkout)];
+        let changes = changes.map(|value| Change::Upsert { value });
+        h.report(link.id, LinkEvent::Changed(changes.into()));
+    }
+
+    /// Opens fix/login into main for agent "b", which runs on devbox.
+    fn open(app: &App<Fake>) -> Result<Option<OpenedPull>, CommandError> {
+        let pull = NewPull {
+            head: "fix/login".to_owned(),
+            base: "main".to_owned(),
+            title: "Fix the login".to_owned(),
+            body: "Why.".to_owned(),
+            draft: false,
+        };
+        block_on(app.open_pull(AgentId::derive("b"), pull))
+    }
+
+    /// The holder's answer for owner/repo#7.
+    fn pull_opened(existing: bool) -> ActionOutcome {
+        ActionOutcome::PullOpened {
+            pull: seven(),
+            url: "https://github.com/owner/repo/pull/7".to_owned(),
+            existing,
+        }
+    }
+
+    fn seven() -> PullKey {
+        maxhq_core::pulls::key("owner/repo", 7)
+    }
+
+    fn opened(existing: bool, link_problem: Option<&str>) -> OpenedPull {
+        OpenedPull {
+            pull: seven(),
+            url: "https://github.com/owner/repo/pull/7".to_owned(),
+            existing,
+            link_problem: link_problem.map(str::to_owned),
+        }
+    }
+
+    /// The app with your GitHub sign-in on this machine and agent "b" on
+    /// devbox, in owner/repo.
+    fn signed_in_here(
+        setup: impl FnOnce(&Harness, &LinkSpec, &LinkSpec),
+    ) -> (App<Fake>, Fake, LinkSpec, LinkSpec) {
+        app(|h, local, nl| {
+            credential(h, local, "mac", user());
+            project(h, nl, "git@github.com:Owner/Repo.git");
+            setup(h, local, nl);
+        })
+    }
+
+    #[test]
+    fn a_pr_opens_where_you_signed_in_and_links_where_the_agent_runs() {
+        let (app, fake, local, nl) = signed_in_here(|_, _, _| {});
+        for existing in [false, true] {
+            fake.record().acts = [pull_opened(existing), ActionOutcome::Done].into();
+            assert_eq!(open(&app), Ok(Some(opened(existing, None))));
+            let calls = sent(&fake);
+            let [(
+                opened_on,
+                ClientMessage::OpenPull {
+                    repo, host, pull, ..
+                },
+            ), (
+                linked_on,
+                ClientMessage::LinkPull {
+                    agent, number: 7, ..
+                },
+            )] = calls.as_slice()
+            else {
+                panic!("sent {calls:?}");
+            };
+            assert_eq!((*opened_on, *linked_on), (local.id, nl.id));
+            assert_eq!((repo.as_str(), host), ("Owner/Repo", &None));
+            assert_eq!(pull.head, "fix/login");
+            assert_eq!(*agent, AgentId::derive("b"));
+        }
+    }
+
+    #[test]
+    fn a_pr_that_opened_and_didnt_link_is_still_opened() {
+        let (app, fake, _, _) = signed_in_here(|_, _, _| {});
+        let refused = ActionOutcome::Refused {
+            reason: "No link today.".to_owned(),
+        };
+        fake.record().acts = [pull_opened(false), refused].into();
+        assert_eq!(open(&app), Ok(Some(opened(false, Some("No link today.")))));
+
+        let (app, fake, _, _) = signed_in_here(|h, _, nl| disconnect(h, nl, "nl"));
+        fake.record().acts = [pull_opened(false)].into();
+        let answer = open(&app).unwrap().unwrap();
+        assert_eq!(answer.pull, seven());
+        let problem = answer.link_problem.unwrap();
+        assert!(problem.ends_with("isn't connected"), "{problem}");
+    }
+
+    #[test]
+    fn a_pr_that_didnt_open_fails_in_words_and_links_nothing() {
+        let (app, fake, _, _) = signed_in_here(|_, _, _| {});
+        let refused = ActionOutcome::Refused {
+            reason: "The branch isn't there.".to_owned(),
+        };
+        fake.record().acts = [refused].into();
+        let err = open(&app).unwrap_err().to_string();
+        assert_eq!(err, "The branch isn't there.");
+        assert_eq!(sent(&fake).len(), 1);
+
+        // A maxd from before this is asked nothing it can't read.
+        let (app, fake, _, _) = signed_in_here(|h, local, _| {
+            h.fake.record().oldest.insert(local.id);
+        });
+        assert_eq!(open(&app), Ok(None));
+        assert_eq!(sent(&fake).len(), 1);
+    }
+
+    #[test]
+    fn a_pr_needs_a_repository_and_your_sign_in() {
+        let why = |app: &App<Fake>| open(app).unwrap_err().to_string();
+        let (app_only, fake, _, _) =
+            app(|h, _, nl| project(h, nl, "git@github.com:owner/repo.git"));
+        assert_eq!(
+            why(&app_only),
+            "Sign in to GitHub in Settings to open pull requests here."
+        );
+        let (elsewhere, other, _, _) =
+            signed_in_here(|h, _, nl| project(h, nl, "https://example.test/owner/repo"));
+        assert_eq!(why(&elsewhere), NO_REPO);
+        assert!(sent(&fake).is_empty() && sent(&other).is_empty());
+
+        let gone = app_only.open_pull(
+            AgentId::derive("none"),
+            NewPull {
+                head: "fix".to_owned(),
+                base: "main".to_owned(),
+                title: "Fix".to_owned(),
+                body: String::new(),
+                draft: false,
+            },
+        );
+        assert!(matches!(block_on(gone), Err(CommandError::NotFound { .. })));
+    }
+
+    #[test]
+    fn an_mr_opens_on_a_gitlab_of_your_own() {
+        let host = "gitlab.open-mr.example.test";
+        let own = |read_only: bool| {
+            app(move |h, local, nl| {
+                connect_doing(h, local, "mac", gitlab());
+                connect_doing(h, nl, "nl", gitlab());
+                let CredentialKind::GitlabUser {
+                    host,
+                    login,
+                    method,
+                    ..
+                } = gitlab_user(host, read_only)
+                else {
+                    unreachable!("it's a GitLab sign-in");
+                };
+                let kind = CredentialKind::GitlabUser {
+                    url: format!("https://{host}/gitlab"),
+                    host: host.clone(),
+                    login,
+                    method,
+                    read_only,
+                    client_id: None,
+                    custom_ca: false,
+                    version: None,
+                    expires_at: None,
+                };
+                credential(h, local, "mac", kind);
+                project(h, nl, &format!("https://{host}/gitlab/group/app.git"));
+            })
+        };
+        let (reader, fake, _, _) = own(true);
+        assert_eq!(
+            open(&reader).unwrap_err().to_string(),
+            format!("Your sign-in to {host} only reads. Sign in again without Read only to open merge requests here.")
+        );
+        assert!(sent(&fake).is_empty());
+
+        let (app, fake, local, _) = own(false);
+        fake.record().acts = [pull_opened(false), ActionOutcome::Done].into();
+        open(&app).unwrap();
+        let calls = sent(&fake);
+        let Some((link, ClientMessage::OpenPull { repo, host: at, .. })) = calls.first() else {
+            panic!("sent {calls:?}");
+        };
+        assert_eq!(*link, local.id);
+        assert_eq!((repo.as_str(), at.as_deref()), ("group/app", Some(host)));
     }
 
     #[test]

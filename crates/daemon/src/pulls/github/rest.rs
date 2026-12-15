@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
-use maxhq_protocol::pulls::MergeMethod;
+use maxhq_protocol::pulls::{MergeMethod, NewPull};
 use serde::Deserialize;
 
 use crate::secrets::{GithubError, UserToken};
@@ -30,6 +30,14 @@ pub struct User {
 pub struct Repo {
     /// "owner/name".
     pub full_name: String,
+}
+
+/// A repository as opening a PR in it needs it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct YourRepo {
+    /// Whether it's a fork of another.
+    #[serde(default)]
+    pub fork: bool,
 }
 
 /// A repository's merge settings and default branch. GitHub leaves the
@@ -354,6 +362,38 @@ pub trait GithubPulls: Send + Sync {
         number: u64,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>>;
+
+    /// The repository as your sign-in sees it, asked anew.
+    fn your_repo<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+    ) -> BoxFuture<'a, Result<YourRepo, GithubError>>;
+
+    /// Whether the repository has the branch, as you, asked anew.
+    fn has_branch<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        branch: &'a str,
+    ) -> BoxFuture<'a, Result<bool, GithubError>>;
+
+    /// The open PRs from `head`, a branch of the repository's owner, as
+    /// you, asked anew.
+    fn open_from<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        head: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Pull>, GithubError>>;
+
+    /// Opens a PR as you.
+    fn open<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        pull: &'a NewPull,
+    ) -> BoxFuture<'a, Result<Pull, GithubError>>;
 
     /// How fast the repository may be read now.
     fn pacing(&self, repo: &RepoRef) -> Pacing;

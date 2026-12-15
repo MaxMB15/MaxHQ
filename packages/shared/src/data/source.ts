@@ -63,9 +63,11 @@ import type {
 	MoveStep,
 	MoveTo,
 	NodeDetail,
+	NewPull,
 	NoteId,
 	NoteVersion,
 	NoteVersionInfo,
+	OpenedPull,
 	PathMatch,
 	PeerLink,
 	Permission,
@@ -1119,6 +1121,16 @@ export type DataSource = HelperCalls & {
 		expectSha: string,
 		at?: PullHost
 	) => Promise<ActionResult>;
+	/**
+	 * Opens a PR as you for an agent's branch, in its project's repository,
+	 * and links it to the agent. Both branches go by their name on the
+	 * forge, so "main" and not "origin/main". Null when the device holding
+	 * your sign-in has a maxd too old to open one. It throws with the
+	 * reason when nothing is open. Once it resolves the PR is open:
+	 * `existing` when it was already, and `link_problem` says why the agent
+	 * isn't linked to it, if it isn't.
+	 */
+	readonly openPull: (agent: AgentId, pull: NewPull) => Promise<OpenedPull | null>;
 	/** Has `device` read a repository's PRs again now, for the agents linked to them. */
 	readonly pullsDue: (
 		device: DeviceId,
