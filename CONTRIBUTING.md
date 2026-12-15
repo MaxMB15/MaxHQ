@@ -4,7 +4,7 @@ Bug reports and pull requests are welcome. For a large change, open an issue fir
 
 ## Setup
 
-You need the tools listed under Requirements in the [README](README.md). Then:
+You need the tools listed under [Build from source](README.md#build-from-source) in the README. Then:
 
 ```sh
 corepack enable
@@ -21,16 +21,17 @@ The hook is required. Don't commit with `--no-verify`, and don't turn it off in 
 
 1. `scripts/check-ai-files.sh` refuses any staged file that `.gitignore` excludes. That covers agent instruction and settings files such as `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/` and `.cursor/`, even when they're added with `git add -f`. Keep those files in your clone and out of commits.
 2. `scripts/check-license-headers.sh` refuses any file that still carries the proprietary license MaxHQ had before it became MIT licensed. A branch started before the switch can bring one back when it merges.
-3. If your clone has a `docs/private-patterns.txt`, the hook refuses added lines that match any pattern in it, one extended regex per line. Use it for your own host names, network names and paths. `docs/` is ignored, so a fresh clone has no such file and skips this step.
+3. If your clone has a `docs/private-patterns.txt`, the hook refuses added lines that match any pattern in it, one extended regex per line. Use it for your own host names, network names and paths. A `docs/private-allow.txt` in the same form lists text a commit may add even though a pattern matches it, such as a public address that contains your user name. The hook takes each allowed match out of the line before it checks the rest. `docs/` is ignored, so a fresh clone has neither file and skips this step.
 4. lint-staged runs Prettier, ESLint with `--fix`, and rustfmt on the staged files.
-5. `pnpm typecheck` and `cargo clippy --workspace --all-targets --locked -- -D warnings` check the whole tree.
-6. `pnpm test` runs every test: the Rust workspace, then the desktop, phone, shared and script tests.
+5. `scripts/affected.mjs` works out which packages and crates the staged files affect, then type-checks them, runs clippy with warnings as errors on them, and runs their tests. It prints a line saying what runs and why. A change to a file that everything depends on, such as `Cargo.lock`, runs everything.
 
-The hook checks your working tree, not only what you staged. Don't edit files in the clone until it finishes. A full run takes a few minutes.
+To run every check, commit with `MAXHQ_FULL_CHECK=1 git commit ...`, or run `pnpm check:all` at any time. `pnpm check:affected <ref>` runs the checks for the changes since `<ref>`.
+
+The hook checks your working tree, not only what you staged. Don't edit files in the clone until it finishes. A full run takes several minutes.
 
 ## CI
 
-Every push to `main` or `dev`, and every pull request, runs these jobs:
+CI runs on every pull request and on every push to `main` or `dev`. Its first job, `changes`, uses `scripts/affected.mjs` like the hook and picks the checks a change needs. A job it skips counts as passed. A push to `main`, a manual run and the release's run check everything, and so does a change to a workflow or to a file everything depends on. The jobs:
 
 - `ai-files` runs the same checks as steps 1 and 2 of the hook.
 - `rust` runs `cargo fmt --check`, clippy with warnings as errors, and `cargo test --workspace --locked` on Ubuntu.
@@ -39,11 +40,28 @@ Every push to `main` or `dev`, and every pull request, runs these jobs:
 - `desktop-linux` packs the Linux app as a release does, as an AppImage, a `.deb` and an `.rpm`, on Ubuntu 22.04.
 - `desktop-windows` packs the Windows app as a release does, installs it, starts it and fails if it quits within a minute.
 - `android` builds the phone's Rust core for both Android ABIs and the debug APK, and runs the app's JVM tests.
-- `frontend` runs `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and the desktop, phone, shared and script tests. `pnpm lint` first checks that every English string has a translation in each of the other four languages, with the same placeholders.
+- `frontend` runs `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and the desktop, phone, shared, site and script tests. `pnpm lint` first checks that every English string has a translation in each of the other four languages, with the same placeholders, and that the guide covers every entry of its map (`pnpm check:guide`).
 - `licenses` runs cargo-deny's license, advisory and source checks, and `node scripts/check-licenses.mjs`.
 - The Linux binaries workflow builds a static `maxd` for `x86_64-unknown-linux-musl` and uploads it as an artifact.
 
+Two more workflows feed the website. `quality.yml` measures `main` after each merge (coverage, test counts, lint, type errors, advisories, size) and records the numbers on the `site-data` branch. `site.yml` builds the site in `site/` and publishes it to GitHub Pages, from `main` only. Pull requests that change the site build it with the fixtures in `site/fixtures` and publish nothing.
+
 CI can't run the private names check, since `docs/private-patterns.txt` stays on your machine. CI runs clippy on Linux and Windows. The hook runs it on your machine, so on a Mac it also covers code behind `cfg(target_os = "macos")`.
+
+## Text the apps show
+
+- The apps speak English, Dutch, German, French and Spanish. Every string a user sees goes through `t()`, keyed by its English text, and needs a translation in each language under `packages/shared/src/i18n/locales/<language>/`. `pnpm check:translations` (part of `pnpm lint`) fails on a missing one or a placeholder that differs.
+- A string that names the Mac and reads differently on Windows or Linux gets `_windows` and `_linux` variants of the same key, as the existing files show.
+- Write US English: color, behavior, canceled. Keep it short and plain, and use the words the app already uses for the same thing.
+- The website in `site/` has its own strings in `site/src/i18n/`, in the same five languages, and its tests check them the same way.
+
+## The user guide
+
+`guide/` is the user guide. The dispatcher answers how-to questions from it, and `guide/map.json` ties each Settings page and view to the guide section that explains it. When a change alters what users see or do, update the guide in the same pull request, with the app's exact labels. `pnpm check:guide` checks that the guide covers every entry of its map, and `pnpm guide:map` regenerates the map after you add a section.
+
+## The website
+
+`pnpm --filter ./site dev` serves the site with the fixture data in `site/fixtures`. `pnpm --filter ./site build` prerenders every page in every language into `site/dist`. A build reads the latest release from GitHub's API unless `SITE_RELEASE_FIXTURE=1` is set, and the numbers from the folder `SITE_DATA_DIR` names, or the fixtures without it. The site never names its repository: the build reads it from `GITHUB_REPOSITORY` or the `origin` remote.
 
 ## Releases
 
@@ -51,7 +69,7 @@ A release is a `vX.Y.Z` tag on `main`, made by the Release pipeline workflow in 
 
 ## Changing the protocol
 
-`crates/protocol` holds the types that `maxd`, the Mac app and the phone app send each other. The TypeScript bindings in `packages/shared/src/bindings.ts` and the JSON Schemas in `crates/protocol/schema` are generated from them. After you change a type, regenerate them:
+`crates/protocol` holds the types that `maxd`, the desktop app and the phone app send each other. The TypeScript bindings in `packages/shared/src/bindings.ts` and the JSON Schemas in `crates/protocol/schema` are generated from them. After you change a type, regenerate them:
 
 ```sh
 pnpm bindings
