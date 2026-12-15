@@ -2432,6 +2432,12 @@ export type ChangedFile = {
 	untracked: boolean,
 	/**  Whether a merge left it in conflict. */
 	conflict: boolean,
+	/**
+	 *  Stands for the file as it is on disk. While it and
+	 *  [`Changes::against`] stay the same, so does the patch. None when
+	 *  the file isn't there.
+	 */
+	stamp: string | null,
 };
 
 /**  One file's patch, or why there's none. */
@@ -2454,6 +2460,11 @@ export type ChangedPath = {
 
 /**  What changed in a checkout, and where its branch stands. */
 export type Changes = {
+	/**
+	 *  The checkout's top folder, as its device writes paths. Every path
+	 *  here starts from it, and an agent may work in a folder below it.
+	 */
+	root: string,
 	/**  The branch it's on, or none on a detached HEAD. */
 	branch: string | null,
 	/**  The commit it's on, in full, or none before the first commit. */
@@ -2465,6 +2476,11 @@ export type Changes = {
 	 *  committed.
 	 */
 	base: string | null,
+	/**
+	 *  The commit the files are compared with, or the empty tree before
+	 *  the first commit. Patches read against another one are old.
+	 */
+	against: string,
 	/**  The branches it can compare with, the likeliest first. */
 	bases: string[],
 	/**  The remote branch its branch follows, such as `origin/fix-login`. */

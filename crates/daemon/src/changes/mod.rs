@@ -112,11 +112,13 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
         ChangesPart::Files => {
             let mut files = git.files(&scratch, &from)?;
             let conflicts = git.conflicts()?;
-            for file in &mut files {
+            // Cut first, so the rest costs nothing for files nobody sees.
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+            for file in files.iter_mut().take(MAX_CHANGED_FILES) {
+                file.stamp = stamp(&tree.root.join(&file.path));
                 file.untracked = untracked.paths.contains(&file.path);
                 file.conflict = conflicts.contains(&file.path);
             }
-            files.sort_by(|a, b| a.path.cmp(&b.path));
             let sum =
                 |of: fn(&ChangedFile) -> u32| files.iter().map(of).fold(0u32, u32::saturating_add);
             let total = files.len() + untracked.left_out;
@@ -126,6 +128,8 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
                 None => None,
             };
             let mut changes = Changes {
+                root: tree.root.to_string_lossy().into_owned(),
+                against: from,
                 branch,
                 unpushed: if head.is_some() { git.unpushed()? } else { 0 },
                 head,
@@ -237,6 +241,18 @@ fn sent_len(patch: &ChangedPatch) -> usize {
     serde_json::to_string(patch).map_or(usize::MAX / 2, |json| json.len())
 }
 
+/// What stands for a file as it is now: when it last changed and how long
+/// it is. It only looks at the name itself, so a link stands for itself.
+fn stamp(path: &Path) -> Option<String> {
+    let meta = path.symlink_metadata().ok()?;
+    let changed = meta
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_nanos());
+    Some(format!("{changed:x}-{:x}", meta.len()))
+}
+
 /// Refuses a path that could name something outside the checkout.
 fn check_paths(paths: &[ChangedPath]) -> Result<(), String> {
     if paths.is_empty() || paths.len() > MAX_PATCH_PATHS {
@@ -259,6 +275,16 @@ fn inside(path: &str) -> bool {
         && Path::new(path)
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// Whether a container's checkout is at a plain absolute path.
+fn rooted(root: &str) -> bool {
+    root.len() <= MAX_PATH
+        && !root.contains('\0')
+        && root.starts_with('/')
+        && !Path::new(root)
+            .components()
+            .any(|part| part == Component::ParentDir)
 }
 
 /// What stands for these exact settings. It's a hash, so a setting changed
@@ -310,6 +336,7 @@ pub(crate) fn checked(read: ChangesRead) -> Result<ChangesRead, String> {
         ChangesRead::NeedsTrust { .. } => false,
         ChangesRead::Files { changes } => {
             changes.files.len() <= MAX_CHANGED_FILES
+                && rooted(&changes.root)
                 && changes
                     .files
                     .iter()

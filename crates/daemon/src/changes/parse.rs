@@ -50,6 +50,7 @@ pub(super) fn files(stdout: &[u8]) -> Vec<ChangedFile> {
                 binary: false,
                 untracked: false,
                 conflict: false,
+                stamp: None,
             });
         } else if !field.is_empty() {
             // "1\t2\tpath", or "1\t2\t" and then both paths of a move. A

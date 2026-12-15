@@ -113,6 +113,9 @@ pub enum ChangesRead {
 /// What changed in a checkout, and where its branch stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Changes {
+    /// The checkout's top folder, as its device writes paths. Every path
+    /// here starts from it, and an agent may work in a folder below it.
+    pub root: String,
     /// The branch it's on, or none on a detached HEAD.
     pub branch: Option<String>,
     /// The commit it's on, in full, or none before the first commit.
@@ -122,6 +125,9 @@ pub struct Changes {
     /// repository has no branch to compare with, which reads what isn't
     /// committed.
     pub base: Option<String>,
+    /// The commit the files are compared with, or the empty tree before
+    /// the first commit. Patches read against another one are old.
+    pub against: String,
     /// The branches it can compare with, the likeliest first.
     pub bases: Vec<String>,
     /// The remote branch its branch follows, such as `origin/fix-login`.
@@ -162,6 +168,10 @@ pub struct ChangedFile {
     pub untracked: bool,
     /// Whether a merge left it in conflict.
     pub conflict: bool,
+    /// Stands for the file as it is on disk. While it and
+    /// [`Changes::against`] stay the same, so does the patch. None when
+    /// the file isn't there.
+    pub stamp: Option<String>,
 }
 
 /// One file's patch, or why there's none.

@@ -5508,6 +5508,8 @@ mod tests {
                 "files",
                 ChangesRead::Files {
                     changes: Box::new(Changes {
+                        root: "/home/me/code/app".into(),
+                        against: "bdc01c7f7a0d6f2f3d1d5f0f4b8c1a2e3d4c5b6a".into(),
                         branch: Some("fix-login".into()),
                         head: Some("4cb29ea38f70d7c61b2a3a25b02e3bdf44905402".into()),
                         base: Some("origin/main".into()),
@@ -5525,6 +5527,7 @@ mod tests {
                             binary: false,
                             untracked: false,
                             conflict: false,
+                            stamp: Some("18a3-40".into()),
                         }],
                         files_total: 1,
                         additions: 3,

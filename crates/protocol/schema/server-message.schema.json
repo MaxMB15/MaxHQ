@@ -5865,6 +5865,13 @@
           "description": "Its path from the checkout's root, with `/` between parts.",
           "type": "string"
         },
+        "stamp": {
+          "description": "Stands for the file as it is on disk. While it and\n[`Changes::against`] stay the same, so does the patch. None when\nthe file isn't there.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "status": {
           "description": "How it changed.",
           "$ref": "#/$defs/PullFileStatus"
@@ -5925,6 +5932,10 @@
           "format": "uint32",
           "minimum": 0
         },
+        "against": {
+          "description": "The commit the files are compared with, or the empty tree before\nthe first commit. Patches read against another one are old.",
+          "type": "string"
+        },
         "ahead": {
           "description": "How many commits it has that `upstream` doesn't.",
           "type": "integer",
@@ -5984,6 +5995,10 @@
             "null"
           ]
         },
+        "root": {
+          "description": "The checkout's top folder, as its device writes paths. Every path\nhere starts from it, and an agent may work in a folder below it.",
+          "type": "string"
+        },
         "unpushed": {
           "description": "How many of its commits no remote has, as far as this checkout\nknows.",
           "type": "integer",
@@ -5999,6 +6014,8 @@
         }
       },
       "required": [
+        "root",
+        "against",
         "bases",
         "ahead",
         "behind",

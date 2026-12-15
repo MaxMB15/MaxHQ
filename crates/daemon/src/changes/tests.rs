@@ -193,6 +193,30 @@ fn it_lists_what_isnt_committed_and_leaves_the_repository_as_it_was() {
 }
 
 #[test]
+fn a_files_stamp_changes_with_its_text_even_when_its_counts_dont() {
+    let repo = Repo::new();
+    repo.write("a.txt", "one\n2\nthree\n");
+    fs::remove_file(repo.root.join("gone.txt")).unwrap();
+    let first = repo.changes(ChangesOf::Uncommitted);
+    assert_eq!(first.root, repo.root.to_str().unwrap());
+    assert_eq!(Some(&first.against), first.head.as_ref());
+    assert_eq!(first.files[1].stamp, None, "a file that's gone has none");
+    let again = repo.changes(ChangesOf::Uncommitted);
+    assert_eq!(first, again);
+
+    let path = repo.root.join("a.txt");
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    repo.write("a.txt", "one\nII\nthree\n");
+    // A file system may count time in steps longer than this test.
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(before + std::time::Duration::from_secs(1))
+        .unwrap();
+    let next = repo.changes(ChangesOf::Uncommitted);
+    assert_eq!(lines(&first), lines(&next));
+    assert_ne!(first.files[0].stamp, next.files[0].stamp);
+}
+
+#[test]
 fn it_reads_from_a_folder_inside_the_checkout_and_a_linked_worktree() {
     let repo = Repo::new();
     repo.write("a.txt", "changed\n");
@@ -203,7 +227,10 @@ fn it_reads_from_a_folder_inside_the_checkout_and_a_linked_worktree() {
         trusted: None,
     };
     let read_at = |dir: &Path| match read(dir, &ask, &Place::Device).unwrap() {
-        ChangesRead::Files { changes } => lines(&changes),
+        ChangesRead::Files { changes } => {
+            assert!(dir.starts_with(&changes.root), "{}", changes.root);
+            lines(&changes)
+        }
         other => panic!("expected files, got {other:?}"),
     };
     assert_eq!(read_at(&repo.root.join("deep")), ["a.txt Modified +1 -3"]);
@@ -447,6 +474,20 @@ fn what_a_guest_sends_is_checked() {
     assert!(checked(patch("../a.txt", 10)).is_err());
     assert!(checked(patch("a.txt", MAX_PATCH_LEN + 1)).is_err());
     assert!(checked(ChangesRead::NoCheckout).is_ok());
+    let repo = Repo::new();
+    let mut changes = repo.changes(ChangesOf::Uncommitted);
+    for (root, fine) in [
+        ("/home/agent/work/app", true),
+        ("home/agent", false),
+        ("/home/agent/../../etc", false),
+        ("", false),
+    ] {
+        changes.root = root.to_owned();
+        let sent = ChangesRead::Files {
+            changes: Box::new(changes.clone()),
+        };
+        assert_eq!(checked(sent).is_ok(), fine, "{root}");
+    }
     assert!(checked(ChangesRead::NeedsTrust {
         settings: Vec::new(),
         token: String::new(),

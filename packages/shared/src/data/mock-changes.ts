@@ -19,6 +19,7 @@ const file = (path: string, more: Partial<ChangedFile> = {}): ChangedFile => ({
 	binary: false,
 	untracked: false,
 	conflict: false,
+	stamp: more.status === "removed" ? null : "18a3f2c0-1f4",
 	...more,
 });
 
@@ -143,6 +144,10 @@ export const readMockChanges = (ask: ChangesAsk): ChangesRead => {
 	return {
 		kind: "files",
 		changes: {
+			root: "/Users/me/code/example-app",
+			against: branch
+				? "1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a79880011"
+				: "9f1c2d7a0b3e4f5061728394a5b6c7d8e9f00112",
 			branch: "usage-cache",
 			head: "9f1c2d7a0b3e4f5061728394a5b6c7d8e9f00112",
 			base: ask.of.kind === "branch" ? (ask.of.base ?? bases[0]!) : null,
