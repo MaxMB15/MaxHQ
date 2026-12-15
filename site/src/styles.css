@@ -1042,3 +1042,207 @@
 		transform: none;
 	}
 }
+
+/* Test coverage page */
+@layer components {
+	.cov-faint {
+		color: var(--color-faint);
+	}
+	.cov-meter {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.cov-pct {
+		font-size: 13px;
+		min-width: 52px;
+		text-align: right;
+		white-space: nowrap;
+	}
+	/* A language's headline beside its other measures, stacked when narrow. */
+	.cov-lang {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 16px 32px;
+	}
+	.cov-lang-head {
+		flex: 0 1 190px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.cov-meters {
+		flex: 1 1 240px;
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+	}
+	.cov-meters > div {
+		display: grid;
+		grid-template-columns: 88px minmax(0, 1fr);
+		align-items: center;
+		gap: 12px;
+	}
+	.cov-meters dt {
+		font-size: 14px;
+		color: var(--color-body-2);
+	}
+	.cov-meters dd,
+	.cov-figures dd {
+		margin: 0;
+	}
+	.cov-figures {
+		margin: 0;
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 12px;
+	}
+	.cov-tool {
+		margin-left: 8px;
+		font-size: 12px;
+		color: var(--color-muted);
+	}
+	/* Text for screen readers is placed against the table, so in a table that
+	   scrolls sideways it stays inside the scroller instead of widening the page. */
+	.cov-tb {
+		position: relative;
+	}
+	/* A count such as 254 / 1,588 reads as one number; the table scrolls instead. */
+	.cov-tb .num {
+		white-space: nowrap;
+	}
+	/* Rows and headings are as tall as a finger needs, links and buttons included. */
+	.cov-tb thead th,
+	.cov-tb tbody th,
+	.cov-tb tbody td {
+		padding-block: 0;
+		height: 44px;
+	}
+	.cov-sort {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 44px;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		letter-spacing: inherit;
+		text-transform: inherit;
+		cursor: pointer;
+	}
+	.cov-sort:hover,
+	th[aria-sort] .cov-sort {
+		color: var(--color-head);
+	}
+	.cov-link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		font-size: 13.5px;
+	}
+	.cov-path {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		font-size: 13.5px;
+	}
+	.cov-path a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
+	.cov-path .sw {
+		margin-right: 8px;
+	}
+
+	/* The file explorer */
+	.cov-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 12px;
+	}
+	.cov-field {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.cov-grow {
+		flex: 1 1 220px;
+	}
+	.cov-field select,
+	.cov-field input {
+		box-sizing: border-box;
+		min-height: 44px;
+		max-width: 100%;
+		padding: 0 12px;
+		border-radius: 10px;
+		border: 1px solid var(--color-line-strong);
+		background-color: var(--color-raised);
+		color: var(--color-text);
+		font: 15px var(--font-sans);
+		appearance: none;
+	}
+	.cov-field select {
+		padding-right: 34px;
+		font: 14px var(--font-mono);
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238b94a3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+		background-repeat: no-repeat;
+		background-position: right 12px center;
+		cursor: pointer;
+	}
+	.cov-field input:hover,
+	.cov-field select:hover {
+		border-color: #3a424e;
+	}
+	.cov-toggle-all {
+		min-height: 44px;
+	}
+	.cov-toggle-all:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
+	.cov-node {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 44px;
+	}
+	.cov-folder {
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--color-head);
+		font: 600 14px var(--font-sans);
+		text-align: left;
+		cursor: pointer;
+	}
+	.cov-folder .mono {
+		font-size: 13.5px;
+	}
+	.cov-caret {
+		color: var(--color-muted);
+		transition: transform 0.15s ease;
+	}
+	.cov-folder[aria-expanded="true"] .cov-caret {
+		transform: rotate(90deg);
+	}
+	/* A file lines up with the folder names beside it, past their caret. */
+	.cov-file {
+		padding-left: 20px;
+		font-size: 13.5px;
+	}
+	span.cov-file {
+		color: var(--color-body-2);
+	}
+}

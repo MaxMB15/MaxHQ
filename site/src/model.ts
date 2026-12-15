@@ -79,7 +79,7 @@ export const buildPage = (
 			return {
 				...common,
 				route,
-				coverage: coverageModel(data),
+				coverage: coverageModel(data, site, t, fmt, hasReport),
 			};
 		case "downloads":
 			return {

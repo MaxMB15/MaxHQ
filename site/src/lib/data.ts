@@ -64,12 +64,33 @@ export type TypeScriptCoverage = {
 };
 export type RustCoverage = { lines: number; functions: number; regions: number };
 
+/** A coverage metric as counts: how many of the total the tests reach. */
+export type Count = { covered: number; total: number };
+
 export type PackageCoverage = {
 	name: string;
 	language: "typescript" | "rust";
 	lines: number;
 	coveredLines: number;
 	totalLines: number;
+	/** Null in records from before they were kept, and for a run that missed them. */
+	functions: Count | null;
+	/** TypeScript only. */
+	branches: Count | null;
+	/** Rust only. */
+	regions: Count | null;
+};
+
+export type TestRunner = "vitest" | "cargo" | "node";
+
+/** One test suite's counts, null when the run has no report from it. */
+export type TestSuite = {
+	/** The package for vitest, `workspace` for cargo and `scripts` for node. */
+	name: string;
+	runner: TestRunner;
+	passed: number | null;
+	failed: number | null;
+	skipped: number | null;
 };
 
 export type QualityRecord = {
@@ -89,6 +110,8 @@ export type QualityRecord = {
 		scripts: number | null;
 		failed: number;
 		skipped: number;
+		/** Null in records from before suites were counted. */
+		suites: TestSuite[] | null;
 	};
 	lint: {
 		clippyWarnings: number | null;
@@ -109,11 +132,43 @@ export type QualityRecord = {
 /** Oldest first. */
 export type QualityHistory = { version: 1; records: QualityRecord[] };
 
+/** One file's coverage, by its path inside its package's folder. */
+export type FileCoverage = {
+	path: string;
+	lines: Count;
+	functions: Count;
+	/** TypeScript only. */
+	branches: Count | null;
+	/** TypeScript only. */
+	statements: Count | null;
+	/** Rust only. */
+	regions: Count | null;
+};
+
+export type PackageFiles = {
+	/** The package's folder in the repository. */
+	name: string;
+	language: "typescript" | "rust";
+	/** The folder under quality/reports/ with a page per file, or null. */
+	report: string | null;
+	files: FileCoverage[];
+};
+
+/** quality/files.json: coverage per file, from the latest run only. */
+export type CoverageFiles = {
+	version: 1;
+	sha: string;
+	date: string;
+	packages: PackageFiles[];
+};
+
 export type SiteData = {
 	downloadsLatest: DownloadsLatest | null;
 	downloadsHistory: DownloadsHistory | null;
 	qualityLatest: QualityRecord | null;
 	qualityHistory: QualityHistory | null;
+	/** Optional, so a test can leave it out; missing means no file data. */
+	qualityFiles?: CoverageFiles | null;
 };
 
 type Obj = Record<string, unknown>;
@@ -245,13 +300,57 @@ const rustCoverage = (v: unknown): RustCoverage | null | undefined => {
 	return undefined;
 };
 
-const isPackage = (v: unknown): v is PackageCoverage =>
+/** Counts whose covered part fits in the total, or null for anything else. */
+const countOf = (covered: unknown, total: unknown): Count | null =>
+	isCount(covered) && isCount(total) && covered <= total ? { covered, total } : null;
+
+const countIn = (v: unknown): Count | null => (isObj(v) ? countOf(v.covered, v.total) : null);
+
+/**
+ * One coverage package. The counts added after the first records are read
+ * when they're there and well formed, and are null otherwise, so the line
+ * coverage of an older record still shows.
+ */
+const coveragePackage = (v: unknown): PackageCoverage | null => {
+	if (
+		!isObj(v) ||
+		typeof v.name !== "string" ||
+		(v.language !== "typescript" && v.language !== "rust") ||
+		!isPct(v.lines) ||
+		!isCount(v.coveredLines) ||
+		!isCount(v.totalLines)
+	)
+		return null;
+	const typescript = v.language === "typescript";
+	return {
+		name: v.name,
+		language: v.language,
+		lines: v.lines,
+		coveredLines: v.coveredLines,
+		totalLines: v.totalLines,
+		functions: countIn(v.functions),
+		branches: typescript ? countIn(v.branches) : null,
+		regions: typescript ? null : countIn(v.regions),
+	};
+};
+
+const RUNNERS: readonly TestRunner[] = ["vitest", "cargo", "node"];
+
+const testSuite = (v: unknown): TestSuite | null =>
 	isObj(v) &&
 	typeof v.name === "string" &&
-	(v.language === "typescript" || v.language === "rust") &&
-	isPct(v.lines) &&
-	isCount(v.coveredLines) &&
-	isCount(v.totalLines);
+	RUNNERS.includes(v.runner as TestRunner) &&
+	countOrNull(v.passed) &&
+	countOrNull(v.failed) &&
+	countOrNull(v.skipped)
+		? {
+				name: v.name,
+				runner: v.runner as TestRunner,
+				passed: v.passed,
+				failed: v.failed,
+				skipped: v.skipped,
+			}
+		: null;
 
 const linesOfCode = (v: unknown): Record<string, number> | undefined => {
 	if (!isObj(v)) return undefined;
@@ -317,13 +416,20 @@ export const parseQualityRecord = (v: unknown): QualityRecord | null => {
 		date: v.date,
 		runUrl,
 		appVersion: v.appVersion,
-		coverage: { typescript, rust, packages: coverage.packages.filter(isPackage) },
+		coverage: {
+			typescript,
+			rust,
+			packages: coverage.packages.flatMap((p) => coveragePackage(p) ?? []),
+		},
 		tests: {
 			rust: tests.rust,
 			typescript: tests.typescript,
 			scripts: tests.scripts,
 			failed: tests.failed,
 			skipped: tests.skipped,
+			suites: Array.isArray(tests.suites)
+				? tests.suites.flatMap((s) => testSuite(s) ?? [])
+				: null,
 		},
 		lint: {
 			clippyWarnings: lint.clippyWarnings,
@@ -350,18 +456,90 @@ export const parseQualityHistory = (v: unknown): QualityHistory | null => {
 	return { version: 1, records };
 };
 
+/**
+ * A relative path the page can put in a link: no leading slash, no
+ * backslash, and no empty, `.` or `..` part.
+ */
+const isRelativePath = (v: unknown): v is string =>
+	typeof v === "string" &&
+	v.length > 0 &&
+	!v.includes("\\") &&
+	v.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+
+/**
+ * One file from files.json: its path, then covered and total counts in
+ * pairs, for lines, functions, and branches and statements (TypeScript) or
+ * regions (Rust).
+ */
+const coverageFile = (v: unknown, language: "typescript" | "rust"): FileCoverage | null => {
+	if (!Array.isArray(v) || v.length !== (language === "typescript" ? 9 : 7)) return null;
+	const [path, ...numbers] = v as unknown[];
+	if (!isRelativePath(path)) return null;
+	const pairs: Count[] = [];
+	for (let i = 0; i < numbers.length; i += 2) {
+		const count = countOf(numbers[i], numbers[i + 1]);
+		if (!count) return null;
+		pairs.push(count);
+	}
+	const [lines, functions, third, statements] = pairs as [Count, Count, Count, Count?];
+	return language === "typescript"
+		? { path, lines, functions, branches: third, statements: statements ?? null, regions: null }
+		: { path, lines, functions, branches: null, statements: null, regions: third };
+};
+
+const packageFiles = (v: unknown): PackageFiles | null => {
+	if (
+		!isObj(v) ||
+		!isRelativePath(v.name) ||
+		(v.language !== "typescript" && v.language !== "rust") ||
+		!(v.report === null || isRelativePath(v.report)) ||
+		!Array.isArray(v.files)
+	)
+		return null;
+	const language = v.language;
+	return {
+		name: v.name,
+		language,
+		report: v.report,
+		files: v.files.flatMap((f) => coverageFile(f, language) ?? []),
+	};
+};
+
+/**
+ * Reads quality/files.json, keeping the packages and files that match. The
+ * browser reads it too, for the file explorer, so it never throws.
+ */
+export const parseCoverageFiles = (v: unknown): CoverageFiles | null => {
+	if (
+		!isObj(v) ||
+		v.version !== 1 ||
+		typeof v.sha !== "string" ||
+		!/^[0-9a-f]{7,40}$/.test(v.sha) ||
+		!isTime(v.date) ||
+		!Array.isArray(v.packages)
+	)
+		return null;
+	return {
+		version: 1,
+		sha: v.sha,
+		date: v.date,
+		packages: v.packages.flatMap((p) => packageFiles(p) ?? []),
+	};
+};
+
 /** Where each file sits under the data directory, and how to read it. */
 export const DATA_FILES = {
 	downloadsLatest: { path: "downloads/latest.json", parse: parseDownloadsLatest },
 	downloadsHistory: { path: "downloads/history.json", parse: parseDownloadsHistory },
 	qualityLatest: { path: "quality/latest.json", parse: parseQualityRecord },
 	qualityHistory: { path: "quality/history.json", parse: parseQualityHistory },
+	qualityFiles: { path: "quality/files.json", parse: parseCoverageFiles },
 } as const;
 
 /**
- * Reads the four data files. A file that's missing, isn't JSON or doesn't
- * match comes back as null, and `warn` hears why, so the page shows an empty
- * state and the build log says what happened.
+ * Reads the data files. A file that's missing, isn't JSON or doesn't match
+ * comes back as null, and `warn` hears why, so the page shows an empty state
+ * and the build log says what happened.
  */
 export const loadSiteData = async (
 	read: (path: string) => Promise<string>,
@@ -385,11 +563,13 @@ export const loadSiteData = async (
 			return null;
 		}
 	};
-	const [downloadsLatest, downloadsHistory, qualityLatest, qualityHistory] = await Promise.all([
-		one("downloadsLatest"),
-		one("downloadsHistory"),
-		one("qualityLatest"),
-		one("qualityHistory"),
-	]);
-	return { downloadsLatest, downloadsHistory, qualityLatest, qualityHistory };
+	const [downloadsLatest, downloadsHistory, qualityLatest, qualityHistory, qualityFiles] =
+		await Promise.all([
+			one("downloadsLatest"),
+			one("downloadsHistory"),
+			one("qualityLatest"),
+			one("qualityHistory"),
+			one("qualityFiles"),
+		]);
+	return { downloadsLatest, downloadsHistory, qualityLatest, qualityHistory, qualityFiles };
 };

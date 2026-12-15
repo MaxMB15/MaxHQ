@@ -35,6 +35,7 @@ const DATA_FILES = [
 	"downloads/history.json",
 	"quality/latest.json",
 	"quality/history.json",
+	"quality/files.json",
 ];
 
 // The fonts are under the SIL Open Font License, which travels with every
