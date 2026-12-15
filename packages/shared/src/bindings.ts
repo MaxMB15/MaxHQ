@@ -24,6 +24,8 @@ export const CLOUD_SERVERS_SINCE = 65 as const;
 
 export const CURSOR_LOGIN_SINCE = 36 as const;
 
+export const DEFAULT_WORKFLOW_QUIET_MINUTES = 60 as const;
+
 export const DEPTH = 3 as const;
 
 export const DISMISS_SINCE = 42 as const;
@@ -70,7 +72,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 92 as const;
+export const PROTOCOL_VERSION = 93 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -85,6 +87,8 @@ export const RUN_GATE_DEFAULTS = {"every_seconds":60} as const;
 export const RUN_GATE_EVERY_MAX = 3600 as const;
 
 export const RUN_GATE_EVERY_MIN = 15 as const;
+
+export const RUN_STALLS_SINCE = 93 as const;
 
 export const SESSIONS_SINCE = 48 as const;
 
@@ -105,6 +109,8 @@ export const TERMINALS_SINCE = 45 as const;
 export const VISUALS_SINCE = 39 as const;
 
 export const WINDOWS_SHELL_SINCE = 67 as const;
+
+export const WORKFLOW_QUIET_MAX_MINUTES = 10080 as const;
 
 /* Types */
 /**
@@ -5862,7 +5868,11 @@ value: RunGateSettings } |
 /**  See [`DeviceSettings::gitlab`]. */
 { field: "gitlab"; 
 /**  What it becomes. */
-value: GitlabSettings };
+value: GitlabSettings } | 
+/**  See [`DeviceSettings::workflow_quiet_minutes`]. */
+{ field: "workflow_quiet_minutes"; 
+/**  What it becomes. */
+value: number };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -6086,6 +6096,15 @@ export type DeviceSettings = {
 	 *  defaults.
 	 */
 	gitlab?: GitlabSettings,
+	/**
+	 *  Minutes a workflow run that may run without its agents can go
+	 *  without a change before it shows as having no updates rather than
+	 *  running, from 1 to [`WORKFLOW_QUIET_MAX_MINUTES`], or 0 for never.
+	 *  A run whose agents stopped shows as stopped at once either way. A
+	 *  `maxd` from before [`crate::message::RUN_STALLS_SINCE`] leaves it
+	 *  out, and shows every run that hasn't finished as running.
+	 */
+	workflow_quiet_minutes?: number,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -12778,6 +12797,19 @@ export type RunSnapshot = {
 	notice: RunNotice | null,
 };
 
+/**  Why a run that hasn't finished no longer shows as running. */
+export type RunStall = 
+/**
+ *  The agents that led it stopped, ended or went, and it hasn't
+ *  changed since, so nothing works on it any more.
+ */
+"stopped" | 
+/**
+ *  It may still run without an agent, but it hasn't changed for the
+ *  quiet period its device's settings give.
+ */
+"quiet";
+
 /**  Where a run, or one of its jobs, stands. */
 export type RunState = 
 /**  Queued, not started yet. */
@@ -15087,6 +15119,13 @@ export type WorkflowRun = {
 	 *  [`WORKFLOW_RUN_AGENTS_SINCE`](crate::message::WORKFLOW_RUN_AGENTS_SINCE).
 	 */
 	agents?: AgentId[],
+	/**
+	 *  Why a run that hasn't finished no longer shows as running, if it
+	 *  doesn't. Sent since
+	 *  [`RUN_STALLS_SINCE`](crate::message::RUN_STALLS_SINCE); left out, it
+	 *  reads as running.
+	 */
+	stall?: RunStall | null,
 };
 
 /**  One run of a workflow, derived from its key. */

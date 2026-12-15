@@ -61,4 +61,29 @@ describe("the Workflows entry", () => {
 		fireEvent.click(live);
 		expect(onOpen).toHaveBeenCalledWith("wfr-Live run");
 	});
+
+	it("says a run stopped with its agents, or went quiet, in place of its progress", () => {
+		render(
+			<WorkflowsEntry
+				project="Example"
+				runs={[
+					run("Stopped run", { stall: "stopped" }),
+					run("Quiet run", { stall: "quiet", last_activity: NOW - 2 * 60 * MIN }),
+				]}
+				folded={false}
+				showing={null}
+				now={NOW}
+				onToggle={vi.fn()}
+				onOpen={vi.fn()}
+				entryMenu={null}
+				runMenu={() => null}
+			/>
+		);
+		const stopped = screen.getByText("Stopped run").closest("button")!;
+		expect(stopped.textContent).toContain("Stopped");
+		expect(stopped.textContent).not.toContain("2/5");
+		expect(stopped.querySelector("[role=img]")?.getAttribute("aria-label")).toBe("Out of date");
+		const quiet = screen.getByText("Quiet run").closest("button")!;
+		expect(quiet.textContent).toContain("No updates since");
+	});
 });

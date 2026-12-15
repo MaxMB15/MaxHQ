@@ -1294,6 +1294,7 @@ mod tests {
             actions: Default::default(),
             run_gates: Default::default(),
             gitlab: Default::default(),
+            workflow_quiet_minutes: 60,
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(
@@ -1333,6 +1334,7 @@ mod tests {
                 "chat_gap_minutes": 30,
                 "reset_notice_hours": 24,
                 "claude_artifacts": true,
+                "workflow_quiet_minutes": 60,
                 "local_models": {
                     "idle_unload_minutes": 15,
                     "kv_type": "f16",
@@ -1351,6 +1353,9 @@ mod tests {
         old.as_object_mut().unwrap().remove("chat_gap_minutes");
         old.as_object_mut().unwrap().remove("reset_notice_hours");
         old.as_object_mut().unwrap().remove("local_models");
+        old.as_object_mut()
+            .unwrap()
+            .remove("workflow_quiet_minutes");
         assert_eq!(serde_json::from_value::<Entity>(old).unwrap(), settings);
     }
 
@@ -1407,6 +1412,7 @@ mod tests {
             done: false,
             failed: false,
             agents: Vec::new(),
+            stall: None,
         });
         assert_eq!(run.key(), EntityKey::WorkflowRun(key.id()));
         let value = serde_json::to_value(&run).unwrap();

@@ -46,6 +46,11 @@ pub struct LastTurn {
     pub context: Option<ContextUsage>,
     /// The TTL of the last reply that wrote to the prompt cache.
     pub cache_ttl: Option<Duration>,
+    /// Whether a sub-agent's transcript last says its turn was cut short,
+    /// as when it was stopped or killed, with no reply since. Claude Code
+    /// marks such a sub-agent's files finished only when it completes, so
+    /// this is what tells it doesn't run. Not read for a lead.
+    pub interrupted: bool,
 }
 
 impl LastTurn {
@@ -59,6 +64,10 @@ impl LastTurn {
     /// which older versions wrote into the lead's transcript for its
     /// sub-agents.
     pub fn read_line(&mut self, line: &[u8], lead: bool) {
+        if !lead && contains(line, INTERRUPTED) && cut_short(line) {
+            self.interrupted = true;
+            return;
+        }
         // Most lines are user messages, tool results and bookkeeping, so
         // skip anything that can't be an assistant line before parsing.
         if !contains(line, br#""assistant""#) {
@@ -81,6 +90,7 @@ impl LastTurn {
         if message.model.as_deref() == Some("<synthetic>") {
             return;
         }
+        self.interrupted = false;
         let Some(usage) = message.usage else {
             return;
         };
@@ -137,6 +147,34 @@ impl LastTurn {
             window_tokens: window,
         });
         true
+    }
+}
+
+/// The text Claude Code adds as a user message when it cuts a turn short.
+const INTERRUPTED: &[u8] = b"[Request interrupted by user";
+
+/// Whether `line` is the user message that says a turn was cut short:
+/// the text itself, or a text block of it beside the results of the calls
+/// it cut off. The text inside a tool's output doesn't count, as a
+/// sub-agent that reads a file holding it still runs.
+fn cut_short(line: &[u8]) -> bool {
+    let Ok(record) = serde_json::from_slice::<Value>(line) else {
+        return false;
+    };
+    if record.get("type").and_then(Value::as_str) != Some("user") {
+        return false;
+    }
+    let starts = |text: &str| text.as_bytes().starts_with(INTERRUPTED);
+    match record.get("message").and_then(|m| m.get("content")) {
+        Some(Value::String(text)) => starts(text),
+        Some(Value::Array(blocks)) => blocks.iter().any(|block| {
+            block.get("type").and_then(Value::as_str) == Some("text")
+                && block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(starts)
+        }),
+        _ => false,
     }
 }
 

@@ -1133,7 +1133,7 @@ fn option(id: &str) -> AttentionAnswer {
 }
 
 /// When a transcript record was written.
-fn record_time(record: &Value) -> Timestamp {
+pub(crate) fn record_time(record: &Value) -> Timestamp {
     text(record, "timestamp")
         .and_then(parse_iso8601)
         .unwrap_or(Timestamp(0))

@@ -244,8 +244,15 @@ impl Observer {
             Some(dir) if subagent::marks_finished(session.version.as_deref()) => {
                 let open = self.metas.open(&dir);
                 used.dirs.insert(dir);
+                let tails = &mut self.subagents;
                 open.into_iter()
                     .filter(|sub| sub.runs(started_at))
+                    .filter(|sub| {
+                        // The tail stays either way, so the next pass
+                        // reads only what's new.
+                        used.tails.insert(sub.transcript.clone());
+                        !cut_short(tails, sub)
+                    })
                     .collect()
             }
             _ => Vec::new(),
@@ -392,6 +399,16 @@ impl Observer {
     }
 }
 
+/// Whether a sub-agent whose meta file doesn't say it ended was cut short
+/// all the same, as one stopped with TaskStop or killed with its lead's
+/// turn is: its transcript ends with the note that it was interrupted.
+fn cut_short(tails: &mut HashMap<PathBuf, Tail>, sub: &Subagent) -> bool {
+    let tail = tails
+        .entry(sub.transcript.clone())
+        .or_insert_with(|| Tail::new(sub.transcript.clone(), false));
+    tail.poll().is_ok_and(|last| last.interrupted)
+}
+
 impl Lead {
     /// What the session's transcript says now. A transcript that isn't
     /// there yet is looked for again every [`LOOK_AGAIN`].
@@ -466,6 +483,7 @@ fn title(session: &Session) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::fs::File;
+    use std::io::Write as _;
     use std::ops::Deref;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -763,6 +781,56 @@ pub(crate) mod tests {
             nested.workspace,
             Fake::all().locate(Path::new(&absolute("/work/maxhq-wt")))
         );
+    }
+
+    /// Adds a line to the transcript of the fixture's first sub-agent.
+    fn append_to_first_sub(dir: &Path, line: &serde_json::Value) {
+        let path = dir.join(
+            "claude/projects/-work-maxhq/6f1d2c3b-0a4e-4b8f-9c11-2d3e4f5a6b7c/subagents/agent-a1f00d0000000001.jsonl",
+        );
+        let mut file = File::options().append(true).open(path).unwrap();
+        writeln!(file, "{line}").unwrap();
+    }
+
+    #[test]
+    fn a_sub_agent_cut_short_doesnt_run_though_its_meta_says_nothing() {
+        // TaskStop leaves the meta file as it was and ends the transcript
+        // with the note that the request was interrupted.
+        let (dir, mut observer) = config();
+        let first = names::subagent(lead(LEAD), "a1f00d0000000001");
+        let shown = |observer: &mut Observer| {
+            agents(&observer.observe(Timestamp::now(), &mut Fake::all())).contains_key(&first)
+        };
+        assert!(shown(&mut observer));
+
+        // Text that only quotes the note, in a tool's output, isn't one.
+        append_to_first_sub(
+            &dir,
+            &serde_json::json!({"type": "user", "isSidechain": true, "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_grep", "content": "convo.rs: \"[Request interrupted by user\""}
+            ]}}),
+        );
+        assert!(shown(&mut observer));
+
+        append_to_first_sub(
+            &dir,
+            &serde_json::json!({"type": "user", "isSidechain": true, "message": {"role": "user", "content": [
+                {"type": "text", "text": "[Request interrupted by user]"}
+            ]}}),
+        );
+        assert!(!shown(&mut observer), "a stopped sub-agent no longer shows");
+        // The sub-agent it started sits under the lead now.
+        let nested = names::subagent(lead(LEAD), "a1f00d0000000004");
+        let entities = observer.observe(Timestamp::now(), &mut Fake::all());
+        assert_eq!(agents(&entities)[&nested].parent, Some(lead(LEAD)));
+
+        // Sent a message again, it replies and runs once more.
+        append_to_first_sub(
+            &dir,
+            &serde_json::json!({"type": "assistant", "isSidechain": true, "timestamp": "2026-10-25T01:00:00.000Z",
+                "message": {"model": "claude-opus-5-5", "role": "assistant", "content": [{"type": "text", "text": "On it."}]}}),
+        );
+        assert!(shown(&mut observer));
     }
 
     #[test]

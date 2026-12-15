@@ -448,6 +448,7 @@ mod tests {
             actions: Default::default(),
             run_gates: Default::default(),
             gitlab: Default::default(),
+            workflow_quiet_minutes: 60,
         }
     }
 

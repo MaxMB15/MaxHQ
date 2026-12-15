@@ -13,7 +13,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { Timestamp, WorkflowRun } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { projectRuns } from "@maxhq/shared/workflow/select";
+import { projectRuns, runsNow } from "@maxhq/shared/workflow/select";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
@@ -60,7 +60,7 @@ const RunRow = memo(
 					</Text>
 				</View>
 				{line.needsYou ? <Badge label={t("Needs you")} tone="warn" /> : null}
-				<Text style={[styles.side, !run.done && styles.live]}>{line.side}</Text>
+				<Text style={[styles.side, runsNow(run) && styles.live]}>{line.side}</Text>
 			</Pressable>
 		);
 	}

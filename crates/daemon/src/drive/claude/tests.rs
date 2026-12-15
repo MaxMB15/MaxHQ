@@ -12,6 +12,7 @@
 //! keeps a map between its IDs and the recorded ones.
 
 mod channel;
+mod ends;
 mod prompts;
 mod release;
 mod replay;
@@ -206,6 +207,7 @@ fn merge(into: &mut Effects, fx: Effects) {
     into.timeline.extend(fx.timeline);
     into.agents.extend(fx.agents);
     into.gone.extend(fx.gone);
+    into.ended.extend(fx.ended);
     into.attention.extend(fx.attention);
     into.usage.extend(fx.usage);
     into.models.extend(fx.models);

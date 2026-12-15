@@ -40,6 +40,11 @@ describe("Stop run", () => {
 		expect(stopTargets(view, run({ done: true, agents: ["node"] }))).toEqual([]);
 	});
 
+	it("stops nothing once the run stopped with its agents or went quiet", () => {
+		expect(stopTargets(view, run({ stall: "stopped", agents: ["node"] }))).toEqual([]);
+		expect(stopTargets(view, run({ stall: "quiet", agents: ["node"] }))).toEqual([]);
+	});
+
 	it("names the run and what stopping loses", () => {
 		const question = stopRunQuestion(run(), 2);
 		expect(question.title).toBe('Stop "Add sign-in"?');
