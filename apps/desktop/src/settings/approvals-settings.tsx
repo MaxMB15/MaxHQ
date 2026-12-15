@@ -7,23 +7,33 @@
 // Automatic, the device holding your GitHub sign-in. What the GitHub App
 // lacks for it shows here with where to add it. How often it checks and
 // the repositories it mutes are that device's, since its maxd acts on
-// them while the app is closed. Reset to default puts the check back to a
-// minute, unmutes everything and goes back to Automatic.
+// them while the app is closed. So are whether phones may approve there and
+// how long a run you answered stays on its card after it ends; whether
+// Approve and Reject ask first is this Mac's. Reset to default puts the
+// check back to a minute, unmutes everything, goes back to Automatic, lets
+// phones approve, keeps a finished run's card an hour and asks first.
 
 import { ExternalLink } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { DEFAULT_APPROVAL_PREFS, setApprovalPrefs, useApprovalPrefs } from "@/app/approval-prefs";
 import { useServices, useViewOf } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/new-agent/picker";
 import type { DeviceId, RunGateWatch } from "@maxhq/shared/bindings";
-import { RUN_GATE_EVERY_MAX, RUN_GATE_EVERY_MIN } from "@maxhq/shared/bindings";
+import {
+	FINISHED_MINUTES_MAX,
+	RUN_GATE_EVERY_MAX,
+	RUN_GATE_EVERY_MIN,
+} from "@maxhq/shared/bindings";
 import { formatList, t as translate, useI18n } from "@maxhq/shared/i18n";
 import type { Option } from "@maxhq/shared/new-agent/spec";
 import {
 	DEFAULT_RUN_GATE_SETTINGS,
 	everyInRange,
 	everyOptions,
+	finishedInRange,
+	finishedOptions,
 	holdsGithubSignIn,
 	missingAccessText,
 	mutedKey,
@@ -47,7 +57,7 @@ import { all, type EntityKind, type ViewState } from "@maxhq/shared/view/replica
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
 import { Part, Row, Section } from "./controls";
-import { PresetPick, ResetRow, seconds } from "./prompts-settings";
+import { minutes, PresetPick, ResetRow, seconds } from "./prompts-settings";
 import { failureOf, type Note } from "./result";
 
 /** The card's headings and labels, as their keys, for the settings search and the guide. */
@@ -58,6 +68,10 @@ export const APPROVALS_TERMS: readonly string[] = [
 	"Check every",
 	"Repositories",
 	"Mute",
+	"Approve and Reject",
+	"Confirm before answering",
+	"Phones may approve",
+	"Keep a finished run's card",
 	"Custom…",
 	"Reset to default",
 ];
@@ -175,6 +189,7 @@ export const ApprovalsSettings = () => {
 	const watches = new Map(runGateWatches(view).map((each) => [each.device, each]));
 	const old = tooOld(view);
 	const missing = missingAccessText(watch);
+	const prefs = useApprovalPrefs();
 
 	const options: Option[] = [
 		{
@@ -204,6 +219,7 @@ export const ApprovalsSettings = () => {
 	};
 
 	const reset = () => {
+		setApprovalPrefs(DEFAULT_APPROVAL_PREFS);
 		const changes = watchChanges(view, AUTO).filter((each) => each.device !== target);
 		const home =
 			target === null
@@ -213,6 +229,7 @@ export const ApprovalsSettings = () => {
 	};
 	const isDefault =
 		pick === AUTO &&
+		prefs.confirm === DEFAULT_APPROVAL_PREFS.confirm &&
 		(target === null ||
 			sameRunGateSettings(fields, { ...DEFAULT_RUN_GATE_SETTINGS, watch: fields.watch }));
 
@@ -321,6 +338,51 @@ export const ApprovalsSettings = () => {
 				) : (
 					<Line>{W.noRepos}</Line>
 				)}
+			</Part>
+			<Part title={W.answering}>
+				<p className="px-4 pb-2 text-[12px] text-muted-foreground">{W.answeringHint}</p>
+				<Row title={W.confirm} sub={W.confirmHint}>
+					<Switch
+						aria-label={W.confirm}
+						checked={prefs.confirm}
+						onCheckedChange={(confirm) => setApprovalPrefs({ ...prefs, confirm })}
+					/>
+				</Row>
+				<Row
+					title={W.phones}
+					sub={
+						target === null
+							? W.phonesHint
+							: translate("{{hint}} On {{device}}.", {
+									hint: W.phonesHint,
+									device: deviceName(view, target),
+								})
+					}
+				>
+					<Switch
+						aria-label={W.phones}
+						checked={fields.phones_approve}
+						disabled={target === null}
+						onCheckedChange={(on) =>
+							onTarget((kept) => ({ ...kept, phones_approve: on }))
+						}
+					/>
+				</Row>
+				<Row title={W.finished} sub={W.finishedHint}>
+					<PresetPick
+						label={W.finished}
+						value={fields.finished_minutes}
+						options={finishedOptions(fields.finished_minutes)}
+						custom={minutes(0, FINISHED_MINUTES_MAX)}
+						onPick={(kept) =>
+							onTarget((each) => ({
+								...each,
+								finished_minutes: finishedInRange(kept),
+							}))
+						}
+						disabled={target === null}
+					/>
+				</Row>
 			</Part>
 			<ResetRow note={note} disabled={isDefault} onReset={reset} />
 		</Section>

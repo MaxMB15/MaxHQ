@@ -3,8 +3,8 @@
 
 // The bell's rows for runs that wait for your review: one for each open
 // gate, oldest first, which the badge counts too. A row opens the gate's
-// card. It stays until the run is reviewed, on GitHub for now, so it has
-// no Dismiss.
+// card. It stays until the run is reviewed, on GitHub or from its card, so
+// it has no Dismiss.
 
 import { t } from "../i18n";
 

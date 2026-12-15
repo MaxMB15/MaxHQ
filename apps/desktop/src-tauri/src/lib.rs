@@ -261,6 +261,22 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "RUN_GATE_EVERY_MAX",
             maxhq_protocol::run_gates::RUN_GATE_EVERY.1,
         )
+        .constant(
+            "RUN_GATE_ANSWERS_SINCE",
+            maxhq_protocol::message::RUN_GATE_ANSWERS_SINCE,
+        )
+        .constant(
+            "MAX_GATE_COMMENT",
+            maxhq_protocol::run_gates::MAX_GATE_COMMENT,
+        )
+        .constant(
+            "FINISHED_MINUTES_DEFAULT",
+            maxhq_protocol::run_gates::DEFAULT_FINISHED_MINUTES,
+        )
+        .constant(
+            "FINISHED_MINUTES_MAX",
+            maxhq_protocol::run_gates::MAX_FINISHED_MINUTES,
+        )
         .constant("GITLAB_SINCE", maxhq_protocol::message::GITLAB_SINCE)
         .constant(
             "GITLAB_DEFAULTS",

@@ -5,13 +5,16 @@
 
 use std::sync::Arc;
 
-use maxhq_protocol::run_gates::{GateKind, GateRun, RunGate, WatchState};
+use maxhq_protocol::message::ActionOutcome;
+use maxhq_protocol::run_gates::{
+    GateAnswer, GateKind, GateOutcome, GateRun, RunGate, RunState, WatchState,
+};
 
 use super::*;
 use crate::db::Db;
 use crate::forge::ForgeError;
-use crate::run_gates::source::{GateSource, Waiting};
-use crate::run_gates::Watcher;
+use crate::run_gates::source::{GateSource, Refusal, Waiting};
+use crate::run_gates::{Asker, Watcher};
 use crate::secrets::GITHUB_USER_FILE;
 
 const USER_TOKEN: &str = "ghu_test-not-a-real-user-token";
@@ -323,4 +326,271 @@ async fn the_watch_finds_the_gate_and_asks_again_with_the_etag() {
     watcher.look(now.after(Duration::from_secs(60))).await;
     assert_eq!(rig.fake.state().unchanged, unchanged + 2, "both repos");
     assert_eq!(auths(&rig, "/pending_deployments").len(), 1, "read once");
+}
+
+/// Run 42 as `/actions/runs/{id}` gives it, at `attempt`.
+fn run_reply(attempt: u32, status: &str, conclusion: Option<&str>) -> Value {
+    json!({
+        "id": 42,
+        "run_attempt": attempt,
+        "status": status,
+        "conclusion": conclusion,
+        "updated_at": "2026-10-25T12:30:00Z",
+    })
+}
+
+fn run_42() -> GateRun {
+    GateRun {
+        id: 42,
+        attempt: 1,
+        number: 58,
+        workflow: "Release".into(),
+        path: None,
+        title: "chore(release): v0.1.12".into(),
+        sha: "4f1c2a9e".into(),
+        ref_name: Some("v0.1.12".into()),
+        event: "push".into(),
+        actor: Some(YOU.into()),
+        url: "https://github.com/octo/maxhq/actions/runs/42".into(),
+    }
+}
+
+/// A rig where run 42 is on its first attempt and waits.
+async fn waiting_rig() -> Rig {
+    let rig = rig().await;
+    rig.fake
+        .state()
+        .gate_runs
+        .insert(42, run_reply(1, "waiting", None));
+    rig
+}
+
+#[tokio::test]
+async fn an_approval_goes_as_you_with_an_empty_comment() {
+    let rig = waiting_rig().await;
+    let source = gates(&rig);
+    let by = source
+        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .await
+        .unwrap();
+    assert_eq!(by, YOU);
+    let state = rig.fake.state();
+    let [(run, body)] = state.gate_reviews.as_slice() else {
+        panic!("one review: {:?}", state.gate_reviews);
+    };
+    assert_eq!(*run, 42);
+    assert_eq!(
+        *body,
+        json!({ "environment_ids": [1], "state": "approved", "comment": "" })
+    );
+    let posted: Vec<&Option<String>> = state
+        .requests
+        .iter()
+        .filter(|request| {
+            request.method == "POST" && request.path.ends_with("/pending_deployments")
+        })
+        .map(|request| &request.auth)
+        .collect();
+    assert_eq!(posted, [&Some(USER_TOKEN.to_owned())], "only as you");
+    // Only the wait timer holds the run now.
+    let left = &state.pending[&42];
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["environment"]["name"], json!("preview"));
+}
+
+#[tokio::test]
+async fn a_rejection_carries_the_comment_you_typed() {
+    let rig = waiting_rig().await;
+    gates(&rig)
+        .answer(
+            &repo(),
+            &run_42(),
+            "Macos-Signing",
+            GateAnswer::Reject,
+            "Wrong tag",
+        )
+        .await
+        .unwrap();
+    let state = rig.fake.state();
+    assert_eq!(state.gate_reviews.len(), 1);
+    assert_eq!(state.gate_reviews[0].1["state"], json!("rejected"));
+    assert_eq!(state.gate_reviews[0].1["comment"], json!("Wrong tag"));
+}
+
+#[tokio::test]
+async fn an_app_without_deployments_write_isnt_granted() {
+    let rig = waiting_rig().await;
+    rig.fake.state().app_deployments = false;
+    let said = gates(&rig)
+        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .await;
+    assert_eq!(said, Err(Refusal::NotGranted));
+    assert!(rig.fake.state().gate_reviews.is_empty());
+}
+
+#[tokio::test]
+async fn a_review_someone_gave_first_or_one_you_may_not_give_says_why() {
+    let rig = waiting_rig().await;
+    let source = gates(&rig);
+    // Someone approved on GitHub: only the wait timer is left.
+    rig.fake.state().pending.get_mut(&42).unwrap().remove(0);
+    let said = source
+        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .await;
+    assert_eq!(said, Err(Refusal::AlreadyAnswered));
+
+    // An environment GitHub doesn't let you review.
+    rig.fake.state().pending.insert(
+        42,
+        vec![json!({
+            "environment": { "id": 1, "name": "macos-signing" },
+            "current_user_can_approve": false,
+            "reviewers": [{ "type": "User", "reviewer": { "login": "someone" } }],
+        })],
+    );
+    let said = source
+        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .await;
+    assert_eq!(said, Err(Refusal::NotReviewer));
+    assert!(rig.fake.state().gate_reviews.is_empty(), "neither went");
+}
+
+#[tokio::test]
+async fn an_answer_for_an_attempt_a_newer_one_replaced_or_a_run_gone_is_gone() {
+    let rig = waiting_rig().await;
+    let source = gates(&rig);
+    rig.fake
+        .state()
+        .gate_runs
+        .insert(42, run_reply(2, "waiting", None));
+    let said = source
+        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .await;
+    assert_eq!(said, Err(Refusal::Gone));
+
+    rig.fake.state().gate_runs.clear();
+    let said = source
+        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Reject, "")
+        .await;
+    assert_eq!(said, Err(Refusal::Gone));
+    assert!(rig.fake.state().gate_reviews.is_empty());
+}
+
+#[tokio::test]
+async fn an_answered_run_is_followed_with_its_etags() {
+    let rig = waiting_rig().await;
+    let source = gates(&rig);
+    {
+        let mut state = rig.fake.state();
+        state
+            .gate_runs
+            .insert(42, run_reply(1, "in_progress", None));
+        state.jobs.insert(
+            42,
+            vec![
+                json!({ "name": "build", "status": "completed", "conclusion": "success" }),
+                json!({ "name": "sign-macos", "status": "in_progress", "conclusion": null }),
+                json!({ "name": "publish", "status": "queued", "conclusion": null }),
+            ],
+        );
+    }
+    let Fetched::Fresh { value, etag } = source.standing(&repo(), &run_42(), None).await.unwrap()
+    else {
+        panic!("the first read is fresh");
+    };
+    assert_eq!(value.state, RunState::Running);
+    assert_eq!(value.ended_at, None);
+    let Fetched::Fresh {
+        value: jobs,
+        etag: jobs_etag,
+    } = source.jobs(&repo(), &run_42(), None).await.unwrap()
+    else {
+        panic!("the first read is fresh");
+    };
+    let states: Vec<RunState> = jobs.iter().map(|job| job.state).collect();
+    assert_eq!(
+        states,
+        [RunState::Succeeded, RunState::Running, RunState::Queued]
+    );
+
+    // Nothing moved: both answer 304.
+    let unchanged = rig.fake.state().unchanged;
+    assert!(matches!(
+        source
+            .standing(&repo(), &run_42(), etag.as_deref())
+            .await
+            .unwrap(),
+        Fetched::Unchanged
+    ));
+    assert!(matches!(
+        source
+            .jobs(&repo(), &run_42(), jobs_etag.as_deref())
+            .await
+            .unwrap(),
+        Fetched::Unchanged
+    ));
+    assert_eq!(rig.fake.state().unchanged, unchanged + 2);
+
+    // It ends.
+    rig.fake
+        .state()
+        .gate_runs
+        .insert(42, run_reply(1, "completed", Some("failure")));
+    let Fetched::Fresh { value, .. } = source
+        .standing(&repo(), &run_42(), etag.as_deref())
+        .await
+        .unwrap()
+    else {
+        panic!("a change reads fresh");
+    };
+    assert_eq!(value.state, RunState::Failed);
+    assert_eq!(value.ended_at, Some(at("2026-10-25T12:30:00Z")));
+}
+
+#[tokio::test]
+async fn the_watch_answers_a_gate_and_it_stays_off_once_github_says_so() {
+    let rig = waiting_rig().await;
+    let db = Db::open_in_memory().unwrap();
+    let hub = rig.secrets.inner.hub.clone();
+    let mut watcher = Watcher::new(hub.clone(), db, Arc::new(gates(&rig)));
+    let now = at("2026-10-25T12:00:00Z");
+    watcher.look(now).await;
+    let gate = RunGate::id_for(
+        hub.device().id,
+        "github.com",
+        "octo/maxhq",
+        42,
+        1,
+        "macos-signing",
+    );
+    assert!(hub.get(&EntityKey::RunGate(gate)).is_some());
+
+    let outcome = watcher
+        .answers()
+        .answer(gate, GateAnswer::Approve, "", Asker::App, now)
+        .await;
+    assert_eq!(
+        outcome,
+        ActionOutcome::RunGateAnswered {
+            outcome: GateOutcome::Approved
+        }
+    );
+    assert!(hub.get(&EntityKey::RunGate(gate)).is_none());
+    let Some(Entity::RunReview(review)) = hub.get(&EntityKey::RunReview(gate)) else {
+        panic!("a review in the gate's place");
+    };
+    assert_eq!(review.by, YOU);
+    assert_eq!(review.answer, GateAnswer::Approve);
+    assert_eq!(review.phone, None);
+
+    // The next look reads the repo again at once. Only the wait timer
+    // holds the run now, so the gate stays off, and the run is followed.
+    watcher.look(now.after(Duration::from_secs(1))).await;
+    assert!(hub.get(&EntityKey::RunGate(gate)).is_none());
+    let Some(Entity::RunReview(review)) = hub.get(&EntityKey::RunReview(gate)) else {
+        panic!("still the review");
+    };
+    let progress = review.progress.expect("its run was read");
+    assert_eq!(progress.state, RunState::Waiting);
+    assert_eq!(progress.job_count, 3);
 }

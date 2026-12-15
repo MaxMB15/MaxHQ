@@ -17,6 +17,8 @@ use super::source::Waiting;
 use super::*;
 use crate::secrets::testing::hub_for;
 
+const PHONE: &str = "0199a7c2-0000-7000-8000-0000000000f1";
+
 const LOGIN: &str = "octo";
 const NOW: Timestamp = Timestamp(1_800_000_000_000);
 const MINUTE: Duration = Duration::from_secs(60);
@@ -33,6 +35,12 @@ struct State {
     held: HashMap<u64, Vec<Held>>,
     /// While set, reading what holds a run fails.
     held_fails: bool,
+    /// What an answer comes to, your login unless a test says otherwise.
+    refusal: Option<Refusal>,
+    /// How each run stands, by ID, with an ETag; one not here is gone.
+    standing: HashMap<u64, (String, RunStanding)>,
+    /// Each run's jobs, by ID, with an ETag.
+    run_jobs: HashMap<u64, (String, Vec<JobProgress>)>,
     /// Each call, such as "waiting octo/app", in order.
     calls: Vec<String>,
 }
@@ -108,6 +116,68 @@ impl GateSource for FakeGates {
 
     fn pacing(&self, _repo: &RepoRef) -> Budget {
         Budget::default()
+    }
+
+    fn answer<'a>(
+        &'a self,
+        _repo: &'a RepoRef,
+        run: &'a GateRun,
+        environment: &'a str,
+        answer: GateAnswer,
+        comment: &'a str,
+    ) -> BoxFuture<'a, Result<String, Refusal>> {
+        let mut state = self.state();
+        state.calls.push(format!(
+            "answer {} {environment} {answer:?} {comment:?}",
+            run.id
+        ));
+        let said = match state.refusal.clone() {
+            Some(refusal) => Err(refusal),
+            None => Ok(LOGIN.to_owned()),
+        };
+        Box::pin(async move { said })
+    }
+
+    fn standing<'a>(
+        &'a self,
+        _repo: &'a RepoRef,
+        run: &'a GateRun,
+        etag: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Fetched<RunStanding>, ForgeError>> {
+        let mut state = self.state();
+        state.calls.push(format!("standing {}", run.id));
+        let read = match state.standing.get(&run.id) {
+            None => Err(ForgeError::Refused {
+                status: 404,
+                message: "Not Found".into(),
+            }),
+            Some((tag, _)) if etag == Some(tag.as_str()) => Ok(Fetched::Unchanged),
+            Some((tag, standing)) => Ok(Fetched::Fresh {
+                value: *standing,
+                etag: Some(tag.clone()),
+            }),
+        };
+        Box::pin(async move { read })
+    }
+
+    fn jobs<'a>(
+        &'a self,
+        _repo: &'a RepoRef,
+        run: &'a GateRun,
+        etag: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Fetched<Vec<JobProgress>>, ForgeError>> {
+        let mut state = self.state();
+        state.calls.push(format!("jobs {}", run.id));
+        let (tag, jobs) = state.run_jobs.get(&run.id).cloned().unwrap_or_default();
+        let read = if etag == Some(tag.as_str()) {
+            Fetched::Unchanged
+        } else {
+            Fetched::Fresh {
+                value: jobs,
+                etag: Some(tag),
+            }
+        };
+        Box::pin(async move { Ok(read) })
     }
 }
 
@@ -488,6 +558,321 @@ async fn a_run_that_couldnt_be_read_keeps_its_gate_and_is_read_again() {
     rig.watcher.look(NOW.after(MINUTE * 2)).await;
     assert_eq!(rig.source.calls(), ["waiting octo/app", "held 42"]);
     assert_eq!(rig.watch().problem, None);
+}
+
+impl Rig {
+    /// A rig whose run 42 waits on you at macos-signing, looked at once.
+    async fn waiting() -> (Self, RunGateId) {
+        let mut rig = Self::new();
+        rig.wait_on("octo/app", "e1", vec![waiting(42, "t1")]);
+        rig.source
+            .state()
+            .held
+            .insert(42, vec![held("macos-signing", true)]);
+        rig.watcher.look(NOW).await;
+        let gates = rig.gates();
+        assert_eq!(gates.len(), 1);
+        let id = gates[0].id;
+        rig.source.calls();
+        (rig, id)
+    }
+
+    async fn answer(
+        &self,
+        id: RunGateId,
+        answer: GateAnswer,
+        comment: &str,
+        asker: Asker,
+    ) -> ActionOutcome {
+        self.watcher
+            .answers()
+            .answer(id, answer, comment, asker, NOW)
+            .await
+    }
+
+    fn review(&self, id: RunGateId) -> Option<RunReview> {
+        match self.hub.get(&EntityKey::RunReview(id)) {
+            Some(Entity::RunReview(review)) => Some(review),
+            _ => None,
+        }
+    }
+
+    /// GitHub took the answer: nothing holds run 42 anymore.
+    fn reviewed_on_github(&self) {
+        let mut state = self.source.state();
+        state.held.insert(42, Vec::new());
+        state
+            .waiting
+            .insert("octo/app".into(), ("e2".into(), Vec::new()));
+    }
+}
+
+fn phone(everything: bool) -> Asker {
+    Asker::Phone {
+        phone: PHONE.parse().unwrap(),
+        everything,
+    }
+}
+
+fn outcome(outcome: GateOutcome) -> ActionOutcome {
+    ActionOutcome::RunGateAnswered { outcome }
+}
+
+fn standing(state: RunState, ended_at: Option<Timestamp>) -> RunStanding {
+    RunStanding { state, ended_at }
+}
+
+#[tokio::test]
+async fn an_approval_takes_the_gate_off_and_follows_its_run() {
+    let (mut rig, id) = Rig::waiting().await;
+    let said = rig.answer(id, GateAnswer::Approve, "", Asker::App).await;
+    assert_eq!(said, outcome(GateOutcome::Approved));
+    assert_eq!(
+        rig.source.calls(),
+        [r#"answer 42 macos-signing Approve """#]
+    );
+    assert!(rig.gates().is_empty(), "the gate goes at once");
+    let review = rig.review(id).expect("a review in its place");
+    assert_eq!(review.answer, GateAnswer::Approve);
+    assert_eq!(review.by, LOGIN);
+    assert_eq!(review.phone, None);
+    assert_eq!(review.at, NOW);
+    assert_eq!(review.gate.environment, "macos-signing");
+    assert_eq!(review.progress, None, "not read yet");
+
+    // GitHub's list hasn't caught up: the run still waits there, same as
+    // before. The gate stays off, and the repo is read afresh at once.
+    {
+        let mut state = rig.source.state();
+        state.held.insert(42, Vec::new());
+        state
+            .standing
+            .insert(42, ("s1".into(), standing(RunState::Running, None)));
+        state.run_jobs.insert(
+            42,
+            (
+                "j1".into(),
+                vec![
+                    JobProgress {
+                        name: "sign-macos".into(),
+                        state: RunState::Running,
+                    },
+                    JobProgress {
+                        name: "sign-fleet".into(),
+                        state: RunState::Queued,
+                    },
+                ],
+            ),
+        );
+    }
+    rig.watcher.look(NOW.after(Duration::from_secs(1))).await;
+    assert_eq!(
+        rig.source.calls(),
+        ["waiting octo/app", "held 42", "standing 42", "jobs 42"],
+        "the list read afresh, what holds the run read again, and the run followed"
+    );
+    assert!(rig.gates().is_empty());
+    let progress = rig.review(id).unwrap().progress.expect("read");
+    assert_eq!(progress.state, RunState::Running);
+    assert_eq!(progress.job_count, 2);
+    assert_eq!(progress.jobs[0].name, "sign-macos");
+    assert_eq!(progress.ended_at, None);
+}
+
+#[tokio::test]
+async fn a_later_job_that_asks_again_is_a_new_gate() {
+    let (mut rig, id) = Rig::waiting().await;
+    rig.answer(id, GateAnswer::Approve, "", Asker::App).await;
+    rig.reviewed_on_github();
+    rig.source
+        .state()
+        .standing
+        .insert(42, ("s1".into(), standing(RunState::Running, None)));
+    rig.watcher.look(NOW.after(MINUTE)).await;
+    assert!(rig.gates().is_empty());
+    assert_eq!(rig.logged(), (1, 0), "the claim went with the gate");
+
+    // Two more jobs reach the same environment in the same attempt.
+    rig.wait_on("octo/app", "e3", vec![waiting(42, "t3")]);
+    rig.source
+        .state()
+        .held
+        .insert(42, vec![held("macos-signing", true)]);
+    rig.watcher.look(NOW.after(MINUTE * 2)).await;
+    let gates = rig.gates();
+    assert_eq!(gates.len(), 1, "asked again");
+    assert_eq!(gates[0].id, id, "the same environment of the same attempt");
+    assert_eq!(rig.logged(), (2, 1), "and pushed again");
+    assert!(
+        rig.review(id).is_some(),
+        "the first review still follows its run"
+    );
+}
+
+#[tokio::test]
+async fn a_job_that_asks_again_before_the_next_read_still_pushes() {
+    let (mut rig, id) = Rig::waiting().await;
+    rig.answer(id, GateAnswer::Approve, "", Asker::App).await;
+    rig.source
+        .state()
+        .standing
+        .insert(42, ("s1".into(), standing(RunState::Waiting, None)));
+    // GitHub took the approval, and two more jobs reached the environment
+    // at once, so the run still waits on it.
+    rig.wait_on("octo/app", "e2", vec![waiting(42, "t2")]);
+    rig.watcher.look(NOW.after(Duration::from_secs(1))).await;
+    assert_eq!(rig.gates().len(), 1, "asked again");
+    assert_eq!(rig.logged(), (2, 1), "and pushed again");
+}
+
+#[tokio::test]
+async fn a_phone_may_reject_but_approves_only_with_its_switch_and_the_setting() {
+    let (rig, id) = Rig::waiting().await;
+    let said = rig.answer(id, GateAnswer::Approve, "", phone(false)).await;
+    assert_eq!(said, refused(PHONE_NEEDS_SWITCH));
+    rig.settings(|settings| settings.phones_approve = false);
+    let said = rig.answer(id, GateAnswer::Approve, "", phone(true)).await;
+    assert_eq!(said, refused(PHONES_DONT_APPROVE));
+    assert!(rig.source.calls().is_empty(), "nothing went to GitHub");
+    assert_eq!(rig.gates().len(), 1);
+
+    // Any paired phone may reject, whatever the settings say.
+    let said = rig.answer(id, GateAnswer::Reject, "", phone(false)).await;
+    assert_eq!(said, outcome(GateOutcome::Rejected));
+    let review = rig.review(id).unwrap();
+    assert_eq!(review.answer, GateAnswer::Reject);
+    assert_eq!(review.phone, Some(PHONE.parse().unwrap()));
+}
+
+#[tokio::test]
+async fn a_phone_with_its_switch_approves_by_default() {
+    let (rig, id) = Rig::waiting().await;
+    let said = rig.answer(id, GateAnswer::Approve, "", phone(true)).await;
+    assert_eq!(said, outcome(GateOutcome::Approved));
+}
+
+#[tokio::test]
+async fn a_comment_goes_trimmed_and_one_too_long_goes_nowhere() {
+    let (rig, id) = Rig::waiting().await;
+    let long = "a".repeat(MAX_GATE_COMMENT + 1);
+    let said = rig.answer(id, GateAnswer::Reject, &long, Asker::App).await;
+    assert!(matches!(said, ActionOutcome::Refused { .. }), "{said:?}");
+    assert!(rig.source.calls().is_empty());
+
+    let said = rig
+        .answer(id, GateAnswer::Reject, "  Wrong tag \n", Asker::App)
+        .await;
+    assert_eq!(said, outcome(GateOutcome::Rejected));
+    assert_eq!(
+        rig.source.calls(),
+        [r#"answer 42 macos-signing Reject "Wrong tag""#]
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_says_why_and_keeps_the_gate() {
+    let (mut rig, id) = Rig::waiting().await;
+    for (refusal, said) in [
+        (Refusal::NotGranted, GateOutcome::NotGranted),
+        (Refusal::NotReviewer, GateOutcome::NotReviewer),
+    ] {
+        rig.source.state().refusal = Some(refusal);
+        assert_eq!(
+            rig.answer(id, GateAnswer::Approve, "", Asker::App).await,
+            outcome(said)
+        );
+        assert_eq!(rig.gates().len(), 1);
+        assert!(rig.review(id).is_none());
+    }
+    rig.source.state().refusal = Some(Refusal::Failed(ForgeError::Failed(
+        "This device couldn't reach GitHub".into(),
+    )));
+    assert_eq!(
+        rig.answer(id, GateAnswer::Approve, "", Asker::App).await,
+        refused("This device couldn't reach GitHub")
+    );
+
+    // Someone answered first: the repo is read again at once, ETag or not.
+    rig.source.state().refusal = Some(Refusal::AlreadyAnswered);
+    assert_eq!(
+        rig.answer(id, GateAnswer::Approve, "", Asker::App).await,
+        outcome(GateOutcome::AlreadyAnswered)
+    );
+    rig.reviewed_on_github();
+    rig.source.calls();
+    rig.watcher.look(NOW.after(Duration::from_secs(1))).await;
+    assert_eq!(rig.source.calls(), ["waiting octo/app"]);
+    assert!(rig.gates().is_empty());
+}
+
+#[tokio::test]
+async fn a_gate_gone_or_answered_already_says_so() {
+    let (rig, id) = Rig::waiting().await;
+    let other = RunGate::id_for(rig.hub.device().id, "github.com", "octo/app", 7, 1, "qa");
+    assert_eq!(
+        rig.answer(other, GateAnswer::Approve, "", Asker::App).await,
+        outcome(GateOutcome::Gone)
+    );
+    rig.answer(id, GateAnswer::Approve, "", Asker::App).await;
+    rig.source.calls();
+    assert_eq!(
+        rig.answer(id, GateAnswer::Reject, "", phone(false)).await,
+        outcome(GateOutcome::AlreadyAnswered)
+    );
+    assert!(rig.source.calls().is_empty(), "nothing went to GitHub");
+}
+
+#[tokio::test]
+async fn a_finished_run_stays_on_its_card_as_long_as_the_setting_says() {
+    let (mut rig, id) = Rig::waiting().await;
+    rig.answer(id, GateAnswer::Reject, "", Asker::App).await;
+    rig.reviewed_on_github();
+    let ended = NOW.after(MINUTE);
+    rig.source
+        .state()
+        .standing
+        .insert(42, ("s1".into(), standing(RunState::Failed, Some(ended))));
+    let wait = rig.watcher.look(ended).await;
+    let progress = rig.review(id).unwrap().progress.unwrap();
+    assert_eq!(progress.state, RunState::Failed);
+    assert_eq!(progress.ended_at, Some(ended));
+    assert!(wait <= MINUTE);
+
+    // Not read again once it ended; it goes an hour after, the default.
+    rig.source.calls();
+    rig.watcher.look(ended.after(MINUTE * 30)).await;
+    assert!(!rig
+        .source
+        .calls()
+        .iter()
+        .any(|call| call.starts_with("standing")));
+    assert!(rig.review(id).is_some());
+    rig.watcher.look(ended.after(MINUTE * 60)).await;
+    assert!(rig.review(id).is_none());
+}
+
+#[tokio::test]
+async fn with_no_time_set_a_finished_run_goes_as_it_ends() {
+    let (mut rig, id) = Rig::waiting().await;
+    rig.settings(|settings| settings.finished_minutes = 0);
+    rig.answer(id, GateAnswer::Approve, "", Asker::App).await;
+    rig.reviewed_on_github();
+    rig.source
+        .state()
+        .standing
+        .insert(42, ("s1".into(), standing(RunState::Succeeded, None)));
+    rig.watcher.look(NOW.after(MINUTE)).await;
+    assert!(rig.review(id).is_none());
+}
+
+#[tokio::test]
+async fn a_run_that_went_away_takes_its_review() {
+    let (mut rig, id) = Rig::waiting().await;
+    rig.answer(id, GateAnswer::Approve, "", Asker::App).await;
+    rig.reviewed_on_github();
+    // The fake has no standing for run 42: GitHub answers 404.
+    rig.watcher.look(NOW.after(MINUTE)).await;
+    assert!(rig.review(id).is_none());
 }
 
 #[test]

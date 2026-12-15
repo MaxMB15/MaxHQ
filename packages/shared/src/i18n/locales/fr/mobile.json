@@ -708,5 +708,6 @@
 	"MaxHQ doesn't know a device yet.": "MaxHQ ne connaît encore aucun appareil.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "Pour te connecter avec un jeton que tu as créé, ou pour faire confiance à ton propre certificat CA, utilise les Réglages de ton Mac.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "Pour te connecter avec un jeton que tu as créé, ou pour faire confiance à ton propre certificat CA, utilise les Réglages de ton PC.",
-	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "Pour te connecter avec un jeton que tu as créé, ou pour faire confiance à ton propre certificat CA, utilise les Réglages de ton ordinateur."
+	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "Pour te connecter avec un jeton que tu as créé, ou pour faire confiance à ton propre certificat CA, utilise les Réglages de ton ordinateur.",
+	"Run you answered: {{title}}": "Exécution à laquelle tu as répondu : {{title}}"
 }

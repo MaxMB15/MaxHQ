@@ -605,6 +605,7 @@ fn claim(entity: &Entity) -> Claim {
         // The device that watches publishes the runs it found waiting.
         Entity::RunGate(gate) => Claim::Device(gate.device),
         Entity::RunGateWatch(watch) => Claim::Device(watch.device),
+        Entity::RunReview(review) => Claim::Device(review.device),
         // A guest's agents and ports come through its host, under the host's
         // ID, so these hang from a workspace that host reports.
         Entity::Agent(agent) => Claim::Through(

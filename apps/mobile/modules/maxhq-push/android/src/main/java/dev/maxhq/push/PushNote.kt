@@ -15,7 +15,8 @@ import org.json.JSONObject
  * notification's id under "n". A permission push whose choices are a reach
  * request's gets Allow once beside Deny, and one whose choices are an
  * access request's gets For 1 hour too. An action's push keeps the
- * category maxd picked by what the action asks. The app reads the same
+ * category maxd picked by what the action asks, and so does a run that
+ * waits for your review, whose category has Reject. The app reads the same
  * keys as an iPhone's push, with what opened under "m", so one set of
  * listeners serves both.
  */
@@ -72,6 +73,9 @@ data class PushNote(
      */
     private val ACTIONS = setOf("action", "action-value", "action-secret", "action-optional")
 
+    /** The category of a run that waits for your review, with Reject, as maxd and the app name it. */
+    const val RUN_GATE = "run-gate"
+
     private val CLEAR = listOf("e", "t", "k", "a", "n")
 
     /**
@@ -108,11 +112,11 @@ data class PushNote(
      * The category for a push maxd marks [a], with its [opened] message:
      * [REACH] for a permission push whose choices are a reach request's,
      * [ACCESS] for one whose choices are an access request's, [PERMISSION]
-     * for another permission push, an action's as maxd marks it, and none
-     * for the rest.
+     * for another permission push, an action's or a run gate's as maxd
+     * marks it, and none for the rest.
      */
     internal fun categoryOf(a: String?, opened: JSONObject?): String? {
-      if (a in ACTIONS) return a
+      if (a in ACTIONS || a == RUN_GATE) return a
       if (a != PERMISSION) return null
       val options = opened?.optJSONArray("options") ?: return PERMISSION
       val ids = (0 until options.length()).map { options.optJSONObject(it)?.optString("id") }

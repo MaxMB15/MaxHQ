@@ -82,7 +82,7 @@ export const PUSH_KINDS: readonly PushKindInfo[] = [
 		},
 		get detail() {
 			return t(
-				"A run waits for your review on GitHub, such as a release at its signing step. Open it to see the run."
+				"A run waits for your review on GitHub, such as a release at its signing step. Open it to approve or reject it. Reject also works from the notification."
 			);
 		},
 	},

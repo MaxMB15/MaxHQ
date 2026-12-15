@@ -250,7 +250,7 @@ pub(crate) fn sign_in_holder(merge: &Merge, forge: Forge) -> Option<DeviceId> {
 
 /// Whether a credential is your own sign-in on `forge` that may act as
 /// you: on GitLab, one that doesn't only read.
-fn signs_in(kind: &CredentialKind, forge: Forge) -> bool {
+pub(crate) fn signs_in(kind: &CredentialKind, forge: Forge) -> bool {
     match forge {
         Forge::Github => matches!(kind, CredentialKind::GithubUser { .. }),
         Forge::Gitlab => matches!(

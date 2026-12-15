@@ -4,22 +4,38 @@
 // A run that waits for your review, as a card at the top of the inbox: a
 // release held at its signing step, say. It lays out what the Mac's card
 // does, the run, its tag or branch and commit, the environment, the jobs
-// that wait and how long, and opens the run on GitHub, where you review it
-// for now. A push about it opens the inbox here and marks this card for a
-// moment.
+// that wait and how long, a link that opens the run on GitHub, and Approve
+// and Reject where the watching device answers as you. Each opens a sheet
+// that names what it does and takes an optional comment. Reject works from
+// any paired phone; Approve only where the Mac lets this phone do
+// everything on the watching device and that device's settings let phones
+// approve, and a line says which is missing. A push about it opens the
+// inbox here and marks this card for a moment.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
+import { useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 
-import type { RunGate } from "@maxhq/shared/bindings";
+import type { GateAnswer, RunGate } from "@maxhq/shared/bindings";
+import {
+	answerable,
+	answerResult,
+	commentToSend,
+	GATE_ANSWER_WORDS as WORDS,
+	phonesBarredNote,
+	unanswerableNote,
+} from "@maxhq/shared/run-gates/answer";
 import { reviewOnForgeLabel, runGateCard } from "@maxhq/shared/run-gates/gates";
 import { formatSpanShort } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
+import { useServices } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { ExternalLink, UserCheck } from "../../ui/glyphs";
+import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { GateAnswerSheet } from "./GateAnswerSheet";
 import { gateFacts, gateWhere } from "./run-gate";
 
 export const RunGateCard = ({
@@ -35,8 +51,31 @@ export const RunGateCard = ({
 	marked?: boolean;
 }) => {
 	const { t } = useI18n();
+	const { source } = useServices();
+	const lets = useLetsPhone(gate.device);
+	const [asking, setAsking] = useState<GateAnswer | null>(null);
+	const [sending, setSending] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
 	const card = runGateCard(view, gate, now);
 	const facts = gateFacts(card);
+	const canAnswer = answerable(view, gate);
+	const why = unanswerableNote(view, gate);
+	const barred = lets ? phonesBarredNote(view, gate) : null;
+	const mayApprove = lets && barred === null;
+
+	const send = async (answer: GateAnswer, comment: string) => {
+		setSending(true);
+		setFailure(null);
+		const said = answerResult(
+			await source.answerRunGate(gate.id, answer, commentToSend(comment))
+		);
+		setSending(false);
+		// Once GitHub takes it, the gate leaves and its review takes its
+		// place; a refusal stays on the sheet to be read.
+		if (said.ok) setAsking(null);
+		else setFailure(said.text);
+	};
+
 	return (
 		<View
 			style={[styles.card, marked && styles.marked]}
@@ -63,21 +102,65 @@ export const RunGateCard = ({
 				))}
 			</View>
 			{card.note ? <Text style={styles.note}>{card.note}</Text> : null}
+			{why ? <Text style={styles.found}>{why}</Text> : null}
 			<Text style={styles.found}>
 				{t("Found by {{device}}", { device: card.deviceName })}
 			</Text>
-			{/* Part 2 puts Reject and Approve beside this button. */}
+			{canAnswer ? (
+				<View>
+					<View style={styles.buttons}>
+						<Button
+							label={WORDS.reject}
+							tone="danger"
+							grow={1}
+							onPress={() => {
+								setFailure(null);
+								setAsking("reject");
+							}}
+						/>
+						<Button
+							label={WORDS.approve}
+							tone="primary"
+							grow={1}
+							disabled={!mayApprove}
+							onPress={() => {
+								setFailure(null);
+								setAsking("approve");
+							}}
+						/>
+					</View>
+					{!lets ? <NeedsSwitch /> : null}
+					{barred ? <Text style={styles.hint}>{barred}</Text> : null}
+				</View>
+			) : null}
 			<View style={styles.buttons}>
 				<Button
 					label={reviewOnForgeLabel()}
 					small
-					icon={<ExternalLink size={14} strokeWidth={2} color={color.foreground} />}
+					tone={canAnswer ? "link" : "secondary"}
+					icon={
+						<ExternalLink
+							size={14}
+							strokeWidth={2}
+							color={canAnswer ? color.primary : color.foreground}
+						/>
+					}
 					hint={t("Opens the run on GitHub, where you approve or reject it")}
 					onPress={() => {
 						Linking.openURL(card.url).catch(() => {});
 					}}
 				/>
 			</View>
+			<GateAnswerSheet
+				card={card}
+				answer={asking}
+				sending={sending}
+				failure={failure}
+				onCancel={() => setAsking(null)}
+				onSend={(comment) => {
+					if (asking) void send(asking, comment);
+				}}
+			/>
 		</View>
 	);
 };
@@ -113,5 +196,6 @@ const styles = StyleSheet.create({
 	value: { flex: 1, minWidth: 0, color: color.foreground, fontSize: size.meta },
 	note: { color: color.connectingText, fontSize: size.meta },
 	found: { color: color.mutedForeground, fontSize: size.tiny },
+	hint: { color: color.mutedForeground, fontSize: size.small, marginTop: 6 },
 	buttons: { flexDirection: "row", gap: 8 },
 });

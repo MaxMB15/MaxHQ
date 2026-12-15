@@ -12,6 +12,7 @@ import {
 	allDefault,
 	AUTO,
 	EVERY_RANGE,
+	FINISHED_RANGE,
 	pickOptions,
 	resetChanges,
 	savedSettings,
@@ -125,10 +126,17 @@ describe("the Approvals page", () => {
 		});
 		expect(saved.device).toBe("dev-srv");
 		expect(saved.default_permission).toBe("auto");
-		expect(saved.run_gates).toEqual({ watch: true, every_seconds: 300, muted: [] });
+		expect(saved.run_gates).toEqual({
+			watch: true,
+			every_seconds: 300,
+			muted: [],
+			phones_approve: true,
+			finished_minutes: 60,
+		});
 	});
 
 	it("takes a typed time in the range maxd keeps", () => {
 		expect(EVERY_RANGE).toEqual({ unit: "seconds", low: 15, high: 3600 });
+		expect(FINISHED_RANGE).toEqual({ unit: "minutes", low: 0, high: 10080 });
 	});
 });

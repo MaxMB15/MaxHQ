@@ -4,8 +4,9 @@
 // Runs that wait on your review, such as a release held at its signing
 // step: which are open, and what each one's card says. The device that
 // watches publishes one gate for each environment a run waits on, and
-// drops it once the run moves on, so a gate here is open. You review it on
-// the forge for now: the card's button opens the run there.
+// drops it once the run moves on, so a gate here is open. The card's link
+// opens the run on the forge; Approve and Reject, in `answer`, answer it
+// from MaxHQ where the device can.
 
 import { t } from "../i18n";
 

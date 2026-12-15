@@ -12,8 +12,8 @@
 // that asks for a value has a field for it in place of Done, one that asks
 // for a secret only opens the app, since a secret is never typed in a
 // notification, and an optional one offers its fallback. A run that waits
-// for your review has no buttons yet: a tap opens its card, since a
-// notification shows only part of the run. None of these approves
+// for your review has Reject only: approving takes opening its card, since
+// a notification shows only part of the run. None of these approves
 // anything. Each button waits for the phone to be unlocked.
 
 import { t } from "@maxhq/shared/i18n";
@@ -22,6 +22,7 @@ import type { NotificationAction } from "expo-notifications";
 
 import { ACTION_BUTTONS, ACTION_CATEGORIES, ACTION_WORDS } from "@maxhq/shared/actions/actions";
 import { isActionButton, remindLabel } from "@maxhq/shared/push/action-buttons";
+import { GATE_ANSWER_WORDS, RUN_GATE_REJECT_ACTION } from "@maxhq/shared/run-gates/answer";
 import {
 	ACCESS_CATEGORY,
 	ALLOW_ONCE_ACTION,
@@ -62,7 +63,7 @@ export const pushCategories = (opensApp: boolean): PushCategory[] => {
 		options: {
 			opensAppToForeground: opens,
 			isAuthenticationRequired: true,
-			isDestructive: identifier === DENY_ACTION,
+			isDestructive: identifier === DENY_ACTION || identifier === RUN_GATE_REJECT_ACTION,
 		},
 	});
 	const deny = button(DENY_ACTION, t("Deny"));
@@ -80,6 +81,7 @@ export const pushCategories = (opensApp: boolean): PushCategory[] => {
 	});
 	const fallback = button(ACTION_BUTTONS.fallback, ACTION_WORDS.fallbackNow);
 	const open = button(ACTION_BUTTONS.open, t("Open to enter"), undefined, true);
+	const reject = button(RUN_GATE_REJECT_ACTION, GATE_ANSWER_WORDS.reject);
 	return [
 		{ id: PERMISSION_CATEGORY, actions: [deny] },
 		{ id: REACH_CATEGORY, actions: [allowOnce, deny] },
@@ -88,7 +90,7 @@ export const pushCategories = (opensApp: boolean): PushCategory[] => {
 		{ id: ACTION_CATEGORIES.value, actions: [send, remind, cant] },
 		{ id: ACTION_CATEGORIES.secret, actions: [open, remind] },
 		{ id: ACTION_CATEGORIES.optional, actions: [done, fallback, remind] },
-		{ id: RUN_GATE_CATEGORY, actions: [] },
+		{ id: RUN_GATE_CATEGORY, actions: [reject] },
 	];
 };
 
@@ -97,4 +99,5 @@ export const answersInPlace = (action: string): boolean =>
 	action === DENY_ACTION ||
 	action === ALLOW_ONCE_ACTION ||
 	action === FOR_HOUR_ACTION ||
+	action === RUN_GATE_REJECT_ACTION ||
 	isActionButton(action);

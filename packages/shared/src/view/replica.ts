@@ -161,6 +161,7 @@ const KINDS: readonly EntityKind[] = [
 	"agent_commands",
 	"run_gate",
 	"run_gate_watch",
+	"run_review",
 ];
 
 const HELD: ReadonlySet<string> = new Set(KINDS);

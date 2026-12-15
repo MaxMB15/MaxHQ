@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { APPROVAL_PREFS_KEY, DEFAULT_APPROVAL_PREFS, setApprovalPrefs } from "@/app/approval-prefs";
 import { ServicesProvider } from "@/app/services";
 import { installBrowserFakes } from "@/composer/testing";
 import { mockSource } from "@/data/mock-source";
@@ -17,7 +18,13 @@ import { NOW } from "@maxhq/shared/test/build";
 import { ApprovalsSettings } from "./approvals-settings";
 
 beforeAll(installBrowserFakes);
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	setApprovalPrefs(DEFAULT_APPROVAL_PREFS);
+});
+
+/** What the settings about answers are at their defaults. */
+const ANSWERS = { phones_approve: true, finished_minutes: 60 };
 
 /** The card over the mock devices, with these watches; saves change the view. */
 const show = (watches: RunGateWatch[] = []) => {
@@ -73,8 +80,8 @@ describe("the Approvals card", () => {
 		await choose(await picker(), "devbox");
 		await waitFor(() => expect(setDeviceSettings).toHaveBeenCalledTimes(2));
 		expect(sent(setDeviceSettings)).toEqual([
-			[DEVBOX, { watch: true, every_seconds: 60, muted: [] }],
-			[MAC, { watch: false, every_seconds: 60, muted: [] }],
+			[DEVBOX, { watch: true, every_seconds: 60, muted: [], ...ANSWERS }],
+			[MAC, { watch: false, every_seconds: 60, muted: [], ...ANSWERS }],
 		]);
 		await waitFor(async () => expect(await picker()).toHaveTextContent("devbox"));
 
@@ -82,8 +89,8 @@ describe("the Approvals card", () => {
 		await choose(await picker(), "Automatic");
 		await waitFor(() => expect(setDeviceSettings).toHaveBeenCalledTimes(2));
 		expect(sent(setDeviceSettings)).toEqual([
-			[DEVBOX, { every_seconds: 60, muted: [] }],
-			[MAC, { every_seconds: 60, muted: [] }],
+			[DEVBOX, { every_seconds: 60, muted: [], ...ANSWERS }],
+			[MAC, { every_seconds: 60, muted: [], ...ANSWERS }],
 		]);
 	});
 
@@ -95,7 +102,7 @@ describe("the Approvals card", () => {
 		fireEvent.click(within(repos).getByRole("switch", { name: "Mute octo/app" }));
 		await waitFor(() =>
 			expect(sent(setDeviceSettings)).toEqual([
-				[DEVBOX, { every_seconds: 60, muted: ["github.com/octo/app"] }],
+				[DEVBOX, { every_seconds: 60, muted: ["github.com/octo/app"], ...ANSWERS }],
 			])
 		);
 		await waitFor(() =>
@@ -106,7 +113,7 @@ describe("the Approvals card", () => {
 		await waitFor(() =>
 			expect(sent(setDeviceSettings).at(-1)).toEqual([
 				DEVBOX,
-				{ every_seconds: 300, muted: ["github.com/octo/app"] },
+				{ every_seconds: 300, muted: ["github.com/octo/app"], ...ANSWERS },
 			])
 		);
 
@@ -118,7 +125,7 @@ describe("the Approvals card", () => {
 		await waitFor(() =>
 			expect(sent(setDeviceSettings).at(-1)).toEqual([
 				DEVBOX,
-				{ every_seconds: 60, muted: [] },
+				{ every_seconds: 60, muted: [], ...ANSWERS },
 			])
 		);
 	});
@@ -148,6 +155,52 @@ describe("the Approvals card", () => {
 				"More than one device watches, so each pushes the same runs. Pick one to watch."
 			)
 		).toBeInTheDocument();
+	});
+
+	it("sets whether this Mac asks first, whether phones approve and how long a finished run stays", async () => {
+		const { setDeviceSettings } = show([watch({ device: DEVBOX })]);
+		const part = await screen.findByRole("region", { name: "Approve and Reject" });
+		const confirm = within(part).getByRole("switch", { name: "Confirm before answering" });
+		expect(confirm).toBeChecked();
+		fireEvent.click(confirm);
+		await waitFor(() => expect(confirm).not.toBeChecked());
+		expect(localStorage.getItem(APPROVAL_PREFS_KEY)).toBe(JSON.stringify({ confirm: false }));
+		expect(setDeviceSettings).not.toHaveBeenCalled();
+
+		const phones = within(part).getByRole("switch", { name: "Phones may approve" });
+		expect(phones).toBeChecked();
+		expect(part).toHaveTextContent("On devbox.");
+		fireEvent.click(phones);
+		await waitFor(() =>
+			expect(sent(setDeviceSettings).at(-1)).toEqual([
+				DEVBOX,
+				{ every_seconds: 60, muted: [], phones_approve: false, finished_minutes: 60 },
+			])
+		);
+
+		await choose(
+			within(part).getByRole("combobox", { name: /^Keep a finished run's card,/ }),
+			"24 hours"
+		);
+		await waitFor(() =>
+			expect(sent(setDeviceSettings).at(-1)).toEqual([
+				DEVBOX,
+				{ every_seconds: 60, muted: [], phones_approve: false, finished_minutes: 1440 },
+			])
+		);
+
+		// Reset puts all three back.
+		const reset = await screen.findByRole("button", { name: "Reset to default" });
+		await act(async () => {
+			fireEvent.click(reset);
+		});
+		await waitFor(() =>
+			expect(sent(setDeviceSettings).at(-1)).toEqual([
+				DEVBOX,
+				{ every_seconds: 60, muted: [], ...ANSWERS },
+			])
+		);
+		await waitFor(() => expect(confirm).toBeChecked());
 	});
 
 	it("has nothing to set while no device watches", async () => {

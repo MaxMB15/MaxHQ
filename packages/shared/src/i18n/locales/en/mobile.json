@@ -686,5 +686,6 @@
 	"MaxHQ doesn't know a device yet.": "MaxHQ doesn't know a device yet.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your PC.",
-	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your computer."
+	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your computer.",
+	"Run you answered: {{title}}": "Run you answered: {{title}}"
 }

@@ -160,5 +160,6 @@ fn kind(entity: &Entity) -> &'static str {
         Entity::AgentCommands(_) => "agent commands",
         Entity::RunGate(_) => "run gate",
         Entity::RunGateWatch(_) => "run gate watch",
+        Entity::RunReview(_) => "run review",
     }
 }

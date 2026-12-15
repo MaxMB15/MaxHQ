@@ -1,19 +1,51 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Where runs that wait on you are read from. A forge's [`GateSource`]
-//! reads its API and answers in MaxHQ's terms, so the watcher never names
-//! a forge. GitHub's is [`crate::secrets::GithubGates`]; GitLab's manual
-//! jobs and protected environments can come as another.
+//! Where runs that wait on you are read from, and answered. A forge's
+//! [`GateSource`] reads its API and answers in MaxHQ's terms, so the
+//! watcher never names a forge. GitHub's is
+//! [`crate::secrets::GithubGates`]; GitLab's manual jobs and protected
+//! environments can come as another.
 
 use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::cadence::Budget;
-use maxhq_protocol::run_gates::{GateKind, GateRun};
+use maxhq_protocol::run_gates::{GateAnswer, GateKind, GateRun, JobProgress, RunState};
 use maxhq_protocol::time::Timestamp;
 
 use crate::forge::ForgeError;
 use crate::secrets::Fetched;
+
+/// Why the forge didn't take an answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The forge won't let MaxHQ review deployments, such as a GitHub App
+    /// without Deployments: Read and write.
+    NotGranted,
+    /// The forge doesn't let you review it.
+    NotReviewer,
+    /// It doesn't wait anymore: someone answered it first.
+    AlreadyAnswered,
+    /// The run is gone.
+    Gone,
+    /// Anything else, in the forge's words.
+    Failed(ForgeError),
+}
+
+impl From<ForgeError> for Refusal {
+    fn from(err: ForgeError) -> Self {
+        Self::Failed(err)
+    }
+}
+
+/// How a run stands as a whole, as the forge last said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunStanding {
+    /// Where it stands.
+    pub state: RunState,
+    /// When it ended, once it did.
+    pub ended_at: Option<Timestamp>,
+}
 
 /// What a device can watch with now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -99,4 +131,35 @@ pub trait GateSource: Send + Sync {
 
     /// How fast `repo` may be read now, as the forge said.
     fn pacing(&self, repo: &RepoRef) -> Budget;
+
+    /// Answers `run`'s wait at `environment` as you, with `comment`, which
+    /// may be empty. It asks the forge first whether the environment still
+    /// waits and whether you may review it, so a refusal says why. Returns
+    /// your login, which the review went as.
+    fn answer<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        run: &'a GateRun,
+        environment: &'a str,
+        answer: GateAnswer,
+        comment: &'a str,
+    ) -> BoxFuture<'a, Result<String, Refusal>>;
+
+    /// How `run` stands as a whole, asked for only if it changed since
+    /// `etag`.
+    fn standing<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        run: &'a GateRun,
+        etag: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Fetched<RunStanding>, ForgeError>>;
+
+    /// `run`'s jobs in its attempt, all of them, asked for only if they
+    /// changed since `etag`.
+    fn jobs<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        run: &'a GateRun,
+        etag: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Fetched<Vec<JobProgress>>, ForgeError>>;
 }

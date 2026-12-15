@@ -27,6 +27,7 @@ import { noticeCalls } from "../notices/requests";
 import { cursorRuleCalls } from "../settings/cursor-rules";
 import { usageDayCalls } from "../settings/usage-calendar";
 import { resetCreditCalls } from "../status/reset-credits";
+import { runGateCalls } from "../run-gates/answer";
 import { terminalCalls } from "../terminal/requests";
 import { sessionCalls } from "../terminal/session";
 import { runName } from "../workflow/select";
@@ -264,6 +265,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	...cursorRuleCalls(ask),
 	...usageDayCalls(ask),
 	...resetCreditCalls(ask),
+	...runGateCalls(ask),
 	...openRouterCalls(ask),
 	appInfo: async () => orThrow(await ask({ kind: "app_info" })),
 	snapshot: async () => orThrow(await ask({ kind: "view_snapshot" })),

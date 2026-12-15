@@ -11,15 +11,21 @@
 //! say which one does and why the others don't.
 //!
 //! Both are since [`crate::message::RUN_GATES_SINCE`]; an older client
-//! skips them. A gate only points at the forge for now: you review it
-//! there.
+//! skips them.
+//!
+//! Since [`crate::message::RUN_GATE_ANSWERS_SINCE`] you can answer a gate
+//! from MaxHQ with [`crate::ClientMessage::AnswerRunGate`]: the device that
+//! published it approves or rejects it as you, with your own sign-in. It
+//! then publishes a [`RunReview`] in the gate's place, which follows the
+//! run until it ends and a while after. A client from before it skips the
+//! review and never offers the buttons.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::forge::Forge;
-use crate::ids::{DeviceId, RunGateId};
+use crate::ids::{DeviceId, PhoneId, RunGateId};
 use crate::time::Timestamp;
 
 /// The most jobs a gate names. The rest only count, in
@@ -34,6 +40,17 @@ pub const RUN_GATE_EVERY: (u16, u16) = (15, 3_600);
 
 /// The most repositories a device keeps muted.
 pub const MAX_MUTED: usize = 200;
+
+/// The most characters a review's comment takes.
+pub const MAX_GATE_COMMENT: usize = 2_000;
+
+/// The default time a run you answered stays on its card after it ends,
+/// in minutes.
+pub const DEFAULT_FINISHED_MINUTES: u32 = 60;
+
+/// The longest time a run you answered stays on its card after it ends,
+/// in minutes: a week. None stays shorter than the run.
+pub const MAX_FINISHED_MINUTES: u32 = 7 * 24 * 60;
 
 /// What holds a run for you.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
@@ -219,10 +236,43 @@ pub struct RunGateSettings {
     /// The repositories not watched, as [`muted_key`] names them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub muted: Vec<String>,
+    /// Whether a phone may approve a gate here. Even then only a phone the
+    /// Mac lets do everything on this device may; any paired phone may
+    /// reject. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`]; left out,
+    /// it reads as true, the default.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub phones_approve: bool,
+    /// Minutes a run you answered stays on its card after it ends, at most
+    /// [`MAX_FINISHED_MINUTES`]; 0 takes it off as it ends. Since
+    /// [`crate::message::RUN_GATE_ANSWERS_SINCE`]; left out, it reads as
+    /// [`DEFAULT_FINISHED_MINUTES`].
+    #[serde(
+        default = "default_finished",
+        skip_serializing_if = "is_default_finished"
+    )]
+    pub finished_minutes: u32,
 }
 
 fn default_every() -> u16 {
     DEFAULT_RUN_GATE_EVERY
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_yes(value: &bool) -> bool {
+    *value
+}
+
+fn default_finished() -> u32 {
+    DEFAULT_FINISHED_MINUTES
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_finished(value: &u32) -> bool {
+    *value == DEFAULT_FINISHED_MINUTES
 }
 
 impl Default for RunGateSettings {
@@ -231,6 +281,8 @@ impl Default for RunGateSettings {
             watch: None,
             every_seconds: DEFAULT_RUN_GATE_EVERY,
             muted: Vec::new(),
+            phones_approve: true,
+            finished_minutes: DEFAULT_FINISHED_MINUTES,
         }
     }
 }
@@ -251,11 +303,13 @@ impl RunGateSettings {
     }
 
     /// These settings brought into range: the time between looks within
-    /// [`RUN_GATE_EVERY`], and the muted repositories in lower case, sorted,
-    /// none twice and at most [`MAX_MUTED`].
+    /// [`RUN_GATE_EVERY`], the muted repositories in lower case, sorted,
+    /// none twice and at most [`MAX_MUTED`], and a finished run's time on
+    /// its card at most [`MAX_FINISHED_MINUTES`].
     #[must_use]
     pub fn in_range(mut self) -> Self {
         self.every_seconds = self.every_seconds.clamp(RUN_GATE_EVERY.0, RUN_GATE_EVERY.1);
+        self.finished_minutes = self.finished_minutes.min(MAX_FINISHED_MINUTES);
         for repo in &mut self.muted {
             *repo = repo.trim().to_ascii_lowercase();
         }
@@ -272,6 +326,128 @@ impl RunGateSettings {
         let key = muted_key(host, repo);
         self.muted.contains(&key)
     }
+}
+
+/// How you answer a gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GateAnswer {
+    /// Let the jobs that wait run.
+    Approve,
+    /// Fail the jobs that wait, so nothing after them runs.
+    Reject,
+}
+
+/// What answering a gate came to, from
+/// [`crate::message::ActionOutcome::RunGateAnswered`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GateOutcome {
+    /// The forge took your approval: the jobs that waited start.
+    Approved,
+    /// The forge took your rejection: the jobs that waited fail.
+    Rejected,
+    /// The forge won't let MaxHQ review deployments: on GitHub, the App
+    /// lacks Deployments: Read and write, or the account it's installed on
+    /// hasn't accepted it.
+    NotGranted,
+    /// The forge doesn't let you review it, such as when the environment
+    /// doesn't name you, or doesn't let the person who started the run
+    /// review it.
+    NotReviewer,
+    /// It doesn't wait anymore: someone answered it first, on the forge or
+    /// from another device.
+    AlreadyAnswered,
+    /// The run is gone, or a newer attempt of it took its place.
+    Gone,
+    /// An outcome from a newer `maxd`.
+    Unknown,
+}
+
+/// Where a run, or one of its jobs, stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    /// Queued, not started yet.
+    Queued,
+    /// Running.
+    Running,
+    /// Waiting for a review, or a timer.
+    Waiting,
+    /// Ended well.
+    Succeeded,
+    /// Ended in failure, such as a step that failed, a timeout, or a
+    /// rejected review.
+    Failed,
+    /// Canceled.
+    Canceled,
+    /// Skipped: it didn't need to run.
+    Skipped,
+    /// A state from a newer `maxd`, or one the forge didn't say.
+    Unknown,
+}
+
+impl RunState {
+    /// Whether it ended.
+    #[must_use]
+    pub fn ended(self) -> bool {
+        matches!(
+            self,
+            Self::Succeeded | Self::Failed | Self::Canceled | Self::Skipped
+        )
+    }
+}
+
+/// One job of a run, as it stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct JobProgress {
+    /// Its name.
+    pub name: String,
+    /// Where it stands. One from a newer `maxd` reads as unknown.
+    #[serde(deserialize_with = "crate::tolerant::or_unknown")]
+    #[specta(type = RunState)]
+    pub state: RunState,
+}
+
+/// How a run stands, as the forge last said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RunProgress {
+    /// The run as a whole. One from a newer `maxd` reads as unknown.
+    #[serde(deserialize_with = "crate::tolerant::or_unknown")]
+    #[specta(type = RunState)]
+    pub state: RunState,
+    /// Its jobs in the attempt answered, at most [`MAX_GATE_JOBS`].
+    pub jobs: Vec<JobProgress>,
+    /// How many jobs the attempt has, which may be more than `jobs` names.
+    pub job_count: u32,
+    /// When it ended, once it did.
+    pub ended_at: Option<Timestamp>,
+}
+
+/// A gate you answered from MaxHQ, and how its run goes on since. The
+/// device that answered publishes it in the gate's place, follows the run
+/// as often as it looks for runs that wait, and takes it off
+/// [`RunGateSettings::finished_minutes`] after the run ends. It lives only
+/// while that `maxd` runs. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`];
+/// an older client skips it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RunReview {
+    /// The gate's ID.
+    pub id: RunGateId,
+    /// The device that answered it, which published the gate.
+    pub device: DeviceId,
+    /// The gate as it was when you answered it.
+    pub gate: RunGate,
+    /// How you answered.
+    pub answer: GateAnswer,
+    /// Your login on the forge, which the review went as.
+    pub by: String,
+    /// The phone that answered, or none for the app.
+    pub phone: Option<PhoneId>,
+    /// When.
+    pub at: Timestamp,
+    /// How the run stands since, none until it was first read.
+    pub progress: Option<RunProgress>,
 }
 
 #[cfg(test)]
@@ -394,8 +570,12 @@ mod tests {
                 String::new(),
                 "github.com/acme/tools".into(),
             ],
+            phones_approve: false,
+            finished_minutes: u32::MAX,
         }
         .in_range();
+        assert_eq!(settings.finished_minutes, MAX_FINISHED_MINUTES);
+        assert!(!settings.phones_approve);
         assert_eq!(settings.every_seconds, RUN_GATE_EVERY.0);
         assert_eq!(
             settings.muted,
@@ -408,5 +588,87 @@ mod tests {
             ..RunGateSettings::default()
         };
         assert_eq!(slow.in_range().every_seconds, RUN_GATE_EVERY.1);
+    }
+
+    #[test]
+    fn settings_for_answers_are_left_out_at_their_defaults() {
+        let settings: RunGateSettings =
+            serde_json::from_value(json!({ "every_seconds": 60 })).unwrap();
+        assert!(settings.phones_approve, "phones may approve by default");
+        assert_eq!(settings.finished_minutes, DEFAULT_FINISHED_MINUTES);
+        let changed = RunGateSettings {
+            phones_approve: false,
+            finished_minutes: 0,
+            ..RunGateSettings::default()
+        };
+        assert!(!changed.is_default());
+        let wire = serde_json::to_value(&changed).unwrap();
+        assert_eq!(wire["phones_approve"], json!(false));
+        assert_eq!(wire["finished_minutes"], json!(0));
+        assert_eq!(
+            serde_json::from_value::<RunGateSettings>(wire).unwrap(),
+            changed
+        );
+    }
+
+    #[test]
+    fn a_review_reads_back_as_an_entity_and_newer_states_as_unknown() {
+        let review = RunReview {
+            id: gate().id,
+            device: device(),
+            gate: gate(),
+            answer: GateAnswer::Approve,
+            by: "octo".into(),
+            phone: None,
+            at: Timestamp(2_000),
+            progress: Some(RunProgress {
+                state: RunState::Running,
+                jobs: vec![JobProgress {
+                    name: "sign-macos".into(),
+                    state: RunState::Succeeded,
+                }],
+                job_count: 1,
+                ended_at: None,
+            }),
+        };
+        let entity = Entity::RunReview(review.clone());
+        let mut wire = serde_json::to_value(&entity).unwrap();
+        assert_eq!(wire["entity"], json!("run_review"));
+        assert_eq!(wire["answer"], json!("approve"));
+        assert_eq!(wire["progress"]["state"], json!("running"));
+        assert_eq!(
+            serde_json::from_value::<Entity>(wire.clone()).unwrap(),
+            entity
+        );
+        assert_eq!(entity.key(), EntityKey::RunReview(review.id));
+
+        wire["progress"]["state"] = json!("paused");
+        wire["progress"]["jobs"][0]["state"] = json!("stale");
+        let Entity::RunReview(read) = serde_json::from_value::<Entity>(wire).unwrap() else {
+            panic!("a review");
+        };
+        let progress = read.progress.unwrap();
+        assert_eq!(progress.state, RunState::Unknown);
+        assert_eq!(progress.jobs[0].state, RunState::Unknown);
+    }
+
+    #[test]
+    fn only_finished_states_end_a_run() {
+        for state in [
+            RunState::Succeeded,
+            RunState::Failed,
+            RunState::Canceled,
+            RunState::Skipped,
+        ] {
+            assert!(state.ended(), "{state:?}");
+        }
+        for state in [
+            RunState::Queued,
+            RunState::Running,
+            RunState::Waiting,
+            RunState::Unknown,
+        ] {
+            assert!(!state.ended(), "{state:?}");
+        }
     }
 }
