@@ -1510,5 +1510,6 @@
 	"requests": "Anfragen",
 	"GitLab settings for {{name}}": "GitLab-Einstellungen für {{name}}",
 	"Every 2 to 10 minutes by default": "Standardmäßig alle 2 bis 10 Minuten",
-	"Workflow runs on {{name}}": "Workflow-Läufe auf {{name}}"
+	"Workflow runs on {{name}}": "Workflow-Läufe auf {{name}}",
+	"Repeated alerts on {{name}}": "Wiederholte Hinweise auf {{name}}"
 }

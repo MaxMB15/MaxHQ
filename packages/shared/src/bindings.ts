@@ -24,6 +24,8 @@ export const CLOUD_SERVERS_SINCE = 65 as const;
 
 export const CURSOR_LOGIN_SINCE = 36 as const;
 
+export const DEFAULT_REPEAT_ALERT_MINUTES = 10 as const;
+
 export const DEFAULT_WORKFLOW_QUIET_MINUTES = 60 as const;
 
 export const DEPTH = 3 as const;
@@ -72,7 +74,9 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 95 as const;
+export const PROTOCOL_VERSION = 96 as const;
+
+export const REPEAT_ALERT_MAX_MINUTES = 1440 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -105,6 +109,8 @@ export const STRUCTURAL_SUFFIXES = ["_url","_at","_sha","_id"] as const;
 export const TAKE_OVER_SINCE = 41 as const;
 
 export const TERMINALS_SINCE = 45 as const;
+
+export const TURN_ENDS_SINCE = 96 as const;
 
 export const VISUALS_SINCE = 39 as const;
 
@@ -1360,6 +1366,15 @@ export type Agent = {
 	 *  and from a `maxd` from before [`crate::message::STATUSES_SINCE`].
 	 */
 	update?: UpdateMark | null,
+	/**
+	 *  What the agent's last turn ended with, in a line: the first sentence
+	 *  or heading of its reply in that turn, as plain text, so its Finished
+	 *  notification says something. Set while no turn runs and the turn
+	 *  had a reply. Unset for sub-agents, for agents you started in a
+	 *  terminal, and from a `maxd` from before
+	 *  [`crate::message::TURN_ENDS_SINCE`].
+	 */
+	ended_with?: string | null,
 };
 
 /**  An agent on a device, such as the one a moved agent became. */
@@ -1636,6 +1651,14 @@ export type AgentRunning = {
 	 *  [`crate::message::STATUSES_SINCE`] leaves them out.
 	 */
 	ports?: number[],
+	/**
+	 *  The CLI's own words for the background commands it left running,
+	 *  such as `Dev server`, where its call gave some. A notification
+	 *  names these rather than a command line, which can be any program a
+	 *  command started. Empty when the CLI gave none, and from a `maxd`
+	 *  from before [`crate::message::TURN_ENDS_SINCE`].
+	 */
+	tasks?: string[],
 };
 
 /**  What a new agent should be. */
@@ -6073,6 +6096,10 @@ value: GitlabSettings } |
 /**  See [`DeviceSettings::workflow_quiet_minutes`]. */
 { field: "workflow_quiet_minutes"; 
 /**  What it becomes. */
+value: number } | 
+/**  See [`DeviceSettings::repeat_alert_minutes`]. */
+{ field: "repeat_alert_minutes"; 
+/**  What it becomes. */
 value: number };
 
 /**  Settings `maxd` keeps for its device. */
@@ -6306,6 +6333,15 @@ export type DeviceSettings = {
 	 *  out, and shows every run that hasn't finished as running.
 	 */
 	workflow_quiet_minutes?: number,
+	/**
+	 *  Minutes within which an alert about one of this device's agents
+	 *  that says just what the agent's last alert said doesn't show again,
+	 *  on a Mac or a phone, from 1 to [`REPEAT_ALERT_MAX_MINUTES`], or 0 to
+	 *  show every one. A prompt always shows. A `maxd` from before
+	 *  [`crate::message::TURN_ENDS_SINCE`] leaves it out, which reads as
+	 *  [`DEFAULT_REPEAT_ALERT_MINUTES`].
+	 */
+	repeat_alert_minutes?: number,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */

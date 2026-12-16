@@ -53,6 +53,7 @@ import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
 import { DEFAULT_UNMARKED_WORK, knowsUnmarkedWork } from "./unmarked-work";
 import { DEFAULT_QUIET_MINUTES, knowsWorkflowQuiet } from "./workflow-quiet";
+import { DEFAULT_REPEAT_MINUTES, knowsRepeatAlerts } from "./repeat-alerts";
 
 /** Every setting a save sends. */
 export type DeviceFields = Required<Omit<DeviceSettings, "device">>;
@@ -99,6 +100,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		run_gates: runGateWire(runGateSettingsOf(view, device)),
 		gitlab: gitlabSettingsOf(view, device),
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
+		repeat_alert_minutes: kept?.repeat_alert_minutes ?? DEFAULT_REPEAT_MINUTES,
 	};
 };
 
@@ -136,6 +138,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
 	a.workflow_quiet_minutes === b.workflow_quiet_minutes &&
+	a.repeat_alert_minutes === b.repeat_alert_minutes &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -304,6 +307,8 @@ export type SettingsWhy = {
 	readonly gitlab: string | null;
 	/** When a workflow run goes quiet, which needs a `maxd` that says so. */
 	readonly workflowQuiet: string | null;
+	/** How long a repeated alert stays quiet, which needs a `maxd` that keeps it. */
+	readonly repeatAlerts: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -351,5 +356,6 @@ export const settingsWhy = (
 		actions: tooOld(keepsActionSettings(view, device), true),
 		gitlab: tooOld(readsGitlab(view, device), true),
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
+		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
 	};
 };

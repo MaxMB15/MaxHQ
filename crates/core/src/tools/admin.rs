@@ -330,7 +330,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::UnmarkedWork { .. }
         | S::Actions { .. }
         | S::Gitlab { .. }
-        | S::WorkflowQuietMinutes { .. } => Risk::Direct,
+        | S::WorkflowQuietMinutes { .. }
+        | S::RepeatAlertMinutes { .. } => Risk::Direct,
         S::DefaultPermission { .. }
         | S::WorkspaceNetwork { .. }
         | S::WorkspacePool { .. }

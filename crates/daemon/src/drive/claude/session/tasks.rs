@@ -333,6 +333,7 @@ impl ClaudeSession {
             local: None,
             usage: None,
             update: None,
+            ended_with: None,
         }
     }
 }

@@ -1535,6 +1535,7 @@ impl Manager {
                 agent: lead,
                 ours: true,
                 expires_at: None,
+                holds: false,
             },
         );
         self.hub.apply_held([Change::Upsert {

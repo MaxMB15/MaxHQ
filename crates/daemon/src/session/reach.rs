@@ -533,6 +533,18 @@ impl Manager {
         AnswerOutcome::Accepted
     }
 
+    /// Takes back `lead`'s cards, as [`Manager::withdraw_cards`] does.
+    pub(super) fn withdraw_reach_cards(&mut self, lead: AgentId) {
+        let ended: Vec<ReachAsking> = (self.agent_tools.reach_asks)
+            .extract_if(.., |asking| asking.lead == lead)
+            .collect();
+        for asking in ended {
+            self.close_timed_card(asking.event, asking.item, QUESTION, None);
+            self.drop_passes(Some(asking.lead));
+            self.reply_now(asking.pending.reply, Err(super::consent::STOPPED.into()));
+        }
+    }
+
     /// Refuses the calls whose cards nobody answered in time.
     pub(super) fn expire_reach_cards(&mut self) {
         let now = self.clock.now();

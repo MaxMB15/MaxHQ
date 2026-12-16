@@ -760,6 +760,7 @@ impl Manager {
                         agent: event.agent,
                         ours: false,
                         expires_at: event.expires_at,
+                        holds: false,
                     },
                 );
                 self.send_waiting(event.agent);

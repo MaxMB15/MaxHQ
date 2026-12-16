@@ -2315,5 +2315,9 @@
 	"In the conversation": "Dans la conversation",
 	"Files a turn edited": "Fichiers modifiés pendant un tour",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Affiche à la fin d'un tour combien de fichiers l'agent a modifiés avec ses outils d'édition, avec le diff de chaque fichier.",
-	"the edited files setting": "le réglage des fichiers modifiés"
+	"the edited files setting": "le réglage des fichiers modifiés",
+	"Repeated alerts": "Alertes répétées",
+	"10 minutes by default": "10 minutes par défaut",
+	"Skip an alert that repeats within": "Ignorer une alerte répétée pendant",
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Une alerte sur un agent d'ici qui dit exactement ce que disait la précédente ne s'affiche plus sur votre Mac et n'atteint plus vos téléphones pendant cette durée. Une demande qui vous attend s'affiche toujours."
 }

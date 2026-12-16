@@ -2248,5 +2248,9 @@
 	"In the conversation": "Im Gespräch",
 	"Files a turn edited": "In einer Runde bearbeitete Dateien",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Zeigt am Ende einer Runde, wie viele Dateien der Agent mit seinen Bearbeitungstools bearbeitet hat, mit dem Diff jeder Datei.",
-	"the edited files setting": "die Einstellung für bearbeitete Dateien"
+	"the edited files setting": "die Einstellung für bearbeitete Dateien",
+	"Repeated alerts": "Wiederholte Hinweise",
+	"10 minutes by default": "Standardmäßig 10 Minuten",
+	"Skip an alert that repeats within": "Einen wiederholten Hinweis überspringen innerhalb von",
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Ein Hinweis zu einem Agenten hier, der genau das sagt, was sein letzter sagte, erscheint innerhalb dieser Zeit nicht erneut auf deinem Mac und erreicht deine Telefone nicht erneut. Eine Abfrage, die auf dich wartet, kommt immer durch."
 }

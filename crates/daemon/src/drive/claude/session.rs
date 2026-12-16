@@ -897,11 +897,12 @@ impl ClaudeSession {
             taking_over: false,
             asleep: false,
             effort: None,
-            running: None,
+            running: self.left_running(),
             moved: None,
             local: None,
             usage: None,
             update: None,
+            ended_with: None,
         }
     }
 

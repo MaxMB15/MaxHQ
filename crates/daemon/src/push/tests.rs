@@ -271,6 +271,23 @@ fn agent(activity: Activity) -> Change {
     agent_titled(activity, TITLE_TEXT)
 }
 
+/// The agent done with a turn that said `line`, so its Finished differs
+/// from the last one's and isn't a repeat.
+fn done_saying(line: &str) -> Change {
+    let Change::Upsert {
+        value: Entity::Agent(agent),
+    } = agent(Activity::DoneUnread)
+    else {
+        unreachable!("an agent");
+    };
+    Change::Upsert {
+        value: Entity::Agent(Agent {
+            ended_with: Some(line.into()),
+            ..agent
+        }),
+    }
+}
+
 pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
     Change::Upsert {
         value: Entity::Agent(Agent {
@@ -303,6 +320,7 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             local: None,
             usage: None,
             update: None,
+            ended_with: None,
         }),
     }
 }
@@ -584,7 +602,7 @@ async fn push_skips_the_agent_a_phone_shows_until_presence_runs_out() {
     // Presence counts for 45 seconds.
     h.clock.advance(PRESENCE - HOLD);
     watch.observe(vec![agent(Activity::Busy)]);
-    watch.observe(vec![agent(Activity::DoneUnread)]);
+    watch.observe(vec![done_saying("The next turn is done.")]);
     h.clock.advance(HOLD);
     assert_eq!(h.send_all(&mut watch).await, [Sent::Done, Sent::Done]);
     assert_eq!(h.fake.take().len(), 2);

@@ -11,7 +11,7 @@
 //! wait directly and the agent doesn't read as done in between.
 
 use maxhq_core::tools::status::WaitOn;
-use maxhq_protocol::processes::AgentWait;
+use maxhq_protocol::processes::{AgentRunning, AgentWait};
 use maxhq_protocol::time::Timestamp;
 use serde_json::json;
 
@@ -46,6 +46,23 @@ impl ClaudeSession {
             return Some(AgentWait::Task { name });
         }
         self.next_wakeup().map(|at| AgentWait::Wakeup { at })
+    }
+
+    /// What the agent left running that it doesn't wait for, by the CLI's
+    /// own words for each background command, such as `Dev server`, for
+    /// its Finished notification. A command its call gave no words for
+    /// isn't named.
+    pub(super) fn left_running(&self) -> Option<AgentRunning> {
+        let mut tasks: Vec<String> = (self.tasks.iter())
+            .filter(|(id, task)| task.sub.is_none() && !task.agent && !self.waits_for(id))
+            .filter_map(|(_, task)| task.description.clone())
+            .filter(|description| !description.trim().is_empty())
+            .collect();
+        tasks.sort();
+        (!tasks.is_empty()).then(|| AgentRunning {
+            tasks,
+            ..AgentRunning::default()
+        })
     }
 
     /// Whether the agent waits for the background task `id` to end.

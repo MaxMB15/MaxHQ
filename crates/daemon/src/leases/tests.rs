@@ -768,6 +768,7 @@ fn agent_named(id: AgentId) -> Agent {
         local: None,
         usage: None,
         update: None,
+        ended_with: None,
     }
 }
 

@@ -2248,5 +2248,9 @@
 	"In the conversation": "In the conversation",
 	"Files a turn edited": "Files a turn edited",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.",
-	"the edited files setting": "the edited files setting"
+	"the edited files setting": "the edited files setting",
+	"Repeated alerts": "Repeated alerts",
+	"10 minutes by default": "10 minutes by default",
+	"Skip an alert that repeats within": "Skip an alert that repeats within",
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does."
 }

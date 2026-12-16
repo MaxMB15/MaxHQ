@@ -2352,6 +2352,7 @@ mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            repeat_alert_minutes: 10,
         }
     }
 

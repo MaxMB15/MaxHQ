@@ -791,6 +791,7 @@ pub(crate) mod tests {
             local: None,
             usage: None,
             update: None,
+            ended_with: None,
         })
     }
 

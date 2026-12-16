@@ -2248,5 +2248,9 @@
 	"In the conversation": "In het gesprek",
 	"Files a turn edited": "Bestanden die een beurt bewerkte",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Toont aan het einde van een beurt hoeveel bestanden de agent met zijn bewerktools heeft bewerkt, met de diff van elk bestand.",
-	"the edited files setting": "de instelling voor bewerkte bestanden"
+	"the edited files setting": "de instelling voor bewerkte bestanden",
+	"Repeated alerts": "Herhaalde meldingen",
+	"10 minutes by default": "Standaard 10 minuten",
+	"Skip an alert that repeats within": "Een herhaalde melding overslaan binnen",
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Een melding over een agent hier die precies zegt wat zijn vorige zei, verschijnt binnen deze tijd niet opnieuw op je Mac en bereikt je telefoons niet opnieuw. Een prompt die op je wacht, komt altijd door."
 }

@@ -855,6 +855,7 @@ impl Harness {
             local: None,
             usage: None,
             update: None,
+            ended_with: None,
         }
     }
 
@@ -1022,6 +1023,7 @@ impl Harness {
             local: None,
             usage: None,
             update: None,
+            ended_with: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2466,6 +2468,7 @@ async fn device_settings_are_stored_and_published() {
         run_gates: Default::default(),
         gitlab: Default::default(),
         workflow_quiet_minutes: 60,
+        repeat_alert_minutes: 10,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

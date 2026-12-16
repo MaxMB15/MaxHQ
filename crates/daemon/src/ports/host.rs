@@ -638,6 +638,7 @@ mod tests {
                 local: None,
                 usage: None,
                 update: None,
+                ended_with: None,
             }),
         }]);
         ports.report(world.container, vec![cli, port(3000, Some("a"))]);

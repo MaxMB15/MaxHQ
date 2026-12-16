@@ -524,8 +524,11 @@ impl Manager {
             self.wake_caller(agent, to);
         }
         self.child_moved(agent, moved.0, moved.1);
-        // Control you gave until the reply ends goes once a turn ends.
-        if from == Some(Turn::Working) && to.is_settled() {
+        // Control you gave until the reply ends goes once a turn ends. A
+        // card of MaxHQ's own holds the turn rather than ending it.
+        let on_card =
+            matches!(moved.1, Activity::NeedsInput { attention } if self.holds_call(*attention));
+        if from == Some(Turn::Working) && to.is_settled() && !on_card {
             self.reply_ended(agent);
         }
         self.settle_waits();

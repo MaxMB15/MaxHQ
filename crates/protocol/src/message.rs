@@ -3781,6 +3781,15 @@ pub const CHANGES_SINCE: u32 = 94;
 /// the device needs an update.
 pub const OPEN_PULL_SINCE: u32 = 95;
 
+/// The first protocol whose `maxd` says what an agent's last turn ended
+/// with, as [`crate::model::Agent::ended_with`], names the background
+/// commands its CLI left running, as
+/// [`crate::processes::AgentRunning::tasks`], and keeps
+/// [`crate::model::DeviceSettings::repeat_alert_minutes`]. An older one's
+/// Finished alerts say only that it finished, and the app sends the
+/// setting to no older `maxd`. Since protocol 96.
+pub const TURN_ENDS_SINCE: u32 = 96;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5454,6 +5463,7 @@ mod tests {
                         run_gates: Default::default(),
                         gitlab: Default::default(),
                         workflow_quiet_minutes: 60,
+                        repeat_alert_minutes: 10,
                     }),
                 },
             ),
@@ -6908,6 +6918,7 @@ mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            repeat_alert_minutes: 10,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

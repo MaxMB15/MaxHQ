@@ -651,6 +651,10 @@ pub struct Open {
     pub ours: bool,
     /// When it stops taking answers.
     pub expires_at: Option<Timestamp>,
+    /// Set for one of the manager's cards that holds a call of the agent's
+    /// until you answer, so the agent needs you while it's open, as it does
+    /// for its CLI's own prompt.
+    pub holds: bool,
 }
 
 /// One client connection.

@@ -400,6 +400,19 @@ impl Manager {
         AnswerOutcome::Accepted
     }
 
+    /// Takes back the move cards in `lead`'s feed, as
+    /// [`Manager::withdraw_cards`] does.
+    pub(super) fn withdraw_move_cards(&mut self, lead: AgentId) {
+        let ended: Vec<Asking> = (self.moves.asking)
+            .extract_if(.., |asking| asking.item.agent == lead)
+            .collect();
+        for asking in ended {
+            self.close_timed_card(asking.event, asking.item, QUESTION, None);
+            let stopped = refused(super::consent::STOPPED);
+            self.finish(asking.key, Outcome::Action(stopped));
+        }
+    }
+
     /// Refuses the moves whose cards nobody answered in time.
     pub(super) fn expire_move_cards(&mut self) {
         let now = self.clock.now();
