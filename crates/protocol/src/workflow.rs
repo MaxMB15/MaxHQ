@@ -335,6 +335,24 @@ pub struct WorkflowRun {
     /// [`WORKFLOW_RUN_AGENTS_SINCE`](crate::message::WORKFLOW_RUN_AGENTS_SINCE).
     #[serde(default)]
     pub agents: Vec<AgentId>,
+    /// Why a run that hasn't finished no longer shows as running, if it
+    /// doesn't. Sent since
+    /// [`RUN_STALLS_SINCE`](crate::message::RUN_STALLS_SINCE); left out, it
+    /// reads as running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stall: Option<RunStall>,
+}
+
+/// Why a run that hasn't finished no longer shows as running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunStall {
+    /// The agents that led it stopped, ended or went, and it hasn't
+    /// changed since, so nothing works on it any more.
+    Stopped,
+    /// It may still run without an agent, but it hasn't changed for the
+    /// quiet period its device's settings give.
+    Quiet,
 }
 
 #[cfg(test)]

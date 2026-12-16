@@ -3,11 +3,11 @@
 
 //! The PR reads, merge and approve against the fake GitHub.
 
-use maxhq_protocol::pulls::{ChecksState, MergeMethod, PullAction};
+use maxhq_protocol::pulls::{ChecksState, MergeMethod, NewPull, PullAction};
 
 use super::*;
 use crate::pulls::github::{shown_checks, Github, GithubPulls, MOVED_MERGE};
-use crate::pulls::requests::{act, branches};
+use crate::pulls::requests::{act, branches, open};
 use crate::secrets::github::fake::GhLogin;
 
 const USER_TOKEN: &str = "ghu_test-not-a-real-user-token";
@@ -382,4 +382,89 @@ async fn with_no_app_prs_read_through_gh_and_with_neither_say_so() {
     rig.fake.state().gh = GhLogin::SignedIn(vec!["octo/maxhq".to_owned()]);
     let read = rig.secrets.pull(&repo(), 12).await.unwrap();
     assert_eq!(read.number, 12);
+}
+
+fn fix() -> NewPull {
+    NewPull {
+        head: "fix/login".to_owned(),
+        base: "main".to_owned(),
+        title: "Fix the login".to_owned(),
+        body: "Why.\r\n\r\nHow \u{1f600}\n".to_owned(),
+        draft: true,
+    }
+}
+
+#[tokio::test]
+async fn a_pr_opens_as_you_and_shows_in_the_list_at_once() {
+    let rig = rig().await;
+    rig.fake.state().branches = vec![json!({ "name": "main" })];
+    let source = Github(&rig.secrets);
+    // A list and a miss from a moment ago don't count.
+    assert_eq!(rig.secrets.open_list(&repo()).await.unwrap().len(), 1);
+    let early = open(&source, Ok(you()), &repo(), &fix()).await;
+    assert_eq!(
+        early,
+        ActionOutcome::Refused {
+            reason: "The branch fix/login isn't on octo/maxhq yet. Push it first, then open the pull request."
+                .to_owned()
+        }
+    );
+    rig.fake
+        .state()
+        .branches
+        .push(json!({ "name": "fix/login" }));
+
+    let opened = |existing| ActionOutcome::PullOpened {
+        pull: maxhq_core::pulls::key("octo/maxhq", 101),
+        url: "https://github.com/octo/maxhq/pull/101".to_owned(),
+        existing,
+    };
+    assert_eq!(
+        open(&source, Ok(you()), &repo(), &fix()).await,
+        opened(false)
+    );
+    assert_eq!(rig.secrets.open_list(&repo()).await.unwrap().len(), 2);
+    assert_eq!(
+        open(&source, Ok(you()), &repo(), &fix()).await,
+        opened(true)
+    );
+    let state = rig.fake.state();
+    let posts: Vec<_> = state
+        .requests
+        .iter()
+        .filter(|request| request.path == "/repos/octo/maxhq/pulls" && request.method == "POST")
+        .collect();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].auth.as_deref(), Some(USER_TOKEN));
+    assert_eq!(posts[0].body, json!(fix()));
+}
+
+#[tokio::test]
+async fn no_write_access_opens_nothing_and_no_token_shows() {
+    let rig = rig().await;
+    {
+        let mut state = rig.fake.state();
+        state.branches = vec![json!({ "name": "main" }), json!({ "name": "fix/login" })];
+        state.users_write = false;
+    }
+    let source = Github(&rig.secrets);
+    let outcome = open(&source, Ok(you()), &repo(), &fix()).await;
+    assert_eq!(
+        outcome,
+        ActionOutcome::Refused {
+            reason: "You need write access on this repository to open a pull request.".to_owned()
+        }
+    );
+    // A token GitHub doesn't know, with no sign-in to refresh it from.
+    let stranger = UserToken {
+        value: Secret::new("ghu_test-unknown".to_owned()),
+        login: "you".to_owned(),
+    };
+    let outcome = open(&source, Ok(stranger), &repo(), &fix()).await;
+    assert_eq!(
+        outcome,
+        ActionOutcome::Refused {
+            reason: "Sign in to GitHub in Settings to open pull requests here.".to_owned()
+        }
+    );
 }

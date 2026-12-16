@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use maxhq_protocol::guest::GuestAgent;
 use maxhq_protocol::ids::{AgentId, ProjectId, WorkspaceId};
@@ -19,7 +20,7 @@ use maxhq_workflow::{AgentFacts, AgentState, Agents};
 use super::follow::{Root, World};
 use super::guest::{guest_state, MAX_LIST};
 use super::notes::Notes;
-use crate::hub::Hub;
+use crate::hub::{default_settings, Hub};
 use crate::session::clock::Clock;
 
 /// The most bytes of one agent's commands a guest gets, newest kept.
@@ -139,6 +140,18 @@ impl World for HubWorld {
             |e| matches!(e, Entity::WorkflowRun(_)),
             runs.into_iter().map(Entity::WorkflowRun),
         );
+    }
+
+    fn now(&self) -> Timestamp {
+        self.clock.wall()
+    }
+
+    fn quiet_after(&self) -> Option<Duration> {
+        let device = self.hub.device();
+        match self.hub.get(&EntityKey::DeviceSettings(device.id)) {
+            Some(Entity::DeviceSettings(settings)) => settings.workflow_quiet(),
+            _ => default_settings(device).workflow_quiet(),
+        }
     }
 
     fn forget_gone(&self) {

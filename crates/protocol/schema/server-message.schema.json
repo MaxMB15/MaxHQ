@@ -2253,6 +2253,34 @@
           ]
         },
         {
+          "description": "The PR from [`ClientMessage::OpenPull`]. Since [`OPEN_PULL_SINCE`].",
+          "type": "object",
+          "properties": {
+            "existing": {
+              "description": "Whether one for the branch was open already, so this is that\none and nothing was opened.",
+              "type": "boolean"
+            },
+            "pull": {
+              "description": "Which PR.",
+              "$ref": "#/$defs/PullKey"
+            },
+            "status": {
+              "type": "string",
+              "const": "pull_opened"
+            },
+            "url": {
+              "description": "Its page on its forge.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "pull",
+            "url",
+            "existing"
+          ]
+        },
+        {
           "description": "What [`ClientMessage::AnswerRunGate`] came to. Since\n[`RUN_GATE_ANSWERS_SINCE`].",
           "type": "object",
           "properties": {
@@ -8428,6 +8456,27 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::workflow_quiet_minutes`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "workflow_quiet_minutes"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -8652,6 +8701,14 @@
         "windows_shell": {
           "description": "The shell a Windows device's `maxd` starts for `!` commands and the\nterminal drawer. Other systems ignore it and start your login shell.\nA `maxd` from before [`crate::message::WINDOWS_SHELL_SINCE`] leaves\nit out, which reads as [`WindowsShell::Auto`].",
           "$ref": "#/$defs/WindowsShell"
+        },
+        "workflow_quiet_minutes": {
+          "description": "Minutes a workflow run that may run without its agents can go\nwithout a change before it shows as having no updates rather than\nrunning, from 1 to [`WORKFLOW_QUIET_MAX_MINUTES`], or 0 for never.\nA run whose agents stopped shows as stopped at once either way. A\n`maxd` from before [`crate::message::RUN_STALLS_SINCE`] leaves it\nout, and shows every run that hasn't finished as running.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 60,
+          "maximum": 65535,
+          "minimum": 0
         },
         "workspace_network": {
           "description": "The Incus network new container workspaces join, one of\n[`WorkspaceHost::networks`].",
@@ -19902,6 +19959,21 @@
         "header"
       ]
     },
+    "RunStall": {
+      "description": "Why a run that hasn't finished no longer shows as running.",
+      "oneOf": [
+        {
+          "description": "The agents that led it stopped, ended or went, and it hasn't\nchanged since, so nothing works on it any more.",
+          "type": "string",
+          "const": "stopped"
+        },
+        {
+          "description": "It may still run without an agent, but it hasn't changed for the\nquiet period its device's settings give.",
+          "type": "string",
+          "const": "quiet"
+        }
+      ]
+    },
     "RunState": {
       "description": "Where a run, or one of its jobs, stands.",
       "oneOf": [
@@ -24951,6 +25023,17 @@
         "progress": {
           "description": "How far it is.",
           "$ref": "#/$defs/Progress"
+        },
+        "stall": {
+          "description": "Why a run that hasn't finished no longer shows as running, if it\ndoesn't. Sent since\n[`RUN_STALLS_SINCE`](crate::message::RUN_STALLS_SINCE); left out, it\nreads as running.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunStall"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

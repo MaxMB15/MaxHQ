@@ -266,6 +266,18 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::message::RUN_GATE_ANSWERS_SINCE,
         )
         .constant(
+            "RUN_STALLS_SINCE",
+            maxhq_protocol::message::RUN_STALLS_SINCE,
+        )
+        .constant(
+            "DEFAULT_WORKFLOW_QUIET_MINUTES",
+            maxhq_protocol::model::DEFAULT_WORKFLOW_QUIET_MINUTES,
+        )
+        .constant(
+            "WORKFLOW_QUIET_MAX_MINUTES",
+            maxhq_protocol::model::WORKFLOW_QUIET_MAX_MINUTES,
+        )
+        .constant(
             "MAX_GATE_COMMENT",
             maxhq_protocol::run_gates::MAX_GATE_COMMENT,
         )

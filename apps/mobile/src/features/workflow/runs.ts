@@ -22,7 +22,7 @@ import { formatAgoShort, formatClock } from "@maxhq/shared/status/format";
 import type { TimelineBar } from "@maxhq/shared/workflow/canvas";
 import { type GlyphColor, glyphOf } from "@maxhq/shared/workflow/glyphs";
 import { loopCount, rowOf, type TabRow } from "@maxhq/shared/workflow/layout";
-import { type RunChip, runChip, runStatus } from "@maxhq/shared/workflow/select";
+import { type RunChip, runChip, runStallText, runStatus } from "@maxhq/shared/workflow/select";
 
 import { color, tint } from "../../theme";
 import type { Choice } from "../../ui/choose";
@@ -48,13 +48,13 @@ export const TONE_TEXT: Readonly<Record<Tone, string>> = {
 	bad: color.errorText,
 };
 
-/** How a run chip looks: amber while it waits on you, quiet once done. */
+/** How a run chip looks: amber while it waits on you, quiet once done, stopped or quiet. */
 export const chipLook = (chip: RunChip): { readonly border: string; readonly text: string } =>
 	chip.needsYou
 		? { border: tint(color.busy, 0.4), text: color.busyText }
 		: {
 				border: color.track,
-				text: chip.done ? color.mutedForeground : color.secondaryForeground,
+				text: chip.done || chip.stalled ? color.mutedForeground : color.secondaryForeground,
 			};
 
 /** One run's row on the Workflows screen. */
@@ -62,7 +62,7 @@ export type RunLine = {
 	readonly status: NodeStatus;
 	readonly label: string;
 	readonly workflow: string;
-	/** Its progress while live, how long ago it ended once done. */
+	/** Its progress while it runs, why it stopped, or how long ago it ended once done. */
 	readonly side: string;
 	readonly needsYou: boolean;
 	/** What it says to a screen reader. */
@@ -77,7 +77,8 @@ export const runLine = (run: WorkflowRun, now: Timestamp): RunLine => ({
 		? run.last_activity === null
 			? ""
 			: formatAgoShort(run.last_activity, now)
-		: `${formatNumber(run.progress.done)}/${formatNumber(run.progress.total)}`,
+		: (runStallText(run, now) ??
+			`${formatNumber(run.progress.done)}/${formatNumber(run.progress.total)}`),
 	needsYou: run.needs_you && !run.done,
 	spoken: runChip(run).spoken,
 });

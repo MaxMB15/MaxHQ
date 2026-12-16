@@ -42,8 +42,8 @@ use crate::notices::{NoticeCall, NoticePage};
 use crate::phones::{PhoneBookEntry, PhoneMac, PushService, PushToken};
 use crate::processes::{ProcessList, ProcessSignal};
 use crate::pulls::{
-    ChecksState, PullAction, PullCheck, PullComment, PullDetail, PullFile, PullListState,
-    PullSummary,
+    ChecksState, NewPull, PullAction, PullCheck, PullComment, PullDetail, PullFile, PullKey,
+    PullListState, PullSummary,
 };
 use crate::secret::Secret;
 use crate::skills::{
@@ -1746,6 +1746,23 @@ pub enum ClientMessage {
         /// The head commit you saw. The action fails if the PR moved on.
         expect_sha: String,
     },
+    /// Opens a PR as you, for a branch that's on the forge. Only a device
+    /// holding your sign-in on the repository's forge takes it, and only
+    /// from the app or a paired phone. A resend under the same key opens
+    /// nothing twice and gets the first answer. The outcome is
+    /// [`ActionOutcome::PullOpened`], or a refusal that says why in words.
+    /// Since protocol 95, [`OPEN_PULL_SINCE`].
+    OpenPull {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The repository's path on its host, as "owner/name" on GitHub.
+        repo: String,
+        /// The host, for a repository on any but github.com.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+        /// What to open.
+        pull: NewPull,
+    },
     /// Approves or rejects a run that waits on your review, as you. Only
     /// the device that published the gate takes it, with your sign-in on
     /// the gate's forge, and only from the app or a paired phone: a phone
@@ -2790,6 +2807,7 @@ impl ClientMessage {
             | Self::FindGitItems { host: Some(_), .. } => GITLAB_SINCE,
             Self::AnswerRunGate { .. } => RUN_GATE_ANSWERS_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
+            Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
             Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
@@ -2927,6 +2945,7 @@ impl ClientMessage {
             | Self::PullComments { key, .. }
             | Self::PullChecks { key, .. }
             | Self::PullAction { key, .. }
+            | Self::OpenPull { key, .. }
             | Self::AnswerRunGate { key, .. }
             | Self::PullsDue { key, .. }
             | Self::LinkPull { key, .. }
@@ -3745,10 +3764,22 @@ pub const GITLAB_SINCE: u32 = 91;
 /// no answer to an older `maxd`. Since protocol 92.
 pub const RUN_GATE_ANSWERS_SINCE: u32 = 92;
 
+/// The protocol version whose `maxd` says when a workflow run that hasn't
+/// finished no longer runs, as [`crate::workflow::WorkflowRun::stall`],
+/// and keeps [`crate::model::DeviceSettings::workflow_quiet_minutes`]. An
+/// older client shows such a run as running, and the app sends the
+/// setting to no older `maxd`. Since protocol 93.
+pub const RUN_STALLS_SINCE: u32 = 93;
+
 /// The first protocol whose `maxd` reads what changed in an agent's
 /// checkout with [`ClientMessage::ReadChanges`]. The app asks an older one
 /// nothing and says the device needs an update.
 pub const CHANGES_SINCE: u32 = 94;
+
+/// The first protocol whose `maxd` opens a PR with
+/// [`ClientMessage::OpenPull`]. The app asks an older one nothing and says
+/// the device needs an update.
+pub const OPEN_PULL_SINCE: u32 = 95;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -4086,6 +4117,16 @@ pub enum ActionOutcome {
         /// GitHub took the merge but the PR is still open, as in a merge
         /// queue.
         queued: bool,
+    },
+    /// The PR from [`ClientMessage::OpenPull`]. Since [`OPEN_PULL_SINCE`].
+    PullOpened {
+        /// Which PR.
+        pull: PullKey,
+        /// Its page on its forge.
+        url: String,
+        /// Whether one for the branch was open already, so this is that
+        /// one and nothing was opened.
+        existing: bool,
     },
     /// What [`ClientMessage::AnswerRunGate`] came to. Since
     /// [`RUN_GATE_ANSWERS_SINCE`].
@@ -5412,6 +5453,7 @@ mod tests {
                         actions: Default::default(),
                         run_gates: Default::default(),
                         gitlab: Default::default(),
+                        workflow_quiet_minutes: 60,
                     }),
                 },
             ),
@@ -5446,6 +5488,56 @@ mod tests {
         for (tag, message) in messages {
             assert_eq!(round_trip(&message)["type"], tag);
         }
+    }
+
+    #[test]
+    fn opening_a_pull_survives_a_round_trip_and_needs_protocol_95() {
+        let open = |host: Option<&str>| ClientMessage::OpenPull {
+            key: key(),
+            repo: "owner/repo".into(),
+            host: host.map(str::to_owned),
+            pull: NewPull {
+                head: "fix/login".into(),
+                base: "main".into(),
+                title: "Fix the login".into(),
+                body: "Why.\n\nHow.\n".into(),
+                draft: true,
+            },
+        };
+        for message in [open(None), open(Some("gitlab.com"))] {
+            assert_eq!(message.since(), 95);
+            assert!(!message.reaches(Some(94)));
+            assert_eq!(message.action_key(), Some(key()));
+            assert_eq!(
+                round_trip(&message)["pull"],
+                json!({
+                    "head": "fix/login",
+                    "base": "main",
+                    "title": "Fix the login",
+                    "body": "Why.\n\nHow.\n",
+                    "draft": true,
+                })
+            );
+        }
+        let opened = ActionOutcome::PullOpened {
+            pull: PullKey {
+                repo: "owner/repo".into(),
+                number: 12,
+                host: None,
+                forge: crate::forge::Forge::Github,
+            },
+            url: "https://github.com/owner/repo/pull/12".into(),
+            existing: false,
+        };
+        assert_eq!(
+            round_trip(&opened),
+            json!({
+                "status": "pull_opened",
+                "pull": { "repo": "owner/repo", "number": 12 },
+                "url": "https://github.com/owner/repo/pull/12",
+                "existing": false,
+            })
+        );
     }
 
     #[test]
@@ -6815,6 +6907,7 @@ mod tests {
             actions: Default::default(),
             run_gates: Default::default(),
             gitlab: Default::default(),
+            workflow_quiet_minutes: 60,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

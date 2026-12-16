@@ -3,7 +3,9 @@
 
 // A lead's latest run as a chip, such as "pipeline 11/18", on its sidebar
 // row and in its header, and a project's Workflows entry, which folds, with
-// a row per run. Each opens the run in the slide-out.
+// a row per run. Each opens the run in the slide-out. A run that stopped
+// with its agents or went quiet reads quiet, and its row says so in place
+// of its progress.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -15,14 +17,14 @@ import { Chevron } from "@/sidebar/agent-row";
 import { RightClickMenu } from "@/sidebar/project-menu";
 import type { Timestamp, WorkflowRun, WorkflowRunId } from "@maxhq/shared/bindings";
 import { formatAgoShort } from "@maxhq/shared/status/format";
-import { type RunChip, runStatus } from "@maxhq/shared/workflow/select";
+import { type RunChip, runStallText, runStatus } from "@maxhq/shared/workflow/select";
 
 import { NodeGlyph } from "./glyph";
 
 const LOOK = (chip: RunChip) =>
 	chip.needsYou
 		? "border-status-busy/40 text-status-busy-text"
-		: chip.done
+		: chip.done || chip.stalled
 			? "border-track text-muted-foreground"
 			: "border-track text-secondary-foreground";
 
@@ -90,6 +92,7 @@ const RunRow = ({
 	onOpen: (run: WorkflowRunId) => void;
 }) => {
 	useI18n();
+	const stalled = runStallText(run, now);
 	return (
 		<button
 			type="button"
@@ -106,6 +109,10 @@ const RunRow = ({
 						{formatAgoShort(run.last_activity, now)}
 					</span>
 				) : null
+			) : stalled !== null ? (
+				<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+					{stalled}
+				</span>
 			) : (
 				<span className="shrink-0 text-[11px] text-secondary-foreground tabular-nums">
 					{formatNumber(run.progress.done)}/{formatNumber(run.progress.total)}

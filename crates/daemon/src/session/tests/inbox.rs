@@ -748,6 +748,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         actions: Default::default(),
         run_gates: Default::default(),
         gitlab: Default::default(),
+        workflow_quiet_minutes: 60,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

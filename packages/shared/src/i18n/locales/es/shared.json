@@ -2307,5 +2307,11 @@
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Solo los teléfonos a los que das acceso completo en el dispositivo que vigila, en Teléfonos. Cualquier teléfono emparejado puede rechazar.",
 	"Keep a finished run's card": "Mantener la tarjeta de una ejecución terminada",
 	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Después de responder, la tarjeta sigue la ejecución. Es el tiempo que se queda una vez que la ejecución termina.",
-	"Running: {{done, number}} of {{count, number}} jobs done_many": "En curso: {{done, number}} de {{count, number}} trabajos hechos"
+	"Running: {{done, number}} of {{count, number}} jobs done_many": "En curso: {{done, number}} de {{count, number}} trabajos hechos",
+	"No updates since {{when}}": "Sin actualizaciones desde {{when}}",
+	", stopped": ", detenida",
+	", no recent updates": ", sin actualizaciones recientes",
+	"Workflow runs": "Ejecuciones de flujos de trabajo",
+	"Show a run as quiet after": "Mostrar una ejecución como inactiva tras",
+	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Una ejecución que puede seguir sin sus agentes, como una que avanza un script u otra herramienta, se muestra sin actualizaciones cuando lleva este tiempo sin cambiar. Una ejecución cuyos agentes se detuvieron se muestra como detenida al instante."
 }

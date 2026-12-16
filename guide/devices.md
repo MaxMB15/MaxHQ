@@ -8,6 +8,7 @@ Copyright (c) 2026 Max Boksem
 How to add a Linux machine, a Windows PC or a WSL distribution to MaxHQ, what maxd does on each device, how devices link to each other, and what each card on a device's tab in Settings changes.
 
 ## Add a device over SSH
+
 <!-- id: devices/add -->
 <!-- covers: view/devices -->
 
@@ -28,6 +29,7 @@ A Linux host needs an x86_64 or arm64 machine with a systemd user session. A Win
 When it's done, the dialog reads devbox is set up. Click Show devbox to open its page, or Done. Its agents show under Devices, and its settings on its tab in Settings. If a step fails, the dialog says why, and Try again goes back to Logins for the host so you can start it again. Since the token field empties once setup starts, paste the token again if you gave one.
 
 ## Add a WSL distribution
+
 <!-- id: devices/wsl -->
 
 On Windows, each WSL 2 distribution can be a device of its own, with maxd running inside it. Add device lists the distros on this PC when the app runs on Windows, and those on each Windows device you added. MaxHQ reaches a distro on this PC through wsl.exe, without SSH, and one on another PC over SSH to that PC, then through wsl.exe.
@@ -42,6 +44,7 @@ On Windows, each WSL 2 distribution can be a device of its own, with maxd runnin
 - The device takes the distro's name. Its page has Copy WSL command instead of Copy SSH command, and its connection checks skip Net and Ping.
 
 ## What a device's page shows
+
 <!-- id: devices/page -->
 <!-- covers: view/device -->
 
@@ -63,6 +66,7 @@ Click a device under Devices to open its page. It reads from the top:
 A section that needs the device says "Connect to" it while it's offline.
 
 ## Find where a connection stops
+
 <!-- id: devices/connection-checks -->
 <!-- covers: view/device -->
 
@@ -76,6 +80,7 @@ The connection checks on a device's page, under Where the connection stops, show
 A device you reach only through Tailscale needs Tailscale on your computer. The sidebar marks those devices. Add a route under Routes to reach one without it.
 
 ## Fix a device's setup
+
 <!-- id: devices/setup -->
 <!-- covers: view/device -->
 
@@ -89,6 +94,7 @@ The Setup section of a device's page lists what its last host check found, item 
 On NixOS the section gives the change to make to your configuration instead, with Copy change. Host setup doesn't run on Windows, and says "Host setup runs on Linux and macOS, not on Windows".
 
 ## Install tools on a device
+
 <!-- id: devices/tools -->
 <!-- covers: view/device -->
 
@@ -103,6 +109,7 @@ Agent CLIs and Tools on a device's page list what MaxHQ installs and keeps up to
 A device whose maxd is too old to install tools says so. Update it first.
 
 ## Install an agent from the ACP registry
+
 <!-- id: devices/acp-registry -->
 <!-- covers: view/device -->
 
@@ -117,6 +124,7 @@ When the registry gives no checksum for a binary, MaxHQ asks before it downloads
 When maxd can't reach the registry, the section says how old its copy is.
 
 ## Test machines and leases on a device
+
 <!-- id: devices/test-hosts -->
 <!-- covers: view/device -->
 
@@ -127,6 +135,7 @@ Leases, on a device's page, lists the test machines agents there hold now: an iO
 - Which kinds the device hosts, and how long its leases last, are on the Test machines card of its tab in Settings. See [Settings](settings.md).
 
 ## Change how MaxHQ reaches a device
+
 <!-- id: devices/routes -->
 <!-- covers: view/device -->
 
@@ -140,6 +149,7 @@ Routes lists the SSH hosts MaxHQ tries for a device. MaxHQ tries them from the t
 Each change applies the next time MaxHQ connects. A route that works on one network, such as a LAN address at home, can sit above a name that works everywhere.
 
 ## What maxd is, and restarting it
+
 <!-- id: devices/maxd -->
 <!-- covers: view/device -->
 
@@ -150,6 +160,7 @@ maxd is MaxHQ's service on each device. It runs the agents, keeps their history,
 - The page of the computer the app runs on has Start maxd and Uninstall maxd. maxd runs there as a login item on a Mac, a task that starts when you sign in on Windows, and a systemd user service on Linux. Uninstalling stops every agent on the computer and takes maxd out of what starts when you log in. Tick Also delete MaxHQ's data on this Mac (this PC on Windows, this computer on Linux) to remove that too. Start maxd puts it back.
 
 ## Remove a device
+
 <!-- id: devices/remove -->
 <!-- covers: view/device -->
 
@@ -162,6 +173,7 @@ Remove device, under Remove after Restart on a device's page, takes a device out
 MaxHQ forgets the device and closes its link. Your other devices each take out its key, cut their link to it and stop what it started on them, as soon as MaxHQ reaches them. Nothing on the device itself is deleted. To use it again, add it again.
 
 ## Link devices so agents reach each other
+
 <!-- id: devices/links -->
 <!-- covers: view/device -->
 
@@ -176,6 +188,7 @@ Each device you add links to the others by itself. To see or change a device's l
 A link opens for a call, over SSH with the device's own key, and closes again when nothing uses it.
 
 ## Use MaxHQ without Tailscale
+
 <!-- id: devices/tailscale -->
 
 Tailscale is optional. Every feature works over plain SSH, and Tailscale only adds shortcuts on top.
@@ -186,6 +199,7 @@ Tailscale is optional. Every feature works over plain SSH, and Tailscale only ad
 - Devices grouped under a Tailscale network in the sidebar need Tailscale on your computer to reach them. Add a route without it under Routes to reach them another way.
 
 ## New agents: mode and effort
+
 <!-- id: devices/new-agents -->
 <!-- covers: settings/device/new-agents -->
 
@@ -198,6 +212,7 @@ Each device's settings are on its tab in Settings, under Devices and phones. Ope
 A vendor's effort row shows once a login of it on the device lists levels.
 
 ## Other agents: reading without a permission
+
 <!-- id: devices/other-agents -->
 <!-- covers: settings/other-agents -->
 
@@ -215,6 +230,7 @@ When an agent needs access it doesn't have, further down the card with its own r
 A device whose maxd is too old for the switch says so on its row. Update it first.
 
 ## Inbox: settle idle agents and snooze at a limit
+
 <!-- id: devices/inbox -->
 <!-- covers: settings/device/inbox -->
 
@@ -223,10 +239,12 @@ The Inbox card sets when idle agents on the device settle by themselves. They se
 - Auto-settle after: agents with no activity for this many days settle on their own, and any new activity brings them back. 0 never settles them.
 - Snooze at the limit: agents that stop at a usage limit snooze until the limit resets, then come back to your inbox.
 - Agent status: Background commands it didn't mark picks what a command the agent leaves running in the background counts as when it didn't say it waits on it. Left running, the default, shows the agent as Done · serving when its turn ends. Waiting gives it no Done until the commands end, so a dev server it forgot to mark keeps it Waiting. A device whose maxd is too old for this says so on the row. Update it first.
+- Workflow runs: Show a run as quiet after sets how long a workflow run that may go on without its agents, such as one a script moves, can go without a change before it shows No updates since its last change instead of running. It's 1 hour by default, with Never and Custom… for a time of your own, and Reset to default puts it back. A run whose agents stopped shows as Stopped at once either way. A device whose maxd is too old for this says so on the row. Update it first.
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).
 
 ## Usage limits: continue after the limit
+
 <!-- id: devices/limits -->
 <!-- covers: settings/device/new-agents -->
 
@@ -238,6 +256,7 @@ Usage limits, in the New agents card, decides whether agents stopped by a usage 
 Both switches let agents continue after the limit. To change it for one agent, use its menu in the sidebar. Cursor agents always wait for you, since Cursor doesn't say when a limit resets.
 
 ## Banked resets: a notice before one expires
+
 <!-- id: devices/reset-notice -->
 <!-- covers: settings/device/new-agents -->
 
@@ -246,6 +265,7 @@ Banked resets, in the New agents card, sets when the device tells you that a ban
 The device's maxd sends the notice, so it comes while the app is closed: a row in the bell, a notification on the computer and a push to the phones that take usage limit pushes. Each reset gets one notice, even after a restart. The bell row opens Accounts in Settings, and the push opens Usage on the phone. To spend a reset, see [Getting started](getting-started.md).
 
 ## Placement: where unplaced agents run
+
 <!-- id: devices/placement -->
 <!-- covers: settings/device/new-agents -->
 
@@ -259,6 +279,7 @@ MaxHQ picks a device only when you don't pick one, the project's default workspa
 Set Prefer on a strong server so agents land there first, and leave a laptop on Normal.
 
 ## Idle agents and memory
+
 <!-- id: devices/idle-memory -->
 <!-- covers: settings/device/resources -->
 
@@ -270,21 +291,23 @@ The Resources card on a device's tab keeps agents from holding memory they don't
 - History kept per agent: past this size, an agent's oldest items leave its timeline on this device. They stay in the agent's own history. It's 256 MB by default.
 
 ## Memory mode and agent caps
+
 <!-- id: devices/memory-mode -->
 <!-- covers: settings/device/resources -->
 
 The Memory group of the Resources card also sets what maxd does when the device runs short of memory. No setting stops a turn that's running.
 
 - Memory mode, Gentle by default:
-  - Off: MaxHQ leaves memory to the system. Idle agents still stop after the Idle agents time.
-  - Gentle: when the system warns, maxd stops idle agents' CLIs after 10 minutes and restarts big CLIs between turns.
-  - Firm: starts at the first warning, and new turns also wait in a fair line until memory frees up. A message that waits shows Start now, which sends it anyway.
+    - Off: MaxHQ leaves memory to the system. Idle agents still stop after the Idle agents time.
+    - Gentle: when the system warns, maxd stops idle agents' CLIs after 10 minutes and restarts big CLIs between turns.
+    - Firm: starts at the first warning, and new turns also wait in a fair line until memory frees up. A message that waits shows Start now, which sends it anyway.
 - Also cap agents at: maxd takes the same steps once all its agents together use more than this, even when the device has room. It's No cap by default.
 - Also cap agents' CPU at, on a Linux device: all agents share at most this many cores. The row says so when maxd's service can't hold them to it.
 
 Under the settings, a bar shows how much of the device's memory agents use, with the agents that use the most. Each agent's menu has its own Memory limit (Auto, 2, 4 or 8 GB, or No limit), Keep loaded and Full speed.
 
 ## When an agent's process runs away
+
 <!-- id: devices/runaway -->
 <!-- covers: settings/device/resources -->
 
@@ -301,6 +324,7 @@ An agent's row in the sidebar shows a usage chip once it keeps more than one cor
 The agent's menu, in the sidebar or under More in its header, shows what it uses now, split into its CLI and the tools it started, and lists its busiest processes, each with Stop. Then come Full speed, Memory limit, Compact at, Keep loaded and Restart CLI now, which restarts the CLI on the same session between turns.
 
 ## Terminals: shell integration
+
 <!-- id: devices/terminals -->
 <!-- covers: settings/device/terminals -->
 
@@ -311,6 +335,7 @@ With Shell integration on, MaxHQ adds hooks to zsh, bash and fish so it can tell
 On a Windows device the hooks go into Git Bash and PowerShell, and Shell for terminals picks the shell that ! commands and new terminals start. Automatic takes Git Bash when Git for Windows is installed, else PowerShell 7, else Windows PowerShell 5.1, which comes with Windows. A shell you pick that isn't installed falls back to that order. The row shows once the device's maxd keeps the choice.
 
 ## Claude setup-tokens on a device
+
 <!-- id: devices/setup-tokens -->
 <!-- covers: settings/device/setup-tokens -->
 
@@ -322,6 +347,7 @@ The Claude setup-tokens card lets a device keep a Claude setup-token for its age
 Send the token from Claude in workspaces, which Manage on the Claude row under Accounts opens, or paste one as the Claude token when you add the device. MaxHQ keeps no copy. See [Settings](settings.md).
 
 ## Sleep: keep a computer awake
+
 <!-- id: devices/sleep -->
 <!-- covers: settings/device/resources -->
 
@@ -337,6 +363,7 @@ Keep this Mac awake, which reads Keep this PC awake on Windows and Keep this com
 maxd asks the system to stay awake the way each one offers: a power assertion on a Mac, a power request on Windows, which `powercfg /requests` lists, and a systemd-inhibit lock on Linux. The display still turns off, and closing the lid still sleeps the computer.
 
 ## Cursor usage on a device
+
 <!-- id: devices/cursor -->
 <!-- covers: settings/cursor-usage -->
 
@@ -349,6 +376,7 @@ The Cursor usage card, under Accounts in Settings, lets one device read the Curs
 maxd then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.
 
 ## New workspaces: network and storage pool
+
 <!-- id: devices/workspaces -->
 <!-- covers: settings/device/workspaces -->
 
@@ -360,6 +388,7 @@ The New workspaces card shows on a device with Incus. It sets what Incus gives e
 Workspaces already made keep theirs. See [Projects and workspaces](projects.md) to make one.
 
 ## Skill library: which device holds it
+
 <!-- id: devices/library -->
 <!-- covers: settings/device/library -->
 
@@ -371,6 +400,7 @@ The Skill library card shows which device holds the skill library. One device ho
 That moves the library and its sources from the device that held it to this one. To move it again, turn it on for another device.
 
 ## Network access for phones
+
 <!-- id: devices/network -->
 <!-- covers: settings/device/network -->
 
@@ -385,6 +415,7 @@ The Network access card lets phones on the same network or tailnet reach the dev
 See [Phones](phones.md).
 
 ## App keys
+
 <!-- id: devices/app-keys -->
 <!-- covers: settings/app-keys -->
 
@@ -397,6 +428,7 @@ The App keys card, under Permissions in Settings, lists for each device the apps
 A Mac keeps the key in the Keychain, Windows in Credential Manager, and Linux in the system keyring. When no keyring answers, MaxHQ asks "Where should MaxHQ keep its app key?": Keep it in a file, or Not now, which keeps it only until MaxHQ quits. On Windows and Linux the card's Where the key is kept row moves it between the keyring and the file.
 
 ## Run ACP agents on a device
+
 <!-- id: devices/acp-agents -->
 <!-- covers: view/device -->
 

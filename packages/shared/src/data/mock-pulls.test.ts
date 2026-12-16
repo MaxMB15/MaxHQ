@@ -272,4 +272,43 @@ describe("mockPulls", () => {
 		vi.advanceTimersByTime(SIGN_IN_MS);
 		expect(mock.signedIn).not.toHaveBeenCalled();
 	});
+
+	it("opens a PR for an agent once, and links it", async () => {
+		const mock = sample();
+		const pull = {
+			head: "fix-login",
+			base: "main",
+			title: "Fix it",
+			body: "Why.",
+			draft: true,
+		};
+		const first = await mock.calls.openPull("agent-new", pull);
+		expect(first).toEqual({
+			pull: { repo: MOCK_REPO, number: 146 },
+			url: `https://github.com/${MOCK_REPO}/pull/146`,
+			existing: false,
+			link_problem: null,
+		});
+		expect(mock.changed).toHaveBeenCalled();
+		expect(mock.linksOf("agent-new")?.map((l) => [l.key.number, l.snapshot?.draft])).toEqual([
+			[146, true],
+		]);
+		expect((await head(mock, 146)).body).toBe("Why.");
+		const again = await mock.calls.openPull("agent-new", pull);
+		expect(again).toMatchObject({ pull: { number: 146 }, existing: true });
+		expect(mock.linksOf("agent-new")).toHaveLength(1);
+	});
+
+	it("throws why a PR didn't open", async () => {
+		const pull = { head: "fix", base: "main", title: "Fix it", body: "", draft: false };
+		await expect(sample(null).calls.openPull("agent-new", pull)).rejects.toThrow(
+			"Sign in to GitHub in Settings to open pull requests here."
+		);
+		await expect(sample().calls.openPull("elsewhere", pull)).rejects.toThrow(
+			/names no repository/
+		);
+		await expect(
+			sample().calls.openPull("agent-new", { ...pull, head: "main" })
+		).rejects.toThrow(/both are main/);
+	});
 });

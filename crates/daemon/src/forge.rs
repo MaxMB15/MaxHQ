@@ -10,7 +10,7 @@
 use maxhq_core::forge::{Forge, RepoRef};
 use thiserror::Error;
 
-use crate::secrets::{self, GithubError, UserToken};
+use crate::secrets::{self, GithubError, GitlabError, UserToken};
 
 /// Why a forge couldn't be read or acted on, in words for a person.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -68,11 +68,42 @@ pub async fn you(repo: &RepoRef) -> Result<UserToken, ForgeError> {
     }
 }
 
+/// [`you`], for opening a PR, which a missing sign-in is worded for.
+pub async fn you_to_open(repo: &RepoRef) -> Result<UserToken, ForgeError> {
+    match repo.forge() {
+        Forge::Github => secrets::github_user().await.map_err(github_open),
+        Forge::Gitlab => secrets::gitlab_user(repo.host()).await.map_err(gitlab_open),
+    }
+}
+
+/// What stopped a PR from opening on GitHub.
+pub fn github_open(err: GithubError) -> ForgeError {
+    match err {
+        GithubError::NotSignedIn => ForgeError::Failed(
+            "Sign in to GitHub in Settings to open pull requests here.".to_owned(),
+        ),
+        err => err.into(),
+    }
+}
+
+/// What stopped an MR from opening on a GitLab.
+pub fn gitlab_open(err: GitlabError) -> ForgeError {
+    match err {
+        GitlabError::NotSignedIn(host) => ForgeError::Failed(format!(
+            "Sign in to {host} in Settings to open merge requests here."
+        )),
+        GitlabError::ReadOnly(host) => ForgeError::Failed(format!(
+            "Your sign-in to {host} on this device only reads. Sign in again without Read only to open merge requests here."
+        )),
+        err => err.into(),
+    }
+}
+
 /// Why nothing reads `repo`'s forge on this device.
 pub fn unread(repo: &RepoRef) -> ForgeError {
     match repo.forge() {
         Forge::Github => no_reader(),
-        Forge::Gitlab => secrets::GitlabError::NotSignedIn(repo.host().to_owned()).into(),
+        Forge::Gitlab => GitlabError::NotSignedIn(repo.host().to_owned()).into(),
     }
 }
 
@@ -92,6 +123,22 @@ mod tests {
             },
         ] {
             assert_eq!(ForgeError::from(err.clone()).to_string(), err.to_string());
+        }
+        for (err, said) in [
+            (
+                github_open(GithubError::NotSignedIn),
+                "Sign in to GitHub in Settings to open pull requests here.",
+            ),
+            (
+                gitlab_open(GitlabError::NotSignedIn("gitlab.com".to_owned())),
+                "Sign in to gitlab.com in Settings to open merge requests here.",
+            ),
+            (
+                gitlab_open(GitlabError::ReadOnly("gitlab.com".to_owned())),
+                "Your sign-in to gitlab.com on this device only reads. Sign in again without Read only to open merge requests here.",
+            ),
+        ] {
+            assert_eq!(err.to_string(), said);
         }
         assert!(matches!(no_reader(), ForgeError::NoReader(_)));
         assert!(matches!(

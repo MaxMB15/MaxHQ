@@ -3695,6 +3695,41 @@
       ]
     },
     {
+      "description": "Opens a PR as you, for a branch that's on the forge. Only a device\nholding your sign-in on the repository's forge takes it, and only\nfrom the app or a paired phone. A resend under the same key opens\nnothing twice and gets the first answer. The outcome is\n[`ActionOutcome::PullOpened`], or a refusal that says why in words.\nSince protocol 95, [`OPEN_PULL_SINCE`].",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "The host, for a repository on any but github.com.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "pull": {
+          "description": "What to open.",
+          "$ref": "#/$defs/NewPull"
+        },
+        "repo": {
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "open_pull"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "repo",
+        "pull"
+      ]
+    },
+    {
       "description": "Approves or rejects a run that waits on your review, as you. Only\nthe device that published the gate takes it, with your sign-in on\nthe gate's forge, and only from the app or a paired phone: a phone\nmay reject, and approve only where the Mac lets it do everything\nand [`crate::run_gates::RunGateSettings::phones_approve`] is on. The\noutcome is [`ActionOutcome::RunGateAnswered`], or a refusal. Since\n[`RUN_GATE_ANSWERS_SINCE`].",
       "type": "object",
       "properties": {
@@ -7172,6 +7207,34 @@
           ]
         },
         {
+          "description": "The PR from [`ClientMessage::OpenPull`]. Since [`OPEN_PULL_SINCE`].",
+          "type": "object",
+          "properties": {
+            "existing": {
+              "description": "Whether one for the branch was open already, so this is that\none and nothing was opened.",
+              "type": "boolean"
+            },
+            "pull": {
+              "description": "Which PR.",
+              "$ref": "#/$defs/PullKey"
+            },
+            "status": {
+              "type": "string",
+              "const": "pull_opened"
+            },
+            "url": {
+              "description": "Its page on its forge.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "pull",
+            "url",
+            "existing"
+          ]
+        },
+        {
           "description": "What [`ClientMessage::AnswerRunGate`] came to. Since\n[`RUN_GATE_ANSWERS_SINCE`].",
           "type": "object",
           "properties": {
@@ -10369,6 +10432,27 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::workflow_quiet_minutes`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "workflow_quiet_minutes"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -10593,6 +10677,14 @@
         "windows_shell": {
           "description": "The shell a Windows device's `maxd` starts for `!` commands and the\nterminal drawer. Other systems ignore it and start your login shell.\nA `maxd` from before [`crate::message::WINDOWS_SHELL_SINCE`] leaves\nit out, which reads as [`WindowsShell::Auto`].",
           "$ref": "#/$defs/WindowsShell"
+        },
+        "workflow_quiet_minutes": {
+          "description": "Minutes a workflow run that may run without its agents can go\nwithout a change before it shows as having no updates rather than\nrunning, from 1 to [`WORKFLOW_QUIET_MAX_MINUTES`], or 0 for never.\nA run whose agents stopped shows as stopped at once either way. A\n`maxd` from before [`crate::message::RUN_STALLS_SINCE`] leaves it\nout, and shows every run that hasn't finished as running.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 60,
+          "maximum": 65535,
+          "minimum": 0
         },
         "workspace_network": {
           "description": "The Incus network new container workspaces join, one of\n[`WorkspaceHost::networks`].",
@@ -13604,6 +13696,39 @@
           "minimum": 0
         }
       }
+    },
+    "NewPull": {
+      "description": "A PR to open as yourself, through the device holding your sign-in on\nits forge. Both branches are in the repository itself and named as the\nforge names them, so \"main\" and not \"origin/main\".",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The branch it goes into.",
+          "type": "string"
+        },
+        "body": {
+          "description": "What it says, as Markdown, at most [`MAX_PULL_BODY`] characters. It\ngoes to the forge as typed, and may be empty.",
+          "type": "string"
+        },
+        "draft": {
+          "description": "Whether to open it as a draft.",
+          "type": "boolean"
+        },
+        "head": {
+          "description": "The branch it brings in.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title, at most [`MAX_PULL_TITLE`] characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "head",
+        "base",
+        "title",
+        "body",
+        "draft"
+      ]
     },
     "NoPatch": {
       "description": "Why a file has no patch to show.",

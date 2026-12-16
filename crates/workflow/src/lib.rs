@@ -33,4 +33,4 @@ pub use diff::Diff;
 pub use events::Event;
 pub use inputs::{AgentFacts, AgentState, Agents, Entry, Files, NoAgents, Stat};
 pub use load::{load, LoadError, MAX_FILE};
-pub use run::{summarize, Run};
+pub use run::{stall, summarize, Drive, Run};

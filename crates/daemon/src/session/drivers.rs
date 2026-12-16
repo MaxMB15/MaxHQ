@@ -343,6 +343,13 @@ impl Manager {
         for agent in fx.gone {
             self.gone(agent);
         }
+        for (agent, at) in fx.ended {
+            if self.parents.contains_key(&agent) {
+                self.gone(agent);
+            } else {
+                self.hub.sub_ended(agent, at);
+            }
+        }
         for change in fx.attention {
             self.attention_change(change);
         }
@@ -622,6 +629,9 @@ impl Manager {
             self.hub.apply_held([Change::Remove {
                 key: EntityKey::Agent(agent),
             }]);
+            // Its files can still read as running, as a stopped Claude
+            // sub-agent's do, so an observer mustn't bring it back.
+            self.hub.sub_ended(agent, self.clock.wall());
             // A finished sub-agent's timeline goes unless a client has it
             // open, or it would stay for the life of `maxd`. A Claude one is
             // read back from its transcript when it's opened again. An ACP

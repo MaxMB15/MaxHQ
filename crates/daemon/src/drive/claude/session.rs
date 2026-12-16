@@ -18,6 +18,7 @@
 
 mod actions;
 mod channel;
+mod ends;
 mod prompts;
 mod release;
 mod seed;
@@ -168,6 +169,12 @@ pub struct ClaudeSession {
     held: Vec<Held>,
     /// Sub-agents that ended since the last flush.
     gone: Vec<AgentId>,
+    /// The task IDs known to be sub-agents, from live lines and from the
+    /// transcript, so the end of one the driver never showed is told too.
+    agent_tasks: HashSet<String>,
+    /// Sub-agents the driver never showed that ended since the last
+    /// flush, with when.
+    ended: Vec<(AgentId, Timestamp)>,
 }
 
 impl ClaudeSession {
@@ -222,6 +229,8 @@ impl ClaudeSession {
             wait: None,
             held: Vec::new(),
             gone: Vec::new(),
+            agent_tasks: HashSet::new(),
+            ended: Vec::new(),
         }
     }
 
@@ -792,6 +801,7 @@ impl ClaudeSession {
         self.convo.forget_settled();
         fx.pictures.append(&mut self.convo.kept);
         fx.gone.append(&mut self.gone);
+        fx.ended.append(&mut self.ended);
         self.settle(fx);
     }
 

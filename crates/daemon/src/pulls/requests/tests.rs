@@ -482,3 +482,209 @@ async fn files_and_comments_read_as_the_viewer_shows_them() {
     let bodies: Vec<&str> = comments.iter().map(|c| c.body.as_str()).collect();
     assert_eq!(bodies, ["Fix the test", "Later"]);
 }
+
+/// A branch with commits, pushed to the repository, to open into main.
+fn fix() -> NewPull {
+    NewPull {
+        head: "fix/login".to_owned(),
+        base: "main".to_owned(),
+        title: "Fix the login".to_owned(),
+        body: "Why.\r\n\r\n- [ ] Test \u{1f600}\n  ".to_owned(),
+        draft: true,
+    }
+}
+
+/// A fake whose repository has main, fix/login and feature, and `pulls`.
+fn pushed(pulls: Vec<Pull>) -> FakePulls {
+    let fake = fake_with(pulls);
+    let branches = ["main", "fix/login", "feature"].map(str::to_owned);
+    fake.state().branches.insert(repo().key(), branches.into());
+    fake
+}
+
+fn opened(number: u64, existing: bool) -> ActionOutcome {
+    ActionOutcome::PullOpened {
+        pull: maxhq_core::pulls::key("owner/repo", number),
+        url: format!("https://github.com/owner/repo/pull/{number}"),
+        existing,
+    }
+}
+
+/// How many PRs the fake was asked to open.
+fn asked(fake: &FakePulls) -> usize {
+    let state = fake.state();
+    let calls = state.calls.iter();
+    calls.filter(|call| call.starts_with("open owner")).count()
+}
+
+#[tokio::test]
+async fn a_pr_opens_as_you_with_the_body_as_typed_and_drops_the_list() {
+    let fake = pushed(vec![pull(12, "octocat", "abc")]);
+    let outcome = open(&Github(&fake), you(), &repo(), &fix()).await;
+    assert_eq!(outcome, opened(13, false));
+    let state = fake.state();
+    assert_eq!(
+        state.opened,
+        [("owner/repo".to_owned(), fix(), "you".to_owned())]
+    );
+    assert_eq!(state.calls.last().unwrap(), "forget owner/repo#13");
+}
+
+#[tokio::test]
+async fn opening_with_no_sign_in_asks_nothing() {
+    let fake = pushed(Vec::new());
+    let err = forge::github_open(GithubError::NotSignedIn);
+    let outcome = open(&Github(&fake), Err(err), &repo(), &fix()).await;
+    assert_eq!(
+        outcome,
+        refused_in("Sign in to GitHub in Settings to open pull requests here.")
+    );
+    assert!(fake.state().calls.is_empty());
+}
+
+#[tokio::test]
+async fn a_pr_that_is_open_for_the_branch_is_the_answer() {
+    let mut other = pull(9, "octocat", "abc");
+    other.base.branch = "dev".to_owned();
+    let mut fork = pull(8, "octocat", "abc");
+    fork.head.repo = Some(crate::pulls::github::rest::Repo {
+        full_name: "someone/repo".to_owned(),
+    });
+    let feature = NewPull {
+        head: "feature".to_owned(),
+        ..fix()
+    };
+
+    // The one into the same base comes first, a fork's never counts, and
+    // one into another base still does.
+    let fake = pushed(vec![fork.clone(), other.clone(), pull(12, "you", "abc")]);
+    let outcome = open(&Github(&fake), you(), &repo(), &feature).await;
+    assert_eq!(outcome, opened(12, true));
+    assert_eq!(asked(&fake), 0);
+    let fake = pushed(vec![fork.clone(), other]);
+    let outcome = open(&Github(&fake), you(), &repo(), &feature).await;
+    assert_eq!(outcome, opened(9, true));
+    assert_eq!(asked(&fake), 0);
+    let fake = pushed(vec![fork]);
+    let outcome = open(&Github(&fake), you(), &repo(), &feature).await;
+    assert_eq!(outcome, opened(9, false));
+}
+
+#[tokio::test]
+async fn one_opened_a_moment_before_is_the_answer_too() {
+    let fake = pushed(Vec::new());
+    let mut theirs = pull(12, "octocat", "abc");
+    theirs.head.branch = "fix/login".to_owned();
+    fake.state().beaten = Some(theirs);
+    let outcome = open(&Github(&fake), you(), &repo(), &fix()).await;
+    assert_eq!(outcome, opened(12, true));
+    assert!(fake.state().opened.is_empty());
+}
+
+#[tokio::test]
+async fn one_whose_answer_got_lost_is_found_and_counts_as_opened() {
+    let fake = pushed(Vec::new());
+    fake.state().loses_answer = true;
+    let outcome = open(&Github(&fake), you(), &repo(), &fix()).await;
+    assert_eq!(outcome, opened(1, false));
+    assert_eq!(asked(&fake), 1);
+}
+
+#[tokio::test]
+async fn two_presses_at_once_open_one_pr() {
+    let fake = pushed(Vec::new());
+    let presses = Presses::default();
+    let into_dev = NewPull {
+        base: "feature".to_owned(),
+        ..fix()
+    };
+    let (github, repo) = (Github(&fake), repo());
+    let (one, two) = (fix(), into_dev);
+    let (first, second) = tokio::join!(
+        presses.answer(
+            maxhq_protocol::ids::IdempotencyKey::derive("one"),
+            open(&github, you(), &repo, &one)
+        ),
+        presses.answer(
+            maxhq_protocol::ids::IdempotencyKey::derive("two"),
+            open(&github, you(), &repo, &two)
+        ),
+    );
+    assert_eq!((first, second), (opened(1, false), opened(1, true)));
+    assert_eq!(fake.state().opened.len(), 1);
+}
+
+#[tokio::test]
+async fn what_stops_a_pr_is_said_in_words() {
+    let refused = |status: u16, message: &str| GithubError::Refused {
+        status,
+        message: message.to_owned(),
+    };
+    let on = |head: &str, base: &str| NewPull {
+        head: head.to_owned(),
+        base: base.to_owned(),
+        ..fix()
+    };
+    type Set = fn(&mut crate::pulls::github::fake::State);
+    let cases: [(&str, NewPull, Set); 4] = [
+        (
+            "The branch local isn't on owner/repo yet. Push it first, then open the pull request.",
+            on("local", "main"),
+            |_| {},
+        ),
+        (
+            "owner/repo has no branch named origin/main.",
+            on("fix/login", "origin/main"),
+            |_| {},
+        ),
+        (
+            "fix/login has no commits that main doesn't have, so there's nothing to open.",
+            fix(),
+            |state| state.level = vec!["fix/login".to_owned()],
+        ),
+        (
+            "owner/repo is a fork, and MaxHQ can't open a pull request from a fork yet. Open it on GitHub.",
+            fix(),
+            |state| state.forks = vec!["owner/repo".to_owned()],
+        ),
+    ];
+    for (why, pull, set) in cases {
+        let fake = pushed(Vec::new());
+        set(&mut fake.state());
+        let outcome = open(&Github(&fake), you(), &repo(), &pull).await;
+        assert_eq!(outcome, refused_in(why));
+        assert!(fake.state().opened.is_empty());
+    }
+
+    let no_write = "You need write access on this repository to open a pull request.";
+    for (err, why) in [
+        (refused(403, "Resource not accessible"), no_write),
+        (refused(404, "Not Found"), no_write),
+        (
+            refused(
+                422,
+                "Draft pull requests are not supported in this repository.",
+            ),
+            "GitHub refused with 422: Draft pull requests are not supported in this repository.",
+        ),
+        (
+            GithubError::Unreachable("no route".to_owned()),
+            "This device couldn't reach GitHub: no route",
+        ),
+    ] {
+        let fake = pushed(Vec::new());
+        fake.state().open_refused = Some(err);
+        let outcome = open(&Github(&fake), you(), &repo(), &fix()).await;
+        assert_eq!(outcome, refused_in(why));
+    }
+
+    let fake = pushed(Vec::new());
+    fake.state().failing = Some(refused(404, "Not Found"));
+    let outcome = open(&Github(&fake), you(), &repo(), &fix()).await;
+    assert_eq!(
+        outcome,
+        refused_in(
+            "Your GitHub sign-in can't reach owner/repo. The GitHub App has to be installed on it."
+        )
+    );
+}

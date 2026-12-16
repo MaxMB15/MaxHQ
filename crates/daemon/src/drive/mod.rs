@@ -471,6 +471,11 @@ pub struct Effects {
     pub agents: Vec<Agent>,
     /// Agents that no longer exist.
     pub gone: Vec<AgentId>,
+    /// Sub-agents the driver never showed that ended, with when: those a
+    /// transcript read after a restart says ended, and those whose end came
+    /// for a task the driver didn't know. An observer that still finds
+    /// their files shows them no more.
+    pub ended: Vec<(AgentId, Timestamp)>,
     /// Attention events to open or close.
     pub attention: Vec<AttentionChange>,
     /// Rate limits the CLI reported.

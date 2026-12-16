@@ -182,6 +182,7 @@ describe("device settings", () => {
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
 			gitlab: DEFAULT_GITLAB_SETTINGS,
+			workflow_quiet_minutes: 60,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -226,6 +227,7 @@ describe("device settings", () => {
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
 			gitlab: DEFAULT_GITLAB_SETTINGS,
+			workflow_quiet_minutes: 60,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -294,6 +296,7 @@ describe("device settings", () => {
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
 			gitlab: DEFAULT_GITLAB_SETTINGS,
+			workflow_quiet_minutes: 60,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -424,6 +427,7 @@ describe("device settings", () => {
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
 			gitlab: DEFAULT_GITLAB_SETTINGS,
+			workflow_quiet_minutes: 60,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -473,6 +477,7 @@ describe("device settings", () => {
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
 			gitlab: DEFAULT_GITLAB_SETTINGS,
+			workflow_quiet_minutes: 60,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -536,6 +541,7 @@ describe("device settings", () => {
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
 			gitlab: DEFAULT_GITLAB_SETTINGS,
+			workflow_quiet_minutes: 60,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -570,6 +576,42 @@ describe("device settings", () => {
 			within(section).getByText("120 isn't a number of days. Use 0 to 90.")
 		).toBeInTheDocument();
 		expect(days).toHaveValue("5");
+	});
+
+	it("saves when a workflow run goes quiet, a typed period too, and resets it", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const section = await inbox("Mac");
+		const reset = within(section).getByRole("button", { name: "Reset to default" });
+		expect(reset).toBeDisabled();
+		const quiet = () =>
+			within(section).getByRole("combobox", { name: /^Show a run as quiet after,/ });
+		await choose(quiet(), "3 hours");
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(
+				expect.objectContaining({ workflow_quiet_minutes: 180 })
+			)
+		);
+
+		await choose(quiet(), "Custom…");
+		const typed = within(section).getByRole("textbox", { name: "Show a run as quiet after" });
+		fireEvent.change(typed, { target: { value: "45" } });
+		fireEvent.keyDown(typed, { key: "Enter" });
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ workflow_quiet_minutes: 45 })
+			)
+		);
+
+		await waitFor(() =>
+			expect(within(section).getByRole("button", { name: "Reset to default" })).toBeEnabled()
+		);
+		fireEvent.click(within(section).getByRole("button", { name: "Reset to default" }));
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ workflow_quiet_minutes: 60 })
+			)
+		);
 	});
 
 	it("saves snoozing at the limit", async () => {
@@ -610,6 +652,7 @@ describe("device settings", () => {
 			actions: DEFAULT_ACTION_SETTINGS,
 			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
 			gitlab: DEFAULT_GITLAB_SETTINGS,
+			workflow_quiet_minutes: 60,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -640,8 +683,9 @@ describe("device settings", () => {
 		const section = await inbox("devbox");
 		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
 		expect(within(section).getByRole("button", { name: "Waiting" })).toBeDisabled();
-		// Auto-settle, Snooze and the background commands each say so.
-		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(3);
+		// Auto-settle, Snooze, the background commands and the quiet runs
+		// each say so.
+		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(4);
 	});
 
 	it("turns Cursor usage on from the Mac", async () => {

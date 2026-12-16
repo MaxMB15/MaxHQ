@@ -19,8 +19,8 @@ use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::workflow::{RunKey, RunSnapshot, WorkflowRun, WorkflowUpdate};
 use maxhq_workflow::descriptor::Descriptor;
 use maxhq_workflow::{
-    fallback_leads, lead_state, summarize, AgentFacts, AgentState, Agents, Catalog, Diff, Entry,
-    Files, Run, Scan, Stat, AGENTS_ID,
+    fallback_leads, lead_state, stall, summarize, AgentFacts, AgentState, Agents, Catalog, Diff,
+    Drive, Entry, Files, Run, Scan, Stat, AGENTS_ID,
 };
 use tokio::sync::mpsc;
 
@@ -64,6 +64,15 @@ pub trait World {
     fn guest_agents(&self, workspace: WorkspaceId) -> Vec<GuestAgent>;
     /// Makes the summary entities exactly `runs`.
     fn publish(&self, runs: Vec<WorkflowRun>);
+    /// The time now, which says when a run went quiet.
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
+    }
+    /// How long a run that may run without its agents goes without a
+    /// change before it's quiet, or none for never.
+    fn quiet_after(&self) -> Option<Duration> {
+        None
+    }
     /// Forgets what it noted of agents that left, on every tick.
     fn forget_gone(&self) {}
 }
@@ -418,18 +427,31 @@ impl Follower {
     }
 
     /// Updates the summary entities when any changed. A container run
-    /// needs you when its leads wait, as the host sees them.
+    /// needs you when its leads wait, as the host sees them. A run that
+    /// hasn't finished says when it no longer runs, which can change with
+    /// time alone, so this goes on every tick.
     fn publish(&mut self, world: &dyn World) {
+        let (now, quiet) = (world.now(), world.quiet_after());
         let mut facts: HashMap<WorkspaceId, Vec<AgentFacts>> = HashMap::new();
-        let mut runs: Vec<WorkflowRun> =
-            self.runs.values().filter_map(|f| f.run.summary()).collect();
+        let mut runs: Vec<WorkflowRun> = self
+            .runs
+            .values()
+            .filter_map(|f| {
+                let mut run = f.run.summary()?;
+                run.stall = stall(&run, f.run.drive(), now, quiet);
+                Some(run)
+            })
+            .collect();
         for (workspace, g) in self.guests.values() {
             let facts = facts.entry(*workspace).or_insert_with(|| {
                 let agents = world.guest_agents(*workspace);
                 agents.iter().map(guest::facts_of).collect()
             });
             let waiting = lead_state(&g.leads, facts) == AgentState::Waiting;
-            runs.push(summarize(&g.last, waiting, g.leads.clone(), None));
+            let mut run = summarize(&g.last, waiting, g.leads.clone(), None);
+            let bound = g.last.nodes.iter().flat_map(|node| &node.agents);
+            run.stall = stall(&run, Drive::of(&g.leads, bound, facts), now, quiet);
+            runs.push(run);
         }
         runs.sort_by_key(|r| r.id);
         if self.published.as_ref() != Some(&runs) {
@@ -671,7 +693,7 @@ pub(crate) mod tests {
     use std::cell::RefCell;
 
     use maxhq_protocol::guest::GuestAgentState;
-    use maxhq_protocol::workflow::NodeStatus;
+    use maxhq_protocol::workflow::{NodeStatus, RunStall};
     use maxhq_workflow::fake::{FakeAgents, MemFiles};
 
     use super::*;
@@ -738,6 +760,8 @@ nodes:
         /// The container workspaces, `box` until it's deleted.
         containers: Vec<WorkspaceId>,
         published: RefCell<Vec<Vec<WorkflowRun>>>,
+        /// The device's quiet period for runs.
+        quiet: Option<Duration>,
     }
 
     pub(crate) fn world() -> FakeWorld {
@@ -751,6 +775,7 @@ nodes:
             guest_agents: Vec::new(),
             containers: vec![WorkspaceId::derive("box")],
             published: RefCell::default(),
+            quiet: None,
         }
     }
 
@@ -799,6 +824,12 @@ nodes:
         }
         fn publish(&self, runs: Vec<WorkflowRun>) {
             self.published.borrow_mut().push(runs);
+        }
+        fn now(&self) -> Timestamp {
+            self.agents.now
+        }
+        fn quiet_after(&self) -> Option<Duration> {
+            self.quiet
         }
     }
 
@@ -903,6 +934,60 @@ nodes:
         // The pass reads everything again.
         runs.tick(&files, &world, now + PASS);
         assert!(files.reads() > reads);
+    }
+
+    #[test]
+    fn a_run_shows_as_stopped_once_the_agents_that_drive_it_stop() {
+        let files = files("busy");
+        let mut world = world();
+        let lead = world.agents.add("lead", None);
+        let plan = world.agents.add("plan", Some(lead));
+        world.agents.wrote(lead, 1_000, false);
+        let mut runs = follower();
+        let now = Instant::now();
+        runs.tick(&files, &world, now);
+        assert_eq!(world.last()[0].stall, None, "its lead runs it");
+
+        world.agents.state(lead, AgentState::Idle);
+        world.agents.state(plan, AgentState::Gone);
+        world.agents.now = Timestamp(5_000);
+        runs.tick(&files, &world, now + TICK);
+        let run = &world.last()[0];
+        assert!(!run.done);
+        assert_eq!(run.stall, Some(RunStall::Stopped));
+
+        // A message to the lead starts it again.
+        world.agents.state(lead, AgentState::Busy);
+        runs.tick(&files, &world, now + TICK * 2);
+        assert_eq!(world.last()[0].stall, None);
+
+        // Deleted, it drives the run no more.
+        world.agents.remove(plan);
+        world.agents.remove(lead);
+        runs.tick(&files, &world, now + TICK * 3);
+        assert_eq!(world.last()[0].stall, Some(RunStall::Stopped));
+    }
+
+    #[test]
+    fn a_run_no_agent_drives_goes_quiet_once_it_hasnt_changed_for_the_setting() {
+        let files = files("busy");
+        let mut world = world();
+        world.quiet = Some(Duration::from_secs(60 * 60));
+        world.agents.now = Timestamp(30 * 60_000);
+        let mut runs = follower();
+        let now = Instant::now();
+        runs.tick(&files, &world, now);
+        assert_eq!(world.last()[0].stall, None);
+        world.agents.now = Timestamp(89 * 60_000);
+        runs.tick(&files, &world, now + TICK);
+        assert_eq!(world.last()[0].stall, None);
+        // An hour after its last change, with no file event at all.
+        world.agents.now = Timestamp(91 * 60_000);
+        runs.tick(&files, &world, now + TICK * 2);
+        assert_eq!(world.last()[0].stall, Some(RunStall::Quiet));
+        world.quiet = None;
+        runs.tick(&files, &world, now + TICK * 3);
+        assert_eq!(world.last()[0].stall, None, "never");
     }
 
     #[test]

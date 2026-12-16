@@ -541,6 +541,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 			...onHost(at?.host),
 			...(at?.forge && at.forge !== "github" ? { forge: at.forge } : {}),
 		}),
+	openPull: async (agent, pull) => orThrow(await ask({ kind: "open_pull", agent, pull })),
 	pullsDue: (device, repo, host) => ask({ kind: "pulls_due", device, repo, ...onHost(host) }),
 	linkPull: (agent, number) => ask({ kind: "link_pull", agent, number }),
 	unlinkPull: (agent, repo, number, host) =>

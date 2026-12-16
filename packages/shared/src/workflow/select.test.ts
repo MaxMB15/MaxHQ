@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity, RunKey, WorkflowRun } from "../bindings";
+import { formatWhen } from "../status/format";
 import { MIN, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
 import {
@@ -14,7 +15,9 @@ import {
 	runAt,
 	runName,
 	runsOf,
+	runStallText,
 	runStatus,
+	runsNow,
 	sameRun,
 	unboundRuns,
 } from "./select";
@@ -103,6 +106,35 @@ describe("workflow selectors", () => {
 		expect(status({ needs_you: true })).toBe("waiting_human");
 		expect(status({ done: true })).toBe("done");
 		expect(status({ done: true, failed: true })).toBe("failed");
+		expect(status({ stall: "stopped" })).toBe("stale");
+		expect(status({ stall: "quiet" })).toBe("stale");
+		expect(status({ stall: "stopped", needs_you: true })).toBe("waiting_human");
+	});
+
+	it("says why a run that hasn't finished no longer runs", () => {
+		const of = (over: Partial<WorkflowRun>) => run("r", over) as WorkflowRun;
+		expect(runStallText(of({}), NOW)).toBeNull();
+		expect(runStallText(of({ stall: "stopped" }), NOW)).toBe("Stopped");
+		expect(runStallText(of({ stall: "quiet", last_activity: NOW - 90 * MIN }), NOW)).toBe(
+			`No updates since ${formatWhen(NOW - 90 * MIN, NOW)}`
+		);
+		expect(runStallText(of({ stall: "stopped", done: true }), NOW)).toBeNull();
+		expect(runsNow(of({}))).toBe(true);
+		expect(runsNow(of({ stall: "quiet" }))).toBe(false);
+	});
+
+	it("lets a stopped run's agents back into the list and sorts it after running ones", () => {
+		const view = viewOf(
+			run("stopped", { agents: ["a"], stall: "stopped", last_activity: NOW }),
+			run("running", { agents: ["b"], last_activity: NOW - 5 * MIN }),
+			run("ended", { done: true, last_activity: NOW })
+		);
+		expect([...liveRunAgents(view)]).toEqual(["b"]);
+		expect(projectRuns(view, "p1").map((r) => r.key.run)).toEqual([
+			"running",
+			"stopped",
+			"ended",
+		]);
 	});
 
 	it("finds a run's lead once one binds it", () => {
@@ -129,6 +161,7 @@ describe("workflow selectors", () => {
 			spoken: "new, 11 of 18 done, needs you",
 			needsYou: true,
 			done: false,
+			stalled: false,
 		});
 		expect(chipOf(view, "nobody")).toBeNull();
 	});

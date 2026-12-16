@@ -31,7 +31,7 @@ mod folders;
 mod held;
 mod hidden;
 pub mod holders;
-mod idem;
+pub(crate) mod idem;
 mod idle;
 mod inbox;
 mod jobs;

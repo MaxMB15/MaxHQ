@@ -44,6 +44,7 @@ import {
 	ResetNoticeCard,
 	SetupTokensCard,
 	SleepCard,
+	WorkflowQuietCard,
 	WorkspacesCard,
 } from "./device-cards";
 import { NetworkCard, OnTheMacCard } from "./device-network";
@@ -64,6 +65,7 @@ const Cards = (section: SectionProps) => {
 			<NewAgentsCard {...props} />
 			<InboxCard {...props} />
 			<AgentStatusCard {...props} />
+			<WorkflowQuietCard {...props} />
 			<LimitsCard {...props} />
 			<ResetNoticeCard {...props} />
 			<AccessCard {...props} />

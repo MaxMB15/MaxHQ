@@ -44,6 +44,13 @@ import { MISSING_ACCESS, missingAccessTitle } from "@maxhq/shared/settings/missi
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
 import {
+	DEFAULT_QUIET_MINUTES,
+	MAX_QUIET_MINUTES,
+	quietInRange,
+	WORKFLOW_QUIET_WORDS,
+	workflowQuietOptions,
+} from "@maxhq/shared/settings/workflow-quiet";
+import {
 	historyOptions,
 	memoryItemsOptions,
 	NO_LIMIT_WARNING,
@@ -57,7 +64,9 @@ import { useServices } from "../../services";
 import { Card } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
-import { CardBody, Muted } from "../devices/section";
+import { Button } from "../../ui/Button";
+import { Buttons, CardBody, Muted } from "../devices/section";
+import { PresetRow } from "./custom-value";
 import { CompactAtRows, EffortRows } from "./device-effort";
 import { missingAccessRow } from "./device-settings";
 import {
@@ -190,6 +199,43 @@ export const AgentStatusCard = ({ lets, why, saver }: CardProps) => {
 				note={noteFor("unmarked")}
 				onPick={(value) => void save("unmarked", { unmarked_work: value as UnmarkedWork })}
 			/>
+		</Card>
+	);
+};
+
+/**
+ * When a workflow run that may go on without its agents shows as quiet
+ * rather than running, with Reset to default once it's changed.
+ */
+export const WorkflowQuietCard = ({ lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	const off = isOff(why.workflowQuiet, lets);
+	const pick = (minutes: number) =>
+		void save("workflowQuiet", { workflow_quiet_minutes: quietInRange(minutes) });
+	return (
+		<Card title={WORKFLOW_QUIET_WORDS.group} note={WORKFLOW_QUIET_WORDS.hint}>
+			<PresetRow
+				label={WORKFLOW_QUIET_WORDS.quiet}
+				sub={why.workflowQuiet ?? WORKFLOW_QUIET_WORDS.quietHint}
+				value={shown.workflow_quiet_minutes}
+				options={workflowQuietOptions(shown.workflow_quiet_minutes)}
+				range={{ unit: "minutes", low: 1, high: MAX_QUIET_MINUTES }}
+				off={off}
+				note={noteFor("workflowQuiet")}
+				onSave={pick}
+			/>
+			{shown.workflow_quiet_minutes === DEFAULT_QUIET_MINUTES || off ? null : (
+				<CardBody>
+					<Buttons>
+						<Button
+							label={t("Reset to default")}
+							small
+							onPress={() => pick(DEFAULT_QUIET_MINUTES)}
+						/>
+					</Buttons>
+				</CardBody>
+			)}
 		</Card>
 	);
 };
