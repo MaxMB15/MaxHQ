@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Where a repository's pull requests are read from, and where a merge or
-//! an approval goes. Each forge has its own [`PullSource`], which reads
+//! Where a repository's pull requests are read from, and where a new one,
+//! a merge or an approval goes. Each forge has its own [`PullSource`], which reads
 //! that forge's API and answers in MaxHQ's own terms, and [`Forges`] picks
 //! the one for a repository's forge. So the watcher, the app's requests and
 //! the agent tools work on a [`RepoRef`] and never name a forge. GitHub's
@@ -16,13 +16,14 @@ use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::pulls::cadence::Budget;
 use maxhq_core::pulls::watch;
 use maxhq_protocol::pulls::{
-    ChecksState, MergeMethod, PullCheck, PullComment, PullDetail, PullFile, PullKey, PullSnapshot,
-    PullWatch,
+    ChecksState, MergeMethod, NewPull, PullCheck, PullComment, PullDetail, PullFile, PullKey,
+    PullSnapshot, PullWatch,
 };
 use maxhq_protocol::time::Timestamp;
 
 use super::github::{Github, GithubPulls};
 use super::gitlab::{Gitlab, GitlabReads};
+use super::open::Opened;
 use crate::forge::{self, ForgeError};
 use crate::secrets::UserToken;
 
@@ -111,6 +112,15 @@ pub trait PullSource: Send + Sync {
         number: u64,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>>;
+
+    /// Opens a PR as `user`, or finds the one that's open for its branch,
+    /// as [`super::open::open`] does it. A refusal says why in words.
+    fn open<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        pull: &'a NewPull,
+    ) -> BoxFuture<'a, Result<Opened, ForgeError>>;
 
     /// Whether a PR has merged, read again: a merge the forge took can
     /// still wait in a merge queue.
@@ -335,6 +345,15 @@ impl PullSource for Forges {
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>> {
         self.with(repo, |source| source.approve(user, repo, number, sha))
+    }
+
+    fn open<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        pull: &'a NewPull,
+    ) -> BoxFuture<'a, Result<Opened, ForgeError>> {
+        self.with(repo, |source| source.open(user, repo, pull))
     }
 
     fn merged<'a>(&'a self, repo: &'a RepoRef, number: u64) -> BoxFuture<'a, bool> {

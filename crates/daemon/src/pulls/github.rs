@@ -13,14 +13,16 @@ use futures::stream::{self, StreamExt};
 use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::cadence::Budget;
 use maxhq_protocol::pulls::{
-    ChecksState, MergeMethod, PullCheck, PullComment, PullDetail, PullFile, PullFileStatus,
-    PullKey, PullReview, PullSnapshot, PullState, PullSummary, ReviewState, ReviewVerdict,
+    ChecksState, MergeMethod, NewPull, PullCheck, PullComment, PullDetail, PullFile,
+    PullFileStatus, PullKey, PullReview, PullSnapshot, PullState, PullSummary, ReviewState,
+    ReviewVerdict,
 };
 
 pub use self::rest::GithubPulls;
 use self::rest::{Pacing, Pull, Review};
+use super::open::{self, Found, Opened, Opening};
 use super::source::{Branches, Listed, PullSource, ReadPull};
-use crate::forge::ForgeError;
+use crate::forge::{github_open, ForgeError};
 use crate::observe::claude::time::parse_iso8601;
 use crate::secrets::{GithubError, UserToken};
 
@@ -176,6 +178,22 @@ where
         })
     }
 
+    fn open<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        pull: &'a NewPull,
+    ) -> BoxFuture<'a, Result<Opened, ForgeError>> {
+        Box::pin(async move {
+            let as_you = AsYou {
+                github: &*self.0,
+                user,
+                repo,
+            };
+            open::open(&as_you, repo, pull).await
+        })
+    }
+
     fn merged<'a>(&'a self, repo: &'a RepoRef, number: u64) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             self.0
@@ -191,6 +209,72 @@ where
 
     fn forget(&self, repo: &RepoRef, number: Option<u64>) {
         self.0.forget(repo, number);
+    }
+}
+
+/// Opening a PR on GitHub as you.
+struct AsYou<'s, G: ?Sized> {
+    github: &'s G,
+    user: &'s UserToken,
+    repo: &'s RepoRef,
+}
+
+impl<G: GithubPulls + ?Sized> Opening for AsYou<'_, G> {
+    fn is_fork(&self) -> BoxFuture<'_, Result<bool, ForgeError>> {
+        Box::pin(async move {
+            let repo = self.github.your_repo(self.user, self.repo).await;
+            Ok(repo.map_err(github_open)?.fork)
+        })
+    }
+
+    fn has_branch<'a>(&'a self, branch: &'a str) -> BoxFuture<'a, Result<bool, ForgeError>> {
+        Box::pin(async move {
+            let found = self.github.has_branch(self.user, self.repo, branch).await;
+            found.map_err(github_open)
+        })
+    }
+
+    fn open_from<'a>(&'a self, head: &'a str) -> BoxFuture<'a, Result<Vec<Found>, ForgeError>> {
+        Box::pin(async move {
+            let open = self.github.open_from(self.user, self.repo, head).await;
+            let open = open.map_err(github_open)?;
+            // GitHub finds them by the owner and the branch, and an owner
+            // can have a fork of its own repository.
+            Ok(open
+                .iter()
+                .filter(|pull| pull.head.branch == head && listed(self.repo, pull).here)
+                .map(found)
+                .collect())
+        })
+    }
+
+    fn has_commits<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<bool, ForgeError>> {
+        // GitHub says so itself when it's asked to open one.
+        Box::pin(async { Ok(true) })
+    }
+
+    fn no_commits(&self, err: &ForgeError) -> bool {
+        matches!(err, ForgeError::Refused { status: 422, message } if message.contains("No commits between"))
+    }
+
+    fn create<'a>(&'a self, pull: &'a NewPull) -> BoxFuture<'a, Result<Found, ForgeError>> {
+        Box::pin(async move {
+            let opened = self.github.open(self.user, self.repo, pull).await;
+            Ok(found(&opened.map_err(github_open)?))
+        })
+    }
+}
+
+/// A PR as opening one needs it.
+fn found(pull: &Pull) -> Found {
+    Found {
+        number: pull.number,
+        url: pull.html_url.clone(),
+        base: pull.base.branch.clone(),
     }
 }
 

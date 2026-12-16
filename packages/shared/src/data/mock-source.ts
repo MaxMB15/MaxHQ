@@ -83,6 +83,7 @@ import type {
 	TransferProgress,
 } from "./source";
 
+import { readMockChanges } from "./mock-changes";
 import { findMockGitItems, findMockPaths } from "./mock-find";
 import { mockAgents } from "./mock-agents";
 import { mockAppKeyEntities, mockAppKeys } from "./mock-app-keys";
@@ -1537,6 +1538,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			return DONE;
 		},
 		findPaths: async (_agent, query) => findMockPaths(query),
+		readChanges: async (_agent, ask) => readMockChanges(ask),
 		findGitItems: async (agent, query, repo) =>
 			findMockGitItems(repo ?? repoOf(agent), query, now()),
 		cancelQueued: done,

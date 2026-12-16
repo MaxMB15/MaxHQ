@@ -1493,6 +1493,34 @@
       ]
     },
     {
+      "description": "Reads what changed in an agent's checkout, and where its branch\nstands. The outcome is [`ActionOutcome::Changes`]. A resend reads\nagain. Since protocol 94, [`CHANGES_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent whose checkout to read.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "ask": {
+          "description": "What to read.",
+          "$ref": "#/$defs/ChangesAsk"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "read_changes"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "ask"
+      ]
+    },
+    {
       "description": "Looks for pull requests and issues in the GitHub repo of an agent's\nfolder, for the composer's `#` menu. A query of digits looks that\nnumber up first. The outcome is [`ActionOutcome::GitItems`]. A\nresend looks again.",
       "type": "object",
       "properties": {
@@ -3664,6 +3692,41 @@
         "number",
         "action",
         "expect_sha"
+      ]
+    },
+    {
+      "description": "Opens a PR as you, for a branch that's on the forge. Only a device\nholding your sign-in on the repository's forge takes it, and only\nfrom the app or a paired phone. A resend under the same key opens\nnothing twice and gets the first answer. The outcome is\n[`ActionOutcome::PullOpened`], or a refusal that says why in words.\nSince protocol 95, [`OPEN_PULL_SINCE`].",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "The host, for a repository on any but github.com.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "pull": {
+          "description": "What to open.",
+          "$ref": "#/$defs/NewPull"
+        },
+        "repo": {
+          "description": "The repository's path on its host, as \"owner/name\" on GitHub.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "open_pull"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "repo",
+        "pull"
       ]
     },
     {
@@ -6356,6 +6419,24 @@
           ]
         },
         {
+          "description": "What a [`ClientMessage::ReadChanges`] read. Since\n[`CHANGES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "read": {
+              "description": "What it found, or what to agree to first.",
+              "$ref": "#/$defs/ChangesRead"
+            },
+            "status": {
+              "type": "string",
+              "const": "changes"
+            }
+          },
+          "required": [
+            "status",
+            "read"
+          ]
+        },
+        {
           "description": "What a [`ClientMessage::FindGitItems`] found.",
           "type": "object",
           "properties": {
@@ -7123,6 +7204,34 @@
           "required": [
             "status",
             "queued"
+          ]
+        },
+        {
+          "description": "The PR from [`ClientMessage::OpenPull`]. Since [`OPEN_PULL_SINCE`].",
+          "type": "object",
+          "properties": {
+            "existing": {
+              "description": "Whether one for the branch was open already, so this is that\none and nothing was opened.",
+              "type": "boolean"
+            },
+            "pull": {
+              "description": "Which PR.",
+              "$ref": "#/$defs/PullKey"
+            },
+            "status": {
+              "type": "string",
+              "const": "pull_opened"
+            },
+            "url": {
+              "description": "Its page on its forge.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "pull",
+            "url",
+            "existing"
           ]
         },
         {
@@ -8671,6 +8780,407 @@
       "required": [
         "model",
         "file"
+      ]
+    },
+    "ChangedFile": {
+      "description": "One file that changed.",
+      "type": "object",
+      "properties": {
+        "additions": {
+          "description": "Lines added.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "binary": {
+          "description": "Whether git takes it for something other than text.",
+          "type": "boolean"
+        },
+        "conflict": {
+          "description": "Whether a merge left it in conflict.",
+          "type": "boolean"
+        },
+        "deletions": {
+          "description": "Lines deleted.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "from": {
+          "description": "Where it was before it moved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Its path from the checkout's root, with `/` between parts.",
+          "type": "string"
+        },
+        "stamp": {
+          "description": "Stands for the file as it is on disk. While it and\n[`Changes::against`] stay the same, so does the patch. None when\nthe file isn't there.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "How it changed.",
+          "$ref": "#/$defs/PullFileStatus"
+        },
+        "untracked": {
+          "description": "Whether git doesn't track it yet.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "additions",
+        "deletions",
+        "binary",
+        "untracked",
+        "conflict"
+      ]
+    },
+    "ChangedPatch": {
+      "description": "One file's patch, or why there's none.",
+      "type": "object",
+      "properties": {
+        "missing": {
+          "description": "Why there's no patch.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoPatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "patch": {
+          "description": "The unified diff with its file headers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Its path, as asked.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "ChangedPath": {
+      "description": "A file to read the patch of, as a [`ChangedFile`] names it.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Where it was before it moved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Its path from the checkout's root, with `/` between parts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "Changes": {
+      "description": "What changed in a checkout, and where its branch stands.",
+      "type": "object",
+      "properties": {
+        "additions": {
+          "description": "Lines added in all of them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "against": {
+          "description": "The commit the files are compared with, or the empty tree before\nthe first commit. Patches read against another one are old.",
+          "type": "string"
+        },
+        "ahead": {
+          "description": "How many commits it has that `upstream` doesn't.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "base": {
+          "description": "The branch [`ChangesOf::Branch`] compared with, such as\n`origin/main`. None for [`ChangesOf::Uncommitted`], and when the\nrepository has no branch to compare with, which reads what isn't\ncommitted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bases": {
+          "description": "The branches it can compare with, the likeliest first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "behind": {
+          "description": "How many commits `upstream` has that it doesn't.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "branch": {
+          "description": "The branch it's on, or none on a detached HEAD.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deletions": {
+          "description": "Lines deleted in all of them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "files": {
+          "description": "The changed files by path, at most [`MAX_CHANGED_FILES`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangedFile"
+          }
+        },
+        "files_total": {
+          "description": "How many files changed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "head": {
+          "description": "The commit it's on, in full, or none before the first commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "root": {
+          "description": "The checkout's top folder, as its device writes paths. Every path\nhere starts from it, and an agent may work in a folder below it.",
+          "type": "string"
+        },
+        "unpushed": {
+          "description": "How many of its commits no remote has, as far as this checkout\nknows.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "upstream": {
+          "description": "The remote branch its branch follows, such as `origin/fix-login`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "root",
+        "against",
+        "bases",
+        "ahead",
+        "behind",
+        "unpushed",
+        "files",
+        "files_total",
+        "additions",
+        "deletions"
+      ]
+    },
+    "ChangesAsk": {
+      "description": "One read of an agent's checkout.",
+      "type": "object",
+      "properties": {
+        "of": {
+          "description": "What to compare with.",
+          "$ref": "#/$defs/ChangesOf"
+        },
+        "part": {
+          "description": "Which part to read.",
+          "$ref": "#/$defs/ChangesPart"
+        },
+        "trusted": {
+          "description": "The token of the [`ChangesRead::NeedsTrust`] you said yes to. It\nstands for the exact settings you saw, so it stops working when one\nchanges.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "of",
+        "part"
+      ]
+    },
+    "ChangesOf": {
+      "description": "What to compare the checkout's files with.",
+      "oneOf": [
+        {
+          "description": "The last commit: staged, unstaged and new files.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "uncommitted"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The commit the branch left its base at: its own commits, and what\nisn't committed on top.",
+          "type": "object",
+          "properties": {
+            "base": {
+              "description": "The base, as [`Changes::bases`] names it, or none to take the\none the branch left last.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "branch"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "ChangesPart": {
+      "description": "Which part of the changes to read.",
+      "oneOf": [
+        {
+          "description": "The branch and the changed files, without their patches.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "files"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The patches of some files.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "patches"
+            },
+            "paths": {
+              "description": "At most [`MAX_PATCH_PATHS`].",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChangedPath"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "paths"
+          ]
+        }
+      ]
+    },
+    "ChangesRead": {
+      "description": "What a read found.",
+      "oneOf": [
+        {
+          "description": "The agent's folder isn't in a git checkout.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "no_checkout"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The repository's config names programs or places git would use, so\nnothing was read. Ask again with `token` once the user agrees.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "needs_trust"
+            },
+            "settings": {
+              "description": "The settings, as `name = value`, for the user to read.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "token": {
+              "description": "What [`ChangesAsk::trusted`] takes.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "settings",
+            "token"
+          ]
+        },
+        {
+          "description": "The branch and the changed files.",
+          "type": "object",
+          "properties": {
+            "changes": {
+              "description": "What changed.",
+              "$ref": "#/$defs/Changes"
+            },
+            "kind": {
+              "type": "string",
+              "const": "files"
+            }
+          },
+          "required": [
+            "kind",
+            "changes"
+          ]
+        },
+        {
+          "description": "Patches, in the order asked. Ones that didn't fit in\n[`MAX_PATCHES_LEN`] are left out from the end, and at least one is\nalways here, so asking again for the rest gets there.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "patches"
+            },
+            "patches": {
+              "description": "One for each path read.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChangedPatch"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "patches"
+          ]
+        }
       ]
     },
     "ChatAct": {
@@ -13186,6 +13696,59 @@
           "minimum": 0
         }
       }
+    },
+    "NewPull": {
+      "description": "A PR to open as yourself, through the device holding your sign-in on\nits forge. Both branches are in the repository itself and named as the\nforge names them, so \"main\" and not \"origin/main\".",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The branch it goes into.",
+          "type": "string"
+        },
+        "body": {
+          "description": "What it says, as Markdown, at most [`MAX_PULL_BODY`] characters. It\ngoes to the forge as typed, and may be empty.",
+          "type": "string"
+        },
+        "draft": {
+          "description": "Whether to open it as a draft.",
+          "type": "boolean"
+        },
+        "head": {
+          "description": "The branch it brings in.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title, at most [`MAX_PULL_TITLE`] characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "head",
+        "base",
+        "title",
+        "body",
+        "draft"
+      ]
+    },
+    "NoPatch": {
+      "description": "Why a file has no patch to show.",
+      "oneOf": [
+        {
+          "description": "It isn't text.",
+          "type": "string",
+          "const": "binary"
+        },
+        {
+          "description": "Its patch is longer than [`MAX_PATCH_LEN`].",
+          "type": "string",
+          "const": "too_long"
+        },
+        {
+          "description": "It no longer differs, since it changed after the list was read.",
+          "type": "string",
+          "const": "same"
+        }
+      ]
     },
     "NodeDetail": {
       "description": "More about one node, asked for when you open it.",

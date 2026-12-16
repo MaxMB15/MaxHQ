@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use maxhq_hold::RunAs;
+use maxhq_protocol::changes::ChangesAsk;
 use maxhq_protocol::frame::EncodeError;
 use maxhq_protocol::guest::{
     GuestLaunch, GuestToHost, HolderEvent, HostToGuest, TokenReply, TokenWant, WatchedHolder,
@@ -34,6 +35,7 @@ use super::wire::{
     LINE_BUDGET,
 };
 use super::{lease, login_env, worktree, Files, Tunnels};
+use crate::changes;
 use crate::drive::claude::own_mcp;
 use crate::folder_trust;
 use crate::guestlink::wire::{self, Abort, Outbox, Read, ReadError, Reader, SendError, TokenRate};
@@ -499,6 +501,7 @@ impl Relay {
                 base,
             } => self.worktree(req, branch, base),
             HostToGuest::FindPaths { req, cwd, query } => self.find_paths(req, cwd, query),
+            HostToGuest::ReadChanges { req, cwd, ask } => self.read_changes(req, cwd, ask),
             HostToGuest::ListProcesses { req, holder } => self.processes(req, holder),
             HostToGuest::SignalProcess {
                 req,
@@ -851,6 +854,24 @@ impl Relay {
                 .await
                 .unwrap_or_else(|err| Err(format!("the search stopped: {err}")));
             let _ = outbox.send(&GuestToHost::FoundPaths { req, result }).await;
+        });
+    }
+
+    /// Reads what changed in an agent's checkout as user `agent`, off the
+    /// async threads.
+    fn read_changes(&mut self, req: u64, cwd: String, ask: ChangesAsk) {
+        let guest = self.guest.clone();
+        let outbox = self.outbox.clone();
+        self.tasks.spawn(async move {
+            let read = move || {
+                let user = (guest.users)(AGENT)
+                    .map_err(|err| format!("couldn't find user {AGENT}: {err}"))?;
+                changes::read(Path::new(&cwd), &ask, &changes::Place::Container(user))
+            };
+            let result = tokio::task::spawn_blocking(read)
+                .await
+                .unwrap_or_else(|err| Err(format!("the read stopped: {err}")));
+            let _ = outbox.send(&GuestToHost::ChangesRead { req, result }).await;
         });
     }
 

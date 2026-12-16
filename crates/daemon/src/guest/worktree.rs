@@ -575,7 +575,7 @@ pub(crate) fn git(user: Option<&RunAs>) -> std::process::Command {
 
 /// Has git run as `user`, as the guest does when it runs as root.
 #[cfg(unix)]
-fn as_user(command: &mut std::process::Command, user: &RunAs) {
+pub(crate) fn as_user(command: &mut std::process::Command, user: &RunAs) {
     use std::os::unix::process::CommandExt;
 
     command
@@ -592,7 +592,7 @@ fn as_user(command: &mut std::process::Command, user: &RunAs) {
 /// Windows has no Unix users, and only a guest running as root on Unix
 /// names one, so git runs as this process.
 #[cfg(not(unix))]
-fn as_user(_command: &mut std::process::Command, _user: &RunAs) {}
+pub(crate) fn as_user(_command: &mut std::process::Command, _user: &RunAs) {}
 
 /// Runs git in the repo as the worktree's user.
 struct Git<'a> {

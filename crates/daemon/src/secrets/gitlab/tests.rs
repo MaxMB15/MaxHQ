@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 use super::fake::{merge_request, Fake, CLIENT_ID, LOGIN, USER_CODE};
 use super::{GitlabError, Glab, GITLAB_FILE};
 use crate::pulls::gitlab::GitlabReads;
+use crate::pulls::source::PullSource;
 use crate::secrets::chatgpt::Issuer;
 use crate::secrets::github::{Ran, RunError};
 use crate::secrets::testing::{hub, Clock, UNUSED_ISSUER};
@@ -541,6 +542,36 @@ async fn merging_as_you_goes_with_your_token() {
     let request = rig.fake.state().requests.last().cloned().unwrap();
     assert_eq!(request.token.as_deref(), Some(you.value.expose()));
     assert_eq!(request.body["squash"], true);
+}
+
+#[tokio::test]
+async fn an_mr_opens_with_your_token_or_says_why_not() {
+    let rig = Rig::new().await;
+    rig.token(&["api"], false).await;
+    let host = rig.fake.host();
+    let you = rig.secrets.gitlab_user(&host).await.unwrap();
+    let pull = maxhq_protocol::pulls::NewPull {
+        head: "fix".to_owned(),
+        base: "main".to_owned(),
+        title: "Fix the login".to_owned(),
+        body: "Why.".to_owned(),
+        draft: false,
+    };
+    let source = crate::pulls::gitlab::Gitlab(&rig.secrets);
+    let repo = rig.repo();
+    let opened = PullSource::open(&source, &you, &repo, &pull).await.unwrap();
+    assert_eq!((opened.number, opened.existing), (9, false));
+    let request = rig.fake.state().requests.last().cloned().unwrap();
+    assert_eq!(request.token.as_deref(), Some(you.value.expose()));
+    assert_eq!(request.body["title"], "Fix the login");
+
+    rig.fake.state().may_write = false;
+    let refused = PullSource::open(&source, &you, &repo, &pull).await;
+    let said = refused.unwrap_err().to_string();
+    assert_eq!(
+        said,
+        "You need the Developer role or more on this project to open a merge request."
+    );
 }
 
 #[tokio::test]

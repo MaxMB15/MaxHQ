@@ -398,3 +398,171 @@ async fn a_gitlab_of_your_own_names_pages_under_its_path() {
         "https://code.pages-test.test/gitlab/team/app/-/jobs/1"
     );
 }
+
+/// What GitLab answers for a project, its open MRs from a branch, the two
+/// branches and the commits between them, in the order they're asked.
+fn answers(open: Value, commits: Value) -> Vec<Result<Value, GitlabError>> {
+    vec![
+        Ok(json!({ "id": 7 })),
+        Ok(open),
+        Ok(json!({ "name": "fix/login" })),
+        Ok(json!({ "name": "main" })),
+        Ok(commits),
+    ]
+}
+
+/// MR `number` from fix/login into main, as REST gives it.
+fn opened(number: u64, from: u64) -> Value {
+    json!({
+        "iid": number,
+        "web_url": format!("https://gitlab.com/Group/App/-/merge_requests/{number}"),
+        "target_branch": "main",
+        "source_project_id": from,
+        "target_project_id": 7,
+    })
+}
+
+fn fix() -> NewPull {
+    NewPull {
+        head: "fix/login".to_owned(),
+        base: "main".to_owned(),
+        title: "Fix the login".to_owned(),
+        body: "Why.\n".to_owned(),
+        draft: true,
+    }
+}
+
+/// What came of opening [`fix`] where GitLab gives `replies`, and what was
+/// sent.
+async fn open_with(
+    replies: Vec<Result<Value, GitlabError>>,
+) -> (Result<Opened, ForgeError>, Vec<(Method, String, Value)>) {
+    let gitlab = source();
+    *gitlab.0.replies.lock().unwrap() = replies.into();
+    let came = PullSource::open(&gitlab, &you(), &repo(), &fix()).await;
+    let sent = gitlab.0.sent.lock().unwrap().clone();
+    (came, sent)
+}
+
+fn no(status: u16, message: &str) -> Result<Value, GitlabError> {
+    Err(GitlabError::Refused {
+        status,
+        message: message.to_owned(),
+    })
+}
+
+#[tokio::test]
+async fn an_mr_opens_once_its_branches_and_commits_are_there() {
+    // A fork's MR from a branch of the same name isn't this one.
+    let mut replies = answers(json!([opened(3, 8)]), json!([{ "id": "abc" }]));
+    replies.push(Ok(opened(4, 7)));
+    let (came, sent) = open_with(replies).await;
+    assert_eq!(
+        came.unwrap(),
+        Opened {
+            number: 4,
+            url: "https://gitlab.com/Group/App/-/merge_requests/4".to_owned(),
+            existing: false,
+        }
+    );
+    let paths: Vec<&str> = sent.iter().map(|(_, path, _)| path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/projects/Group%2FApp",
+            "/projects/Group%2FApp/merge_requests?state=opened&source_branch=fix%2Flogin&per_page=100",
+            "/projects/Group%2FApp/repository/branches/fix%2Flogin",
+            "/projects/Group%2FApp/repository/branches/main",
+            "/projects/Group%2FApp/repository/commits?ref_name=main..fix%2Flogin&per_page=1",
+            "/projects/Group%2FApp/merge_requests",
+        ]
+    );
+    let (method, _, body) = sent.last().unwrap();
+    assert_eq!(*method, Method::POST);
+    assert_eq!(
+        *body,
+        json!({
+            "source_branch": "fix/login",
+            "target_branch": "main",
+            "title": "Draft: Fix the login",
+            "description": "Why.\n",
+        })
+    );
+}
+
+#[tokio::test]
+async fn an_mr_that_is_open_already_is_the_answer() {
+    let (came, sent) = open_with(answers(json!([opened(4, 7)]), json!([]))).await;
+    assert!(matches!(
+        came,
+        Ok(Opened {
+            number: 4,
+            existing: true,
+            ..
+        })
+    ));
+    assert!(sent.iter().all(|(method, _, _)| *method == Method::GET));
+
+    // One opened since the read is too, which GitLab answers with 409.
+    let mut replies = answers(json!([]), json!([{ "id": "abc" }]));
+    replies.push(no(409, "Another open merge request already exists"));
+    replies.push(Ok(json!([opened(5, 7)])));
+    let (came, _) = open_with(replies).await;
+    assert!(matches!(
+        came,
+        Ok(Opened {
+            number: 5,
+            existing: true,
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
+async fn what_stops_an_mr_is_said_in_words() {
+    let commits = || json!([{ "id": "abc" }]);
+    let with = |at: usize, reply: Result<Value, GitlabError>| {
+        let mut replies = answers(json!([]), commits());
+        replies.truncate(at.max(4));
+        if at < 4 {
+            replies[at] = reply;
+        } else {
+            replies.resize(at, Ok(commits()));
+            replies.push(reply);
+        }
+        replies
+    };
+    for (replies, why) in [
+        (
+            with(0, Ok(json!({ "forked_from_project": { "id": 1 } }))),
+            "Group/App is a fork, and MaxHQ can't open a merge request from a fork yet. Open it on GitLab.",
+        ),
+        (
+            with(0, no(404, "404 Project Not Found")),
+            "Your sign-in to gitlab.com can't reach Group/App.",
+        ),
+        (
+            with(2, no(404, "404 Branch Not Found")),
+            "The branch fix/login isn't on Group/App yet. Push it first, then open the merge request.",
+        ),
+        (
+            with(3, no(404, "404 Branch Not Found")),
+            "Group/App has no branch named main.",
+        ),
+        (
+            with(4, Ok(json!([]))),
+            "fix/login has no commits that main doesn't have, so there's nothing to open.",
+        ),
+        (
+            with(5, no(403, "403 Forbidden")),
+            "You need the Developer role or more on this project to open a merge request.",
+        ),
+        (
+            with(5, no(400, "title is reserved")),
+            "GitLab refused with 400: title is reserved",
+        ),
+    ] {
+        let (came, _) = open_with(replies).await;
+        assert_eq!(came.unwrap_err().to_string(), why);
+    }
+}

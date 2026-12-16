@@ -22,6 +22,8 @@ import type {
 	AgentSpec,
 	AttentionAnswer,
 	AttentionId,
+	ChangesAsk,
+	ChangesRead,
 	ChatAct,
 	CloneProgress,
 	CloneStage,
@@ -61,9 +63,11 @@ import type {
 	MoveStep,
 	MoveTo,
 	NodeDetail,
+	NewPull,
 	NoteId,
 	NoteVersion,
 	NoteVersionInfo,
+	OpenedPull,
 	PathMatch,
 	PeerLink,
 	Permission,
@@ -468,6 +472,13 @@ export type DataSource = HelperCalls & {
 	 * it and best first, at most 50. What `.gitignore` leaves out isn't there.
 	 */
 	readonly findPaths: (agent: AgentId, query: string) => Promise<PathMatch[]>;
+	/**
+	 * What changed in an agent's checkout: the branch and its files, or the
+	 * patches of some. Null when the device's maxd is too old to read it.
+	 * `needs_trust` waits for a yes to the settings it names, and asking
+	 * again with its token reads on.
+	 */
+	readonly readChanges: (agent: AgentId, ask: ChangesAsk) => Promise<ChangesRead | null>;
 	/**
 	 * Pull requests and issues in the repo of an agent's folder, on GitHub
 	 * or a GitLab its device reads, for the `#` menu. A query of digits
@@ -1110,6 +1121,16 @@ export type DataSource = HelperCalls & {
 		expectSha: string,
 		at?: PullHost
 	) => Promise<ActionResult>;
+	/**
+	 * Opens a PR as you for an agent's branch, in its project's repository,
+	 * and links it to the agent. Both branches go by their name on the
+	 * forge, so "main" and not "origin/main". Null when the device holding
+	 * your sign-in has a maxd too old to open one. It throws with the
+	 * reason when nothing is open. Once it resolves the PR is open:
+	 * `existing` when it was already, and `link_problem` says why the agent
+	 * isn't linked to it, if it isn't.
+	 */
+	readonly openPull: (agent: AgentId, pull: NewPull) => Promise<OpenedPull | null>;
 	/** Has `device` read a repository's PRs again now, for the agents linked to them. */
 	readonly pullsDue: (
 		device: DeviceId,

@@ -9,6 +9,7 @@
 pub mod agents;
 pub mod attached;
 pub mod authorized_keys;
+pub mod bounded;
 pub mod clone_progress;
 pub mod context;
 pub mod db;

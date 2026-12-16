@@ -8,6 +8,7 @@ Copyright (c) 2026 Max Boksem
 How to pair an iPhone or an Android phone with your devices, what the phone app does, how it reaches your devices, and how pushes reach the phone.
 
 ## Pair a phone
+
 <!-- id: phones/pair -->
 <!-- covers: settings/phones -->
 
@@ -22,6 +23,7 @@ Pair a phone from Settings in MaxHQ on your computer, with a code you scan in Ma
 The phone then lists the devices it can reach. If the code ran out, the phone says "That pairing is over. Start again on the Mac." Through a Windows PC it says the PC there, and through a Linux computer the computer. Click Show a new code. A new code doesn't cancel the one before, which still works until its 10 minutes end. A device lets at most four pairings wait at once; past that it says to try again in a few minutes.
 
 ## What the phone app does
+
 <!-- id: phones/app -->
 
 The phone app shows the same agents as the desktop app, so you can follow and answer them away from your desk. The iPhone app comes through TestFlight, by invitation for now. The Android app runs on Android 7.0 or later, but no release carries it yet, so you build it from source, as Android app in MaxHQ's README says.
@@ -42,6 +44,7 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
 
 ## Let a phone reach a device over the network
+
 <!-- id: phones/network-access -->
 <!-- covers: settings/device/network -->
 
@@ -59,6 +62,7 @@ Your computer keeps each address a device listed in the last 30 days, up to eigh
 When the phone can't reach a device this way, the device's page on the phone names the route, such as Tailnet or Local network, and shows where the connection stops: the phone's own network, then Network access, maxd and Agents. When nothing answers at the device's address, it says what to check: Tailscale connected on both the device and the phone for a tailnet address, or the phone on the same network for a local one.
 
 ## Add a device by hand on the phone
+
 <!-- id: phones/by-hand -->
 
 A phone can reach a device without pairing through a computer, such as a server with no Mac nearby. The device needs maxd running, and the phone's key in its SSH authorized_keys.
@@ -72,6 +76,7 @@ A phone can reach a device without pairing through a computer, such as a server 
 The devices you add this way sit apart from those your computers list. Adding one with the same name again replaces it.
 
 ## Set the address a phone dials
+
 <!-- id: phones/address -->
 <!-- covers: settings/device/connection -->
 
@@ -82,6 +87,7 @@ When the phone reaches a device over SSH, it dials the same address your compute
 3. Leave it empty to use the one your computer uses.
 
 ## Get pushes on the phone
+
 <!-- id: phones/pushes -->
 <!-- covers: settings/apns settings/fcm -->
 
@@ -99,6 +105,7 @@ An Android phone also needs an app built with your own Firebase project's google
 After pairing, the Phones card names any device without the key that phone needs, with Add the key file. Every paired device sends pushes. What a push says is sealed to the phone's own key. See [Settings](settings.md).
 
 ## Choose which pushes arrive and answer them
+
 <!-- id: phones/notifications -->
 
 The phone's Notifications switches pick the kinds of push you get. Every kind is on until you turn it off.
@@ -123,6 +130,7 @@ A phone app from before these pushes shows only Deny on them until you install t
 On Android, prompts can sound while Do Not Disturb is on. Under Sound through Do Not Disturb, Allow opens Android's list of apps with Do Not Disturb access, which Android needs first. The other kinds arrive quietly, as on an iPhone.
 
 ## Let a phone do everything
+
 <!-- id: phones/everything -->
 <!-- covers: settings/phones -->
 
@@ -138,13 +146,14 @@ With it off, the phone can still follow your agents and act on the ones that run
 
 - Answer prompts, send messages, steer, interrupt, stop, rename and delete agents, and change an agent's model, effort and mode, other than to Auto or Full access.
 - Settle, snooze and pin in the inbox, read and write notes, and ask the dispatcher.
-- Merge, approve and link pull requests, run, turn on or off and delete scheduled tasks, and start or stop workspaces.
+- Open, merge, approve and link pull requests, run, turn on or off and delete scheduled tasks, and start or stop workspaces.
 - Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
 It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
+
 <!-- id: phones/agent-access -->
 
 An agent you allowed to run agents reaches the agents it starts. What else it reaches depends on its grant's reach: Its own, Picked, or All on its devices. On the phone you can see that and take access back. You change it on your computer. The phone's labels read PC or computer as above.
@@ -170,6 +179,7 @@ Pills stay at Read from a phone without Let this phone do everything for the age
 While one agent controls another, both headers show it: Controls on the one that holds it, Controlled by on the other. Each has Take back.
 
 ## Remove a phone or pair it again
+
 <!-- id: phones/remove -->
 <!-- covers: settings/phones -->
 
@@ -182,6 +192,7 @@ Each phone in the Phones card, on the Phones tab of Settings on your computer, s
 On the phone, Paired Macs has Forget, which makes the phone forget that computer's devices and sign out of them.
 
 ## Use a phone with more than one computer
+
 <!-- id: phones/several-macs -->
 
 A phone can pair with several computers, each with its own devices. The labels below are the ones for Macs, and read PC or computer as above.
