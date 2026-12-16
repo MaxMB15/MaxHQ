@@ -21,8 +21,7 @@ struct Repo {
 impl Repo {
     fn new() -> Self {
         let temp = TempDir::new();
-        // Git prints real paths, and a Mac's temp folder is behind a link.
-        let root = temp.path().canonicalize().unwrap().join("repo");
+        let root = real(&temp).join("repo");
         fs::create_dir(&root).unwrap();
         let repo = Self { temp, root };
         repo.git(&["init", "-q", "-b", "main"]);
@@ -84,6 +83,12 @@ impl Repo {
         }
         found
     }
+}
+
+/// The folder as git names it: a Mac's temp folder is behind a link, and a
+/// Windows one may be in its short form.
+fn real(temp: &TempDir) -> PathBuf {
+    maxhq_os::path::plain(temp.path().canonicalize().unwrap())
 }
 
 /// Runs git with nobody's config, and without what a git hook running
@@ -391,7 +396,7 @@ fn a_branch_compares_with_the_one_it_left_last() {
 #[test]
 fn a_repository_with_no_commit_lists_everything_as_new() {
     let temp = TempDir::new();
-    let root = temp.path().canonicalize().unwrap().join("fresh");
+    let root = real(&temp).join("fresh");
     fs::create_dir(&root).unwrap();
     git_in(&root, &["init", "-q", "-b", "main"]);
     fs::write(root.join("a.txt"), "a\n").unwrap();
@@ -441,7 +446,7 @@ fn a_folder_outside_a_checkout_says_so_and_paths_stay_inside() {
         part,
         trusted: None,
     };
-    let root = temp.path().canonicalize().unwrap();
+    let root = real(&temp);
     assert_eq!(
         read(&root, &ask(ChangesPart::Files), &Place::Device),
         Ok(ChangesRead::NoCheckout)

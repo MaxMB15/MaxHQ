@@ -204,7 +204,9 @@ impl<'a> Git<'a> {
             return Err("the checkout's path has a line break in it".to_owned());
         };
         Ok(Some(Tree {
-            root: PathBuf::from(root),
+            // Git writes "/" on every system, and a Windows device writes its
+            // own paths with "\\", which putting the parts together again does.
+            root: Path::new(root).components().collect(),
             index: PathBuf::from(index),
             objects: PathBuf::from(objects),
         }))
