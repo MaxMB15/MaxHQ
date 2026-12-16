@@ -2033,7 +2033,9 @@ impl Connection {
         self.client = Some(match self.phone {
             _ if self.mcp => self.sessions.tool_client(hello.client_id),
             Some(phone) => self.sessions.phone_client(hello.client_id, phone),
-            None => self.sessions.client(hello.client_id),
+            None => self
+                .sessions
+                .app_client(hello.client_id, hello.device_name.clone()),
         });
         let to_client = tunnel::Queue::spawn(ToClient(self.wire.clone()));
         self.link = Some(self.tunnels.attach(hello.client_id, Arc::new(to_client)));
@@ -2591,6 +2593,7 @@ pub(crate) mod tests {
             },
             client_id: ClientId::derive("test"),
             role: ClientRole::App,
+            device_name: None,
         })
     }
 

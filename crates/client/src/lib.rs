@@ -356,6 +356,20 @@ impl Client {
         self
     }
 
+    /// Says in each hello that this client runs on the computer called
+    /// `name`, so a device can say an answer came from there. Links opened
+    /// before this say nothing.
+    pub fn named(mut self, name: Option<String>) -> Self {
+        let name = name
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+        self.shared = Arc::new(Shared {
+            device_name: name,
+            ..(*self.shared).clone()
+        });
+        self
+    }
+
     /// Has each open connection that proved itself prove itself again, such
     /// as after the app made a new key.
     pub fn reprove(&self) {
@@ -483,6 +497,7 @@ impl Client {
                 version: env!("CARGO_PKG_VERSION").to_owned(),
             },
             client_id: ClientId::generate(),
+            device_name: None,
             timing,
             places: Places::new(),
             netkey,

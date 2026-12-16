@@ -176,6 +176,14 @@ pub enum AnswerOutcome {
         answered_at: Timestamp,
         /// The client that sent it.
         answered_by: ClientId,
+        /// What that client runs on, as you named it: a phone's name, or
+        /// the computer the app runs on, so a card can say "Done on
+        /// iPhone". None for an answer from the agent's own terminal, or
+        /// from a client `maxd` couldn't name, and from a `maxd` before
+        /// [`crate::message::ANSWERED_ON_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        answered_on: Option<String>,
     },
     /// The event expired before the answer arrived.
     Expired,

@@ -94,10 +94,12 @@ export const AgentView = ({
 	const [target, setTarget] = useState<JumpTarget | null>(null);
 	const find = useFind(agent.id, timeline, pane, target);
 
+	// Each answer names the feed's agent, so one to a card whose request
+	// closed, as Done anyway, still finds its device.
 	const answer = useCallback(
 		(attention: AttentionId, value: AttentionAnswer, refs?: readonly InlineRef[]) =>
-			source.answer(attention, value, refs),
-		[source]
+			source.answer(attention, value, refs, agent.id),
+		[source, agent.id]
 	);
 	const toggleSubAgents = useCallback(
 		(subAgent: AgentId) => {

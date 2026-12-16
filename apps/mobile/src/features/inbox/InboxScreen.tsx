@@ -62,6 +62,8 @@ import {
 import { openAdmissions } from "@maxhq/shared/ui/admission";
 import { openRunReviews } from "@maxhq/shared/run-gates/answer";
 import { openRunGates } from "@maxhq/shared/run-gates/gates";
+import { toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
+import { toDoOf } from "@maxhq/shared/view/badge";
 import { type Picked, togglePick, unpickDeleted } from "@maxhq/shared/ui/selection";
 import type { InboxStep } from "@maxhq/shared/view/inbox-actions";
 import { inboxList, type InboxRow, swipeMenu } from "@maxhq/shared/view/inbox-list";
@@ -894,6 +896,11 @@ const AgentRow = ({
 
 	const look = agentLook(agent, now);
 	const meta = phoneRowMeta(view, agent, now);
+	// The actions it asked of you that you haven't put off, as the desktop's
+	// To do chip counts them, beside its spinner while it works on.
+	const toDo = toDoOf(view, agent, now).length;
+	const onAction = waitsOnAction(view, agent);
+	const tones = usePromptTones();
 	// A lead's latest run, as a chip that opens it, unless selecting.
 	const chip = picked === null ? chipOf(view, agent.id) : null;
 	// What the agent uses, past 1 GB, while memory grows, or while it's busy.
@@ -918,9 +925,10 @@ const AgentRow = ({
 			{tag ? <MacTag name={tag} /> : null}
 			{chip ? <RowRunChip chip={chip} /> : null}
 			{usage ? <Pill label={usage.text} tone={usage.hot ? "warn" : "plain"} /> : null}
-			{meta.kind === "input" ? (
-				<Pill label={t("Input")} tone="ready" />
-			) : (
+			{toDo > 0 ? <Pill label={toDoText(toDo)} accent={tones.action} /> : null}
+			{meta.kind === "input" && !onAction ? (
+				<Pill label={t("Input")} accent={tones.question} />
+			) : meta.kind === "input" ? null : (
 				<Text
 					style={[
 						styles.meta,

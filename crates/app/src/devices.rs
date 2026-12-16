@@ -567,7 +567,10 @@ impl LinkControl for LinkHandle {
 /// Starts the Mac's client on `runtime`, as [`start_client`] does.
 #[cfg(feature = "desktop")]
 pub fn client(runtime: &Handle, downloads: Option<PathBuf>, media: Option<PathBuf>) -> Client {
-    start_client(runtime, Client::new, downloads, None, media)
+    // Each hello names this computer, so an answer from here shows on
+    // other screens as done on it.
+    let make = || Client::new().named(maxhq_os::computer::name());
+    start_client(runtime, make, downloads, None, media)
 }
 
 /// Starts the client `make` gives on `runtime`, since it starts tasks.
@@ -1063,18 +1066,25 @@ impl<C: Connector> Devices<C> {
 
     /// Answers an approval or a question on the device of the agent that
     /// asked, with the pills in what you typed. An answer that came too
-    /// late comes back refused, with why.
+    /// late comes back as answered elsewhere, or refused with why. One to
+    /// a request that's no longer open, as Done anyway on an action that
+    /// went with its fallback, goes through `agent`, the one whose card it
+    /// is, when it's given.
     pub async fn answer(
         &self,
         event: AttentionId,
         answer: AttentionAnswer,
         refs: Vec<InlineRef>,
+        agent: Option<AgentId>,
     ) -> Result<ActionOutcome, CommandError> {
         let targets =
             self.core.view.read(
                 |merge| match merge.store().get(&EntityKey::Attention(event)) {
                     Some(Entity::Attention(found)) => agent_targets(merge, found.agent),
-                    _ => Err(gone("This request")),
+                    _ => match agent {
+                        Some(agent) => agent_targets(merge, agent),
+                        None => Err(gone("This request")),
+                    },
                 },
             )?;
         let key = IdempotencyKey::generate();
@@ -2998,13 +3008,24 @@ fn link_name(merge: &Merge, id: LinkId) -> String {
     }
 }
 
-/// An answer's result as an action's. An answer that lost comes back
-/// refused, with why in words a window shows.
+/// An answer's result as an action's. An answer that lost to another
+/// comes back saying where and when that one came from, and any other
+/// that didn't go through comes back refused, with why in words a window
+/// shows.
 fn answered(outcome: AnswerOutcome) -> ActionOutcome {
     let reason = match outcome {
         AnswerOutcome::Accepted => return ActionOutcome::Done,
         AnswerOutcome::Unknown => return ActionOutcome::Unknown,
-        AnswerOutcome::AlreadyAnswered { .. } => "Someone else answered first",
+        AnswerOutcome::AlreadyAnswered {
+            answered_at,
+            answered_on,
+            ..
+        } => {
+            return ActionOutcome::AnsweredElsewhere {
+                at: answered_at,
+                on: answered_on,
+            }
+        }
         AnswerOutcome::Expired => "This request expired before your answer arrived",
         AnswerOutcome::UnknownEvent => "The device no longer has this request",
         AnswerOutcome::Refused { reason } => return ActionOutcome::Refused { reason },
@@ -5060,7 +5081,7 @@ pub(crate) mod tests {
             text: "Like \u{FFFC}".into(),
         };
         assert_eq!(
-            block_on(h.devices.answer(q, like.clone(), vec![pill.clone()])),
+            block_on(h.devices.answer(q, like.clone(), vec![pill.clone()], None)),
             Ok(ActionOutcome::Done)
         );
         let calls = h.fake.calls();
@@ -5072,7 +5093,7 @@ pub(crate) mod tests {
                 if *answer == like && *refs == [pill.clone()]
         ));
         assert_eq!(
-            block_on(h.devices.answer(q, yes.clone(), Vec::new())),
+            block_on(h.devices.answer(q, yes.clone(), Vec::new(), None)),
             Ok(ActionOutcome::Done)
         );
         assert_eq!(went_through(&h), [nl.id]);
@@ -5080,19 +5101,47 @@ pub(crate) mod tests {
         h.fake.record().answer = Some(AnswerOutcome::AlreadyAnswered {
             answered_at: Timestamp(5),
             answered_by: ClientId::derive("phone"),
+            answered_on: Some("iPhone".into()),
         });
         assert_eq!(
-            block_on(h.devices.answer(q, yes.clone(), Vec::new())),
-            Ok(ActionOutcome::Refused {
-                reason: "Someone else answered first".into()
+            block_on(h.devices.answer(q, yes.clone(), Vec::new(), None)),
+            Ok(ActionOutcome::AnsweredElsewhere {
+                at: Timestamp(5),
+                on: Some("iPhone".into())
             })
         );
         assert_eq!(
             block_on(
                 h.devices
-                    .answer(AttentionId::derive("other"), yes, Vec::new())
+                    .answer(AttentionId::derive("other"), yes.clone(), Vec::new(), None)
             ),
             Err(gone("This request"))
+        );
+    }
+
+    #[test]
+    fn an_answer_to_a_request_that_closed_goes_through_its_agent() {
+        let (h, _, nl) = two_devices();
+        let went = AttentionId::derive("fell-back");
+        let done = AttentionAnswer::Text {
+            text: "done".into(),
+        };
+        // Done anyway on an action that went with its fallback: its event
+        // is gone, but its card names the agent, on nl.
+        assert_eq!(
+            block_on(
+                h.devices
+                    .answer(went, done.clone(), Vec::new(), Some(AgentId::derive("b")))
+            ),
+            Ok(ActionOutcome::Done)
+        );
+        assert_eq!(went_through(&h), [nl.id]);
+        assert_eq!(
+            block_on(
+                h.devices
+                    .answer(went, done, Vec::new(), Some(AgentId::derive("gone")))
+            ),
+            Err(gone("This agent"))
         );
     }
 

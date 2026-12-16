@@ -906,10 +906,7 @@ impl Manager {
             return if row.key == key {
                 AnswerOutcome::Accepted
             } else {
-                AnswerOutcome::AlreadyAnswered {
-                    answered_at: row.at,
-                    answered_by: row.by,
-                }
+                self.answered_first(row)
             };
         }
         if written.already {
@@ -919,6 +916,7 @@ impl Manager {
             return AnswerOutcome::AlreadyAnswered {
                 answered_at: self.clock.wall(),
                 answered_by: ClientId::derive("elsewhere"),
+                answered_on: None,
             };
         }
         if written.failed {

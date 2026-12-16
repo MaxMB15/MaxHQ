@@ -152,6 +152,7 @@ mod tests {
             summary: None,
             at: Timestamp(at),
             read_at: None,
+            restart: None,
         }
     }
 

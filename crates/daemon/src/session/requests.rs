@@ -649,16 +649,16 @@ impl Manager {
             .clients
             .get(&conn)
             .map_or_else(|| ClientId::derive("unknown"), |viewer| viewer.by);
+        // Named now, so an answer that loses to this one can say where it
+        // came from.
+        self.client_name(conn);
         let outcome = if self.is_action(event) {
             self.answer_action(conn, key, event, answer, by)
         } else if let Some(row) = self.answers.get(&event) {
             if row.key == key {
                 AnswerOutcome::Accepted
             } else {
-                AnswerOutcome::AlreadyAnswered {
-                    answered_at: row.at,
-                    answered_by: row.by,
-                }
+                self.answered_first(row)
             }
         } else if let Some(open) = self.attention.get(&event) {
             let agent = open.agent;

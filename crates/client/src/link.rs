@@ -162,6 +162,10 @@ pub(crate) struct Shared {
     pub client: ClientInfo,
     /// Sent in each hello, the same across reconnects.
     pub client_id: ClientId,
+    /// What the computer this client runs on is called, sent in each hello
+    /// so an answer it sends can be named on other screens. None for a
+    /// phone, which its devices know by its pairing.
+    pub device_name: Option<String>,
     /// The timings.
     pub timing: Timing,
     /// Where downloads land and uploads are staged.
@@ -2128,6 +2132,7 @@ async fn handshake(wire: &mut Wire, shared: &Shared) -> Result<ServerHello, Fail
             client: shared.client.clone(),
             client_id: shared.client_id,
             role: shared.role,
+            device_name: shared.device_name.clone(),
         }),
     );
     loop {

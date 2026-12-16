@@ -16,6 +16,7 @@ import { createUiStore } from "@maxhq/shared/ui/store";
 import { DEFAULT_BADGE_PREFS } from "@maxhq/shared/view/badge";
 
 import { NotificationBell } from "./notifications";
+import { RestartListHost } from "./restart-list";
 
 beforeEach(() => {
 	localStorage.clear();
@@ -242,5 +243,69 @@ describe("runs that wait for your review", () => {
 		fireEvent.click(await within(earlier).findByText(GATE_TITLE));
 		expect(openRunGateNow()).toBeNull();
 		expect(screen.queryByText("Settings open")).toBeNull();
+	});
+});
+
+describe("a device's restart", () => {
+	const REPORT = {
+		boot_id: "b2",
+		at: NOW - 60_000,
+		resumed: ["agent-weekly-report"],
+		stopped: ["agent-release"],
+	};
+
+	/** The mock source with a log holding the restart's notice. */
+	const source = () =>
+		Object.assign(mockSource({ now: () => NOW, tick: false }), {
+			listNotices: async () => ({
+				status: "ok" as const,
+				data: {
+					notices: [
+						{
+							id: 11,
+							device: "dev-devbox",
+							agent: null,
+							kind: "restart" as const,
+							title: "devbox",
+							project: null,
+							summary: "Restarted while 2 agents were busy. 1 waits for you.",
+							at: NOW - 60_000,
+							read_at: null,
+							restart: REPORT,
+						},
+					],
+					total: 1,
+					unread: 1,
+				},
+			}),
+		});
+
+	it("opens the list of the agents it cut off from Earlier, and a row opens its agent", async () => {
+		await act(async () => {
+			render(
+				<FixedNow value={NOW}>
+					<ServicesProvider source={source()} ui={createUiStore()}>
+						<NotificationBell />
+						<RestartListHost />
+						<SettingsProbe />
+					</ServicesProvider>
+				</FixedNow>
+			);
+		});
+		fireEvent.click(await screen.findByRole("button", { name: /needs? you$/ }));
+		const earlier = await screen.findByRole("region", { name: "Earlier" });
+		fireEvent.click(
+			await within(earlier).findByText("Restarted while 2 agents were busy. 1 waits for you.")
+		);
+		const list = await screen.findByRole("dialog");
+		expect(within(list).getByText("devbox restarted")).toBeInTheDocument();
+		const waiting = within(list).getByRole("region", { name: "Wait for you" });
+		const carrying = within(list).getByRole("region", { name: "Carry on" });
+		expect(within(waiting).getByText("Release checklist")).toBeInTheDocument();
+		expect(within(carrying).getByText("Weekly report page")).toBeInTheDocument();
+		expect(screen.queryByText("Settings open")).toBeNull();
+
+		fireEvent.click(within(waiting).getByRole("button", { name: "Release checklist" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 });

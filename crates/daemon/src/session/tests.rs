@@ -4105,3 +4105,73 @@ async fn a_pictures_preview_fills_in_after_its_item_and_stays() {
     let (_, third) = events(h.phone.timeline(agent).await);
     assert!(thumbnail_shown(&third[0]).is_some());
 }
+
+#[tokio::test]
+async fn an_answer_that_loses_names_the_phone_or_computer_the_first_came_from() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    let iphone = PhoneId::derive("iphone");
+    h.hub.apply([Change::Upsert {
+        value: Entity::Phone(maxhq_protocol::phones::Phone {
+            id: iphone,
+            device: device().id,
+            name: "iPhone".into(),
+            ssh_public: "ssh-ed25519 AAAA".into(),
+            push_public: "AAAA".into(),
+            paired_at: Timestamp(1),
+            push: Vec::new(),
+            service: None,
+            everything: true,
+        }),
+    }]);
+    let mut phone = Inbox::from_phone(&h.sessions, iphone);
+    let mut studio = Inbox {
+        client: h
+            .sessions
+            .app_client(ClientId::derive("studio"), Some(" studio-mac ".into())),
+        kept: Vec::new(),
+    };
+
+    // The phone answers first, so the Mac's answer names it.
+    let first = h.prompt(agent, "Run cargo test?");
+    h.ask(session, &first).await;
+    let key = IdempotencyKey::generate();
+    phone.send(answer(key, first.id));
+    assert_eq!(phone.answered(key).await, AnswerOutcome::Accepted);
+    let late = IdempotencyKey::generate();
+    studio.send(answer(late, first.id));
+    match studio.answered(late).await {
+        AnswerOutcome::AlreadyAnswered { answered_on, .. } => {
+            assert_eq!(answered_on.as_deref(), Some("iPhone"));
+        }
+        outcome => panic!("expected the phone's answer to win, got {outcome:?}"),
+    }
+
+    // The Mac answers first, so the phone's answer names the computer.
+    let second = h.prompt(agent, "Push to main?");
+    h.ask(session, &second).await;
+    let key = IdempotencyKey::generate();
+    studio.send(answer(key, second.id));
+    assert_eq!(studio.answered(key).await, AnswerOutcome::Accepted);
+    let late = IdempotencyKey::generate();
+    phone.send(answer(late, second.id));
+    match phone.answered(late).await {
+        AnswerOutcome::AlreadyAnswered { answered_on, .. } => {
+            assert_eq!(answered_on.as_deref(), Some("studio-mac"));
+        }
+        outcome => panic!("expected the Mac's answer to win, got {outcome:?}"),
+    }
+
+    // A client that names nothing is named by nothing.
+    let third = h.prompt(agent, "Tag the release?");
+    h.ask(session, &third).await;
+    let key = IdempotencyKey::generate();
+    h.phone.send(answer(key, third.id));
+    assert_eq!(h.phone.answered(key).await, AnswerOutcome::Accepted);
+    let late = IdempotencyKey::generate();
+    studio.send(answer(late, third.id));
+    match studio.answered(late).await {
+        AnswerOutcome::AlreadyAnswered { answered_on, .. } => assert_eq!(answered_on, None),
+        outcome => panic!("expected the first answer to win, got {outcome:?}"),
+    }
+}

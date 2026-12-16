@@ -355,6 +355,13 @@ pub fn run() {
             app.manage(updater::Updates::new(UpdatePrefs::load(&registry)));
             app.manage(ScreenOn::start(&registry));
             let view = View::new(emit, sender);
+            // A restart's report the app showed before you opened it again
+            // doesn't show twice.
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                view.remember_restarts(Box::new(maxhq_app::notify::RestartsFile::at(
+                    dir.join("restarts-shown.json"),
+                )));
+            }
             let downloads = app.path().download_dir().ok();
             let media = media_folder(app.handle());
             let mut client = devices::client(

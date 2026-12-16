@@ -205,6 +205,7 @@ impl<I: AsyncBufRead + Unpin, O: AsyncWrite + Unpin> Serving<I, O> {
             },
             client_id: self.client,
             role: ClientRole::Mcp,
+            device_name: None,
         });
         let auth = ClientMessage::AuthKey {
             key: signed_in,

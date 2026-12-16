@@ -402,6 +402,7 @@ pub async fn guest_ssh(
             },
             client_id: ClientId::generate(),
             role: ClientRole::App,
+            device_name: None,
         }))
         .await?;
     loop {

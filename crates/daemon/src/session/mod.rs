@@ -65,6 +65,7 @@ mod switch;
 mod take_over;
 mod timeline;
 mod tools;
+mod unprompted;
 mod user_sessions;
 pub mod vendors;
 mod workflow_env;
@@ -294,24 +295,37 @@ pub struct Sessions {
 
 impl Sessions {
     /// A new client of the manager, for a connection whose client said
-    /// hello as `by`.
+    /// hello as `by` and named no computer, as tests stand in for the app.
+    #[cfg(test)]
     pub fn client(&self, by: ClientId) -> Client {
-        self.join(by, true, None)
+        self.join(by, true, None, None)
+    }
+
+    /// A new client for the app's connection, which runs on the computer
+    /// called `name`, so an answer it sends can be named on other screens.
+    pub fn app_client(&self, by: ClientId, name: Option<String>) -> Client {
+        self.join(by, true, None, name)
     }
 
     /// A new client for a connection that only carries an agent's tool
     /// calls, so no person is behind what it sends.
     pub fn tool_client(&self, by: ClientId) -> Client {
-        self.join(by, false, None)
+        self.join(by, false, None, None)
     }
 
     /// A new client for a phone's connection. Its switch decides what the
     /// manager does for it.
     pub fn phone_client(&self, by: ClientId, phone: PhoneId) -> Client {
-        self.join(by, true, Some(phone))
+        self.join(by, true, Some(phone), None)
     }
 
-    fn join(&self, by: ClientId, person: bool, phone: Option<PhoneId>) -> Client {
+    fn join(
+        &self,
+        by: ClientId,
+        person: bool,
+        phone: Option<PhoneId>,
+        name: Option<String>,
+    ) -> Client {
         let conn = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel(CLIENT_BACKLOG);
         let _ = self.tx.send(Input::Join {
@@ -319,6 +333,7 @@ impl Sessions {
             by,
             person,
             phone,
+            name,
             tx,
         });
         Client {
@@ -577,6 +592,8 @@ enum Input {
         by: ClientId,
         person: bool,
         phone: Option<PhoneId>,
+        /// What the app's computer is called, as its hello said.
+        name: Option<String>,
         tx: mpsc::Sender<ServerMessage>,
     },
     /// A connection sent a message.
@@ -929,6 +946,9 @@ struct Manager {
     attention: HashMap<AttentionId, Open>,
     /// Answers already given.
     answers: HashMap<AttentionId, AnswerRow>,
+    /// What each client that connected since this run started runs on, so
+    /// an answer that lost can say where the first came from.
+    client_names: HashMap<ClientId, String>,
 
     /// Actions whose agent the manager creates once they finish.
     pending: HashMap<IdempotencyKey, Pending>,
@@ -1065,6 +1085,7 @@ impl Manager {
             finds: Finds::default(),
             attention: HashMap::new(),
             answers: HashMap::new(),
+            client_names: HashMap::new(),
             pending: HashMap::new(),
             internal: HashMap::new(),
             followups: HashMap::new(),
@@ -1270,10 +1291,15 @@ impl Manager {
                 by,
                 person,
                 phone,
+                name,
                 tx,
             } => {
-                self.clients
-                    .insert(conn, Viewer::new(by, person, phone, tx));
+                let mut viewer = Viewer::new(by, person, phone, tx);
+                viewer.name = name
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty());
+                self.clients.insert(conn, viewer);
+                self.client_name(conn);
             }
             Input::Message { conn, message } => self.message(conn, *message),
             Input::TerminalOpen {
@@ -1991,6 +2017,40 @@ impl Manager {
         let since = self.answers_since();
         self.answers.retain(|_, row| row.at >= since);
         self.answers.insert(event, row);
+    }
+
+    /// What the client on connection `conn` runs on, as you named it: the
+    /// phone's name, or the computer the app said hello from. It's kept by
+    /// the client's ID, so an answer that loses to this one later can name
+    /// it even once it has gone.
+    fn client_name(&mut self, conn: u64) -> Option<String> {
+        let viewer = self.clients.get(&conn)?;
+        let by = viewer.by;
+        let name = match viewer.phone {
+            Some(phone) => match self.hub.get(&EntityKey::Phone {
+                phone,
+                device: self.device,
+            }) {
+                Some(Entity::Phone(found)) => Some(found.name.trim().to_owned()),
+                _ => None,
+            },
+            None => viewer.name.clone(),
+        }
+        .filter(|name| !name.is_empty());
+        if let Some(name) = &name {
+            self.client_names.insert(by, name.clone());
+        }
+        name.or_else(|| self.client_names.get(&by).cloned())
+    }
+
+    /// Why an answer lost: the one that got there first, as `row` keeps
+    /// it, named by where it came from when this run knows.
+    fn answered_first(&self, row: &AnswerRow) -> maxhq_protocol::attention::AnswerOutcome {
+        maxhq_protocol::attention::AnswerOutcome::AlreadyAnswered {
+            answered_at: row.at,
+            answered_by: row.by,
+            answered_on: self.client_names.get(&row.by).cloned(),
+        }
     }
 
     /// Closes an attention event if it's open.

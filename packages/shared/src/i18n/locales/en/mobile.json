@@ -687,5 +687,6 @@
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your PC.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your computer.",
-	"Run you answered: {{title}}": "Run you answered: {{title}}"
+	"Run you answered: {{title}}": "Run you answered: {{title}}",
+	"Tells the agent you did it after all. It decides whether to switch.": "Tells the agent you did it after all. It decides whether to switch."
 }

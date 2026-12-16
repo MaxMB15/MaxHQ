@@ -16,11 +16,12 @@ import type {
 	Decided,
 	Question,
 	QuestionAnswer,
+	Timestamp,
 } from "../bindings";
 import { plainOf } from "../pills/answer";
 import { gitKey, isPlaced } from "../pills/draft";
 import type { InlineRef } from "../pills/wire";
-import { formatClock, sentence, showHidden } from "../status/format";
+import { formatAgo, formatClock, sentence, showHidden } from "../status/format";
 import { errorText } from "../timeline/store";
 
 const DENY =
@@ -210,8 +211,15 @@ export type SendState =
 	| { readonly state: "idle" }
 	| { readonly state: "sending" }
 	| { readonly state: "sent" }
-	/** Another answer got there first. */
-	| { readonly state: "late" }
+	/**
+	 * Another answer got there first: when it arrived, and what it came
+	 * from, such as "iPhone", when the device could say.
+	 */
+	| {
+			readonly state: "late";
+			readonly at?: Timestamp;
+			readonly on?: string | null;
+	  }
 	| { readonly state: "failed"; readonly message: string };
 
 /** Beside a password field, so an agent's request doesn't pass for the app's own. */
@@ -227,7 +235,28 @@ const LATE = new Set(["Someone else answered first", "The device no longer has t
 
 /** Whether an answer was turned away because another one got there first. */
 export const isLate = (result: ActionResult): boolean =>
-	result.status === "ok" && result.data.status === "refused" && LATE.has(result.data.reason);
+	result.status === "ok" &&
+	(result.data.status === "answered_elsewhere" ||
+		(result.data.status === "refused" && LATE.has(result.data.reason)));
+
+/** The late state an answer that lost comes to, with where and when the first came from. */
+export const lateOf = (result: ActionResult): SendState =>
+	result.status === "ok" && result.data.status === "answered_elsewhere"
+		? { state: "late", at: result.data.at, on: result.data.on ?? null }
+		: { state: "late" };
+
+/**
+ * What a card says once another answer got there first, such as "Answered
+ * on iPhone, 2 min ago", or "Already answered." when the device didn't say
+ * where or when.
+ */
+export const lateText = (state: SendState, now: Timestamp): string => {
+	if (state.state !== "late" || state.at === undefined) return `${t(ALREADY_ANSWERED)}.`;
+	const ago = formatAgo(state.at, now);
+	return state.on
+		? t("Answered on {{device}}, {{ago}}", { device: state.on, ago })
+		: t("Answered on another device, {{ago}}", { ago });
+};
 
 /** Why an answer didn't go through, or null when it did. */
 export const failureOf = (result: ActionResult): string | null => {
@@ -252,7 +281,7 @@ export const useSend = <A = AttentionAnswer>(
 			setState({ state: "sending" });
 			send(answer).then(
 				(result) => {
-					if (isLate(result)) return setState({ state: "late" });
+					if (isLate(result)) return setState(lateOf(result));
 					const failure = failureOf(result);
 					setState(failure ? { state: "failed", message: failure } : { state: "sent" });
 				},

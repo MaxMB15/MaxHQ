@@ -95,6 +95,13 @@ describe("an action's card", () => {
 		expect(endedDetail(end({}))).toBeNull();
 	});
 
+	it("names the device that answered first, when its device said", () => {
+		expect(answeredElsewhereText(end({ on: "iPhone" }), NOW)).toBe("Done on iPhone, 2 min ago");
+		expect(answeredElsewhereText(end({ state: "cant", on: "studio-mac" }), NOW)).toBe(
+			"Answered on studio-mac, 2 min ago"
+		);
+	});
+
 	it("says when another device answered first", () => {
 		expect(answeredElsewhereText(end({}), NOW)).toBe("Done on another device, 2 min ago");
 		expect(answeredElsewhereText(end({ state: "cant" }), NOW)).toBe(

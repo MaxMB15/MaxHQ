@@ -40,6 +40,8 @@ import { noticesOf } from "@/sidebar/notices";
 import { loadShelves, watchShelves } from "@/sidebar/open-shelves";
 import { watchPrefs } from "@/sidebar/prefs";
 import { showRunGate } from "@/sidebar/run-gate-store";
+import { showRestart } from "@/header/restart-list";
+import { restartClicked, restartOf } from "@maxhq/shared/notices/restart";
 import { watchAutoSettles } from "@maxhq/shared/ui/inbox-notice";
 import { watchHandOver } from "@maxhq/shared/workflow/hand-over";
 import { type UiActions, type UiState, type UiStore, createUiStore } from "@maxhq/shared/ui/store";
@@ -91,10 +93,19 @@ export const ServicesProvider = ({
 		let stop: (() => void) | undefined;
 		services.source
 			.onFocusAgent((agent) => {
+				const { view } = services.view.getState();
 				// A notification about a run that waits for your review names
 				// the run's gate where an agent would be, so it opens the card.
-				if (services.view.getState().view.tables.run_gate.has(agent)) {
+				if (view.tables.run_gate.has(agent)) {
 					showRunGate(services, agent);
+					return;
+				}
+				// One about a device's restart names the device, so it opens
+				// the list of the agents the restart cut off.
+				const device = restartClicked(view, agent);
+				if (device !== null) {
+					const shown = restartOf(view, device);
+					if (shown) showRestart(services, shown);
 					return;
 				}
 				openAgent(services, agent);

@@ -280,11 +280,11 @@ Sometimes an agent needs you to do something outside the chat: plug a phone into
 
 With the card focused, Enter is Done. An action on another machine names it, such as "On build-box", and one a sub-agent asked says which. After a reminder the card says when it reminded you and when the next one comes.
 
-In **Needs you**, actions come after the questions, one row per agent with its age, such as "To do · 12m", or "2 to do" when it asked for two. A new action's row pulses for its first 30 minutes, then stays still. An optional action's row shows the time left. The agent's own row gets a **To do** chip, even while it works on.
+In **Needs you**, actions come after the questions, one row per agent with its age, such as "To do · 12m", or "2 to do" when it asked for two. A new action's row pulses for its first 30 minutes, then stays still. An optional action's row shows the time left. The agent's own row gets a **To do** chip, on your computer and your phone, even while it works on, and the badge counts it until you put the action off.
 
 While an agent waits on an action, a strip above its composer says so, with **Go to the action**. A message you send goes in at once as a new turn, and the action stays open, so the composer offers no Send now.
 
-Once an action ends, its card folds to one line, such as "Done: Plug your iPhone into this Mac · MaxHQ saw an iPhone 16 Pro on USB". If your answer arrives after one from another device, the card says so, such as "Done on another device, 2 min ago".
+Once an action ends, its card folds to one line, such as "Done: Plug your iPhone into this Mac · MaxHQ saw an iPhone 16 Pro on USB". If your answer arrives after one from another device, the card says where that one came from, such as "Done on iPhone, 2 min ago". A question or an approval you answered too late says the same, such as "Answered on studio-mac, 2 min ago". In the bell, an action's row names it, such as "To do: Plug your iPhone into this Mac".
 
 Most actions are required: the agent ends its turn and waits, which costs nothing, and MaxHQ wakes it when you act. If you type a value within a minute of the ask, it lands in the same turn. A required action reminds you after 30 minutes and after 4 hours. If nobody does it within 3 days, it closes quietly, and the agent hears with your next message.
 

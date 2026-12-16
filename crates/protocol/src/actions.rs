@@ -223,6 +223,13 @@ pub struct ActionEnd {
     /// The client whose answer ended it, if one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<ClientId>,
+    /// What that client runs on, as you named it: a phone's name, or the
+    /// computer the app runs on, so a card can say "Done on iPhone". None
+    /// when no answer ended it, `maxd` couldn't name the client, or a
+    /// `maxd` from before [`crate::message::ANSWERED_ON_SINCE`] ended it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub on: Option<String>,
     /// Your note with Done, or your reason with Can't do this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,

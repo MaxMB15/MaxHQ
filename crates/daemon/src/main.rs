@@ -1628,6 +1628,7 @@ async fn wind_down(stream: &mut LocalStream, window: Duration) -> io::Result<Act
         },
         client_id: ClientId::generate(),
         role: ClientRole::App,
+        device_name: None,
     });
     let ask = ClientMessage::WindDown {
         key,

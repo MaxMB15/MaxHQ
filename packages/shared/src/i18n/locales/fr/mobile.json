@@ -709,5 +709,6 @@
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "Pour te connecter avec un jeton que tu as créé, ou pour faire confiance à ton propre certificat CA, utilise les Réglages de ton Mac.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "Pour te connecter avec un jeton que tu as créé, ou pour faire confiance à ton propre certificat CA, utilise les Réglages de ton PC.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "Pour te connecter avec un jeton que tu as créé, ou pour faire confiance à ton propre certificat CA, utilise les Réglages de ton ordinateur.",
-	"Run you answered: {{title}}": "Exécution à laquelle tu as répondu : {{title}}"
+	"Run you answered: {{title}}": "Exécution à laquelle tu as répondu : {{title}}",
+	"Tells the agent you did it after all. It decides whether to switch.": "Indique à l'agent que vous l'avez fait finalement. Il décide s'il change de voie."
 }

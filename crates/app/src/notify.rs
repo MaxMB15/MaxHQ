@@ -13,7 +13,8 @@
 //! keeps its rules whatever they say, so an alert you turned off still
 //! counts as shown and still gets taken off screen when its state clears.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use maxhq_core::store::Store;
 use maxhq_protocol::ids::AgentId;
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 pub use maxhq_core::notify::{
-    place, title, Alert, Notification, NotificationSender, Notifier, Panes,
+    place, title, Alert, Notification, NotificationSender, Notifier, Panes, RestartsShown,
 };
 
 use crate::registry::{Queued, Registry, RegistryError};
@@ -261,6 +262,57 @@ impl NotificationSender for LogSender {
     fn remove_all(&self) {}
 }
 
+/// How many restart reports [`RestartsFile`] keeps, the newest. Each
+/// device makes one at most each time it starts, and only a fresh one
+/// could show again.
+const RESTARTS_KEPT: usize = 32;
+
+/// The restart reports this app showed, kept in a file so a run that
+/// starts soon after a device restarted, as when you quit and open the app
+/// again, doesn't show the same one twice. A file that won't read counts
+/// as none shown.
+pub struct RestartsFile {
+    path: PathBuf,
+    kept: Mutex<Vec<String>>,
+}
+
+impl RestartsFile {
+    /// The memory kept at `path`.
+    pub fn at(path: PathBuf) -> Self {
+        let kept = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
+            .unwrap_or_default();
+        Self {
+            path,
+            kept: Mutex::new(kept),
+        }
+    }
+}
+
+impl RestartsShown for RestartsFile {
+    fn shown(&self, id: &str) -> bool {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.iter().any(|shown| shown == id)
+    }
+
+    fn note(&self, id: &str) {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.retain(|shown| shown != id);
+        kept.push(id.to_owned());
+        let over = kept.len().saturating_sub(RESTARTS_KEPT);
+        kept.drain(..over);
+        let written = serde_json::to_vec(&*kept)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| {
+                maxhq_core::fs::write_atomic(&self.path, &bytes, maxhq_core::fs::Atomic::PLAIN)
+            });
+        if let Err(error) = written {
+            tracing::warn!(%error, "couldn't keep the restart reports shown");
+        }
+    }
+}
+
 /// Says that `device` refused a change the outbox held for it, and why.
 /// The change is already off the agent by then, so nothing clears this
 /// one but you.
@@ -317,6 +369,41 @@ fn undone(change: &InboxChange, title: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     pub(crate) use maxhq_core::notify::testing::{FakeSender, Sent};
+
+    /// A new empty folder of its own under the system's temporary one.
+    fn scratch() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "maxhq-restarts-{}",
+            maxhq_protocol::ids::IdempotencyKey::generate().0
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_restart_reports_shown_last_across_runs_and_keep_the_newest() {
+        let path = scratch().join("restarts-shown.json");
+        let shown = super::RestartsFile::at(path.clone());
+        assert!(!shown.shown("restart:a:b1"));
+        shown.note("restart:a:b1");
+        assert!(shown.shown("restart:a:b1"));
+        // The next run reads what this one noted.
+        let again = super::RestartsFile::at(path.clone());
+        assert!(again.shown("restart:a:b1"));
+        for boot in 0..super::RESTARTS_KEPT {
+            again.note(&format!("restart:a:n{boot}"));
+        }
+        let last = super::RestartsFile::at(path);
+        assert!(!last.shown("restart:a:b1"), "the oldest went");
+        assert!(last.shown(&format!("restart:a:n{}", super::RESTARTS_KEPT - 1)));
+    }
+
+    #[test]
+    fn a_restarts_file_that_wont_read_counts_as_none_shown() {
+        let path = scratch().join("restarts-shown.json");
+        std::fs::write(&path, b"not json").unwrap();
+        assert!(!super::RestartsFile::at(path).shown("restart:a:b1"));
+    }
 
     use super::*;
     use maxhq_protocol::ids::{AgentId, BootId, DeviceId, ProjectId, WorkspaceId};
