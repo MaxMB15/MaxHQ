@@ -90,6 +90,10 @@ export type Screens = {
 	ProjectSettings: { readonly project: ProjectId };
 	/** An agent's details: its context window, branch, who started it, and what it may run. */
 	AgentInfo: { readonly agent: AgentId };
+	/** What changed in an agent's git checkout: the files, each opening its diff. */
+	Changes: { readonly agent: AgentId };
+	/** One changed file's diff, by its path from the checkout's root. */
+	ChangedFile: { readonly agent: AgentId; readonly path: string };
 	/** The form that moves an agent to another device. */
 	MoveAgent: { readonly agent: AgentId };
 	/** The ports an agent's workspace listens on and the processes it left running. */

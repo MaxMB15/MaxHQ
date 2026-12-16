@@ -27,6 +27,7 @@ import {
 	trimEnd,
 	withExcerpts,
 } from "@maxhq/shared/pills/draft";
+import { type FieldEdit, replaceMarked } from "@maxhq/shared/pills/text-field";
 
 /** What the box holds: the text with its pills, and the files in the strip by key. */
 export type PhoneDraft = {
@@ -96,6 +97,18 @@ export const withRestored = (restored: PhoneDraft, current: PhoneDraft): PhoneDr
 		]),
 		loose,
 	};
+};
+
+/**
+ * Text another screen sends, such as comments on the agent's changes, after
+ * what the box holds, with an empty line between. Blank lines already at the
+ * end are part of that.
+ */
+export const withAppended = (segments: readonly Segment[], text: string): FieldEdit => {
+	const all = markedText(segments);
+	const kept = all.trimEnd();
+	const gap = kept === "" ? "" : "\n\n";
+	return replaceMarked(segments, kept.length, all.length, [{ type: "text", text: gap + text }]);
 };
 
 /** A queued message as it goes to the agent again, such as when it steers. */

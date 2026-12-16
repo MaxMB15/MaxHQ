@@ -8,12 +8,22 @@
 // both sides of it, so the colors stay right across added and removed
 // lines. It shows the first lines with a button for more, a page at a time,
 // so a long patch keeps the feed quick, and names each file when there are
-// several. The hunks already shown stay as they are when more shows.
+// several. The hunks already shown stay as they are when more shows. The
+// Changes screen draws a file's chunks in a list of its own, where a hold on
+// a line writes a comment.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
-import { Fragment, memo, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Fragment, memo, type ReactNode, useMemo, useRef, useState } from "react";
+import {
+	type GestureResponderEvent,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text,
+	View,
+	type ViewStyle,
+} from "react-native";
 
 import { extensionOf } from "@maxhq/shared/agent-view/viewer-files";
 import type { FileEdit } from "@maxhq/shared/bindings";
@@ -30,6 +40,7 @@ import {
 } from "@maxhq/shared/timeline/diff";
 
 import { color, font, radius, size, tint } from "../../theme";
+import { lineAt } from "../changes/lines";
 import { type Language, languageOf, tokenStyle, useHighlight } from "../../ui/highlight";
 
 /** Lines added and removed, such as "+3 −1", as the desktop shows them. */
@@ -55,18 +66,85 @@ const BLOCK = 100;
 
 const SIGN: Record<PatchLine["type"], string> = { hunk: "", add: "+", remove: "-", context: " " };
 
+/** What a hold or a tap on a patch's lines does, and the lines that have a comment. */
+export type PatchPick = {
+	/** The lines with a comment on them. */
+	readonly marked: ReadonlySet<PatchLine>;
+	/** Hears a hold on a line, or a run's first and last line from VoiceOver or TalkBack. */
+	readonly onHold: (first: PatchLine, last: PatchLine) => void;
+	readonly onTap: (line: PatchLine) => void;
+};
+
+/**
+ * A run whose lines take a hold. Its text can't be selected, since that's a
+ * hold too. No line wraps, so each is an equal share of the run's height.
+ */
+const PickedRun = ({
+	lines,
+	type,
+	pick,
+	children,
+}: {
+	lines: readonly PatchLine[];
+	type: PatchLine["type"];
+	pick: PatchPick;
+	children: ReactNode;
+}) => {
+	const { t } = useI18n();
+	const height = useRef(0);
+	const at = (event: GestureResponderEvent): PatchLine =>
+		lines[lineAt(event.nativeEvent.locationY, height.current, lines.length)]!;
+	const share = 100 / lines.length;
+	return (
+		<Pressable
+			onLayout={(event) => {
+				height.current = event.nativeEvent.layout.height;
+			}}
+			onPress={(event) => pick.onTap(at(event))}
+			onLongPress={(event) => {
+				const line = at(event);
+				pick.onHold(line, line);
+			}}
+			accessibilityActions={[{ name: "comment", label: t("Comment") }]}
+			onAccessibilityAction={({ nativeEvent }) => {
+				if (nativeEvent.actionName === "comment") pick.onHold(lines[0]!, lines.at(-1)!);
+			}}
+			style={RUN[type]}
+		>
+			{lines.map((line, i) =>
+				pick.marked.has(line) ? (
+					<View
+						key={i}
+						pointerEvents="none"
+						style={[styles.marked, { top: `${i * share}%`, height: `${share}%` }]}
+					/>
+				) : null
+			)}
+			{/* The touch stays the run's own, so its place counts from the run's top. */}
+			<View pointerEvents="none">{children}</View>
+		</Pressable>
+	);
+};
+
+type ChunkProps = {
+	lines: readonly PatchLine[];
+	lang: Language | null;
+	/** Set where the lines take comments. */
+	pick?: PatchPick;
+};
+
 /** One hunk, or part of a long one, in runs of lines of one kind. */
-const Chunk = memo(({ lines, lang }: { lines: readonly PatchLine[]; lang: Language | null }) => {
+export const PatchChunk = memo(({ lines, lang, pick }: ChunkProps) => {
 	const sides = useMemo(() => patchSides(lines), [lines]);
 	const before = useHighlight(sides.old ?? "", lang, sides.old !== null);
 	const after = useHighlight(sides.new ?? "", lang, sides.new !== null);
 	const runs = useMemo(() => patchRuns(lines, BLOCK), [lines]);
 	return (
 		<>
-			{runs.map(({ type, start, end }) => (
-				// A run's place in its chunk is its identity, as the chunk never changes.
-				<View key={start} style={RUN[type]}>
-					<Text selectable style={[styles.code, LINE[type]]}>
+			{runs.map(({ type, start, end }) => {
+				const picks = type === "hunk" ? undefined : pick;
+				const text = (
+					<Text selectable={!picks} style={[styles.code, LINE[type]]}>
 						{lines.slice(start, end).map((line, i) => {
 							const spot = sides.spots[start + i];
 							const tokens =
@@ -89,12 +167,22 @@ const Chunk = memo(({ lines, lang }: { lines: readonly PatchLine[]; lang: Langua
 							);
 						})}
 					</Text>
-				</View>
-			))}
+				);
+				// A run's place in its chunk is its identity, as the chunk never changes.
+				return picks ? (
+					<PickedRun key={start} lines={lines.slice(start, end)} type={type} pick={picks}>
+						{text}
+					</PickedRun>
+				) : (
+					<View key={start} style={RUN[type]}>
+						{text}
+					</View>
+				);
+			})}
 		</>
 	);
 });
-Chunk.displayName = "PatchChunk";
+PatchChunk.displayName = "PatchChunk";
 
 /** One file's patch, chunk by chunk. */
 const FileLines = memo(
@@ -109,7 +197,7 @@ const FileLines = memo(
 				<View style={styles.lines}>
 					{chunks.map((chunk, i) => (
 						// Chunks have no identity but their place in the patch.
-						<Chunk key={i} lines={chunk} lang={lang} />
+						<PatchChunk key={i} lines={chunk} lang={lang} />
 					))}
 				</View>
 			</ScrollView>
@@ -199,6 +287,12 @@ const styles = StyleSheet.create({
 	lines: { flexGrow: 1 },
 	code: { fontFamily: font.mono, fontSize: size.tiny, lineHeight: 17 },
 	note: { paddingHorizontal: 10, color: color.mutedForeground, fontSize: size.tiny },
+	marked: {
+		position: "absolute",
+		left: 0,
+		right: 0,
+		backgroundColor: tint(color.primary, 0.28),
+	},
 	more: {
 		alignSelf: "flex-start",
 		minHeight: 28,

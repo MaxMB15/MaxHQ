@@ -280,8 +280,11 @@ export const goneAgents = (before: ViewState, after: ViewState): AgentId[] => {
 	return [...was.keys()].filter((agent) => !is.has(agent));
 };
 
-/** Drops an agent's draft once the view loses the agent. Returns the way to stop. */
-export const dropGoneDrafts = (view: ViewStore, drafts: SavedDrafts): (() => void) =>
+/**
+ * Drops an agent's draft once the view loses the agent, or what else is kept
+ * by agent, such as its comments. Returns the way to stop.
+ */
+export const dropGoneDrafts = (view: ViewStore, drafts: Pick<SavedDrafts, "drop">): (() => void) =>
 	view.subscribe((state, previous) => {
 		const gone = goneAgents(previous.view, state.view);
 		if (gone.length > 0) drafts.drop(gone);

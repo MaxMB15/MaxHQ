@@ -7,7 +7,8 @@
 // same sheet and its effort level on a slider in a small dialog, as the
 // desktop's composer does (control-pages.tsx, which the phone's composer
 // opens too), links a pull request to it in a sheet, opens its
-// details, its sub-agents and its ports and processes, copies its session
+// details, what changed in its checkout, its sub-agents and its ports and
+// processes, copies its session
 // ID and exports the conversation from a page of its own, opens its agent
 // access and the Move screen, and stops it or deletes one MaxHQ holds after
 // asking on a confirm card. The screen goes back to the agents once it's
@@ -23,10 +24,12 @@ import { useState } from "react";
 
 import { STOP_AGENT } from "@maxhq/shared/agent-view/controls";
 import type { Agent, Permission } from "@maxhq/shared/bindings";
+import { changedCount } from "@maxhq/shared/changes/look";
 import { deleteAgents, deleteQuestion } from "@maxhq/shared/ui/delete-agents";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import type { Screens } from "../../navigation";
+import { readAgain, useAgentChanges } from "../changes";
 import { LinkPullSheet } from "../pulls";
 import { agentForge } from "../pulls/pulls";
 import { useServices, useView } from "../../services";
@@ -85,6 +88,7 @@ export const AgentMore = ({
 	const title = useShownTitle(agent);
 	const controls = useControlPages(agent);
 	const { run } = controls;
+	const changes = useAgentChanges(agent.id);
 
 	const remove = async () => {
 		const { deleted, failures } = await deleteAgents(source, [agent]);
@@ -123,6 +127,7 @@ export const AgentMore = ({
 			effort: go(() => controls.open("effort")),
 			link: go(() => setLinking(true)),
 			details: go(() => navigation.navigate("AgentInfo", { agent: now.id })),
+			changes: go(() => navigation.navigate("Changes", { agent: now.id })),
 			subAgents: go(() => navigation.navigate("SubAgents", { agent: now.id })),
 			running: go(() => navigation.navigate("Running", { agent: now.id })),
 			usage: go(() => navigation.navigate("AgentLimits", { agent: now.id })),
@@ -132,7 +137,11 @@ export const AgentMore = ({
 			stop: go(confirmStop),
 			delete: go(confirmDelete),
 		};
-		showSheet(morePage(view, now, title, picks, Date.now()));
+		const page = () =>
+			morePage(view, now, title, picks, Date.now(), changedCount(changes.store.getState()));
+		const renew = showSheet(page());
+		// The count from the last read shows until this one is in.
+		void readAgain(changes).then(() => renew(page()));
 	};
 
 	return (

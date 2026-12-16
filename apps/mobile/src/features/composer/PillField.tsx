@@ -61,6 +61,7 @@ import { useStore } from "zustand";
 
 import { useServices, useView } from "../../services";
 import { color, tint } from "../../theme";
+import { withAppended } from "./draft";
 import { SuggestionList } from "./SuggestionList";
 
 /** The notes a field's `@` menu finds: all, with `own`'s first, or only `own`'s. */
@@ -108,6 +109,8 @@ export type PillField = {
 	readonly menu: ReactNode;
 	/** Puts segments in at the caret, or at the end before the field had one. */
 	readonly insert: (segments: readonly Segment[]) => void;
+	/** Puts text after everything else, with an empty line between, and the caret after it. */
+	readonly append: (text: string) => void;
 	/** Keeps the word at the end of `segments` shut, as after the draft was set anew. */
 	readonly shutAt: (segments: readonly Segment[]) => void;
 };
@@ -289,6 +292,11 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 		place(replaceMarked(current, offset, offset, inserted));
 	};
 
+	const shutAt = (next: readonly Segment[]) => {
+		const text = markedText(next);
+		setDismissed(menuWord(text, text.length));
+	};
+
 	return {
 		input: {
 			// One Text holds every run, so an empty draft still empties the field.
@@ -326,10 +334,13 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 			/>
 		),
 		insert,
-		shutAt: (next) => {
-			const text = markedText(next);
-			setDismissed(menuWord(text, text.length));
+		append: (text) => {
+			const edit = withAppended(latest.current.segments, text);
+			place(edit);
+			// A comment that ends in a word such as `#12` opens no menu.
+			shutAt(edit.segments);
 		},
+		shutAt,
 	};
 };
 

@@ -24,6 +24,7 @@ import { color, font, size, tint } from "../../theme";
 import { languageOf, type Lines, tokenStyle, useHighlight } from "../../ui/highlight";
 import {
 	BLOCK,
+	codeWidth,
 	type LineBlock,
 	lineBlocks,
 	scrollTo,
@@ -37,9 +38,6 @@ const PAD = 8;
 
 /** Space each side of the line numbers, and after the code. */
 const GUTTER_PAD = 12;
-
-// A monospaced character's width for each point of its size, as Menlo has it.
-const ADVANCE = 0.602;
 
 // The largest text size the list follows, so a line keeps the height the list counts on.
 const MOST_SCALE = 2;
@@ -149,7 +147,7 @@ export const CodeLines = ({
 		return {
 			fontSize,
 			lineHeight: Math.round(18 * scale),
-			gutter: Math.ceil(String(lines.length).length * fontSize * ADVANCE) + GUTTER_PAD * 2,
+			gutter: codeWidth(String(lines.length).length, fontSize) + GUTTER_PAD * 2,
 		};
 	}, [fontScale, lines.length]);
 	const lang = languageOf(extensionOf(path));
@@ -158,10 +156,7 @@ export const CodeLines = ({
 	const blocks = useMemo(() => lineBlocks(lines, colors), [lines, colors]);
 	const wide = useMemo(() => widestLine(lines), [lines]);
 	// The least the list is wide. It grows past this for a line wider than counted.
-	const width = Math.max(
-		screen,
-		metrics.gutter + Math.ceil(wide * metrics.fontSize * ADVANCE) + GUTTER_PAD
-	);
+	const width = Math.max(screen, metrics.gutter + codeWidth(wide, metrics.fontSize) + GUTTER_PAD);
 
 	// Each ask to show a line scrolls it a third of the way down and marks it.
 	useEffect(() => {

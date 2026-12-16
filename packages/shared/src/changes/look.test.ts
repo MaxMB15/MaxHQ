@@ -6,8 +6,23 @@ import { describe, expect, it, vi } from "vitest";
 import type { TimelineItem } from "../bindings";
 import { EMPTY_TIMELINE } from "../timeline/apply";
 import { createTimelineStore } from "../timeline/store";
-import { turnEnded, watchFileChanges } from "./follow";
-import { changeStatus, comparedWith, filesText, nothingChanged, standing } from "./look";
+import { agent, entities } from "../test/build";
+import { applySnapshot } from "../view/replica";
+import { createViewStore } from "../view/store";
+import { readMockChanges } from "../data/mock-changes";
+import { turnEnded, watchFileChanges, watchTurnEnds } from "./follow";
+import {
+	changedCount,
+	changesNote,
+	changeStatus,
+	comparedWith,
+	emptyPatchText,
+	filesText,
+	headText,
+	nothingChanged,
+	pickedBase,
+	standing,
+} from "./look";
 import { trustIn } from "./trust";
 
 describe("standing", () => {
@@ -54,6 +69,95 @@ describe("the words", () => {
 			"This branch adds nothing to origin/main."
 		);
 		expect(nothingChanged({ kind: "uncommitted" }, null)).toBe("Everything is committed.");
+	});
+});
+
+describe("headText and pickedBase", () => {
+	it("name the branch, or the commit without one", () => {
+		expect(headText({ branch: "fix-login", head: "h1" })).toBe("fix-login");
+		expect(headText({ branch: null, head: "0123456789abcdef" })).toBe("At commit 01234567");
+		expect(headText({ branch: null, head: null })).toBe("No branch");
+	});
+
+	it("take the picked base, then the one the device chose, then the likeliest", () => {
+		const bases = ["origin/main", "origin/dev"];
+		const branch = { kind: "branch", base: null } as const;
+		expect(pickedBase({ kind: "uncommitted" }, { base: null, bases })).toBeNull();
+		expect(pickedBase({ ...branch, base: "origin/dev" }, null)).toBe("origin/dev");
+		expect(pickedBase(branch, { base: "origin/dev", bases })).toBe("origin/dev");
+		expect(pickedBase(branch, { base: null, bases })).toBe("origin/main");
+		expect(pickedBase(branch, { base: null, bases: [] })).toBeNull();
+	});
+});
+
+describe("changesNote", () => {
+	const of = { kind: "uncommitted" } as const;
+	const at = { of, shownOf: of, shown: null, error: null };
+	const read = readMockChanges({ of, part: { kind: "files" }, trusted: null });
+	if (read.kind !== "files") throw new Error("no files");
+
+	it("says it's reading, or why it couldn't", () => {
+		expect(changesNote(at, "devbox")).toEqual({ text: "Reading the changes…", retry: false });
+		expect(changesNote({ ...at, error: "No answer." }, "devbox")).toEqual({
+			text: "No answer.",
+			retry: true,
+		});
+		expect(changesNote({ ...at, shown: { kind: "too_old" } }, "devbox")?.text).toBe(
+			"Showing changes needs a newer maxd on devbox."
+		);
+		expect(changesNote({ ...at, shown: { kind: "no_checkout" } }, "devbox")?.retry).toBe(true);
+	});
+
+	it("says when nothing changed, and leaves files and the settings to the view", () => {
+		const empty = { ...read.changes, files: [], files_total: 0 };
+		expect(changesNote({ ...at, shown: { kind: "files", changes: empty } }, "devbox")).toEqual({
+			text: "Everything is committed.",
+			retry: false,
+		});
+		expect(changesNote({ ...at, shown: read }, "devbox")).toBeNull();
+		const asks = { kind: "needs_trust", settings: ["a = b"], token: "t" } as const;
+		expect(changesNote({ ...at, shown: asks }, "devbox")).toBeNull();
+		expect(changedCount({ shown: read })).toBe(read.changes.files_total);
+		expect(changedCount({ shown: asks })).toBe(0);
+	});
+
+	it("says why a patch has no lines", () => {
+		expect(emptyPatchText({ status: "added", from: null })).toBe("This file is empty.");
+		expect(emptyPatchText({ status: "renamed", from: "a" })).toBe(
+			"Moved without other changes."
+		);
+		expect(emptyPatchText({ status: "modified", from: null })).toBe(
+			"Its contents are the same."
+		);
+	});
+});
+
+describe("watchTurnEnds", () => {
+	it("hears this agent's turns end until it's stopped", () => {
+		const view = createViewStore();
+		const show = (a: "busy" | "idle", b: "busy" | "idle") =>
+			view.setState({
+				view: applySnapshot({
+					seq: 1,
+					entities: entities({
+						agents: [
+							agent({ id: "a", activity: { state: a } as never }),
+							agent({ id: "b", activity: { state: b } as never }),
+						],
+					}),
+				}),
+			});
+		const ended = vi.fn();
+		show("busy", "busy");
+		const stop = watchTurnEnds(view, "a", ended);
+		show("busy", "idle");
+		expect(ended).not.toHaveBeenCalled();
+		show("idle", "idle");
+		expect(ended).toHaveBeenCalledTimes(1);
+		show("busy", "idle");
+		stop();
+		show("idle", "idle");
+		expect(ended).toHaveBeenCalledTimes(1);
 	});
 });
 

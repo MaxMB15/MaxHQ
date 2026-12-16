@@ -55,6 +55,30 @@ describe("the sheet", () => {
 		expect(run).toHaveBeenCalledOnce();
 	});
 
+	it("takes a newer first page while it's open, under a page opened on it", () => {
+		const run = vi.fn();
+		const first = (value: string): SheetPage => ({
+			title: "More",
+			sections: [{ choices: [{ label: "Changes", value, pick: run }] }],
+		});
+		const renew = showSheet(first("1 file"));
+		renew(first("2 files"));
+		expect(page()).toEqual(first("2 files"));
+		pick({ label: "Deeper", page: () => ({ title: "Deeper", sections: [] }) });
+		renew(first("3 files"));
+		expect(titles()).toEqual(["More", "Deeper"]);
+		back();
+		expect(page()).toEqual(first("3 files"));
+		// One on its way out, or another sheet in its place, stays as it is.
+		dismiss();
+		renew(first("4 files"));
+		expect(page()).toEqual(first("3 files"));
+		closed();
+		ask("Other", []);
+		renew(first("5 files"));
+		expect(titles()).toEqual(["Other"]);
+	});
+
 	it("opens the next sheet when a pick asks again", () => {
 		const next = [{ label: "Deeper", pick: vi.fn() }];
 		ask("Title", [{ label: "More", pick: () => ask("Next", next) }]);

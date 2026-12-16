@@ -687,5 +687,9 @@
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "Um dich mit einem selbst erstellten Token anzumelden oder einem eigenen CA-Zertifikat zu vertrauen, nutze die Einstellungen auf deinem Mac.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "Um dich mit einem selbst erstellten Token anzumelden oder einem eigenen CA-Zertifikat zu vertrauen, nutze die Einstellungen auf deinem PC.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "Um dich mit einem selbst erstellten Token anzumelden oder einem eigenen CA-Zertifikat zu vertrauen, nutze die Einstellungen auf deinem Computer.",
-	"Run you answered: {{title}}": "Lauf, den du beantwortet hast: {{title}}"
+	"Run you answered: {{title}}": "Lauf, den du beantwortet hast: {{title}}",
+	"Hold a line to comment on it.": "Halte eine Zeile gedrückt, um sie zu kommentieren.",
+	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Oder stimme ihnen in MaxHQ auf dem Mac zu und sieh dir die Änderungen dort an.",
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Oder stimme ihnen in MaxHQ auf dem PC zu und sieh dir die Änderungen dort an.",
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Oder stimme ihnen in MaxHQ auf dem Computer zu und sieh dir die Änderungen dort an."
 }
