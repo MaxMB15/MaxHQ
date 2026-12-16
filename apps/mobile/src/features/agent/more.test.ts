@@ -209,6 +209,7 @@ describe("the More sheet", () => {
 			"Model",
 			"Link a pull request",
 			"Details",
+			"Changes",
 			"Ports and processes",
 			"Copy and export",
 			"Agent access",
@@ -223,6 +224,7 @@ describe("the More sheet", () => {
 			"rename",
 			"link",
 			"details",
+			"changes",
 			"running",
 			"copyOut",
 			"access",
@@ -312,6 +314,7 @@ describe("the More sheet", () => {
 			"model",
 			"link",
 			"details",
+			"changes",
 			"running",
 			"copyOut",
 			"access",
@@ -476,7 +479,7 @@ describe("the More page", () => {
 		]);
 		expect(page.sections.map((s) => s.choices.map((c) => c.label))).toEqual([
 			["Permission", "Model"],
-			["Ports and processes", "Agent access"],
+			["Changes", "Ports and processes", "Agent access"],
 			["Link a pull request", "Copy and export", "Move to…"],
 			["Stop agent", "Delete agent"],
 		]);
@@ -510,6 +513,17 @@ describe("the More page", () => {
 		expect(copyOut.page?.().title).toBe("Copy and export");
 	});
 
+	it("says how many files changed once that's read", () => {
+		const { view, agent: target } = controls();
+		const changes = (files?: number) =>
+			rows(morePage(view, target, "x", plainPicks([]), NOW, files)).find(
+				(c) => c.label === "Changes"
+			);
+		expect(changes()?.value).toBeUndefined();
+		expect(changes(1)?.value).toBe("1 file");
+		expect(changes(2_000)?.value).toBe("2,000 files");
+	});
+
 	it("leaves out the groups an agent it watches has nothing in", () => {
 		const { view, agent: target } = controls({
 			control: "observed",
@@ -520,7 +534,7 @@ describe("the More page", () => {
 		const page = morePage(view, target, "Watched", plainPicks([]), NOW);
 		expect(page.subtitle).toBe("Idle · devbox");
 		expect(page.sections.map((s) => s.choices.map((c) => c.label))).toEqual([
-			["Ports and processes", "Agent access"],
+			["Changes", "Ports and processes", "Agent access"],
 			["Link a pull request", "Copy and export"],
 		]);
 	});

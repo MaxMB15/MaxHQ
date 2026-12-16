@@ -26,6 +26,7 @@ import { AgentLimitsScreen } from "./features/agent/AgentLimitsScreen";
 import { RunningScreen } from "./features/agent/RunningScreen";
 import { SubAgentsScreen } from "./features/agent/SubAgentsScreen";
 import { PromptAlerts } from "./features/attention/PromptAlerts";
+import { ChangedFileScreen, ChangesScreen } from "./features/changes";
 import { DeviceScreen } from "./features/devices/DeviceScreen";
 import { DevicesScreen } from "./features/devices/DevicesScreen";
 import { LicensesScreen } from "./features/devices/LicensesScreen";
@@ -95,7 +96,9 @@ const SCREEN = {
 
 // maxhq://agent/<id> opens an agent, and ?attention=<id> scrolls to that
 // prompt. maxhq://file/<agent>?path=<path>&line=<n> opens a file on the
-// agent's device at a line. maxhq://device/<link> opens a device's page.
+// agent's device at a line. maxhq://changes/<agent> opens what changed in
+// an agent's checkout, and maxhq://changed-file/<agent>?path=<path> one
+// file's diff. maxhq://device/<link> opens a device's page.
 // maxhq://pull/<device>/<n>?repo=<owner/repo> opens a PR, maxhq://task/<id>
 // a task's history, and maxhq://task-editor?task=<id> its editor (no task
 // makes a new one). maxhq://skills/<project> opens a project's skills,
@@ -141,6 +144,8 @@ const linking: LinkingOptions<Screens> = {
 			DeviceSettings: "device-settings/:device",
 			ProjectSettings: "project-settings/:project",
 			AgentInfo: "agent-info/:agent",
+			Changes: "changes/:agent",
+			ChangedFile: "changed-file/:agent",
 			MoveAgent: "move-agent/:agent",
 			Running: "running/:agent",
 			AgentLimits: "agent-limits/:agent",
@@ -173,6 +178,16 @@ export const App = () => {
 						<Stack.Screen
 							name="AgentInfo"
 							component={AgentInfoScreen}
+							getId={agentPageId}
+						/>
+						<Stack.Screen
+							name="Changes"
+							component={ChangesScreen}
+							getId={agentPageId}
+						/>
+						<Stack.Screen
+							name="ChangedFile"
+							component={ChangedFileScreen}
 							getId={agentPageId}
 						/>
 						<Stack.Screen

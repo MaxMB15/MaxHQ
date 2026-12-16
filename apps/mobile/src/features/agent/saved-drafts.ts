@@ -6,22 +6,15 @@
 // leaves the screen, and an agent's draft goes once the agent is deleted.
 // The shared saved-drafts.ts tells what a draft keeps and for how long.
 
-import { File, Paths } from "expo-file-system";
 import { AppState } from "react-native";
 
 import { createSavedDrafts, dropGoneDrafts } from "@maxhq/shared/composer/saved-drafts";
 import type { ViewStore } from "@maxhq/shared/view/store";
 
-const kept = () => new File(Paths.document, "drafts.json");
+import { documentStorage } from "../../platform/storage";
 
 /** The drafts saved on this phone. */
-export const savedDrafts = createSavedDrafts({
-	read: () => {
-		const file = kept();
-		return file.exists ? file.textSync() : null;
-	},
-	write: (text) => kept().write(text),
-});
+export const savedDrafts = createSavedDrafts(documentStorage("drafts.json"));
 
 /**
  * Drops the drafts of agents the view loses, and writes what waits when the

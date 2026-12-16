@@ -6,7 +6,7 @@
 // agent. Screens keep those actions in view, off until the switch is on,
 // with a line under them that says where to turn it on.
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 
 import type { DeviceId, PhoneId } from "@maxhq/shared/bindings";
@@ -49,6 +49,19 @@ export const useLetsEach = (): ((device: DeviceId) => boolean) => {
 	const id = usePhoneId();
 	const view = useView((s) => s.view);
 	return (device) => phone === null || (id !== null && letsPhone(view, id, device));
+};
+
+/**
+ * Tells whether a device takes this phone's gated requests at the moment
+ * it's asked, for code that outlives a render. The call keeps its identity.
+ */
+export const useLetsNow = (): ((device: DeviceId) => boolean) => {
+	const { phone, view } = useServices();
+	const id = usePhoneId();
+	return useCallback(
+		(device) => phone === null || (id !== null && letsPhone(view.getState().view, id, device)),
+		[id, phone, view]
+	);
 };
 
 /** The line under an action the switch keeps off. */

@@ -3,7 +3,7 @@
 
 // Hands the data source and the view store to every screen, keeps the view
 // current and the drafts saved while the app runs, and lets a deleted
-// agent's box go. On the phone's core, it also tells the core when the app
+// agent's box and its comments on changes go. On the phone's core, it also tells the core when the app
 // comes to the screen or leaves it, and when the phone changes networks.
 
 import NetInfo from "@react-native-community/netinfo";
@@ -11,6 +11,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import { AppState } from "react-native";
 import { useStore } from "zustand";
 
+import { dropGoneDrafts } from "@maxhq/shared/composer/saved-drafts";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { createNetworkTeller } from "@maxhq/shared/status/phone-network";
 import {
@@ -22,6 +23,7 @@ import {
 
 import type { PhoneCalls } from "./data/native-source";
 import { watchDrafts } from "./features/agent/saved-drafts";
+import { changesComments } from "./features/changes/kept";
 import { dropGoneBoxes } from "./features/composer/box";
 
 /** What every screen reaches through `useServices`. */
@@ -53,6 +55,7 @@ export const ServicesProvider = ({
 	const [services] = useState<Services>(() => ({ source, phone, view: createViewStore() }));
 	useEffect(() => connectView(services.view, services.source), [services]);
 	useEffect(() => watchDrafts(services.view), [services]);
+	useEffect(() => dropGoneDrafts(services.view, changesComments), [services]);
 	useEffect(() => dropGoneBoxes(services.view, services.source), [services]);
 	useEffect(() => {
 		const { phone } = services;

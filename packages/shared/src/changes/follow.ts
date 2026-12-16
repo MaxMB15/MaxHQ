@@ -6,9 +6,10 @@
 // but nothing says which did, so those show once the turn ends.
 
 import { turnOf } from "../composer/send";
-import type { Activity, ItemId } from "../bindings";
+import type { Activity, AgentId, ItemId } from "../bindings";
 import type { TimelineState } from "../timeline/apply";
 import type { TimelineStore } from "../timeline/store";
+import type { ViewStore } from "../view/store";
 
 // How many of the newest items to look through. A turn can run a few edits
 // at once, and the ones before have landed.
@@ -22,6 +23,14 @@ export const turnEnded = (before: Activity, after: Activity): boolean => {
 	};
 	return working(before) && !working(after);
 };
+
+/** Calls `ended` each time the agent's turn ends. Returns a call that stops. */
+export const watchTurnEnds = (view: ViewStore, agent: AgentId, ended: () => void): (() => void) =>
+	view.subscribe((state, previous) => {
+		const now = state.view.tables.agent.get(agent);
+		const before = previous.view.tables.agent.get(agent);
+		if (now && before && now !== before && turnEnded(before.activity, now.activity)) ended();
+	});
 
 /**
  * Calls `landed` when a file change finishes in an open timeline. The ones

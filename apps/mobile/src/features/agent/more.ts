@@ -45,6 +45,7 @@ import type {
 	PermissionMode,
 	Timestamp,
 } from "@maxhq/shared/bindings";
+import { filesText } from "@maxhq/shared/changes/look";
 import type { CommandOffers } from "@maxhq/shared/composer/commands";
 import { attempt } from "@maxhq/shared/composer/send";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -75,6 +76,7 @@ export type MoreChoice =
 	| "effort"
 	| "link"
 	| "details"
+	| "changes"
 	| "subAgents"
 	| "running"
 	| "usage"
@@ -94,6 +96,7 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
 	effort: "Effort",
 	link: "Link a pull request",
 	details: "Details",
+	changes: "Changes",
 	subAgents: "Sub-agents",
 	running: "Ports and processes",
 	usage: "Memory and CPU",
@@ -115,6 +118,7 @@ export const MORE_ICON: Record<MoreChoice, SheetIcon> = {
 	effort: "effort",
 	link: "link",
 	details: "details",
+	changes: "changes",
 	subAgents: "subAgents",
 	running: "running",
 	usage: "usage",
@@ -130,7 +134,7 @@ export const MORE_ICON: Record<MoreChoice, SheetIcon> = {
  * Permission, Model and Effort where the desktop's composer can change them,
  * Link a pull request while none is linked, Details, which the header's
  * second line also opens and holds the rest of the desktop's header,
- * Sub-agents for a lead that has some, Ports and processes once its folder
+ * Changes, the files that changed in its checkout, Sub-agents for a lead that has some, Ports and processes once its folder
  * is known, Memory and CPU for a lead MaxHQ holds on a device that
  * measures it, Copy and export, Agent access, which shows what it reaches
  * and who reaches it, Move for one that can move, Stop agent while MaxHQ
@@ -145,7 +149,7 @@ export const moreChoices = (view: ViewState, agent: Agent): MoreChoice[] => {
 	if (account && canSetEffort(view, agent, account.device, modelsOf(view, account)))
 		choices.push("effort");
 	if (shownPulls(agent).length === 0) choices.push("link");
-	choices.push("details");
+	choices.push("details", "changes");
 	if (hasSubAgents(view, agent.id)) choices.push("subAgents");
 	if (showsPorts(view, agent)) choices.push("running");
 	if (showsLimits(view, agent)) choices.push("usage");
@@ -184,7 +188,7 @@ const TILE_LABEL: Partial<Record<MoreChoice, string>> = { prompts: "Prompts" };
 // conversation goes, and the two that end it.
 const GROUPS: readonly (readonly MoreChoice[])[] = [
 	["permission", "model", "effort"],
-	["subAgents", "running", "usage", "access"],
+	["changes", "subAgents", "running", "usage", "access"],
 	["link", "copyOut", "move"],
 	["stop", "delete"],
 ];
@@ -194,14 +198,15 @@ export const MORE_PLACES: readonly MoreChoice[] = [...TILES, ...GROUPS.flat()];
 
 /**
  * What a row shows on its right: the mode, model and level the agent runs
- * at, how many sub-agents it has and ports it opened, and the memory its
- * chip shows. These are the counts the view already holds; the rest show
- * nothing.
+ * at, how many files changed, as `files` counts them, how many sub-agents it
+ * has and ports it opened, and the memory its chip shows. Apart from the
+ * files these are the counts the view already holds; the rest show nothing.
  */
 const moreValue = (
 	view: ViewState,
 	agent: Agent,
-	choice: MoreChoice
+	choice: MoreChoice,
+	files: number
 ): Pick<Choice, "value" | "count"> => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	switch (choice) {
@@ -215,6 +220,8 @@ const moreValue = (
 			const level = effortShown(agent.effort ?? null, agent.model, modelsOf(view, account));
 			return level ? { value: level } : {};
 		}
+		case "changes":
+			return files > 0 ? { value: filesText(files) } : {};
 		case "subAgents":
 			return { count: subAgentCount(view, agent.id) };
 		case "running": {
@@ -234,14 +241,16 @@ const moreValue = (
  * The More sheet's page for `agent` under its shown `title`: the agent's
  * dot, what it's doing, its model and its device on the line under the
  * title, the tiles, then the groups, each with the choices `moreChoices`
- * offers. `picks` says what each one does.
+ * offers. `picks` says what each one does, and `files` how many files
+ * changed, or 0 until that's read.
  */
 export const morePage = (
 	view: ViewState,
 	agent: Agent,
 	title: string,
 	picks: Record<MoreChoice, MorePick>,
-	now: Timestamp
+	now: Timestamp,
+	files = 0
 ): SheetPage => {
 	const offered = new Set(moreChoices(view, agent));
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
@@ -255,7 +264,7 @@ export const morePage = (
 		label: t(label),
 		icon: MORE_ICON[what],
 		destructive: what === "stop" || what === "delete",
-		...moreValue(view, agent, what),
+		...moreValue(view, agent, what, files),
 		...picks[what],
 	});
 	return {
