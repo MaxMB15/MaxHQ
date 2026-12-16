@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Changes } from "../bindings";
+import type { Changes, NewPull } from "../bindings";
 import { mockSource } from "../data/mock-source";
 import { applySnapshot, type ViewState } from "../view/replica";
 import { connectView, createViewStore } from "../view/store";
@@ -11,7 +11,14 @@ import type { ExitedStatus } from "../terminal/ended";
 import { watchRunEnd } from "../terminal/run-end";
 import { agent, device, entities, link, workspace } from "../test/build";
 import { baseName, gitRunner, pushPlan, pushTarget } from "./git-state";
-import { createGitWork, draftOf, type GitStep, leftOf, runText } from "./git-work";
+import {
+	createGitWork,
+	draftOf,
+	type GitStep,
+	type GitWorkHost,
+	leftOf,
+	runText,
+} from "./git-work";
 
 type Branch = Parameters<typeof pushPlan>[0];
 const branch = (over: Partial<Changes> = {}): Branch => ({
@@ -164,6 +171,7 @@ describe("the work", () => {
 		command: "git commit",
 		message: "Fix it",
 		branch: "b",
+		first: true,
 	};
 	const push: GitStep = { kind: "push", command: "git push" };
 	const set = (start?: () => Promise<{ error: string }>) => {
@@ -180,6 +188,7 @@ describe("the work", () => {
 				ends.push(ended);
 				return () => {};
 			},
+			openPull: vi.fn<GitWorkHost["openPull"]>(async () => null),
 			storage: {
 				read: () => held.text,
 				write: (text: string) => {
@@ -265,6 +274,64 @@ describe("the work", () => {
 		await tick();
 		ends[0]!(null);
 		expect(runText(work.store.getState().runs.a!)).toMatch(/lost track of the command/);
+	});
+
+	const pull: NewPull = { head: "b", base: "main", title: "Fix", body: "", draft: false };
+	const form = { branch: "b", title: "Fix", body: "", base: null, draft: false };
+
+	it("opens a request only once the push worked, and then drops its form", async () => {
+		const { work, ends, host } = set();
+		host.openPull.mockResolvedValue({
+			pull: { repo: "owner/repo", number: 7 },
+			url: "https://github.com/owner/repo/pull/7",
+			existing: false,
+			link_problem: null,
+		});
+		work.setPull("a", form);
+		work.run("a", "lead", [push, { kind: "open", pull }]);
+		await tick();
+		expect(host.openPull).not.toHaveBeenCalled();
+		ends[0]!(exited(0));
+		await tick();
+		expect(host.openPull).toHaveBeenCalledExactlyOnceWith("lead", pull);
+		expect(runText(work.store.getState().runs.a!)).toBe("Pushed. Opened PR #7.");
+		expect(draftOf(work.store.getState(), "a").pull).toBeNull();
+	});
+
+	it("opens none when the push failed, and keeps the form through a refusal", async () => {
+		const { work, ends, host } = set();
+		work.setPull("a", form);
+		work.run("a", "a", [push, { kind: "open", pull }]);
+		await tick();
+		ends[0]!(exited(1));
+		await tick();
+		expect(host.openPull).not.toHaveBeenCalled();
+		host.openPull.mockRejectedValue(new Error("No commits between main and b"));
+		work.run("a", "a", [{ kind: "open", pull }]);
+		await tick();
+		expect(work.store.getState().runs.a).toMatchObject({ state: "failed" });
+		expect(runText(work.store.getState().runs.a!)).toBe("No commits between main and b");
+		host.openPull.mockResolvedValue(null);
+		work.run("a", "a", [{ kind: "open", pull }]);
+		await tick();
+		expect(runText(work.store.getState().runs.a!)).toMatch(/needs a newer maxd/);
+		expect(draftOf(createGitWork(host).store.getState(), "a").pull).toEqual(form);
+	});
+
+	it("remembers the commits it made on a branch, for a request's text", async () => {
+		const { work, ends } = set();
+		const made = () => draftOf(work.store.getState(), "a").made;
+		const again = async (over: Partial<Extract<GitStep, { kind: "commit" }>>) => {
+			work.run("a", "a", [{ ...commit, ...over } as GitStep]);
+			await tick();
+			ends.at(-1)!(exited(0));
+		};
+		await again({});
+		expect(made()).toEqual({ branch: "b", messages: ["Fix it"], whole: true });
+		await again({ message: "More", first: false });
+		expect(made()).toEqual({ branch: "b", messages: ["Fix it", "More"], whole: true });
+		await again({ message: "Elsewhere", branch: "c", first: false });
+		expect(made()).toEqual({ branch: "c", messages: ["Elsewhere"], whole: false });
 	});
 
 	it("forgets an agent that's gone, and reads a garbled store as empty", () => {

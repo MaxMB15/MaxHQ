@@ -520,7 +520,7 @@
 	"App {{app_id}}{{value2}}. Key SHA-256 {{value3}}…": "App {{app_id}}{{value2}}. Key SHA-256 {{value3}}…",
 	", which is offline": ", which is offline",
 	"Signed in as @{{login}} on {{name}}{{value3}}": "Signed in as @{{login}} on {{name}}{{value3}}",
-	"Merges and approvals go through ": "Merges and approvals go through ",
+	"Merges, approvals and the pull requests you open go through ": "Merges, approvals and the pull requests you open go through ",
 	" as you. Sign out deletes the sign-in there. To revoke it on GitHub too, use": " as you. Sign out deletes the sign-in there. To revoke it on GitHub too, use",
 	"Authorized GitHub Apps": "Authorized GitHub Apps",
 	"of GitHub on {{name}}": "of GitHub on {{name}}",

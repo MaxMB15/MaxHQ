@@ -448,7 +448,7 @@ A repository's own git settings can name programs git runs to show changes, and 
 
 A diff over 1,000 lines waits behind a button, and one over 512 KB isn't shown.
 
-## Commit and push an agent's work
+## Commit, push and open a PR
 
 <!-- id: agents-composer/commit -->
 
@@ -461,6 +461,8 @@ Click **Commit** at the top of an agent's **Changes** pane to commit its work yo
 A commit takes each ticked file as it is on disk, whatever is staged. The command runs in a shell of its own in the agent's conversation, kept from the agent, and the pane shows it as it runs: what the repository's hooks print, and any question, such as a passphrase. If it fails, your message and ticks stay.
 
 **Push** shows when the branch has commits to send. It goes to the remote branch yours follows. A branch that follows none, or follows the one it was made from, gets its own name on the remote. MaxHQ never force pushes. When the remote has commits yours doesn't, it says so instead. A push to a branch others start from, such as main, asks first.
+
+**Open PR** shows once the branch has commits of its own, or **Open MR** on GitLab. Pick the branch it goes into, check the title and the description, tick **Draft** if it isn't ready, and click **Open PR**. With commits still to push the button reads **Push and open PR** and does both. It opens under your name, through the sign-in that merges and approves for you. The agent is linked to it, and its chip takes the button's place.
 
 An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal, or ask the agent.
 

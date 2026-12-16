@@ -116,7 +116,7 @@ const Summary = ({ changes, reader }: { changes: Changes; reader: ChangesReader 
 	const of = useStore(reader.store, (state) => state.shownOf ?? state.of);
 	const stands = standing(changes);
 	return (
-		<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-muted-foreground">
+		<div className="flex min-w-0 flex-[1_1_240px] flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-1 text-[12px] text-muted-foreground">
 			<span className="inline-flex max-w-full min-w-0 items-center gap-[5px] font-[600] text-foreground select-text">
 				<GitBranch size={12} strokeWidth={2} aria-hidden className="shrink-0" />
 				<span className="truncate" title={changes.branch ?? undefined}>
@@ -367,7 +367,7 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 		>
 			{visible ? <Follow agent={agent} reader={reader} /> : null}
 			<header className="shrink-0 border-b border-border">
-				<div className="flex min-h-10 items-start gap-2 py-2 pr-2 pl-3">
+				<div className="flex min-h-10 flex-wrap items-start gap-2 py-2 pr-2 pl-3">
 					{changes ? (
 						<Summary changes={changes} reader={reader} />
 					) : (
@@ -375,31 +375,33 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 							{t("Changes")}
 						</span>
 					)}
-					{changes ? (
-						<GitButtons
-							agent={agent}
-							changes={changes}
-							runner={runner}
-							running={running}
-							panel={writing ? panel : null}
-							onPanel={openPanel}
-						/>
-					) : null}
-					<button
-						type="button"
-						aria-label={t("Refresh")}
-						title={t("Refresh")}
-						aria-busy={reading}
-						onClick={reader.refresh}
-						className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
-					>
-						<RefreshCw
-							aria-hidden
-							size={13}
-							strokeWidth={2}
-							className={reading ? "motion-safe:animate-spin" : undefined}
-						/>
-					</button>
+					<span className="ml-auto flex shrink-0 items-center gap-1.5">
+						{changes ? (
+							<GitButtons
+								agent={agent}
+								changes={changes}
+								runner={runner}
+								running={running}
+								panel={writing || panel === "pull" ? panel : null}
+								onPanel={openPanel}
+							/>
+						) : null}
+						<button
+							type="button"
+							aria-label={t("Refresh")}
+							title={t("Refresh")}
+							aria-busy={reading}
+							onClick={reader.refresh}
+							className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
+						>
+							<RefreshCw
+								aria-hidden
+								size={13}
+								strokeWidth={2}
+								className={reading ? "motion-safe:animate-spin" : undefined}
+							/>
+						</button>
+					</span>
 				</div>
 				{shown === null || changes ? (
 					<div className="flex items-center gap-2 px-3 pb-2">
@@ -441,7 +443,7 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 				</div>
 			) : null}
 			{run ? <GitRunStatus agent={agent} run={run} /> : null}
-			{changes && (writing || (panel === "push" && !running)) ? (
+			{changes && (writing || (!running && (panel === "push" || panel === "pull"))) ? (
 				<GitPanelFor agent={agent} changes={changes} runner={runner} panel={panel} />
 			) : null}
 			<div

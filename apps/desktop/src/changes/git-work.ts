@@ -21,7 +21,7 @@ import { watchRunEnd } from "@maxhq/shared/terminal/run-end";
 
 import { storageAt, watchStored } from "./state";
 
-/** The storage key of the commit messages you haven't used. */
+/** The storage key of the commit messages and pull request forms you haven't used. */
 export const COMMIT_KEY = "maxhq.commit-drafts";
 
 // How wide a command's terminal opens, in pixels, about a card in the conversation.
@@ -50,6 +50,7 @@ export const gitWorkIn = (services: Services): GitWork => {
 			return "ran" in started ? { error: t("Couldn't run the command.") } : started;
 		},
 		watch: (agent, terminal, ended) => watchRunEnd(source, view, agent, terminal, ended),
+		openPull: source.openPull,
 		storage: storageAt(COMMIT_KEY),
 	});
 	windows.set(services, work);
