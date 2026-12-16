@@ -3,11 +3,12 @@
 
 // A page Settings opens, as the desktop's App group has them: the agent
 // list's shelves and snooze options, the composer, the port prompts above
-// the conversation, notifications, the prompts' colors and timing, the
-// runs that wait for your review, the dispatcher, the agent tools, and
-// memory. The agent list's, the prompts' and memory's settings stay on
-// this phone; Approvals saves on the devices that watch; the others keep
-// where they kept before.
+// the conversation, the files a turn edited in it, notifications, the
+// prompts' colors and timing, the runs that wait for your review, the
+// dispatcher, the agent tools, and memory. The agent list's, the
+// conversation's, the prompts' and memory's settings stay on this phone;
+// Approvals saves on the devices that watch; the others keep where they
+// kept before.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -15,6 +16,7 @@ import { ScrollView, StyleSheet } from "react-native";
 
 import { PROMPT_PREF_WORDS } from "@maxhq/shared/actions/settings";
 import { RUN_GATE_SETTING_WORDS } from "@maxhq/shared/run-gates/settings";
+import { CONVERSATION_LABEL } from "@maxhq/shared/settings/turn-edits";
 
 import type { Screens, ScreenProps } from "../../navigation";
 import { PushSection } from "../../push/PushSection";
@@ -23,6 +25,7 @@ import { Card, CardRow } from "../../ui/Card";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Toggle } from "../../ui/Toggle";
+import { ConversationSection } from "../agent/ConversationSection";
 import { PortPromptsSection } from "../agent/PortPromptsSection";
 import { SendSection } from "../agent/SendSection";
 import { DispatcherSection } from "../dispatcher/DispatcherSection";
@@ -47,6 +50,8 @@ export const settingsPageTitle = (
 			return t("Composer");
 		case "above-conversation":
 			return t("Above the conversation");
+		case "in-conversation":
+			return t(CONVERSATION_LABEL);
 		case "notifications":
 			return t("Notifications");
 		case "prompts":
@@ -94,6 +99,8 @@ const Body = ({ page }: { page: SettingsPage }) => {
 			return <SendSection />;
 		case "above-conversation":
 			return <PortPromptsSection />;
+		case "in-conversation":
+			return <ConversationSection />;
 		case "notifications":
 			return <PushSection />;
 		case "prompts":

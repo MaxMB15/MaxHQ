@@ -68,6 +68,7 @@ export type Screens = {
 			| "agent-list"
 			| "composer"
 			| "above-conversation"
+			| "in-conversation"
 			| "notifications"
 			| "prompts"
 			| "approvals"

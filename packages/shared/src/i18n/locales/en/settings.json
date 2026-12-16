@@ -888,7 +888,6 @@
 	"Compacted the conversation": "Compacted the conversation",
 	"You stopped this turn": "You stopped this turn",
 	"Worked for {{duration}}": "Worked for {{duration}}",
-	"{{tokens}} tokens of context": "{{tokens}} tokens of context",
 	"Turn ended": "Turn ended",
 	"to": "to",
 	"MaxHQ can't show this item yet": "MaxHQ can't show this item yet",

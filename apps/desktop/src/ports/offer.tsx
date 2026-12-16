@@ -26,7 +26,7 @@ import { deviceName } from "@maxhq/shared/view/select";
 
 import { type PortActions, usePortActions } from "./actions";
 import { GHOST_TEXT_BUTTON, ListeningRow } from "./parts";
-import { usePortPrompts } from "./prompts-prefs";
+import { portPrompts } from "./prompts-prefs";
 import {
 	type ClosedForward,
 	isRemoteDevice,
@@ -351,11 +351,12 @@ const ClosedLine = ({
 export const PortOffers = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 
-	const { view: store } = useServices();
+	const services = useServices();
+	const { view: store } = services;
 	const view = useSteadyView();
 	const dismissed = usePorts((s) => s.dismissed);
 	const closed = usePorts((s) => s.closed);
-	const shown = usePortPrompts();
+	const shown = portPrompts.use(services);
 	const actions = usePortActions();
 	const now = useNow(60_000);
 	const [listed, setListed] = useState(false);

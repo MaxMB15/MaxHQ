@@ -7,7 +7,7 @@
 
 import { useServices } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
-import { setPortPrompts, usePortPrompts } from "@/ports/prompts-prefs";
+import { portPrompts } from "@/ports/prompts-prefs";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 import { Row, Section } from "./controls";
@@ -19,7 +19,7 @@ export const PORT_PROMPTS_TERMS: readonly string[] = ["Conversation", "Port prom
 export const PortPromptsSection = () => {
 	useI18n();
 	const services = useServices();
-	const shown = usePortPrompts();
+	const shown = portPrompts.use(services);
 	const about = translate("Offer to forward or open a port an agent starts listening on.");
 	return (
 		<Section title={translate("Above the conversation")}>
@@ -34,7 +34,7 @@ export const PortPromptsSection = () => {
 				<Switch
 					aria-label={translate("Port prompts")}
 					checked={shown}
-					onCheckedChange={(on) => setPortPrompts(services, on)}
+					onCheckedChange={(on) => portPrompts.set(services, on)}
 				/>
 			</Row>
 		</Section>
