@@ -219,15 +219,18 @@ export const Counts = ({ edit }: { edit: Pick<FileEdit, "additions" | "deletions
 	);
 };
 
-const FileEditRow = ({
+/** One file edited. With `edits`, it opens to each of them in turn. */
+export const FileEditRow = ({
 	id,
 	status,
 	edit,
+	edits = [edit],
 	since,
 }: {
 	id: string;
 	status: ItemStatus;
 	edit: FileEdit;
+	edits?: readonly FileEdit[];
 	since: number | null;
 }) => {
 	useI18n();
@@ -246,20 +249,28 @@ const FileEditRow = ({
 			action={
 				status === "completed" && edit.op !== "delete" ? (
 					<>
-						<OpenFileButton path={edit.path} line={editLine(edit.patch)} />
+						<OpenFileButton
+							path={edit.path}
+							line={editLine(edits.at(-1)?.patch ?? null)}
+						/>
 						{remote ? <DownloadButton path={edit.path} /> : null}
 					</>
 				) : undefined
 			}
 		>
 			<Detail>
-				{edit.patch ? (
-					<DiffView patch={edit.patch} />
-				) : (
-					<p className="px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
-						{translate("The CLI didn't send a diff for this file.")}
-					</p>
-				)}
+				{edits.map(({ patch }, i) => (
+					// Edits have no ID of their own; their place never changes.
+					<div key={i} className="border-b border-secondary last:border-b-0">
+						{patch ? (
+							<DiffView patch={patch} />
+						) : (
+							<p className="px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+								{translate("The CLI didn't send a diff for this file.")}
+							</p>
+						)}
+					</div>
+				))}
 			</Detail>
 		</ToolRow>
 	);

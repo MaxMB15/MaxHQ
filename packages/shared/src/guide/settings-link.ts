@@ -33,6 +33,7 @@ export const PAGE_CARDS = [
 	"composer",
 	"open-in",
 	"above-conversation",
+	"in-conversation",
 	"sidebar",
 	"dispatcher",
 	"notifications",

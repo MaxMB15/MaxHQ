@@ -33,6 +33,7 @@ import { Spinner } from "./icons";
 import { gapAbove } from "@maxhq/shared/agent-view/format";
 import { estimateHeight, ItemBodyView } from "./item-row";
 import { Divider } from "./items/notices";
+import { TurnEnd } from "./items/turn-end";
 import { type JumpTarget, registerJumpTarget } from "./jump";
 import { PillSteps, PromptRail, usePromptSteps } from "./prompt-rail";
 import { goToRequest, takeRequest, watchRequests } from "./request";
@@ -107,6 +108,7 @@ const RowView = ({
 			style={{ paddingTop: gapAbove(item.kind, previous) }}
 		>
 			<ItemBodyView item={item} />
+			{item.kind === "turn_summary" ? null : <TurnEnd id={id} />}
 		</div>
 	);
 };

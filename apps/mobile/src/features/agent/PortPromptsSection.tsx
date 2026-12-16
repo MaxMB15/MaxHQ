@@ -8,16 +8,14 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useStore } from "zustand";
-
 import { Card, CardRow } from "../../ui/Card";
 import { Toggle } from "../../ui/Toggle";
-import { keepPortPrompts, portPromptsPref } from "./port-prompts-pref";
+import { portPrompts } from "./port-prompts-pref";
 
 export const PortPromptsSection = () => {
 	const { t } = useI18n();
 
-	const shown = useStore(portPromptsPref, (s) => s.shown);
+	const shown = portPrompts.use();
 	const about = t("Offer to forward or open a port an agent starts listening on.");
 	return (
 		<Card title={t("Above the conversation")}>
@@ -29,7 +27,7 @@ export const PortPromptsSection = () => {
 						: `${about} ${t("Off. Ports still show in Ports and processes, under More in each agent, with Forward and Open there.")}`
 				}
 			>
-				<Toggle label={t("Port prompts")} value={shown} onChange={keepPortPrompts} />
+				<Toggle label={t("Port prompts")} value={shown} onChange={portPrompts.set} />
 			</CardRow>
 		</Card>
 	);

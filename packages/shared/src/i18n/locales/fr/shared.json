@@ -2305,5 +2305,15 @@
 	"Workflow runs": "Exécutions de flux de travail",
 	"Show a run as quiet after": "Afficher une exécution comme inactive après",
 	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Une exécution qui peut continuer sans ses agents, comme celle qu'un script ou un autre outil fait avancer, s'affiche sans mise à jour une fois qu'elle n'a pas changé depuis cette durée. Une exécution dont les agents se sont arrêtés s'affiche aussitôt comme arrêtée.",
-	"Opened last": "Ouverts récemment"
+	"Opened last": "Ouverts récemment",
+	"Edited {{countText}} files_one": "{{countText}} fichier modifié",
+	"Edited {{countText}} files_many": "{{countText}} fichiers modifiés",
+	"Edited {{countText}} files_other": "{{countText}} fichiers modifiés",
+	"Edited at least {{countText}} files_one": "Au moins {{countText}} fichier modifié",
+	"Edited at least {{countText}} files_many": "Au moins {{countText}} fichiers modifiés",
+	"Edited at least {{countText}} files_other": "Au moins {{countText}} fichiers modifiés",
+	"In the conversation": "Dans la conversation",
+	"Files a turn edited": "Fichiers modifiés pendant un tour",
+	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Affiche à la fin d'un tour combien de fichiers l'agent a modifiés avec ses outils d'édition, avec le diff de chaque fichier.",
+	"the edited files setting": "le réglage des fichiers modifiés"
 }

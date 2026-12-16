@@ -35,6 +35,7 @@ import { APPEARANCE_TERMS, AppearanceSettingsPage } from "../appearance-settings
 import { APPROVALS_TERMS, ApprovalsSettings } from "../approvals-settings";
 import { CLAUDE_LOGIN_TERMS } from "../claude-login";
 import { CODEX_LOGIN_TERMS } from "../codex-login";
+import { CONVERSATION_TERMS, ConversationSection } from "../conversation-settings";
 import { CURSOR_LOGIN_TERMS } from "../cursor-login";
 import { FCM_LOGIN_TERMS } from "../fcm-login";
 import {
@@ -178,6 +179,14 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: PORT_PROMPTS_TERMS,
 		Body: PortPromptsSection,
+	},
+	{
+		card: "in-conversation",
+		group: "chat",
+		title: "In the conversation",
+		scope: "mac",
+		terms: CONVERSATION_TERMS,
+		Body: ConversationSection,
 	},
 	{
 		card: "sidebar",

@@ -88,6 +88,14 @@
       "title": "Above the conversation"
     },
     {
+      "id": "settings/in-conversation",
+      "link": "maxhq://settings/in-conversation",
+      "terms": [
+        "Files a turn edited"
+      ],
+      "title": "In the conversation"
+    },
+    {
       "id": "settings/sidebar",
       "link": "maxhq://settings/sidebar",
       "terms": [

@@ -888,7 +888,6 @@
 	"Compacted the conversation": "Gespräch komprimiert",
 	"You stopped this turn": "Du hast diesen Schritt gestoppt",
 	"Worked for {{duration}}": "Gearbeitet für {{duration}}",
-	"{{tokens}} tokens of context": "{{tokens}} Kontext-Tokens",
 	"Turn ended": "Schritt beendet",
 	"to": "an",
 	"MaxHQ can't show this item yet": "MaxHQ kann diesen Eintrag noch nicht anzeigen",

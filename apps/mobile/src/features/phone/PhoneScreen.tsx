@@ -45,6 +45,7 @@ const APP_PAGES: readonly SettingsPage[] = [
 	"agent-list",
 	"composer",
 	"above-conversation",
+	"in-conversation",
 	"notifications",
 	"prompts",
 	"approvals",
