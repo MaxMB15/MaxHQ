@@ -687,5 +687,9 @@
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your PC.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your computer.",
-	"Run you answered: {{title}}": "Run you answered: {{title}}"
+	"Run you answered: {{title}}": "Run you answered: {{title}}",
+	"Hold a line to comment on it.": "Hold a line to comment on it.",
+	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Or agree to them in MaxHQ on the Mac, and see the changes there.",
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Or agree to them in MaxHQ on the PC, and see the changes there.",
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Or agree to them in MaxHQ on the computer, and see the changes there."
 }

@@ -242,6 +242,13 @@ export const widestLine = (lines: readonly string[]): number => {
 	return most;
 };
 
+// A monospaced character's width for each point of its size, as Menlo has it.
+const ADVANCE = 0.602;
+
+/** About how wide `columns` of code are, with text of `fontSize`. */
+export const codeWidth = (columns: number, fontSize: number): number =>
+	Math.ceil(columns * fontSize * ADVANCE);
+
 /**
  * The line to mark for a line asked for, kept inside the file, and how far
  * down to scroll so it sits a third of the way down a view `height` tall.

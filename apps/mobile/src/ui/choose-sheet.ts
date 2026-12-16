@@ -22,6 +22,7 @@ import { createStore } from "zustand/vanilla";
 export type SheetIcon =
 	| "access"
 	| "alert"
+	| "changes"
 	| "copy"
 	| "delete"
 	| "details"
@@ -154,15 +155,29 @@ const show = (showing: Showing): void => {
 	sheetState.setState({ showing, open: true, after: null });
 };
 
-/** Shows `page`, in place of any sheet or card showing. */
-export const showSheet = (page: SheetPage): void => {
+/**
+ * Shows `page`, in place of any sheet or card showing. The call it gives
+ * back puts a newer first page in its place, such as one with a count that
+ * has come in, and does nothing once the sheet is on its way out. The page
+ * keeps the same choices, so nothing moves under a finger.
+ */
+export const showSheet = (page: SheetPage): ((newer: SheetPage) => void) => {
 	shown += 1;
-	show({ kind: "sheet", id: shown, pages: [page] });
+	const id = shown;
+	show({ kind: "sheet", id, pages: [page] });
+	return (newer) => {
+		const { showing, open } = sheetState.getState();
+		if (!open || showing?.kind !== "sheet" || showing.id !== id) return;
+		sheetState.setState({
+			showing: { ...showing, pages: [newer, ...showing.pages.slice(1)] },
+		});
+	};
 };
 
 /** Shows `choices` under `title` and `message`, as a page with one group. */
-export const ask = (title: string, choices: readonly Choice[], message?: string): void =>
+export const ask = (title: string, choices: readonly Choice[], message?: string): void => {
 	showSheet({ title, subtitle: message, sections: [{ choices }] });
+};
 
 /** Shows `card`, in place of any sheet or card showing. */
 export const askCard = (card: ConfirmCard): void => {

@@ -73,6 +73,7 @@ import {
 	CircleStop,
 	Copy,
 	Cpu,
+	FileDiff,
 	FileDown,
 	Gauge,
 	GitFork,
@@ -97,6 +98,7 @@ type Glyph = ComponentType<{ size?: number; color?: string; strokeWidth?: number
 const ICON: Readonly<Record<SheetIcon, Glyph>> = {
 	access: KeyRound,
 	alert: TriangleAlert,
+	changes: FileDiff,
 	copy: Copy,
 	delete: Trash,
 	details: Info,

@@ -30,7 +30,7 @@ The phone app shows the same agents as the desktop app, so you can follow and an
 
 The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select. Pull requests reads Merge requests when every project with a list is on a GitLab, and Pull and merge requests when they're mixed.
 
-- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Sub-agents, Ports and processes, or Move to… for another device.
+- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device.
 - The composer takes the same pills as on your computer, `@`, `#` and `$`, and `/` at the start of a message lists the agent's commands. See [Agents and the composer](agents-composer.md).
 - Notes opens a project's notes, to read and write. See [Notes](notes.md).
 - A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings…. For a project on GitLab, Pull requests reads Merge requests.
@@ -42,6 +42,31 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
 
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
+
+## See what an agent changed on the phone
+<!-- id: phones/changes -->
+
+Changes shows the files that changed in an agent's git checkout, each with its diff. Open it from the agent's More, or from its Details. Both show how many files changed.
+
+The top names the branch, what it's compared with, where it stands against the remote branch it follows, and how many files and lines changed.
+
+- Not committed shows what isn't in a commit yet, new files included.
+- Branch shows everything the branch adds to the one it left. Tap Compare with under it to pick another branch.
+- Tap a file for its diff. The phone reads a diff only when you open its file. The code scrolls sideways.
+
+The list is read when you open it and when the agent's turn ends. Pull it down to read it now.
+
+To comment on lines for the agent:
+
+1. In a file's diff, hold a line.
+2. Type what you want and tap Comment. The line gets a tint. Tap it to change the comment.
+3. Tap Add to message at the bottom. The comments go after what you already typed in the agent's composer, each with its file, its line and your words. Nothing is sent until you send the message.
+
+Tap the number of comments at the bottom to read, Edit or Remove them. They stay on the phone, through a restart too, until you add or remove them. One whose lines changed since says so. An agent that runs in a terminal takes no messages from MaxHQ, so it has no Add to message.
+
+A repository's own git settings can name programs git runs to show changes, and an agent can write those settings. The phone then lists them and waits. Tap Show the changes only if you know them. That needs Let this phone do everything for the device. Without it the button is grayed out, and you can agree in MaxHQ on your computer and see the changes there. A yes counts only in the app you gave it in.
+
+On a device whose maxd is too old, Changes says it needs a newer one. See [Agents and the composer](agents-composer.md) for the same on your computer.
 
 ## Let a phone reach a device over the network
 
@@ -150,7 +175,7 @@ With it off, the phone can still follow your agents and act on the ones that run
 - Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
 

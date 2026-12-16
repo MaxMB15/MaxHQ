@@ -7,8 +7,8 @@
 // folder and branch, the ID its CLI resumes the session by, who started it,
 // where it moved, whether it runs in a terminal, whether changed skills
 // restart it, and whether it may run agents, which the phone can revoke but
-// only the Mac can allow. Its sub-agents and its ports and processes open
-// from here too.
+// only the Mac can allow. What changed in its checkout, with how many files,
+// its sub-agents and its ports and processes open from here too.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
@@ -22,6 +22,7 @@ import { canAllow, limitsLine } from "@maxhq/shared/agent-tools/scope";
 import { modelLabel, sessionIdName } from "@maxhq/shared/agent-view/controls";
 import { movedBanner } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent } from "@maxhq/shared/bindings";
+import { changedCount, filesText } from "@maxhq/shared/changes/look";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { waitsForSkills } from "@maxhq/shared/skills/library";
 import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
@@ -41,6 +42,7 @@ import { ActivityDot } from "../../ui/Dot";
 import { Copy } from "../../ui/glyphs";
 import { Header, IconButton } from "../../ui/Header";
 import { notify, notifyError } from "../../ui/notice";
+import { useAgentChanges, useReadsChanges } from "../changes";
 import { askRevoke } from "./AgentMore";
 import { loadPermissions, permissions, useHeldPermission } from "./permissions";
 import { useShownTitle } from "./renames";
@@ -177,6 +179,9 @@ const Info = ({
 	const view = useView((s) => s.view);
 	const now = useNow(10_000);
 	const title = useShownTitle(agent);
+	const changes = useAgentChanges(agent.id);
+	useReadsChanges(agent.id, changes);
+	const files = useStore(changes.store, changedCount);
 	const allows = canAllow(agent);
 	useEffect(() => {
 		if (allows) void loadPermissions(permissions, source);
@@ -290,32 +295,33 @@ const Info = ({
 					</Card>
 				) : null}
 				{allows ? <AllowedCard agent={agent} /> : null}
-				{subAgents !== null || ports !== null ? (
-					<Card>
-						{subAgents !== null ? (
-							<CardRow
-								first
-								label={t("Sub-agents")}
-								onPress={() =>
-									navigation.navigate("SubAgents", { agent: agent.id })
-								}
-							>
-								<Text style={styles.count}>{formatNumber(subAgents)}</Text>
-							</CardRow>
-						) : null}
-						{ports !== null ? (
-							<CardRow
-								first={subAgents === null}
-								label={t("Ports and processes")}
-								onPress={() => navigation.navigate("Running", { agent: agent.id })}
-							>
-								{ports > 0 ? (
-									<Text style={styles.count}>{formatNumber(ports)}</Text>
-								) : null}
-							</CardRow>
-						) : null}
-					</Card>
-				) : null}
+				<Card>
+					<CardRow
+						first
+						label={t("Changes")}
+						onPress={() => navigation.navigate("Changes", { agent: agent.id })}
+					>
+						{files > 0 ? <Text style={styles.count}>{filesText(files)}</Text> : null}
+					</CardRow>
+					{subAgents !== null ? (
+						<CardRow
+							label={t("Sub-agents")}
+							onPress={() => navigation.navigate("SubAgents", { agent: agent.id })}
+						>
+							<Text style={styles.count}>{formatNumber(subAgents)}</Text>
+						</CardRow>
+					) : null}
+					{ports !== null ? (
+						<CardRow
+							label={t("Ports and processes")}
+							onPress={() => navigation.navigate("Running", { agent: agent.id })}
+						>
+							{ports > 0 ? (
+								<Text style={styles.count}>{formatNumber(ports)}</Text>
+							) : null}
+						</CardRow>
+					) : null}
+				</Card>
 			</ScrollView>
 		</View>
 	);

@@ -20,6 +20,7 @@ import {
 	splitLoose,
 	unreadyFiles,
 	wholeOf,
+	withAppended,
 	withRestored,
 } from "./draft";
 
@@ -293,5 +294,31 @@ describe("sending", () => {
 				true
 			)
 		).toEqual({ text: "hi there", attachments: [] });
+	});
+});
+
+describe("text another screen sends", () => {
+	const comment = "`a.ts`, line 3:\n\nUse one call.";
+
+	it("goes after the draft, an empty line between, with the caret at its end", () => {
+		const edit = withAppended([text("Two things. \n\n"), file("k")], comment);
+		expect(edit.segments).toEqual([
+			text("Two things. \n\n"),
+			file("k"),
+			text(`\n\n${comment}`),
+		]);
+		const typed = `Two things.\n\n${comment}`;
+		expect(withAppended([text("Two things. \n\n")], comment)).toEqual({
+			segments: [text(typed)],
+			caret: typed.length,
+		});
+	});
+
+	it("is the whole draft of an empty box", () => {
+		for (const empty of [[], [text(" \n")]])
+			expect(withAppended(empty, comment)).toEqual({
+				segments: [text(comment)],
+				caret: comment.length,
+			});
 	});
 });

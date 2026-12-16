@@ -9,6 +9,7 @@ import { t, formatNumber } from "../i18n";
 import type { ChangedFile, Changes, ChangesOf, NoPatch } from "../bindings";
 import { FILE_STATUS } from "../pulls/look";
 import { patchLines } from "../timeline/diff";
+import type { ChangesState } from "./reader";
 
 /** A patch longer than this many lines waits for a click, since drawing it takes a while. */
 export const LONG_PATCH = 1_000;
@@ -73,3 +74,57 @@ export const nothingChanged = (of: ChangesOf, base: string | null): string =>
 	of.kind === "branch" && base !== null
 		? t("This branch adds nothing to {{base}}.", { base })
 		: t("Everything is committed.");
+
+/** The branch the checkout is on, or the commit while it's on none. */
+export const headText = ({ branch, head }: Pick<Changes, "branch" | "head">): string =>
+	branch ??
+	(head === null ? t("No branch") : t("At commit {{commit}}", { commit: head.slice(0, 8) }));
+
+/** The branch the files are compared with, or null for the last commit. */
+export const pickedBase = (
+	of: ChangesOf,
+	changes: Pick<Changes, "base" | "bases"> | null
+): string | null =>
+	of.kind === "branch" ? (of.base ?? changes?.base ?? changes?.bases[0] ?? null) : null;
+
+/** Why a patch with no lines in it has none. */
+export const emptyPatchText = (file: Pick<ChangedFile, "status" | "from">): string => {
+	if (file.status === "added") return t("This file is empty.");
+	return file.from ? t("Moved without other changes.") : t("Its contents are the same.");
+};
+
+/** How many files changed, or 0 until that's known. */
+export const changedCount = ({ shown }: Pick<ChangesState, "shown">): number =>
+	shown?.kind === "files" ? shown.changes.files_total : 0;
+
+/** What a view says in place of the files. */
+export type ChangesNote = {
+	readonly text: string;
+	/** Whether it's something that reading again may get past. */
+	readonly retry: boolean;
+};
+
+/**
+ * What to say in place of the files: that they're being read, why they
+ * can't be, or that nothing changed. Null when there are files to list, and
+ * when the repository's settings wait for a yes, which needs more than a
+ * line. `device` names the agent's device.
+ */
+export const changesNote = (
+	{ of, shownOf, shown, error }: Pick<ChangesState, "of" | "shownOf" | "shown" | "error">,
+	device: string
+): ChangesNote | null => {
+	if (shown === null)
+		return error === null
+			? { text: t("Reading the changes…"), retry: false }
+			: { text: error, retry: true };
+	if (shown.kind === "too_old")
+		return {
+			text: t("Showing changes needs a newer maxd on {{device}}.", { device }),
+			retry: true,
+		};
+	if (shown.kind === "no_checkout")
+		return { text: t("This agent's folder isn't in a git checkout."), retry: true };
+	if (shown.kind === "needs_trust" || shown.changes.files.length > 0) return null;
+	return { text: nothingChanged(shownOf ?? of, shown.changes.base), retry: false };
+};
