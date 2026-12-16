@@ -2,8 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The quieter items: errors, compaction, a stopped turn, a fresh session,
-// the line that ends a turn, notices from the CLI, a move to another vendor,
-// and anything MaxHQ doesn't know how to show yet.
+// notices from the CLI, a move to another vendor, and anything MaxHQ doesn't know how to show yet.
 
 import {
 	ArrowRight,
@@ -30,7 +29,7 @@ import {
 } from "@maxhq/shared/agent-view/format";
 import { signInAction } from "@maxhq/shared/settings/cli-sign-in";
 import type { AgentKind } from "@maxhq/shared/status/agent-kind";
-import { formatDuration, formatTokens } from "@maxhq/shared/status/format";
+import { formatTokens } from "@maxhq/shared/status/format";
 import { handoffEndText } from "@maxhq/shared/local-models/handoff";
 
 import { Spinner } from "../icons";
@@ -98,14 +97,24 @@ export const ErrorRow = ({ item }: { item: ItemOf<"error"> }) => {
 };
 
 /** A line across the column with a few words in the middle. */
-export const Divider = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => {
+export const Divider = ({
+	icon,
+	after,
+	children,
+}: {
+	icon: ReactNode;
+	/** What follows the words and stays whole where they're cut short, such as a button. */
+	after?: ReactNode;
+	children?: ReactNode;
+}) => {
 	useI18n();
 	return (
 		<div className="flex items-center gap-3 py-0.5 text-[11.5px] text-muted-foreground">
 			<span className="h-px min-w-3 flex-1 bg-border" />
 			<span className="inline-flex min-w-0 items-center gap-1.5 tabular-nums">
 				{icon}
-				<span className="min-w-0 truncate">{children}</span>
+				{children ? <span className="min-w-0 truncate">{children}</span> : null}
+				{after}
 			</span>
 			<span className="h-px min-w-3 flex-1 bg-border" />
 		</div>
@@ -153,25 +162,6 @@ export const NewSessionRow = () => {
 	return (
 		<Divider icon={<RotateCcw size={12} strokeWidth={1.9} aria-hidden />}>
 			{newSessionLine()}
-		</Divider>
-	);
-};
-
-/** The line that ends a turn. */
-export const TurnSummaryRow = ({ item }: { item: ItemOf<"turn_summary"> }) => {
-	useI18n();
-	const parts: string[] = [];
-	if (item.duration_ms !== null)
-		parts.push(
-			translate("Worked for {{duration}}", { duration: formatDuration(item.duration_ms) })
-		);
-	if (item.context_tokens !== null)
-		parts.push(
-			translate("{{tokens}} tokens of context", { tokens: formatTokens(item.context_tokens) })
-		);
-	return (
-		<Divider icon={null}>
-			{parts.length > 0 ? parts.join(", ") : translate("Turn ended")}
 		</Divider>
 	);
 };

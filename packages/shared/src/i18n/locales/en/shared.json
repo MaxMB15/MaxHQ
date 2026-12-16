@@ -2233,5 +2233,13 @@
 	"Phones may approve": "Phones may approve",
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.",
 	"Keep a finished run's card": "Keep a finished run's card",
-	"After you answer, the card follows the run. This is how long it stays once the run ends.": "After you answer, the card follows the run. This is how long it stays once the run ends."
+	"After you answer, the card follows the run. This is how long it stays once the run ends.": "After you answer, the card follows the run. This is how long it stays once the run ends.",
+	"Edited {{countText}} files_one": "Edited {{countText}} file",
+	"Edited {{countText}} files_other": "Edited {{countText}} files",
+	"Edited at least {{countText}} files_one": "Edited at least {{countText}} file",
+	"Edited at least {{countText}} files_other": "Edited at least {{countText}} files",
+	"In the conversation": "In the conversation",
+	"Files a turn edited": "Files a turn edited",
+	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.",
+	"the edited files setting": "the edited files setting"
 }

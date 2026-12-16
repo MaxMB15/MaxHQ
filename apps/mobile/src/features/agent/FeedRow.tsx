@@ -36,7 +36,6 @@ import {
 	InterruptedRow,
 	NewSessionRow,
 	NoticeRow,
-	TurnSummaryRow,
 	UnknownRow,
 } from "./Notices";
 import { PlanCard, TodosCard } from "./Plans";
@@ -53,6 +52,7 @@ import {
 	VisualRow,
 	WebRow,
 } from "./ToolRows";
+import { TurnEnd, TurnSummaryRow } from "./TurnEnd";
 
 // An approval or a question, which a session MaxHQ runs can dismiss.
 const Card = ({ item }: { item: FeedCard }) => {
@@ -171,6 +171,7 @@ export const FeedItem = memo(
 				) : (
 					<Body item={item} />
 				)}
+				{item.kind === "turn_summary" ? null : <TurnEnd id={id} />}
 			</View>
 		);
 	}

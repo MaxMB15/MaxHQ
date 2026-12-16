@@ -124,7 +124,7 @@ Click the gear at the right of the title bar, or press ⌘,, to open Settings.
 Settings is one page of groups. Click a group in the left column to scroll to it:
 
 - **General**: **Appearance**, **Updates**, **Memory** and **Keyboard**.
-- **Chat and agents**: the **Composer**, **Open in**, **Above the conversation**, **Sidebar** and **Dispatcher**.
+- **Chat and agents**: the **Composer**, **Open in**, **Above the conversation**, **In the conversation**, **Sidebar** and **Dispatcher**.
 - **Notifications**: alerts, sounds, the badge, **Prompts** and **Approvals**.
 - **Accounts**: your Claude, Codex, Cursor, OpenRouter, GitHub and GitLab sign-ins on each device, and **Cursor usage**.
 - **Devices and phones**: a tab for each device's own settings, such as the mode new agents start in, and one for **Phones**.

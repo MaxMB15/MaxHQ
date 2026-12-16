@@ -8,15 +8,7 @@ import { device, entities, link, MIN, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
 import type { ClosedForward } from "./select";
-import {
-	latestNotice,
-	newestFirst,
-	offersPorts,
-	portStack,
-	readPortPrompts,
-	waitingPorts,
-	writePortPrompts,
-} from "./stack";
+import { latestNotice, newestFirst, offersPorts, portStack, waitingPorts } from "./stack";
 
 const listening = (id: string, number: number, over: Partial<ListeningPort> = {}) => ({
 	entity: "listening_port" as const,
@@ -156,14 +148,5 @@ describe("the notice that a forward stopped", () => {
 		const closed = [notice("a1", 5173), notice("a1", 8080)];
 		const reopened = [listening("p9", 8080)];
 		expect(latestNotice(closed, "a1", reopened)).toEqual(notice("a1", 5173));
-	});
-});
-
-describe("the Port prompts setting", () => {
-	it("is on unless it was turned off", () => {
-		expect(readPortPrompts(null)).toBe(true);
-		expect(readPortPrompts("on")).toBe(true);
-		expect(readPortPrompts(writePortPrompts(false))).toBe(false);
-		expect(readPortPrompts(writePortPrompts(true))).toBe(true);
 	});
 });

@@ -2233,5 +2233,13 @@
 	"Phones may approve": "Telefoons mogen goedkeuren",
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Alleen telefoons die je onder Telefoons alles laat doen op het apparaat dat in de gaten houdt. Elke gekoppelde telefoon mag afwijzen.",
 	"Keep a finished run's card": "Kaart van een afgeronde run bewaren",
-	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Na je antwoord volgt de kaart de run. Zo lang blijft hij staan nadat de run is afgelopen."
+	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Na je antwoord volgt de kaart de run. Zo lang blijft hij staan nadat de run is afgelopen.",
+	"Edited {{countText}} files_one": "{{countText}} bestand bewerkt",
+	"Edited {{countText}} files_other": "{{countText}} bestanden bewerkt",
+	"Edited at least {{countText}} files_one": "Minstens {{countText}} bestand bewerkt",
+	"Edited at least {{countText}} files_other": "Minstens {{countText}} bestanden bewerkt",
+	"In the conversation": "In het gesprek",
+	"Files a turn edited": "Bestanden die een beurt bewerkte",
+	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Toont aan het einde van een beurt hoeveel bestanden de agent met zijn bewerktools heeft bewerkt, met de diff van elk bestand.",
+	"the edited files setting": "de instelling voor bewerkte bestanden"
 }

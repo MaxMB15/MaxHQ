@@ -2233,5 +2233,13 @@
 	"Phones may approve": "Telefone dürfen genehmigen",
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Nur Telefone, denen du unter Telefone auf dem beobachtenden Gerät alles erlaubst. Jedes gekoppelte Telefon darf ablehnen.",
 	"Keep a finished run's card": "Karte eines beendeten Laufs behalten",
-	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Nach deiner Antwort folgt die Karte dem Lauf. So lange bleibt sie, wenn der Lauf endet."
+	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Nach deiner Antwort folgt die Karte dem Lauf. So lange bleibt sie, wenn der Lauf endet.",
+	"Edited {{countText}} files_one": "{{countText}} Datei bearbeitet",
+	"Edited {{countText}} files_other": "{{countText}} Dateien bearbeitet",
+	"Edited at least {{countText}} files_one": "Mindestens {{countText}} Datei bearbeitet",
+	"Edited at least {{countText}} files_other": "Mindestens {{countText}} Dateien bearbeitet",
+	"In the conversation": "Im Gespräch",
+	"Files a turn edited": "In einer Runde bearbeitete Dateien",
+	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Zeigt am Ende einer Runde, wie viele Dateien der Agent mit seinen Bearbeitungstools bearbeitet hat, mit dem Diff jeder Datei.",
+	"the edited files setting": "die Einstellung für bearbeitete Dateien"
 }

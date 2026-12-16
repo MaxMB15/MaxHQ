@@ -25,6 +25,7 @@ import { useStore } from "zustand";
 
 import type { DataSource } from "@maxhq/shared/data/source";
 import { watchEditorPrefs } from "@/agent-view/editor-prefs";
+import { turnEditsPref } from "@/agent-view/turn-edits-pref";
 import { watchComments } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
@@ -33,7 +34,7 @@ import { watchDispatcherPrefs } from "@/header/dispatcher-prefs";
 import { watchShown } from "@/layout/shown";
 import { watchDockBadge } from "@/native/dock-badge";
 import { watchPageLinks } from "@/native/page-links";
-import { watchPortPrompts } from "@/ports/prompts-prefs";
+import { portPrompts } from "@/ports/prompts-prefs";
 import { watchLinger } from "@/settings/linger-prefs";
 import { noticesOf } from "@/sidebar/notices";
 import { loadShelves, watchShelves } from "@/sidebar/open-shelves";
@@ -120,7 +121,9 @@ export const ServicesProvider = ({
 
 	useEffect(() => watchTypingPrefs(services), [services]);
 
-	useEffect(() => watchPortPrompts(services), [services]);
+	useEffect(() => portPrompts.watch(services), [services]);
+
+	useEffect(() => turnEditsPref.watch(services), [services]);
 
 	useEffect(() => watchLinger(), []);
 

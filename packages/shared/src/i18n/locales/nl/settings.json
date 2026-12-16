@@ -888,7 +888,6 @@
 	"Compacted the conversation": "Gesprek gecomprimeerd",
 	"You stopped this turn": "Je hebt deze beurt gestopt",
 	"Worked for {{duration}}": "Gewerkt gedurende {{duration}}",
-	"{{tokens}} tokens of context": "{{tokens}} contexttokens",
 	"Turn ended": "Beurt beëindigd",
 	"to": "naar",
 	"MaxHQ can't show this item yet": "MaxHQ kan dit item nog niet tonen",

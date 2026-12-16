@@ -69,18 +69,19 @@ The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whet
 - Snooze options: the choices in every snooze menu, listed soonest first. Each one is In an amount of minutes, hours or days, or Today, Tomorrow or a weekday at a time. A weekday means the next one after today.
 - Add option adds one, up to 8. The cross next to an option removes it. Reset to defaults brings back the starting list.
 
-## Composer, Open in and Above the conversation: spelling, editor and port prompts
+## Composer, Open in and the conversation: spelling, editor, port prompts and edited files
 
 <!-- id: settings/editor -->
-<!-- covers: settings/composer settings/open-in settings/above-conversation -->
+<!-- covers: settings/composer settings/open-in settings/above-conversation settings/in-conversation -->
 
-Three cards under Chat and agents set how you type to agents, where files open, and what shows above an agent's conversation. They're kept on this computer.
+Four cards under Chat and agents set how you type to agents, where files open, and what shows above an agent's conversation and in it. They're kept on this computer.
 
 - Composer, Typing, Check spelling: underlines misspelled words in the composer and in notes, with guesses on a right click. Windows and Linux check one language at a time. When Linux has no dictionary for yours, the card says "Spell check has no dictionary for" it, with the package to install.
 - Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's grayed out: "Only on macOS, where the system fixes words as you type."
 - While an agent works, Enter: Queue waits until the agent finishes, then sends. Steer sends at once, and the agent reads it between steps. `⌘⏎` does the other one.
 - Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor your computer doesn't have says "not found".
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).
+- In the conversation, Files a turn edited: at the end of a turn, shows how many files the agent's edit tools edited, with each file's diff. It's on by default. See [Agents and the composer](agents-composer.md).
 
 ## Dispatcher: its account and whether it acts directly
 

@@ -2298,5 +2298,15 @@
 	"Only phones you let do everything on the watching device, under Phones. Any paired phone may reject.": "Seulement les téléphones à qui tu donnes tous les droits sur l'appareil qui surveille, sous Téléphones. Tout téléphone jumelé peut rejeter.",
 	"Keep a finished run's card": "Garder la carte d'une exécution terminée",
 	"After you answer, the card follows the run. This is how long it stays once the run ends.": "Après ta réponse, la carte suit l'exécution. C'est le temps pendant lequel elle reste une fois l'exécution terminée.",
-	"Running: {{done, number}} of {{count, number}} jobs done_many": "En cours : {{done, number}} sur {{count, number}} tâches terminées"
+	"Running: {{done, number}} of {{count, number}} jobs done_many": "En cours : {{done, number}} sur {{count, number}} tâches terminées",
+	"Edited {{countText}} files_one": "{{countText}} fichier modifié",
+	"Edited {{countText}} files_many": "{{countText}} fichiers modifiés",
+	"Edited {{countText}} files_other": "{{countText}} fichiers modifiés",
+	"Edited at least {{countText}} files_one": "Au moins {{countText}} fichier modifié",
+	"Edited at least {{countText}} files_many": "Au moins {{countText}} fichiers modifiés",
+	"Edited at least {{countText}} files_other": "Au moins {{countText}} fichiers modifiés",
+	"In the conversation": "Dans la conversation",
+	"Files a turn edited": "Fichiers modifiés pendant un tour",
+	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Affiche à la fin d'un tour combien de fichiers l'agent a modifiés avec ses outils d'édition, avec le diff de chaque fichier.",
+	"the edited files setting": "le réglage des fichiers modifiés"
 }
