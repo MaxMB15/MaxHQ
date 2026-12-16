@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The quieter items: errors, compaction, a stopped turn, a fresh session, the
-// line that ends a turn, notices from the CLI, a move to another vendor, and
-// anything MaxHQ doesn't know how to show yet.
+// The quieter items: errors, compaction, a stopped turn, a fresh session,
+// notices from the CLI, a move to another vendor, and anything MaxHQ doesn't
+// know how to show yet.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -12,7 +12,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { handoffEnd, handoffTitle, isOpen, newSessionLine } from "@maxhq/shared/agent-view/format";
 import type { TimelineItem, Vendor } from "@maxhq/shared/bindings";
-import { formatDuration, formatTokens } from "@maxhq/shared/status/format";
+import { formatTokens } from "@maxhq/shared/status/format";
 import { modelName } from "@maxhq/shared/view/select";
 
 import { useView } from "../../services";
@@ -58,13 +58,23 @@ export const ErrorRow = ({ item }: { item: ItemOf<"error"> }) => {
 };
 
 /** A line across the column with a few words in the middle. */
-export const Divider = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => {
+export const Divider = ({
+	icon,
+	after,
+	children,
+}: {
+	icon: ReactNode;
+	/** What follows the words, such as a button, on a line of its own where they don't fit. */
+	after?: ReactNode;
+	children?: ReactNode;
+}) => {
 	return (
 		<View style={styles.divider}>
 			<View style={styles.rule} />
 			<View style={styles.dividerMiddle}>
 				{icon}
-				<Text style={styles.dividerText}>{children}</Text>
+				{children ? <Text style={styles.dividerText}>{children}</Text> : null}
+				{after}
 			</View>
 			<View style={styles.rule} />
 		</View>
@@ -98,23 +108,6 @@ export const InterruptedRow = () => {
 export const NewSessionRow = () => {
 	useI18n();
 	return <Divider icon={<RotateCcw {...SMALL} />}>{newSessionLine()}</Divider>;
-};
-
-/** The line that ends a turn. */
-export const TurnSummaryRow = ({ item }: { item: ItemOf<"turn_summary"> }) => {
-	const { t } = useI18n();
-
-	const parts: string[] = [];
-	if (item.duration_ms !== null)
-		parts.push(t("Worked for {{duration}}", { duration: formatDuration(item.duration_ms) }));
-	if (item.context_tokens !== null)
-		parts.push(
-			t("{{number}} tokens of context", {
-				count: item.context_tokens,
-				number: formatTokens(item.context_tokens),
-			})
-		);
-	return <Divider icon={null}>{parts.length > 0 ? parts.join(", ") : t("Turn ended")}</Divider>;
 };
 
 /** A message from the CLI or maxd. */
@@ -190,7 +183,14 @@ const styles = StyleSheet.create({
 	retryingText: { color: color.errorText, fontSize: size.tiny },
 	divider: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 2 },
 	rule: { flex: 1, minWidth: 12, height: 1, backgroundColor: color.border },
-	dividerMiddle: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6 },
+	dividerMiddle: {
+		flexShrink: 1,
+		flexDirection: "row",
+		flexWrap: "wrap",
+		alignItems: "center",
+		justifyContent: "center",
+		columnGap: 6,
+	},
 	dividerText: {
 		flexShrink: 1,
 		color: color.mutedForeground,

@@ -89,9 +89,3 @@ export const latestNotice = (
 			(notice) => notice.agent === agent && !open.some((port) => port.port === notice.port)
 		)
 		.at(-1) ?? null;
-
-/** Reads the kept Port prompts setting: on unless it was turned off. */
-export const readPortPrompts = (raw: string | null): boolean => raw !== "off";
-
-/** The Port prompts setting as kept. */
-export const writePortPrompts = (shown: boolean): string => (shown ? "on" : "off");

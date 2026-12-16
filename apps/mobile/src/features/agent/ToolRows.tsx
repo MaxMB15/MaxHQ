@@ -443,22 +443,25 @@ const EDIT_ICON: Record<FileEdit["op"], Glyph> = {
 	rename: FileSymlink,
 };
 
-const FileEditRow = ({
+/** One file edited. With `edits`, it opens to each of them in turn. */
+export const FileEditRow = ({
 	id,
 	status,
 	edit,
+	edits,
 	since,
 }: {
 	id: string;
 	status: ItemStatus;
 	edit: FileEdit;
+	edits?: readonly FileEdit[];
 	since: number | null;
 }) => {
 	const [open, setOpen] = useKept(`open:${id}`, false);
-	const changes = useMemo(() => [edit], [edit]);
+	const changes = useMemo(() => edits ?? [edit], [edits, edit]);
 	const show = useShowFile(
 		edit.path,
-		editLine(edit.patch),
+		editLine(changes.at(-1)?.patch ?? null),
 		status === "completed" && edit.op !== "delete"
 	);
 	return (

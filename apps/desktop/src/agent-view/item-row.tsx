@@ -17,7 +17,6 @@ import {
 	InterruptedRow,
 	NewSessionRow,
 	NoticeRow,
-	TurnSummaryRow,
 	UnknownRow,
 } from "./items/notices";
 import { PlanCard, TodosCard } from "./items/plan";
@@ -28,6 +27,7 @@ import { UserRunCard } from "./items/user-run";
 import { UserSessionCard } from "./items/user-session";
 import { VisualItem } from "@/visuals/visual-item";
 import { DispatcherActionCard } from "@/header/dispatcher/action-card";
+import { TurnSummaryRow } from "./items/turn-end";
 import {
 	CommandRow,
 	FileChangeRow,

@@ -38,7 +38,7 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - Usage shows your plans' limits and any banked Codex resets, with when the next one expires. Only the desktop app can use one.
 - Settings opens with Activity, a year of agent turns as a grid of days. Then come This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices. Where the phone's labels say Mac, they read PC once you pair Windows PCs, and computer for Linux, for a mix, or on Android before the first pairing, so Paired Macs reads Paired PCs or Paired computers.
 - About shows the app's version and the newest build, with the update button. See [Updates](updates.md).
-- App has Agent list, Composer, Above the conversation, Notifications, Prompts, Approvals, Dispatcher, Agent tools, Memory and Skills, which opens the skill library. Logins has Claude in workspaces, Codex in workspaces, Cursor in workspaces, GitHub App, GitLab, Phone pushes and Android pushes. OpenRouter isn't on the phone.
+- App has Agent list, Composer, Above the conversation, In the conversation, Notifications, Prompts, Approvals, Dispatcher, Agent tools, Memory and Skills, which opens the skill library. Logins has Claude in workspaces, Codex in workspaces, Cursor in workspaces, GitHub App, GitLab, Phone pushes and Android pushes. OpenRouter isn't on the phone.
 - Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
 
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.

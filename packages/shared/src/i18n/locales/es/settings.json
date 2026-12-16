@@ -890,7 +890,6 @@
 	"Compacted the conversation": "Conversación compactada",
 	"You stopped this turn": "Has detenido este turno",
 	"Worked for {{duration}}": "Trabajó durante {{duration}}",
-	"{{tokens}} tokens of context": "{{tokens}} tokens de contexto",
 	"Turn ended": "Turno terminado",
 	"to": "a",
 	"MaxHQ can't show this item yet": "MaxHQ aún no puede mostrar este elemento",

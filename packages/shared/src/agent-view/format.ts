@@ -7,7 +7,7 @@
 import { t, formatNumber } from "../i18n";
 
 import type { AttachmentRef, ItemStatus, TimelineItem } from "../bindings";
-import { formatDuration, plural } from "../status/format";
+import { formatDuration, formatTokens, plural } from "../status/format";
 import { localAgentLabel } from "../local-models/wording";
 import { kindName, type AgentKind } from "../status/agent-kind";
 import { artifactLine } from "./artifact-line";
@@ -228,3 +228,18 @@ export const newSessionLine = (): string => t("New session, for a scheduled task
 /** Where one stands among `count`, counting from one, such as "2 / 5". */
 export const placeLabel = (index: number, count: number): string =>
 	t("{{at}} / {{total}}", { at: index + 1, total: count });
+
+/** The line that ends a turn, such as "Worked for 1 min 20 s, 64k tokens of context". */
+export const turnSummaryText = (item: Extract<TimelineItem, { kind: "turn_summary" }>): string => {
+	const parts: string[] = [];
+	if (item.duration_ms !== null)
+		parts.push(t("Worked for {{duration}}", { duration: formatDuration(item.duration_ms) }));
+	if (item.context_tokens !== null)
+		parts.push(
+			t("{{number}} tokens of context", {
+				count: item.context_tokens,
+				number: formatTokens(item.context_tokens),
+			})
+		);
+	return parts.length > 0 ? parts.join(", ") : t("Turn ended");
+};

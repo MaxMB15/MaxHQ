@@ -448,6 +448,20 @@ A repository's own git settings can name programs git runs to show changes, and 
 
 A diff over 1,000 lines waits behind a button, and one over 512 KB isn't shown.
 
+## See which files a turn edited
+
+<!-- id: agents-composer/turn-edits -->
+
+A turn that edited files says so where it ends, next to how long it worked, such as **Edited 3 files** with the lines added and removed. A turn you stopped, and any turn of Cursor's, has it on a line of its own.
+
+1. Click it for the list of files. Each shows once, however often the agent edited it.
+2. Click a file for what the turn did to it, one edit after the other.
+3. **Show changes**, under the list, opens the **Changes** pane. The phone has the line and the list, without that button.
+
+It counts what the agent's edit tools did, so files that only a command changed aren't in it. Edits that failed or that you turned down don't count. A sub-agent with a conversation of its own has its edits there. **Edited at least 3 files** means the start of the turn hasn't loaded yet. Scroll up to load it.
+
+To hide the line, open Settings, then **Chat and agents**, and turn off **Files a turn edited** in the **In the conversation** card. On the phone, it's under **In the conversation** in Settings.
+
 ## Open an agent's folder in an editor
 
 <!-- id: agents-composer/open-in -->
