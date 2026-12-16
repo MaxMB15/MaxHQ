@@ -12,7 +12,7 @@
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useQuery } from "@tanstack/react-query";
-import {} from "react";
+import { useMemo } from "react";
 import { useStore } from "zustand";
 
 import { type Services, useServices, useView } from "@/app/services";
@@ -30,6 +30,7 @@ import {
 	type UpdatePlan,
 } from "@maxhq/shared/fleet/update-view";
 import { useNow } from "@maxhq/shared/lib/clock";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { dismissRun, retryFailed, startUpdate, updateRunOf } from "./update-run";
 
@@ -257,6 +258,20 @@ const Running = ({
 	);
 };
 
+const useAppInfo = (): AppInfo | null | undefined => {
+	const { source } = useServices();
+	return useQuery({ queryKey: ["app-info"], queryFn: () => source.appInfo() }).data;
+};
+
+/** What Update everything would do now. Its summary is null when nothing is behind. */
+export const useUpdatePlan = (view: ViewState): UpdatePlan => {
+	const info = useAppInfo();
+	return useMemo(
+		() => planUpdate(view, info?.bundled ?? null, info?.version ?? null),
+		[view, info]
+	);
+};
+
 /**
  * The sidebar's Update everything capsule: the plan while something is
  * behind, then the run until every device is done or you dismiss it.
@@ -268,11 +283,8 @@ export const UpdateCapsule = () => {
 	const now = useNow(1000);
 	const view = useView((s) => s.view);
 	const run = useStore(updateRunOf(services), (s) => s.run);
-	const info = useQuery({
-		queryKey: ["app-info"],
-		queryFn: () => services.source.appInfo(),
-	}).data;
-	const plan = planUpdate(view, info?.bundled ?? null, info?.version ?? null);
+	const info = useAppInfo();
+	const plan = useUpdatePlan(view);
 
 	if (run) {
 		return (

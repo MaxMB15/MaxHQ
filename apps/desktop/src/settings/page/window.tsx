@@ -30,6 +30,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { useServices, useView } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
+import { Marked } from "@/components/marked";
 import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { onMac } from "@/native/platform";
@@ -52,7 +53,6 @@ import { OpenRouterLogin } from "../openrouter-login";
 import { AppNoSandboxNote } from "../no-sandbox-note";
 import { ProjectSettingsPage } from "../project-settings";
 import { ScheduledTasksSettingsPage } from "../scheduled-tasks-settings";
-import type { Span } from "../search";
 import {
 	back,
 	groupId,
@@ -97,22 +97,6 @@ const useSearchView = (searching: boolean) => {
 	const store = useServices().view;
 	const get = () => (searching ? store.getState().view : null);
 	return useSyncExternalStore(store.subscribe, get, get);
-};
-
-const Marked = ({ spans }: { spans: readonly Span[] }) => {
-	useI18n();
-	return spans.map((span, at) =>
-		span.hit ? (
-			<mark
-				key={at}
-				className="rounded-[2px] bg-[var(--find-match-bg)] text-[var(--find-match-text)]"
-			>
-				{span.text}
-			</mark>
-		) : (
-			<Fragment key={at}>{span.text}</Fragment>
-		)
-	);
 };
 
 const NAV_ITEM =

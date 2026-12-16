@@ -19,6 +19,7 @@ import { openNextWaiting } from "@/app/open-agent";
 import type { Services } from "@/app/services";
 import { onMac } from "@/native/platform";
 import { finderFor, inTerminal } from "@/agent-view/find/registry";
+import { togglePalette } from "@/palette/store";
 import { toggleShortcutList } from "@/shortcut-list/store";
 import { canUndoInbox, settleAndMoveOn, togglePinChosen, undoInbox } from "@/sidebar/commands";
 import { focusFilter } from "@/sidebar/filter";
@@ -57,6 +58,7 @@ const ARROWS: Record<FocusDirection, Shortcut> = {
 
 /** Every pane, sidebar, inbox and find shortcut but the numbered tabs. */
 export const SHORTCUTS = {
+	palette: { label: "K", code: "KeyK" },
 	nextTab: { label: "]", code: "BracketRight", shift: true },
 	previousTab: { label: "[", code: "BracketLeft", shift: true },
 	splitRight: { label: "D", code: "KeyD" },
@@ -79,12 +81,23 @@ export const SHORTCUTS = {
 	terminal: { label: "`", code: "Backquote", control: true },
 } as const satisfies Record<string, Shortcut>;
 
+// A shortcut where a program keeps Control and a letter: the same key on a
+// Mac, and with Shift too elsewhere.
+const pastProgram = (s: Shortcut): Shortcut => ({ ...s, shift: !onMac() });
+
 /**
  * Find in a terminal: the same key on a Mac, and with Shift too elsewhere,
  * where a terminal keeps Control and F for its shell and passes on only the
  * keys with Control and Shift.
  */
-export const terminalFind = (): Shortcut => ({ ...SHORTCUTS.find, shift: !onMac() });
+export const terminalFind = (): Shortcut => pastProgram(SHORTCUTS.find);
+
+/**
+ * The command palette from a terminal. Off a Mac, Control and K cuts to the
+ * line's end in a shell, so the palette takes Shift there too. On a Mac the
+ * terminal has no use for Command and K.
+ */
+export const terminalPalette = (): Shortcut => pastProgram(SHORTCUTS.palette);
 
 /** How a tooltip or menu writes a shortcut, such as ⇧⌘D on a Mac or Ctrl+Shift+D elsewhere. */
 export const keyHint = (s: Shortcut): string =>
@@ -132,7 +145,8 @@ export type Press = Pick<
 // Letters go by the letter they type, so Command and D means the key marked
 // D on any Latin layout. A layout that types no Latin letter goes by where
 // the key sits, and so do the other keys.
-const matches = (e: Press, s: Shortcut): boolean => {
+/** Whether a key press is the shortcut. */
+export const matches = (e: Press, s: Shortcut): boolean => {
 	const held = s.control ? e.ctrlKey && !e.metaKey : holdsCommand(e);
 	if (!held || !!s.shift !== e.shiftKey || !!s.alt !== e.altKey) return false;
 	const typed = e.key.toLowerCase();
@@ -149,8 +163,8 @@ const tabPlace = (e: Press): number | null => {
 	return match ? Number(match[1]) : null;
 };
 
-// Typing carries on in the pane a shortcut moved to, once it has drawn.
-const focusComposer = (services: Services): void => {
+/** Carries on typing in the pane a shortcut moved to, once it has drawn. */
+export const focusComposer = (services: Services): void => {
 	setTimeout(() => {
 		const group = panesOf(services).api()?.activeGroup;
 		group?.element.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
@@ -164,6 +178,10 @@ const typing = (): boolean => {
 	return at.isContentEditable || at.matches("input, textarea, select");
 };
 
+/** Whether focus is where Control and a letter go to a program: a terminal or a card holding your keys. */
+export const keepsControl = (at: Element | null): boolean =>
+	inTerminal(at) || !!at?.closest('[data-keys="held"]');
+
 // What a key press does, or null when it isn't a shortcut. Holding a key
 // down moves focus or tabs on, and does the rest only once. A command that
 // returns true moves focus to the composer of the pane it showed.
@@ -175,6 +193,10 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 		run();
 		return false;
 	};
+	const held = keepsControl(document.activeElement);
+	if (matches(e, held ? terminalPalette() : SHORTCUTS.palette)) {
+		return once(stay(() => togglePalette(services)));
+	}
 	if (matches(e, SHORTCUTS.shortcuts)) return once(stay(() => toggleShortcutList(services)));
 	if (matches(e, SHORTCUTS.nextWaiting)) return once(() => openNextWaiting(services));
 	if (matches(e, SHORTCUTS.reopen)) return once(panes.reopen);
@@ -216,10 +238,6 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 	return null;
 };
 
-/** Whether focus is where Control and a letter go to a program: a terminal or a card holding your keys. */
-export const keepsControl = (at: Element | null): boolean =>
-	inTerminal(at) || !!at?.closest('[data-keys="held"]');
-
 /**
  * The key press a shortcut reads, with Shift taken off when it holds
  * Control and Shift where a program keeps Control off a Mac. Null when
@@ -245,7 +263,11 @@ export const throughProgram = (e: Press, at: Element | null): Press | null =>
 export const watchShortcuts = (services: Services): (() => void) => {
 	const onKey = (e: KeyboardEvent) => {
 		if (e.defaultPrevented || e.isComposing) return;
-		if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
+		if (
+			e.target instanceof Element &&
+			e.target.closest('[role="dialog"], [role="alertdialog"]')
+		)
+			return;
 		const through = throughProgram(e, document.activeElement);
 		const command = commandFor(services, e) ?? (through ? commandFor(services, through) : null);
 		if (!command) return;
