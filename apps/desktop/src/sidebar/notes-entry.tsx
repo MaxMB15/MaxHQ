@@ -11,9 +11,11 @@
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { NotebookText, Pencil, Trash2 } from "lucide-react";
-import { type DragEvent, useState } from "react";
+import { type DragEvent, memo, useState } from "react";
+import { shallow } from "zustand/shallow";
 
-import { type Services, useServices, useUi, useView } from "@/app/services";
+import { useViewKept } from "@/app/kept";
+import { type Services, useServices, useUi } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { RenameInput } from "@/components/rename-input";
 import { paneId } from "@/layout/pane-id";
@@ -160,13 +162,29 @@ const NoteItem = ({
 	);
 };
 
-/** The project's Notes entry, or nothing when it has no live notes. */
-export const NotesEntry = ({ project }: { project: Project }) => {
+/** What the entry reads from the view: the notes, and whether this Mac can change them. */
+type Notes = { readonly rows: readonly NoteRow[]; readonly writable: boolean };
+
+const sameNotes = (a: Notes, b: Notes): boolean =>
+	a.writable === b.writable &&
+	a.rows.length === b.rows.length &&
+	a.rows.every((row, i) => shallow(row, b.rows[i]));
+
+/**
+ * The project's Notes entry, or nothing when it has no live notes. It keeps
+ * what it reads from the view while that stays the same, so a busy agent's
+ * changes don't redraw it.
+ */
+const NotesEntryView = ({ project }: { project: Project }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
-	const rows = notesOf(view, project.id);
-	const writable = !notesReach(view, project.id).readOnly;
+	const { rows, writable } = useViewKept(
+		(view) => ({
+			rows: notesOf(view, project.id),
+			writable: !notesReach(view, project.id).readOnly,
+		}),
+		sameNotes
+	);
 	const key = `notes:${project.id}`;
 	const folded = useUi((s) => s.collapsed.has(key));
 	const toggleProject = useUi((s) => s.toggleProject);
@@ -206,3 +224,5 @@ export const NotesEntry = ({ project }: { project: Project }) => {
 		</>
 	);
 };
+
+export const NotesEntry = memo(NotesEntryView);

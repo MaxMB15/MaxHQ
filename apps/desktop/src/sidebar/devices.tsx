@@ -17,10 +17,13 @@ import { DeviceConnectionDot } from "@/components/status/agent-dots";
 import type { LinkId, Timestamp, Workspace } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
 import { unsavedOf } from "@maxhq/shared/hosts/unsaved";
+import { useNow } from "@maxhq/shared/lib/clock";
 import { CONNECTION_LABEL } from "@maxhq/shared/status/connection";
 import { plural } from "@maxhq/shared/status/format";
 import { heldLabel } from "@maxhq/shared/ui/link-claim";
 import { type DeviceGroup, type DeviceNode, deviceGroups } from "@maxhq/shared/view/select";
+
+import { ROW_CLOCK_MS } from "./clock";
 
 /** What a device row says on its right, and in which tone. */
 export type DeviceRowStatus = {
@@ -226,9 +229,10 @@ export const shownDevice = (
 	nodes.find((n) => n.link.id === selected) ?? nodes.find((n) => n.look !== "live") ?? nodes[0];
 
 /** Every device, grouped by how it's reached. */
-export const DeviceList = ({ now }: { now: Timestamp }) => {
+export const DeviceList = () => {
 	const { t } = useI18n();
 
+	const now = useNow(ROW_CLOCK_MS);
 	const view = useView((s) => s.view);
 	const selected = useUi((s) => s.selectedLink);
 	const groups = deviceGroups(view, now);

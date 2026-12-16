@@ -23,21 +23,25 @@
 // A row reads what it shows from the view itself and redraws only when that
 // changes. A busy agent changes the view several times a second, and
 // redrawing every row for each change kept WebKit from painting the rows
-// that scroll into sight.
+// that scroll into sight. Rows don't take the time either: what they work
+// out from it is read on the sidebar's clock and kept while it stays the
+// same, and the few words on the right, which say how long ago, are their
+// own part, so a tick moves those words on without redrawing the row.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { AlarmClock, Check, CloudUpload } from "lucide-react";
-import { type MouseEvent, memo, useRef, useState } from "react";
+import { type MouseEvent, memo, useState } from "react";
 import { shallow } from "zustand/shallow";
 
+import { useClock, useViewAt } from "@/app/kept";
 import { openAgent } from "@/app/open-agent";
 import { isPutOff, openActions, toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
 import { renamesOf, useShownTitle } from "@/app/rename";
-import { useServices, useUi, useView } from "@/app/services";
+import { useServices, useUi } from "@/app/services";
 import { useQuoteDrop } from "@/composer/quote-drop";
 import { RenameInput } from "@/components/rename-input";
-import { AgentActivityDot, AgentConnectionDot } from "@/components/status/agent-dots";
+import { AgentConnectionDot, ClockedActivityDot } from "@/components/status/agent-dots";
 import { RowUsageChip } from "@/agent-limits/usage-chip";
 import { holdsCommand } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
@@ -46,7 +50,12 @@ import { RowRunChipFor } from "@/workflow/containers";
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { type LocalLoading, localLoading } from "@maxhq/shared/local-models/running";
 import { loadingText } from "@maxhq/shared/local-models/wording";
-import { type RowMeta, agentLook, agentRowMeta } from "@maxhq/shared/status/activity";
+import {
+	type ActivityLook,
+	type RowMeta,
+	agentLook,
+	agentRowMeta,
+} from "@maxhq/shared/status/activity";
 import { type ConnectionLook, agentConnectionLook } from "@maxhq/shared/status/connection";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { renameAgent } from "@maxhq/shared/ui/rename-agent";
@@ -64,6 +73,7 @@ import {
 } from "@maxhq/shared/view/select";
 import { snoozeWakeLabel } from "@maxhq/shared/view/snooze";
 
+import { ROW_CLOCK_MS } from "./clock";
 import { pressAgent } from "./drag";
 import { rowsFilter, useFilterFold } from "./filter";
 import { RowMenu } from "./inbox-menu";
@@ -115,21 +125,6 @@ const GUIDE_AT = 25;
 
 const ROW = "relative flex h-6 w-full shrink-0 items-center gap-2 rounded-md pr-2 pl-[22px]";
 
-/**
- * Reads `select` from the view and keeps the last result while `same` finds
- * the new one equal, so a view change that leaves it alone redraws nothing.
- */
-const useViewKept = <T,>(select: (view: ViewState) => T, same: (a: T, b: T) => boolean): T => {
-	const last = useRef<{ value: T } | null>(null);
-	return useView((s) => {
-		const next = select(s.view);
-		const held = last.current;
-		if (held !== null && same(held.value, next)) return held.value;
-		last.current = { value: next };
-		return next;
-	});
-};
-
 const sameStarted = (a: readonly StartedRow[], b: readonly StartedRow[]): boolean =>
 	a.length === b.length &&
 	a.every((row, i) => row.agent === b[i]?.agent && row.level === b[i]?.level);
@@ -137,7 +132,6 @@ const sameStarted = (a: readonly StartedRow[], b: readonly StartedRow[]): boolea
 /** One agent in a project group, the pins or a shelf, and the agents it started. */
 const AgentRowView = (props: {
 	agent: Agent;
-	now: Timestamp;
 	selected: boolean;
 	/** Whether it sits among the pins, where dragging reorders them. */
 	pinned?: boolean;
@@ -152,9 +146,11 @@ const AgentRowView = (props: {
 	const [open, toggle] = useFilterFold(foldKey("started", props.agent.id), stored, () =>
 		toggleFold(openKey)
 	);
-	const started = useViewKept(
-		(view) => startedRows(view, props.agent.id, props.now),
-		sameStarted
+	const started = useViewAt(
+		ROW_CLOCK_MS,
+		(view, now) => startedRows(view, props.agent.id, now),
+		sameStarted,
+		[props.agent.id]
 	);
 	const fold = foldStarted(started, open, (agent) => lookingAt(agent) || picked.has(agent.id));
 	return (
@@ -175,13 +171,7 @@ const AgentRowView = (props: {
 				</button>
 			) : null}
 			{fold.rows.map(({ agent, level }) => (
-				<Row
-					key={agent.id}
-					agent={agent}
-					now={props.now}
-					selected={lookingAt(agent)}
-					level={level}
-				/>
+				<Row key={agent.id} agent={agent} selected={lookingAt(agent)} level={level} />
 			))}
 		</>
 	);
@@ -204,46 +194,127 @@ const Guides = ({ level }: { level: number }) =>
 		/>
 	));
 
-/** What a row shows from the rest of the view. */
+// Whether it's back from a snooze and you haven't opened it yet.
+const wokeAt = (agent: Agent, now: Timestamp): boolean => {
+	const inbox = inboxOf(agent);
+	return inbox.woke_at !== null && !isSnoozed(inbox, now) && inbox.settled === null;
+};
+
+/** What a row shows from the rest of the view and the time. */
 type RowFacts = {
-	readonly meta: RowMeta;
-	readonly loading: LocalLoading | null;
+	/** Its activity's look, which sets how strong its title is. */
+	readonly look: ActivityLook;
+	readonly woke: boolean;
 	/** The link an inbox change waits to go out through, by name. */
 	readonly waiting: string | undefined;
 	/** The connection dot's look, which the dot reads again as it draws. */
 	readonly connection: ConnectionLook;
 	/** How many actions it asked of you that you haven't put off. */
 	readonly toDo: number;
-	/** Whether what it waits on is an action, which its To do chip says for it. */
-	readonly onAction: boolean;
 };
 
 const rowFacts = (view: ViewState, agent: Agent, now: Timestamp): RowFacts => ({
-	meta: agentRowMeta(view, agent, now),
-	loading: localLoading(view, agent),
+	look: agentLook(agent, now),
+	woke: wokeAt(agent, now),
 	waiting: waitingFor(view, agent.id)?.name,
 	connection: agentConnectionLook(agent, agentLinkContext(view, agent)),
 	toDo: openActions(view, agent.id).filter((event) => !isPutOff(event, now)).length,
-	onAction: waitsOnAction(view, agent),
 });
 
 const sameFacts = (a: RowFacts, b: RowFacts): boolean =>
-	shallow(a.meta, b.meta) &&
-	shallow(a.loading, b.loading) &&
+	a.look === b.look &&
+	a.woke === b.woke &&
 	a.waiting === b.waiting &&
 	a.connection === b.connection &&
-	a.toDo === b.toDo &&
-	a.onAction === b.onAction;
+	a.toDo === b.toDo;
+
+/** The few words on a row's right, which change with the time. */
+type Words = {
+	readonly meta: RowMeta;
+	readonly loading: LocalLoading | null;
+	/** Whether what it waits on is an action, which its To do chip says for it. */
+	readonly onAction: boolean;
+	readonly woke: boolean;
+	/** When a snoozed agent comes back, in words. */
+	readonly snoozed: string | null;
+};
+
+const wordsOf = (view: ViewState, agent: Agent, now: Timestamp): Words => {
+	const inbox = inboxOf(agent);
+	const until = isSnoozed(inbox, now) ? inbox.snoozed_until : null;
+	return {
+		meta: agentRowMeta(view, agent, now),
+		loading: localLoading(view, agent),
+		onAction: waitsOnAction(view, agent),
+		woke: wokeAt(agent, now),
+		snoozed: until !== null ? snoozeWakeLabel(until, now) : null,
+	};
+};
+
+const sameWords = (a: Words, b: Words): boolean =>
+	shallow(a.meta, b.meta) &&
+	shallow(a.loading, b.loading) &&
+	a.onAction === b.onAction &&
+	a.woke === b.woke &&
+	a.snoozed === b.snoozed;
+
+/**
+ * The words on a row's right: the Input pill, Woke, when a snooze ends, a
+ * local model loading, an update, Asleep, or how long ago it last did
+ * something. They redraw on their own as the time moves them on.
+ */
+const RowWordsView = ({ agent }: { agent: Agent }) => {
+	const { t } = useI18n();
+	const { meta, loading, onAction, woke, snoozed } = useViewAt(
+		ROW_CLOCK_MS,
+		(view, now) => wordsOf(view, agent, now),
+		sameWords,
+		[agent]
+	);
+	return meta.kind === "input" && !onAction ? (
+		<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-question/16 px-[5px] text-[10.5px] font-semibold text-prompt-question-text">
+			{t("Input")}
+		</span>
+	) : meta.kind === "input" ? null : woke ? (
+		// Back from a snooze, until you open it.
+		<span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-status-connecting-text">
+			<AlarmClock aria-hidden size={11} strokeWidth={2.2} />
+			{t("Woke")}
+		</span>
+	) : snoozed !== null ? (
+		<span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+			<AlarmClock aria-hidden size={11} strokeWidth={2.2} />
+			{snoozed}
+		</span>
+	) : loading ? (
+		// A local agent's turn waits while its model loads into memory.
+		<span
+			data-loading-model
+			className="shrink-0 text-[11px] text-status-connecting-text tabular-nums"
+		>
+			{loadingText(loading.percent)}
+		</span>
+	) : meta.kind === "update" ? (
+		// An update you haven't seen, its message on hover.
+		<span title={meta.message} className="shrink-0 text-[11px] font-medium text-primary">
+			{meta.text}
+		</span>
+	) : meta.kind === "asleep" ? (
+		<span className="shrink-0 text-[11px] text-subtle-foreground">{meta.text}</span>
+	) : (
+		<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{meta.text}</span>
+	);
+};
+
+const RowWords = memo(RowWordsView);
 
 const RowView = ({
 	agent,
-	now,
 	selected,
 	pinned = false,
 	level = 0,
 }: {
 	agent: Agent;
-	now: Timestamp;
 	selected: boolean;
 	pinned?: boolean;
 	level?: number;
@@ -251,18 +322,17 @@ const RowView = ({
 	const { t } = useI18n();
 
 	const services = useServices();
+	const clock = useClock(ROW_CLOCK_MS);
 	const picked = useUi((s) => s.picked.has(agent.id));
-	const look = agentLook(agent, now);
-	const { meta, loading, waiting, toDo, onAction } = useViewKept(
-		(view) => rowFacts(view, agent, now),
-		sameFacts
+	const { look, woke, waiting, toDo } = useViewAt(
+		ROW_CLOCK_MS,
+		(view, now) => rowFacts(view, agent, now),
+		sameFacts,
+		[agent]
 	);
 	// The dots read the latest view. The row redraws when the connection dot's
 	// look changes, and an open card follows every change on its own clock.
 	const latest = () => services.view.getState().view;
-	const inbox = inboxOf(agent);
-	const snoozedUntil = isSnoozed(inbox, now) ? inbox.snoozed_until : null;
-	const woke = inbox.woke_at !== null && snoozedUntil === null && inbox.settled === null;
 	// A quote dragged from a timeline onto the row goes to its composer.
 	const quoteDrop = useQuoteDrop<HTMLButtonElement>(
 		agent.control === "observed" ? null : agent.id
@@ -279,7 +349,7 @@ const RowView = ({
 				agent.id,
 				shownRows(
 					services.view.getState().view,
-					now,
+					clock(),
 					{ workingShelf },
 					ui,
 					rowsFilter(services)
@@ -302,7 +372,7 @@ const RowView = ({
 		return (
 			<div style={indent} className={cn(ROW, "bg-accent")}>
 				<Guides level={level} />
-				<AgentActivityDot agent={agent} view={latest} now={now} />
+				<ClockedActivityDot agent={agent} view={latest} every={ROW_CLOCK_MS} />
 				<RenameInput
 					title={title}
 					label={t("Agent name")}
@@ -314,7 +384,7 @@ const RowView = ({
 		);
 
 	return (
-		<RowMenu agent={agent.id} now={now} selected={selected} onRename={() => setRenaming(true)}>
+		<RowMenu agent={agent.id} selected={selected} onRename={() => setRenaming(true)}>
 			<button
 				ref={quoteDrop}
 				type="button"
@@ -356,7 +426,7 @@ const RowView = ({
 						style={{ left: 6 + level * LEVEL_INDENT }}
 					/>
 				) : null}
-				<AgentActivityDot agent={agent} view={latest} now={now} />
+				<ClockedActivityDot agent={agent} view={latest} every={ROW_CLOCK_MS} />
 				{/* The usage chip shows whole or not at all: once the title would
 				    drop below 40% of the row the chip wraps onto a second line this
 				    box hides, and the title takes its room. */}
@@ -389,44 +459,7 @@ const RowView = ({
 						{toDoText(toDo)}
 					</span>
 				) : null}
-				{meta.kind === "input" && !onAction ? (
-					<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-question/16 px-[5px] text-[10.5px] font-semibold text-prompt-question-text">
-						{t("Input")}
-					</span>
-				) : meta.kind === "input" ? null : woke ? (
-					// Back from a snooze, until you open it.
-					<span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-status-connecting-text">
-						<AlarmClock aria-hidden size={11} strokeWidth={2.2} />
-						{t("Woke")}
-					</span>
-				) : snoozedUntil !== null ? (
-					<span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-						<AlarmClock aria-hidden size={11} strokeWidth={2.2} />
-						{snoozeWakeLabel(snoozedUntil, now)}
-					</span>
-				) : loading ? (
-					// A local agent's turn waits while its model loads into memory.
-					<span
-						data-loading-model
-						className="shrink-0 text-[11px] text-status-connecting-text tabular-nums"
-					>
-						{loadingText(loading.percent)}
-					</span>
-				) : meta.kind === "update" ? (
-					// An update you haven't seen, its message on hover.
-					<span
-						title={meta.message}
-						className="shrink-0 text-[11px] font-medium text-primary"
-					>
-						{meta.text}
-					</span>
-				) : meta.kind === "asleep" ? (
-					<span className="shrink-0 text-[11px] text-subtle-foreground">{meta.text}</span>
-				) : (
-					<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-						{meta.text}
-					</span>
-				)}
+				<RowWords agent={agent} />
 				{waiting ? (
 					// The change shows already, but the device hasn't taken it.
 					<span

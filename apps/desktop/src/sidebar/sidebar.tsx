@@ -15,7 +15,6 @@ import { useEffect } from "react";
 import { useServices, useUi } from "@/app/services";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
-import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
 import { SkillChanges } from "@/skills/skill-changes";
@@ -32,9 +31,6 @@ import { NeedsYou, ProjectList } from "./projects";
 import { RunGates } from "./run-gates";
 import { SIDEBAR_ID } from "./toggle";
 import { UpdateCapsule } from "./update-capsule";
-
-/** How often the rows' times and dots move on. */
-const ROW_CLOCK_MS = 5000;
 
 const MODES: { mode: SidebarMode; label: string }[] = [
 	{
@@ -154,7 +150,6 @@ export const Sidebar = () => {
 
 	const services = useServices();
 	const mode = useUi((s) => s.mode);
-	const now = useNow(ROW_CLOCK_MS);
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -181,11 +176,11 @@ export const Sidebar = () => {
 				</>
 			) : null}
 			<ScrollArea className="flex-1" viewportClassName="flex flex-col gap-0.5">
-				{mode === "projects" ? <ProjectList now={now} /> : <DeviceList now={now} />}
+				{mode === "projects" ? <ProjectList /> : <DeviceList />}
 			</ScrollArea>
 			{mode === "projects" ? (
 				<>
-					<SelectionBar now={now} />
+					<SelectionBar />
 					<InboxNotice />
 					<ProjectsFooter />
 				</>

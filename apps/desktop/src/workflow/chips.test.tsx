@@ -4,10 +4,18 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { ReactNode } from "react";
+
 import type { WorkflowRun } from "@maxhq/shared/bindings";
+import { FixedNow } from "@maxhq/shared/lib/clock";
 import { MIN, NOW } from "@maxhq/shared/test/build";
 
 import { WorkflowsEntry } from "./chips";
+
+// The run rows read the sidebar's clock, pinned here.
+const Pinned = ({ children }: { children: ReactNode }) => (
+	<FixedNow value={NOW}>{children}</FixedNow>
+);
 
 const run = (id: string, over: Partial<WorkflowRun> = {}): WorkflowRun => ({
 	id: `wfr-${id}`,
@@ -31,12 +39,12 @@ const entry = (folded: boolean) => {
 			runs={[run("Live run"), run("Ended run", { done: true, failed: true })]}
 			folded={folded}
 			showing={null}
-			now={NOW}
 			onToggle={onToggle}
 			onOpen={onOpen}
 			entryMenu={null}
 			runMenu={() => null}
-		/>
+		/>,
+		{ wrapper: Pinned }
 	);
 	return { onToggle, onOpen };
 };
@@ -72,12 +80,12 @@ describe("the Workflows entry", () => {
 				]}
 				folded={false}
 				showing={null}
-				now={NOW}
 				onToggle={vi.fn()}
 				onOpen={vi.fn()}
 				entryMenu={null}
 				runMenu={() => null}
-			/>
+			/>,
+			{ wrapper: Pinned }
 		);
 		const stopped = screen.getByText("Stopped run").closest("button")!;
 		expect(stopped.textContent).toContain("Stopped");

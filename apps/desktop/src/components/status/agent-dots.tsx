@@ -7,9 +7,15 @@
 // passes a way to read the latest view, so an open card still follows every
 // change.
 
+import { useNowKept } from "@/app/kept";
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { agentKindLabel } from "@maxhq/shared/local-models/select";
-import { activityCard, agentLook, agentStatusText } from "@maxhq/shared/status/activity";
+import {
+	type ActivityLook,
+	activityCard,
+	agentLook,
+	agentStatusText,
+} from "@maxhq/shared/status/activity";
 import {
 	type LinkContext,
 	agentConnection,
@@ -39,8 +45,65 @@ export const AgentActivityDot = ({
 	view: ViewSource;
 	now: Timestamp;
 	className?: string;
+}) => (
+	<ActivityDotHover
+		agent={agent}
+		view={view}
+		look={agentLook(agent, now)}
+		label={agentStatusText(agent, now)}
+		className={className}
+	/>
+);
+
+type DotWords = { readonly look: ActivityLook; readonly label: string };
+
+const sameWords = (a: DotWords, b: DotWords) => a.look === b.look && a.label === b.label;
+
+/**
+ * The activity dot for an agent, on a clock that moves every `every` ms.
+ * It renders when its look or words change, not on every tick, so a row
+ * that holds it needn't take the time.
+ */
+export const ClockedActivityDot = ({
+	agent,
+	view,
+	every,
+	className,
+}: {
+	agent: Agent;
+	view: ViewSource;
+	every: number;
+	className?: string;
 }) => {
-	const look = agentLook(agent, now);
+	const { look, label } = useNowKept(
+		every,
+		(now) => ({ look: agentLook(agent, now), label: agentStatusText(agent, now) }),
+		sameWords
+	);
+	return (
+		<ActivityDotHover
+			agent={agent}
+			view={view}
+			look={look}
+			label={label}
+			className={className}
+		/>
+	);
+};
+
+const ActivityDotHover = ({
+	agent,
+	view,
+	look,
+	label,
+	className,
+}: {
+	agent: Agent;
+	view: ViewSource;
+	look: ActivityLook;
+	label: string;
+	className?: string;
+}) => {
 	return (
 		<StatusHover
 			className={className}
@@ -58,7 +121,7 @@ export const AgentActivityDot = ({
 				});
 			}}
 		>
-			<ActivityDot look={look} label={agentStatusText(agent, now)} />
+			<ActivityDot look={look} label={label} />
 		</StatusHover>
 	);
 };

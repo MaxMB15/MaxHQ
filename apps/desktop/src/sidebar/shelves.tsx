@@ -11,22 +11,23 @@
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { Activity, AlarmClock, CircleCheck, Pin } from "lucide-react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
+import { sameItems, useViewAt } from "@/app/kept";
 import { useUi } from "@/app/services";
-import type { Agent, Timestamp } from "@maxhq/shared/bindings";
+import type { Agent } from "@maxhq/shared/bindings";
 import { foldKey, shelfRows } from "@maxhq/shared/ui/rows";
 import { SETTLED_PAGE, type Shelf } from "@maxhq/shared/ui/store";
-import type { ViewState } from "@maxhq/shared/view/replica";
 import { type InboxSections, startedRows } from "@maxhq/shared/view/select";
 
 import { AgentRow, Chevron, useLookingAt } from "./agent-row";
+import { ROW_CLOCK_MS } from "./clock";
 import { useFilterFold } from "./filter";
 
 const ICON = { "aria-hidden": true, size: 11, strokeWidth: 2.2, className: "shrink-0" } as const;
 
 /** The pinned agents, above every project. Hidden when none are pinned. */
-export const PinnedList = ({ agents, now }: { agents: readonly Agent[]; now: Timestamp }) => {
+const PinnedListView = ({ agents }: { agents: readonly Agent[] }) => {
 	const { t } = useI18n();
 
 	const lookingAt = useLookingAt();
@@ -38,32 +39,26 @@ export const PinnedList = ({ agents, now }: { agents: readonly Agent[]; now: Tim
 				<span className="min-w-0 flex-1 truncate text-terminal">{t("Pinned")}</span>
 			</div>
 			{agents.map((agent) => (
-				<AgentRow
-					key={agent.id}
-					agent={agent}
-					now={now}
-					selected={lookingAt(agent)}
-					pinned
-				/>
+				<AgentRow key={agent.id} agent={agent} selected={lookingAt(agent)} pinned />
 			))}
 		</section>
 	);
 };
 
+export const PinnedList = memo(PinnedListView);
+
+// A shelf works out its rows from the view and the time itself, and keeps
+// them while they stay the same, so it redraws when they change.
 const ShelfSection = ({
 	shelf,
 	label,
 	icon,
 	agents,
-	view,
-	now,
 }: {
 	shelf: Shelf;
 	label: string;
 	icon: ReactNode;
 	agents: readonly Agent[];
-	view: ViewState;
-	now: Timestamp;
 }) => {
 	const { t } = useI18n();
 
@@ -77,18 +72,24 @@ const ShelfSection = ({
 	const [open, toggle] = useFilterFold(foldKey("shelf", shelf), openShelves.has(shelf), () =>
 		toggleShelf(shelf)
 	);
-	if (agents.length === 0) return null;
-	const rows = shelfRows(
-		shelf,
-		agents,
-		{
-			openShelves: open ? new Set([shelf]) : new Set(),
-			settledShown,
-			selectedAgent,
-			slideOut,
-		},
-		(agent) => startedRows(view, agent.id, now).map((row) => row.agent)
+	const rows = useViewAt(
+		ROW_CLOCK_MS,
+		(view, now) =>
+			shelfRows(
+				shelf,
+				agents,
+				{
+					openShelves: open ? new Set([shelf]) : new Set(),
+					settledShown,
+					selectedAgent,
+					slideOut,
+				},
+				(agent) => startedRows(view, agent.id, now).map((row) => row.agent)
+			),
+		sameItems,
+		[shelf, agents, open, settledShown, selectedAgent, slideOut]
 	);
+	if (agents.length === 0) return null;
 	const hidden = open ? agents.length - rows.length : 0;
 	return (
 		<section aria-label={label} className="flex flex-col gap-px">
@@ -106,7 +107,7 @@ const ShelfSection = ({
 				</span>
 			</button>
 			{rows.map((agent) => (
-				<AgentRow key={agent.id} agent={agent} now={now} selected={lookingAt(agent)} />
+				<AgentRow key={agent.id} agent={agent} selected={lookingAt(agent)} />
 			))}
 			{hidden > 0 ? (
 				<button
@@ -123,46 +124,26 @@ const ShelfSection = ({
 	);
 };
 
+const Section = memo(ShelfSection);
+
+// The same elements every time, so a shelf whose agents didn't change skips its draw.
+const WORKING_ICON = <Activity {...ICON} />;
+const SNOOZED_ICON = <AlarmClock {...ICON} />;
+const SETTLED_ICON = <CircleCheck {...ICON} />;
+
 /** The shelves at the bottom of the list, each hidden while it's empty. */
-export const Shelves = ({
-	sections,
-	view,
-	now,
-}: {
-	sections: InboxSections;
-	view: ViewState;
-	now: Timestamp;
-}) => {
+const ShelvesView = ({ sections }: { sections: InboxSections }) => {
 	const { t } = useI18n();
 
 	const { working, snoozed, settled } = sections;
 	if (working.length + snoozed.length + settled.length === 0) return null;
 	return (
 		<div className="mt-auto flex shrink-0 flex-col gap-px pt-2">
-			<ShelfSection
-				shelf="working"
-				label={t("Working")}
-				icon={<Activity {...ICON} />}
-				agents={working}
-				view={view}
-				now={now}
-			/>
-			<ShelfSection
-				shelf="snoozed"
-				label={t("Snoozed")}
-				icon={<AlarmClock {...ICON} />}
-				agents={snoozed}
-				view={view}
-				now={now}
-			/>
-			<ShelfSection
-				shelf="settled"
-				label={t("Settled")}
-				icon={<CircleCheck {...ICON} />}
-				agents={settled}
-				view={view}
-				now={now}
-			/>
+			<Section shelf="working" label={t("Working")} icon={WORKING_ICON} agents={working} />
+			<Section shelf="snoozed" label={t("Snoozed")} icon={SNOOZED_ICON} agents={snoozed} />
+			<Section shelf="settled" label={t("Settled")} icon={SETTLED_ICON} agents={settled} />
 		</div>
 	);
 };
+
+export const Shelves = memo(ShelvesView);

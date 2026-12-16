@@ -67,3 +67,16 @@ export const useNow = (every = 1000): Timestamp => {
 	const live = useSyncExternalStore(subscribeTo(every), () => clockFor(every).now);
 	return fixed ?? live;
 };
+
+// The pieces below let a part read the time inside a selector of its own, so
+// it renders when what it makes of the time changes rather than on every tick.
+
+/** Calls `onChange` each time the clock that moves every `every` ms moves, until the stop it gives is called. */
+export const watchNow = (every: number, onChange: () => void): (() => void) =>
+	subscribeTo(every)(onChange);
+
+/** The time the clock that moves every `every` ms shows. */
+export const nowOf = (every: number): Timestamp => clockFor(every).now;
+
+/** The time `FixedNow` pins for this part of the tree, or null where the clock runs. */
+export const useFixedNow = (): Timestamp | null => useContext(FixedNowContext);
