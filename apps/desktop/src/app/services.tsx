@@ -4,12 +4,12 @@
 // Hands the data source and the two stores to every component, and runs the
 // work that lives as long as the window: keeping the view current, opening
 // an agent when a notification asks, telling the backend what the panes
-// show, noticing auto-settles, saving which shelves are open, keeping the
-// drafts saved, taking up sidebar, editor, typing, port prompt and
-// dispatcher settings other windows save, giving every plain field the
-// typing settings, handing a run to its lead once one binds it, keeping
-// the Dock badge's count, and opening the links the window stayed away
-// from.
+// show, noticing auto-settles, saving which shelves are open and which
+// agents you opened last, keeping the drafts and the comments on changes
+// saved, taking up sidebar, editor, typing, port prompt and dispatcher
+// settings other windows save, giving every plain field the typing
+// settings, handing a run to its lead once one binds it, keeping the Dock
+// badge's count, and opening the links the window stayed away from.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -25,6 +25,7 @@ import { useStore } from "zustand";
 
 import type { DataSource } from "@maxhq/shared/data/source";
 import { watchEditorPrefs } from "@/agent-view/editor-prefs";
+import { watchComments } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
 import { watchDrafts } from "@/composer/saved-drafts";
@@ -32,6 +33,7 @@ import { watchDispatcherPrefs } from "@/header/dispatcher-prefs";
 import { watchShown } from "@/layout/shown";
 import { watchDockBadge } from "@/native/dock-badge";
 import { watchPageLinks } from "@/native/page-links";
+import { watchRecent } from "@/palette/recent";
 import { watchPortPrompts } from "@/ports/prompts-prefs";
 import { watchLinger } from "@/settings/linger-prefs";
 import { noticesOf } from "@/sidebar/notices";
@@ -130,7 +132,11 @@ export const ServicesProvider = ({
 
 	useEffect(() => watchShelves(services), [services]);
 
+	useEffect(() => watchRecent(services), [services]);
+
 	useEffect(() => watchDrafts(services), [services]);
+
+	useEffect(() => watchComments(services), [services]);
 
 	useEffect(() => watchHandOver(services.view, services.ui), [services]);
 

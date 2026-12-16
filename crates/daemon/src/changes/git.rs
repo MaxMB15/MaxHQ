@@ -1,0 +1,593 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+//! The git calls behind a read, each with the options that keep git from
+//! running what the repository names.
+
+use std::collections::HashSet;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+use maxhq_core::bounded::{self, Ran, RunError};
+use maxhq_hold::RunAs;
+use maxhq_protocol::changes::{ChangedFile, ChangedPath, MAX_CHANGED_FILES};
+
+use super::parse;
+use crate::guest::worktree;
+
+/// The most bytes of any answer but a patch.
+const MAX_LIST: usize = 8 * 1024 * 1024;
+
+/// The most of git's own words an error repeats.
+const MAX_WORDS: usize = 300;
+
+/// The branches a branch is likely to have started from, on a remote or
+/// here.
+const LIKELY: &[&str] = &["main", "master", "dev", "develop", "trunk"];
+
+/// The most branches offered to compare with.
+const MAX_BASES: usize = 12;
+
+/// Options on every call. Git runs none of these programs with them, and
+/// prints paths as they are. A huge file counts as binary, so nobody waits
+/// for a diff of a log.
+const SAFE: &[&str] = &[
+    "--no-pager",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "safe.bareRepository=explicit",
+    "-c",
+    "core.quotePath=false",
+    "-c",
+    "core.splitIndex=false",
+    "-c",
+    "core.bigFileThreshold=32m",
+    "-c",
+    "advice.addEmbeddedRepo=false",
+];
+
+/// Options on every diff: no external diff, no text converter, nothing run
+/// in a submodule, and the same shape whatever the user's config says.
+const DIFF: &[&str] = &[
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--ignore-submodules=dirty",
+    "--submodule=short",
+    "--no-color",
+    "--no-relative",
+    "--find-renames",
+    "--unified=3",
+    "--inter-hunk-context=0",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
+/// Where a checkout keeps what a read needs.
+pub(super) struct Tree {
+    /// Its top folder.
+    pub(super) root: PathBuf,
+    index: PathBuf,
+    objects: PathBuf,
+}
+
+/// New files git doesn't track.
+pub(super) struct Untracked {
+    /// At most [`MAX_CHANGED_FILES`].
+    pub(super) paths: HashSet<String>,
+    /// How many more there are.
+    pub(super) left_out: usize,
+}
+
+/// The remote branch a branch follows.
+pub(super) struct Follows {
+    pub(super) name: String,
+    pub(super) ahead: u32,
+    pub(super) behind: u32,
+}
+
+/// A patch, and whether it was stopped at its limit.
+pub(super) struct Patch {
+    pub(super) text: String,
+    pub(super) cut: bool,
+}
+
+/// Git in one checkout, until the read's deadline.
+pub(super) struct Git<'a> {
+    dir: PathBuf,
+    user: Option<&'a RunAs>,
+    until: Instant,
+}
+
+impl<'a> Git<'a> {
+    pub(super) fn new(dir: &Path, user: Option<&'a RunAs>, until: Instant) -> Self {
+        Self {
+            dir: dir.to_owned(),
+            user,
+            until,
+        }
+    }
+
+    /// The same, in another folder.
+    pub(super) fn at(&self, dir: &Path) -> Self {
+        Self::new(dir, self.user, self.until)
+    }
+
+    fn command<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Command {
+        let mut command = worktree::git(self.user);
+        command
+            .arg("-C")
+            .arg(&self.dir)
+            .args(SAFE)
+            .args(args)
+            // Optional locks stay off, so a read never holds up the agent's
+            // own git, and paths are names, never patterns.
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .env("GIT_NO_LAZY_FETCH", "1");
+        command
+    }
+
+    fn ran(&self, command: Command, input: Option<Vec<u8>>, limit: usize) -> Result<Ran, String> {
+        bounded::run(command, input, limit, self.until).map_err(|err| match err {
+            RunError::Start(err) => format!("couldn't run git: {err}"),
+            RunError::TooLong => "git took too long".to_owned(),
+        })
+    }
+
+    /// What a call printed, or None when git says no.
+    fn maybe<S: AsRef<OsStr>>(
+        &self,
+        args: impl IntoIterator<Item = S>,
+    ) -> Result<Option<String>, String> {
+        let ran = self.ran(self.command(args), None, MAX_LIST)?;
+        Ok(ran
+            .ok
+            .then(|| String::from_utf8_lossy(&ran.stdout).trim_end().to_owned())
+            .filter(|text| !text.is_empty()))
+    }
+
+    /// What a call that has to work printed.
+    fn must(&self, command: Command, input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+        let ran = self.ran(command, input, MAX_LIST)?;
+        if ran.over {
+            return Err("too much changed to list".to_owned());
+        }
+        if !ran.ok {
+            return Err(words(&ran.stderr));
+        }
+        Ok(ran.stdout)
+    }
+
+    /// The settings in the repository's own config that name a program or
+    /// a place git would use during a read, as `name = value`. No option
+    /// turns these off.
+    pub(super) fn settings_that_run(&self) -> Result<Vec<String>, String> {
+        let local = self.must(self.command(["config", "--local", "--list", "-z"]), None)?;
+        let mut settings = settings(&local);
+        if settings
+            .iter()
+            .any(|(name, value)| name == "extensions.worktreeconfig" && value != "false")
+        {
+            let here = self.must(self.command(["config", "--worktree", "--list", "-z"]), None)?;
+            settings.extend(self::settings(&here));
+        }
+        Ok(settings
+            .into_iter()
+            .filter(|(name, _)| runs(name))
+            .map(|(name, value)| format!("{name} = {value}"))
+            .collect())
+    }
+
+    /// Where the checkout's parts are. None in a repository with no files
+    /// checked out.
+    pub(super) fn tree(&self) -> Result<Option<Tree>, String> {
+        let args = [
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-path",
+            "index",
+            "--git-path",
+            "objects",
+        ];
+        let Some(printed) = self.maybe(args)? else {
+            return Ok(None);
+        };
+        let lines: Vec<&str> = printed.lines().collect();
+        let [root, index, objects] = lines[..] else {
+            return Err("the checkout's path has a line break in it".to_owned());
+        };
+        Ok(Some(Tree {
+            // Git writes "/" on every system, and a Windows device writes its
+            // own paths with "\\", which putting the parts together again does.
+            root: Path::new(root).components().collect(),
+            index: PathBuf::from(index),
+            objects: PathBuf::from(objects),
+        }))
+    }
+
+    /// The commit `name` stands for.
+    pub(super) fn commit(&self, name: &str) -> Result<Option<String>, String> {
+        let name = format!("{name}^{{commit}}");
+        self.maybe([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &name,
+        ])
+    }
+
+    /// The tree with nothing in it, which the first commit is compared
+    /// with.
+    pub(super) fn empty_tree(&self) -> Result<String, String> {
+        let command = self.command(["hash-object", "-t", "tree", "--stdin"]);
+        let printed = self.must(command, Some(Vec::new()))?;
+        Ok(String::from_utf8_lossy(&printed).trim().to_owned())
+    }
+
+    /// The branch that's checked out, or none on a detached HEAD.
+    pub(super) fn branch(&self) -> Result<Option<String>, String> {
+        self.maybe(["symbolic-ref", "--quiet", "--short", "HEAD"])
+    }
+
+    /// The branches to compare with, the one HEAD left last first. Remote
+    /// branches count when there are any, since a local one may be old.
+    pub(super) fn bases(&self, head: Option<&str>) -> Result<Vec<String>, String> {
+        let Some(head) = head else {
+            return Ok(Vec::new());
+        };
+        let format = "--format=%(refname)%00%(symref)";
+        let listed = self
+            .maybe(["for-each-ref", format, "refs/remotes", "refs/heads"])?
+            .unwrap_or_default();
+        let current = self.branch()?;
+        let mut remote = Vec::new();
+        let mut local = Vec::new();
+        let mut default = Vec::new();
+        for line in listed.lines() {
+            let (name, symref) = line.split_once('\0').unwrap_or((line, ""));
+            // origin/HEAD names the remote's default branch.
+            if !symref.is_empty() {
+                default.extend(symref.strip_prefix("refs/remotes/").map(str::to_owned));
+            } else if let Some(name) = name.strip_prefix("refs/remotes/") {
+                let branch = name.split_once('/').map_or(name, |(_, branch)| branch);
+                if LIKELY.contains(&branch) {
+                    remote.push(name.to_owned());
+                }
+            } else if let Some(name) = name.strip_prefix("refs/heads/")
+                && LIKELY.contains(&name)
+                && current.as_deref() != Some(name)
+            {
+                local.push(name.to_owned());
+            }
+        }
+        default.append(&mut remote);
+        let mut names = if default.is_empty() { local } else { default };
+        let mut seen = HashSet::new();
+        names.retain(|name| seen.insert(name.clone()));
+        names.truncate(MAX_BASES);
+        // The fewest commits of its own says which branch it left last. The
+        // order above settles a tie.
+        let mut ranked = Vec::new();
+        for name in names {
+            let Some(commit) = self.base_commit(&name)? else {
+                continue;
+            };
+            let range = format!("{commit}..{head}");
+            let own = self.maybe(["rev-list", "--count", &range])?;
+            ranked.push((own.and_then(|n| n.parse::<u64>().ok()), name));
+        }
+        ranked.sort_by_key(|(own, _)| own.unwrap_or(u64::MAX));
+        Ok(ranked.into_iter().map(|(_, name)| name).collect())
+    }
+
+    /// The commit a base names, on a remote or here. The name only ever
+    /// follows `refs/`, so it can't pass for an option.
+    fn base_commit(&self, base: &str) -> Result<Option<String>, String> {
+        for folder in ["refs/remotes", "refs/heads"] {
+            if let Some(commit) = self.commit(&format!("{folder}/{base}"))? {
+                return Ok(Some(commit));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The commit HEAD left `base` at.
+    pub(super) fn left(&self, base: &str) -> Result<String, String> {
+        let Some(commit) = self.base_commit(base)? else {
+            return Err(format!("there's no branch {base} here"));
+        };
+        self.maybe(["merge-base", &commit, "HEAD"])?
+            .ok_or_else(|| format!("the branch shares no commit with {base}"))
+    }
+
+    /// The remote branch `branch` follows, with how far apart they are.
+    pub(super) fn upstream(&self, branch: &str) -> Result<Option<Follows>, String> {
+        let format = "--format=%(upstream)%00%(upstream:short)";
+        let name = format!("refs/heads/{branch}");
+        let Some(printed) = self.maybe(["for-each-ref", "--count=1", format, &name])? else {
+            return Ok(None);
+        };
+        let Some((upstream, short)) = printed.split_once('\0') else {
+            return Ok(None);
+        };
+        if upstream.is_empty() {
+            return Ok(None);
+        }
+        // One deleted on the remote has nothing to count.
+        let range = format!("HEAD...{upstream}");
+        let Some(counts) = self.maybe(["rev-list", "--left-right", "--count", &range, "--"])?
+        else {
+            return Ok(None);
+        };
+        let mut counts = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
+        Ok(Some(Follows {
+            name: short.to_owned(),
+            ahead: counts.next().unwrap_or(0),
+            behind: counts.next().unwrap_or(0),
+        }))
+    }
+
+    /// How many commits HEAD has that no remote does.
+    pub(super) fn unpushed(&self) -> Result<u32, String> {
+        let count = self.maybe(["rev-list", "--count", "HEAD", "--not", "--remotes"])?;
+        Ok(count.and_then(|n| n.parse().ok()).unwrap_or(0))
+    }
+
+    /// The new files git doesn't track and doesn't ignore. A repository
+    /// told not to look for them, as one over a home folder often is, has
+    /// none, and neither has one over the whole home folder, where looking
+    /// would go through every app's data.
+    pub(super) fn untracked(&self, root: &Path) -> Result<Untracked, String> {
+        let none = Untracked {
+            paths: HashSet::new(),
+            left_out: 0,
+        };
+        let look = self.maybe(["config", "--get", "status.showUntrackedFiles"])?;
+        let home = std::env::home_dir().is_some_and(|home| home == root);
+        if home || matches!(look.as_deref(), Some("no" | "false")) {
+            return Ok(none);
+        }
+        let args = ["ls-files", "--others", "--exclude-standard", "-z"];
+        let listed = self.must(self.command(args), None)?;
+        // A name that ends in a slash is another repository in this one,
+        // whose files aren't ours.
+        let mut paths: Vec<&str> = listed
+            .split(|&byte| byte == 0)
+            .filter_map(|path| std::str::from_utf8(path).ok())
+            .filter(|path| !path.is_empty() && !path.ends_with('/'))
+            .collect();
+        paths.sort_unstable();
+        Ok(Untracked {
+            left_out: paths.len().saturating_sub(MAX_CHANGED_FILES),
+            paths: paths
+                .into_iter()
+                .take(MAX_CHANGED_FILES)
+                .map(str::to_owned)
+                .collect(),
+        })
+    }
+
+    /// Marks the new files to be added in the scratch index, so a diff
+    /// shows them.
+    pub(super) fn add_untracked(
+        &self,
+        scratch: &Scratch,
+        untracked: &Untracked,
+    ) -> Result<(), String> {
+        if untracked.paths.is_empty() {
+            return Ok(());
+        }
+        let mut names = Vec::new();
+        for path in &untracked.paths {
+            names.extend_from_slice(path.as_bytes());
+            names.push(0);
+        }
+        let mut command = self.command([
+            "add",
+            "--intent-to-add",
+            "--ignore-errors",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ]);
+        scratch.hand_to(&mut command);
+        // A file that went away meanwhile makes git complain, and the rest
+        // still count. One left out only doesn't show.
+        self.ran(command, Some(names), MAX_LIST)?;
+        Ok(())
+    }
+
+    /// The files that differ from the commit or tree `from`.
+    pub(super) fn files(&self, scratch: &Scratch, from: &str) -> Result<Vec<ChangedFile>, String> {
+        let mut command = self.command(DIFF);
+        command.args(["-z", "--raw", "--numstat", from, "--"]);
+        scratch.hand_to(&mut command);
+        Ok(parse::files(&self.must(command, None)?))
+    }
+
+    /// The files a merge left in conflict.
+    pub(super) fn conflicts(&self) -> Result<HashSet<String>, String> {
+        let listed = self.must(self.command(["ls-files", "--unmerged", "-z"]), None)?;
+        Ok(listed
+            .split(|&byte| byte == 0)
+            .filter_map(|entry| std::str::from_utf8(entry).ok())
+            .filter_map(|entry| entry.split_once('\t'))
+            .map(|(_, path)| path.to_owned())
+            .collect())
+    }
+
+    /// The patch of `paths` against `from`, stopped after `limit` bytes.
+    pub(super) fn patch(
+        &self,
+        scratch: &Scratch,
+        from: &str,
+        paths: &[ChangedPath],
+        limit: usize,
+    ) -> Result<Patch, String> {
+        let mut command = self.command(DIFF);
+        command.args(["--patch", from, "--"]);
+        // A move shows as one only when both its names are asked for.
+        for one in paths {
+            command.args(one.from.iter().chain([&one.path]));
+        }
+        scratch.hand_to(&mut command);
+        let ran = self.ran(command, None, limit)?;
+        if !ran.ok && !ran.over {
+            return Err(words(&ran.stderr));
+        }
+        Ok(Patch {
+            text: String::from_utf8_lossy(&ran.stdout).into_owned(),
+            cut: ran.over,
+        })
+    }
+}
+
+/// Git's words for what went wrong, on one line.
+fn words(stderr: &str) -> String {
+    let said: String = stderr
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_WORDS)
+        .collect();
+    if said.is_empty() {
+        "git failed".to_owned()
+    } else {
+        format!("git says: {said}")
+    }
+}
+
+/// The names and values in what `git config --list -z` printed.
+fn settings(listed: &[u8]) -> Vec<(String, String)> {
+    listed
+        .split(|&byte| byte == 0)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            let entry = String::from_utf8_lossy(entry);
+            let (name, value) = entry.split_once('\n').unwrap_or((&entry, ""));
+            (name.to_owned(), value.to_owned())
+        })
+        .collect()
+}
+
+/// Whether a setting has git run a program or read somewhere else during a
+/// read, with no option to turn it off. Git gives the first and last part
+/// of a name in lower case.
+fn runs(name: &str) -> bool {
+    (name.starts_with("filter.") && (name.ends_with(".clean") || name.ends_with(".process")))
+        || name.starts_with("include.")
+        || name.starts_with("includeif.")
+        || name == "core.worktree"
+        || name == "extensions.partialclone"
+        || name.ends_with(".promisor")
+        || name.ends_with(".partialclonefilter")
+}
+
+/// A folder of our own for one read, with a copy of the checkout's index
+/// and room for what git writes. It goes when the read ends.
+pub(super) struct Scratch {
+    dir: PathBuf,
+    /// The checkout's own objects, which git reads beside the scratch ones.
+    objects: PathBuf,
+}
+
+impl Scratch {
+    pub(super) fn new(tree: &Tree, user: Option<&RunAs>, git: &Git<'_>) -> Result<Self, String> {
+        let name = uuid::Uuid::now_v7().simple().to_string();
+        let scratch = Self {
+            dir: std::env::temp_dir().join(format!("maxhq-changes-{name}")),
+            objects: tree.objects.clone(),
+        };
+        let failed = |err: std::io::Error| format!("couldn't make a folder to read in: {err}");
+        make_private(&scratch.dir).map_err(failed)?;
+        std::fs::create_dir(scratch.dir.join("objects")).map_err(failed)?;
+        let index = scratch.dir.join("index");
+        match user {
+            None => match std::fs::copy(&tree.index, &index) {
+                // Before the first `git add` there's no index.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                copied => {
+                    copied.map_err(|err| format!("couldn't read the checkout's index: {err}"))?;
+                }
+            },
+            // The agent's user copies it, since it may point anywhere and
+            // this process can read what that user can't.
+            Some(user) => {
+                own(&scratch.dir, user).map_err(failed)?;
+                let mut copy = Command::new("sh");
+                copy.args(["-c", r#"[ ! -e "$1" ] || exec cp -- "$1" "$2""#, "sh"])
+                    .arg(&tree.index)
+                    .arg(&index);
+                worktree::as_user(&mut copy, user);
+                git.must(copy, None)?;
+            }
+        }
+        Ok(scratch)
+    }
+
+    /// Has a command use this folder in place of the checkout's index and
+    /// object store.
+    fn hand_to(&self, command: &mut Command) {
+        command
+            .env("GIT_INDEX_FILE", self.dir.join("index"))
+            .env("GIT_OBJECT_DIRECTORY", self.dir.join("objects"))
+            .env(
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                quoted(&self.objects.to_string_lossy()),
+            );
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Err(err) = std::fs::remove_dir_all(&self.dir)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("couldn't remove {}: {err}", self.dir.display());
+        }
+    }
+}
+
+/// A path as git reads one in a list of paths, where a quoted one may hold
+/// the separator.
+fn quoted(path: &str) -> String {
+    format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Makes a folder only its owner can look in.
+#[cfg(unix)]
+fn make_private(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    std::fs::DirBuilder::new().mode(0o700).create(dir)
+}
+
+#[cfg(not(unix))]
+fn make_private(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(dir)
+}
+
+/// Gives the folder and the objects folder in it to `user`.
+#[cfg(unix)]
+fn own(dir: &Path, user: &RunAs) -> std::io::Result<()> {
+    let objects = dir.join("objects");
+    for path in [objects.as_path(), dir] {
+        std::os::unix::fs::lchown(path, Some(user.uid), Some(user.gid))?;
+    }
+    Ok(())
+}
+
+/// Windows has no containers to be a user in.
+#[cfg(not(unix))]
+fn own(_dir: &Path, _user: &RunAs) -> std::io::Result<()> {
+    Ok(())
+}

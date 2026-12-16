@@ -12,14 +12,13 @@
 //! `node_modules` and build output drop out, and so does a folder git
 //! doesn't track at all. A listing git can't make is empty.
 
-use std::io::Read;
 use std::path::{Component, Path};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 use maxhq_protocol::message::IgnoredFile;
+
+use crate::bounded;
 
 /// The most files a listing holds.
 pub const IGNORED_FILES_LIMIT: usize = 200;
@@ -63,26 +62,9 @@ pub fn list(mut git: Command, checkout: &Path) -> Ignored {
 
 /// Runs git and returns its output, or None when it fails, takes too long
 /// or says too much.
-fn run(mut git: Command) -> Option<Vec<u8>> {
-    let mut child = git
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
-    let (tx, rx) = mpsc::sync_channel(1);
-    thread::spawn(move || {
-        let mut out = Vec::new();
-        let read = stdout.take(MAX_OUTPUT as u64 + 1).read_to_end(&mut out);
-        let _ = tx.send(read.ok().filter(|&len| len <= MAX_OUTPUT).map(|_| out));
-    });
-    let output = rx.recv_timeout(LIST_TIMEOUT).ok().flatten();
-    if output.is_none() {
-        let _ = child.kill();
-    }
-    let status = child.wait().ok()?;
-    output.filter(|_| status.success())
+fn run(git: Command) -> Option<Vec<u8>> {
+    let ran = bounded::run(git, None, MAX_OUTPUT, Instant::now() + LIST_TIMEOUT).ok()?;
+    ran.ok.then_some(ran.stdout)
 }
 
 /// Reads git's NUL-separated paths, and keeps the regular files.
@@ -122,6 +104,7 @@ fn in_git_dir(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::process::Stdio;
 
     use super::*;
     use crate::test_dir::TempDir;

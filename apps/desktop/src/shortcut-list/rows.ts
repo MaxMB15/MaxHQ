@@ -19,6 +19,7 @@ import {
 	SHORTCUTS,
 	type Shortcut,
 	terminalFind,
+	terminalPalette,
 } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
 import { chordHint, DEFAULT_RAW_KEYS, type RawKeys } from "@/raw-clipboard/keys";
@@ -87,6 +88,13 @@ const ATTACH: Shortcut = { label: "U", code: "KeyU" };
 // checks after the mode, and the panes' arrows and numbers. The raw text
 // keys are the ones set in Settings.
 const lines = (pick: BusySend, raw: RawKeys): readonly Line[] => [
+	{ what: t("Open the command palette"), group: "General", id: "palette" },
+	{
+		what: t("Open the command palette, from a terminal"),
+		group: "General",
+		// A Mac uses the line above's key, so the line shows only elsewhere.
+		keys: onMac() ? [] : [keyHint(terminalPalette())],
+	},
 	{ what: t("Show keyboard shortcuts"), group: "General", id: "shortcuts" },
 	{ what: t("Open settings"), group: "General", id: "settings" },
 	{ what: t("Copy as raw text"), group: "General", keys: [chordHint(raw.copy)] },
@@ -146,6 +154,7 @@ const lines = (pick: BusySend, raw: RawKeys): readonly Line[] => [
 	{ what: t("Maximize or restore the pane"), group: "Panes", projectsOnly: true, id: "maximize" },
 	{ what: t("Close the tab"), group: "Panes", projectsOnly: true, id: "close" },
 	{ what: t("Reopen the last closed tab"), group: "Panes", id: "reopen" },
+	{ what: t("Show the agent's changes"), group: "Panes", projectsOnly: true, id: "changes" },
 	{
 		what: t("Show or hide the terminal panel"),
 		group: "Panes",

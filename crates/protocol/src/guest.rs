@@ -30,6 +30,7 @@ use serde_json::value::RawValue;
 use thiserror::Error;
 
 use crate::agents::ToolImage;
+use crate::changes::{ChangesAsk, ChangesRead};
 use crate::find::PathMatch;
 use crate::frame::{DecodeError, Frame, FrameDecoder, MAX_FRAME_LEN};
 use crate::ids::{
@@ -47,7 +48,7 @@ use crate::timeline::TimelineItem;
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 13;
+pub const GUEST_PROTOCOL_VERSION: u32 = 14;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -205,6 +206,16 @@ pub enum HostToGuest {
         cwd: String,
         /// What you typed after `@`.
         query: String,
+    },
+    /// Reads what changed in the checkout at `cwd`, as user `agent`. New
+    /// in guest protocol 14, [`CHANGES_SINCE`].
+    ReadChanges {
+        /// Matches the [`GuestToHost::ChangesRead`].
+        req: u64,
+        /// The agent's folder, inside the container.
+        cwd: String,
+        /// What to read.
+        ask: ChangesAsk,
     },
     /// Lists the processes in the tree under a holder, the way the guest
     /// looks for its ports. New in guest protocol 10.
@@ -692,6 +703,13 @@ pub enum GuestToHost {
         /// The matches, best first, or why the search failed.
         result: Result<Vec<PathMatch>, String>,
     },
+    /// What came of a [`HostToGuest::ReadChanges`].
+    ChangesRead {
+        /// The request's `req`.
+        req: u64,
+        /// What it found, or why it couldn't read.
+        result: Result<ChangesRead, String>,
+    },
     /// What came of a [`HostToGuest::ListProcesses`].
     Processes {
         /// The request's `req`.
@@ -975,6 +993,7 @@ impl HostToGuest {
             Self::ListProcesses { .. } | Self::SignalProcess { .. } => 10,
             Self::LeaseKeys { .. } | Self::LeaseRotate { .. } => LEASE_KEYS_SINCE,
             Self::LeasePair { .. } => LEASE_PAIR_SINCE,
+            Self::ReadChanges { .. } => CHANGES_SINCE,
             _ => 0,
         }
     }
@@ -986,6 +1005,9 @@ pub const LEASE_KEYS_SINCE: u32 = 12;
 
 /// The first guest protocol that starts a test `maxd` for a lease.
 pub const LEASE_PAIR_SINCE: u32 = 13;
+
+/// The first guest protocol that reads what changed in a checkout.
+pub const CHANGES_SINCE: u32 = 14;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -1553,6 +1575,21 @@ mod tests {
     }
 
     #[test]
+    fn reading_changes_needs_guest_protocol_14() {
+        let read = HostToGuest::ReadChanges {
+            req: 1,
+            cwd: "/home/agent/work".into(),
+            ask: ChangesAsk {
+                of: crate::changes::ChangesOf::Uncommitted,
+                part: crate::changes::ChangesPart::Files,
+                trusted: None,
+            },
+        };
+        assert_eq!(read.since(), 14);
+        const { assert!(CHANGES_SINCE <= GUEST_PROTOCOL_VERSION) };
+    }
+
+    #[test]
     fn host_messages_survive_a_round_trip() {
         let messages = [
             (
@@ -1642,6 +1679,18 @@ mod tests {
                     req: 9,
                     cwd: "/home/agent/work".into(),
                     query: "src/ma".into(),
+                },
+            ),
+            (
+                "read_changes",
+                HostToGuest::ReadChanges {
+                    req: 9,
+                    cwd: "/home/agent/work".into(),
+                    ask: ChangesAsk {
+                        of: crate::changes::ChangesOf::Uncommitted,
+                        part: crate::changes::ChangesPart::Files,
+                        trusted: None,
+                    },
                 },
             ),
             (
@@ -2120,6 +2169,13 @@ mod tests {
                         path: "src/main.rs".into(),
                         kind: crate::find::PathKind::File,
                     }]),
+                },
+            ),
+            (
+                "changes_read",
+                GuestToHost::ChangesRead {
+                    req: 9,
+                    result: Ok(ChangesRead::NoCheckout),
                 },
             ),
             (

@@ -145,9 +145,17 @@ impl RepoRef {
             // A bare `owner/name` is GitHub's, as its tools spell one.
             (None, path, _) => (known(Forge::Github.host())?, path, false),
         };
-        let path = path.trim_end_matches('/');
-        let path = path.strip_suffix(".git").unwrap_or(path);
-        Self::on(known, path, web)
+        Self::on(known, without_git(path), web)
+    }
+
+    /// [`RepoRef::parse`], with `known` for the host it's on, for a caller
+    /// that knows the host where nothing here does, such as the app, which
+    /// reads your GitLab hosts from the devices' sign-ins. None for a clone
+    /// URL on any other host.
+    pub fn parse_on(text: &str, known: KnownHost) -> Option<Self> {
+        let (host, path, web) = remote(text.trim())?;
+        host.is_some_and(|host| host.eq_ignore_ascii_case(&known.host))
+            .then(|| Self::on(known, without_git(path), web))?
     }
 
     /// [`RepoRef::parse`], for a repository on GitHub only, as what reads
@@ -311,6 +319,12 @@ fn remote(text: &str) -> Option<(Option<&str>, &str, bool)> {
     }
 }
 
+/// A clone URL's path without the slash or the `.git` it may end in.
+fn without_git(path: &str) -> &str {
+    let path = path.trim_end_matches('/');
+    path.strip_suffix(".git").unwrap_or(path)
+}
+
 /// The host a clone URL names, in lower case, whether or not MaxHQ reads
 /// it, or github.com for GitHub's bare `owner/name`. None for what isn't a
 /// clone URL.
@@ -390,6 +404,26 @@ mod tests {
 
     fn parsed(text: &str) -> Option<String> {
         RepoRef::parse(text).map(|repo| repo.to_string())
+    }
+
+    #[test]
+    fn reads_a_remote_on_a_host_only_the_caller_knows() {
+        let own = || KnownHost::gitlab("https://code.parse-on.example.test/gitlab").unwrap();
+        for text in [
+            "https://code.parse-on.example.test/gitlab/group/app.git",
+            "git@code.parse-on.example.test:group/app.git",
+        ] {
+            assert!(RepoRef::parse(text).is_none());
+            let repo = RepoRef::parse_on(text, own()).unwrap();
+            assert_eq!(repo.path(), "group/app", "{text}");
+            assert_eq!(
+                repo.key_host().as_deref(),
+                Some("code.parse-on.example.test")
+            );
+        }
+        for text in ["https://gitlab.com/group/app", "group/app", "not a remote"] {
+            assert!(RepoRef::parse_on(text, own()).is_none(), "{text}");
+        }
     }
 
     #[test]

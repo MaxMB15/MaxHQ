@@ -176,6 +176,10 @@ impl Manager {
                 self.find_paths(conn, *key, *agent, query.clone());
                 return;
             }
+            ClientMessage::ReadChanges { key, agent, ask } => {
+                self.read_changes(conn, *key, *agent, ask.clone());
+                return;
+            }
             ClientMessage::ListProcesses { key, agent } => {
                 self.list_processes(conn, *key, *agent);
                 return;
@@ -349,6 +353,7 @@ impl Manager {
             | ClientMessage::PullComments { .. }
             | ClientMessage::PullChecks { .. }
             | ClientMessage::PullAction { .. }
+            | ClientMessage::OpenPull { .. }
             | ClientMessage::AnswerRunGate { .. }
             | ClientMessage::ReadNote { .. }
             | ClientMessage::SaveNote { .. }

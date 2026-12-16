@@ -3,17 +3,31 @@
 
 // A file change's diff. A plain version shows at once, from the patch text
 // alone, and @pierre/diffs takes over once its code has loaded. If that
-// fails, such as in a test with no workers, the plain version stays.
+// fails, such as in a test with no workers, the plain version stays, which
+// takes no comments.
 
 import { Component, lazy, type ReactNode, Suspense } from "react";
 
+import type { DiffRange, DiffSpot } from "@maxhq/shared/changes/comments";
 import { patchLines } from "@maxhq/shared/timeline/diff";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
-const PierreDiff = lazy(() => {
-	useI18n();
-	return import("./pierre-diff");
-});
+const PierreDiff = lazy(() => import("./pierre-diff"));
+
+/** Comments on a diff's lines, which only the highlighted diff can take. */
+export type DiffComments = {
+	/** The lines picked for the comment being written. */
+	readonly selected: DiffRange | null;
+	/** Hears the lines you picked: a line number you clicked, or a drag across some. */
+	readonly onSelect: (a: DiffSpot, b: DiffSpot) => void;
+	/** The line each note sits under. */
+	readonly notes: readonly DiffNote[];
+	/** Draws the note with this key. */
+	readonly renderNote: (key: string) => ReactNode;
+};
+
+/** A note's key, and the line it sits under. */
+export type DiffNote = { readonly key: string; readonly at: DiffSpot };
 
 /** One line of a unified diff, as the plain view shows it. */
 export type DiffLine = {
@@ -103,9 +117,11 @@ class Fallback extends Component<
 export const DiffView = ({
 	patch,
 	highlighted = true,
+	comments,
 }: {
 	patch: string;
 	highlighted?: boolean;
+	comments?: DiffComments;
 }) => {
 	useI18n();
 	const plain = <PlainDiff patch={patch} />;
@@ -113,7 +129,7 @@ export const DiffView = ({
 	return (
 		<Fallback fallback={plain}>
 			<Suspense fallback={plain}>
-				<PierreDiff patch={patch} />
+				<PierreDiff patch={patch} comments={comments} />
 			</Suspense>
 		</Fallback>
 	);

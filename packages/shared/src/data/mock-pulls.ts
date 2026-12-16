@@ -40,6 +40,7 @@ export type PullCalls = Pick<
 	| "pullComments"
 	| "pullChecks"
 	| "pullAction"
+	| "openPull"
 	| "pullsDue"
 	| "linkPull"
 	| "unlinkPull"
@@ -64,6 +65,7 @@ const refused = (reason: string): ActionResult => ({
 });
 
 const NO_PULL = "GitHub has no such PR.";
+const NO_OPEN_SIGN_IN = "Sign in to GitHub in Settings to open pull requests here.";
 
 /** The PR calls with no PRs behind them and no GitHub sign-in to give. */
 export const noPulls: PullCalls = {
@@ -77,6 +79,9 @@ export const noPulls: PullCalls = {
 	pullComments: async () => refused(NO_PULL),
 	pullChecks: async () => refused(NO_PULL),
 	pullAction: async () => refused(NO_PULL),
+	openPull: async () => {
+		throw new Error(NO_OPEN_SIGN_IN);
+	},
 	pullsDue: async () => DONE,
 	linkPull: async () => DONE,
 	unlinkPull: async () => DONE,
@@ -596,6 +601,13 @@ export const mockPulls = ({
 		changed();
 	};
 
+	/** Links a PR to an agent, as you linking it does. */
+	const link = (agent: AgentId, number: number) => {
+		const held = (links.get(agent) ?? []).filter((l) => l.number !== number);
+		links.set(agent, [...held, { number, source: "you", at: now() }]);
+		changed();
+	};
+
 	const merge = (p: MockPull, method: MergeMethod, expectSha: string): ActionResult => {
 		if (p.pull.state !== "open") return refused(NOT_OPEN);
 		if (p.pull.head_sha !== expectSha) return refused(MOVED_MERGE);
@@ -686,14 +698,58 @@ export const mockPulls = ({
 				? merge(p, action.method, expectSha)
 				: approve(p, you, expectSha);
 		},
+		openPull: async (agent, { head, base, title, body, draft }) => {
+			const you = login();
+			if (!you) throw new Error(NO_OPEN_SIGN_IN);
+			const repo = repoOf(agent);
+			if (!repo || !ours(repo))
+				throw new Error(
+					"This agent's project names no repository on GitHub or on a GitLab you signed in to."
+				);
+			if (head === base)
+				throw new Error(
+					`A pull request goes from one branch into another, and both are ${head} here.`
+				);
+			const there = [...pulls.values()].find(
+				(p) => p.pull.state === "open" && p.pull.head === head
+			);
+			const number = there?.number ?? Math.max(...pulls.keys()) + 1;
+			if (!there) {
+				const pull = snapshot(now(), {
+					title,
+					head,
+					base,
+					draft,
+					author: you,
+					head_sha: number.toString(16).padStart(40, "0"),
+					checks: "pending",
+					mergeable: "unknown",
+					updated_at: now(),
+				});
+				pulls.set(number, {
+					number,
+					pull,
+					body,
+					checks: [check("Lint", "pending", number * 10)],
+					reviews: [],
+					files: [],
+					comments: [],
+				});
+			}
+			link(agent, number);
+			return {
+				pull: keyOf(number),
+				url: `https://github.com/${MOCK_REPO}/pull/${number}`,
+				existing: there !== undefined,
+				link_problem: null,
+			};
+		},
 		pullsDue: async () => DONE,
 		linkPull: async (agent, number) => {
 			const repo = repoOf(agent);
 			if (!repo) return refused("This agent isn't in a GitHub repository.");
 			if (!ours(repo) || !pulls.has(number)) return refused(NO_PULL);
-			const held = (links.get(agent) ?? []).filter((l) => l.number !== number);
-			links.set(agent, [...held, { number, source: "you", at: now() }]);
-			changed();
+			link(agent, number);
 			return DONE;
 		},
 		unlinkPull: async (agent, repo, number) => {

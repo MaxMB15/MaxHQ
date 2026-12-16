@@ -2703,6 +2703,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::ContinueHere { agent, .. }
         | ClientMessage::TakeOver { agent, .. }
         | ClientMessage::FindPaths { agent, .. }
+        | ClientMessage::ReadChanges { agent, .. }
         | ClientMessage::ListProcesses { agent, .. }
         | ClientMessage::SignalProcess { agent, .. }
         | ClientMessage::StopProcess { agent, .. }
@@ -3078,6 +3079,7 @@ pub(crate) mod tests {
     use maxhq_client::TransferState;
     use maxhq_protocol::admission::Admission;
     use maxhq_protocol::attention::{AttentionEvent, AttentionKind};
+    use maxhq_protocol::changes::ChangesRead;
     use maxhq_protocol::find::{AgentExcerpt, GitItemSearch};
     use maxhq_protocol::ids::ProjectId;
     use maxhq_protocol::ids::{AdmissionId, ClientId, NetworkId, WorkspaceId};
@@ -3349,6 +3351,12 @@ pub(crate) mod tests {
                 ClientMessage::FindPaths { .. } => (
                     Some(ActionOutcome::Paths {
                         matches: Vec::new(),
+                    }),
+                    false,
+                ),
+                ClientMessage::ReadChanges { .. } => (
+                    Some(ActionOutcome::Changes {
+                        read: ChangesRead::NoCheckout,
                     }),
                     false,
                 ),

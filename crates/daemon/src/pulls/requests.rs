@@ -1,28 +1,33 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The app's PR requests: the list, the viewer's reads, and merging and
-//! approving as you. Reads go through the repository's forge's
+//! The app's PR requests: the list, the viewer's reads, and opening,
+//! merging and approving as you. Reads go through the repository's forge's
 //! [`PullSource`], so asking again soon costs nothing. A merge or an
 //! approval drops what's cached for the PR before and after it, and a merge
 //! is told as merged only once a reread says so.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use maxhq_core::forge::RepoRef;
 use maxhq_protocol::ids::{AgentId, ProjectId};
 use maxhq_protocol::message::{ActionOutcome, ClientMessage};
 use maxhq_protocol::pulls::{
-    LinkSource, PullAction, PullDetail, PullKey, PullLink, PullListState, PullSnapshot, PullState,
-    PullSummary,
+    LinkSource, NewPull, PullAction, PullDetail, PullKey, PullLink, PullListState, PullSnapshot,
+    PullState, PullSummary,
 };
 use maxhq_protocol::state::{Entity, EntityKey};
 
+use super::open::Presses;
 use super::source::{self, PullSource};
 use crate::forge::{self, ForgeError};
 use crate::hub::Hub;
 use crate::secrets::UserToken;
+
+/// The PRs opened here, by request.
+static PRESSES: LazyLock<Presses> = LazyLock::new(Presses::default);
 
 /// Answers one PR request from the app.
 pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
@@ -100,6 +105,21 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
             };
             let user = forge::you(&repo).await;
             return act(source, user, &repo, number, action, &expect_sha).await;
+        }
+        ClientMessage::OpenPull {
+            key,
+            repo,
+            host,
+            pull,
+        } => {
+            let Some(repo) = RepoRef::at(host.as_deref(), &repo) else {
+                return refused(&forge::not_a_repo());
+            };
+            let opens = async {
+                let user = forge::you_to_open(&repo).await;
+                open(source, user, &repo, &pull).await
+            };
+            return PRESSES.answer(key, opens).await;
         }
         _ => return refused_in(crate::pulls::NOT_YET),
     };
@@ -277,6 +297,30 @@ pub async fn act(
             ActionOutcome::PullMerged { queued: !merged }
         }
         Ok(Acted::Approved) => ActionOutcome::Done,
+        Err(err) => refused(&err),
+    }
+}
+
+/// Opens a PR as `user`, with what's cached of the repository's list
+/// dropped before it's answered.
+pub async fn open(
+    source: &dyn PullSource,
+    user: Result<UserToken, ForgeError>,
+    repo: &RepoRef,
+    pull: &NewPull,
+) -> ActionOutcome {
+    let user = match user {
+        Ok(user) => user,
+        Err(err) => return refused(&err),
+    };
+    let opened = source.open(&user, repo, pull).await;
+    source.forget(repo, opened.as_ref().ok().map(|opened| opened.number));
+    match opened {
+        Ok(opened) => ActionOutcome::PullOpened {
+            pull: maxhq_core::pulls::key_in(repo, opened.number),
+            url: opened.url,
+            existing: opened.existing,
+        },
         Err(err) => refused(&err),
     }
 }

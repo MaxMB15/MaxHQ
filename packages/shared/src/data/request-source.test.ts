@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+import { describe, expect, it, vi } from "vitest";
+
+import type { NewPull, OpenedPull } from "../bindings";
+
+import { requestCalls } from "./request-source";
+
+describe("openPull", () => {
+	const pull: NewPull = {
+		head: "fix/login",
+		base: "main",
+		title: "Fix the login",
+		body: "Why.\n",
+		draft: true,
+	};
+
+	it("asks once and hands back the PR, or null from an old maxd", async () => {
+		const opened: OpenedPull = {
+			pull: { repo: "owner/repo", number: 7 },
+			url: "https://github.com/owner/repo/pull/7",
+			existing: false,
+			link_problem: null,
+		};
+		for (const data of [opened, null]) {
+			const ask = vi.fn().mockResolvedValue({ status: "ok", data });
+			await expect(requestCalls(ask).openPull("agent-1", pull)).resolves.toEqual(data);
+			expect(ask).toHaveBeenCalledExactlyOnceWith({
+				kind: "open_pull",
+				agent: "agent-1",
+				pull,
+			});
+		}
+	});
+
+	it("throws the reason when nothing opened", async () => {
+		const error = { kind: "failed", message: "The branch isn't there." };
+		const ask = vi.fn().mockResolvedValue({ status: "error", error });
+		await expect(requestCalls(ask).openPull("agent-1", pull)).rejects.toThrow(
+			"The branch isn't there"
+		);
+	});
+});

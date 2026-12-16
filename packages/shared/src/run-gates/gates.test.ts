@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Entity, RunGate, RunGateWatch } from "../bindings";
+import { type Entity, FORGE_GATES_SINCE, type RunGate, type RunGateWatch } from "../bindings";
 import { pushTarget, runGateOf } from "../push/push";
 import { device, entities, link, MIN, NOW, project } from "../test/build";
 import { badgeCount, DEFAULT_BADGE_PREFS } from "../view/badge";
@@ -354,7 +354,7 @@ describe("the settings", () => {
 					}),
 				},
 			],
-			94
+			FORGE_GATES_SINCE
 		);
 		const rows = hostWatches(view);
 		expect(rows.map((row) => row.host.host)).toEqual([
@@ -369,8 +369,8 @@ describe("the settings", () => {
 		expect(hostWatchText(view, rows[0]!)).toMatch(/^Watched on .* as octo$/);
 		expect(gitlabTargets(view, null).sort()).toEqual(["dev-mac", "dev-srv"]);
 		// A maxd from before GitLab's gates keeps none of its settings.
-		expect(gitlabTargets(viewOf([], 93), "dev-srv")).toEqual([]);
-		expect(gitlabTargets(viewOf([], 94), "dev-srv")).toEqual(["dev-srv"]);
+		expect(gitlabTargets(viewOf([], FORGE_GATES_SINCE - 1), "dev-srv")).toEqual([]);
+		expect(gitlabTargets(viewOf([], FORGE_GATES_SINCE), "dev-srv")).toEqual(["dev-srv"]);
 	});
 
 	it("list each watched repository once, with what of it is watched", () => {

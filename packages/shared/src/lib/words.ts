@@ -5,11 +5,17 @@
 // without case or accents, and a text holds a word when its folded form
 // does.
 
+const ASCII = /^[ -~]*$/;
+
 /**
  * Each character of `text` without case or accents, and where in `text`
  * each one came from.
  */
 export const fold = (text: string): { folded: string; from: number[] } => {
+	// Plain ASCII, which most text is, has no accents to look up.
+	if (ASCII.test(text)) {
+		return { folded: text.toLowerCase(), from: Array.from(text, (_, at) => at) };
+	}
 	let folded = "";
 	const from: number[] = [];
 	let at = 0;

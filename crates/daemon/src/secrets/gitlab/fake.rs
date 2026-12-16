@@ -497,6 +497,19 @@ impl State {
                 ),
                 _ => (404, json!({ "message": "404 Not found" })),
             },
+            ("POST", path) if path.ends_with("/merge_requests") => {
+                if !self.may_write {
+                    return (403, json!({ "message": "403 Forbidden" }));
+                }
+                (
+                    201,
+                    json!({
+                        "iid": 9,
+                        "web_url": "https://gitlab.example.test/group/app/-/merge_requests/9",
+                        "target_branch": body["target_branch"],
+                    }),
+                )
+            }
             ("PUT" | "POST", _) => {
                 let Some((number, tail)) = mr(path) else {
                     return (404, json!({ "message": "404 Not found" }));

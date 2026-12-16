@@ -370,6 +370,32 @@ pub enum PullAction {
     Approve,
 }
 
+/// The longest title a new PR may have, in characters. GitHub takes one
+/// more, and GitLab no more than this.
+pub const MAX_PULL_TITLE: usize = 255;
+
+/// The longest text a new PR may have, in characters: what GitHub takes.
+/// GitLab takes more.
+pub const MAX_PULL_BODY: usize = 65_536;
+
+/// A PR to open as yourself, through the device holding your sign-in on
+/// its forge. Both branches are in the repository itself and named as the
+/// forge names them, so "main" and not "origin/main".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct NewPull {
+    /// The branch it brings in.
+    pub head: String,
+    /// The branch it goes into.
+    pub base: String,
+    /// Its title, at most [`MAX_PULL_TITLE`] characters.
+    pub title: String,
+    /// What it says, as Markdown, at most [`MAX_PULL_BODY`] characters. It
+    /// goes to the forge as typed, and may be empty.
+    pub body: String,
+    /// Whether to open it as a draft.
+    pub draft: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -20,17 +20,20 @@ Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings h
 
 ## General
 <!-- id: shortcuts/general -->
-<!-- covers: settings/shortcuts shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
+<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
 
 General keys work in any view. The raw text keys hold Control on every system, and the Keyboard card in Settings changes them. See [Settings](settings.md).
 
 | What it does | Keys |
 | --- | --- |
+| Open the command palette | `⌘K` |
 | Show keyboard shortcuts | `⌘/` |
 | Open settings | `⌘,` |
 | Copy as raw text | `⌃⇧C` |
 | Cut as raw text | `⌃⇧X` |
 | Paste as raw text | `⌃⇧V` |
+
+Off a Mac, a terminal keeps Ctrl+K for its shell, so there the palette opens with `Ctrl+Shift+K`. In the palette, `↑` and `↓` move through the list, `⏎` opens a line, `⌘⏎` opens an agent or a note in a split, and `Esc` closes it. See [Getting started](getting-started.md).
 
 ## Agents
 <!-- id: shortcuts/agents -->
@@ -78,7 +81,7 @@ With an agent's conversation in focus, not its composer, `⌥↑` and `⌥↓` s
 
 ## Panes
 <!-- id: shortcuts/panes -->
-<!-- covers: settings/shortcuts shortcut/move-to-the-pane-on-that-side shortcut/next-tab shortcut/previous-tab shortcut/show-the-tab-at-that-place-9-for-the-last shortcut/split-right shortcut/split-down shortcut/maximize-or-restore-the-pane shortcut/close-the-tab shortcut/reopen-the-last-closed-tab shortcut/show-or-hide-the-terminal-panel shortcut/jump-to-the-previous-or-next-command-in-a-terminal -->
+<!-- covers: settings/shortcuts shortcut/move-to-the-pane-on-that-side shortcut/next-tab shortcut/previous-tab shortcut/show-the-tab-at-that-place-9-for-the-last shortcut/split-right shortcut/split-down shortcut/maximize-or-restore-the-pane shortcut/close-the-tab shortcut/reopen-the-last-closed-tab shortcut/show-the-agent-s-changes shortcut/show-or-hide-the-terminal-panel shortcut/jump-to-the-previous-or-next-command-in-a-terminal -->
 
 `⌘D` splits the pane right and `⇧⌘D` splits it down. These keys work only in projects mode, except Reopen the last closed tab, which works everywhere.
 
@@ -93,6 +96,7 @@ With an agent's conversation in focus, not its composer, `⌥↑` and `⌥↓` s
 | Maximize or restore the pane | `⇧⌘M` |
 | Close the tab | `⇧⌘W` |
 | Reopen the last closed tab | `⇧⌘T` |
+| Show the agent's changes | `⇧⌘E` |
 | Show or hide the terminal panel | `` ⌃` `` |
 | Jump to the previous or next command, in a terminal | `⌘↑` or `⌘↓` |
 

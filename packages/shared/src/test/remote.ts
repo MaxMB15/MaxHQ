@@ -90,6 +90,7 @@ type RemoteCalls = Pick<
 	| "saveNote"
 	| "noteHistory"
 	| "findPaths"
+	| "readChanges"
 	| "stageFound"
 	| "findGitItems"
 	| "excerptAgent"
@@ -227,6 +228,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	saveNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	noteHistory: async () => ({ status: "ok", data: [] }),
 	findPaths: async () => [],
+	readChanges: async () => ({ kind: "no_checkout" }),
 	stageFound: async (_agent, paths) => each(paths),
 	findGitItems: async () => ({ repo: null, items: [], unavailable: null }),
 	excerptAgent: async () => ({ name: "agent.md", text: "", messages: 0, omitted: 0 }),

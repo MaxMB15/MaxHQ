@@ -12,13 +12,14 @@ import type { AgentId, AttentionId, ItemId, TimelineItem } from "@maxhq/shared/b
 import type { TimelineState } from "@maxhq/shared/timeline/apply";
 
 import { isOpen } from "@maxhq/shared/agent-view/format";
+import { ASK_MS, createAsks } from "./asks";
 import { bringIntoView, type JumpTarget, seekItem } from "./jump";
 
 /** Marks the card that waits on you, which a request focuses. `WaitingCard` sets it. */
 export const WAITING_CARD = "data-waiting-card";
 
 /** How long an ask waits for the list to mount, then for its card to come. */
-export const ASK_MS = 5_000;
+export { ASK_MS };
 
 /** One ask to go to an agent's request. */
 export type RequestAsk = {
@@ -27,38 +28,22 @@ export type RequestAsk = {
 	readonly at: number;
 };
 
-const asks = new Map<AgentId, RequestAsk>();
-const listeners = new Map<AgentId, Set<() => void>>();
+const requests = createAsks<AttentionId | null>();
 
 /** Asks the agent's list to go to the request it waits on, and tells it. */
-export const askForRequest = (agent: AgentId, attention: AttentionId | null): void => {
-	asks.set(agent, { attention, at: Date.now() });
-	for (const listener of [...(listeners.get(agent) ?? [])]) listener();
-};
+export const askForRequest = requests.ask;
 
 /** Takes the agent's ask, unless there's none or it's gone stale. */
 export const takeRequest = (agent: AgentId): RequestAsk | null => {
-	const ask = asks.get(agent);
-	asks.delete(agent);
-	return ask && Date.now() - ask.at <= ASK_MS ? ask : null;
+	const ask = requests.take(agent);
+	return ask && { attention: ask.what, at: ask.at };
 };
 
 /** Hears each ask for the agent. Returns the undo. */
-export const watchRequests = (agent: AgentId, listener: () => void): (() => void) => {
-	const set = listeners.get(agent) ?? new Set();
-	set.add(listener);
-	listeners.set(agent, set);
-	return () => {
-		set.delete(listener);
-		if (set.size === 0 && listeners.get(agent) === set) listeners.delete(agent);
-	};
-};
+export const watchRequests = requests.watch;
 
 /** Forgets every ask, for tests. */
-export const clearRequests = () => {
-	asks.clear();
-	listeners.clear();
-};
+export const clearRequests = requests.clear;
 
 type Request = Extract<TimelineItem, { kind: "approval" | "question" | "action" }>;
 

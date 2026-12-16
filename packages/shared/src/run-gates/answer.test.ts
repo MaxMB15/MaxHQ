@@ -3,7 +3,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ActionOutcome, Entity, Request, RunGate, RunReview } from "../bindings";
+import {
+	type ActionOutcome,
+	type Entity,
+	FORGE_GATES_SINCE,
+	type Request,
+	type RunGate,
+	type RunReview,
+} from "../bindings";
 import type { Result } from "../data/request-source";
 import type { ActionResult } from "../data/source";
 import { pushTarget } from "../push/push";
@@ -114,23 +121,29 @@ const gitlabSignIn = (readOnly: boolean, host = "gitlab.com"): Entity => ({
 describe("answering a GitLab gate", () => {
 	it("needs a sign-in to its host that doesn't only read", () => {
 		const held = gitlabGate();
-		expect(answerable(viewOf([gitlabSignIn(false)], 94), held)).toBe(true);
-		expect(answerable(viewOf([SIGNED_IN], 94), held)).toBe(false);
-		expect(answerable(viewOf([gitlabSignIn(false, "gitlab.example.test")], 94), held)).toBe(
-			false
-		);
-		const readOnly = viewOf([gitlabSignIn(true)], 94);
+		expect(answerable(viewOf([gitlabSignIn(false)], FORGE_GATES_SINCE), held)).toBe(true);
+		expect(answerable(viewOf([SIGNED_IN], FORGE_GATES_SINCE), held)).toBe(false);
+		expect(
+			answerable(
+				viewOf([gitlabSignIn(false, "gitlab.example.test")], FORGE_GATES_SINCE),
+				held
+			)
+		).toBe(false);
+		const readOnly = viewOf([gitlabSignIn(true)], FORGE_GATES_SINCE);
 		expect(answerable(readOnly, held)).toBe(false);
 		expect(unanswerableNote(readOnly, held)).toMatch(/only reads, so this opens on GitLab/);
 		// Held back, it says why on the card instead.
 		expect(
-			answerable(viewOf([gitlabSignIn(false)], 94), gitlabGate({ held_back: "no_plan" }))
+			answerable(
+				viewOf([gitlabSignIn(false)], FORGE_GATES_SINCE),
+				gitlabGate({ held_back: "no_plan" })
+			)
 		).toBe(false);
 		expect(unanswerableNote(readOnly, gitlabGate({ held_back: "no_plan" }))).toBeNull();
 	});
 
 	it("words a deployment and a manual job in GitLab's terms", () => {
-		const view = viewOf([gitlabSignIn(false)], 94);
+		const view = viewOf([gitlabSignIn(false)], FORGE_GATES_SINCE);
 		const deploy = runGateCard(view, gitlabGate(), NOW);
 		const words = answerWords(deploy);
 		expect(words.comment).toBe("Comment for GitLab");

@@ -6,6 +6,7 @@
 //! its rendering, and what an agent the device can't find gets.
 
 use maxhq_core::excerpt::file_name;
+use maxhq_protocol::changes::{ChangesAsk, ChangesOf, ChangesPart, ChangesRead};
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::find::{AgentExcerpt, GitItemSearch, PathKind, PathMatch};
 use maxhq_protocol::processes::ProcessSignal;
@@ -165,6 +166,39 @@ async fn a_file_the_agent_was_sent_stages_again_from_its_attachments() {
         let outcome = h.stage_found(agent, &path).await;
         assert!(reason(&outcome).starts_with(&path), "{path}: {outcome:?}");
     }
+}
+
+#[tokio::test]
+async fn the_changes_read_comes_from_the_agents_folder() {
+    let mut h = Harness::new();
+    let (agent, _) = h.start_claude(None).await;
+    let ask = ChangesAsk {
+        of: ChangesOf::Uncommitted,
+        part: ChangesPart::Files,
+        trusted: None,
+    };
+    let asked = ask.clone();
+    let read = h
+        .act(|key| ClientMessage::ReadChanges {
+            key,
+            agent,
+            ask: asked,
+        })
+        .await;
+    assert_eq!(
+        read,
+        ActionOutcome::Changes {
+            read: ChangesRead::NoCheckout
+        }
+    );
+    let read = h
+        .act(|key| ClientMessage::ReadChanges {
+            key,
+            agent: AgentId::generate(),
+            ask,
+        })
+        .await;
+    assert_eq!(reason(&read), "This device doesn't have that agent.");
 }
 
 #[tokio::test]

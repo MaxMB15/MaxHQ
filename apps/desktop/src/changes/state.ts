@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+// What a window keeps for its Changes views: each agent's reader, the
+// comments you haven't put in a message yet and your yes to a repository's
+// git settings. The last two are in the webview's localStorage, which every
+// window shares.
+
+import { useEffect, useMemo } from "react";
+
+import { type Services, useServices } from "@/app/services";
+import type { AgentId } from "@maxhq/shared/bindings";
+import { type ChangesComments, createComments } from "@maxhq/shared/changes/comments";
+import { turnEnded } from "@maxhq/shared/changes/follow";
+import type { ChangesReader } from "@maxhq/shared/changes/reader";
+import { useChanges } from "@maxhq/shared/changes/shared";
+import { trustIn } from "@maxhq/shared/changes/trust";
+import { type DraftStorage, goneAgents } from "@maxhq/shared/composer/saved-drafts";
+
+/** The storage key of the comments. */
+export const COMMENTS_KEY = "maxhq.changes-comments";
+/** The storage key of the yeses to a repository's git settings. */
+export const TRUST_KEY = "maxhq.changes-trust";
+
+const storageAt = (key: string): DraftStorage => ({
+	read: () => localStorage.getItem(key),
+	write: (text) => localStorage.setItem(key, text),
+});
+const trustStorage = storageAt(TRUST_KEY);
+
+const windows = new WeakMap<Services, ChangesComments>();
+
+/** The window's comments on changes. */
+export const commentsIn = (services: Services): ChangesComments => {
+	let comments = windows.get(services);
+	if (!comments) {
+		comments = createComments(storageAt(COMMENTS_KEY));
+		windows.set(services, comments);
+	}
+	return comments;
+};
+
+/**
+ * Drops the comments of agents the view loses, and takes up what other
+ * windows write. Returns a call that stops.
+ */
+export const watchComments = (services: Services): (() => void) => {
+	const comments = commentsIn(services);
+	const stop = services.view.subscribe((state, previous) => {
+		const gone = goneAgents(previous.view, state.view);
+		if (gone.length > 0) comments.drop(gone);
+	});
+	const onStorage = (event: StorageEvent) => {
+		if (event.key === COMMENTS_KEY || event.key === null) comments.reload();
+	};
+	window.addEventListener("storage", onStorage);
+	return () => {
+		stop();
+		window.removeEventListener("storage", onStorage);
+	};
+};
+
+/** The agent's changes, shared by the views in this window. */
+export const useAgentChanges = (agent: AgentId): ChangesReader => {
+	const { source, view } = useServices();
+	const key = useMemo(
+		() => ({
+			agent,
+			trust: trustIn(
+				trustStorage,
+				() => view.getState().view.tables.agent.get(agent)?.workspace
+			),
+		}),
+		[agent, view]
+	);
+	return useChanges(source, key);
+};
+
+/** Reads the changes when `on` begins, and each time the agent's turn ends while it holds. */
+export const useReadsOnTurns = (agent: AgentId, reader: ChangesReader, on: boolean): void => {
+	const { view } = useServices();
+	useEffect(() => {
+		if (!on) return;
+		reader.refresh();
+		return view.subscribe((state, previous) => {
+			const now = state.view.tables.agent.get(agent);
+			const before = previous.view.tables.agent.get(agent);
+			if (now && before && now !== before && turnEnded(before.activity, now.activity))
+				reader.refresh();
+		});
+	}, [agent, on, reader, view]);
+};

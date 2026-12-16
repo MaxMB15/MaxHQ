@@ -9,7 +9,13 @@
 
 import { t as translate } from "@maxhq/shared/i18n";
 
-import { keyHint, SHORTCUTS, type Shortcut, terminalFind } from "@/layout/shortcuts";
+import {
+	keyHint,
+	SHORTCUTS,
+	type Shortcut,
+	terminalFind,
+	terminalPalette,
+} from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
 import { shortcutRows } from "@/shortcut-list/rows";
 
@@ -46,10 +52,12 @@ const MAC_TEXT_KEYS = "ABDEFHKLNOPTVY";
 /** The app's shortcuts and the system's keys, each with what it does. */
 export const takenKeys = (): readonly Taken[] => {
 	const rows = shortcutRows();
-	const app = [...Object.values(SHORTCUTS), terminalFind()].flatMap((s): Taken[] => {
-		const row = rows.find((each) => each.keys.includes(keyHint(s)));
-		return row ? [{ chord: shortcutChord(s), what: row.what }] : [];
-	});
+	const app = [...Object.values(SHORTCUTS), terminalFind(), terminalPalette()].flatMap(
+		(s): Taken[] => {
+			const row = rows.find((each) => each.keys.includes(keyHint(s)));
+			return row ? [{ chord: shortcutChord(s), what: row.what }] : [];
+		}
+	);
 	const tabs = Array.from({ length: 9 }, (_, at) => ({
 		chord: command(`Digit${at + 1}`),
 		what: translate("Show the tab at that place, 9 for the last"),

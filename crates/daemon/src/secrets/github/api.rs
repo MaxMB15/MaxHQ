@@ -567,11 +567,25 @@ async fn read<T: DeserializeOwned>(response: Response) -> Result<T, GithubError>
     serde_json::from_slice(body).map_err(|_| GithubError::BadReply)
 }
 
-/// GitHub's own words for a refusal, from its JSON body, kept short.
+/// GitHub's own words for a refusal, from its JSON body, kept short. Over
+/// something it checked, GitHub says only "Validation Failed" there and
+/// what was wrong in the first of its `errors`.
 pub(super) fn message(body: &[u8], reason: Option<&str>) -> String {
     let said = serde_json::from_slice::<Value>(body)
         .ok()
-        .and_then(|value| value.get("message")?.as_str().map(str::to_owned));
+        .and_then(|value| {
+            let message = value.get("message")?.as_str()?;
+            let error = &value["errors"][0];
+            let detail = match (&error["message"], &error["field"], &error["code"]) {
+                _ if message != "Validation Failed" => None,
+                (Value::String(detail), _, _) => Some(detail.clone()),
+                (_, Value::String(field), Value::String(code)) => {
+                    Some(format!("{message}: {field} {code}"))
+                }
+                _ => None,
+            };
+            Some(detail.unwrap_or_else(|| message.to_owned()))
+        });
     let text = said.unwrap_or_else(|| reason.unwrap_or("no reason given").to_owned());
     let line = text.lines().next().unwrap_or_default();
     line.chars().take(300).collect()
@@ -586,6 +600,10 @@ mod tests {
         let body = br#"{"message":"Bad credentials\nmore","documentation_url":"x"}"#;
         assert_eq!(message(body, Some("Unauthorized")), "Bad credentials");
         assert_eq!(message(b"<html>", Some("Bad Gateway")), "Bad Gateway");
+        let checked = br#"{"message":"Validation Failed","errors":[{"resource":"PullRequest","code":"custom","message":"No commits between main and fix"}]}"#;
+        assert_eq!(message(checked, None), "No commits between main and fix");
+        let field = br#"{"message":"Validation Failed","errors":[{"resource":"PullRequest","field":"base","code":"invalid"}]}"#;
+        assert_eq!(message(field, None), "Validation Failed: base invalid");
         let long = format!(r#"{{"message":"{}"}}"#, "a".repeat(500));
         assert_eq!(message(long.as_bytes(), None).len(), 300);
     }

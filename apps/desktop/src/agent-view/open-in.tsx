@@ -668,12 +668,37 @@ export const OpenInMenu = ({
 };
 
 /**
- * The item that opens the workspace in the default editor or the last one
- * used, for a menu that's gone before the SSH question could show, such as
- * a sidebar row's. `onAsk` hands that question to an `OpenInSetup` outside
- * the menu. Renders nothing when this Mac has no editor or the default is
- * None.
+ * How the workspace opens in the default editor or the last one used, for a
+ * menu or a list that's gone before the SSH question could show, such as a
+ * sidebar row's. `onAsk` hands that question to an `OpenInSetup` outside
+ * it. Null when this Mac has no editor or the default is None.
  */
+const usePreferred = (
+	workspace: WorkspaceId | undefined,
+	onAsk: (editor: EditorChoice) => void,
+	onFail: (text: string) => void
+) => {
+	const openIn = useOpenIn(workspace);
+	return useMemo(() => {
+		if (!openIn?.preferred) return null;
+		const { preferred } = openIn;
+		const open = () => {
+			if (asks(openIn.reach)) return onAsk(preferred);
+			void openIn.open(preferred).then((failure) => {
+				if (failure)
+					onFail(
+						translate("Couldn't open {{label}}. {{failure}}", {
+							label: preferred.label,
+							failure: failure,
+						})
+					);
+			});
+		};
+		return { openIn, preferred, open };
+	}, [openIn, onAsk, onFail]);
+};
+
+/** The item that opens the workspace the way `usePreferred` says, or nothing. */
 export const OpenInItem = ({
 	workspace,
 	onAsk,
@@ -684,22 +709,31 @@ export const OpenInItem = ({
 	onFail: (text: string) => void;
 }) => {
 	useI18n();
-	const openIn = useOpenIn(workspace);
-	if (!openIn?.preferred) return null;
-	const choose = (editor: EditorChoice) => {
-		if (asks(openIn.reach)) onAsk(editor);
-		else
-			void openIn.open(editor).then((failure) => {
-				if (failure)
-					onFail(
-						translate("Couldn't open {{label}}. {{failure}}", {
-							label: editor.label,
-							failure: failure,
-						})
-					);
-			});
-	};
-	return <EditorItems openIn={openIn} editors={[openIn.preferred]} choose={choose} />;
+	const found = usePreferred(workspace, onAsk, onFail);
+	if (!found) return null;
+	return <EditorItems openIn={found.openIn} editors={[found.preferred]} choose={found.open} />;
+};
+
+/** A workspace's editor, and the call that opens the workspace in it. */
+export type EditorOpening = { readonly label: string; readonly open: () => void };
+
+/**
+ * The editor `OpenInItem` offers, for the command palette. Null also while
+ * the workspace can't open in an editor.
+ */
+export const useEditorOpening = (
+	workspace: WorkspaceId | undefined,
+	onAsk: (editor: EditorChoice) => void,
+	onFail: (text: string) => void
+): EditorOpening | null => {
+	const found = usePreferred(workspace, onAsk, onFail);
+	return useMemo(
+		() =>
+			found && blocked(found.openIn.reach) === null
+				? { label: found.preferred.label, open: found.open }
+				: null,
+		[found]
+	);
 };
 
 /** The SSH question an `OpenInItem` handed on, which opens the editor once answered. */
@@ -738,16 +772,18 @@ export const OpenInSetup = ({
 export const ROW_BUTTON =
 	"inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground";
 
+/** A file on an agent's device. */
+type FileAt = OpenAt & { readonly agent: AgentId };
+
 /**
  * A timeline file row's buttons for a file the viewer shows: one that opens
  * it in a file pane, and a chevron that lists the editors, for when you
  * want its source. The chevron is left out when the workspace can't open
  * in an editor.
  */
-const ShowFileButton = ({ path, line }: { path: string; line?: number }) => {
+const ShowFileButton = ({ agent, path, line }: FileAt) => {
 	useI18n();
 	const services = useServices();
-	const { agent } = useRow();
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
 	const openIn = useOpenIn(workspace);
 	const [failure, setFailure] = useState<string | null>(null);
@@ -818,18 +854,16 @@ const ShowFileButton = ({ path, line }: { path: string; line?: number }) => {
  * can't open in one or the default editor is None, so rows stay as they
  * are. A failure turns it red with the reason.
  */
-export const OpenFileButton = ({ path, line }: { path: string; line?: number }) => {
+export const OpenFileButton = (at: OpenAt) => <OpenFileButtons agent={useRow().agent} {...at} />;
+
+/** The same buttons outside a timeline, for a file `agent` can see. */
+export const OpenFileButtons = (at: FileAt) => {
 	useI18n();
-	return viewerKind(path) ? (
-		<ShowFileButton path={path} line={line} />
-	) : (
-		<EditFileButton path={path} line={line} />
-	);
+	return viewerKind(at.path) ? <ShowFileButton {...at} /> : <EditFileButton {...at} />;
 };
 
-const EditFileButton = ({ path, line }: { path: string; line?: number }) => {
+const EditFileButton = ({ agent, path, line }: FileAt) => {
 	useI18n();
-	const { agent } = useRow();
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
 	const openIn = useOpenIn(workspace);
 	const [failure, setFailure] = useState<string | null>(null);

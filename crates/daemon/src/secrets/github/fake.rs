@@ -6,8 +6,8 @@
 //! `ghs_test-not-a-real-token-1`, and keeps every request it got. A repo
 //! token reads one repo's pull requests, issues and events, and checks
 //! where the installation grants them, and a read comes with an ETag that
-//! a repeat can name to get 304. A user token merges and approves as its
-//! login. A repo token that may manage webhooks lists, makes, changes,
+//! a repeat can name to get 304. A user token opens, merges and
+//! approves as its login. A repo token that may manage webhooks lists, makes, changes,
 //! deletes and pings them, keeping each one's secret for the test to read.
 //! Its `gh` stands in
 //! for the real one, answering `gh api` from the same lists as `gh` prints
@@ -576,7 +576,9 @@ impl State {
             return reply;
         }
         if let Some(login) = auth.and_then(|token| self.users.get(token)).cloned()
-            && let Some(reply) = self.as_user(method, &parts, &login, body)
+            && let Some(reply) = self
+                .as_user(method, &parts, &login, body)
+                .or_else(|| self.opening(method, &parts, query, &login, body))
         {
             return reply;
         }
@@ -1308,6 +1310,69 @@ impl State {
                     "html_url": "https://github.com/owner/repo/pull/1#review",
                 });
                 (200, review)
+            }
+            _ => return None,
+        })
+    }
+
+    /// What opening a PR asks as a user: the repository, a branch by its
+    /// ref, the open PRs from a branch, and opening one.
+    fn opening(
+        &mut self,
+        method: &str,
+        parts: &[&str],
+        query: &str,
+        login: &str,
+        body: &[u8],
+    ) -> Option<(u16, Value)> {
+        let ["repos", owner, name, rest @ ..] = parts else {
+            return None;
+        };
+        let full_name = format!("{owner}/{name}");
+        Some(match (method, rest) {
+            ("GET", []) => (200, json!({ "full_name": full_name, "fork": false })),
+            ("GET", ["git", "ref", "heads", branch @ ..]) => {
+                let branch = branch.join("/");
+                if self.branches.iter().any(|each| each["name"] == branch) {
+                    (200, json!({ "ref": format!("refs/heads/{branch}") }))
+                } else {
+                    (404, json!({ "message": "Not Found" }))
+                }
+            }
+            ("GET", ["pulls"]) => {
+                let from = url::form_urlencoded::parse(query.as_bytes())
+                    .find(|(name, _)| name == "head")
+                    .map(|(_, head)| head.into_owned())
+                    .unwrap_or_default();
+                let open = self.pulls.iter().filter(|pull| {
+                    let head = pull["head"]["ref"].as_str().unwrap_or_default();
+                    pull["state"] == "open" && format!("{owner}:{head}") == from
+                });
+                (200, open.cloned().collect())
+            }
+            ("POST", ["pulls"]) if !self.users_write => (
+                403,
+                json!({ "message": "Resource not accessible by integration" }),
+            ),
+            ("POST", ["pulls"]) => {
+                let asked: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+                let number = 100 + self.pulls.len();
+                let end = |branch: &Value| json!({ "ref": branch, "sha": "0000", "repo": { "full_name": full_name } });
+                let opened = json!({
+                    "number": number,
+                    "title": asked["title"],
+                    "state": "open",
+                    "draft": asked["draft"],
+                    "user": { "login": login },
+                    "head": end(&asked["head"]),
+                    "base": end(&asked["base"]),
+                    "body": asked["body"],
+                    "html_url": format!("https://github.com/{full_name}/pull/{number}"),
+                    "updated_at": "2026-10-25T12:00:00Z",
+                    "merged_at": null,
+                });
+                self.pulls.push(opened.clone());
+                (201, opened)
             }
             _ => return None,
         })

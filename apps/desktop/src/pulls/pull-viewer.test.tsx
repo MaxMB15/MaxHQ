@@ -120,7 +120,7 @@ describe("the PR viewer", () => {
 		const files = await within(panel).findByRole("list", { name: "Files" });
 		expect(within(files).getAllByRole("listitem")).toHaveLength(3);
 		fireEvent.click(within(panel).getByRole("button", { name: "Show more files" }));
-		expect(await within(panel).findByText("crates/daemon/Cargo.toml")).toBeInTheDocument();
+		expect(await within(panel).findByTitle("crates/daemon/Cargo.toml")).toBeInTheDocument();
 		expect(within(files).getAllByRole("listitem")).toHaveLength(5);
 		expect(within(panel).getAllByText("GitHub shows no diff for this file.")).toHaveLength(2);
 		expect(

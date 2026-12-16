@@ -18,6 +18,7 @@ use maxhq_core::prove::Challenge;
 use maxhq_os::fsmode;
 use maxhq_os::ipc::{self, Found, LocalListener, LocalStream};
 use maxhq_protocol::agents::ClientRole;
+use maxhq_protocol::changes::ChangesAsk;
 use maxhq_protocol::cursor_rules::CursorRuleCall;
 use maxhq_protocol::frame::{DecodeError, EncodeError, Frame, FrameDecoder};
 use maxhq_protocol::ids::{
@@ -95,6 +96,10 @@ const NOT_FOR_USAGE_DAYS: &str = "Only the MaxHQ app and phones that proved thei
 /// a proven phone.
 const NOT_FOR_RUN_GATES: &str = "Only the MaxHQ app and phones that proved their keys may \
                                  approve or reject a run on this device.";
+
+/// The refusal for opening a PR from anything but the app or a phone.
+const NOT_FOR_OPENING: &str = "Only the MaxHQ app and phones that proved their keys may open a \
+                               pull request from this device.";
 
 /// The refusal for spending a banked reset from anything but the app.
 const NOT_FOR_RESETS: &str = "Only the MaxHQ desktop app may use a Codex reset, after you \
@@ -891,6 +896,14 @@ impl Connection {
                         ..
                     }
                     | ClientMessage::FetchBegin { anyway: true, .. }
+                    // Agreeing lets the repository's own programs run.
+                    | ClientMessage::ReadChanges {
+                        ask: ChangesAsk {
+                            trusted: Some(_),
+                            ..
+                        },
+                        ..
+                    }
                     | ClientMessage::CursorRules {
                         call: CursorRuleCall::Remove { .. },
                         ..
@@ -1039,6 +1052,18 @@ impl Connection {
                 let answer = crate::pulls::requests::handle(message, self.hub.clone());
                 self.answer_when(key, tokio::spawn(answer));
                 Ok(())
+            }
+            // Opening one acts as you too, and only the app or a phone that
+            // proved its key asks, with or without its switch on, as it may
+            // merge: never agents' tools or a link from another device.
+            message @ ClientMessage::OpenPull { key, .. } if self.terminal_caller().is_some() => {
+                let answer = crate::pulls::requests::handle(message, self.hub.clone());
+                self.answer_when(key, tokio::spawn(answer));
+                Ok(())
+            }
+            message @ ClientMessage::OpenPull { .. } => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_OPENING)
+                    .await
             }
             message @ (ClientMessage::ReadNote { key, .. }
             | ClientMessage::SaveNote { key, .. }
@@ -1571,6 +1596,7 @@ impl Connection {
             | ClientMessage::CloseTimeline { .. }
             | ClientMessage::Watching { .. }
             | ClientMessage::FindPaths { .. }
+            | ClientMessage::ReadChanges { .. }
             | ClientMessage::ListProcesses { .. }
             | ClientMessage::SignalProcess { .. }
             | ClientMessage::StopProcess { .. }
@@ -3559,14 +3585,20 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn agents_never_answer_a_run_gate() {
+    async fn agents_never_answer_a_run_gate_or_open_a_pull() {
         let served = serve();
-        let answer = || ClientMessage::AnswerRunGate {
-            key: IdempotencyKey::generate(),
-            gate: maxhq_protocol::ids::RunGateId::derive("octo/app:42:1:macos-signing"),
-            answer: maxhq_protocol::run_gates::GateAnswer::Approve,
-            comment: String::new(),
+        let asks = || {
+            [
+                ClientMessage::AnswerRunGate {
+                    key: IdempotencyKey::generate(),
+                    gate: maxhq_protocol::ids::RunGateId::derive("octo/app:42:1:macos-signing"),
+                    answer: maxhq_protocol::run_gates::GateAnswer::Approve,
+                    comment: String::new(),
+                },
+                open_pull(IdempotencyKey::generate()),
+            ]
         };
+        let not_for = [NOT_FOR_RUN_GATES, NOT_FOR_OPENING];
 
         // Agents' tools, the dispatcher's among them, can't.
         let mut tools = TestClient::connect(&served.socket).await;
@@ -3576,25 +3608,59 @@ pub(crate) mod tests {
         hello.role = ClientRole::Mcp;
         tools.send(&ClientMessage::Hello(hello)).await;
         assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
-        tools.send(&answer()).await;
-        assert!(matches!(
-            tools.recv().await,
-            ServerMessage::Error {
-                code: ErrorCode::NotAllowed,
-                ..
-            }
-        ));
+        for message in asks() {
+            tools.send(&message).await;
+            assert!(matches!(
+                tools.recv().await,
+                ServerMessage::Error {
+                    code: ErrorCode::NotAllowed,
+                    ..
+                }
+            ));
+        }
 
-        // The app gets through to the watch, which a test instance doesn't
-        // run, so it says so and nothing goes to GitHub.
+        // Nor can a program that says it's the app and proves no key.
+        let (mut unproven, _) = TestClient::unproven(&served.socket).await;
+        let unproven_says = proof::unproven(&served.hub.device().name);
+        for message in asks() {
+            unproven.send(&message).await;
+            let outcome = unproven.outcome(message.action_key().unwrap()).await;
+            assert_eq!(
+                outcome,
+                ActionOutcome::Refused {
+                    reason: unproven_says.clone()
+                }
+            );
+        }
+
+        // The app gets through to the watch and to the sign-ins, neither of
+        // which a test instance has, so it says so and nothing goes to
+        // GitHub.
         let (mut app, _) = TestClient::greeted(&served.socket).await;
-        let message = answer();
-        app.send(&message).await;
-        let outcome = app.outcome(message.action_key().unwrap()).await;
-        assert!(
-            matches!(&outcome, ActionOutcome::Refused { reason } if reason != NOT_FOR_RUN_GATES),
-            "{outcome:?}"
-        );
+        for (message, not_for) in asks().into_iter().zip(not_for) {
+            app.send(&message).await;
+            let outcome = app.outcome(message.action_key().unwrap()).await;
+            assert!(
+                matches!(&outcome, ActionOutcome::Refused { reason } if reason != not_for),
+                "{outcome:?}"
+            );
+        }
+    }
+
+    /// Opens a PR in a repository that isn't anyone's.
+    fn open_pull(key: IdempotencyKey) -> ClientMessage {
+        ClientMessage::OpenPull {
+            key,
+            repo: "octo/app".to_owned(),
+            host: None,
+            pull: maxhq_protocol::pulls::NewPull {
+                head: "fix".to_owned(),
+                base: "main".to_owned(),
+                title: "Fix it".to_owned(),
+                body: String::new(),
+                draft: false,
+            },
+        }
     }
 
     #[tokio::test]
@@ -4240,6 +4306,16 @@ pub(crate) mod tests {
                 agent: AgentId::derive("a"),
                 mode: PermissionMode::FullAccess,
             },
+            // Agreeing runs the programs a repository's config names.
+            ClientMessage::ReadChanges {
+                key: key("changes-trusted"),
+                agent: AgentId::derive("a"),
+                ask: ChangesAsk {
+                    of: maxhq_protocol::changes::ChangesOf::Uncommitted,
+                    part: maxhq_protocol::changes::ChangesPart::Files,
+                    trusted: Some("token".into()),
+                },
+            },
             // Removing a rule Cursor saved changes what it runs unasked.
             ClientMessage::CursorRules {
                 key: key("cursor-rule-remove"),
@@ -4429,6 +4505,8 @@ pub(crate) mod tests {
                 device: DeviceId::derive("devbox"),
                 call: CursorRuleCall::List,
             },
+            // It may open a PR, as it may merge one.
+            open_pull(key("open-pull")),
             // And count turns for the usage calendar.
             ClientMessage::UsageDays {
                 key: key("usage-days"),
@@ -4439,7 +4517,9 @@ pub(crate) mod tests {
             own.send(&message).await;
             let answer = own.recv().await;
             assert!(
-                !refused_with(&message, &answer, PHONE_CANT),
+                ![PHONE_CANT, NOT_FOR_OPENING]
+                    .iter()
+                    .any(|refusal| refused_with(&message, &answer, refusal)),
                 "{message:?} got {answer:?}"
             );
         }

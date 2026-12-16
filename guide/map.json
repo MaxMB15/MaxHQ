@@ -526,6 +526,7 @@
         "Composer",
         "Notes",
         "Other",
+        "Open the command palette",
         "Show keyboard shortcuts",
         "Open settings",
         "Copy as raw text",
@@ -555,6 +556,7 @@
         "Maximize or restore the pane",
         "Close the tab",
         "Reopen the last closed tab",
+        "Show the agent's changes",
         "Show or hide the terminal panel",
         "Jump to the previous or next command, in a terminal",
         "Find in the conversation",
@@ -750,6 +752,15 @@
     }
   ],
   "shortcuts": [
+    {
+      "group": "General",
+      "id": "shortcut/open-the-command-palette",
+      "keys": [
+        "⌘K"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Open the command palette"
+    },
     {
       "group": "General",
       "id": "shortcut/show-keyboard-shortcuts",
@@ -1010,6 +1021,15 @@
       ],
       "link": "maxhq://settings/shortcuts",
       "title": "Reopen the last closed tab"
+    },
+    {
+      "group": "Panes",
+      "id": "shortcut/show-the-agent-s-changes",
+      "keys": [
+        "⇧⌘E"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Show the agent's changes"
     },
     {
       "group": "Panes",

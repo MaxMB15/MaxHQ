@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::stream::{BoxStream, StreamExt};
+use maxhq_protocol::changes::{ChangesAsk, ChangesOf, ChangesPart, ChangesRead};
 use maxhq_protocol::find::{PathKind, PathMatch};
 use maxhq_protocol::frame::{encode_message, MAX_FRAME_LEN};
 use maxhq_protocol::guest::{
@@ -1340,6 +1341,44 @@ async fn a_path_search_runs_in_the_guest_and_its_answer_is_checked() {
         .find_paths(WorkspaceId::generate(), "/path/to".into(), "x".into())
         .await;
     assert!(found.is_err());
+}
+
+#[tokio::test]
+async fn a_changes_read_runs_in_the_guest_and_its_answer_is_checked() {
+    let mut host = Host::new(QUIET);
+    let workspace = WorkspaceId::generate();
+    let name = instance("mhq-changes");
+    let guest = FakeGuest::bind(&host.socket(&name));
+    host.guests.add(workspace, name, None);
+    let (mut peer, _) = guest.accept(VERSION, Vec::new()).await;
+    host.up(workspace).await;
+
+    let ask = ChangesAsk {
+        of: ChangesOf::Uncommitted,
+        part: ChangesPart::Files,
+        trusted: None,
+    };
+    // A guest can't have you agree to anything, since nothing is asked in
+    // a container.
+    let asks = ChangesRead::NeedsTrust {
+        settings: Vec::new(),
+        token: "token".into(),
+    };
+    for (sent, fine) in [(ChangesRead::NoCheckout, true), (asks, false)] {
+        let read = host
+            .guests
+            .read_changes(workspace, "/path/to/work".into(), ask.clone());
+        let answer = async {
+            let HostToGuest::ReadChanges { req, cwd, ask: got } = peer.recv().await else {
+                panic!("expected the read");
+            };
+            assert_eq!((cwd.as_str(), got), ("/path/to/work", ask.clone()));
+            let result = Ok(sent.clone());
+            peer.send(&GuestToHost::ChangesRead { req, result }).await;
+        };
+        let (read, ()) = within(async { tokio::join!(read, answer) }).await;
+        assert_eq!(read.is_ok(), fine);
+    }
 }
 
 fn running(pid: u32, start: u64) -> AgentProcess {
