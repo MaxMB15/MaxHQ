@@ -26,8 +26,8 @@ use tauri::{AppHandle, Runtime, Webview};
 use tokio::sync::oneshot;
 
 use super::{
-    spelling, AttachmentPickerLabels, MissingDictionary, Misspelling, NativeError, SpellingChoice,
-    SpellingMenuLabels,
+    spelling, AttachmentPickerLabels, ClipboardEdit, MissingDictionary, Misspelling, NativeError,
+    SpellingChoice, SpellingMenuLabels,
 };
 
 pub use pasteboard::{clipboard_files, clipboard_image, clipboard_text, set_clipboard_text};
@@ -89,6 +89,25 @@ pub async fn spelling_menu<R: Runtime>(
         spell::learn,
     )
     .await
+}
+
+/// Copies, cuts or pastes in the page's focused text, with the action the
+/// app's Edit menu sends.
+pub async fn edit<R: Runtime>(
+    webview: &Webview<R>,
+    edit: ClipboardEdit,
+) -> Result<(), NativeError> {
+    let done = on_main_thread(webview, move |view, _window| {
+        // SAFETY: These are the standard edit actions, whose one argument
+        // is the sender, which may be nil.
+        unsafe { view.tryToPerform_with(menu::action(edit), None) }
+    })
+    .await?;
+    if done {
+        Ok(())
+    } else {
+        Err(NativeError::failed("the webview has no such edit"))
+    }
 }
 
 /// Opens the picker as a sheet on the webview's window.

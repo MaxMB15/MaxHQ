@@ -21,8 +21,7 @@ use webkit2gtk::WebViewExt;
 
 use super::super::hunspell::{self, Hunspell, Installed};
 use super::super::speller::Speller;
-use super::super::spelling::Edit;
-use super::super::{freedesktop, MissingDictionary, Misspelling};
+use super::super::{freedesktop, ClipboardEdit, MissingDictionary, Misspelling};
 
 /// The dictionaries for the languages you use, as last loaded.
 struct Loaded {
@@ -156,24 +155,21 @@ pub fn edit_item<R: Runtime>(
     app: &AppHandle<R>,
     id: &str,
     text: &str,
-    _edit: Edit,
+    _edit: ClipboardEdit,
 ) -> tauri::Result<MenuItemKind<R>> {
     Ok(MenuItem::with_id(app, id, text, true, None::<&str>)?.kind())
 }
 
 /// Cuts, copies or pastes in the webview's focused text.
-pub fn edit<R: Runtime>(webview: &Webview<R>, edit: Edit) {
+pub fn edit<R: Runtime>(webview: &Webview<R>, edit: ClipboardEdit) -> tauri::Result<()> {
     let command = match edit {
-        Edit::Cut => "Cut",
-        Edit::Copy => "Copy",
-        Edit::Paste => "Paste",
+        ClipboardEdit::Cut => "Cut",
+        ClipboardEdit::Copy => "Copy",
+        ClipboardEdit::Paste => "Paste",
     };
-    let sent = webview.with_webview(move |platform| {
+    webview.with_webview(move |platform| {
         platform.inner().execute_editing_command(command);
-    });
-    if let Err(error) = sent {
-        tracing::debug!(%error, "couldn't hand an edit to the webview");
-    }
+    })
 }
 
 /// Where the webview starts in its window, in logical pixels. A menu is

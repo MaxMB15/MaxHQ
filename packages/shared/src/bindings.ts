@@ -5150,6 +5150,9 @@ export type ClientRole =
  */
 "peer";
 
+/**  Copy, cut or paste. */
+export type ClipboardEdit = "copy" | "cut" | "paste";
+
 /**  How a clone into a folder workspace is going. */
 export type CloneProgress = {
 	/**  Where the clone is. */
@@ -10218,6 +10221,21 @@ lines: string[] } |
  */
 { state: "vendored" };
 
+/**
+ *  An item the page adds to the spelling menu and carries out itself, such
+ *  as Paste as raw text.
+ */
+export type PageItem = {
+	text: string,
+	/**
+	 *  The keys it shows, as an accelerator such as `Control+Shift+KeyC`.
+	 *  The page listens for them itself.
+	 */
+	keys: string | null,
+	/**  Whether it can be picked now, such as Cut with text selected. */
+	enabled: boolean,
+};
+
 /**  One pairing that waits for its phone, until it's used or expires. */
 export type PairId = string;
 
@@ -11662,28 +11680,6 @@ export type QuoteSource =
 "output" | 
 /**  Anything else. */
 "other";
-
-/**  Copy, cut or paste as raw text, which the page does itself. */
-export type RawEdit = "copy" | "cut" | "paste";
-
-/**  One raw text item on the spelling menu. */
-export type RawItem = {
-	text: string,
-	/**
-	 *  The keys it shows, as an accelerator such as `Control+Shift+KeyC`.
-	 *  The page listens for them itself.
-	 */
-	keys: string | null,
-	/**  Whether it can be picked now, such as Cut with text selected. */
-	enabled: boolean,
-};
-
-/**  The raw text items on the spelling menu, in the order they show. */
-export type RawMenu = {
-	copy: RawItem,
-	cut: RawItem,
-	paste: RawItem,
-};
 
 /**
  *  How far a permission reaches past the agents it starts. Every reach
@@ -13971,10 +13967,10 @@ word: string } |
  *  macOS and Windows that's the system's own, which other apps share.
  */
 { kind: "learned" } | 
-/**  Copy, cut or paste as raw text, for the page to do. */
-{ kind: "raw"; 
-/**  Which one you picked. */
-edit: RawEdit };
+/**  One of the page's own items, for the page to do. */
+{ kind: "page"; 
+/**  Its place among those items, from 0. */
+index: number };
 
 /**  The interface labels on the spelling menu. */
 export type SpellingMenuLabels = {
@@ -13985,10 +13981,10 @@ export type SpellingMenuLabels = {
 	copy: string,
 	paste: string,
 	/**
-	 *  The raw text items that follow Cut, Copy and Paste. Left out, the
-	 *  menu has none.
+	 *  The items the page adds after Cut, Copy and Paste, such as Paste as
+	 *  raw text, in the order they show. Left out, the menu has none.
 	 */
-	raw?: RawMenu | null,
+	page?: PageItem[] | null,
 };
 
 /**  Where an editor stands with a container workspace over SSH. */

@@ -4,6 +4,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { keyHint, SHORTCUTS, type Shortcut } from "@/layout/shortcuts";
+import type { UsualForms } from "@/raw-clipboard/forms";
+import { DEFAULT_RAW_KEYS } from "@/raw-clipboard/keys";
 
 import { SHORTCUT_GROUPS, shortcutRows } from "./rows";
 
@@ -52,6 +54,24 @@ describe("the shortcut list", () => {
 			group: "Panes",
 		});
 		expect(rowOf("Stop the agent's turn")).toMatchObject({ keys: ["⌘."], group: "Composer" });
+	});
+
+	it("says what the raw text keys do once the usual copy and paste are raw text", () => {
+		onMac();
+		const named = (forms?: UsualForms) =>
+			shortcutRows("queue", DEFAULT_RAW_KEYS, forms)
+				.filter((row) => / (as raw text|with formatting)$/.test(row.what))
+				.map((row) => [row.keys.join(), row.what]);
+		expect(named()).toEqual([
+			["⌃⇧C", "Copy as raw text"],
+			["⌃⇧X", "Cut as raw text"],
+			["⌃⇧V", "Paste as raw text"],
+		]);
+		expect(named({ copy: "raw", paste: "formatted" })).toEqual([
+			["⌃⇧C", "Copy with formatting"],
+			["⌃⇧X", "Cut with formatting"],
+			["⌃⇧V", "Paste as raw text"],
+		]);
 	});
 
 	it("says what Enter and Command+Enter do as this Mac picked for a working agent", () => {

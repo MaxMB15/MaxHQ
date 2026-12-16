@@ -5,7 +5,11 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerFinder } from "@/agent-view/find/registry";
+import { Markdown } from "@/agent-view/markdown";
+import { ServicesProvider } from "@/app/services";
+import { mockSource } from "@/data/mock-source";
 import { NoteEditor } from "@/notes/editor";
+import { copyVisual, writeVisual } from "@/visuals/carry";
 import {
 	editorOf,
 	fakeNative,
@@ -16,10 +20,16 @@ import {
 	textIn,
 	type,
 } from "@/composer/testing";
+import { DRAFT_CLIPBOARD_MIME } from "@maxhq/shared/pills/clipboard";
+import { VISUAL_MIME } from "@maxhq/shared/visuals/transfer";
 
 const clipboard = vi.hoisted(() => ({
 	text: null as string | null,
 	written: [] as string[],
+	/** What the page asked the webview to do itself. */
+	edits: [] as string[],
+	/** What the webview does then. */
+	webview: (() => {}) as (edit: "copy" | "cut" | "paste") => void,
 }));
 
 vi.mock("@/native/clipboard", () => ({
@@ -28,9 +38,14 @@ vi.mock("@/native/clipboard", () => ({
 		clipboard.written.push(text);
 		clipboard.text = text;
 	},
+	clipboardEdit: async (edit: "copy" | "cut" | "paste") => {
+		clipboard.edits.push(edit);
+		clipboard.webview(edit);
+	},
 }));
 
 import { KEY_RECORDER, watchRawClipboard } from "./actions";
+import { resetClipboardPrefs, setUsualForms } from "./prefs";
 
 /** Presses a key with Control and Shift on `target`, and lets what it started finish. */
 const press = async (target: Element, key: string, init: KeyboardEventInit = {}) => {
@@ -61,10 +76,13 @@ afterAll(() => stop());
 beforeEach(() => {
 	clipboard.text = null;
 	clipboard.written = [];
+	clipboard.edits = [];
+	clipboard.webview = () => {};
 });
 
 afterEach(() => {
 	document.body.innerHTML = "";
+	resetClipboardPrefs();
 });
 
 const field = (value: string, start: number, end = start) => {
@@ -218,21 +236,21 @@ describe("the raw text keys in the composer", () => {
 
 	it("show on the composer's right-click menu, which does them", async () => {
 		const native = fakeNative({ spelling: true });
-		native.native.spellingMenu.mockResolvedValueOnce({ kind: "raw", edit: "paste" });
+		native.native.spellingMenu.mockResolvedValueOnce({ kind: "page", index: 2 });
 		renderComposer({ native });
 		const textbox = await findTextbox();
 		clipboard.text = "**as is**";
 		await act(async () => {
 			fireEvent.contextMenu(textbox, { clientX: 10, clientY: 10 });
 		});
-		const raw = native.native.spellingMenu.mock.calls[0]![2]!;
-		expect(raw.copy).toEqual({
+		const [copy, cut, paste] = native.native.spellingMenu.mock.calls[0]![2]!;
+		expect(copy).toEqual({
 			text: "Copy as raw text",
 			keys: "Control+Shift+KeyC",
 			enabled: false,
 		});
-		expect(raw.cut.enabled).toBe(false);
-		expect(raw.paste.enabled).toBe(true);
+		expect(cut!.enabled).toBe(false);
+		expect(paste!.enabled).toBe(true);
 		await waitFor(() => expect(textIn(textbox)).toBe("**as is**"));
 	});
 
@@ -251,5 +269,298 @@ describe("the raw text keys in the composer", () => {
 
 		await press(textbox, "x");
 		await waitFor(() => expect(textIn(textbox)).toBe(""));
+	});
+});
+
+/** A clipboard as the webview's copy, cut and paste events carry it. */
+const dataOf = (held: Readonly<Record<string, string>> = {}, files: readonly string[] = []) => {
+	const kept = new Map(Object.entries(held));
+	return {
+		getData: (type: string) => kept.get(type) ?? "",
+		setData: (type: string, text: string) => void kept.set(type, text),
+		files: files.map((name) => new File(["x"], name)),
+		get types() {
+			return [...kept.keys(), ...(files.length > 0 ? ["Files"] : [])];
+		},
+	};
+};
+
+/**
+ * What the usual key, the Edit menu and the right-click menu all come to:
+ * the webview's copy, cut or paste event on `target`.
+ */
+const usual = async (edit: "copy" | "cut" | "paste", target: Element, data = dataOf()) => {
+	const event = new Event(edit, { bubbles: true, cancelable: true });
+	Object.defineProperty(event, "clipboardData", { value: data });
+	await act(async () => {
+		target.dispatchEvent(event);
+	});
+	return { data, taken: event.defaultPrevented };
+};
+
+/** Selects everything in an element. */
+const selectAll = (node: Node) => {
+	const range = document.createRange();
+	range.selectNodeContents(node);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(range);
+};
+
+describe("the usual keys in a plain field", () => {
+	it("are the webview's own until they're set to raw text, each pair by itself", async () => {
+		const area = field("one two", 0, 3);
+		expect((await usual("copy", area)).taken).toBe(false);
+		expect((await usual("paste", area, dataOf({ "text/plain": "x" }))).taken).toBe(false);
+
+		setUsualForms({ copy: "raw" });
+		expect((await usual("copy", area)).taken).toBe(true);
+		expect((await usual("paste", area, dataOf({ "text/plain": "x" }))).taken).toBe(false);
+		setUsualForms({ copy: "formatted", paste: "raw" });
+		expect((await usual("copy", area)).taken).toBe(false);
+		expect((await usual("paste", area, dataOf({ "text/plain": "x" }))).taken).toBe(true);
+	});
+
+	it("copy, cut and paste plain text once they're on raw text", async () => {
+		setUsualForms({ copy: "raw", paste: "raw" });
+		const area = field("one two", 0, 3);
+		expect((await usual("copy", area)).data.types).toEqual(["text/plain"]);
+		const cut = await usual("cut", area);
+		expect(cut.data.getData("text/plain")).toBe("one");
+		expect(area.value).toBe(" two");
+		await usual("paste", area, dataOf({ "text/plain": "**1**", "text/html": "<b>1</b>" }));
+		expect(area.value).toBe("**1** two");
+	});
+
+	it("leave a read-only field, a password and an empty selection to the webview", async () => {
+		setUsualForms({ copy: "raw", paste: "raw" });
+		const area = field("one", 0, 3);
+		area.readOnly = true;
+		expect((await usual("cut", area)).taken).toBe(false);
+		expect((await usual("paste", area, dataOf({ "text/plain": "x" }))).taken).toBe(false);
+		expect((await usual("copy", field("one", 1))).taken).toBe(false);
+		const password = document.createElement("input");
+		password.type = "password";
+		password.value = "secret";
+		document.body.append(password);
+		password.setSelectionRange(0, 6);
+		expect((await usual("copy", password)).taken).toBe(false);
+	});
+
+	it("swap with the other keys, whose event goes on to the page", async () => {
+		setUsualForms({ paste: "raw" });
+		const area = field("ab", 1);
+		const held = dataOf({ "text/plain": "x", "text/html": "<b>x</b>" });
+		const heard: boolean[] = [];
+		clipboard.webview = (edit) => void usual(edit, area, held).then((e) => heard.push(e.taken));
+		expect((await press(area, "v")).defaultPrevented).toBe(true);
+		expect(clipboard.edits).toEqual(["paste"]);
+		await waitFor(() => expect(heard).toEqual([false]));
+		expect(area.value).toBe("ab");
+
+		// Only the event it asked for goes by. The next is the usual key's.
+		expect((await usual("paste", area, held)).taken).toBe(true);
+		expect(area.value).toBe("axb");
+
+		// Copy still keeps formatting, so its other key is raw.
+		area.setSelectionRange(0, 1);
+		await press(area, "c");
+		expect(clipboard.written).toEqual(["a"]);
+	});
+
+	it("don't let an edit the webview refused open the way for the next paste", async () => {
+		setUsualForms({ paste: "raw" });
+		const area = field("ab", 1);
+		const told = vi.spyOn(console, "error").mockImplementation(() => {});
+		clipboard.webview = () => {
+			throw new Error("the webview closed");
+		};
+		await press(area, "v");
+		await waitFor(() => expect(told).toHaveBeenCalled());
+		expect((await usual("paste", area, dataOf({ "text/plain": "x" }))).taken).toBe(true);
+		told.mockRestore();
+	});
+
+	it("stay out of a terminal on raw text too", async () => {
+		setUsualForms({ copy: "raw", paste: "raw" });
+		const terminal = document.createElement("div");
+		const helper = document.createElement("textarea");
+		terminal.append(helper);
+		document.body.append(terminal);
+		const unregister = registerFinder(terminal, () => {}, true);
+		const data = dataOf({ "text/plain": "ls" });
+		expect((await usual("paste", helper, data)).taken).toBe(false);
+		unregister();
+	});
+});
+
+describe("the usual keys in the composer on raw text", () => {
+	const LINK = "https://github.com/owner/repo/pull/412";
+	const VISUAL = { html: "<p>hi</p>", title: "Chart", from: null };
+
+	beforeEach(() => setUsualForms({ copy: "raw", paste: "raw" }));
+
+	it("paste a link as its text, with no pill and no lookup", async () => {
+		const { source } = renderComposer();
+		const textbox = await findTextbox();
+		await usual("paste", textbox, dataOf({ "text/plain": LINK }));
+		expect(textIn(textbox)).toBe(LINK);
+		expect(source.findGitItems).not.toHaveBeenCalled();
+		expect(pillsIn(textbox)).toEqual([]);
+	});
+
+	it("paste a copied visual as its block, and as a pill with the other key", async () => {
+		renderComposer();
+		const textbox = await findTextbox();
+		const copied = dataOf();
+		writeVisual(copied, VISUAL);
+		await usual("paste", textbox, copied);
+		expect(textIn(textbox)).toBe(copied.getData("text/plain"));
+		expect(pillsIn(textbox)).toEqual([]);
+
+		clipboard.webview = (edit) => void usual(edit, textbox, copied);
+		await press(textbox, "v");
+		await waitFor(() => expect(pillsIn(textbox)).toHaveLength(1));
+	});
+
+	it("copy a visual's pill as its block alone, and whole with the other key", async () => {
+		renderComposer();
+		const textbox = await findTextbox();
+		const pasted = dataOf();
+		writeVisual(pasted, VISUAL);
+		setUsualForms({ paste: "formatted" });
+		await usual("paste", textbox, pasted);
+		await waitFor(() => expect(pillsIn(textbox)).toHaveLength(1));
+		act(() => {
+			editorOf(textbox).commands.selectAll();
+		});
+		const { data } = await usual("copy", textbox);
+		expect(data.types).toEqual(["text/plain"]);
+
+		const whole = dataOf();
+		clipboard.webview = (edit) => void usual(edit, textbox, whole);
+		await press(textbox, "c");
+		await waitFor(() => expect(whole.types).toContain(DRAFT_CLIPBOARD_MIME));
+	});
+
+	it("still paste a screenshot, and files that carry their names as text", async () => {
+		const { native } = renderComposer();
+		const textbox = await findTextbox();
+		await usual("paste", textbox, dataOf({}, ["image.png"]));
+		await waitFor(() => expect(native.readClipboardImage).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(pillsIn(textbox)).toHaveLength(1));
+
+		native.readClipboardFiles.mockResolvedValueOnce(["/Users/max/report.pdf"]);
+		await usual("paste", textbox, dataOf({ "text/plain": "report.pdf" }, ["report.pdf"]));
+		await waitFor(() => expect(pillsIn(textbox)).toHaveLength(2));
+		expect(textIn(textbox)).not.toContain("report.pdf");
+	});
+
+	it("paste the text of cells that bring a picture of themselves", async () => {
+		const { native } = renderComposer();
+		const textbox = await findTextbox();
+		const cells = { "text/plain": "1\t2", "text/html": "<table></table>" };
+		await usual("paste", textbox, dataOf(cells, ["image.png"]));
+		expect(textIn(textbox)).toBe("1\t2");
+		expect(native.readClipboardImage).not.toHaveBeenCalled();
+	});
+
+	it("show the other way on the right-click menu, with Paste as raw text kept", async () => {
+		const native = fakeNative({ spelling: true });
+		native.native.spellingMenu.mockResolvedValueOnce({ kind: "page", index: 3 });
+		renderComposer({ native });
+		const textbox = await findTextbox();
+		clipboard.text = null;
+		await act(async () => {
+			fireEvent.contextMenu(textbox, { clientX: 10, clientY: 10 });
+		});
+		const page = native.native.spellingMenu.mock.calls[0]![2]!;
+		expect(page.map((item) => [item.text, item.keys])).toEqual([
+			["Copy with formatting", "Control+Shift+KeyC"],
+			["Cut with formatting", "Control+Shift+KeyX"],
+			["Paste with formatting", "Control+Shift+KeyV"],
+			["Paste as raw text", null],
+		]);
+		// That one pastes nothing when there's no text, picture or not.
+		expect(clipboard.edits).toEqual([]);
+		expect(textIn(textbox)).toBe("");
+	});
+
+	it("copy and cut the lines as typed", async () => {
+		renderComposer();
+		const textbox = await findTextbox();
+		await type(textbox, "first **line**");
+		act(() => {
+			editorOf(textbox).commands.selectAll();
+		});
+		const copied = await usual("copy", textbox);
+		expect(copied.data.types).toEqual(["text/plain"]);
+		expect(copied.data.getData("text/plain")).toBe("first **line**");
+		await usual("cut", textbox);
+		expect(textIn(textbox)).toBe("");
+	});
+});
+
+describe("the usual keys in a note on raw text", () => {
+	it("copy the lines and paste a visual as its block", async () => {
+		setUsualForms({ copy: "raw", paste: "raw" });
+		const onChange = vi.fn<(text: string) => void>();
+		const view = render(<NoteEditor initial="# Plan" onChange={onChange} />);
+		const textbox = within(view.container).getByRole("textbox", { name: "Note" });
+		act(() => {
+			editorOf(textbox).commands.selectAll();
+		});
+		const copied = await usual("copy", textbox);
+		expect(copied.data.types).toEqual(["text/plain"]);
+		expect(copied.data.getData("text/plain")).toBe("# Plan");
+
+		const fence = '```html visual "Chart"\n<p>hi</p>\n```';
+		await usual("paste", textbox, dataOf({ "text/plain": fence, [VISUAL_MIME]: "{}" }));
+		expect(onChange).toHaveBeenLastCalledWith(fence);
+	});
+});
+
+describe("the usual copy over a reply", () => {
+	const reply = () => {
+		const { container } = render(
+			<ServicesProvider source={mockSource({ tick: false })}>
+				<Markdown text="Some *bold* words" />
+			</ServicesProvider>
+		);
+		const root = container.querySelector<HTMLElement>('[data-find="markdown"]')!;
+		selectAll(root);
+		return root;
+	};
+
+	it("gives the Markdown as written and no formatted kind on raw text", async () => {
+		setUsualForms({ copy: "raw" });
+		const { data } = await usual("copy", reply());
+		expect(data.types).toEqual(["text/plain"]);
+		expect(data.getData("text/plain")).toBe("Some *bold* words");
+	});
+
+	it("keeps its formatting with the other key", async () => {
+		setUsualForms({ copy: "raw" });
+		const root = reply();
+		const data = dataOf();
+		clipboard.webview = (edit) => void usual(edit, root, data);
+		await press(document.body, "c");
+		expect(clipboard.edits).toEqual(["copy"]);
+		expect(clipboard.written).toEqual([]);
+		await waitFor(() => expect(data.types).toEqual(["text/plain", "text/html"]));
+	});
+
+	it("leaves a visual's own Copy whole", async () => {
+		setUsualForms({ copy: "raw" });
+		const root = reply();
+		const data = dataOf();
+		document.execCommand = (edit: string) => {
+			const event = new Event(edit, { bubbles: true, cancelable: true });
+			Object.defineProperty(event, "clipboardData", { value: data });
+			return root.dispatchEvent(event);
+		};
+		await copyVisual({ html: "<p>hi</p>", title: "Chart", from: null });
+		Reflect.deleteProperty(document, "execCommand");
+		expect(data.types).toContain(VISUAL_MIME);
+		expect(data.types).toContain("text/html");
 	});
 });

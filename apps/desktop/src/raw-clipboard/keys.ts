@@ -2,17 +2,18 @@
 // Copyright (c) 2026 Max Boksem
 
 // The keys that copy, cut and paste as raw text, and how they read, show
-// and match. A key is taken as it's set on every system: the defaults hold
+// and match. Set the usual keys to raw text and these keep formatting
+// instead, see forms.ts. A key is taken as it's set on every system: the defaults hold
 // Control and Shift on a Mac too, where Command and C stays the usual
 // copy. A key holds at least one of Control, Option (Alt) and Command (the
 // Windows or Super key elsewhere), with a letter, a digit or a punctuation
 // key, so it's never one that only types.
 
-import type { RawEdit } from "@maxhq/shared/bindings";
+import type { ClipboardEdit } from "@maxhq/shared/bindings";
 
 import { onMac, onWindows } from "@/native/platform";
 
-export type { RawEdit };
+export type { ClipboardEdit };
 
 /** A key with what it holds, by `KeyboardEvent.code`. */
 export type Chord = {
@@ -25,9 +26,9 @@ export type Chord = {
 };
 
 /** The key for each of the three. */
-export type RawKeys = Readonly<Record<RawEdit, Chord>>;
+export type RawKeys = Readonly<Record<ClipboardEdit, Chord>>;
 
-export const RAW_EDITS: readonly RawEdit[] = ["copy", "cut", "paste"];
+export const RAW_EDITS: readonly ClipboardEdit[] = ["copy", "cut", "paste"];
 
 const controlShift = (code: string): Chord => ({
 	code,
@@ -130,7 +131,7 @@ export const pressMatches = (press: KeyPress, chord: Chord): boolean => {
 };
 
 /** Which of the three a key press is, if any. */
-export const editOf = (press: KeyPress, keys: RawKeys): RawEdit | null =>
+export const editOf = (press: KeyPress, keys: RawKeys): ClipboardEdit | null =>
 	RAW_EDITS.find((edit) => pressMatches(press, keys[edit])) ?? null;
 
 const MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"]);

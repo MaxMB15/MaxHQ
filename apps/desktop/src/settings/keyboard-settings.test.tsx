@@ -4,8 +4,17 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_FORMS, readForms, writeForms } from "@/raw-clipboard/forms";
 import { DEFAULT_RAW_KEYS, readRawKeys } from "@/raw-clipboard/keys";
-import { RAW_KEYS_KEY, rawKeys, rawKeysStore, resetRawKeys } from "@/raw-clipboard/prefs";
+import {
+	FORMS_KEY,
+	RAW_KEYS_KEY,
+	rawKeys,
+	rawKeysStore,
+	resetClipboardPrefs,
+	usualForms,
+	watchClipboardPrefs,
+} from "@/raw-clipboard/prefs";
 
 import { KeyboardSettings } from "./keyboard-settings";
 
@@ -13,7 +22,7 @@ const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 
 beforeEach(() => {
 	vi.spyOn(navigator, "userAgent", "get").mockReturnValue(MAC);
-	resetRawKeys();
+	resetClipboardPrefs();
 });
 
 afterEach(() => {
@@ -123,14 +132,76 @@ describe("the Keyboard card", () => {
 			"Paste as raw text": ["Cut as raw text"],
 		});
 		for (const note of keys.getAllByRole("note")) {
-			expect(note.textContent).toMatch(
-				/^Already used for.*The raw text key takes it first\.$/
-			);
+			expect(note.textContent).toMatch(/^Already used for.*This key takes it first\.$/);
 		}
 		expect(keys.getByRole("button", { name: "Reset to default" })).toHaveProperty(
 			"disabled",
 			false
 		);
+	});
+
+	/** What each key's row is named and the button of it says. */
+	const named = (keys: ReturnType<typeof card>) =>
+		keys
+			.getAllByRole("button", { name: /^Change the key for/ })
+			.map((button) => button.getAttribute("aria-label"));
+
+	const pick = (keys: ReturnType<typeof card>, row: string, form: string) =>
+		fireEvent.click(
+			within(keys.getByRole("group", { name: row })).getByRole("button", { name: form })
+		);
+
+	it("swaps a pair on Raw text, so each row says what its key does now", () => {
+		const keys = card();
+		expect(
+			keys.getByText("Whether ⌘C and ⌘X keep formatting. The keys below do the opposite.")
+		).toBeTruthy();
+		const paste = within(keys.getByRole("group", { name: "Paste" }));
+		expect(paste.getByRole("button", { name: "Formatted" })).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+
+		pick(keys, "Paste", "Raw text");
+		expect(usualForms()).toEqual({ copy: "formatted", paste: "raw" });
+		expect(named(keys)).toEqual([
+			"Change the key for Copy as raw text, now ⌃⇧C",
+			"Change the key for Cut as raw text, now ⌃⇧X",
+			"Change the key for Paste with formatting, now ⌃⇧V",
+		]);
+		pick(keys, "Copy and cut", "Raw text");
+		expect(named(keys)).toEqual([
+			"Change the key for Copy with formatting, now ⌃⇧C",
+			"Change the key for Cut with formatting, now ⌃⇧X",
+			"Change the key for Paste with formatting, now ⌃⇧V",
+		]);
+		expect(readForms(localStorage.getItem(FORMS_KEY))).toEqual({ copy: "raw", paste: "raw" });
+	});
+
+	it("puts the pairs back on Reset to default, with no key changed", () => {
+		const keys = card();
+		const reset = keys.getByRole("button", { name: "Reset to default" });
+		pick(keys, "Copy and cut", "Raw text");
+		expect(reset).toHaveProperty("disabled", false);
+		fireEvent.click(reset);
+		expect(usualForms()).toEqual(DEFAULT_FORMS);
+		expect(localStorage.getItem(FORMS_KEY)).toBeNull();
+		expect(reset).toHaveProperty("disabled", true);
+	});
+
+	it("takes up what another window picks, and reads a broken save as the default", () => {
+		const stop = watchClipboardPrefs();
+		const save = (newValue: string | null) =>
+			act(() => {
+				window.dispatchEvent(new StorageEvent("storage", { key: FORMS_KEY, newValue }));
+			});
+		save(writeForms({ copy: "raw", paste: "formatted" }));
+		expect(usualForms()).toEqual({ copy: "raw", paste: "formatted" });
+		save('{"version":1,"copy":"loud","paste":"raw"}');
+		expect(usualForms()).toEqual({ copy: "formatted", paste: "raw" });
+		save("not json");
+		expect(usualForms()).toEqual(DEFAULT_FORMS);
+		stop();
 	});
 
 	it("warns of a Control key a Mac's text fields use", () => {

@@ -49,14 +49,17 @@ The Appearance card, under General, sets the app's colors and the language of it
 <!-- id: settings/keyboard -->
 <!-- covers: settings/keyboard shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
 
-The Keyboard card, under General, sets the keys that copy, cut and paste as Raw text. They're kept on this computer. Raw means nothing changes on the way, and your usual `⌘C`, `⌘X` and `⌘V` keep working as before.
+The Keyboard card, under General, sets what your usual `⌘C`, `⌘X` and `⌘V` do, and the keys that do the other. It's kept on this computer. Formatted means a copy keeps its formatting, pills and visuals, as in any app. Raw text means nothing changes on the way.
 
+- Copy and cut, and Paste, each pick Formatted or Raw text for the usual keys. Both start on Formatted. Pick Raw text and that pair swaps: `⌘C` and `⌘X`, or `⌘V`, work as raw text, and the other key keeps formatting.
+- With Paste on Raw text, a screenshot or files you copied still paste as pictures and files. Text that brings a picture of itself along, such as cells from a spreadsheet, pastes as its text.
 - Copy as raw text, `⌃⇧C`: puts plain text on the clipboard and nothing else. In a reply, a note or a Markdown file, the blocks you select copy as they were written, and part of a block copies as its Markdown, with a link as `[text](url)` and a part of a code block as its code.
 - Cut as raw text, `⌃⇧X`: copies as raw text, then deletes the selection. It works only where you can type.
 - Paste as raw text, `⌃⇧V`: types the clipboard's plain text at the caret as it is. A link doesn't turn into a pill, long text doesn't become a file, and pictures and files on the clipboard are left out. A clipboard with no plain text pastes nothing.
-- The keys hold Control on a Mac too, not Command, and Ctrl elsewhere. To change one, click its key, press the new keys, or Esc to keep the old one. A key that MaxHQ or the system already uses says what for. The raw text key takes it first.
-- Reset to default brings back `⌃⇧C`, `⌃⇧X` and `⌃⇧V`.
-- The same three show on the right-click menu of a selection, the composer, a note and any text field, with their keys. A terminal keeps its own keys and menu.
+- After a swap those rows read Copy with formatting, Cut with formatting and Paste with formatting, and their keys do that.
+- The keys hold Control on a Mac too, not Command, and Ctrl elsewhere. To change one, click its key, press the new keys, or Esc to keep the old one. A key that MaxHQ or the system already uses says what for. The key you set here takes it first.
+- Reset to default brings back `⌃⇧C`, `⌃⇧X` and `⌃⇧V` for raw text, and Formatted for the usual keys.
+- The right-click menu of a selection, the composer, a note and any text field has both ways. Cut, Copy and Paste do what the usual keys do, and so does the Edit menu on a Mac. The items under them do the other, with their keys. Paste as raw text stays there once the usual paste is Raw text, since it never takes a picture or files. A terminal keeps its own keys and menu.
 
 ## Sidebar: Working shelf and snooze options
 

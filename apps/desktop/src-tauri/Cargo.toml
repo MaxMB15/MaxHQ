@@ -127,8 +127,10 @@ webkit2gtk = "=2.0.2"
 # it hears their clicks. The same crate reaches the system spell checker,
 # the languages you set in Settings and the shell's thumbnails. windows-sys
 # claims that ID, lists it for a build no setup installed, and opens
-# PowerShell as an administrator.
+# PowerShell as an administrator. webview2-com is the one Tauri's webview
+# runs on, for its copy, cut and paste.
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "Foundation",

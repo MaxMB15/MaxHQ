@@ -19,8 +19,8 @@ import {
 import { onMac } from "@/native/platform";
 import { shortcutRows } from "@/shortcut-list/rows";
 
-import { rawLabel } from "./actions";
-import { type Chord, RAW_EDITS, type RawEdit, type RawKeys, sameChord } from "./keys";
+import { otherLabel, usualKey, type UsualForms } from "./forms";
+import { type Chord, type ClipboardEdit, RAW_EDITS, type RawKeys, sameChord } from "./keys";
 
 /** A key the app or the system already uses, with what it does. */
 type Taken = { readonly chord: Chord; readonly what: string };
@@ -63,9 +63,9 @@ export const takenKeys = (): readonly Taken[] => {
 		what: translate("Show the tab at that place, 9 for the last"),
 	}));
 	const edits: Taken[] = [
-		{ chord: command("KeyC"), what: translate("Copy") },
-		{ chord: command("KeyX"), what: translate("Cut") },
-		{ chord: command("KeyV"), what: translate("Paste") },
+		{ chord: usualKey("copy"), what: translate("Copy") },
+		{ chord: usualKey("cut"), what: translate("Cut") },
+		{ chord: usualKey("paste"), what: translate("Paste") },
 		{ chord: command("KeyA"), what: translate("Select all") },
 		{ chord: command("KeyZ"), what: translate("Undo") },
 		{ chord: command("KeyZ", true), what: translate("Redo") },
@@ -82,13 +82,13 @@ export const takenKeys = (): readonly Taken[] => {
 };
 
 /** What else `edit`'s key does, in words, or nothing when it's free. */
-export const conflictsOf = (edit: RawEdit, keys: RawKeys): string[] => {
+export const conflictsOf = (edit: ClipboardEdit, keys: RawKeys, forms: UsualForms): string[] => {
 	const chord = keys[edit];
-	const raw = RAW_EDITS.filter((other) => other !== edit && sameChord(keys[other], chord)).map(
-		rawLabel
+	const others = RAW_EDITS.filter((other) => other !== edit && sameChord(keys[other], chord)).map(
+		(other) => otherLabel(other, forms)
 	);
 	const taken = takenKeys()
 		.filter((each) => sameChord(each.chord, chord))
 		.map((each) => each.what);
-	return [...new Set([...raw, ...taken])];
+	return [...new Set([...others, ...taken])];
 };
