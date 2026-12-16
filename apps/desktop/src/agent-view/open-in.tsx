@@ -772,16 +772,18 @@ export const OpenInSetup = ({
 export const ROW_BUTTON =
 	"inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground";
 
+/** A file on an agent's device. */
+type FileAt = OpenAt & { readonly agent: AgentId };
+
 /**
  * A timeline file row's buttons for a file the viewer shows: one that opens
  * it in a file pane, and a chevron that lists the editors, for when you
  * want its source. The chevron is left out when the workspace can't open
  * in an editor.
  */
-const ShowFileButton = ({ path, line }: { path: string; line?: number }) => {
+const ShowFileButton = ({ agent, path, line }: FileAt) => {
 	useI18n();
 	const services = useServices();
-	const { agent } = useRow();
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
 	const openIn = useOpenIn(workspace);
 	const [failure, setFailure] = useState<string | null>(null);
@@ -852,18 +854,16 @@ const ShowFileButton = ({ path, line }: { path: string; line?: number }) => {
  * can't open in one or the default editor is None, so rows stay as they
  * are. A failure turns it red with the reason.
  */
-export const OpenFileButton = ({ path, line }: { path: string; line?: number }) => {
+export const OpenFileButton = (at: OpenAt) => <OpenFileButtons agent={useRow().agent} {...at} />;
+
+/** The same buttons outside a timeline, for a file `agent` can see. */
+export const OpenFileButtons = (at: FileAt) => {
 	useI18n();
-	return viewerKind(path) ? (
-		<ShowFileButton path={path} line={line} />
-	) : (
-		<EditFileButton path={path} line={line} />
-	);
+	return viewerKind(at.path) ? <ShowFileButton {...at} /> : <EditFileButton {...at} />;
 };
 
-const EditFileButton = ({ path, line }: { path: string; line?: number }) => {
+const EditFileButton = ({ agent, path, line }: FileAt) => {
 	useI18n();
-	const { agent } = useRow();
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
 	const openIn = useOpenIn(workspace);
 	const [failure, setFailure] = useState<string | null>(null);

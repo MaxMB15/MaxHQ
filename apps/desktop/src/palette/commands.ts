@@ -111,6 +111,15 @@ const headerCommands = (services: Services, { view, agent, editor }: CommandCont
 		headerAsks.ask(agent.id, what);
 	};
 	return [
+		command(
+			"changes",
+			t("Show changes"),
+			() => {
+				openAgent(services, agent.id);
+				panesOf(services).openChanges(agent.id);
+			},
+			{ detail, hint: keyHint(SHORTCUTS.changes), common: true }
+		),
 		command("rename", t("Rename"), inHeader("rename"), { detail }),
 		...(canMove(view, agent) && moveBlocked(view, agent) === null
 			? [command("move", t("Move to…"), inHeader("move"), { detail })]

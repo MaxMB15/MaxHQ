@@ -354,10 +354,10 @@ describe("agent header", () => {
 			const agent = sample("agent-usage-popover", { pulls: [pullLink(142)] });
 			show(agent);
 			const menu = await openMenu("More");
-			// With nothing else to offer, More still opens the terminal,
-			// exports and says who can reach it. Outside the app there's no
-			// save dialog, so it copies.
-			expect(within(menu).getAllByRole("menuitem")).toHaveLength(3);
+			// With nothing else to offer, More still shows the changes, opens
+			// the terminal, exports and says who can reach it. Outside the app
+			// there's no save dialog, so it copies.
+			expect(within(menu).getAllByRole("menuitem")).toHaveLength(4);
 			expect(
 				within(menu).getByRole("menuitem", { name: /Who can reach this agent/ })
 			).toBeInTheDocument();

@@ -22,7 +22,8 @@ import { termsFor } from "@maxhq/shared/forge/terms";
 import { formatWhen } from "@maxhq/shared/status/format";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
-import { ChecksMark, OutLink, PullSize, UnknownChecksBanner } from "./look";
+import { FileLine } from "./file-line";
+import { ChecksMark, OutLink, UnknownChecksBanner } from "./look";
 import { usePull, usePullChecks, usePullComments, usePullFiles } from "./queries";
 
 /**
@@ -75,14 +76,7 @@ export const FileRow = ({
 	return (
 		<li className="flex flex-col gap-1.5">
 			<div className="flex min-w-0 items-center gap-2 text-[12px]">
-				<span className="shrink-0 text-muted-foreground">{FILE_STATUS[file.status]}</span>
-				<span
-					className="min-w-0 flex-1 truncate font-mono text-foreground"
-					title={file.path}
-				>
-					{file.path}
-				</span>
-				<PullSize pull={file} />
+				<FileLine status={FILE_STATUS[file.status]} path={file.path} size={file} />
 			</div>
 			{file.patch ? (
 				<div className="overflow-hidden rounded-[7px] border border-sidebar-border">

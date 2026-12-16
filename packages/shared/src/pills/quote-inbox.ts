@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Quotes, command output and visuals on their way to an agent's composer,
-// from Add to chat, the timeline's menu, a command you ran with `!` or a
-// drop on the agent in the sidebar. A draft
+// Quotes, command output, visuals and text on their way to an agent's
+// composer, from Add to chat, the timeline's menu, a command you ran with
+// `!`, a drop on the agent in the sidebar or comments on its changes. A draft
 // lives in its composer, so each waits here until that composer takes it:
 // right away when it's mounted, or when it mounts.
 
@@ -11,10 +11,16 @@ import type { AgentId } from "../bindings";
 import type { OutputRef, QuoteRef, SessionRef } from "./draft";
 import type { VisualTransfer } from "../visuals/transfer";
 
-/** One quote, output or visual for a composer. */
+/** One quote, output, visual or text for a composer. */
 export type InboundQuote = (
-	| { readonly quote: QuoteRef | OutputRef | SessionRef; readonly visual?: undefined }
-	| { readonly visual: VisualTransfer; readonly quote?: undefined }
+	| {
+			readonly quote: QuoteRef | OutputRef | SessionRef;
+			readonly visual?: undefined;
+			readonly text?: undefined;
+	  }
+	| { readonly visual: VisualTransfer; readonly quote?: undefined; readonly text?: undefined }
+	/** Markdown that goes after the draft, as if you typed it there. */
+	| { readonly text: string; readonly quote?: undefined; readonly visual?: undefined }
 ) & {
 	/** Whether the composer takes the focus as it adds the pill. */
 	readonly focus: boolean;
@@ -30,6 +36,8 @@ export type QuoteInbox = {
 	) => void;
 	/** Queues a visual for an agent's composer, and tells it. */
 	readonly sendVisual: (agent: AgentId, visual: VisualTransfer, focus: boolean) => void;
+	/** Queues Markdown for the end of an agent's draft, and tells its composer. */
+	readonly sendText: (agent: AgentId, text: string, focus: boolean) => void;
 	/** Takes the quotes waiting for an agent, oldest first. */
 	readonly take: (agent: AgentId) => InboundQuote[];
 	/** Hears each quote sent to an agent. Returns the undo. */
@@ -50,6 +58,7 @@ export const createQuoteInbox = (): QuoteInbox => {
 	return {
 		send: (agent, quote, focus) => queue(agent, { quote, focus }),
 		sendVisual: (agent, visual, focus) => queue(agent, { visual, focus }),
+		sendText: (agent, text, focus) => queue(agent, { text, focus }),
 		take: (agent) => {
 			const queue = waiting.get(agent) ?? [];
 			waiting.delete(agent);

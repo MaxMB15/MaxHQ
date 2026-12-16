@@ -142,6 +142,16 @@ describe("the command palette", () => {
 		);
 	});
 
+	it("opens the changes of the agent you're looking at", async () => {
+		const { ui } = await start();
+		act(() => ui.getState().selectAgent("agent-cursor-seek", false));
+		await open();
+		type("> show changes");
+		expect(active()).toHaveTextContent("Seek bar thumbnails");
+		press("Enter");
+		expect(await screen.findByRole("tab", { name: /Changes, Seek bar/ })).toBeInTheDocument();
+	});
+
 	it("offers nothing that stops or deletes", async () => {
 		const { ui } = await start();
 		act(() => ui.getState().selectAgent("agent-cursor-seek", false));

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The More menu at the end of the agent's header. It opens the agent's
-// shell in the terminal panel, ends the agent's process, which keeps the
+// The More menu at the end of the agent's header. It opens what
+// changed in the agent's checkout, opens its shell in the terminal panel, ends the agent's process, which keeps the
 // conversation, copies the ID the CLI resumes the session by, saves the
 // conversation as Markdown in a file you pick or copies it, opens the
 // agent's access sheet and who can reach it, links a PR when it has none,
@@ -17,6 +17,7 @@ import {
 	CircleAlert,
 	Copy,
 	Ellipsis,
+	FileDiff,
 	FileDown,
 	GitPullRequest,
 	MonitorUp,
@@ -226,6 +227,7 @@ const ExportItem = ({ agent, to }: { agent: Agent; to: "save" | "copy" }) => {
 /** The header's More menu. */
 export const AgentMenu = ({
 	agent,
+	onChanges,
 	onTerminal,
 	onEnd,
 	onAllow,
@@ -240,6 +242,8 @@ export const AgentMenu = ({
 	onFail,
 }: {
 	agent: Agent;
+	/** Opens what changed in the agent's checkout. */
+	onChanges: () => void;
 	/** Opens the agent's shell in the terminal panel, while its device has terminals. */
 	onTerminal?: () => void;
 	onEnd: () => void;
@@ -284,6 +288,27 @@ export const AgentMenu = ({
 			<Menu.Portal>
 				<Menu.Positioner side="bottom" align="end" sideOffset={6} className="z-[130]">
 					<Menu.Popup className={cn(MENU_POPUP, "w-[260px]")}>
+						<Menu.Item
+							label={translate("Show changes")}
+							onClick={onChanges}
+							className={MENU_ITEM}
+						>
+							<FileDiff
+								aria-hidden
+								size={13}
+								strokeWidth={2}
+								className="shrink-0 text-secondary-foreground"
+							/>
+							<span className="flex min-w-0 flex-1 flex-col gap-px">
+								<span className={LABEL}>{translate("Show changes")}</span>
+								<span className={DETAIL}>
+									{translate("The files it changed, each with its diff.")}
+								</span>
+							</span>
+							<kbd aria-hidden className={MENU_KEY}>
+								{keyHint(SHORTCUTS.changes)}
+							</kbd>
+						</Menu.Item>
 						{onTerminal ? (
 							<>
 								<Menu.Item

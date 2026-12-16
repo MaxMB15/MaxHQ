@@ -49,7 +49,7 @@ const SEEDS: readonly Seed[] = [
 			"index 4cb29ea..9f1c2d7 100644",
 			"--- a/src/cache.rs",
 			"+++ b/src/cache.rs",
-			"@@ -12,11 +12,16 @@ impl Cache {",
+			"@@ -12,10 +12,15 @@ impl Cache {",
 			"     /// The answer for `login`, from the last poll when it's fresh.",
 			"     pub fn get(&mut self, login: &Login) -> Option<Usage> {",
 			"-        let entry = self.entries.get(login)?;",
