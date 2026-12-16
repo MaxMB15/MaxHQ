@@ -15,6 +15,7 @@ mod attach;
 mod convo;
 mod effort;
 pub mod entrypoint;
+pub mod fork;
 mod history;
 mod items;
 mod launch;

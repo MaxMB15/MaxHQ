@@ -57,6 +57,9 @@ impl Notes {
         let mut note = Note::default();
         for item in items {
             match &item.body {
+                // What a fork copied was said to another agent, and ran
+                // under it.
+                ItemBody::Fork { .. } => note = Note::default(),
                 ItemBody::UserMessage { text, .. } if note.prompt.is_none() => {
                     note.prompt = Some(head(text, PROMPT_HEAD).to_owned());
                 }
@@ -175,6 +178,25 @@ pub(crate) mod tests {
         notes.item(agent, &ran(agent, "make plan", ItemStatus::Running), false);
         notes.item(agent, &ran(agent, "make plan", ItemStatus::Completed), true);
         assert_eq!(commands(&notes, agent), ["make plan"]);
+    }
+
+    #[test]
+    fn what_a_fork_copied_counts_for_the_agent_it_came_from() {
+        let notes = Notes::default();
+        let agent = AgentId::generate();
+        let line = ItemBody::Fork {
+            from: AgentId::generate(),
+            title: "Plan it".into(),
+        };
+        let items = [
+            said(agent, "first"),
+            ran(agent, "make plan", ItemStatus::Completed),
+            item(agent, ItemStatus::Completed, line),
+            ran(agent, "make docs", ItemStatus::Completed),
+        ];
+        notes.history(agent, items.iter());
+        assert_eq!(notes.prompt_head(agent), None);
+        assert_eq!(commands(&notes, agent), ["make docs"]);
     }
 
     #[test]

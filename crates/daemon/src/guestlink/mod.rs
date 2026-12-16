@@ -28,7 +28,8 @@ use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::find::PathMatch;
 use maxhq_protocol::guest::{
-    FolderScan, GuestPort, GuestToHost, HostToGuest, TokenReply, WatchedHolder, Worktree,
+    FolderScan, GuestPort, GuestToHost, HostToGuest, SessionFork, TokenReply, WatchedHolder,
+    Worktree,
 };
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, StreamId, TransferId, WorkspaceId};
 use maxhq_protocol::model::Vendor;
@@ -576,6 +577,28 @@ impl HolderPlaces for Guests {
                 .map_err(|err| err.to_string())?;
             match reply {
                 GuestToHost::ChangesRead { result, .. } => result.and_then(crate::changes::checked),
+                other => Err(link::unexpected(&other)),
+            }
+        })
+    }
+
+    fn fork_session(
+        &self,
+        workspace: WorkspaceId,
+        fork: SessionFork,
+    ) -> BoxFuture<Result<(), String>> {
+        let link = self.shared.link(workspace);
+        Box::pin(async move {
+            let link = link.ok_or_else(|| link::DOWN.to_owned())?;
+            let reply = link
+                .request(link::FORK_WAIT, |req| HostToGuest::ForkSession {
+                    req,
+                    fork,
+                })
+                .await
+                .map_err(|err| err.to_string())?;
+            match reply {
+                GuestToHost::SessionForked { result, .. } => result,
                 other => Err(link::unexpected(&other)),
             }
         })

@@ -52,6 +52,7 @@ const KINDS: Record<ItemBody["kind"], true> = {
 	notice: true,
 	handoff: true,
 	new_session: true,
+	fork: true,
 	agent_attachments: true,
 	agent_opened_file: true,
 	agent_visual: true,

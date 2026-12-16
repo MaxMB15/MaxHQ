@@ -91,6 +91,7 @@ type RemoteCalls = Pick<
 	| "noteHistory"
 	| "findPaths"
 	| "readChanges"
+	| "forkAgent"
 	| "stageFound"
 	| "findGitItems"
 	| "excerptAgent"
@@ -229,6 +230,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	noteHistory: async () => ({ status: "ok", data: [] }),
 	findPaths: async () => [],
 	readChanges: async () => ({ kind: "no_checkout" }),
+	forkAgent: async () => "agent-fork",
 	stageFound: async (_agent, paths) => each(paths),
 	findGitItems: async () => ({ repo: null, items: [], unavailable: null }),
 	excerptAgent: async () => ({ name: "agent.md", text: "", messages: 0, omitted: 0 }),

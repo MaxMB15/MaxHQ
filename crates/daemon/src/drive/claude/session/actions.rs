@@ -161,7 +161,7 @@ impl ClaudeSession {
             self.initialize(true, fx);
         }
         match action {
-            Action::Start { .. } | Action::Adopt { .. } => {
+            Action::Start { .. } | Action::Adopt { .. } | Action::Fork { .. } => {
                 fx.results.push((
                     key,
                     refused("A Claude agent starts with a holder of its own."),

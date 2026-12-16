@@ -19,7 +19,7 @@ use maxhq_core::excerpt::{CONTEXT, PAGE};
 use maxhq_core::tools::{too_big, Call, Page, Read, Send, Target, Tool, MAX_VISUAL_BYTES};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::attention::AttentionEvent;
-use maxhq_protocol::guest::{FolderScan, Worktree};
+use maxhq_protocol::guest::{FolderScan, SessionFork, Worktree};
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttachmentId, AttentionId, BootId, DeviceId, IdempotencyKey,
     ProjectId, SessionId, WorkspaceId,
@@ -721,6 +721,10 @@ struct Script {
     histories: HashMap<String, Vec<TimelineItem>>,
     /// Each history read, by session, in the order they started.
     reads: Vec<String>,
+    /// Each copy of a Claude session asked for.
+    forks: Vec<SessionFork>,
+    /// Why the next copy fails, if it does.
+    fork_fails: Option<String>,
     /// Sessions some other terminal still runs.
     elsewhere: HashSet<String>,
     /// Each agent a driver was handed as stored: its ID, start and last
@@ -819,6 +823,35 @@ impl FakeVendors {
         lock(&self.state).real_claude = true;
     }
 
+    /// Each copy of a Claude session asked for, here and in guests.
+    pub fn forks(&self) -> Vec<SessionFork> {
+        lock(&self.state).forks.clone()
+    }
+
+    /// Makes the next copy of a Claude session fail for this reason.
+    pub fn fail_fork(&self, reason: &str) {
+        lock(&self.state).fork_fails = Some(reason.to_owned());
+    }
+
+    /// Copies a session's scripted history up to the turn, as the CLI
+    /// copies its transcript.
+    fn copy_session(&self, fork: &SessionFork) -> Result<(), String> {
+        let mut state = lock(&self.state);
+        state.forks.push(fork.clone());
+        if let Some(reason) = state.fork_fails.take() {
+            return Err(reason);
+        }
+        let history = state.histories.get(&fork.session);
+        let mut items = history.cloned().unwrap_or_default();
+        let turn = format!("claude:{}", fork.turn);
+        let last = (items.iter())
+            .rposition(|item| item.turn.as_ref().is_some_and(|of| of.0 == turn))
+            .map_or(0, |last| last + 1);
+        items.truncate(last);
+        state.histories.insert(fork.copy.clone(), items);
+        Ok(())
+    }
+
     /// Marks a session as running in another terminal, or not.
     pub fn run_elsewhere(&self, session: &str, running: bool) {
         let mut state = lock(&self.state);
@@ -887,6 +920,10 @@ impl Vendors for FakeVendors {
             return Wired { pictures: None }.claude_session(login, place, agent, mode);
         }
         self.driver(Vendor::Claude)
+    }
+
+    fn claude_fork(&self, fork: &SessionFork) -> Result<(), String> {
+        self.copy_session(fork)
     }
 
     fn acp_launch(
@@ -1147,11 +1184,16 @@ impl Driver for Scripted {
                 self.log(format!("start {key}"));
                 return;
             }
+            Action::Fork { place, fork, .. } if self.vendor == Vendor::Codex => {
+                self.log(trust_of(&place));
+                self.log(format!("fork {} after {} {key}", fork.thread, fork.turn));
+                return;
+            }
             Action::Adopt { thread, place, .. } if self.vendor == Vendor::Codex => {
                 self.log(trust_of(&place));
                 self.log(format!("adopt {thread}"));
             }
-            Action::Start { .. } | Action::Adopt { .. } => {
+            Action::Start { .. } | Action::Adopt { .. } | Action::Fork { .. } => {
                 fx.results.push((
                     key,
                     ActionOutcome::Refused {
@@ -1486,6 +1528,19 @@ impl HolderPlaces for FakePlaces {
                 path: format!("{}/.worktrees/{branch}", recipe::WORK),
                 branch,
             })
+        } else {
+            Err("the guest isn't connected".to_owned())
+        };
+        Box::pin(async move { result })
+    }
+
+    fn fork_session(
+        &self,
+        workspace: WorkspaceId,
+        fork: SessionFork,
+    ) -> BoxFuture<Result<(), String>> {
+        let result = if lock(&self.state).up.contains_key(&workspace) {
+            self.vendors.copy_session(&fork)
         } else {
             Err("the guest isn't connected".to_owned())
         };

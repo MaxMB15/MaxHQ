@@ -71,6 +71,7 @@ mod dispatcher_chats;
 mod dispatcher_guards;
 mod finds;
 mod folders;
+mod fork;
 mod fresh;
 mod idle;
 mod inbox;

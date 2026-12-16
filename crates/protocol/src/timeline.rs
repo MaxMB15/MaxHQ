@@ -382,6 +382,16 @@ pub enum ItemBody {
     /// in the timeline, but the agent no longer has it in its context. An
     /// older app shows nothing for it. Since protocol 64.
     NewSession,
+    /// The agent is a fork: what comes before this is a copy of another
+    /// agent's conversation, and the files are as they were when you
+    /// forked it, not as they were at that point. An older app shows
+    /// nothing for it. Since [`crate::message::FORK_SINCE`].
+    Fork {
+        /// The agent it was forked from, which may be gone since.
+        from: AgentId,
+        /// That agent's title when you forked it.
+        title: String,
+    },
     /// Files the agent sent you with MaxHQ's send tool, from copies MaxHQ
     /// keeps in its attachments folder.
     AgentAttachments {
@@ -1354,6 +1364,10 @@ mod tests {
                 to_local: true,
             },
             ItemBody::NewSession,
+            ItemBody::Fork {
+                from: AgentId::derive("original"),
+                title: "Fix the login bug".into(),
+            },
             ItemBody::AgentAttachments {
                 text: "Here's the plot".into(),
                 attachments: vec![attachment.clone()],

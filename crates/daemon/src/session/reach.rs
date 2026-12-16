@@ -293,8 +293,11 @@ impl Manager {
     /// at what level, or none.
     pub(super) fn pinned(&self, lead: AgentId, target: AgentId) -> Option<ReachNamed> {
         let timeline = self.timelines.get(&lead)?;
-        // Messages with pills stay in memory.
-        timeline.kept().rev().find_map(|item| {
+        // Messages with pills stay in memory. What a fork copied you said
+        // to another agent.
+        let yours =
+            (timeline.kept().rev()).take_while(|item| !matches!(item.body, ItemBody::Fork { .. }));
+        yours.into_iter().find_map(|item| {
             let ItemBody::UserMessage { refs, delivery, .. } = &item.body else {
                 return None;
             };

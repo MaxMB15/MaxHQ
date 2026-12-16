@@ -251,6 +251,7 @@ impl Manager {
             ClientMessage::ActOnChat { .. } => return self.chat_message(conn, message),
             ClientMessage::MoveAgent { .. } => return self.move_message(conn, message),
             ClientMessage::StartAgent { key, .. }
+            | ClientMessage::ForkAgent { key, .. }
             | ClientMessage::SendInput { key, .. }
             | ClientMessage::CancelQueued { key, .. }
             | ClientMessage::Interrupt { key, .. }
@@ -484,6 +485,7 @@ impl Manager {
         let message = self.after_loading(key, message)?;
         match message {
             ClientMessage::StartAgent { spec, .. } => self.start_agent(key, spec),
+            ClientMessage::ForkAgent { agent, turn, .. } => self.fork_agent(key, agent, turn),
             ClientMessage::TerminalOpen {
                 agent,
                 kind,
@@ -2336,6 +2338,6 @@ pub(super) fn given_title(title: &str) -> Option<String> {
 }
 
 /// A title cut to [`TITLE_CHARS`].
-fn clip_title(title: &str) -> String {
+pub(super) fn clip_title(title: &str) -> String {
     title.chars().take(TITLE_CHARS).collect()
 }

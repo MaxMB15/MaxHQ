@@ -299,6 +299,27 @@ impl Message {
     }
 }
 
+/// The refusal for a fork after a turn that still runs.
+pub const FORK_RUNNING: &str =
+    "That turn hasn't ended. Wait for it, or fork from an earlier reply.";
+
+/// A copy of a Codex thread to make.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Forked {
+    /// The thread to copy.
+    pub thread: String,
+    /// The last turn the copy keeps.
+    pub turn: String,
+    /// The permission mode the copy runs in.
+    pub mode: PermissionMode,
+    /// The model it runs, or none for the account's default.
+    pub model: Option<String>,
+    /// Its effort level, or none for the model's default.
+    pub effort: Option<String>,
+    /// Its name.
+    pub title: String,
+}
+
 /// What a driver is asked to do. Each carries the client's key, so the
 /// outcome can come back later through `Effects::results`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -328,6 +349,16 @@ pub enum Action {
         agent: AgentId,
         /// The Codex thread ID.
         thread: String,
+    },
+    /// Codex only: a new thread that's a copy of another up to one of its
+    /// turns. Claude sessions are copied by `claude::fork`.
+    Fork {
+        /// The client's key.
+        key: IdempotencyKey,
+        /// Where the new thread runs.
+        place: Place,
+        /// What to copy, and how the copy runs.
+        fork: Box<Forked>,
     },
     /// Sends a message.
     Send {
@@ -432,6 +463,7 @@ impl ActionKey for Action {
         match self {
             Action::Start { key, .. }
             | Action::Adopt { key, .. }
+            | Action::Fork { key, .. }
             | Action::Send { key, .. }
             | Action::CancelQueued { key, .. }
             | Action::Interrupt { key, .. }

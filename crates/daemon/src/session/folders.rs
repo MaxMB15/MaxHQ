@@ -278,7 +278,11 @@ impl Manager {
     /// the trust it's to load with. Returns the action when it's checked.
     pub(super) fn check_codex(&mut self, target: Target, action: Action) -> Option<Action> {
         let place = match &action {
-            Action::Start { place, .. } | Action::Adopt { place, .. } if place.trust.is_none() => {
+            Action::Start { place, .. }
+            | Action::Adopt { place, .. }
+            | Action::Fork { place, .. }
+                if place.trust.is_none() =>
+            {
                 place
             }
             _ => return Some(action),
@@ -310,6 +314,7 @@ impl Manager {
         let (place, agent) = match &mut action {
             Action::Start { place, agent, .. } => (place, *agent),
             Action::Adopt { place, agent, .. } => (place, Some(*agent)),
+            Action::Fork { place, .. } => (place, None),
             _ => return,
         };
         let trust = match &judged {

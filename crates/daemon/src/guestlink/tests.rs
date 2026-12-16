@@ -17,8 +17,9 @@ use maxhq_protocol::find::{PathKind, PathMatch};
 use maxhq_protocol::frame::{encode_message, MAX_FRAME_LEN};
 use maxhq_protocol::guest::{
     ChildState, GuestPort, GuestToHost, HolderEvent, HolderHello, HolderLine, HostToGuest,
-    TokenReply, TokenWant, TunnelTarget, WatchedHolder, GUEST_PROTOCOL_VERSION, MAX_HISTORIES,
-    MAX_HOLDER_CONNECTIONS, MAX_MESSAGE_LEN, MAX_PORTS, MAX_TOKEN_REQUESTS_PER_MINUTE, MAX_TUNNELS,
+    SessionFork, TokenReply, TokenWant, TunnelTarget, WatchedHolder, GUEST_PROTOCOL_VERSION,
+    MAX_HISTORIES, MAX_HOLDER_CONNECTIONS, MAX_MESSAGE_LEN, MAX_PORTS,
+    MAX_TOKEN_REQUESTS_PER_MINUTE, MAX_TUNNELS,
 };
 use maxhq_protocol::ids::{
     AccountId, AgentId, BootId, DeviceId, SessionId, StreamId, TransferId, WorkspaceId,
@@ -1378,6 +1379,40 @@ async fn a_changes_read_runs_in_the_guest_and_its_answer_is_checked() {
         };
         let (read, ()) = within(async { tokio::join!(read, answer) }).await;
         assert_eq!(read.is_ok(), fine);
+    }
+}
+
+#[tokio::test]
+async fn a_claude_session_is_copied_in_its_guest() {
+    let mut host = Host::new(QUIET);
+    let workspace = WorkspaceId::generate();
+    let name = instance("mhq-fork");
+    let guest = FakeGuest::bind(&host.socket(&name));
+    host.guests.add(workspace, name, None);
+    let (mut peer, _) = guest.accept(VERSION, Vec::new()).await;
+    host.up(workspace).await;
+
+    let fork = SessionFork {
+        config_dir: "/home/agent/.claude".into(),
+        cwd: "/home/agent/work".into(),
+        session: "original".into(),
+        turn: "turn".into(),
+        copy: "copy".into(),
+        busy: false,
+    };
+    let failed = Err("that turn hasn't ended".to_owned());
+    for result in [Ok(()), failed] {
+        let copy = host.guests.fork_session(workspace, fork.clone());
+        let answer = async {
+            let HostToGuest::ForkSession { req, fork: got } = peer.recv().await else {
+                panic!("expected the copy");
+            };
+            assert_eq!(got, fork);
+            let result = result.clone();
+            peer.send(&GuestToHost::SessionForked { req, result }).await;
+        };
+        let (copied, ()) = within(async { tokio::join!(copy, answer) }).await;
+        assert_eq!(copied, result);
     }
 }
 

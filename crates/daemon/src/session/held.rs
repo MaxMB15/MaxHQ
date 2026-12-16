@@ -148,6 +148,10 @@ pub struct Held {
     /// ends, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fresh: Vec<FreshRun>,
+    /// The request that forked the agent from another one, so a resend
+    /// after a restart of `maxd` finds it and makes no second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork: Option<IdempotencyKey>,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -231,6 +235,7 @@ impl Held {
             epoch: 0,
             left: None,
             fresh: Vec::new(),
+            fork: None,
         }
     }
 

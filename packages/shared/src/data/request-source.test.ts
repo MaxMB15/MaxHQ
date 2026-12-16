@@ -42,3 +42,22 @@ describe("openPull", () => {
 		);
 	});
 });
+
+describe("forkAgent", () => {
+	it("gives the new agent, or null from an old maxd, and throws a refusal", async () => {
+		for (const data of ["agent-2", null]) {
+			const ask = vi.fn().mockResolvedValue({ status: "ok", data });
+			await expect(requestCalls(ask).forkAgent("agent-1", "turn-1")).resolves.toBe(data);
+			expect(ask).toHaveBeenCalledExactlyOnceWith({
+				kind: "fork_agent",
+				agent: "agent-1",
+				turn: "turn-1",
+			});
+		}
+		const error = { kind: "failed", message: "That turn hasn't ended." };
+		const ask = vi.fn().mockResolvedValue({ status: "error", error });
+		await expect(requestCalls(ask).forkAgent("agent-1", "turn-1")).rejects.toThrow(
+			"That turn hasn't ended"
+		);
+	});
+});
