@@ -1147,7 +1147,6 @@
 	"Not checked yet": "Pas encore vérifié",
 	"Online": "En ligne",
 	"Reachable": "Joignable",
-	"Answers": "Répond",
 	"Connected": "Connecté",
 	"Answered": "A répondu",
 	"Net": "Réseau",
@@ -1161,7 +1160,6 @@
 	"Offline. Tailscale says the peer is gone, so the checks below can't run": "Hors ligne. Tailscale signale que le pair est absent, les vérifications ci-dessous ne peuvent donc pas s'exécuter.",
 	"Peer": "Pair",
 	"{{name}} on the tailnet": "{{name}} sur le tailnet",
-	"Ping": "Ping",
 	"Connected as {{host}}": "Connecté en tant que {{host}}",
 	"Answered, maxd {{device_maxd_version}}": "A répondu, maxd {{device_maxd_version}}",
 	"First try": "Première tentative",
@@ -2278,5 +2276,13 @@
 	", no recent updates": ", aucune mise à jour récente",
 	"Workflow runs": "Exécutions de flux de travail",
 	"Show a run as quiet after": "Afficher une exécution comme inactive après",
-	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Une exécution qui peut continuer sans ses agents, comme celle qu'un script ou un autre outil fait avancer, s'affiche sans mise à jour une fois qu'elle n'a pas changé depuis cette durée. Une exécution dont les agents se sont arrêtés s'affiche aussitôt comme arrêtée."
+	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Une exécution qui peut continuer sans ses agents, comme celle qu'un script ou un autre outil fait avancer, s'affiche sans mise à jour une fois qu'elle n'a pas changé depuis cette durée. Une exécution dont les agents se sont arrêtés s'affiche aussitôt comme arrêtée.",
+	"Last try: {{reason}}.": "Dernière tentative : {{reason}}.",
+	"Offline. Connect this Mac to a network": "Hors ligne. Connecte ce Mac à un réseau",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.": "MaxHQ n'a pas accès au réseau local de ce téléphone et ne peut donc pas joindre l'adresse réseau local de {{name}}. Active Réseau local pour MaxHQ dans Réglages, ou vérifie que Tailscale est connecté sur {{name}} et sur ce téléphone.",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.": "MaxHQ n'a pas accès au réseau local de ce téléphone et ne peut donc pas joindre l'adresse réseau local de {{name}}. Active Réseau local pour MaxHQ dans Réglages.",
+	"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.": "{{name}} a répondu, mais rien n'y attend les téléphones. Vérifie que l'Accès réseau est activé dans les réglages de {{name}} et que maxd y tourne.",
+	"{{count, number}} address_one": "{{count, number}} adresse",
+	"{{count, number}} address_other": "{{count, number}} adresses",
+	"{{count, number}} address_many": "{{count, number}} adresses"
 }

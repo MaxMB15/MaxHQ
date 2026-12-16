@@ -2466,6 +2466,7 @@ async fn device_settings_are_stored_and_published() {
         run_gates: Default::default(),
         gitlab: Default::default(),
         workflow_quiet_minutes: 60,
+        remembered_addresses: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

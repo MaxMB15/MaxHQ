@@ -348,7 +348,10 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::LocalModels { .. }
         // Which device watches, and the mutes, decide whether you hear of
         // a run that waits for your review.
-        | S::RunGates { .. } => Risk::Confirm,
+        | S::RunGates { .. }
+        // Fewer remembered addresses can leave a phone away from home no
+        // way back to the device.
+        | S::RememberedAddresses { .. } => Risk::Confirm,
         S::CursorUsage { .. }
         | S::Network { .. }
         | S::ClaudeSetupToken { .. }

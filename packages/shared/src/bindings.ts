@@ -24,6 +24,10 @@ export const CLOUD_SERVERS_SINCE = 65 as const;
 
 export const CURSOR_LOGIN_SINCE = 36 as const;
 
+export const DEFAULT_REMEMBERED_ADDRESSES = 8 as const;
+
+export const DEFAULT_REMEMBER_DAYS = 30 as const;
+
 export const DEFAULT_WORKFLOW_QUIET_MINUTES = 60 as const;
 
 export const DEPTH = 3 as const;
@@ -72,7 +76,13 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 93 as const;
+export const PROTOCOL_VERSION = 96 as const;
+
+export const REMEMBERED_ADDRESSES_MAX = 32 as const;
+
+export const REMEMBERED_ADDRESSES_SINCE = 96 as const;
+
+export const REMEMBER_DAYS_MAX = 365 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -5872,7 +5882,11 @@ value: GitlabSettings } |
 /**  See [`DeviceSettings::workflow_quiet_minutes`]. */
 { field: "workflow_quiet_minutes"; 
 /**  What it becomes. */
-value: number };
+value: number } | 
+/**  See [`DeviceSettings::remembered_addresses`]. */
+{ field: "remembered_addresses"; 
+/**  What it becomes. */
+value: RememberedAddresses };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -6105,6 +6119,14 @@ export type DeviceSettings = {
 	 *  out, and shows every run that hasn't finished as running.
 	 */
 	workflow_quiet_minutes?: number,
+	/**
+	 *  How long and how many of the addresses this device's network
+	 *  access stopped listing the phones' books keep. The Mac that writes
+	 *  the books reads it. A `maxd` from before
+	 *  [`crate::message::REMEMBERED_ADDRESSES_SINCE`] leaves it out, which
+	 *  reads as the defaults: 30 days and 8 addresses.
+	 */
+	remembered_addresses?: RememberedAddresses,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -8607,7 +8629,15 @@ since: Timestamp } |
 /**  How far the attempt has got. */
 step: ConnectStep; 
 /**  Counts from 1, and resets once connected. */
-attempt: number } | 
+attempt: number; 
+/**
+ *  Why the attempt before this one failed, as `Unreachable` said,
+ *  so a screen can keep saying what to check while the next one
+ *  runs. Unset on a first attempt and after a connection. Only a
+ *  client sets it, since `maxd` never sends a link; a client from
+ *  before protocol 96 leaves it out.
+ */
+last_failure?: string | null } | 
 /**  The last attempt failed. Background retries keep this state. */
 { state: "unreachable"; 
 /**  Why, such as "Tailscale is off" or "auth failed". */
@@ -11571,6 +11601,29 @@ package: string } |
 { type: "uvx"; 
 /**  The package. */
 package: string };
+
+/**
+ *  How long the phones' books keep an address a device's network access
+ *  stopped listing, and how many. A phone hears of a new book only over a
+ *  connection, so a book that dropped the tailnet address while Tailscale
+ *  was off could leave it no way back. The Mac that writes the books reads
+ *  these from the device's settings. They sit apart from
+ *  [`NetworkAccessSettings`] so an app from before them, which sends that
+ *  whole, can't reset them.
+ */
+export type RememberedAddresses = {
+	/**
+	 *  Days a book keeps an address after the device stopped listing it,
+	 *  up to [`REMEMBER_DAYS_MAX`], or 0 to keep none.
+	 */
+	days?: number,
+	/**
+	 *  The most such addresses a book keeps for the device, the latest
+	 *  first, from 1 to [`REMEMBERED_ADDRESSES_MAX`]. They come after every
+	 *  address the device lists now, which a book always keeps.
+	 */
+	count?: number,
+};
 
 /**  A request from a window that answers once. */
 export type Request = 

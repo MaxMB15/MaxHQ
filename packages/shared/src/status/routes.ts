@@ -6,13 +6,15 @@
 // addresses, a local network's or a tailnet's, so the kind of address says
 // what the phone needs to reach it, and what to check when nothing answers
 // there. Tailscale comes up only for a tailnet's address, since every
-// route also works without it.
+// route also works without it. An address that answers but refuses points
+// at the device's Network access switch, and a phone iOS keeps off its
+// local network hears how to let MaxHQ on.
 
 import { t } from "../i18n";
 
 import type { DeviceLink, Route, RouteChoice } from "../bindings";
 
-import type { PhoneNetwork } from "./phone-network";
+import type { LocalNetworkAccess, PhoneNetwork } from "./phone-network";
 
 /**
  * A link's routes in the order they're tried. A link that lists none, or
@@ -93,6 +95,28 @@ export const networkRouteLabel = (address: string): string => {
 	}
 };
 
+/** The port a phone's network route dials, such as 7466, or null for any other route. */
+const networkPort = (host: string): number | null => {
+	const match = /^wss:\/\/(?:\[[^\]]+\]|[^:/]+):(\d{1,5})(?:\/|$)/.exec(host);
+	const port = match ? Number(match[1]) : NaN;
+	return port > 0 && port < 65536 ? port : null;
+};
+
+/**
+ * The first local network address and port a link's routes dial, such as
+ * 192.168.1.20 and 7466, for asking whether the phone may reach it, or
+ * null when it dials none.
+ */
+export const localNetworkTarget = (link: DeviceLink): { host: string; port: number } | null => {
+	for (const { route } of linkRoutes(link)) {
+		if (route.type !== "ssh") continue;
+		const host = networkAddress(route.host);
+		const port = networkPort(route.host);
+		if (host !== null && port !== null && addressKind(host) === "local") return { host, port };
+	}
+	return null;
+};
+
 /**
  * What the client says when nothing answers at a route's address: network
  * access's `timed_out` in the client crate's `transport/ws.rs`, and what
@@ -109,23 +133,37 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
 export const saysNoAnswer = (reason: string): boolean => NO_ANSWER.has(reason);
 
 /**
- * What to check when nothing answers at a device's network routes, by the
- * kinds of address they dial, or null when it has none. A phone on
- * cellular can't reach a local network's address, so that kind counts
- * only off cellular, and a device reached on nothing else gets told to
- * join its network.
+ * Whether a link's reason says the device answered at the address but
+ * nothing listened on the port: network access's `refused` in the client
+ * crate's `transport/ws.rs`.
  */
-export const noAnswerHint = (
-	name: string,
-	routes: readonly Route[],
-	phone?: PhoneNetwork | null
-): string | null => {
-	const kinds = new Set(
+export const saysRefused = (reason: string): boolean => reason === "connection refused";
+
+/** The kinds of address a device's network routes dial. */
+const kindsOf = (routes: readonly Route[]): Set<AddressKind> =>
+	new Set(
 		routes.flatMap((route) => {
 			const address = route.type === "ssh" ? networkAddress(route.host) : null;
 			return address === null ? [] : [addressKind(address)];
 		})
 	);
+
+/**
+ * What to check when nothing answers at a device's network routes, by the
+ * kinds of address they dial, or null when it has none. A phone on
+ * cellular can't reach a local network's address, so that kind counts
+ * only off cellular, and a device reached on nothing else gets told to
+ * join its network. Off cellular, a phone iOS keeps off the local network
+ * gets told how to let MaxHQ on, since being on the same network won't
+ * help then.
+ */
+export const noAnswerHint = (
+	name: string,
+	routes: readonly Route[],
+	phone?: PhoneNetwork | null,
+	localNetwork?: LocalNetworkAccess
+): string | null => {
+	const kinds = kindsOf(routes);
 	if (kinds.size === 0) return null;
 	const tailnet = kinds.has("tailnet");
 	const local = kinds.has("local") && phone !== "cellular";
@@ -134,6 +172,16 @@ export const noAnswerHint = (
 			"This phone is on cellular, so it can't reach {{name}}'s local network address. Connect it to the same Wi-Fi as {{name}}.",
 			{ name: name }
 		);
+	if (local && localNetwork === "denied")
+		return tailnet
+			? t(
+					"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.",
+					{ name: name }
+				)
+			: t(
+					"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.",
+					{ name: name }
+				);
 	if (tailnet && local)
 		return t(
 			"No answer at {{name}}'s local network or tailnet address. This phone must be on the same network as {{name}}, or Tailscale must be connected on both.",
@@ -151,6 +199,28 @@ export const noAnswerHint = (
 		);
 	return t(
 		"No answer at {{name}}'s address. Check that {{name}} is on and connected to a network.",
+		{ name: name }
+	);
+};
+
+/**
+ * What to check when a device's network routes failed for `reason`, or
+ * null when the reason says nothing a check would fix, or the device has
+ * no network route. Nothing answering names the network to check, and a
+ * refusal the device's Network access switch, which is off, on another
+ * port, or has no `maxd` behind it.
+ */
+export const failureHint = (
+	name: string,
+	routes: readonly Route[],
+	reason: string,
+	phone?: PhoneNetwork | null,
+	localNetwork?: LocalNetworkAccess
+): string | null => {
+	if (saysNoAnswer(reason)) return noAnswerHint(name, routes, phone, localNetwork);
+	if (!saysRefused(reason) || kindsOf(routes).size === 0) return null;
+	return t(
+		"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.",
 		{ name: name }
 	);
 };

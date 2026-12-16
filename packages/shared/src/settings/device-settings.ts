@@ -48,6 +48,7 @@ import { knowsMissingAccess } from "./missing-access";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
+import { filledRemembered, keepsRemembered, sameRemembered } from "./remembered-addresses";
 import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
@@ -99,6 +100,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		run_gates: runGateWire(runGateSettingsOf(view, device)),
 		gitlab: gitlabSettingsOf(view, device),
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
+		remembered_addresses: filledRemembered(kept?.remembered_addresses),
 	};
 };
 
@@ -136,6 +138,10 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
 	a.workflow_quiet_minutes === b.workflow_quiet_minutes &&
+	sameRemembered(
+		filledRemembered(a.remembered_addresses),
+		filledRemembered(b.remembered_addresses)
+	) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -304,6 +310,8 @@ export type SettingsWhy = {
 	readonly gitlab: string | null;
 	/** When a workflow run goes quiet, which needs a `maxd` that says so. */
 	readonly workflowQuiet: string | null;
+	/** How long and how many old addresses the phones keep, which needs a `maxd` that keeps it. */
+	readonly remembered: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -351,5 +359,6 @@ export const settingsWhy = (
 		actions: tooOld(keepsActionSettings(view, device), true),
 		gitlab: tooOld(readsGitlab(view, device), true),
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
+		remembered: tooOld(keepsRemembered(view, device), true),
 	};
 };

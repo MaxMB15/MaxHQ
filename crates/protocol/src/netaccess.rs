@@ -75,6 +75,82 @@ fn default_port() -> u16 {
     DEFAULT_PORT
 }
 
+/// Phones keep an address a device stopped listing this many days unless
+/// you pick otherwise.
+pub const DEFAULT_REMEMBER_DAYS: u16 = 30;
+/// The longest [`RememberedAddresses::days`] keeps: a year.
+pub const REMEMBER_DAYS_MAX: u16 = 365;
+/// Phones keep at most this many such addresses for a device unless you
+/// pick otherwise.
+pub const DEFAULT_REMEMBERED_ADDRESSES: u16 = 8;
+/// The most [`RememberedAddresses::count`] keeps. Each dead address costs
+/// a phone its stagger, so a long list only slows it down.
+pub const REMEMBERED_ADDRESSES_MAX: u16 = 32;
+
+/// How long the phones' books keep an address a device's network access
+/// stopped listing, and how many. A phone hears of a new book only over a
+/// connection, so a book that dropped the tailnet address while Tailscale
+/// was off could leave it no way back. The Mac that writes the books reads
+/// these from the device's settings. They sit apart from
+/// [`NetworkAccessSettings`] so an app from before them, which sends that
+/// whole, can't reset them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RememberedAddresses {
+    /// Days a book keeps an address after the device stopped listing it,
+    /// up to [`REMEMBER_DAYS_MAX`], or 0 to keep none.
+    #[serde(default = "default_remember_days")]
+    pub days: u16,
+    /// The most such addresses a book keeps for the device, the latest
+    /// first, from 1 to [`REMEMBERED_ADDRESSES_MAX`]. They come after every
+    /// address the device lists now, which a book always keeps.
+    #[serde(default = "default_remembered_addresses")]
+    pub count: u16,
+}
+
+impl Default for RememberedAddresses {
+    fn default() -> Self {
+        Self {
+            days: DEFAULT_REMEMBER_DAYS,
+            count: DEFAULT_REMEMBERED_ADDRESSES,
+        }
+    }
+}
+
+impl RememberedAddresses {
+    /// These with each value brought into its range.
+    #[must_use]
+    pub fn in_range(self) -> Self {
+        Self {
+            days: self.days.min(REMEMBER_DAYS_MAX),
+            count: self.count.clamp(1, REMEMBERED_ADDRESSES_MAX),
+        }
+    }
+
+    /// How long a book keeps an address the device stopped listing, or
+    /// none when it keeps none.
+    #[must_use]
+    pub fn keep_for(self) -> Option<Duration> {
+        match self.in_range().days {
+            0 => None,
+            days => Some(Duration::from_secs(u64::from(days) * 24 * 60 * 60)),
+        }
+    }
+
+    /// The most such addresses a book keeps.
+    #[must_use]
+    pub fn most(self) -> usize {
+        usize::from(self.in_range().count)
+    }
+}
+
+fn default_remember_days() -> u16 {
+    DEFAULT_REMEMBER_DAYS
+}
+
+fn default_remembered_addresses() -> u16 {
+    DEFAULT_REMEMBERED_ADDRESSES
+}
+
 /// How a device's network access stands now. The app builds the phone's
 /// network routes from it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -261,5 +337,34 @@ mod tests {
             json!({ "error": "bad_proof" })
         );
         assert_eq!(NetError::Revoked.status(), 401);
+    }
+
+    #[test]
+    fn books_keep_addresses_30_days_and_8_of_them_until_you_pick_otherwise() {
+        let read: RememberedAddresses = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(read, RememberedAddresses::default());
+        assert_eq!(
+            read.keep_for(),
+            Some(Duration::from_secs(30 * 24 * 60 * 60))
+        );
+        assert_eq!(read.most(), 8);
+        let off = RememberedAddresses { days: 0, count: 8 };
+        assert_eq!(off.keep_for(), None);
+        let wild = RememberedAddresses {
+            days: u16::MAX,
+            count: 0,
+        };
+        assert_eq!(
+            wild.in_range(),
+            RememberedAddresses {
+                days: REMEMBER_DAYS_MAX,
+                count: 1
+            }
+        );
+        let many = RememberedAddresses {
+            days: 7,
+            count: u16::MAX,
+        };
+        assert_eq!(many.most(), usize::from(REMEMBERED_ADDRESSES_MAX));
     }
 }

@@ -1559,6 +1559,13 @@ pub struct DeviceSettings {
     /// out, and shows every run that hasn't finished as running.
     #[serde(default = "default_workflow_quiet_minutes")]
     pub workflow_quiet_minutes: u16,
+    /// How long and how many of the addresses this device's network
+    /// access stopped listing the phones' books keep. The Mac that writes
+    /// the books reads it. A `maxd` from before
+    /// [`crate::message::REMEMBERED_ADDRESSES_SINCE`] leaves it out, which
+    /// reads as the defaults: 30 days and 8 addresses.
+    #[serde(default)]
+    pub remembered_addresses: crate::netaccess::RememberedAddresses,
 }
 
 impl DeviceSettings {
@@ -1608,6 +1615,7 @@ impl DeviceSettings {
             run_gates,
             gitlab,
             workflow_quiet_minutes,
+            remembered_addresses,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1795,6 +1803,11 @@ impl DeviceSettings {
                 value: *workflow_quiet_minutes,
             });
         }
+        if differs(&|old| old.remembered_addresses == *remembered_addresses) {
+            changes.push(Change::RememberedAddresses {
+                value: *remembered_addresses,
+            });
+        }
         changes
     }
 
@@ -1845,6 +1858,9 @@ impl DeviceSettings {
             DeviceSettingChange::WorkflowQuietMinutes { value } => {
                 self.workflow_quiet_minutes = value;
             }
+            DeviceSettingChange::RememberedAddresses { value } => {
+                self.remembered_addresses = value;
+            }
         }
     }
 
@@ -1858,6 +1874,7 @@ impl DeviceSettings {
         self.run_gates = self.run_gates.in_range();
         self.gitlab = self.gitlab.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
+        self.remembered_addresses = self.remembered_addresses.in_range();
         self
     }
 
@@ -1959,6 +1976,7 @@ impl DeviceSettingChange {
             Self::RunGates { .. } => crate::message::RUN_GATES_SINCE,
             Self::Gitlab { .. } => crate::message::GITLAB_SINCE,
             Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
+            Self::RememberedAddresses { .. } => crate::message::REMEMBERED_ADDRESSES_SINCE,
             _ => 26,
         }
     }
@@ -2171,6 +2189,11 @@ pub enum DeviceSettingChange {
     WorkflowQuietMinutes {
         /// What it becomes.
         value: u16,
+    },
+    /// See [`DeviceSettings::remembered_addresses`].
+    RememberedAddresses {
+        /// What it becomes.
+        value: crate::netaccess::RememberedAddresses,
     },
 }
 

@@ -724,7 +724,6 @@
 	"Not checked yet": "Not checked yet",
 	"Online": "Online",
 	"Reachable": "Reachable",
-	"Answers": "Answers",
 	"Connected": "Connected",
 	"Answered": "Answered",
 	"Net": "Net",
@@ -738,7 +737,6 @@
 	"Offline. Tailscale says the peer is gone, so the checks below can't run": "Offline. Tailscale says the peer is gone, so the checks below can't run",
 	"Peer": "Peer",
 	"{{name}} on the tailnet": "{{name}} on the tailnet",
-	"Ping": "Ping",
 	"Connected as {{host}}": "Connected as {{host}}",
 	"Answered, maxd {{device_maxd_version}}": "Answered, maxd {{device_maxd_version}}",
 	"First try": "First try",
@@ -2215,5 +2213,12 @@
 	", no recent updates": ", no recent updates",
 	"Workflow runs": "Workflow runs",
 	"Show a run as quiet after": "Show a run as quiet after",
-	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once."
+	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.",
+	"Last try: {{reason}}.": "Last try: {{reason}}.",
+	"Offline. Connect this Mac to a network": "Offline. Connect this Mac to a network",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.": "MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.": "MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.",
+	"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.": "{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.",
+	"{{count, number}} address_one": "{{count, number}} address",
+	"{{count, number}} address_other": "{{count, number}} addresses"
 }

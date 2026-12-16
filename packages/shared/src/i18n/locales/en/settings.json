@@ -1511,5 +1511,13 @@
 	"requests": "requests",
 	"GitLab settings for {{name}}": "GitLab settings for {{name}}",
 	"Every 2 to 10 minutes by default": "Every 2 to 10 minutes by default",
-	"Workflow runs on {{name}}": "Workflow runs on {{name}}"
+	"Workflow runs on {{name}}": "Workflow runs on {{name}}",
+	"Remembered addresses": "Remembered addresses",
+	"Remembered addresses for {{name}}": "Remembered addresses for {{name}}",
+	"30 days, up to 8, by default": "30 days, up to 8, by default",
+	"Keep old addresses for": "Keep old addresses for",
+	"Phones keep an address {{name}} stopped listing for a while, so a phone away from home still has a way back once the address works again. Off keeps only the addresses it lists now.": "Phones keep an address {{name}} stopped listing for a while, so a phone away from home still has a way back once the address works again. Off keeps only the addresses it lists now.",
+	"Keep at most": "Keep at most",
+	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.",
+	"addresses": "addresses"
 }

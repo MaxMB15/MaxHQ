@@ -9,22 +9,15 @@
 //! its certificate, with when it last saw it there. Each book gets the
 //! addresses the device lists now, in its order, and after them the ones
 //! it listed lately, the latest first. A dead address costs the phone a
-//! moment of stagger, a missing one its way in.
+//! moment of stagger, a missing one its way in. How long and how many is
+//! the device's own setting, 30 days and 8 unless you pick otherwise.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use maxhq_protocol::ids::DeviceId;
-use maxhq_protocol::netaccess::PhoneNetwork;
+use maxhq_protocol::netaccess::{PhoneNetwork, RememberedAddresses};
 use maxhq_protocol::time::Timestamp;
 use serde::{Deserialize, Serialize};
-
-/// How long a book keeps an address after its device stopped listing it.
-pub(super) const REMEMBER_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-
-/// How many such addresses a book keeps for one device. They come after
-/// every address the device lists now, which a book always keeps.
-pub(super) const REMEMBERED: usize = 8;
 
 /// What the Mac saw of each device's network access, by device.
 pub(super) type Sightings = BTreeMap<DeviceId, Seen>;
@@ -43,18 +36,19 @@ pub(super) struct Seen {
 }
 
 /// `now`, the network part `device` publishes now, followed by the
-/// addresses it listed lately, as of `at`, and notes in `seen` what it
-/// lists now and what it stopped listing. The first time the Mac sees the
-/// device under this pin, the hosts in `was`, the part a book has for it,
-/// count as just gone when they're under the same pin, so a book from
-/// before the Mac kept this loses none. None when there's no address at
-/// all.
+/// addresses it listed lately, as of `at` and as long and as many as
+/// `keep` says, and notes in `seen` what it lists now and what it stopped
+/// listing. The first time the Mac sees the device under this pin, the
+/// hosts in `was`, the part a book has for it, count as just gone when
+/// they're under the same pin, so a book from before the Mac kept this
+/// loses none. None when there's no address at all.
 pub(super) fn with_remembered(
     seen: &mut Sightings,
     device: DeviceId,
     now: PhoneNetwork,
     was: Option<&PhoneNetwork>,
     at: Timestamp,
+    keep: RememberedAddresses,
 ) -> Option<PhoneNetwork> {
     let fresh = seen.get(&device).is_none_or(|have| have.pin != now.pin);
     let record = seen.entry(device).or_default();
@@ -75,13 +69,15 @@ pub(super) fn with_remembered(
     for host in &now.hosts {
         record.gone.remove(host);
     }
+    // Off keeps none, so the books drop what they had at once.
+    let keep_for = keep.keep_for();
     let mut gone: Vec<(String, Timestamp)> = std::mem::take(&mut record.gone)
         .into_iter()
-        .filter(|&(_, seen_at)| seen_at.after(REMEMBER_FOR) > at)
+        .filter(|&(_, seen_at)| keep_for.is_some_and(|keep_for| seen_at.after(keep_for) > at))
         .collect();
     // The latest first, and the address breaks a tie so books don't churn.
     gone.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    gone.truncate(REMEMBERED);
+    gone.truncate(keep.most());
     record.gone = gone.iter().cloned().collect();
     record.listed.clone_from(&now.hosts);
     let mut hosts = now.hosts.clone();
@@ -91,9 +87,17 @@ pub(super) fn with_remembered(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+    /// How long a book keeps an address by default.
+    const REMEMBER_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+    /// How many a book keeps by default.
+    const REMEMBERED: usize = 8;
 
     /// When the tests start.
     const START: Timestamp = Timestamp(1_000_000);
@@ -108,15 +112,26 @@ mod tests {
     }
 
     /// The hosts a book gets for the Mac at `at`, when it lists `hosts`
-    /// under `pin` and the book had `was`.
+    /// under `pin` and the book had `was`, with the default setting.
     fn look(
+        seen: &mut Sightings,
+        listed: (&[&str], &str),
+        was: Option<&PhoneNetwork>,
+        at: Timestamp,
+    ) -> Vec<String> {
+        look_with(seen, listed, was, at, RememberedAddresses::default())
+    }
+
+    /// [`look`] with the device's setting at `keep`.
+    fn look_with(
         seen: &mut Sightings,
         (hosts, pin): (&[&str], &str),
         was: Option<&PhoneNetwork>,
         at: Timestamp,
+        keep: RememberedAddresses,
     ) -> Vec<String> {
         let mac = DeviceId::derive("mac");
-        with_remembered(seen, mac, network(hosts, pin), was, at)
+        with_remembered(seen, mac, network(hosts, pin), was, at, keep)
             .map(|network| network.hosts)
             .unwrap_or_default()
     }
@@ -203,6 +218,50 @@ mod tests {
         let mut seen = Sightings::new();
         let mac = DeviceId::derive("mac");
         let empty = network(&[], "pin");
-        assert_eq!(with_remembered(&mut seen, mac, empty, None, START), None);
+        let keep = RememberedAddresses::default();
+        assert_eq!(
+            with_remembered(&mut seen, mac, empty, None, START, keep),
+            None
+        );
+    }
+
+    #[test]
+    fn the_devices_setting_says_how_long_and_how_many() {
+        let week = RememberedAddresses { days: 7, count: 8 };
+        let mut seen = Sightings::new();
+        look_with(&mut seen, BOTH, None, START, week);
+        let off = START.after(DAY);
+        let kept = ["192.168.1.20", "100.101.1.5"];
+        assert_eq!(look_with(&mut seen, LAN, None, off, week), kept);
+        // A week on, a week's setting has let it go.
+        let past = off.after(7 * DAY);
+        assert_eq!(
+            look_with(&mut seen, LAN, None, past, week),
+            ["192.168.1.20"]
+        );
+
+        // Off keeps none, and drops one kept before at once.
+        let mut seen = Sightings::new();
+        look(&mut seen, BOTH, None, START);
+        assert_eq!(look(&mut seen, LAN, None, off), kept);
+        let none = RememberedAddresses { days: 0, count: 8 };
+        assert_eq!(
+            look_with(&mut seen, LAN, None, off.after(DAY), none),
+            ["192.168.1.20"]
+        );
+
+        // A count of two keeps the latest two.
+        let two = RememberedAddresses { days: 30, count: 2 };
+        let mut seen = Sightings::new();
+        let mut at = START;
+        for n in 0..4 {
+            let host = format!("10.0.0.{n}");
+            look_with(&mut seen, (&[host.as_str()], "pin"), None, at, two);
+            at = at.after(DAY / 24);
+        }
+        assert_eq!(
+            look_with(&mut seen, (&[], "pin"), None, at, two),
+            ["10.0.0.3", "10.0.0.2"]
+        );
     }
 }

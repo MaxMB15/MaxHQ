@@ -278,6 +278,26 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::model::WORKFLOW_QUIET_MAX_MINUTES,
         )
         .constant(
+            "REMEMBERED_ADDRESSES_SINCE",
+            maxhq_protocol::message::REMEMBERED_ADDRESSES_SINCE,
+        )
+        .constant(
+            "DEFAULT_REMEMBER_DAYS",
+            maxhq_protocol::netaccess::DEFAULT_REMEMBER_DAYS,
+        )
+        .constant(
+            "REMEMBER_DAYS_MAX",
+            maxhq_protocol::netaccess::REMEMBER_DAYS_MAX,
+        )
+        .constant(
+            "DEFAULT_REMEMBERED_ADDRESSES",
+            maxhq_protocol::netaccess::DEFAULT_REMEMBERED_ADDRESSES,
+        )
+        .constant(
+            "REMEMBERED_ADDRESSES_MAX",
+            maxhq_protocol::netaccess::REMEMBERED_ADDRESSES_MAX,
+        )
+        .constant(
             "MAX_GATE_COMMENT",
             maxhq_protocol::run_gates::MAX_GATE_COMMENT,
         )

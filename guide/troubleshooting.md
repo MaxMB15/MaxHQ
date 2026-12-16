@@ -14,7 +14,7 @@ A device's page shows where the connection stops. Open it from the Devices view 
 
 1. Switch the sidebar from Projects to Devices and click the device.
 2. Read the connection card. "Can't reach" names the reason and when it last answered.
-3. Under "Where the connection stops", find the first failed check: Net, Tailnet, Peer, Ping, SSH, maxd or Agents. Each check runs only if the one above passed.
+3. Under "Where the connection stops", find the first failed check: Net, Tailnet, Peer, SSH, maxd or Agents. Each check runs only if the one above passed. While a try runs after one that failed, its row says why the last one failed.
 4. Fix that step, then click Try now to run every check again from the top.
 
 For an SSH route, Copy SSH command lets you try the same login in a terminal. Tailscale is optional, so the Tailnet checks only matter for devices you reach through it. MaxHQ keeps trying in the background meanwhile.
@@ -31,7 +31,10 @@ When nothing answers at the device's address, the row says what to check:
 
 - A tailnet address needs Tailscale connected on both the device and the phone.
 - A local network address needs the phone on the same network. On cellular, the phone can't reach it at all, so connect it to the same Wi-Fi.
-- Phones keep the addresses a device listed in the last 30 days, so a phone still has the tailnet address of a device that dropped it while Tailscale was off there.
+- On an iPhone, a local network address also needs Local Network on for MaxHQ. When it's off, the page says so above the checks. Tap Open Settings and turn on Local Network.
+- Phones keep the addresses a device listed in the last 30 days, so a phone still has the tailnet address of a device that dropped it while Tailscale was off there. Remembered addresses, on the device's Network access card, sets how long and how many.
+
+When the device answers but nothing listens there, the row says to check that Network access is on in the device's settings, and that maxd runs on it. The row keeps saying what to check while the next try runs.
 
 Other things to try:
 

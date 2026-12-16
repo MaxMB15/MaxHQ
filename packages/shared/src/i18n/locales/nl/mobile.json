@@ -687,5 +687,7 @@
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac.": "Gebruik Instellingen op je Mac om aan te melden met een token dat je zelf hebt gemaakt, of om een eigen CA-certificaat te vertrouwen.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._windows": "Gebruik Instellingen op je pc om aan te melden met een token dat je zelf hebt gemaakt, of om een eigen CA-certificaat te vertrouwen.",
 	"To sign in with a token you made, or to trust a CA certificate of your own, use Settings on your Mac._linux": "Gebruik Instellingen op je computer om aan te melden met een token dat je zelf hebt gemaakt, of om een eigen CA-certificaat te vertrouwen.",
-	"Run you answered: {{title}}": "Run die je beantwoordde: {{title}}"
+	"Run you answered: {{title}}": "Run die je beantwoordde: {{title}}",
+	"MaxHQ can't use this phone's local network": "MaxHQ kan het lokale netwerk van deze telefoon niet gebruiken",
+	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS houdt MaxHQ van het lokale netwerk, dus deze telefoon kan {{name}} niet bereiken op {{address}}. Open Instellingen en zet Lokaal netwerk aan."
 }

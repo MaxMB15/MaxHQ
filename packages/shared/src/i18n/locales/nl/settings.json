@@ -1511,5 +1511,13 @@
 	"requests": "verzoeken",
 	"GitLab settings for {{name}}": "GitLab-instellingen voor {{name}}",
 	"Every 2 to 10 minutes by default": "Standaard elke 2 tot 10 minuten",
-	"Workflow runs on {{name}}": "Workflow-uitvoeringen op {{name}}"
+	"Workflow runs on {{name}}": "Workflow-uitvoeringen op {{name}}",
+	"Remembered addresses": "Onthouden adressen",
+	"Remembered addresses for {{name}}": "Onthouden adressen voor {{name}}",
+	"30 days, up to 8, by default": "Standaard 30 dagen, maximaal 8",
+	"Keep old addresses for": "Oude adressen bewaren",
+	"Phones keep an address {{name}} stopped listing for a while, so a phone away from home still has a way back once the address works again. Off keeps only the addresses it lists now.": "Telefoons bewaren een tijd lang een adres dat {{name}} niet meer vermeldt, zodat een telefoon buitenshuis de weg terug houdt zodra het adres weer werkt. Uit bewaart alleen de adressen die het nu vermeldt.",
+	"Keep at most": "Maximaal bewaren",
+	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Telefoons proberen eerst de adressen die {{name}} nu vermeldt, daarna deze, de nieuwste eerst. Elk adres dat niet antwoordt, maakt verbinden een moment langer.",
+	"addresses": "adressen"
 }

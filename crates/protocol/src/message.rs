@@ -3738,6 +3738,15 @@ pub const RUN_GATE_ANSWERS_SINCE: u32 = 92;
 /// setting to no older `maxd`. Since protocol 93.
 pub const RUN_STALLS_SINCE: u32 = 93;
 
+/// The protocol version whose `maxd` keeps
+/// [`crate::model::DeviceSettings::remembered_addresses`], how long and how
+/// many of a device's old addresses the phones' books keep. The app sends
+/// the setting to no older `maxd`, and writes books for its devices with
+/// the defaults. Since protocol 96, which also brings
+/// [`crate::link::LinkState::Connecting`]'s `last_failure`, a field only
+/// clients set.
+pub const REMEMBERED_ADDRESSES_SINCE: u32 = 96;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5395,6 +5404,7 @@ mod tests {
                         run_gates: Default::default(),
                         gitlab: Default::default(),
                         workflow_quiet_minutes: 60,
+                        remembered_addresses: Default::default(),
                     }),
                 },
             ),
@@ -6694,6 +6704,7 @@ mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            remembered_addresses: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

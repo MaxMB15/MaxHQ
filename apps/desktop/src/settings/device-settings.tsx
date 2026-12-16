@@ -11,9 +11,11 @@
 // commands, whether it takes Claude setup-tokens, and, on a device with
 // Incus, the network and storage pool new workspaces get, whether it holds
 // the skill library, whether phones reach it over the network, how often it
-// reads GitLab where it's signed in to one, and its test machines. Its
-// `maxd` keeps them and reports them, and a save sends them
-// all, so changing one keeps the others as the device has them. Holding
+// reads GitLab where it's signed in to one, and its test machines. The
+// Network access card also says how long and how many of the device's old
+// addresses the phones keep. Its `maxd` keeps them and reports them, and a
+// save sends them all, so changing one keeps the others as the device has
+// them. Holding
 // the skill library is a move of its own, since only one device holds it.
 // The phones signed in over the network each have a Revoke. On this Mac,
 // the Network access card warns while Tailscale is installed but not
@@ -93,6 +95,18 @@ import {
 	workflowQuietOptions,
 } from "@maxhq/shared/settings/workflow-quiet";
 import { picksWindowsShell } from "@maxhq/shared/settings/windows-shell";
+import {
+	countInRange,
+	DEFAULT_REMEMBERED,
+	daysInRange,
+	filledRemembered,
+	MAX_REMEMBER_DAYS,
+	MAX_REMEMBERED,
+	REMEMBERED_WORDS,
+	rememberDaysOptions,
+	rememberedCountOptions,
+	rememberedIsDefault,
+} from "@maxhq/shared/settings/remembered-addresses";
 import { offersSkills, skillLibrary } from "@maxhq/shared/skills/library";
 import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
 import { deviceLive, placesOn } from "@maxhq/shared/test-hosts/place";
@@ -117,7 +131,7 @@ import {
 import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
 import { CompactAtDefaultRows, EffortDefaultRows } from "./effort-defaults";
 import { GitlabReadsCard, gitlabReadsTerms } from "./gitlab-reads";
-import { minutes, PresetPick, ResetRow } from "./prompts-settings";
+import { type Custom, minutes, PresetPick, ResetRow } from "./prompts-settings";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
 import { PictureRows, pictureTerms } from "./picture-fit";
@@ -153,7 +167,26 @@ type Part =
 	| "pictures"
 	| "gitlab"
 	| "workflow-quiet"
+	| "remembered"
 	| AgentLimitsPart;
+
+/** Days typed after Custom… for how long phones keep an old address. */
+const days = (least: number, most: number): Custom => ({
+	get unit() {
+		return translate("days");
+	},
+	least,
+	most,
+});
+
+/** A count of addresses typed after Custom…. */
+const addresses = (least: number, most: number): Custom => ({
+	get unit() {
+		return translate("addresses");
+	},
+	least,
+	most,
+});
 
 /**
  * A number field. What you type stays here until you leave the field or
@@ -337,6 +370,9 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Network access"),
 				translate("Port"),
 				translate("Addresses for phones"),
+				REMEMBERED_WORDS.group,
+				REMEMBERED_WORDS.keepFor,
+				REMEMBERED_WORDS.keepAtMost,
 			],
 		});
 	}
@@ -502,6 +538,9 @@ const Cards = ({
 	const access = view.tables.network_access.get(device);
 	// On this Mac, Tailscale installed but not connected keeps phones off the tailnet.
 	const tailnet = tailnetWarning(view, device, name);
+	const remembered = filledRemembered(shown.remembered_addresses);
+	const remember = (change: Partial<typeof remembered>) =>
+		void save("remembered", { remembered_addresses: { ...remembered, ...change } });
 	const holder = skillLibrary(view)?.device ?? null;
 	const moveLibrary = () =>
 		moveSkillLibrary(services, device, (said) => setNote("library", said));
@@ -1161,6 +1200,43 @@ const Cards = ({
 					{signedIn(view, device).map((signed) => (
 						<PhoneSessionRow key={signed.session.id} signed={signed} />
 					))}
+					<CardPart
+						title={REMEMBERED_WORDS.group}
+						label={translate("Remembered addresses for {{name}}", { name: name })}
+						hint={REMEMBERED_WORDS.hint}
+					>
+						<Row
+							title={REMEMBERED_WORDS.keepFor}
+							sub={why.remembered ?? REMEMBERED_WORDS.keepForHint(name)}
+						>
+							<PresetPick
+								label={REMEMBERED_WORDS.keepFor}
+								value={remembered.days}
+								options={rememberDaysOptions(remembered.days)}
+								custom={days(1, MAX_REMEMBER_DAYS)}
+								onPick={(value) => remember({ days: daysInRange(value) })}
+								disabled={why.remembered !== null}
+							/>
+						</Row>
+						<Row
+							title={REMEMBERED_WORDS.keepAtMost}
+							sub={why.remembered ?? REMEMBERED_WORDS.keepAtMostHint(name)}
+						>
+							<PresetPick
+								label={REMEMBERED_WORDS.keepAtMost}
+								value={remembered.count}
+								options={rememberedCountOptions(remembered.count)}
+								custom={addresses(1, MAX_REMEMBERED)}
+								onPick={(value) => remember({ count: countInRange(value) })}
+								disabled={why.remembered !== null || remembered.days === 0}
+							/>
+						</Row>
+						<ResetRow
+							note={noteFor("remembered")}
+							disabled={why.remembered !== null || rememberedIsDefault(remembered)}
+							onReset={() => remember(DEFAULT_REMEMBERED)}
+						/>
+					</CardPart>
 				</Section>
 			) : null}
 			{shows("gitlab-reads") ? (

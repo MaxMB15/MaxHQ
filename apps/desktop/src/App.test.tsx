@@ -188,7 +188,7 @@ describe("App", () => {
 		expect(await within(tailnet).findByText("Offline")).toBeInTheDocument();
 		const checks = screen.getByRole("region", { name: "Connection checks" });
 		expect(within(checks).getAllByRole("img", { name: "Failed" })).toHaveLength(1);
-		expect(within(checks).getAllByRole("img", { name: "Not run" })).toHaveLength(3);
+		expect(within(checks).getAllByRole("img", { name: "Not run" })).toHaveLength(2);
 		expect(screen.getByRole("heading", { name: "Agents last seen here" })).toBeInTheDocument();
 	});
 

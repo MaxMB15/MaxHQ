@@ -1146,7 +1146,6 @@
 	"Not checked yet": "Nog niet gecontroleerd",
 	"Online": "Online",
 	"Reachable": "Bereikbaar",
-	"Answers": "Antwoordt",
 	"Connected": "Verbonden",
 	"Answered": "Geantwoord",
 	"Net": "Netwerk",
@@ -1160,7 +1159,6 @@
 	"Offline. Tailscale says the peer is gone, so the checks below can't run": "Offline. Volgens Tailscale is de peer niet meer aanwezig. De onderstaande controles kunnen daarom niet worden uitgevoerd.",
 	"Peer": "Peer",
 	"{{name}} on the tailnet": "{{name}} op het tailnet",
-	"Ping": "Ping",
 	"Connected as {{host}}": "Verbonden als {{host}}",
 	"Answered, maxd {{device_maxd_version}}": "Geantwoord, maxd {{device_maxd_version}}",
 	"First try": "Eerste poging",
@@ -2215,5 +2213,12 @@
 	", no recent updates": ", geen recente updates",
 	"Workflow runs": "Workflow-uitvoeringen",
 	"Show a run as quiet after": "Een uitvoering als stil tonen na",
-	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Een uitvoering die zonder haar agents verder kan gaan, zoals een die een script of een ander hulpmiddel voortzet, toont geen updates meer zodra ze zo lang niet is veranderd. Een uitvoering waarvan de agents gestopt zijn, toont meteen als gestopt."
+	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Een uitvoering die zonder haar agents verder kan gaan, zoals een die een script of een ander hulpmiddel voortzet, toont geen updates meer zodra ze zo lang niet is veranderd. Een uitvoering waarvan de agents gestopt zijn, toont meteen als gestopt.",
+	"Last try: {{reason}}.": "Laatste poging: {{reason}}.",
+	"Offline. Connect this Mac to a network": "Offline. Verbind deze Mac met een netwerk",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.": "MaxHQ mag het lokale netwerk van deze telefoon niet gebruiken en kan het lokale netwerkadres van {{name}} dus niet bereiken. Zet Lokaal netwerk aan voor MaxHQ in Instellingen, of controleer of Tailscale verbonden is op {{name}} en op deze telefoon.",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.": "MaxHQ mag het lokale netwerk van deze telefoon niet gebruiken en kan het lokale netwerkadres van {{name}} dus niet bereiken. Zet Lokaal netwerk aan voor MaxHQ in Instellingen.",
+	"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.": "{{name}} antwoordde, maar daar luistert niets naar telefoons. Controleer of Netwerktoegang aan staat in de instellingen van {{name}} en of maxd erop draait.",
+	"{{count, number}} address_one": "{{count, number}} adres",
+	"{{count, number}} address_other": "{{count, number}} adressen"
 }
