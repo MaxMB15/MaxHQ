@@ -12,18 +12,23 @@
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { GitPullRequest } from "lucide-react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
+import { shallow } from "zustand/shallow";
 
-import { useUi, useView } from "@/app/services";
+import { useViewAt } from "@/app/kept";
+import { useUi } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { usePulls } from "@/pulls/queries";
-import type { Project, Timestamp } from "@maxhq/shared/bindings";
+import type { Forge, Project, Timestamp } from "@maxhq/shared/bindings";
 import { gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { pullsDevice } from "@maxhq/shared/pulls/devices";
 import { readyCount } from "@maxhq/shared/pulls/list";
+import type { ViewState } from "@maxhq/shared/view/replica";
+
+import { ROW_CLOCK_MS } from "./clock";
 
 /**
  * How often the entry reads the lists again, so it comes and goes on its own.
@@ -33,16 +38,34 @@ import { readyCount } from "@maxhq/shared/pulls/list";
  */
 const READ_EVERY_MS = 60_000;
 
-/** The project's Pulls entry, or nothing when no device reads its PRs or it has none. */
-export const PullsEntry = ({ project, now }: { project: Project; now: Timestamp }) => {
+/** What the entry reads from the view: whether a device reads the PRs, where, and how often. */
+type Reach = { readonly reaches: boolean; readonly forge: Forge | null; readonly every: number };
+
+const reachOf = (view: ViewState, project: Project, now: Timestamp): Reach => {
+	const forge = projectForge(view, project);
+	const device = forge === "gitlab" ? pullsDevice(view, project.id, now) : undefined;
+	return {
+		reaches: pullsReach(view, project, now),
+		forge,
+		every: device ? gitlabSettingsOf(view, device).list_minutes * 60_000 : READ_EVERY_MS,
+	};
+};
+
+/**
+ * The project's Pulls entry, or nothing when no device reads its PRs or it
+ * has none. It keeps what it reads from the view while that stays the same,
+ * so a busy agent's changes don't redraw it.
+ */
+const PullsEntryView = ({ project }: { project: Project }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
-	const reaches = useMemo(() => pullsReach(view, project, now), [view, project, now]);
-	const forge = projectForge(view, project);
+	const { reaches, forge, every } = useViewAt(
+		ROW_CLOCK_MS,
+		(view, now) => reachOf(view, project, now),
+		shallow,
+		[project]
+	);
 	const gitlab = forge === "gitlab";
-	const device = gitlab ? pullsDevice(view, project.id, now) : undefined;
-	const every = device ? gitlabSettingsOf(view, device).list_minutes * 60_000 : READ_EVERY_MS;
 	const list = usePulls(reaches ? project.id : undefined, "open", every);
 	// Merged and closed PRs only matter once none is open, so most projects
 	// read one list.
@@ -86,3 +109,5 @@ export const PullsEntry = ({ project, now }: { project: Project; now: Timestamp 
 		</button>
 	);
 };
+
+export const PullsEntry = memo(PullsEntryView);

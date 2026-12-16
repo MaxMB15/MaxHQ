@@ -9,8 +9,9 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
 
+import { sameItems, useViewKept } from "@/app/kept";
 import { openAgent } from "@/app/open-agent";
 import { panesOf } from "@/layout/panes";
 import { useServices, useUi, useView } from "@/app/services";
@@ -212,19 +213,23 @@ export const HeaderRunChipFor = ({ agent }: { agent: AgentId }) => {
 	return <HeaderRunChip chip={chip} onOpen={() => openRun(chip.run, agent)} />;
 };
 
-/** A project's Workflows entry, for every run in it, bound to a lead or not. */
-export const ProjectWorkflows = ({ project, now }: { project: Project; now: Timestamp }) => {
+/**
+ * A project's Workflows entry, for every run in it, bound to a lead or not.
+ * It keeps its runs while none of them changes, so a busy agent's changes
+ * don't redraw it.
+ */
+const ProjectWorkflowsView = ({ project }: { project: Project }) => {
 	const { t } = useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
-	const runs = useMemo(() => projectRuns(view, project.id), [view, project.id]);
+	const runs = useViewKept((view) => projectRuns(view, project.id), sameItems);
 	const folded = useUi((s) => workflowsFolded(s.collapsed, project.id, runs.length));
 	const refold = useUi((s) => s.refold);
 	// The run the slide-out shows, with its lead or in run mode.
 	const shown = useUi((s) => s.slideOut?.run ?? null);
 	const showing = runs.find((run) => sameRun(run.key, shown))?.id ?? null;
 	const foldAll = (fold: boolean) => {
+		const view = services.view.getState().view;
 		const projects = [...new Set(all(view, "workflow_run").map((run) => run.key.project))];
 		refold((collapsed) => foldWorkflows(collapsed, projects, fold));
 	};
@@ -234,7 +239,6 @@ export const ProjectWorkflows = ({ project, now }: { project: Project; now: Time
 			runs={runs}
 			folded={folded}
 			showing={showing}
-			now={now}
 			onToggle={() => refold((collapsed) => foldWorkflows(collapsed, [project.id], !folded))}
 			onOpen={(id) => {
 				const run = runs.find((r) => r.id === id);
@@ -258,3 +262,5 @@ export const ProjectWorkflows = ({ project, now }: { project: Project; now: Time
 		/>
 	);
 };
+
+export const ProjectWorkflows = memo(ProjectWorkflowsView);

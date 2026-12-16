@@ -12,8 +12,10 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { Workflow } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 
+import { useNowKept } from "@/app/kept";
 import { cn } from "@/lib/utils";
 import { Chevron } from "@/sidebar/agent-row";
+import { ROW_CLOCK_MS } from "@/sidebar/clock";
 import { RightClickMenu } from "@/sidebar/project-menu";
 import type { Timestamp, WorkflowRun, WorkflowRunId } from "@maxhq/shared/bindings";
 import { formatAgoShort } from "@maxhq/shared/status/format";
@@ -79,20 +81,42 @@ export const HeaderRunChip = ({ chip, onOpen }: { chip: RunChip; onOpen: () => v
 const ROW =
 	"flex h-6 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-left text-[12.5px] text-secondary-foreground hover:bg-accent hover:text-foreground";
 
-/** One run's row: its state, its name, and its progress while live or when it ended. */
+/** What a run's row says on its right, and whether it says it quietly. */
+type RunWords = { readonly text: string; readonly quiet: boolean } | null;
+
+// When a finished run ended, why a live one went quiet, or its progress.
+const runWords = (run: WorkflowRun, now: Timestamp): RunWords => {
+	if (run.done)
+		return run.last_activity !== null
+			? { text: formatAgoShort(run.last_activity, now), quiet: true }
+			: null;
+	const stalled = runStallText(run, now);
+	if (stalled !== null) return { text: stalled, quiet: true };
+	return {
+		text: `${formatNumber(run.progress.done)}/${formatNumber(run.progress.total)}`,
+		quiet: false,
+	};
+};
+
+const sameWords = (a: RunWords, b: RunWords) =>
+	a === b || (a !== null && b !== null && a.text === b.text && a.quiet === b.quiet);
+
+/**
+ * One run's row: its state, its name, and its progress while live or when
+ * it ended. It reads the sidebar's clock itself and redraws when its words
+ * change, not on every tick.
+ */
 const RunRow = ({
 	run,
 	active,
-	now,
 	onOpen,
 }: {
 	run: WorkflowRun;
 	active: boolean;
-	now: Timestamp;
 	onOpen: (run: WorkflowRunId) => void;
 }) => {
 	useI18n();
-	const stalled = runStallText(run, now);
+	const words = useNowKept(ROW_CLOCK_MS, (now) => runWords(run, now), sameWords);
 	return (
 		<button
 			type="button"
@@ -103,21 +127,16 @@ const RunRow = ({
 		>
 			<NodeGlyph status={runStatus(run)} provisional={false} />
 			<span className="min-w-0 flex-1 truncate">{run.label}</span>
-			{run.done ? (
-				run.last_activity !== null ? (
-					<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-						{formatAgoShort(run.last_activity, now)}
-					</span>
-				) : null
-			) : stalled !== null ? (
-				<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-					{stalled}
+			{words ? (
+				<span
+					className={cn(
+						"shrink-0 text-[11px] tabular-nums",
+						words.quiet ? "text-muted-foreground" : "text-secondary-foreground"
+					)}
+				>
+					{words.text}
 				</span>
-			) : (
-				<span className="shrink-0 text-[11px] text-secondary-foreground tabular-nums">
-					{formatNumber(run.progress.done)}/{formatNumber(run.progress.total)}
-				</span>
-			)}
+			) : null}
 		</button>
 	);
 };
@@ -132,7 +151,6 @@ export const WorkflowsEntry = ({
 	runs,
 	folded,
 	showing,
-	now,
 	onToggle,
 	onOpen,
 	entryMenu,
@@ -145,7 +163,6 @@ export const WorkflowsEntry = ({
 	folded: boolean;
 	/** The run shown in the slide-out, if one of these. */
 	showing: WorkflowRunId | null;
-	now: Timestamp;
 	onToggle: () => void;
 	onOpen: (run: WorkflowRunId) => void;
 	/** The entry row's right-click menu. */
@@ -185,12 +202,7 @@ export const WorkflowsEntry = ({
 				? null
 				: runs.map((run) => (
 						<RightClickMenu key={run.id} items={runMenu(run)}>
-							<RunRow
-								run={run}
-								active={showing === run.id}
-								now={now}
-								onOpen={onOpen}
-							/>
+							<RunRow run={run} active={showing === run.id} onOpen={onOpen} />
 						</RightClickMenu>
 					))}
 		</div>

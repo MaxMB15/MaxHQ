@@ -33,14 +33,16 @@ import { openNewAgent } from "@/new-agent/store";
 import { createNote } from "@/notes/queries";
 import { openSettings } from "@/settings/store";
 import { openCopyProject } from "@/workspaces/copy-store";
-import type { Project, ProjectId, Timestamp } from "@maxhq/shared/bindings";
+import type { Project, ProjectId } from "@maxhq/shared/bindings";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
+import { useNow } from "@maxhq/shared/lib/clock";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { notesReach } from "@maxhq/shared/view/notes";
 import { canHideProjects } from "@maxhq/shared/view/select";
 
+import { ROW_CLOCK_MS } from "./clock";
 import { setHidden } from "./hidden-projects";
 import { noticesOf } from "./notices";
 
@@ -91,19 +93,16 @@ export const NewNoteItem = ({ project }: { project: ProjectId }) => {
 	);
 };
 
-/** The menu's items, the same from the ⋯ and from a right-click. */
-export const ProjectMenuItems = ({
-	project,
-	hidden,
-	now,
-}: {
-	project: Project;
-	hidden: boolean;
-	now: Timestamp;
-}) => {
+/**
+ * The menu's items, the same from the ⋯ and from a right-click. They read
+ * the clock themselves, as they show only while the menu is open, so the
+ * project's group needn't take the time.
+ */
+export const ProjectMenuItems = ({ project, hidden }: { project: Project; hidden: boolean }) => {
 	const { t } = useI18n();
 
 	const services = useServices();
+	const now = useNow(ROW_CLOCK_MS);
 	const view = useView((s) => s.view);
 	const openPulls = useUi((s) => s.openPulls);
 	return (
@@ -169,17 +168,15 @@ export const RightClickMenu = ({
 export const ProjectContextMenu = ({
 	project,
 	hidden,
-	now,
 	children,
 }: {
 	project: Project;
 	hidden: boolean;
-	now: Timestamp;
 	children: ReactElement;
 }) => {
 	useI18n();
 	return (
-		<RightClickMenu items={<ProjectMenuItems project={project} hidden={hidden} now={now} />}>
+		<RightClickMenu items={<ProjectMenuItems project={project} hidden={hidden} />}>
 			{children}
 		</RightClickMenu>
 	);

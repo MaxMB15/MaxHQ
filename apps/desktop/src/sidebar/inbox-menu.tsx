@@ -41,11 +41,13 @@ import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import type { AgentId, Timestamp } from "@maxhq/shared/bindings";
+import { useNow } from "@maxhq/shared/lib/clock";
 import { deletableAgents } from "@maxhq/shared/ui/delete-agents";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { inboxMenu, inboxTargets } from "@maxhq/shared/view/inbox-actions";
 import { sessionIdLabel } from "@maxhq/shared/view/copy-agent";
 
+import { ROW_CLOCK_MS } from "./clock";
 import { runChoice } from "./commands";
 import { noticesOf } from "./notices";
 import { usePrefs } from "./prefs";
@@ -341,21 +343,22 @@ const AgentItems = ({
 	);
 };
 
-// The row's own agent, or the whole selection when the row is in it.
+// The row's own agent, or the whole selection when the row is in it. It
+// reads the clock itself, as it shows only while the menu is open, so the
+// row needn't take the time.
 const RowMenuItems = ({
 	agent,
-	now,
 	onRename,
 	onAsk,
 }: {
 	agent: AgentId;
-	now: Timestamp;
 	onRename: () => void;
 	onAsk: (editor: EditorChoice) => void;
 }) => {
 	useI18n();
 
 	const services = useServices();
+	const now = useNow(ROW_CLOCK_MS);
 	const picked = useUi((s) => s.picked);
 	const ids = picked.has(agent) ? [...picked] : [agent];
 	const one = ids.length === 1;
@@ -386,13 +389,11 @@ export const opensMenu = (e: { key: string; shiftKey: boolean }): boolean =>
  */
 export const RowMenu = ({
 	agent,
-	now,
 	selected,
 	onRename,
 	children,
 }: {
 	agent: AgentId;
-	now: Timestamp;
 	selected: boolean;
 	onRename: () => void;
 	children: ReactElement;
@@ -406,7 +407,7 @@ export const RowMenu = ({
 	const [asking, setAsking] = useState<EditorChoice | null>(null);
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
 	const wrapper = useRef<HTMLDivElement>(null);
-	const items = <RowMenuItems agent={agent} now={now} onRename={onRename} onAsk={setAsking} />;
+	const items = <RowMenuItems agent={agent} onRename={onRename} onAsk={setAsking} />;
 	return (
 		<div
 			ref={wrapper}
@@ -466,8 +467,13 @@ export const RowMenu = ({
 	);
 };
 
+// The Actions menu's items, on the clock while the menu is open.
+const SelectionItems = ({ ids }: { ids: readonly AgentId[] }) => (
+	<InboxMenuItems ids={ids} now={useNow(ROW_CLOCK_MS)} />
+);
+
 /** The bar for the agents you selected, with their Actions menu. Hidden when none are. */
-export const SelectionBar = ({ now }: { now: Timestamp }) => {
+export const SelectionBar = () => {
 	const { t } = useI18n();
 
 	const picked = useUi((s) => s.picked);
@@ -489,7 +495,7 @@ export const SelectionBar = ({ now }: { now: Timestamp }) => {
 				<Menu.Portal>
 					<Menu.Positioner side="top" align="end" sideOffset={6} className="z-[130]">
 						<Menu.Popup className={POPUP}>
-							<InboxMenuItems ids={[...picked]} now={now} />
+							<SelectionItems ids={[...picked]} />
 						</Menu.Popup>
 					</Menu.Positioner>
 				</Menu.Portal>

@@ -16,8 +16,9 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { Menu } from "@base-ui/react/menu";
 import { ChevronRight, ClipboardCheck, Ellipsis } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
+import { sameItems, useViewAt, useViewMerged } from "@/app/kept";
 import { goToWaiting, openAgent } from "@/app/open-agent";
 import { usePromptPrefs } from "@/app/prompt-prefs";
 import {
@@ -38,20 +39,22 @@ import { openNewAgent } from "@/new-agent/store";
 import { ProjectWorkflows } from "@/workflow/containers";
 import { searchWords } from "@maxhq/shared/lib/words";
 import { foldKey } from "@maxhq/shared/ui/rows";
-import { filterSidebar } from "@maxhq/shared/view/filter";
+import { filterSidebar, type SidebarLists } from "@maxhq/shared/view/filter";
 import { notesOf } from "@maxhq/shared/view/notes";
-import type { ViewState } from "@maxhq/shared/view/replica";
 import { projectRuns } from "@maxhq/shared/workflow/select";
 import {
 	hiddenProjectList,
+	type InboxSections,
 	inboxSections,
 	needsYouList,
 	type NeedsYouItem,
+	type NeedsYouList,
 	type ProjectGroup,
 	projectGroups,
 } from "@maxhq/shared/view/select";
 
 import { AgentRow, Chevron, useLookingAt } from "./agent-row";
+import { ROW_CLOCK_MS } from "./clock";
 import { pressAgent } from "./drag";
 import { useFilter, useFilterFold } from "./filter";
 import { HiddenProjects } from "./hidden-projects";
@@ -66,17 +69,9 @@ import { PinnedList, Shelves } from "./shelves";
 const HEADER_ACTION =
 	"grid size-5 shrink-0 place-items-center rounded-[5px] text-muted-foreground group-hover/header:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100";
 
-const Group = ({
-	group,
-	view,
-	now,
-	first,
-}: {
-	group: ProjectGroup;
-	view: ViewState;
-	now: Timestamp;
-	first: boolean;
-}) => {
+// A project group. It reads the two things it needs from the view on its
+// own, so it redraws when its group changes, not on every view change.
+const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) => {
 	const { t } = useI18n();
 
 	const lookingAt = useLookingAt();
@@ -91,11 +86,23 @@ const Group = ({
 	const { project } = group;
 	// The project holding the agent you're looking at keeps its buttons showing.
 	const selected = useUi((s) => s.selectedAgent);
-	const holder = selected === null ? undefined : view.tables.agent.get(selected);
-	const holdsSelected =
-		project !== undefined &&
-		holder !== undefined &&
-		view.tables.workspace.get(holder.workspace)?.project === project.id;
+	const holdsSelected = useView((s) => {
+		const holder = selected === null ? undefined : s.view.tables.agent.get(selected);
+		return (
+			project !== undefined &&
+			holder !== undefined &&
+			s.view.tables.workspace.get(holder.workspace)?.project === project.id
+		);
+	});
+	// A project left without agents says so, unless it shows notes or runs.
+	const bare = group.agents.length === 0 && group.older.length === 0;
+	const saysNoAgents = useView(
+		(s) =>
+			bare &&
+			(!project ||
+				(notesOf(s.view, project.id).length === 0 &&
+					projectRuns(s.view, project.id).length === 0))
+	);
 	const action = cn(HEADER_ACTION, holdsSelected ? "opacity-100" : "opacity-0");
 
 	const header = (
@@ -154,11 +161,7 @@ const Group = ({
 							className="z-[130]"
 						>
 							<Menu.Popup className={PROJECT_MENU}>
-								<ProjectMenuItems
-									project={project}
-									hidden={group.hidden}
-									now={now}
-								/>
+								<ProjectMenuItems project={project} hidden={group.hidden} />
 							</Menu.Popup>
 						</Menu.Positioner>
 					</Menu.Portal>
@@ -170,7 +173,7 @@ const Group = ({
 	return (
 		<section aria-label={group.name} className={cn("flex flex-col gap-px", !first && "mt-1.5")}>
 			{project ? (
-				<ProjectContextMenu project={project} hidden={group.hidden} now={now}>
+				<ProjectContextMenu project={project} hidden={group.hidden}>
 					{header}
 				</ProjectContextMenu>
 			) : (
@@ -178,16 +181,11 @@ const Group = ({
 			)}
 			{open ? (
 				<>
-					{project ? <PullsEntry project={project} now={now} /> : null}
+					{project ? <PullsEntry project={project} /> : null}
 					{project ? <NotesEntry project={project} /> : null}
-					{project ? <ProjectWorkflows project={project} now={now} /> : null}
+					{project ? <ProjectWorkflows project={project} /> : null}
 					{group.agents.map((agent) => (
-						<AgentRow
-							key={agent.id}
-							agent={agent}
-							now={now}
-							selected={lookingAt(agent)}
-						/>
+						<AgentRow key={agent.id} agent={agent} selected={lookingAt(agent)} />
 					))}
 					{group.older.length > 0 ? (
 						<>
@@ -211,18 +209,13 @@ const Group = ({
 										<AgentRow
 											key={agent.id}
 											agent={agent}
-											now={now}
 											selected={lookingAt(agent)}
 										/>
 									))
 								: null}
 						</>
 					) : null}
-					{group.agents.length === 0 &&
-					group.older.length === 0 &&
-					(!project ||
-						(notesOf(view, project.id).length === 0 &&
-							projectRuns(view, project.id).length === 0)) ? (
+					{saysNoAgents ? (
 						<p className="flex h-[22px] items-center pl-[22px] text-[11.5px] text-muted-foreground">
 							{t("No agents")}
 						</p>
@@ -232,6 +225,8 @@ const Group = ({
 		</section>
 	);
 };
+
+const Group = memo(GroupView);
 
 /** One row of the box: an agent and what it waits on you for. */
 const NeedsYouRow = ({
@@ -327,6 +322,24 @@ const NeedsYouRow = ({
 	);
 };
 
+/** How often the box's ages and pulses move on. */
+const NEEDS_YOU_CLOCK_MS = 30_000;
+
+const sameItem = (a: NeedsYouItem, b: NeedsYouItem | undefined): boolean =>
+	b !== undefined &&
+	a.agent === b.agent &&
+	a.attention === b.attention &&
+	a.ask === b.ask &&
+	a.kind === b.kind &&
+	a.since === b.since &&
+	sameItems(a.actions, b.actions);
+
+const sameList = (a: readonly NeedsYouItem[], b: readonly NeedsYouItem[]): boolean =>
+	a.length === b.length && a.every((item, i) => sameItem(item, b[i]));
+
+const sameNeedsYou = (a: NeedsYouList, b: NeedsYouList): boolean =>
+	sameList(a.now, b.now) && sameList(a.later, b.later);
+
 /**
  * The box listing every agent that waits on you: the questions first, then
  * the actions, each the longest waiting first, and the actions you put off
@@ -335,10 +348,9 @@ const NeedsYouRow = ({
 export const NeedsYou = () => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
-	const now = useNow(30_000);
+	const now = useNow(NEEDS_YOU_CLOCK_MS);
 	const [openLater, setOpenLater] = useState(false);
-	const { now: items, later } = needsYouList(view, now);
+	const { now: items, later } = useViewAt(NEEDS_YOU_CLOCK_MS, needsYouList, sameNeedsYou, []);
 	if (items.length === 0 && later.length === 0) return null;
 	return (
 		<section
@@ -399,27 +411,81 @@ export const NeedsYou = () => {
 	);
 };
 
+const sameGroup = (a: ProjectGroup, b: ProjectGroup): boolean =>
+	a.key === b.key &&
+	a.project === b.project &&
+	a.hidden === b.hidden &&
+	a.name === b.name &&
+	sameItems(a.devices, b.devices) &&
+	sameItems(a.agents, b.agents) &&
+	sameItems(a.older, b.older);
+
+const keepItems = <T,>(last: readonly T[], next: readonly T[]): readonly T[] =>
+	sameItems(last, next) ? last : next;
+
+const keepSections = (last: InboxSections, next: InboxSections): InboxSections => {
+	const kept = {
+		pinned: keepItems(last.pinned, next.pinned),
+		working: keepItems(last.working, next.working),
+		snoozed: keepItems(last.snoozed, next.snoozed),
+		settled: keepItems(last.settled, next.settled),
+	};
+	return kept.pinned === last.pinned &&
+		kept.working === last.working &&
+		kept.snoozed === last.snoozed &&
+		kept.settled === last.settled
+		? last
+		: kept;
+};
+
+/**
+ * The new lists, keeping each group, shelf and the hidden projects from the
+ * last ones where they didn't change, and the last lists whole when nothing
+ * did. A group or shelf that stays the same object doesn't redraw.
+ */
+const keepLists = (last: SidebarLists, next: SidebarLists): SidebarLists => {
+	const held = new Map(last.groups.map((group) => [group.key, group]));
+	const groups = next.groups.map((group) => {
+		const before = held.get(group.key);
+		return before && sameGroup(before, group) ? before : group;
+	});
+	const sections = keepSections(last.sections, next.sections);
+	const hidden = keepItems(last.hidden, next.hidden);
+	if (sameItems(groups, last.groups) && sections === last.sections && hidden === last.hidden)
+		return last;
+	return { groups, sections, hidden };
+};
+
 /**
  * The pinned agents, every project with its active agents, the hidden
- * projects, and the shelves.
+ * projects, and the shelves. Which group, fold or shelf an agent sits in
+ * moves with the view and the time, so the list works it out on each view
+ * change and each tick of the sidebar's clock, and keeps every part that
+ * stayed the same. A busy agent's change then redraws its own group, and a
+ * tick that moves nothing redraws nothing.
  */
-export const ProjectList = ({ now }: { now: Timestamp }) => {
+export const ProjectList = () => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
 	const workingShelf = usePrefs((p) => p.workingShelf);
-	const groups = projectGroups(view, now, { workingShelf });
-	const sections = useMemo(
-		() => inboxSections(view, now, { workingShelf }),
-		[view, now, workingShelf]
-	);
-	const hidden = useMemo(() => hiddenProjectList(view), [view]);
 	const query = useFilter();
 	const words = useMemo(() => searchWords(query), [query]);
 	const filtering = words.length > 0;
-	const lists = useMemo(
-		() => filterSidebar(view, now, { groups, sections, hidden }, words),
-		[view, now, groups, sections, hidden, words]
+	const lists = useViewMerged(
+		ROW_CLOCK_MS,
+		(view, now) =>
+			filterSidebar(
+				view,
+				now,
+				{
+					groups: projectGroups(view, now, { workingShelf }),
+					sections: inboxSections(view, now, { workingShelf }),
+					hidden: hiddenProjectList(view),
+				},
+				words
+			),
+		keepLists,
+		[workingShelf, words]
 	);
 	const { pinned, working, snoozed, settled } = lists.sections;
 	const shown = lists.groups.length + pinned.length + working.length + snoozed.length;
@@ -440,15 +506,15 @@ export const ProjectList = ({ now }: { now: Timestamp }) => {
 			aria-multiselectable
 			className="flex shrink-0 grow flex-col gap-px"
 		>
-			<PinnedList agents={pinned} now={now} />
+			<PinnedList agents={pinned} />
 			{lists.groups.map((group, i) => (
-				<Group key={group.key} group={group} view={view} now={now} first={i === 0} />
+				<Group key={group.key} group={group} first={i === 0} />
 			))}
 			{lists.groups.length === 0 && !filtering ? (
 				<p className="px-2 py-1 text-xs text-muted-foreground">{t("No active agents")}</p>
 			) : null}
 			<HiddenProjects projects={lists.hidden} />
-			<Shelves sections={lists.sections} view={view} now={now} />
+			<Shelves sections={lists.sections} />
 		</div>
 	);
 };
