@@ -40,6 +40,7 @@ use crate::session::clock::{Clock, SystemClock};
 mod api;
 #[cfg(test)]
 pub(crate) mod fake;
+mod gates;
 mod glab;
 mod items;
 mod reads;
@@ -47,6 +48,7 @@ mod sign_in;
 #[cfg(test)]
 mod tests;
 
+pub use self::gates::GitlabGates;
 pub use self::reads::Rates;
 
 /// Your sign-ins to GitLab hosts.

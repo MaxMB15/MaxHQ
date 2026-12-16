@@ -24,7 +24,7 @@ use crate::agents::PeerRequest;
 use crate::attention::AnswerOutcome;
 use crate::dispatch::PlanOutcome;
 use crate::message::{ActionOutcome, ErrorCode};
-use crate::run_gates::{GateKind, GateOutcome, RunState, WatchState};
+use crate::run_gates::{GateKind, GateOutcome, ManualJobs, RunState, WatchState};
 use crate::timeline::ItemBody;
 
 /// Reads a list item by item, leaving out each item that doesn't decode.
@@ -149,6 +149,13 @@ impl Unknown for GateOutcome {
 impl Unknown for RunState {
     fn unknown(_: &str) -> Self {
         Self::Unknown
+    }
+}
+
+/// A choice from a newer `maxd` reads as the default.
+impl Unknown for ManualJobs {
+    fn unknown(_: &str) -> Self {
+        Self::Blocking
     }
 }
 

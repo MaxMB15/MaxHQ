@@ -10973,6 +10973,16 @@
           "const": "gone"
         },
         {
+          "description": "The project's plan has no deployment approvals, as on GitLab's Free\ntier. Since [`crate::message::FORGE_GATES_SINCE`].",
+          "type": "string",
+          "const": "not_on_plan"
+        },
+        {
+          "description": "A GitLab manual job you turned down: GitLab has no way to, so it\nstill waits there for anyone to run it, and MaxHQ no longer shows\nit. Since [`crate::message::FORGE_GATES_SINCE`].",
+          "type": "string",
+          "const": "left"
+        },
+        {
           "description": "An outcome from a newer `maxd`.",
           "type": "string",
           "const": "unknown"
@@ -11422,6 +11432,21 @@
             "reason",
             "since"
           ]
+        }
+      ]
+    },
+    "HeldBack": {
+      "description": "Why a gate that waits on you can't be answered from MaxHQ.",
+      "oneOf": [
+        {
+          "description": "You started the pipeline, and the project doesn't let whoever\nstarted a pipeline approve its deployments, so someone else has to.",
+          "type": "string",
+          "const": "own_pipeline"
+        },
+        {
+          "description": "The project's plan has no deployment approvals, as on GitLab's Free\ntier, so the deployment can't be approved until it has them.",
+          "type": "string",
+          "const": "no_plan"
         }
       ]
     },
@@ -11940,6 +11965,59 @@
             "type"
           ]
         }
+      ]
+    },
+    "HostWatch": {
+      "description": "How a device watches one GitLab, which its sign-in there reads.",
+      "type": "object",
+      "properties": {
+        "checked_at": {
+          "description": "When it last looked for the projects you may act in, none before its\nfirst look.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "forge": {
+          "description": "The forge at the host.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host, in lower case, such as `gitlab.com`.",
+          "type": "string"
+        },
+        "login": {
+          "description": "Your username there.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "description": "What went wrong when it last looked, in the forge's words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "read_only": {
+          "description": "Whether the sign-in only reads, as one through `glab` does, so its\ngates open on the forge and can't be answered here.",
+          "type": "boolean"
+        },
+        "state": {
+          "description": "How the watch on it stands: watching, or off. One from a newer\n`maxd` reads as unknown.",
+          "$ref": "#/$defs/WatchState"
+        }
+      },
+      "required": [
+        "forge",
+        "host",
+        "state",
+        "read_only"
       ]
     },
     "IdempotencyKey": {
@@ -13774,6 +13852,26 @@
         "kind",
         "executable",
         "size"
+      ]
+    },
+    "ManualJobs": {
+      "description": "Which of a GitLab pipeline's manual jobs wait on you.",
+      "oneOf": [
+        {
+          "description": "Those the pipeline waits on, which GitLab calls blocking: a manual\njob that may not fail. A deployment waiting for approval counts\nwhatever this says.",
+          "type": "string",
+          "const": "blocking"
+        },
+        {
+          "description": "Every manual job, optional ones too, such as a deploy a pipeline\nthat passed leaves for you to start.",
+          "type": "string",
+          "const": "all"
+        },
+        {
+          "description": "None: only deployments waiting for approval.",
+          "type": "string",
+          "const": "off"
+        }
       ]
     },
     "McpCommand": {
@@ -19093,6 +19191,17 @@
           "description": "The forge the run is on.",
           "$ref": "#/$defs/Forge"
         },
+        "held_back": {
+          "description": "Why it waits on you but can't be answered from MaxHQ, as the forge\nsays, or none. Since [`crate::message::FORGE_GATES_SINCE`]; an older\n`maxd` leaves it out, and one from a newer `maxd` this build can't\nread reads as none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeldBack"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "host": {
           "description": "The host the repository is at, in lower case, such as `github.com`.",
           "type": "string"
@@ -19186,6 +19295,10 @@
           "format": "uint32",
           "minimum": 0
         },
+        "manual_jobs": {
+          "description": "Which of a GitLab pipeline's manual jobs wait on you. Since\n[`crate::message::FORGE_GATES_SINCE`]; left out, or one from a newer\n`maxd`, it reads as [`ManualJobs::Blocking`], the default.",
+          "$ref": "#/$defs/ManualJobs"
+        },
         "muted": {
           "description": "The repositories not watched, as [`muted_key`] names them.",
           "type": "array",
@@ -19195,6 +19308,17 @@
         },
         "phones_approve": {
           "description": "Whether a phone may approve a gate here. Even then only a phone the\nMac lets do everything on this device may; any paired phone may\nreject. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`]; left out,\nit reads as true, the default.",
+          "type": "boolean"
+        },
+        "pipeline_days": {
+          "description": "Days a GitLab pipeline's gates count for, at most\n[`MAX_PIPELINE_DAYS`]; 0 counts them at any age. An older pipeline\nthat still waits is left out, as one a newer commit took the place\nof. Since [`crate::message::FORGE_GATES_SINCE`]; left out, it reads\nas [`DEFAULT_PIPELINE_DAYS`].",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "start_approved": {
+          "description": "Whether approving a GitLab deployment starts its job too, once\nGitLab has every approval it needs: GitLab itself leaves an approved\njob waiting for someone to run it. Since\n[`crate::message::FORGE_GATES_SINCE`]; left out, it reads as true, the\ndefault.",
           "type": "boolean"
         },
         "watch": {
@@ -19224,6 +19348,13 @@
         "device": {
           "description": "The device.",
           "$ref": "#/$defs/DeviceId"
+        },
+        "hosts": {
+          "description": "How it watches each GitLab it's signed in to, by host. The fields\nabove are GitHub's. Since [`crate::message::FORGE_GATES_SINCE`]; an\nolder `maxd` leaves it out, which reads as none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostWatch"
+          }
         },
         "login": {
           "description": "Your login on GitHub, while the device holds your sign-in.",
@@ -24515,6 +24646,10 @@
         "host": {
           "description": "The host it's at, in lower case.",
           "type": "string"
+        },
+        "manual_jobs": {
+          "description": "Whether its manual jobs are watched too, as a GitLab project's are.\nSince [`crate::message::FORGE_GATES_SINCE`]; left out, false.",
+          "type": "boolean"
         },
         "muted": {
           "description": "Whether you muted it, so no gate of it shows.",

@@ -68,6 +68,8 @@ describe("the settings page", () => {
 		expect(within(dialog).getByRole("region", { name: "Appearance" })).toBeInTheDocument();
 	});
 
+	// It sweeps every page of the settings, which takes about 20 seconds on
+	// a busy machine, so it gets more than the default.
 	it("let values select, but never a heading, a label, a button or a hidden secret", async () => {
 		const { nav, dialog } = await openSettings();
 		const chrome = "h1, h2, h3, label, legend, button, summary, [role=option], [role=switch]";
@@ -147,7 +149,7 @@ describe("the settings page", () => {
 			sweep(name);
 			await back();
 		}
-	});
+	}, 60_000);
 });
 
 describe("the settings search", () => {

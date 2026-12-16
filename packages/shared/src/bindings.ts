@@ -44,6 +44,8 @@ export const FINISHED_SUB_AGENTS_SINCE = 44 as const;
 
 export const FOLDERS_SINCE = 46 as const;
 
+export const FORGE_GATES_SINCE = 94 as const;
+
 export const FRESH_SESSIONS_SINCE = 64 as const;
 
 export const GITLAB_DEFAULTS = {"active_minutes":2,"list_minutes":2,"quiet_minutes":10,"reserve_hour":1000,"reserve_minute":20} as const;
@@ -72,7 +74,11 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 93 as const;
+export const PIPELINE_DAYS_DEFAULT = 7 as const;
+
+export const PIPELINE_DAYS_MAX = 365 as const;
+
+export const PROTOCOL_VERSION = 94 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -7116,6 +7122,17 @@ export type GateOutcome =
 "already_answered" | 
 /**  The run is gone, or a newer attempt of it took its place. */
 "gone" | 
+/**
+ *  The project's plan has no deployment approvals, as on GitLab's Free
+ *  tier. Since [`crate::message::FORGE_GATES_SINCE`].
+ */
+"not_on_plan" | 
+/**
+ *  A GitLab manual job you turned down: GitLab has no way to, so it
+ *  still waits there for anyone to run it, and MaxHQ no longer shows
+ *  it. Since [`crate::message::FORGE_GATES_SINCE`].
+ */
+"left" | 
 /**  An outcome from a newer `maxd`. */
 "unknown";
 
@@ -7324,6 +7341,19 @@ version: string } |
 reason: string; 
 /**  When the host noticed. */
 since: Timestamp };
+
+/**  Why a gate that waits on you can't be answered from MaxHQ. */
+export type HeldBack = 
+/**
+ *  You started the pipeline, and the project doesn't let whoever
+ *  started a pipeline approve its deployments, so someone else has to.
+ */
+"own_pipeline" | 
+/**
+ *  The project's plan has no deployment approvals, as on GitLab's Free
+ *  tier, so the deployment can't be approved until it has them.
+ */
+"no_plan";
 
 /**  A tool MaxHQ installs that isn't an agent CLI. */
 export type HelperTool = 
@@ -7541,6 +7571,33 @@ path: string } |
 { type: "nix" } | 
 /**  No spec file, so the defaults. */
 { type: "defaults" };
+
+/**  How a device watches one GitLab, which its sign-in there reads. */
+export type HostWatch = {
+	/**  The forge at the host. */
+	forge: Forge,
+	/**  The host, in lower case, such as `gitlab.com`. */
+	host: string,
+	/**
+	 *  How the watch on it stands: watching, or off. One from a newer
+	 *  `maxd` reads as unknown.
+	 */
+	state: WatchState,
+	/**  Your username there. */
+	login: string | null,
+	/**
+	 *  Whether the sign-in only reads, as one through `glab` does, so its
+	 *  gates open on the forge and can't be answered here.
+	 */
+	read_only: boolean,
+	/**
+	 *  When it last looked for the projects you may act in, none before its
+	 *  first look.
+	 */
+	checked_at: Timestamp | null,
+	/**  What went wrong when it last looked, in the forge's words. */
+	problem: string | null,
+};
 
 /**
  *  Makes an action safe to send twice. `maxd` acts on a key once and
@@ -8843,6 +8900,22 @@ export type ManifestEntry = {
 	/**  Hex SHA-256, for files only. */
 	sha256: string | null,
 };
+
+/**  Which of a GitLab pipeline's manual jobs wait on you. */
+export type ManualJobs = 
+/**
+ *  Those the pipeline waits on, which GitLab calls blocking: a manual
+ *  job that may not fail. A deployment waiting for approval counts
+ *  whatever this says.
+ */
+"blocking" | 
+/**
+ *  Every manual job, optional ones too, such as a deploy a pipeline
+ *  that passed leaves for you to start.
+ */
+"all" | 
+/**  None: only deployments waiting for approval. */
+"off";
 
 /**
  *  What an MCP client's config runs to reach the agent tools with an
@@ -12579,6 +12652,13 @@ export type RunGate = {
 	reviewers: string[],
 	/**  Where you review it on the forge. */
 	url: string,
+	/**
+	 *  Why it waits on you but can't be answered from MaxHQ, as the forge
+	 *  says, or none. Since [`crate::message::FORGE_GATES_SINCE`]; an older
+	 *  `maxd` leaves it out, and one from a newer `maxd` this build can't
+	 *  read reads as none.
+	 */
+	held_back?: HeldBack | null,
 };
 
 /**
@@ -12622,6 +12702,28 @@ export type RunGateSettings = {
 	 *  [`DEFAULT_FINISHED_MINUTES`].
 	 */
 	finished_minutes?: number,
+	/**
+	 *  Which of a GitLab pipeline's manual jobs wait on you. Since
+	 *  [`crate::message::FORGE_GATES_SINCE`]; left out, or one from a newer
+	 *  `maxd`, it reads as [`ManualJobs::Blocking`], the default.
+	 */
+	manual_jobs?: ManualJobs,
+	/**
+	 *  Days a GitLab pipeline's gates count for, at most
+	 *  [`MAX_PIPELINE_DAYS`]; 0 counts them at any age. An older pipeline
+	 *  that still waits is left out, as one a newer commit took the place
+	 *  of. Since [`crate::message::FORGE_GATES_SINCE`]; left out, it reads
+	 *  as [`DEFAULT_PIPELINE_DAYS`].
+	 */
+	pipeline_days?: number,
+	/**
+	 *  Whether approving a GitLab deployment starts its job too, once
+	 *  GitLab has every approval it needs: GitLab itself leaves an approved
+	 *  job waiting for someone to run it. Since
+	 *  [`crate::message::FORGE_GATES_SINCE`]; left out, it reads as true, the
+	 *  default.
+	 */
+	start_approved?: boolean,
 };
 
 /**
@@ -12652,6 +12754,12 @@ export type RunGateWatch = {
 	checked_at: Timestamp | null,
 	/**  What went wrong when it last looked, in the forge's words. */
 	problem: string | null,
+	/**
+	 *  How it watches each GitLab it's signed in to, by host. The fields
+	 *  above are GitHub's. Since [`crate::message::FORGE_GATES_SINCE`]; an
+	 *  older `maxd` leaves it out, which reads as none.
+	 */
+	hosts?: HostWatch[],
 };
 
 /**  The line above the canvas. */
@@ -15027,6 +15135,11 @@ export type WatchedRepo = {
 	environments: string[],
 	/**  Whether you muted it, so no gate of it shows. */
 	muted: boolean,
+	/**
+	 *  Whether its manual jobs are watched too, as a GitLab project's are.
+	 *  Since [`crate::message::FORGE_GATES_SINCE`]; left out, false.
+	 */
+	manual_jobs?: boolean,
 };
 
 /**  What a web item did. */

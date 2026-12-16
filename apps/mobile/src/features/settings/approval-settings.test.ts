@@ -13,6 +13,7 @@ import {
 	AUTO,
 	EVERY_RANGE,
 	FINISHED_RANGE,
+	PIPELINE_DAYS_RANGE,
 	pickOptions,
 	resetChanges,
 	savedSettings,
@@ -132,11 +133,15 @@ describe("the Approvals page", () => {
 			muted: [],
 			phones_approve: true,
 			finished_minutes: 60,
+			manual_jobs: "blocking",
+			pipeline_days: 7,
+			start_approved: true,
 		});
 	});
 
 	it("takes a typed time in the range maxd keeps", () => {
 		expect(EVERY_RANGE).toEqual({ unit: "seconds", low: 15, high: 3600 });
 		expect(FINISHED_RANGE).toEqual({ unit: "minutes", low: 0, high: 10080 });
+		expect(PIPELINE_DAYS_RANGE).toEqual({ unit: "count", low: 0, high: 365 });
 	});
 });

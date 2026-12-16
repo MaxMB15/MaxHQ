@@ -3738,6 +3738,23 @@ pub const RUN_GATE_ANSWERS_SINCE: u32 = 92;
 /// setting to no older `maxd`. Since protocol 93.
 pub const RUN_STALLS_SINCE: u32 = 93;
 
+/// The protocol version whose `maxd` watches GitLab for runs that wait on
+/// you too: a deployment held for approval and a manual job a pipeline
+/// waits on, each a [`crate::run_gates::RunGate`] with its forge set to
+/// GitLab, answered through [`ClientMessage::AnswerRunGate`]. It publishes
+/// [`crate::run_gates::RunGateWatch::hosts`],
+/// [`crate::run_gates::WatchedRepo::manual_jobs`] and
+/// [`crate::run_gates::RunGate::held_back`], answers with
+/// [`crate::run_gates::GateOutcome::NotOnPlan`] and
+/// [`crate::run_gates::GateOutcome::Left`], and keeps
+/// [`crate::run_gates::RunGateSettings::manual_jobs`],
+/// [`crate::run_gates::RunGateSettings::pipeline_days`] and
+/// [`crate::run_gates::RunGateSettings::start_approved`]. An older client
+/// shows a GitLab gate in GitHub's words, reads the new outcomes as
+/// unknown, and drops the settings it doesn't know when it saves. Since
+/// protocol 94.
+pub const FORGE_GATES_SINCE: u32 = 94;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

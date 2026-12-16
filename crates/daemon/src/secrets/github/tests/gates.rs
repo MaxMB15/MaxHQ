@@ -154,7 +154,7 @@ fn auths(rig: &Rig, end: &str) -> Vec<Option<String>> {
 #[tokio::test]
 async fn the_reach_is_the_repos_whose_installation_reads_actions() {
     let rig = rig().await;
-    let reach = gates(&rig).reach().await;
+    let reach = gates(&rig).reach().await.remove(0);
     assert!(reach.reader);
     assert_eq!(reach.asks_runs, Some(true));
     assert_eq!(reach.login.as_deref(), Some(YOU));
@@ -168,7 +168,7 @@ async fn an_app_that_doesnt_ask_for_actions_says_so() {
     let rig = Rig::new().await;
     rig.set();
     rig.secrets.check_github().await;
-    let reach = gates(&rig).reach().await;
+    let reach = gates(&rig).reach().await.remove(0);
     assert_eq!(reach.asks_runs, Some(false));
     assert!(reach.repos.is_empty());
     assert_eq!(reach.login, None);
@@ -179,15 +179,28 @@ async fn environments_that_name_you_or_a_team_are_kept() {
     let rig = rig().await;
     let source = gates(&rig);
     assert_eq!(
-        source.environments(&repo(), YOU).await.unwrap(),
+        source
+            .sweep(&repo(), YOU)
+            .await
+            .unwrap()
+            .unwrap()
+            .environments,
         ["macos-signing"]
     );
     let comet = RepoRef::parse("octo/Comet").unwrap();
-    assert_eq!(source.environments(&comet, YOU).await.unwrap(), ["qa"]);
+    assert_eq!(
+        source
+            .sweep(&comet, YOU)
+            .await
+            .unwrap()
+            .unwrap()
+            .environments,
+        ["qa"]
+    );
     // An installation that hasn't granted Actions can't list them.
     let tools = RepoRef::parse("acme/tools").unwrap();
     assert!(matches!(
-        source.environments(&tools, YOU).await,
+        source.sweep(&tools, YOU).await,
         Err(ForgeError::Refused { status: 403, .. })
     ));
 }
@@ -370,7 +383,14 @@ async fn an_approval_goes_as_you_with_an_empty_comment() {
     let rig = waiting_rig().await;
     let source = gates(&rig);
     let by = source
-        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .answer(
+            &repo(),
+            &run_42(),
+            GateKind::EnvironmentReview,
+            "macos-signing",
+            GateAnswer::Approve,
+            "",
+        )
         .await
         .unwrap();
     assert_eq!(by, YOU);
@@ -405,6 +425,7 @@ async fn a_rejection_carries_the_comment_you_typed() {
         .answer(
             &repo(),
             &run_42(),
+            GateKind::EnvironmentReview,
             "Macos-Signing",
             GateAnswer::Reject,
             "Wrong tag",
@@ -422,7 +443,14 @@ async fn an_app_without_deployments_write_isnt_granted() {
     let rig = waiting_rig().await;
     rig.fake.state().app_deployments = false;
     let said = gates(&rig)
-        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .answer(
+            &repo(),
+            &run_42(),
+            GateKind::EnvironmentReview,
+            "macos-signing",
+            GateAnswer::Approve,
+            "",
+        )
         .await;
     assert_eq!(said, Err(Refusal::NotGranted));
     assert!(rig.fake.state().gate_reviews.is_empty());
@@ -435,7 +463,14 @@ async fn a_review_someone_gave_first_or_one_you_may_not_give_says_why() {
     // Someone approved on GitHub: only the wait timer is left.
     rig.fake.state().pending.get_mut(&42).unwrap().remove(0);
     let said = source
-        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .answer(
+            &repo(),
+            &run_42(),
+            GateKind::EnvironmentReview,
+            "macos-signing",
+            GateAnswer::Approve,
+            "",
+        )
         .await;
     assert_eq!(said, Err(Refusal::AlreadyAnswered));
 
@@ -449,7 +484,14 @@ async fn a_review_someone_gave_first_or_one_you_may_not_give_says_why() {
         })],
     );
     let said = source
-        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .answer(
+            &repo(),
+            &run_42(),
+            GateKind::EnvironmentReview,
+            "macos-signing",
+            GateAnswer::Approve,
+            "",
+        )
         .await;
     assert_eq!(said, Err(Refusal::NotReviewer));
     assert!(rig.fake.state().gate_reviews.is_empty(), "neither went");
@@ -464,13 +506,27 @@ async fn an_answer_for_an_attempt_a_newer_one_replaced_or_a_run_gone_is_gone() {
         .gate_runs
         .insert(42, run_reply(2, "waiting", None));
     let said = source
-        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Approve, "")
+        .answer(
+            &repo(),
+            &run_42(),
+            GateKind::EnvironmentReview,
+            "macos-signing",
+            GateAnswer::Approve,
+            "",
+        )
         .await;
     assert_eq!(said, Err(Refusal::Gone));
 
     rig.fake.state().gate_runs.clear();
     let said = source
-        .answer(&repo(), &run_42(), "macos-signing", GateAnswer::Reject, "")
+        .answer(
+            &repo(),
+            &run_42(),
+            GateKind::EnvironmentReview,
+            "macos-signing",
+            GateAnswer::Reject,
+            "",
+        )
         .await;
     assert_eq!(said, Err(Refusal::Gone));
     assert!(rig.fake.state().gate_reviews.is_empty());

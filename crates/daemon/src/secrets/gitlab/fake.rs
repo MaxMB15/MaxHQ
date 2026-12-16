@@ -7,8 +7,9 @@
 //! application's device flow and hands out tokens such as
 //! `glpat-test-not-a-real-token-1`, takes a pasted token it knows, and
 //! answers the REST and GraphQL reads and writes a merge request's source
-//! makes, from what the test put in its state. It keeps every request it
-//! got, and can answer every one with 429.
+//! makes, and those of the runs that wait on you, its manual jobs and its
+//! deployments held for approval, from what the test put in its state. It
+//! keeps every request it got, and can answer every one with 429.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -82,6 +83,29 @@ pub struct State {
     pub rate: Option<(u32, u32, u64)>,
     /// Whether the user may merge and approve.
     pub may_write: bool,
+    /// What holds the project's pipelines, for the runs that wait on you.
+    pub gates: Gates,
+}
+
+/// A project's pipelines, jobs and deployments, as REST gives them.
+#[derive(Default)]
+pub struct Gates {
+    /// Each pipeline by ID, as `GET .../pipelines/:id` gives it.
+    pub pipelines: HashMap<u64, Value>,
+    /// Every job, as the jobs lists give them, with its `pipeline`.
+    pub jobs: Vec<Value>,
+    /// Every deployment, with its `approval_summary` where the tier has
+    /// one, as `GET .../deployments/:id` gives it.
+    pub deployments: Vec<Value>,
+    /// The protected environments, or none to answer 403, as for a role
+    /// that can't list them.
+    pub protected: Option<Vec<Value>>,
+    /// What an approval is refused with, if anything.
+    pub refuse: Option<(u16, &'static str)>,
+    /// Each approval taken: the deployment, and the body.
+    pub approvals: Vec<(u64, Value)>,
+    /// Each job run, by ID.
+    pub played: Vec<u64>,
 }
 
 /// The server, and what it knows.
@@ -182,6 +206,7 @@ impl Default for State {
             limited: false,
             rate: None,
             may_write: true,
+            gates: Gates::default(),
         }
     }
 }
@@ -425,6 +450,7 @@ impl State {
                 (404, json!({ "message": "404 Not Found" }))
             }
             ("POST", "/api/graphql") => (200, self.graphql(body)),
+            (_, path) if Gates::serves(path) => self.gates.answer(method, target, scopes, body),
             ("GET", path) if path.ends_with("/repository/branches") => {
                 (200, json!([{ "name": "main" }, { "name": "fix" }]))
             }
@@ -530,6 +556,172 @@ impl State {
             .and_then(|iid| iid.parse().ok())
             .unwrap_or(0);
         json!({ "data": { "project": { "mergeRequest": self.mrs.get(&iid) } } })
+    }
+}
+
+impl Gates {
+    /// Whether `path` is one of a project's pipelines, jobs, deployments
+    /// or protected environments.
+    fn serves(path: &str) -> bool {
+        let Some(rest) = path.strip_prefix("/api/v4/projects/") else {
+            return false;
+        };
+        let rest = rest.split_once('/').map_or("", |(_, rest)| rest);
+        ["jobs", "pipelines", "deployments", "protected_environments"]
+            .iter()
+            .any(|part| rest == *part || rest.starts_with(&format!("{part}/")))
+    }
+
+    /// What the API answers about a project's runs.
+    fn answer(
+        &mut self,
+        method: &str,
+        target: &str,
+        scopes: &[&str],
+        body: &Value,
+    ) -> (u16, Value) {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let rest = path
+            .strip_prefix("/api/v4/projects/")
+            .and_then(|rest| rest.split_once('/'))
+            .map_or("", |(_, rest)| rest);
+        let parts: Vec<&str> = rest.split('/').collect();
+        let manual = query.contains("manual");
+        let not_found = || (404, json!({ "message": "404 Not found" }));
+        let id = |at: usize| parts.get(at).and_then(|part| part.parse::<u64>().ok());
+        if method == "POST" && !scopes.is_empty() && !scopes.contains(&"api") {
+            return (
+                403,
+                json!({ "error": "insufficient_scope", "error_description": "The request requires higher privileges than provided by the access token." }),
+            );
+        }
+        match (method, parts.as_slice()) {
+            ("GET", ["protected_environments"]) => match &self.protected {
+                Some(listed) => (200, Value::Array(listed.clone())),
+                None => (403, json!({ "message": "403 Forbidden" })),
+            },
+            ("GET", ["jobs"]) => (
+                200,
+                Value::Array(
+                    self.jobs
+                        .iter()
+                        .rev()
+                        .filter(|job| !manual || job["status"] == "manual")
+                        .cloned()
+                        .collect(),
+                ),
+            ),
+            ("GET", ["deployments"]) => (
+                200,
+                Value::Array(
+                    self.deployments
+                        .iter()
+                        .rev()
+                        .filter(|deployment| {
+                            !query.contains("status=blocked") || deployment["status"] == "blocked"
+                        })
+                        .cloned()
+                        .collect(),
+                ),
+            ),
+            ("GET", ["deployments", _]) => match self.deployment(id(1)) {
+                Some(found) => (200, found.clone()),
+                None => not_found(),
+            },
+            ("GET", ["pipelines", _]) => match id(1).and_then(|id| self.pipelines.get(&id)) {
+                Some(pipeline) => (200, pipeline.clone()),
+                None => not_found(),
+            },
+            ("GET", ["pipelines", _, "jobs"]) => {
+                let Some(pipeline) = id(1).filter(|id| self.pipelines.contains_key(id)) else {
+                    return not_found();
+                };
+                (
+                    200,
+                    Value::Array(
+                        self.jobs
+                            .iter()
+                            .rev()
+                            .filter(|job| job["pipeline"]["id"].as_u64() == Some(pipeline))
+                            .filter(|job| !manual || job["status"] == "manual")
+                            .cloned()
+                            .collect(),
+                    ),
+                )
+            }
+            ("POST", ["jobs", _, "play"]) => {
+                let Some(job) = id(1).and_then(|id| {
+                    self.jobs
+                        .iter_mut()
+                        .find(|job| job["id"].as_u64() == Some(id))
+                }) else {
+                    return not_found();
+                };
+                if job["status"] != "manual" {
+                    return (400, json!({ "message": "400 Unplayable Job" }));
+                }
+                job["status"] = json!("pending");
+                let played = job["id"].as_u64().unwrap_or(0);
+                self.played.push(played);
+                (200, job.clone())
+            }
+            ("POST", ["deployments", _, "approval"]) => {
+                if let Some((status, message)) = self.refuse {
+                    return (status, json!({ "message": message }));
+                }
+                let Some(found) = id(1) else {
+                    return not_found();
+                };
+                self.approvals.push((found, body.clone()));
+                let Some(deployment) = self.deployment_mut(found) else {
+                    return not_found();
+                };
+                if deployment["approval_summary"].is_null() {
+                    return not_found();
+                }
+                let approved = body["status"] == "approved";
+                let rule = &mut deployment["approval_summary"]["rules"][0];
+                let required = rule["required_approvals"].as_u64().unwrap_or(1);
+                if let Some(approvals) = rule["deployment_approvals"].as_array_mut() {
+                    approvals.push(json!({
+                        "user": { "id": 7, "username": LOGIN },
+                        "status": body["status"],
+                        "comment": body["comment"],
+                    }));
+                }
+                let given = rule["deployment_approvals"]
+                    .as_array()
+                    .map_or(0, |approvals| {
+                        approvals
+                            .iter()
+                            .filter(|approval| approval["status"] == "approved")
+                            .count() as u64
+                    });
+                if !approved {
+                    deployment["status"] = json!("canceled");
+                } else if given >= required {
+                    deployment["status"] = json!("created");
+                }
+                (
+                    201,
+                    json!({ "user": { "username": LOGIN }, "status": body["status"], "comment": body["comment"] }),
+                )
+            }
+            _ => not_found(),
+        }
+    }
+
+    fn deployment(&self, id: Option<u64>) -> Option<&Value> {
+        let id = id?;
+        self.deployments
+            .iter()
+            .find(|deployment| deployment["id"].as_u64() == Some(id))
+    }
+
+    fn deployment_mut(&mut self, id: u64) -> Option<&mut Value> {
+        self.deployments
+            .iter_mut()
+            .find(|deployment| deployment["id"].as_u64() == Some(id))
     }
 }
 

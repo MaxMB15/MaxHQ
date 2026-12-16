@@ -19,6 +19,12 @@
 //! then publishes a [`RunReview`] in the gate's place, which follows the
 //! run until it ends and a while after. A client from before it skips the
 //! review and never offers the buttons.
+//!
+//! Since [`crate::message::FORGE_GATES_SINCE`] the watch reads GitLab too:
+//! a deployment held for approval at a protected environment is an
+//! [`GateKind::EnvironmentReview`], and a manual job a pipeline waits on a
+//! [`GateKind::ManualJob`]. A [`RunGateWatch`] then says how the device
+//! watches each GitLab it's signed in to, in [`RunGateWatch::hosts`].
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -51,6 +57,14 @@ pub const DEFAULT_FINISHED_MINUTES: u32 = 60;
 /// The longest time a run you answered stays on its card after it ends,
 /// in minutes: a week. None stays shorter than the run.
 pub const MAX_FINISHED_MINUTES: u32 = 7 * 24 * 60;
+
+/// The default age past which a GitLab pipeline's gates no longer count,
+/// in days: a week, past which its builds may be gone.
+pub const DEFAULT_PIPELINE_DAYS: u16 = 7;
+
+/// The longest age a GitLab pipeline's gates may count for, in days. 0
+/// counts them at any age.
+pub const MAX_PIPELINE_DAYS: u16 = 365;
 
 /// What holds a run for you.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
@@ -105,6 +119,29 @@ pub struct RunGate {
     pub reviewers: Vec<String>,
     /// Where you review it on the forge.
     pub url: String,
+    /// Why it waits on you but can't be answered from MaxHQ, as the forge
+    /// says, or none. Since [`crate::message::FORGE_GATES_SINCE`]; an older
+    /// `maxd` leaves it out, and one from a newer `maxd` this build can't
+    /// read reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tolerant::or_none"
+    )]
+    #[specta(type = Option<HeldBack>)]
+    pub held_back: Option<HeldBack>,
+}
+
+/// Why a gate that waits on you can't be answered from MaxHQ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HeldBack {
+    /// You started the pipeline, and the project doesn't let whoever
+    /// started a pipeline approve its deployments, so someone else has to.
+    OwnPipeline,
+    /// The project's plan has no deployment approvals, as on GitLab's Free
+    /// tier, so the deployment can't be approved until it has them.
+    NoPlan,
 }
 
 impl RunGate {
@@ -201,6 +238,40 @@ pub struct RunGateWatch {
     pub checked_at: Option<Timestamp>,
     /// What went wrong when it last looked, in the forge's words.
     pub problem: Option<String>,
+    /// How it watches each GitLab it's signed in to, by host. The fields
+    /// above are GitHub's. Since [`crate::message::FORGE_GATES_SINCE`]; an
+    /// older `maxd` leaves it out, which reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::tolerant::list"
+    )]
+    #[specta(type = Vec<HostWatch>)]
+    pub hosts: Vec<HostWatch>,
+}
+
+/// How a device watches one GitLab, which its sign-in there reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct HostWatch {
+    /// The forge at the host.
+    pub forge: Forge,
+    /// The host, in lower case, such as `gitlab.com`.
+    pub host: String,
+    /// How the watch on it stands: watching, or off. One from a newer
+    /// `maxd` reads as unknown.
+    #[serde(deserialize_with = "crate::tolerant::or_unknown")]
+    #[specta(type = WatchState)]
+    pub state: WatchState,
+    /// Your username there.
+    pub login: Option<String>,
+    /// Whether the sign-in only reads, as one through `glab` does, so its
+    /// gates open on the forge and can't be answered here.
+    pub read_only: bool,
+    /// When it last looked for the projects you may act in, none before its
+    /// first look.
+    pub checked_at: Option<Timestamp>,
+    /// What went wrong when it last looked, in the forge's words.
+    pub problem: Option<String>,
 }
 
 /// A repository a device watches for runs that wait on you.
@@ -216,6 +287,15 @@ pub struct WatchedRepo {
     pub environments: Vec<String>,
     /// Whether you muted it, so no gate of it shows.
     pub muted: bool,
+    /// Whether its manual jobs are watched too, as a GitLab project's are.
+    /// Since [`crate::message::FORGE_GATES_SINCE`]; left out, false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub manual_jobs: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// How a device watches for runs that wait on you. A `maxd` from before
@@ -251,6 +331,69 @@ pub struct RunGateSettings {
         skip_serializing_if = "is_default_finished"
     )]
     pub finished_minutes: u32,
+    /// Which of a GitLab pipeline's manual jobs wait on you. Since
+    /// [`crate::message::FORGE_GATES_SINCE`]; left out, or one from a newer
+    /// `maxd`, it reads as [`ManualJobs::Blocking`], the default.
+    #[serde(
+        default,
+        skip_serializing_if = "ManualJobs::is_default",
+        deserialize_with = "crate::tolerant::or_unknown"
+    )]
+    #[specta(type = ManualJobs)]
+    pub manual_jobs: ManualJobs,
+    /// Days a GitLab pipeline's gates count for, at most
+    /// [`MAX_PIPELINE_DAYS`]; 0 counts them at any age. An older pipeline
+    /// that still waits is left out, as one a newer commit took the place
+    /// of. Since [`crate::message::FORGE_GATES_SINCE`]; left out, it reads
+    /// as [`DEFAULT_PIPELINE_DAYS`].
+    #[serde(
+        default = "default_pipeline_days",
+        skip_serializing_if = "is_default_pipeline_days"
+    )]
+    pub pipeline_days: u16,
+    /// Whether approving a GitLab deployment starts its job too, once
+    /// GitLab has every approval it needs: GitLab itself leaves an approved
+    /// job waiting for someone to run it. Since
+    /// [`crate::message::FORGE_GATES_SINCE`]; left out, it reads as true, the
+    /// default.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub start_approved: bool,
+}
+
+/// Which of a GitLab pipeline's manual jobs wait on you.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualJobs {
+    /// Those the pipeline waits on, which GitLab calls blocking: a manual
+    /// job that may not fail. A deployment waiting for approval counts
+    /// whatever this says.
+    #[default]
+    Blocking,
+    /// Every manual job, optional ones too, such as a deploy a pipeline
+    /// that passed leaves for you to start.
+    All,
+    /// None: only deployments waiting for approval.
+    Off,
+}
+
+impl ManualJobs {
+    /// Whether it's the default, which the settings leave out.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::Blocking
+    }
+}
+
+fn default_pipeline_days() -> u16 {
+    DEFAULT_PIPELINE_DAYS
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_pipeline_days(value: &u16) -> bool {
+    *value == DEFAULT_PIPELINE_DAYS
 }
 
 fn default_every() -> u16 {
@@ -283,6 +426,9 @@ impl Default for RunGateSettings {
             muted: Vec::new(),
             phones_approve: true,
             finished_minutes: DEFAULT_FINISHED_MINUTES,
+            manual_jobs: ManualJobs::Blocking,
+            pipeline_days: DEFAULT_PIPELINE_DAYS,
+            start_approved: true,
         }
     }
 }
@@ -304,12 +450,14 @@ impl RunGateSettings {
 
     /// These settings brought into range: the time between looks within
     /// [`RUN_GATE_EVERY`], the muted repositories in lower case, sorted,
-    /// none twice and at most [`MAX_MUTED`], and a finished run's time on
-    /// its card at most [`MAX_FINISHED_MINUTES`].
+    /// none twice and at most [`MAX_MUTED`], a finished run's time on its
+    /// card at most [`MAX_FINISHED_MINUTES`], and a pipeline's days at most
+    /// [`MAX_PIPELINE_DAYS`].
     #[must_use]
     pub fn in_range(mut self) -> Self {
         self.every_seconds = self.every_seconds.clamp(RUN_GATE_EVERY.0, RUN_GATE_EVERY.1);
         self.finished_minutes = self.finished_minutes.min(MAX_FINISHED_MINUTES);
+        self.pipeline_days = self.pipeline_days.min(MAX_PIPELINE_DAYS);
         for repo in &mut self.muted {
             *repo = repo.trim().to_ascii_lowercase();
         }
@@ -360,6 +508,13 @@ pub enum GateOutcome {
     AlreadyAnswered,
     /// The run is gone, or a newer attempt of it took its place.
     Gone,
+    /// The project's plan has no deployment approvals, as on GitLab's Free
+    /// tier. Since [`crate::message::FORGE_GATES_SINCE`].
+    NotOnPlan,
+    /// A GitLab manual job you turned down: GitLab has no way to, so it
+    /// still waits there for anyone to run it, and MaxHQ no longer shows
+    /// it. Since [`crate::message::FORGE_GATES_SINCE`].
+    Left,
     /// An outcome from a newer `maxd`.
     Unknown,
 }
@@ -491,6 +646,7 @@ mod tests {
             you_may_review: true,
             reviewers: vec!["octo".into()],
             url: "https://github.com/octo/app/actions/runs/42".into(),
+            held_back: None,
         }
     }
 
@@ -572,9 +728,14 @@ mod tests {
             ],
             phones_approve: false,
             finished_minutes: u32::MAX,
+            manual_jobs: ManualJobs::All,
+            pipeline_days: u16::MAX,
+            start_approved: false,
         }
         .in_range();
         assert_eq!(settings.finished_minutes, MAX_FINISHED_MINUTES);
+        assert_eq!(settings.pipeline_days, MAX_PIPELINE_DAYS);
+        assert_eq!(settings.manual_jobs, ManualJobs::All);
         assert!(!settings.phones_approve);
         assert_eq!(settings.every_seconds, RUN_GATE_EVERY.0);
         assert_eq!(
@@ -650,6 +811,109 @@ mod tests {
         let progress = read.progress.unwrap();
         assert_eq!(progress.state, RunState::Unknown);
         assert_eq!(progress.jobs[0].state, RunState::Unknown);
+    }
+
+    #[test]
+    fn gitlab_settings_are_left_out_at_their_defaults_and_read_back() {
+        let settings: RunGateSettings =
+            serde_json::from_value(json!({ "every_seconds": 60 })).unwrap();
+        assert_eq!(settings.manual_jobs, ManualJobs::Blocking);
+        assert_eq!(settings.pipeline_days, DEFAULT_PIPELINE_DAYS);
+        assert!(settings.start_approved, "an approved job starts by default");
+        assert_eq!(
+            serde_json::to_value(RunGateSettings::default()).unwrap(),
+            json!({ "every_seconds": 60 })
+        );
+        let changed = RunGateSettings {
+            manual_jobs: ManualJobs::Off,
+            pipeline_days: 0,
+            start_approved: false,
+            ..RunGateSettings::default()
+        };
+        let wire = serde_json::to_value(&changed).unwrap();
+        assert_eq!(wire["manual_jobs"], json!("off"));
+        assert_eq!(wire["pipeline_days"], json!(0));
+        assert_eq!(wire["start_approved"], json!(false));
+        assert_eq!(
+            serde_json::from_value::<RunGateSettings>(wire).unwrap(),
+            changed
+        );
+        // A choice from a newer `maxd` reads as the default.
+        let newer: RunGateSettings =
+            serde_json::from_value(json!({ "every_seconds": 60, "manual_jobs": "protected" }))
+                .unwrap();
+        assert_eq!(newer.manual_jobs, ManualJobs::Blocking);
+    }
+
+    #[test]
+    fn a_gitlab_gate_and_watch_read_back_and_older_ones_read_without_them() {
+        let mut held = gate();
+        held.forge = Forge::Gitlab;
+        held.host = "gitlab.com".into();
+        held.kind = GateKind::ManualJob;
+        held.held_back = Some(HeldBack::NoPlan);
+        let wire = serde_json::to_value(&held).unwrap();
+        assert_eq!(wire["held_back"], json!("no_plan"));
+        assert_eq!(
+            serde_json::from_value::<RunGate>(wire.clone()).unwrap(),
+            held
+        );
+        let mut newer = wire;
+        newer["held_back"] = json!("frozen");
+        assert_eq!(
+            serde_json::from_value::<RunGate>(newer).unwrap().held_back,
+            None
+        );
+        let older = serde_json::to_value(gate()).unwrap();
+        assert!(older.get("held_back").is_none());
+
+        let watch: RunGateWatch = serde_json::from_value(json!({
+            "device": DEVICE,
+            "state": "no_app",
+            "login": null,
+            "repos": [{
+                "forge": "gitlab",
+                "host": "gitlab.com",
+                "repo": "group/app",
+                "environments": [],
+                "muted": false,
+                "manual_jobs": true,
+            }],
+            "not_granted": [],
+            "checked_at": null,
+            "problem": null,
+            "hosts": [
+                {
+                    "forge": "gitlab",
+                    "host": "gitlab.com",
+                    "state": "watching",
+                    "login": "octo",
+                    "read_only": false,
+                    "checked_at": 5,
+                    "problem": null,
+                },
+                { "forge": "gitlab", "host": 7 },
+            ],
+        }))
+        .unwrap();
+        assert_eq!(watch.hosts.len(), 1, "a host it can't read is left out");
+        assert_eq!(watch.hosts[0].state, WatchState::Watching);
+        assert!(watch.repos[0].manual_jobs);
+        let before: RunGateWatch = serde_json::from_value(json!({
+            "device": DEVICE,
+            "state": "watching",
+            "login": "octo",
+            "repos": [],
+            "not_granted": [],
+            "checked_at": null,
+            "problem": null,
+        }))
+        .unwrap();
+        assert!(before.hosts.is_empty());
+        assert!(serde_json::to_value(&before)
+            .unwrap()
+            .get("hosts")
+            .is_none());
     }
 
     #[test]

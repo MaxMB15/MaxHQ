@@ -289,6 +289,18 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "FINISHED_MINUTES_MAX",
             maxhq_protocol::run_gates::MAX_FINISHED_MINUTES,
         )
+        .constant(
+            "FORGE_GATES_SINCE",
+            maxhq_protocol::message::FORGE_GATES_SINCE,
+        )
+        .constant(
+            "PIPELINE_DAYS_DEFAULT",
+            maxhq_protocol::run_gates::DEFAULT_PIPELINE_DAYS,
+        )
+        .constant(
+            "PIPELINE_DAYS_MAX",
+            maxhq_protocol::run_gates::MAX_PIPELINE_DAYS,
+        )
         .constant("GITLAB_SINCE", maxhq_protocol::message::GITLAB_SINCE)
         .constant(
             "GITLAB_DEFAULTS",

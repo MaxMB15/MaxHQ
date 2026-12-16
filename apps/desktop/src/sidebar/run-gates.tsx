@@ -5,15 +5,17 @@
 // release held at its signing step: one row for each, oldest first, under
 // the programs asking to get in. A row opens its card in place, with what
 // the run is, what it waits on, how long it has waited, a link that opens
-// the run on GitHub, and Approve and Reject where the watching device
-// answers as you. Each asks first, in a second step on the card that names
-// the environment and the jobs and takes an optional comment, unless
+// the run on its forge, and Approve and Reject where the watching device
+// answers as you: on GitLab a manual job is run or left instead. Each asks
+// first, in a second step on the card that names the environment and the
+// jobs and takes an optional comment where the forge keeps one, unless
 // Settings say this Mac shouldn't. The bell and a click on a notification
 // open a card here too.
 //
-// Once GitHub takes an answer, the gate's row gives way to its review in
-// the same place: who answered and when, and the run's jobs as they move,
-// until a while after the run ends. Hidden when nothing waits or follows.
+// Once the forge takes an answer, the gate's row gives way to its review
+// in the same place: who answered and when, and the run's jobs as they
+// move, until a while after the run ends. Hidden when nothing waits or
+// follows.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -41,20 +43,15 @@ import {
 	answerHeading,
 	answerResult,
 	answerRisk,
+	answerWords,
 	COMMENT_MAX,
 	commentToSend,
-	GATE_ANSWER_WORDS as WORDS,
 	openRunReviews,
 	runReviewCard,
 	type RunReviewCard,
 	unanswerableNote,
 } from "@maxhq/shared/run-gates/answer";
-import {
-	openRunGates,
-	reviewOnForgeLabel,
-	runGateCard,
-	type RunGateCard,
-} from "@maxhq/shared/run-gates/gates";
+import { openRunGates, runGateCard, type RunGateCard } from "@maxhq/shared/run-gates/gates";
 import { formatAgoShort } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -82,7 +79,7 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 	</div>
 );
 
-/** The link that opens the run on GitHub. */
+/** The link that opens the run on its forge. */
 const ForgeLink = ({ url, label }: { url: string; label: string }) => (
 	<a href={url} target="_blank" rel="noreferrer" className={QUIET}>
 		{label}
@@ -94,8 +91,8 @@ const ForgeLink = ({ url, label }: { url: string; label: string }) => (
 type Answering = { readonly answer: GateAnswer; readonly sending: boolean };
 
 /**
- * The second step: what answering does, an optional comment, and the
- * button that sends it.
+ * The second step: what answering does, an optional comment where the
+ * forge keeps one, and the button that sends it.
  */
 const Step = ({
 	card,
@@ -112,6 +109,7 @@ const Step = ({
 	const [comment, setComment] = useState("");
 	const field = useId();
 	const approve = answering.answer === "approve";
+	const WORDS = answerWords(card);
 	return (
 		<form
 			aria-label={answerHeading(card, answering.answer)}
@@ -125,20 +123,24 @@ const Step = ({
 			<p className={approve ? "text-status-connecting-text" : "text-secondary-foreground"}>
 				{answerRisk(card, answering.answer)}
 			</p>
-			<label htmlFor={field} className="text-muted-foreground">
-				{WORDS.comment}
-			</label>
-			<textarea
-				id={field}
-				value={comment}
-				maxLength={COMMENT_MAX}
-				rows={2}
-				placeholder={WORDS.commentPlaceholder}
-				disabled={answering.sending}
-				onChange={(event) => setComment(event.target.value)}
-				className="min-h-[44px] resize-y rounded-[5px] border border-input bg-background px-2 py-1 text-[11.5px] text-foreground outline-none focus:border-ring"
-			/>
-			<p className="text-[11px] text-muted-foreground">{WORDS.publicNote}</p>
+			{WORDS.takesComment ? (
+				<>
+					<label htmlFor={field} className="text-muted-foreground">
+						{WORDS.comment}
+					</label>
+					<textarea
+						id={field}
+						value={comment}
+						maxLength={COMMENT_MAX}
+						rows={2}
+						placeholder={WORDS.commentPlaceholder}
+						disabled={answering.sending}
+						onChange={(event) => setComment(event.target.value)}
+						className="min-h-[44px] resize-y rounded-[5px] border border-input bg-background px-2 py-1 text-[11.5px] text-foreground outline-none focus:border-ring"
+					/>
+					<p className="text-[11px] text-muted-foreground">{WORDS.publicNote}</p>
+				</>
+			) : null}
 			<div className="flex items-center justify-end gap-2">
 				<button
 					type="button"
@@ -182,18 +184,19 @@ const Card = ({
 	const { confirm } = useApprovalPrefs();
 	const [answering, setAnswering] = useState<Answering | null>(null);
 	const [failure, setFailure] = useState<string | null>(null);
-	const workflow = card.file ? `${card.workflow} · ${card.file}` : card.workflow;
 	const canAnswer = answerable(view, gate);
 	const why = unanswerableNote(view, gate);
+	const WORDS = answerWords(card);
 
 	const send = async (answer: GateAnswer, comment: string) => {
 		setAnswering({ answer, sending: true });
 		setFailure(null);
 		const said = answerResult(
-			await source.answerRunGate(gate.id, answer, commentToSend(comment))
+			await source.answerRunGate(gate.id, answer, commentToSend(comment)),
+			gate
 		);
-		// Once GitHub takes it, the gate leaves and its review takes this
-		// place; only a refusal stays to be read.
+		// Once the forge takes it, the gate leaves and its review takes
+		// this place; only a refusal stays to be read.
 		if (!said.ok) setFailure(said.text);
 		setAnswering(null);
 	};
@@ -214,10 +217,7 @@ const Card = ({
 				<Fact label={t("Repository")}>
 					{card.project ? `${card.project} · ${card.repo}` : card.repo}
 				</Fact>
-				<Fact label={t("Workflow")}>
-					{workflow}
-					<span className="text-muted-foreground"> · {card.run}</span>
-				</Fact>
+				<Fact label={card.runLabel}>{card.runLine}</Fact>
 				{card.startedBy ? <Fact label={t("Started by")}>{card.startedBy}</Fact> : null}
 				<Fact label={card.ref ? t("Ref") : t("Commit")}>
 					{card.ref ? (
@@ -226,7 +226,7 @@ const Card = ({
 					<code className="font-mono text-[11px]">{card.sha}</code>
 					{card.commitTitle ? <span> {card.commitTitle}</span> : null}
 				</Fact>
-				<Fact label={t("Environment")}>
+				<Fact label={card.gateLabel}>
 					<span className="font-medium text-foreground">{card.environment}</span>
 					{card.reviewers ? (
 						<span className="text-muted-foreground">
@@ -263,7 +263,7 @@ const Card = ({
 				/>
 			) : (
 				<div className="mt-2 flex items-center gap-2">
-					<ForgeLink url={card.url} label={reviewOnForgeLabel()} />
+					<ForgeLink url={card.url} label={card.forgeLink} />
 					{canAnswer ? (
 						<>
 							<span className="flex-1" />
@@ -374,7 +374,7 @@ const ReviewCard = ({ card, cardId }: { card: RunReviewCard; cardId: string }) =
 				</ul>
 			) : null}
 			<div className="mt-2 flex items-center gap-2">
-				<ForgeLink url={card.url} label={t("Open on GitHub")} />
+				<ForgeLink url={card.url} label={card.forgeLink} />
 			</div>
 		</div>
 	);

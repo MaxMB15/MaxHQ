@@ -26,6 +26,8 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// What the fake answers with, and what it was asked.
 #[derive(Default)]
 struct State {
+    /// The forge it stands for, GitHub unless a test says otherwise.
+    gitlab: bool,
     reach: Reach,
     /// The environments that name you, by repo key.
     environments: HashMap<String, Vec<String>>,
@@ -59,23 +61,38 @@ impl FakeGates {
 }
 
 impl GateSource for FakeGates {
-    fn reach(&self) -> BoxFuture<'_, Reach> {
-        let reach = self.state().reach.clone();
-        Box::pin(async move { reach })
+    fn forge(&self) -> Forge {
+        if self.state().gitlab {
+            Forge::Gitlab
+        } else {
+            Forge::Github
+        }
     }
 
-    fn environments<'a>(
+    fn reach(&self) -> BoxFuture<'_, Vec<Reach>> {
+        let reach = Reach {
+            host: self.forge().host().into(),
+            ..self.state().reach.clone()
+        };
+        Box::pin(async move { vec![reach] })
+    }
+
+    fn sweep<'a>(
         &'a self,
         repo: &'a RepoRef,
         _login: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<String>, ForgeError>> {
+    ) -> BoxFuture<'a, Result<Option<Found>, ForgeError>> {
         let mut state = self.state();
         state.calls.push(format!("environments {}", repo.key()));
         let found = state
             .environments
             .get(&repo.key())
             .cloned()
-            .unwrap_or_default();
+            .filter(|environments| !environments.is_empty())
+            .map(|environments| Found {
+                environments,
+                manual_jobs: false,
+            });
         Box::pin(async move { Ok(found) })
     }
 
@@ -122,6 +139,7 @@ impl GateSource for FakeGates {
         &'a self,
         _repo: &'a RepoRef,
         run: &'a GateRun,
+        _kind: GateKind,
         environment: &'a str,
         answer: GateAnswer,
         comment: &'a str,
@@ -193,6 +211,7 @@ fn signed_in(repos: &[&str]) -> Reach {
         login: Some(LOGIN.into()),
         repos: repos.iter().map(|path| repo(path)).collect(),
         not_granted: Vec::new(),
+        ..Reach::default()
     }
 }
 
@@ -230,6 +249,7 @@ fn held(environment: &str, for_you: bool) -> Held {
         job_count: 2,
         since: Some(Timestamp(NOW.0 - 60_000)),
         url: "https://github.com/octo/app/actions/runs/42".into(),
+        held_back: None,
     }
 }
 
@@ -883,4 +903,124 @@ fn how_often_follows_the_settings_within_range() {
     }
     .in_range();
     assert_eq!(settings.every_seconds, 15);
+}
+
+/// A GitLab beside GitHub: gitlab.com, where you're signed in as octo and
+/// group/app's deploy waits on you.
+fn gitlab_source() -> Arc<FakeGates> {
+    let source = Arc::new(FakeGates::default());
+    {
+        let mut state = source.state();
+        state.gitlab = true;
+        state.reach = Reach {
+            reader: true,
+            asks_runs: Some(true),
+            login: Some(LOGIN.into()),
+            repos: vec![repo("https://gitlab.com/group/app.git")],
+            ..Reach::default()
+        };
+        state
+            .environments
+            .insert("group/app".into(), vec!["production".into()]);
+        state
+            .waiting
+            .insert("group/app".into(), ("g1".into(), vec![waiting(77, "t1")]));
+        state.held.insert(
+            77,
+            vec![Held {
+                kind: GateKind::ManualJob,
+                environment: "deploy".into(),
+                ..held("production", true)
+            }],
+        );
+    }
+    source
+}
+
+#[tokio::test]
+async fn each_forge_is_watched_on_its_own_and_answered_by_its_own_source() {
+    let mut rig = Rig::new();
+    rig.wait_on("octo/app", "e1", vec![waiting(42, "t1")]);
+    rig.source
+        .state()
+        .held
+        .insert(42, vec![held("macos-signing", true)]);
+    let gitlab = gitlab_source();
+    rig.watcher = Watcher::with_sources(
+        rig.hub.clone(),
+        rig.db.clone(),
+        vec![rig.source.clone(), gitlab.clone()],
+    );
+    rig.watcher.look(NOW).await;
+    let gates = rig.gates();
+    let forges: Vec<(Forge, &str)> = gates
+        .iter()
+        .map(|gate| (gate.forge, gate.environment.as_str()))
+        .collect();
+    assert_eq!(
+        forges,
+        [(Forge::Gitlab, "deploy"), (Forge::Github, "macos-signing")]
+    );
+    let watch = rig.watch();
+    assert_eq!(watch.state, WatchState::Watching);
+    assert_eq!(watch.hosts.len(), 1);
+    assert_eq!(watch.hosts[0].host, "gitlab.com");
+    assert_eq!(watch.hosts[0].state, WatchState::Watching);
+    assert_eq!(watch.repos.len(), 2);
+
+    // An answer goes to the gate's own forge.
+    let manual = gates[0].id;
+    rig.source.calls();
+    gitlab.calls();
+    let said = rig
+        .answer(manual, GateAnswer::Approve, "", Asker::App)
+        .await;
+    assert_eq!(said, outcome(GateOutcome::Approved));
+    assert!(rig.source.calls().is_empty());
+    assert_eq!(gitlab.calls(), [r#"answer 77 deploy Approve """#]);
+
+    // Signed out of GitHub, GitLab's watch goes on.
+    rig.source.state().reach.login = None;
+    gitlab
+        .state()
+        .held
+        .insert(77, vec![held("production", true)]);
+    gitlab
+        .state()
+        .waiting
+        .insert("group/app".into(), ("g2".into(), vec![waiting(77, "t2")]));
+    rig.watcher.look(NOW.after(MINUTE)).await;
+    let gates = rig.gates();
+    assert_eq!(gates.len(), 1);
+    assert_eq!(gates[0].forge, Forge::Gitlab);
+    let watch = rig.watch();
+    assert_eq!(watch.state, WatchState::Off);
+    assert_eq!(watch.hosts[0].state, WatchState::Watching);
+}
+
+#[tokio::test]
+async fn a_manual_job_turned_down_is_left_with_no_review() {
+    let mut rig = Rig::new();
+    let gitlab = gitlab_source();
+    rig.watcher = Watcher::with_sources(
+        rig.hub.clone(),
+        rig.db.clone(),
+        vec![rig.source.clone(), gitlab.clone()],
+    );
+    rig.watcher.look(NOW).await;
+    let gate = rig.gates().remove(0);
+    let said = rig
+        .answer(gate.id, GateAnswer::Reject, "", Asker::App)
+        .await;
+    assert_eq!(said, outcome(GateOutcome::Left));
+    assert!(rig.gates().is_empty());
+    assert!(rig.review(gate.id).is_none());
+    // The list still has it; it stays off, and isn't pushed again.
+    rig.watcher.look(NOW.after(MINUTE)).await;
+    assert!(rig.gates().is_empty());
+    assert_eq!(
+        rig.logged(),
+        (1, 2),
+        "its push and the note that you left it"
+    );
 }
