@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Activity, Delta, TimelineUpdate } from "../bindings";
+import type { Activity, Delta, TimelineItem, TimelineUpdate } from "../bindings";
 
 import { isLocalAccount } from "../status/agent-kind";
 import { agentConnection, type ConnectionLook } from "../status/connection";
@@ -744,5 +744,36 @@ describe("mock source ACP agents", () => {
 				reason: "Agents of Gemini are still running. Stop them first.",
 			},
 		});
+	});
+});
+
+describe("forking an agent", () => {
+	it("copies the conversation up to the turn and leaves the agent alone", async () => {
+		const mock = source();
+		const { entities } = await mock.snapshot();
+		const from = entities.find(
+			(e) => e.entity === "agent" && e.vendor === "claude" && !e.parent && e.title
+		);
+		if (from?.entity !== "agent") throw new Error("no agent to fork");
+		const shown = async (agent: string) => {
+			let items: TimelineItem[] = [];
+			const close = await mock.openTimeline(agent, (update) => {
+				if (update.type === "reset") items = update.items;
+			});
+			close();
+			return items;
+		};
+		const before = await shown(from.id);
+		const turns = [...new Set(before.flatMap((item) => item.turn ?? []))];
+		const turn = turns[0]!;
+		const id = await mock.forkAgent(from.id, turn);
+		if (!id) throw new Error("no fork");
+
+		const copy = await shown(id);
+		expect(copy.at(-1)).toMatchObject({ kind: "fork", from: from.id, title: from.title });
+		expect(copy.at(-2)?.turn).toBe(turn);
+		expect(copy.every((item) => item.agent === id)).toBe(true);
+		expect(await shown(from.id)).toEqual(before);
+		await expect(mock.forkAgent(from.id, "elsewhere")).rejects.toThrow("that turn");
 	});
 });

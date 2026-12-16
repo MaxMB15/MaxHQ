@@ -414,6 +414,9 @@ impl Manager {
                     let thread = agent.vendor_session_id.clone().unwrap_or_default();
                     self.held.insert(id, Held::new(agent, *info, thread));
                     self.timeline_mut(id);
+                    if let Some(fork) = self.forks.remove(key) {
+                        self.take_fork(id, *key, fork);
+                    }
                     self.save(id);
                     self.publish(id);
                 }
@@ -855,6 +858,7 @@ impl Manager {
             _ => outcome,
         };
         self.pending.remove(&key);
+        self.forks.remove(&key);
         self.finish(key, Outcome::Action(outcome));
     }
 

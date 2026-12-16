@@ -21,7 +21,7 @@ use maxhq_hold::{Holds, Writer};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::find::PathMatch;
-use maxhq_protocol::guest::{FolderScan, WatchedHolder, Worktree};
+use maxhq_protocol::guest::{FolderScan, SessionFork, WatchedHolder, Worktree};
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttachmentId, BootId, ProjectId, SessionId, WorkspaceId,
 };
@@ -205,6 +205,16 @@ pub trait HolderPlaces: Send + Sync + 'static {
         ask: ChangesAsk,
     ) -> BoxFuture<Result<ChangesRead, String>> {
         let _ = (workspace, cwd, ask);
+        Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
+    }
+    /// Has a workspace's guest copy a Claude session up to one of its
+    /// turns.
+    fn fork_session(
+        &self,
+        workspace: WorkspaceId,
+        fork: SessionFork,
+    ) -> BoxFuture<Result<(), String>> {
+        let _ = (workspace, fork);
         Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
     }
     /// Has a workspace's guest list the processes in `holder`'s tree, for

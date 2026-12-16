@@ -40,7 +40,7 @@ impl AcpSession {
     pub(super) fn action(&mut self, action: Action, fx: &mut Effects) {
         let now = Timestamp::now();
         match action {
-            Action::Start { key, .. } | Action::Adopt { key, .. } => {
+            Action::Start { key, .. } | Action::Adopt { key, .. } | Action::Fork { key, .. } => {
                 let reason = format!(
                     "A {} process runs one agent, so it can't start another.",
                     self.flavor.name()

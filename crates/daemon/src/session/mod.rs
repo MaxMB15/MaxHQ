@@ -28,6 +28,7 @@ mod dispatcher_guide;
 mod drivers;
 mod finds;
 mod folders;
+mod fork;
 mod held;
 mod hidden;
 pub mod holders;
@@ -697,6 +698,12 @@ enum Input {
         session: SessionId,
         done: Option<crate::drive::JobDone>,
     },
+    /// A conversation to fork was read, and a Claude one copied, or it
+    /// couldn't be.
+    Forked {
+        key: IdempotencyKey,
+        result: Result<Box<fork::Ready>, String>,
+    },
     /// Something came back for the agent tools.
     Agents(Box<agent_tools::Later>),
     /// Something came back for the actions agents asked you to do.
@@ -932,6 +939,9 @@ struct Manager {
 
     /// Actions whose agent the manager creates once they finish.
     pending: HashMap<IdempotencyKey, Pending>,
+    /// What each Codex agent being forked starts with, until its thread
+    /// is copied.
+    forks: HashMap<IdempotencyKey, fork::Forking>,
     /// Actions the manager sent on its own.
     internal: HashMap<IdempotencyKey, Internal>,
     /// Actions that run once another finishes.
@@ -1066,6 +1076,7 @@ impl Manager {
             attention: HashMap::new(),
             answers: HashMap::new(),
             pending: HashMap::new(),
+            forks: HashMap::new(),
             internal: HashMap::new(),
             followups: HashMap::new(),
             answering: HashMap::new(),
@@ -1327,6 +1338,7 @@ impl Manager {
                     self.finish(key, Outcome::Action(outcome));
                 }
             }
+            Input::Forked { key, result } => self.forked(key, result),
             Input::Staged { key, result } => {
                 let outcome = match result {
                     Ok(attachment) => {

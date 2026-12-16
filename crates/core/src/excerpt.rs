@@ -608,6 +608,7 @@ fn steps_of(body: &ItemBody, status: ItemStatus) -> Vec<String> {
                 name(to_vendor, *to_local)
             ))
         }
+        ItemBody::Fork { title, .. } => line(format!("Forked from \"{title}\" here.")),
         ItemBody::NewSession => line("Started a fresh session for a task's run.".to_owned()),
         ItemBody::Action { ask, end, .. } => {
             let how = match end.as_deref().map(|end| end.state) {

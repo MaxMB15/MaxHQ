@@ -29,7 +29,7 @@ use maxhq_protocol::state::Seq;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
     AttachmentRef, ItemBody, ItemId, ItemStatus, TextField, TimelineEvent, TimelineItem,
-    TimelineUpdate,
+    TimelineUpdate, TurnId,
 };
 use tracing::warn;
 
@@ -386,13 +386,20 @@ impl Timeline {
             disk.clear();
         }
         let mut placed: HashSet<ItemId> = order.iter().map(|(item, _)| item.id.clone()).collect();
+        // The vendor's history can name an earlier turn's items anew, as
+        // Codex's does your messages, so the whole turn counts.
+        let before: HashSet<TurnId> = order
+            .iter()
+            .filter_map(|(item, _)| item.turn.clone())
+            .collect();
         let live_at: HashMap<ItemId, usize> = live
             .iter()
             .enumerate()
             .filter_map(|(at, item)| Some((item.as_ref()?.id.clone(), at)))
             .collect();
         for item in items {
-            if !placed.insert(item.id.clone()) {
+            let earlier = item.turn.as_ref().is_some_and(|turn| before.contains(turn));
+            if earlier || !placed.insert(item.id.clone()) {
                 continue;
             }
             match live_at.get(&item.id).and_then(|at| live[*at].take()) {
@@ -730,13 +737,14 @@ impl Timeline {
 }
 
 /// Whether an item stays in memory: it may still change, it's a message
-/// with pills, which the read tool's checks look through, or a picture in
-/// it waits for its preview.
+/// with pills, which the read tool's checks look through, or a fork's line,
+/// where those checks stop, or a picture in it waits for its preview.
 fn stays(item: &TimelineItem) -> bool {
     matches!(
         item.status,
         ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
     ) || matches!(&item.body, ItemBody::UserMessage { refs, .. } if !refs.is_empty())
+        || matches!(item.body, ItemBody::Fork { .. })
         || images(&item.body)
             .iter()
             .any(|image| image.thumbnail.is_none())
@@ -1117,6 +1125,27 @@ pub(crate) mod tests {
         assert_eq!(texts(&again.newest(10).0), ["hi", "live", "read"]);
         again.replace_history(Vec::new());
         assert_eq!(texts(&again.newest(10).0), ["hi", "live"]);
+    }
+
+    #[test]
+    fn a_history_that_renames_an_earlier_turns_items_shows_none_of_them() {
+        let of = |turn: &str, mut item: TimelineItem| {
+            item.turn = Some(TurnId(turn.into()));
+            item
+        };
+        let mut timeline = Timeline::new(0);
+        timeline.thaw(vec![
+            of("t1", message("local:1", "hi", ItemStatus::Completed)),
+            message("fork", "forked here", ItemStatus::Completed),
+        ]);
+        timeline.replace_history(vec![
+            of("t1", message("codex:1", "hi", ItemStatus::Completed)),
+            of("t2", message("codex:2", "go on", ItemStatus::Completed)),
+        ]);
+        assert_eq!(
+            texts(&timeline.newest(10).0),
+            ["hi", "forked here", "go on"]
+        );
     }
 
     #[test]

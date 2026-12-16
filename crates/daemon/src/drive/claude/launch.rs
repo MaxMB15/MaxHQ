@@ -127,7 +127,7 @@ pub(super) struct Host {
 impl Host {
     /// What `maxd`'s own process gives, with `entrypoint` as the name the
     /// CLI gives for the app running it.
-    fn here(entrypoint: String) -> Self {
+    pub(super) fn here(entrypoint: String) -> Self {
         let home = maxhq_os::home::home_dir();
         let path = env::var_os("PATH");
         let user = env::var_os("USER");
@@ -317,7 +317,7 @@ pub fn same_server(then: &ServerLogin, now: &ServerLogin, model: Option<&str>) -
 /// `host`'s `claude` with `args` in `cwd`, under `login`'s folder and
 /// with the variables MaxHQ sets and scrubs. `model` is the model a local
 /// agent runs.
-fn under(
+pub(super) fn under(
     host: &Host,
     login: &Login,
     args: Vec<OsString>,

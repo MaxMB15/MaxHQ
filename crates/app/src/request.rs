@@ -52,7 +52,7 @@ use maxhq_protocol::state::{Entity, EntityKey, Snapshot, ToolKind, ToolPlace};
 use maxhq_protocol::tasks::{FunnelState, HookAddress, Run, Task, TaskDelivery};
 use maxhq_protocol::terminal::TerminalKind;
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{FindAt, ItemId, TimelineFind};
+use maxhq_protocol::timeline::{FindAt, ItemId, TimelineFind, TurnId};
 use maxhq_protocol::usage_days::UsageDayList;
 use maxhq_protocol::workflow::{NodeDetail, RunKey};
 use maxhq_protocol::ClientMessage;
@@ -205,6 +205,12 @@ pub enum Request {
     /// Reads what changed in an agent's checkout, on the device the agent
     /// runs on. Null when the device's `maxd` is too old to.
     ReadChanges { agent: AgentId, ask: ChangesAsk },
+    /// Starts a new agent that has `agent`'s conversation up to the end of
+    /// `turn`, on the same device and in the same folder, and gives its ID.
+    /// `agent` stays as it is. The turn has to have ended, and a message of
+    /// yours has to have started it. Null when the device's `maxd` is too
+    /// old to.
+    ForkAgent { agent: AgentId, turn: TurnId },
     /// Looks up pull requests and issues in the repo of an agent's folder
     /// for the `#` menu, or in `repo`, "owner/name" or a GitLab project's
     /// path on `host`, such as one a pasted link names. A query of digits
@@ -1212,6 +1218,7 @@ pub enum Response {
     TakeOver(ActionOutcome),
     FindPaths(Vec<PathMatch>),
     ReadChanges(Option<ChangesRead>),
+    ForkAgent(Option<AgentId>),
     FindGitItems(GitItemSearch),
     ExcerptAgent(AgentExcerpt),
     FindInTimeline(TimelineFind),
@@ -1461,6 +1468,7 @@ impl Request {
             Self::TakeOver { .. } => "take_over",
             Self::FindPaths { .. } => "find_paths",
             Self::ReadChanges { .. } => "read_changes",
+            Self::ForkAgent { .. } => "fork_agent",
             Self::FindGitItems { .. } => "find_git_items",
             Self::ExcerptAgent { .. } => "excerpt_agent",
             Self::FindInTimeline { .. } => "find_in_timeline",
@@ -1706,6 +1714,7 @@ impl Response {
             Self::TakeOver(_) => "take_over",
             Self::FindPaths(_) => "find_paths",
             Self::ReadChanges(_) => "read_changes",
+            Self::ForkAgent(_) => "fork_agent",
             Self::FindGitItems(_) => "find_git_items",
             Self::ExcerptAgent(_) => "excerpt_agent",
             Self::FindInTimeline(_) => "find_in_timeline",
@@ -2076,6 +2085,14 @@ impl<C: Connector> App<C> {
                 match devices.act(action).await? {
                     ActionOutcome::Paths { matches } => Response::FindPaths(matches),
                     other => return Err(lookup_failed(other)),
+                }
+            }
+            Request::ForkAgent { agent, turn } => {
+                let action = ClientMessage::ForkAgent { key, agent, turn };
+                match devices.act_unless_old(action).await? {
+                    None => Response::ForkAgent(None),
+                    Some(ActionOutcome::Started { agent }) => Response::ForkAgent(Some(agent)),
+                    Some(other) => return Err(lookup_failed(other)),
                 }
             }
             Request::ReadChanges { agent, ask } => {
@@ -4166,6 +4183,7 @@ mod tests {
                 "agent": a,
                 "ask": {"of": {"kind": "uncommitted"}, "part": {"kind": "files"}, "trusted": null},
             }),
+            json!({"kind": "fork_agent", "agent": a, "turn": "claude:0199a7c2"}),
             json!({
                 "kind": "open_pull",
                 "agent": a,
@@ -5442,7 +5460,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 187);
+        assert_eq!(kinds.len() + mac_only.len(), 188);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

@@ -19,8 +19,8 @@ use maxhq_hold::RunAs;
 use maxhq_protocol::changes::ChangesAsk;
 use maxhq_protocol::frame::EncodeError;
 use maxhq_protocol::guest::{
-    GuestLaunch, GuestToHost, HolderEvent, HostToGuest, TokenReply, TokenWant, WatchedHolder,
-    GUEST_PROTOCOL_VERSION, MAX_HISTORIES, MAX_HOLDER_CONNECTIONS,
+    GuestLaunch, GuestToHost, HolderEvent, HostToGuest, SessionFork, TokenReply, TokenWant,
+    WatchedHolder, GUEST_PROTOCOL_VERSION, MAX_HISTORIES, MAX_HOLDER_CONNECTIONS,
 };
 use maxhq_protocol::ids::{AgentId, BootId, SessionId, TransferId};
 use maxhq_protocol::model::Vendor;
@@ -36,7 +36,7 @@ use super::wire::{
 };
 use super::{lease, login_env, worktree, Files, Tunnels};
 use crate::changes;
-use crate::drive::claude::own_mcp;
+use crate::drive::claude::{self, own_mcp};
 use crate::folder_trust;
 use crate::guestlink::wire::{self, Abort, Outbox, Read, ReadError, Reader, SendError, TokenRate};
 use crate::ports::{processes, Procfs, Scanner};
@@ -502,6 +502,7 @@ impl Relay {
             } => self.worktree(req, branch, base),
             HostToGuest::FindPaths { req, cwd, query } => self.find_paths(req, cwd, query),
             HostToGuest::ReadChanges { req, cwd, ask } => self.read_changes(req, cwd, ask),
+            HostToGuest::ForkSession { req, fork } => self.fork_session(req, fork),
             HostToGuest::ListProcesses { req, holder } => self.processes(req, holder),
             HostToGuest::SignalProcess {
                 req,
@@ -872,6 +873,26 @@ impl Relay {
                 .await
                 .unwrap_or_else(|err| Err(format!("the read stopped: {err}")));
             let _ = outbox.send(&GuestToHost::ChangesRead { req, result }).await;
+        });
+    }
+
+    /// Copies a Claude session up to one of its turns as user `agent`, off
+    /// the async threads.
+    fn fork_session(&mut self, req: u64, fork: SessionFork) {
+        let guest = self.guest.clone();
+        let outbox = self.outbox.clone();
+        self.tasks.spawn(async move {
+            let copy = move || {
+                let user = (guest.users)(AGENT)
+                    .map_err(|err| format!("couldn't find user {AGENT}: {err}"))?;
+                claude::fork::copy_in_guest(&fork, user.as_ref())
+            };
+            let result = tokio::task::spawn_blocking(copy)
+                .await
+                .unwrap_or_else(|err| Err(format!("the copy stopped: {err}")));
+            let _ = outbox
+                .send(&GuestToHost::SessionForked { req, result })
+                .await;
         });
     }
 

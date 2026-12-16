@@ -103,6 +103,42 @@ fn client_sent(line: &Value) -> bool {
     text(line, "promptSource") == Some("sdk")
 }
 
+/// Whether a `user` line is one the CLI added to the conversation and shows
+/// nobody.
+fn hidden(line: &Value) -> bool {
+    [
+        "isMeta",
+        "isSynthetic",
+        "isCompactSummary",
+        "isVisibleInTranscriptOnly",
+    ]
+    .into_iter()
+    .any(|key| flag(line, key))
+}
+
+/// Whether a `user` line of a session's own transcript is a prompt that
+/// started a turn, as [`Convo::user`] reads it, rather than a tool's result
+/// or text the CLI added.
+pub(super) fn starts_turn(line: &Value) -> bool {
+    let Some(content) = line
+        .get("message")
+        .and_then(|message| message.get("content"))
+        .filter(|_| !hidden(line))
+    else {
+        return false;
+    };
+    let result = content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|block| text(block, "type") == Some("tool_result"));
+    if result {
+        return false;
+    }
+    let said = attach::said(content);
+    client_sent(line) || (!said.starts_with(INTERRUPTED) && typed(&said).is_some())
+}
+
 /// Whose timeline a line belongs on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
@@ -690,15 +726,7 @@ impl Convo {
     /// prompts come from the driver itself, since the CLI doesn't echo
     /// them, so only a transcript's make items here.
     pub fn user(&mut self, line: &Value, at: Timestamp, live: bool) -> Vec<Ended> {
-        if [
-            "isMeta",
-            "isSynthetic",
-            "isCompactSummary",
-            "isVisibleInTranscriptOnly",
-        ]
-        .into_iter()
-        .any(|key| flag(line, key))
-        {
+        if hidden(line) {
             return Vec::new();
         }
         let Some(content) = line

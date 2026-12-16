@@ -54,7 +54,7 @@ use crate::state::{Delta, Seq, Snapshot, ToolKind, ToolPlace};
 use crate::tasks::{HookAddress, Run, Task, TaskDelivery};
 use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
-use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate};
+use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate, TurnId};
 use crate::usage_days::DayUsage;
 use crate::workflow::{NodeDetail, RunKey, WorkflowUpdate};
 use crate::{OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION};
@@ -397,6 +397,20 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// What to start.
         spec: AgentSpec,
+    },
+    /// Starts a new agent that has another's conversation up to the end of
+    /// one of its turns, under the same account, model, effort, mode and
+    /// folder. The other agent stays as it is, running or not. Nothing
+    /// runs until you write to the new one. The outcome is
+    /// [`ActionOutcome::Started`]. Since protocol 98, [`FORK_SINCE`].
+    ForkAgent {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent whose conversation to copy.
+        agent: AgentId,
+        /// The last turn the copy keeps. It has to have ended, and a
+        /// message has to have started it.
+        turn: TurnId,
     },
     /// Sends a message to an agent.
     SendInput {
@@ -2808,6 +2822,7 @@ impl ClientMessage {
             Self::AnswerRunGate { .. } => RUN_GATE_ANSWERS_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
+            Self::ForkAgent { .. } => FORK_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
             Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
@@ -2835,6 +2850,7 @@ impl ClientMessage {
     pub fn action_key(&self) -> Option<IdempotencyKey> {
         match self {
             Self::StartAgent { key, .. }
+            | Self::ForkAgent { key, .. }
             | Self::SendInput { key, .. }
             | Self::CancelQueued { key, .. }
             | Self::Interrupt { key, .. }
@@ -3780,6 +3796,12 @@ pub const CHANGES_SINCE: u32 = 94;
 /// [`ClientMessage::OpenPull`]. The app asks an older one nothing and says
 /// the device needs an update.
 pub const OPEN_PULL_SINCE: u32 = 95;
+
+/// The first protocol whose `maxd` forks an agent with
+/// [`ClientMessage::ForkAgent`] and marks the new one's timeline with
+/// [`crate::timeline::ItemBody::Fork`]. The app asks an older one nothing
+/// and says the device needs an update.
+pub const FORK_SINCE: u32 = 98;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5538,6 +5560,18 @@ mod tests {
                 "existing": false,
             })
         );
+    }
+
+    #[test]
+    fn forking_an_agent_survives_a_round_trip_and_needs_protocol_98() {
+        let fork = ClientMessage::ForkAgent {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+        };
+        assert_eq!(fork.since(), 98);
+        assert_eq!(fork.action_key(), Some(key()));
+        assert_eq!(round_trip(&fork)["turn"], "claude:0199a7c2");
     }
 
     #[test]
