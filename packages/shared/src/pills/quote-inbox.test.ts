@@ -31,6 +31,16 @@ describe("createQuoteInbox", () => {
 		expect(inbox.take("a3")).toHaveLength(1);
 	});
 
+	it("keeps text in line with the quotes", () => {
+		const inbox = createQuoteInbox();
+		inbox.send("a2", quote("one"), false);
+		inbox.sendText("a2", "Use one call.", true);
+		expect(inbox.take("a2")).toEqual([
+			{ quote: quote("one"), focus: false },
+			{ text: "Use one call.", focus: true },
+		]);
+	});
+
 	it("tells a mounted composer as each quote arrives", () => {
 		const inbox = createQuoteInbox();
 		const heard = vi.fn();

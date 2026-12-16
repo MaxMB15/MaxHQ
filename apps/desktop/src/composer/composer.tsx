@@ -105,7 +105,7 @@ import {
 	writeVisualTransfer,
 } from "@maxhq/shared/visuals/transfer";
 import { ClipboardCheck, Clock, StickyNote, TextQuote, Upload } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 
 import type { DraggedFile } from "@/agent-view/file-drag";
@@ -644,22 +644,35 @@ const ComposerBody = ({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [agent.id, attachments, device, dropTarget, native, remote, source]);
 
+	// Text for the message shows the message, not the command in shell mode.
+	const leaveShell = useEffectEvent(() => shell.leave());
+
 	// Quotes sent here from a timeline's menu or the sidebar, now and later,
-	// go in at the caret the way a dropped one does.
+	// go in at the caret the way a dropped one does. Text, such as comments
+	// on the agent's changes, goes after the draft.
 	useEffect(() => {
 		const take = () => {
 			const handle = editor.current;
 			if (!handle) return;
 			const quotes = quoteInbox.take(agent.id);
 			if (quotes.length === 0) return;
-			const pills = quotes.flatMap(({ quote, visual }, index): Segment[] => [
-				...(index > 0 ? [{ type: "text", text: " " } as const] : []),
-				...(quote ? [{ type: "pill", pill: quote } as const] : placeVisual(visual)),
-			]);
-			handle.dropSegments(
-				pills,
-				quotes.some(({ focus }) => focus)
-			);
+			const texts = quotes.flatMap(({ text }) => text ?? []);
+			const pills = quotes
+				.filter(({ text }) => text === undefined)
+				.flatMap(({ quote, visual }, index): Segment[] => [
+					...(index > 0 ? [{ type: "text", text: " " } as const] : []),
+					...(quote
+						? [{ type: "pill", pill: quote } as const]
+						: visual
+							? placeVisual(visual)
+							: []),
+				]);
+			const focus = quotes.some((quote) => quote.focus);
+			if (pills.length > 0) handle.dropSegments(pills, focus);
+			if (texts.length > 0) {
+				leaveShell();
+				handle.append(texts.join("\n\n"), focus);
+			}
 		};
 		take();
 		return quoteInbox.watch(agent.id, take);

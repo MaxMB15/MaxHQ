@@ -5,8 +5,8 @@
 // opening an agent goes through it: a sidebar click, a notification or a new
 // agent focuses the agent's pane when it has one, and adds a tab to the
 // focused group when it doesn't. A workflow run's canvas and a project
-// note open the same way, and so does a file from an agent's device, a
-// visual and a terminal out of an agent's drawer.
+// note open the same way, and so does a file from an agent's device, what
+// changed in its checkout, a visual and a terminal out of its drawer.
 // The dockview instance attaches once it's ready, and an open that comes
 // before that waits for it. It also keeps the panes you close, so reopening
 // one puts it back where it was.
@@ -42,6 +42,9 @@ export const NOTE_PANE = "note";
 /** The component every file pane and its tab render with. */
 export const FILE_PANE = "file";
 
+/** The component every Changes pane and its tab render with. */
+export const CHANGES_PANE = "changes";
+
 /** The component every visual's pane and its tab render with. */
 export const VISUAL_PANE = "visual";
 
@@ -53,6 +56,7 @@ const COMPONENT = {
 	workflow: WORKFLOW_PANE,
 	note: NOTE_PANE,
 	file: FILE_PANE,
+	changes: CHANGES_PANE,
 	visual: VISUAL_PANE,
 	terminal: TERMINAL_PANE,
 } as const;
@@ -95,6 +99,8 @@ export type Panes = {
 	readonly openNote: (project: ProjectId, note: NoteId, options?: OpenOptions) => void;
 	/** Focuses the pane that shows a file from the agent's device, or opens one. */
 	readonly openFile: (agent: AgentId, path: string, options?: FileOpenOptions) => void;
+	/** Focuses the pane that shows what changed in the agent's checkout, or opens one. */
+	readonly openChanges: (agent: AgentId, options?: OpenOptions) => void;
 	/** Focuses the pane that shows this visual, or opens one. */
 	readonly openVisual: (visual: VisualTransfer, options?: OpenOptions) => void;
 	/** Focuses the pane that shows a terminal out of the agent's drawer, or opens one. */
@@ -292,6 +298,7 @@ export const createPanes = (
 			revealLine(agent, path, line);
 			open({ kind: "file", agent, path }, options);
 		},
+		openChanges: (agent, options) => open({ kind: "changes", agent }, options),
 		openVisual: (visual, options) =>
 			open({ kind: "visual", key: keepVisualPage(visual), title: visual.title }, options),
 		openTerminal: (agent, terminal, options) =>
@@ -334,6 +341,10 @@ export const createPanes = (
 	};
 };
 
+/** The title of the Changes pane of an agent with this title, if it's known. */
+export const changesTitle = (agent: string | undefined): string =>
+	agent ? t("Changes, {{title}}", { title: agent }) : t("Changes");
+
 const byServices = new WeakMap<Services, Panes>();
 
 /** The panes of the window these services run. */
@@ -352,6 +363,8 @@ export const panesOf = (services: Services): Panes => {
 				if (params.kind === "note")
 					return noteSummary(view(), params.project, params.note)?.title ?? t("Note");
 				if (params.kind === "file") return nameOf(params.path);
+				if (params.kind === "changes")
+					return changesTitle(view().tables.agent.get(params.agent)?.title);
 				if (params.kind === "visual") return params.title || t("Visual");
 				if (params.kind === "terminal") {
 					const terminal = terminalById(view(), params.terminal);
@@ -365,7 +378,8 @@ export const panesOf = (services: Services): Panes => {
 					const note = noteSummary(view(), params.project, params.note);
 					return note !== undefined && !note.deleted;
 				}
-				if (params.kind === "file") return view().tables.agent.has(params.agent);
+				if (params.kind === "file" || params.kind === "changes")
+					return view().tables.agent.has(params.agent);
 				if (params.kind === "visual") return pageKept(params);
 				if (params.kind === "terminal")
 					return terminalById(view(), params.terminal) !== undefined;

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The agent panes in projects mode. Each open agent, workflow run, project
-// note, file or visual is a tab, and tabs dock, split and float with dockview.
+// note, file, agent's changes or visual is a tab, and tabs dock, split and float with dockview.
 // Drags run on pointer events, not HTML5 drag and drop, so they never fight
 // the window's native file drops. The buttons and the tab menu show the
 // pane shortcuts they share.
@@ -42,6 +42,7 @@ import { AgentView } from "@/agent-view";
 import { FinishedView } from "@/agent-view/finished-view";
 import { SessionMoved } from "@/agent-view/outside-banner";
 import { useServices, useUi, useView } from "@/app/services";
+import { ChangesPaneFor } from "@/changes/changes-pane";
 import { useTheme } from "@/app/theme";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { ActivityDot } from "@/components/status/dots";
@@ -49,6 +50,8 @@ import { canSplit, splitGroup, toggleMaximized } from "@/layout/commands";
 import { paneAgent } from "@/layout/pane-id";
 import {
 	AGENT_PANE,
+	CHANGES_PANE,
+	changesTitle,
 	FILE_PANE,
 	NOTE_PANE,
 	type PaneParams,
@@ -79,7 +82,7 @@ import { finishedLead, finishedNote } from "@maxhq/shared/agent-view/finished";
 import { agentLook } from "@maxhq/shared/status/activity";
 import { noteSummary } from "@maxhq/shared/view/notes";
 import { runAt } from "@maxhq/shared/workflow/select";
-import { FileText, NotebookText, Workflow } from "lucide-react";
+import { FileDiff, FileText, NotebookText, Workflow } from "lucide-react";
 
 import { useDockSize } from "./dock-size";
 import { Empty } from "./empty";
@@ -400,6 +403,49 @@ const FilePane = ({ params }: IDockviewPanelProps<FileParams>) => {
 	return (
 		<ErrorBoundary part="file pane" className="bg-background">
 			<FilePaneFor agent={params.agent} path={params.path} />
+		</ErrorBoundary>
+	);
+};
+
+type ChangesParams = Extract<PaneParams, { kind: "changes" }>;
+
+/** A Changes tab: the diff icon and the agent's title. */
+const ChangesTab = ({ api, params }: IDockviewPanelHeaderProps<ChangesParams>) => {
+	useI18n();
+	const agent = useView((s) => s.view.tables.agent.get(params.agent)?.title);
+	const visible = usePanelVisible(api);
+	const title = agent === undefined && api.title ? api.title : changesTitle(agent);
+	useEffect(() => {
+		if (api.title !== title) api.setTitle(title);
+	}, [api, title]);
+	return (
+		<PaneTab
+			api={api}
+			title={title}
+			visible={visible}
+			lead={
+				<FileDiff
+					aria-hidden
+					size={12}
+					strokeWidth={2}
+					className="shrink-0 text-muted-foreground"
+				/>
+			}
+		/>
+	);
+};
+
+/** What a Changes pane shows. It reads only while you can see it. */
+const ChangesPane = ({ api, params }: IDockviewPanelProps<ChangesParams>) => {
+	const panelVisible = usePanelVisible(api);
+	const windowVisible = useWindowVisible();
+	const projects = useUi((s) => s.mode === "projects");
+	return (
+		<ErrorBoundary part="changes pane" className="bg-background">
+			<ChangesPaneFor
+				agent={params.agent}
+				shown={panelVisible && windowVisible && projects}
+			/>
 		</ErrorBoundary>
 	);
 };
@@ -767,6 +813,7 @@ export const AgentPanes = ({ hidden }: { hidden: boolean }) => {
 					[WORKFLOW_PANE]: RunPane,
 					[NOTE_PANE]: NotePane,
 					[FILE_PANE]: FilePane,
+					[CHANGES_PANE]: ChangesPane,
 					[VISUAL_PANE]: VisualPane,
 					[TERMINAL_PANE]: TerminalPane,
 				}}
@@ -775,6 +822,7 @@ export const AgentPanes = ({ hidden }: { hidden: boolean }) => {
 					[WORKFLOW_PANE]: RunTab,
 					[NOTE_PANE]: NoteTab,
 					[FILE_PANE]: FileTab,
+					[CHANGES_PANE]: ChangesTab,
 					[VISUAL_PANE]: VisualTab,
 					[TERMINAL_PANE]: TerminalTab,
 				}}

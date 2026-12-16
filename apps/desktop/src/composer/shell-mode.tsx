@@ -128,6 +128,8 @@ export type ShellModeParts = {
 	readonly field: ReactNode;
 	/** Run, in place of the send buttons, in shell mode. */
 	readonly runButton: ReactNode;
+	/** Goes back to the message, with the command as its first words. */
+	readonly leave: () => void;
 };
 
 /** Shell mode for one agent's composer. */
@@ -324,7 +326,13 @@ export const useShellMode = ({
 	};
 
 	if (mode === "message")
-		return { mode, onBang: supported ? onBang : undefined, field: null, runButton: null };
+		return {
+			mode,
+			onBang: supported ? onBang : undefined,
+			field: null,
+			runButton: null,
+			leave: () => {},
+		};
 
 	const privately = mode === "private";
 	const folder = sessionAt ?? agentFolder(view, agent);
@@ -410,6 +418,7 @@ export const useShellMode = ({
 	return {
 		mode,
 		onBang: undefined,
+		leave,
 		field: (
 			<div className="shell-field">
 				<div className="shell-line">

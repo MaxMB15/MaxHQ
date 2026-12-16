@@ -93,6 +93,8 @@ export type PromptEditorHandle = {
 	 * It takes the focus unless `focus` is false.
 	 */
 	readonly dropSegments: (segments: readonly Segment[], focus?: boolean) => void;
+	/** Adds text after everything else, with an empty line between. It takes the focus unless `focus` is false. */
+	readonly append: (text: string, focus?: boolean) => void;
 	/**
 	 * Replaces the text between two offsets, such as the word a menu pick
 	 * replaces. `space` adds a space after it even when it ends in text.
@@ -556,6 +558,17 @@ export const PromptEditor = (props: PromptEditorProps) => {
 			dropSegments: (segments, focus = true) => {
 				const at = dropPosition(editor.state);
 				place(editor.view, at, at, segments);
+				if (focus) editor.commands.focus();
+			},
+			append: (text, focus = true) => {
+				const { doc } = editor.state;
+				const before = markedTextOf(doc).trimEnd();
+				const end = TextSelection.atEnd(doc).from;
+				const gap = before === "" ? "" : "\n\n";
+				// Blank lines at the end are part of the gap.
+				place(editor.view, posOf(doc, before.length), end, [
+					{ type: "text", text: gap + text },
+				]);
 				if (focus) editor.commands.focus();
 			},
 			replaceRange: (from, to, segments, space = false) => {
