@@ -406,6 +406,34 @@ const planFor = (command: string, cwd: string, now: () => Timestamp): Plan => {
 		};
 	if (words[0] === "echo")
 		return { type: "script", exit: 0, lines: [[0, `${words.slice(1).join(" ")}\r\n`]] };
+	// What the Changes view runs. The hook turns down a message that says "wip".
+	if (words[0] === "git" && words[1] === "-C" && / commit /.test(command)) {
+		const turnedDown = /\bwip\b/i.test(command);
+		return {
+			type: "script",
+			exit: turnedDown ? 1 : 0,
+			lines: [
+				[300, `${DIM}Running the pre-commit hook${OFF}\r\n`],
+				[900, `${GREEN}✓${OFF} Formatting\r\n`],
+				turnedDown
+					? [700, `${RED}✗${OFF} Commit message: say what changed instead of "wip"\r\n`]
+					: [
+							900,
+							`${GREEN}✓${OFF} 45 tests passed\r\n[usage-cache 4e1d2c7] Keep the answer\r\n` +
+								` 5 files changed, 15 insertions(+), 7 deletions(-)\r\n`,
+						],
+			],
+		};
+	}
+	if (words[0] === "git" && words[1] === "-C" && / push /.test(command))
+		return {
+			type: "script",
+			exit: 0,
+			lines: [
+				[800, "To github.com:owner/repo.git\r\n"],
+				[500, "   9f1c2d7..4e1d2c7  usage-cache -> usage-cache\r\n"],
+			],
+		};
 	if (words[0] === "export") return { type: "script", exit: 0, lines: [] };
 	return {
 		type: "script",

@@ -24,6 +24,7 @@ import { useStore } from "zustand";
 import { type DiffComments, DiffView } from "@/agent-view/diff-view";
 import { OpenFileButtons, ROW_BUTTON } from "@/agent-view/open-in";
 import { CopyIcon } from "@/components/copy-field";
+import { Checkbox } from "@/components/ui/checkbox";
 import { onReattach } from "@/layout/reattach";
 import { cn } from "@/lib/utils";
 import { FileLine } from "@/pulls/file-line";
@@ -117,6 +118,9 @@ type RowProps = {
 	readonly notes: readonly LineComment[];
 	readonly draft: CommentDraft | null;
 	readonly comments: ChangesComments;
+	/** Whether it goes in the commit being written, or null while none is. */
+	readonly ticked: boolean | null;
+	readonly onTick: (path: string, on: boolean) => void;
 	readonly onFold: (path: string, folded: boolean) => void;
 	readonly renderBox: (draft: CommentDraft) => React.ReactNode;
 	readonly renderNote: (comment: LineComment) => React.ReactNode;
@@ -137,6 +141,8 @@ const FileSection = memo(
 		notes,
 		draft,
 		comments,
+		ticked,
+		onTick,
 		onFold,
 		renderBox,
 		renderNote,
@@ -176,6 +182,16 @@ const FileSection = memo(
 		return (
 			<section aria-label={path}>
 				<div className="sticky top-0 z-[3] flex h-[34px] items-center gap-1.5 border-b border-border bg-background pr-2 text-[12px]">
+					{ticked === null ? null : (
+						<Checkbox
+							aria-label={t("Commit {{path}}", { path })}
+							title={file.conflict ? t("Resolve its conflict first") : undefined}
+							checked={ticked}
+							disabled={file.conflict}
+							onCheckedChange={(on) => onTick(path, on)}
+							className="ml-2.5"
+						/>
+					)}
 					<button
 						type="button"
 						data-file-header={path}
@@ -240,6 +256,8 @@ export const FileList = ({
 	changes,
 	reader,
 	comments,
+	left,
+	onTick,
 	renderBox,
 	renderNote,
 	onTop,
@@ -249,6 +267,9 @@ export const FileList = ({
 	changes: Changes;
 	reader: ChangesReader;
 	comments: ChangesComments;
+	/** The files left out of the commit being written, or null while none is. */
+	left: ReadonlySet<string> | null;
+	onTick: (path: string, on: boolean) => void;
 	renderBox: (draft: CommentDraft) => React.ReactNode;
 	renderNote: (comment: LineComment) => React.ReactNode;
 	/** Hears which file is at the top of the view. */
@@ -450,6 +471,8 @@ export const FileList = ({
 								notes={byFile.get(file.path) ?? NO_NOTES}
 								draft={draft?.path === file.path ? draft : null}
 								comments={comments}
+								ticked={left && !file.conflict && !left.has(file.path)}
+								onTick={onTick}
 								onFold={onFold}
 								renderBox={renderBox}
 								renderNote={renderNote}

@@ -22,7 +22,8 @@ export const COMMENTS_KEY = "maxhq.changes-comments";
 /** The storage key of the yeses to a repository's git settings. */
 export const TRUST_KEY = "maxhq.changes-trust";
 
-const storageAt = (key: string): DraftStorage => ({
+/** A place in the webview's localStorage. */
+export const storageAt = (key: string): DraftStorage => ({
 	read: () => localStorage.getItem(key),
 	write: (text) => localStorage.setItem(key, text),
 });
@@ -41,17 +42,20 @@ export const commentsIn = (services: Services): ChangesComments => {
 };
 
 /**
- * Drops the comments of agents the view loses, and takes up what other
- * windows write. Returns a call that stops.
+ * Has `kept`, which every window writes under `key`, drop the agents the
+ * view loses and take up what other windows write. Returns a call that stops.
  */
-export const watchComments = (services: Services): (() => void) => {
-	const comments = commentsIn(services);
+export const watchStored = (
+	services: Services,
+	key: string,
+	kept: { readonly drop: (agents: readonly AgentId[]) => void; readonly reload: () => void }
+): (() => void) => {
 	const stop = services.view.subscribe((state, previous) => {
 		const gone = goneAgents(previous.view, state.view);
-		if (gone.length > 0) comments.drop(gone);
+		if (gone.length > 0) kept.drop(gone);
 	});
 	const onStorage = (event: StorageEvent) => {
-		if (event.key === COMMENTS_KEY || event.key === null) comments.reload();
+		if (event.key === key || event.key === null) kept.reload();
 	};
 	window.addEventListener("storage", onStorage);
 	return () => {
@@ -59,6 +63,10 @@ export const watchComments = (services: Services): (() => void) => {
 		window.removeEventListener("storage", onStorage);
 	};
 };
+
+/** Keeps the window's comments in step with the agents and the other windows. */
+export const watchComments = (services: Services): (() => void) =>
+	watchStored(services, COMMENTS_KEY, commentsIn(services));
 
 /** The agent's changes, shared by the views in this window. */
 export const useAgentChanges = (agent: AgentId): ChangesReader => {

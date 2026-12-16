@@ -25,6 +25,7 @@ import { useStore } from "zustand";
 
 import type { DataSource } from "@maxhq/shared/data/source";
 import { watchEditorPrefs } from "@/agent-view/editor-prefs";
+import { watchGitWork } from "@/changes/git-work";
 import { watchComments } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
@@ -134,6 +135,8 @@ export const ServicesProvider = ({
 	useEffect(() => watchDrafts(services), [services]);
 
 	useEffect(() => watchComments(services), [services]);
+
+	useEffect(() => watchGitWork(services), [services]);
 
 	useEffect(() => watchHandOver(services.view, services.ui), [services]);
 

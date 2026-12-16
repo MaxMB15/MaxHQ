@@ -27,12 +27,15 @@ import type { AgentId, Changes } from "@maxhq/shared/bindings";
 import { type CommentDraft, type LineComment, sitsIn } from "@maxhq/shared/changes/comments";
 import { watchFileChanges } from "@maxhq/shared/changes/follow";
 import { comparedWith, filesText, nothingChanged, standing } from "@maxhq/shared/changes/look";
+import { leftOf } from "@maxhq/shared/changes/git-work";
 import { type ChangesReader, sameOf } from "@maxhq/shared/changes/reader";
 import { t, useI18n } from "@maxhq/shared/i18n";
 import { deviceName } from "@maxhq/shared/view/select";
 
+import { type GitPanel, GitButtons, GitPanelFor, GitRunStatus } from "./commit";
 import { CommentBox, CommentNote, CommentsBar } from "./comments";
 import { FileList, type FileListHandle, JumpList } from "./file-list";
+import { gitWorkIn, useGitRun, useGitRunner } from "./git-work";
 import { commentsIn, useAgentChanges, useReadsOnTurns } from "./state";
 
 // From this many files on there's a list to jump between them, since this
@@ -244,12 +247,39 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 	const list = useRef<FileListHandle>(null);
 	const [top, setTop] = useState<string | null>(null);
 	const [jumping, setJumping] = useState(false);
+	const work = gitWorkIn(services);
+	const runner = useGitRunner(agent);
+	const run = useGitRun(agent);
+	const running = run?.state === "running";
+	const left = useStore(work.store, (state) => leftOf(state, agent));
+	const [panel, setPanel] = useState<GitPanel>(null);
 
 	useReadsOnTurns(agent, reader, visible && exists);
 	const changes = shown?.kind === "files" ? shown.changes : null;
 	useEffect(() => {
 		if (changes) comments.judge(agent, changes);
 	}, [agent, changes, comments]);
+
+	// Each command that ends changed the checkout, or may have.
+	const ended = run && (run.state === "running" ? run.before.length : run);
+	useEffect(() => {
+		if (ended) reader.refresh();
+	}, [ended, reader]);
+	const done = run?.state === "done";
+	const [wasDone, setWasDone] = useState(done);
+	if (done !== wasDone) {
+		setWasDone(done);
+		if (done) setPanel(null);
+	}
+	const onTick = useCallback(
+		(path: string, on: boolean) => work.tick(agent, [path], on),
+		[agent, work]
+	);
+	const openPanel = (next: GitPanel) => {
+		// A commit takes what isn't committed, so that's the list to pick from.
+		if (next === "commit") reader.compare({ kind: "uncommitted" });
+		setPanel(next);
+	};
 
 	const renderBox = useCallback(
 		(one: CommentDraft) => <CommentBox agent={agent} draft={one} comments={comments} />,
@@ -275,6 +305,9 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 		changes?.files.some((file) => file.path === draft.path) === true &&
 		sitsIn(draft, draft.path, held);
 	const jumps = changes !== null && changes.files.length >= JUMP_FROM;
+	// Looking at the branch puts the commit aside, and its message stays.
+	const writing =
+		panel === "commit" && !running && of.kind === "uncommitted" && shownOf?.kind === of.kind;
 	const switching = shownOf !== null && !sameOf(of, shownOf);
 
 	let body: ReactNode;
@@ -309,6 +342,8 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 					changes={shown.changes}
 					reader={reader}
 					comments={comments}
+					left={writing && runner.blocked === undefined ? left : null}
+					onTick={onTick}
 					renderBox={renderBox}
 					renderNote={renderNote}
 					onTop={setTop}
@@ -340,6 +375,16 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 							{t("Changes")}
 						</span>
 					)}
+					{changes ? (
+						<GitButtons
+							agent={agent}
+							changes={changes}
+							runner={runner}
+							running={running}
+							panel={writing ? panel : null}
+							onPanel={openPanel}
+						/>
+					) : null}
 					<button
 						type="button"
 						aria-label={t("Refresh")}
@@ -394,6 +439,10 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 						{t("Try again")}
 					</button>
 				</div>
+			) : null}
+			{run ? <GitRunStatus agent={agent} run={run} /> : null}
+			{changes && (writing || (panel === "push" && !running)) ? (
+				<GitPanelFor agent={agent} changes={changes} runner={runner} panel={panel} />
 			) : null}
 			<div
 				className={cn("min-h-0 flex-1", switching && "opacity-50")}
