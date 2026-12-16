@@ -1574,5 +1574,15 @@
 	"Reply on GitLab": "Antwoorden op GitLab",
 	"{{countText}} merge requests ready to merge_one": "{{countText}} merge request klaar om te mergen",
 	"{{countText}} merge requests ready to merge_other": "{{countText}} merge requests klaar om te mergen",
-	"Runs you answered": "Runs die je beantwoordde"
+	"Runs you answered": "Runs die je beantwoordde",
+	"Command palette": "Opdrachtenpalet",
+	"Open the command palette": "Het opdrachtenpalet openen",
+	"Open the command palette, from a terminal": "Het opdrachtenpalet openen, vanuit een terminal",
+	"Search agents, projects, notes, devices, settings and commands": "Agents, projecten, notities, apparaten, instellingen en opdrachten zoeken",
+	"Search, or type > for commands": "Zoek, of typ > voor opdrachten",
+	"First {{shown}} of {{total}}": "Eerste {{shown}} van {{total}}",
+	"Nothing matches": "Niets gevonden",
+	"{{count, number}} results": "{{count, number}} resultaten",
+	"{{count, number}} results_one": "{{count, number}} resultaat",
+	"Snooze: {{when}}": "Sluimeren: {{when}}"
 }
