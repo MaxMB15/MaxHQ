@@ -1587,7 +1587,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			return DONE;
 		},
 		findPaths: async (_agent, query) => findMockPaths(query),
-		readChanges: async (_agent, ask) => readMockChanges(ask),
+		readChanges: async (agent, ask) => readMockChanges(ask, agent),
 		forkAgent,
 		findGitItems: async (agent, query, repo) =>
 			findMockGitItems(repo ?? repoOf(agent), query, now()),
