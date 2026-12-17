@@ -43,6 +43,7 @@ mod loading;
 mod lookups;
 mod move_agent;
 mod move_away;
+mod move_boxed;
 mod move_rights;
 mod move_room;
 mod move_self;

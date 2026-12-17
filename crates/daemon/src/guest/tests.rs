@@ -21,7 +21,8 @@ use maxhq_core::paths::ROLE_ENV;
 use maxhq_hold::RunAs;
 use maxhq_protocol::frame::{encode_transfer_chunks, encode_tunnel_data};
 use maxhq_protocol::guest::{
-    Framing, GuestLaunch, GuestToHost, HostToGuest, Pace, TunnelTarget, GUEST_PROTOCOL_VERSION,
+    Framing, GuestLaunch, GuestToHost, HostToGuest, Pace, TunnelTarget, WorkAnswer, WorkStep,
+    GUEST_PROTOCOL_VERSION,
 };
 use maxhq_protocol::ids::{
     AgentId, BootId, DeviceId, SessionId, StreamId, TransferId, WorkspaceId,
@@ -44,6 +45,7 @@ use super::helper;
 use super::lease;
 use super::link::{self, Guest, HolderPids, Opener};
 use super::ports::Ports;
+use super::work::{Ends, Steps};
 use crate::guestlink::tests::{eventually, instance, within, Host, Peer, QUIET, TOKEN};
 use crate::guestlink::wire::{Abort, Read};
 use crate::guestlink::Checkout;
@@ -52,10 +54,11 @@ use crate::ports::{interval, Procfs, FAST};
 use crate::session::clock::BoxFuture;
 use crate::session::fake::{FakeHolders, Say};
 use crate::session::holders::{
-    ConnectError, Ended, Event, HolderPlaces, Holders, Launch, WriteError, WriteOutcome,
+    ConnectError, Ended, Event, HolderPlaces, Holders, Launch, Unanswered, WriteError, WriteOutcome,
 };
 use crate::session::vendors::History;
 use crate::testing::TempDir;
+use crate::work::boxed::{serve, Inside};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPO: &str = "https://github.com/Example-User/MaxHQ.git";
@@ -133,6 +136,7 @@ fn guest_ticking(
         home: beside.join("home"),
         chown: Arc::new(|_, _, _, _| Ok(())),
     };
+    guest.steps = Arc::new(steps(beside.join("data/moving"), work.clone()));
     guest.work = work;
     guest.users = |_| Ok(None);
     guest.history_poll = Duration::from_millis(20);
@@ -140,6 +144,26 @@ fn guest_ticking(
     // reports come between them.
     guest.unsaved_every = None;
     Arc::new(guest)
+}
+
+/// The steps of taking work along, run in this process.
+fn steps(dir: PathBuf, work: PathBuf) -> Steps {
+    Steps::new(Arc::new(move || {
+        let (ours, theirs) = tokio::io::duplex(1 << 20);
+        let (dir, work) = (dir.clone(), work.clone());
+        let process = tokio::spawn(async move {
+            let inside = Arc::new(Inside::open(&dir, work).await.unwrap());
+            let (from, to) = tokio::io::split(theirs);
+            let _ = serve(inside, from, to, Duration::from_secs(60)).await;
+        });
+        drop(process);
+        let (from, to) = tokio::io::split(ours);
+        Ok(Ends {
+            to: Box::new(to),
+            from: Box::new(from),
+            process: None,
+        })
+    }))
 }
 
 /// The guest's host socket, which a test can cut.
@@ -1989,4 +2013,59 @@ fn only_a_host_follows_a_folder_thats_a_link() {
     assert!(whole.parts.is_empty());
     assert_eq!(whole.name, "real");
     assert_eq!(whole.path, real);
+}
+
+#[tokio::test]
+async fn work_is_looked_at_and_packed_through_the_link_also_once_it_dropped() {
+    let mut rig = Rig::new(no_history(), None).await;
+    let repo = rig.guest.work.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| crate::changes::tests::git_in(&repo, args);
+    git(&["init", "-q", "-b", "main"]);
+    fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "first"]);
+    fs::write(repo.join("a.txt"), "two\n").unwrap();
+    let key = maxhq_protocol::ids::IdempotencyKey::derive("move");
+    let cwd = repo.display().to_string();
+    let look = WorkStep::Look {
+        cwd: cwd.clone(),
+        has: Vec::new(),
+        env: None,
+        others: Vec::new(),
+    };
+    let looked = within(rig.host.guests.work(rig.workspace, look.clone())).await;
+    let Ok(WorkAnswer::Looked { look: found }) = looked else {
+        panic!("{looked:?}");
+    };
+    assert_eq!((found.work.files, found.boxed), (1, true));
+    let pack = WorkStep::Pack {
+        key,
+        cwd,
+        has: Vec::new(),
+        env: None,
+    };
+    let packed = within(rig.host.guests.work(rig.workspace, pack)).await;
+    assert!(
+        matches!(packed, Ok(WorkAnswer::Packed { .. })),
+        "{packed:?}"
+    );
+
+    // What's packed stays while the link is away.
+    let away = rig.host.guests.work(WorkspaceId::generate(), look).await;
+    assert_eq!(away, Err(Unanswered::Gone));
+    rig.end.drop_link();
+    rig.host.down(rig.workspace).await;
+    rig.host.up(rig.workspace).await;
+    let read = WorkStep::Read {
+        key,
+        offset: 0,
+        len: 4,
+    };
+    let part = within(rig.host.guests.work(rig.workspace, read)).await;
+    let Ok(WorkAnswer::Part { data }) = part else {
+        panic!("{part:?}");
+    };
+    // As every pack of git's starts.
+    assert_eq!(data, "UEFDSw==");
 }

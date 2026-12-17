@@ -39,13 +39,16 @@ pub(crate) struct Ask<'a> {
     pub(crate) env: Option<&'a ProjectWorktrees>,
     /// The token of the programs you agreed git may run.
     pub(crate) trusted: Option<&'a str>,
+    /// Whether it's in the container this runs in.
+    pub(crate) boxed: bool,
 }
 
 /// Packs the work around an agent's folder into `into`, an empty folder
 /// only this user can look in. Returns what's in it and where each file is.
 /// It blocks.
 pub(super) fn pack(ask: &Ask<'_>, into: &Path) -> Result<(WorkPack, Walk), String> {
-    let open = Checkout::open(ask.cwd, false, PACK_WITHIN).map_err(|why| reason(&why))?;
+    let open =
+        Checkout::open(ask.cwd, false, PACK_WITHIN, ask.boxed).map_err(|why| reason(&why))?;
     open.agreed(ask.trusted)?;
     open.head().map_err(|why| reason(&why))?;
     let root = open.tree.root.clone();
@@ -146,6 +149,7 @@ pub(super) fn pack(ask: &Ask<'_>, into: &Path) -> Result<(WorkPack, Walk), Strin
         entries: packed.walk.entries.clone(),
         state,
         inside,
+        boxed: ask.boxed,
     };
     Ok((pack, packed.walk))
 }

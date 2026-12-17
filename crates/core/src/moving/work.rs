@@ -43,6 +43,13 @@ pub fn plan(look: Option<&WorkLook>, landing: Option<&WorkLanding>) -> MoveWork 
     if let Some(why) = &landing.stays {
         return staying(work, why.clone());
     }
+    // One that doesn't say where it lands wouldn't keep what comes out of a
+    // container apart.
+    match landing.boxed {
+        None if look.boxed => return staying(work, WorkStays::OlderTo),
+        Some(false) if look.boxed => work.warnings.push(WorkWarning::LeavesContainer),
+        _ => {}
+    }
     work.limit_mb = landing.limit_mb;
     if let Some(limit_mb) = landing.limit_mb
         && work.bytes > u64::from(limit_mb) * MB
@@ -50,6 +57,7 @@ pub fn plan(look: Option<&WorkLook>, landing: Option<&WorkLanding>) -> MoveWork 
         return staying(work, WorkStays::TooBig { limit_mb });
     }
     work.programs.extend(landing.programs.clone());
+    work.env_there.clone_from(&landing.env_there);
     work.lands.clone_from(&landing.lands);
     if work.lands.is_none() {
         return staying(work, WorkStays::Other);
@@ -71,12 +79,14 @@ pub fn from_elsewhere(look: WorkLook, from: &str) -> WorkLook {
         mut history,
         twins,
         odd_name,
+        boxed,
     } = look;
     history.truncate(MAX_HISTORY);
     let mut warnings: Vec<WorkWarning> = Vec::new();
     for warning in &work.warnings {
         let same = |other: &WorkWarning| alike(other, warning);
-        if warnings.iter().any(same) {
+        // Where it goes is for the one that asks both to say.
+        if warnings.iter().any(same) || *warning == WorkWarning::LeavesContainer {
             continue;
         }
         let mut warning = warning.clone();
@@ -100,9 +110,11 @@ pub fn from_elsewhere(look: WorkLook, from: &str) -> WorkLook {
         token: programs.token.clone(),
     });
     let stays = work.stays.as_ref().map(|why| match why {
-        WorkStays::Container | WorkStays::NoRepo | WorkStays::NoCommits | WorkStays::Unfinished => {
-            why.clone()
-        }
+        WorkStays::Container
+        | WorkStays::Unreachable
+        | WorkStays::NoRepo
+        | WorkStays::NoCommits
+        | WorkStays::Unfinished => why.clone(),
         WorkStays::Failed { reason } => WorkStays::Failed {
             reason: format!("What {from} says of it: \"{}\".", unproven_name(reason)),
         },
@@ -121,6 +133,7 @@ pub fn from_elsewhere(look: WorkLook, from: &str) -> WorkLook {
                 ..big
             }),
             limit_mb: None,
+            env_there: Vec::new(),
             lands: None,
             stays,
             warnings,
@@ -131,6 +144,41 @@ pub fn from_elsewhere(look: WorkLook, from: &str) -> WorkLook {
         history,
         twins: twins.map(|(first, second)| (name(&first), name(&second))),
         odd_name: odd_name.as_ref().map(name),
+        boxed,
+    }
+}
+
+/// Where a container's guest says the work `look` would land in it, held to
+/// what a guest can say. `name` is the container's.
+pub fn into_container(landing: WorkLanding, look: &WorkLook, name: &str) -> WorkLanding {
+    let WorkLanding {
+        mut has,
+        lands,
+        stays,
+        ..
+    } = landing;
+    // It can only pick from what was asked.
+    has.retain(|id| look.history.contains(id));
+    let stays = stays.map(|why| match why {
+        WorkStays::NoRepo | WorkStays::NoCheckout => WorkStays::NoCheckout,
+        WorkStays::NoCommits | WorkStays::NoShared | WorkStays::NoRoom { .. } => why,
+        WorkStays::TwinNames { .. } => match &look.twins {
+            Some((first, second)) => WorkStays::TwinNames {
+                first: first.clone(),
+                second: second.clone(),
+            },
+            None => WorkStays::Other,
+        },
+        WorkStays::Failed { reason } => WorkStays::Failed {
+            reason: format!("What {name} says of it: \"{}\".", unproven_name(&reason)),
+        },
+        _ => WorkStays::Other,
+    });
+    WorkLanding {
+        has,
+        lands: lands.filter(|_| stays.is_none()),
+        stays,
+        ..WorkLanding::default()
     }
 }
 
@@ -179,18 +227,28 @@ pub fn unproven_work(work: Option<&MoveWork>, from: &str, to: &str) -> String {
         return format!("What's in that folder is {from}'s word too{stops}.");
     };
     let limit_mb = work.limit_mb.unwrap_or(MoveLimits::MAX_WORK_MB);
+    // Work that comes out of a container says so already.
+    let apart = if work.warnings.contains(&WorkWarning::LeavesContainer) {
+        String::new()
+    } else {
+        format!(" {APART}")
+    };
     format!(
         "What goes along, how much of it and what stays are {from}'s word too. {to} takes no more \
          than {}, and moves no branch for it. If somebody broke into {from}, those files can hold \
-         anything, and do harm once something runs them on {to}. Until you trust them there, the \
-         new agent starts without the hooks, MCP servers and settings in them.",
+         anything, and do harm once something runs them on {to}.{apart}",
         size(u64::from(limit_mb) * MB)
     )
 }
 
+/// What keeps files that may be anyone's from running by themselves.
+const APART: &str = "Until you trust them there, the new agent starts without the hooks, MCP \
+                     servers and settings in them.";
+
 /// `work`, staying for the reason `why`.
 pub fn staying(work: MoveWork, why: WorkStays) -> MoveWork {
     MoveWork {
+        env_there: Vec::new(),
         lands: None,
         stays: Some(why),
         ..work
@@ -198,7 +256,7 @@ pub fn staying(work: MoveWork, why: WorkStays) -> MoveWork {
 }
 
 /// Whether there's nothing to take along.
-fn is_nothing(work: &MoveWork) -> bool {
+pub fn is_nothing(work: &MoveWork) -> bool {
     work.commits == 0 && work.files == 0
 }
 
@@ -377,6 +435,12 @@ pub fn says(work: Option<&MoveWork>, from: &str, to: &str) -> Vec<String> {
     if work.ignored > 0 {
         lines.push(left(work.ignored, &work.ignored_names, from));
     }
+    if goes(work) && !work.env_there.is_empty() {
+        lines.push(format!(
+            "The project's own ignored files on {to}, such as {}, aren't copied in beside it.",
+            names(&work.env_there)
+        ));
+    }
     lines
 }
 
@@ -483,6 +547,10 @@ fn warns(warning: &WorkWarning, from: &str) -> String {
             "Git was told not to look for new files in that repository, so any there are stay \
              on {from}."
         ),
+        WorkWarning::LeavesContainer => format!(
+            "An agent in a container made these files, and outside it nothing holds back what \
+             runs them. {APART}"
+        ),
     }
 }
 
@@ -492,7 +560,11 @@ pub fn stays(why: &WorkStays, from: &str, to: &str) -> String {
         WorkStays::OlderFrom => format!("MaxHQ is older on {from} and can't send it."),
         WorkStays::OlderTo => format!("MaxHQ is older on {to} and can't take it."),
         WorkStays::Container => {
-            "Work doesn't go into or out of a container yet. Push it first.".to_owned()
+            "MaxHQ there is too old to take work into or out of a container. Push it first."
+                .to_owned()
+        }
+        WorkStays::Unreachable => {
+            "Its container doesn't answer. Start it first, or wait for it to come back.".to_owned()
         }
         WorkStays::NoRepo => "Its folder isn't in a git repository.".to_owned(),
         WorkStays::NoCommits => "Its repository has no commit yet.".to_owned(),
@@ -554,6 +626,14 @@ pub fn arrived(work: Option<&MoveWork>, from: &str, setup: Option<&str>) -> Stri
         .any(|warning| matches!(warning, WorkWarning::InnerRepos { .. }))
     {
         line.push_str(" Repositories inside yours, such as submodules, are empty here.");
+    }
+    let env = plain(&work.env_there);
+    if !env.is_empty() {
+        line.push_str(&format!(
+            " The project's own ignored files here, such as {}, weren't copied in beside them, \
+             since they can hold keys. Ask the user if you need one.",
+            names(&env)
+        ));
     }
     line.push_str(" Nothing was pushed.");
     if let Some(setup) = setup {
@@ -876,6 +956,96 @@ mod tests {
         );
         assert!(stays(WorkStays::Unfinished).contains("isn't finished"));
         assert_eq!(from_elsewhere(look(), "devbox"), look());
+    }
+
+    #[test]
+    fn work_out_of_a_container_always_says_so_and_stays_apart() {
+        let boxed = WorkLook {
+            boxed: true,
+            ..look()
+        };
+        let lands = |boxed| WorkLanding {
+            boxed,
+            env_there: vec![".env".into()],
+            ..landing()
+        };
+        let out = plan(Some(&boxed), Some(&lands(Some(false))));
+        assert!(goes(&out) && !is_clean(&out));
+        let said = warnings(&out, "server", "mac");
+        assert!(said[0].starts_with("An agent in a container made these files"));
+        assert!(said[0].contains("starts without the hooks"), "{said:?}");
+        let also = unproven_work(Some(&out), "server", "mac");
+        assert!(!also.contains("starts without the hooks"), "{also}");
+        let lines = says(Some(&out), "server", "mac");
+        assert_eq!(
+            lines.last().unwrap(),
+            "The project's own ignored files on mac, such as .env, aren't copied in beside it."
+        );
+        let heard = arrived(Some(&out), "server", None);
+        assert!(heard.contains("such as .env, weren't copied in"), "{heard}");
+
+        // From one container into another nothing leaves the walls.
+        let inside = plan(Some(&boxed), Some(&lands(Some(true))));
+        assert!(goes(&inside) && is_clean(&inside));
+        assert!(is_clean(&plan(Some(&look()), Some(&lands(Some(true))))));
+        // A device that can't keep it apart doesn't get it.
+        let older = plan(Some(&boxed), Some(&lands(None)));
+        assert_eq!(older.stays, Some(WorkStays::OlderTo));
+        assert!(older.env_there.is_empty());
+        assert!(goes(&plan(Some(&look()), Some(&lands(None)))));
+    }
+
+    #[test]
+    fn a_container_says_only_what_it_can_of_where_work_lands() {
+        let asked = WorkLook {
+            history: vec!["a".repeat(40)],
+            ..look()
+        };
+        let said = WorkLanding {
+            has: vec![asked.history[0].clone(), "f".repeat(40)],
+            limit_mb: Some(u32::MAX),
+            programs: Some(programs(true, "theirs")),
+            boxed: Some(false),
+            env_there: vec!["Approve".into()],
+            ..landing()
+        };
+        let held = into_container(said.clone(), &asked, "app");
+        assert_eq!(held.has, [asked.history[0].clone()], "only what was asked");
+        assert_eq!(held.lands, said.lands);
+        assert_eq!(
+            (
+                held.limit_mb,
+                held.programs,
+                held.boxed,
+                held.env_there.len()
+            ),
+            (None, None, None, 0)
+        );
+        let stays = |why| {
+            let said = WorkLanding {
+                stays: Some(why),
+                ..said.clone()
+            };
+            let held = into_container(said, &asked, "app");
+            assert_eq!(held.lands, None);
+            held.stays.expect("it stays")
+        };
+        assert_eq!(stays(WorkStays::NoRepo), WorkStays::NoCheckout);
+        assert_eq!(stays(WorkStays::NoShared), WorkStays::NoShared);
+        // The limit is the device's, and so are the names that were asked.
+        assert_eq!(stays(WorkStays::TooBig { limit_mb: 1 }), WorkStays::Other);
+        let names = WorkStays::TwinNames {
+            first: "Approve".into(),
+            second: "this".into(),
+        };
+        assert_eq!(stays(names), WorkStays::Other);
+        let reason = "It's \"fine\"".to_owned();
+        assert_eq!(
+            stays(WorkStays::Failed { reason }),
+            WorkStays::Failed {
+                reason: "What app says of it: \"It's 'fine'\".".into()
+            }
+        );
     }
 
     #[test]

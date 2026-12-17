@@ -15535,6 +15535,13 @@
             "type": "string"
           }
         },
+        "env_there": {
+          "description": "The first few of the project's own ignored files on that device that a\nnew worktree there gets and this one doesn't, since they hold keys and\nwhat comes may be anyone's. Since\n[`crate::message::CONTAINER_WORK_SINCE`].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "files": {
           "description": "The files with changes that aren't committed, new ones included.",
           "type": "integer",
@@ -21057,6 +21064,20 @@
       "description": "What the device an agent goes to says about taking its work.",
       "type": "object",
       "properties": {
+        "boxed": {
+          "description": "Whether it lands in a container. None from a device that's too old\nto take work out of one. Since\n[`crate::message::CONTAINER_WORK_SINCE`].",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "env_there": {
+          "description": "As in [`MoveWork::env_there`].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "has": {
           "description": "Which of [`WorkLook::history`] it has, with everything they build on.",
           "type": "array",
@@ -21113,6 +21134,10 @@
       "description": "What the device an agent leaves found in its folder, without running\nanything the repository names.",
       "type": "object",
       "properties": {
+        "boxed": {
+          "description": "Whether the folder is in a container, as the device around it says.\nSince [`crate::message::CONTAINER_WORK_SINCE`].",
+          "type": "boolean"
+        },
         "branch": {
           "description": "The branch the agent is on, or none when it's on none.",
           "type": [
@@ -21170,6 +21195,10 @@
       "description": "An agent's work, packed into a few files on the device it leaves.",
       "type": "object",
       "properties": {
+        "boxed": {
+          "description": "As in [`WorkLook::boxed`].",
+          "type": "boolean"
+        },
         "entries": {
           "description": "The files, as a transfer lists them.",
           "type": "array",
@@ -21316,12 +21345,25 @@
           ]
         },
         {
-          "description": "The agent runs in a container, or goes into one.",
+          "description": "The agent runs in a container, or goes into one, and `maxd` on that\ndevice is from before [`crate::message::CONTAINER_WORK_SINCE`].",
           "type": "object",
           "properties": {
             "why": {
               "type": "string",
               "const": "container"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "The container doesn't answer, such as one that's stopped. Since\n[`crate::message::CONTAINER_WORK_SINCE`].",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "unreachable"
             }
           },
           "required": [
@@ -21628,6 +21670,19 @@
             "about": {
               "type": "string",
               "const": "no_new_files"
+            }
+          },
+          "required": [
+            "about"
+          ]
+        },
+        {
+          "description": "It comes out of a container into a folder on a device, where nothing\nholds back what runs it. Since\n[`crate::message::CONTAINER_WORK_SINCE`].",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "leaves_container"
             }
           },
           "required": [

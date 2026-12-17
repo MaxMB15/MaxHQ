@@ -55,6 +55,12 @@ pub(crate) const CHANGES_WAIT: Duration = Duration::from_secs(30);
 /// gives up on its own before this.
 pub(crate) const FORK_WAIT: Duration = Duration::from_secs(90);
 
+/// How long the host waits for a guest to pack an agent's work or land it,
+/// to look at it, and to hand over or take one part of it.
+pub(crate) const PACK_WAIT: Duration = Duration::from_secs(25 * 60);
+pub(crate) const LOOK_WAIT: Duration = Duration::from_secs(90);
+pub(crate) const PART_WAIT: Duration = Duration::from_secs(60);
+
 /// How long the guest has to list or signal an agent's processes.
 pub(crate) const PROCESS_WAIT: Duration = Duration::from_secs(10);
 
@@ -465,6 +471,7 @@ impl Link {
             | GuestToHost::FilesChecked { req, .. }
             | GuestToHost::ChangesRead { req, .. }
             | GuestToHost::SessionForked { req, .. }
+            | GuestToHost::Worked { req, .. }
             | GuestToHost::Ignored { req, .. }
             | GuestToHost::Placed { req, .. }
             | GuestToHost::LeaseRan { req, .. }

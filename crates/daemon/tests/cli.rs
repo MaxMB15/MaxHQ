@@ -812,6 +812,82 @@ fn a_phone_pairs_with_a_test_instance_over_loopback_and_may_do_everything() {
 }
 
 #[test]
+fn the_process_that_moves_work_packs_it_and_ends_with_its_input() {
+    use std::io::{BufRead, BufReader};
+
+    let world = World::new();
+    let (dir, work) = (world.0.join("moving"), world.0.join("work"));
+    let repo = work.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["-c", "user.name=A", "-c", "user.email=a@example.com"])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{}", stderr(&done));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "first"]);
+    fs::write(repo.join("a.txt"), "two\n").unwrap();
+
+    let mut command = world.maxd(&["guest", "work"]);
+    command
+        .arg(&dir)
+        .arg(&work)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut process = command.spawn().expect("it starts");
+    let mut to = process.stdin.take().unwrap();
+    let mut from = BufReader::new(process.stdout.take().unwrap());
+    let mut ask = |req: u64, step: serde_json::Value| {
+        let asked = serde_json::json!({"req": req, "repo": null, "step": step});
+        writeln!(to, "{asked}").unwrap();
+        let mut line = String::new();
+        from.read_line(&mut line).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&line).expect("it answers in JSON");
+        assert_eq!(said["req"], req);
+        said["answer"].clone()
+    };
+    let cwd = repo.display().to_string();
+    let look = serde_json::json!({
+        "step": "look", "cwd": cwd, "has": [], "env": null, "others": [],
+    });
+    let said = ask(1, look);
+    assert_eq!(said["look"]["work"]["files"], 1, "{said}");
+    let key = IdempotencyKey::derive("move");
+    let pack = serde_json::json!({
+        "step": "pack", "key": key, "cwd": cwd, "has": [], "env": null,
+    });
+    let said = ask(2, pack);
+    assert_eq!(said["answer"], "packed", "{said}");
+    let read = serde_json::json!({"step": "read", "key": key, "offset": 0, "len": 4});
+    assert_eq!(ask(3, read)["data"], "UEFDSw==");
+    drop(to);
+    let start = Instant::now();
+    let ended = loop {
+        if let Some(status) = process.try_wait().unwrap() {
+            break status;
+        }
+        assert!(start.elapsed() < WAIT, "it goes on with nobody there");
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert!(ended.success());
+}
+
+#[test]
 fn hold_without_one_folder_prints_its_usage() {
     let world = World::new();
     for args in [&["hold"][..], &["hold", "a", "b"]] {

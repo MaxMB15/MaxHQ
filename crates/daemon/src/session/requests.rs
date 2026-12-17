@@ -958,6 +958,8 @@ impl Manager {
             .map(|first| first.attachments.clone())
             .unwrap_or_default();
         let homes = crate::skills::deliver::guest_homes(start.spec.vendor, &start.info.config_dir);
+        // An agent that moved here goes on in the folder it was in.
+        let inside = self.boxed_folder(key);
         let places = self.places.clone();
         let files = self.files.clone();
         let tx = self.tx.clone();
@@ -968,6 +970,9 @@ impl Manager {
                     .await
                     .map_err(|err| format!("couldn't make the agent's worktree: {err}"))?;
                 start.place.cwd = PathBuf::from(&worktree.path);
+                if !inside.as_os_str().is_empty() {
+                    start.place.cwd.push(inside);
+                }
                 let linked =
                     crate::skills::deliver::ensure_guest(guest, worktree.path.clone(), homes).await;
                 if let Err(err) = linked {

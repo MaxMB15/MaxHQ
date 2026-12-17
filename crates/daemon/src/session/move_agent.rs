@@ -25,7 +25,9 @@ use maxhq_protocol::agents::{
     Actor, AgentAt, AgentMoveStep, Arrival, Departure, MoveCheck, MoveRight, MoveTo, Moved,
     OwnMove, Permission, ToolAnswer,
 };
-use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId, ProjectId};
+use maxhq_protocol::ids::{
+    AgentId, DeviceId, IdempotencyKey, PermissionId, ProjectId, WorkspaceId,
+};
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, ClientMessage};
 use maxhq_protocol::model::{InboxChange, WorkspaceLocation};
 use maxhq_protocol::state::{Entity, EntityKey};
@@ -43,11 +45,12 @@ use super::idem::{Outcome, Seen};
 use super::inbox::Busy;
 use super::lookups::Take;
 use super::move_away::{Away, AwayLooked, Finished};
+use super::move_boxed::InBoxes;
 use super::move_room::Tools;
 use super::move_self::{Carry, Leaving, OwnLooked, Went};
 use super::move_tool::{Asking, Looked};
 use super::move_via_home::{HomeLet, Poll};
-use super::move_work::{Comes, Taking, Underway, STEP_WITHIN};
+use super::move_work::{Comes, Landed, Taking, Underway, STEP_WITHIN};
 use super::requests::usable_folder;
 use super::{refused, stopping, Input, Manager, Sessions};
 use crate::agents::{PeerCalls, Unreachable};
@@ -55,7 +58,6 @@ use crate::drive::codex::requests::visible;
 use crate::drive::ToolResult;
 use crate::moves::vendor_name;
 use crate::work::Works;
-use crate::worktrees::Tree;
 
 pub(super) use maxhq_core::moving::sentence;
 
@@ -111,7 +113,12 @@ pub(super) struct Moves {
     pub(super) underway: HashMap<AgentId, Underway>,
     /// The worktrees such work landed in, by the start of the agent that
     /// gets each.
-    pub(super) landed: HashMap<IdempotencyKey, Tree>,
+    pub(super) landed: HashMap<IdempotencyKey, Landed>,
+    /// The moves whose work is in a container here.
+    pub(super) boxed: InBoxes,
+    /// The worktrees in containers here whose files may be anyone's, until
+    /// the agent that starts in each has that noted.
+    pub(super) apart: HashSet<(WorkspaceId, PathBuf)>,
 }
 
 impl Moves {
@@ -130,6 +137,8 @@ impl Moves {
             works,
             underway: HashMap::new(),
             landed: HashMap::new(),
+            boxed: InBoxes::new(),
+            apart: HashSet::new(),
         }
     }
 
@@ -195,7 +204,7 @@ pub(super) enum Later {
     Claimed {
         from: DeviceId,
         arrival: Box<Arrival>,
-        tree: Option<Box<Tree>>,
+        tree: Option<Landed>,
         done: Done,
     },
     /// Both devices said what a move would do with an agent's work.
@@ -468,7 +477,7 @@ impl Manager {
                 arrival,
                 tree,
                 done,
-            } => self.arrive_here(from, arrival, tree.map(|tree| *tree), done),
+            } => self.arrive_here(from, arrival, tree, done),
             Later::LookedAt { key, outcome } => self.finish(key, Outcome::Action(outcome)),
             Later::Ran {
                 key,
@@ -500,9 +509,14 @@ impl Manager {
         let Some(waiting) = self.moves.waiting.remove(&key) else {
             return;
         };
-        // A start that was refused never took its worktree.
-        if let Some(tree) = self.moves.landed.remove(&key) {
-            self.discard_landed(tree);
+        // A start that was refused never took its worktree. One in a
+        // container is there for it until now.
+        match (self.moves.landed.remove(&key), outcome) {
+            (Some(Landed::Boxed(tree)), Outcome::Action(ActionOutcome::Started { .. })) => {
+                self.boxed_started(&tree);
+            }
+            (Some(landed), _) => self.discard_landed(landed),
+            (None, _) => {}
         }
         let outcome = match outcome {
             Outcome::Action(outcome) => outcome.clone(),
@@ -896,7 +910,7 @@ impl Manager {
         &mut self,
         from: DeviceId,
         arrival: Box<Arrival>,
-        tree: Option<Tree>,
+        tree: Option<Landed>,
         done: Done,
     ) {
         let done = match arrival.key {
@@ -932,9 +946,13 @@ impl Manager {
         spec.effort.clone_from(&departure.effort);
         spec.title = Some(departure.title.clone());
         let key = internal_key();
-        if let Some(tree) = tree {
-            spec.worktree = Some(Box::default());
-            self.moves.landed.insert(key, tree);
+        if let Some(landed) = tree {
+            match &landed {
+                Landed::Tree(_) => spec.worktree = Some(Box::default()),
+                // The guest finds it by its branch.
+                Landed::Boxed(tree) => spec.branch = Some(tree.branch.clone()),
+            }
+            self.moves.landed.insert(key, landed);
         }
         // The start may finish at once, so the step waits for it first.
         self.moves.waiting.insert(
@@ -953,10 +971,20 @@ impl Manager {
     /// the permissions of the tasks that follow it.
     fn arrived_here(&mut self, agent: AgentId, arrival: &Arrival, from: DeviceId) {
         let work = arrival.work.as_deref();
-        let setup = self.worktrees_kept(agent).setup;
+        // One in a container never gets the project's setup command.
+        let boxed = self
+            .held
+            .get(&agent)
+            .is_some_and(|held| held.guest.is_some());
+        let setup = self.worktrees_kept(agent).setup.filter(|_| !boxed);
         let came =
             moving::work::arrived(work, &visible(&arrival.departure.device), setup.as_deref());
+        let apart = self.held.get(&agent).is_some_and(|held| {
+            let mut apart = self.moves.apart.iter();
+            apart.any(|(guest, root)| held.guest == Some(*guest) && held.cwd.starts_with(root))
+        });
         if let Some(held) = self.held.get_mut(&agent) {
+            held.apart = apart;
             held.moved = Some(Box::new(Moved {
                 to: None,
                 from: Some(arrival.from),

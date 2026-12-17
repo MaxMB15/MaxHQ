@@ -68,7 +68,11 @@ const staysLine = (why: WorkStays, from: string, to: string): string => {
 				device: to,
 			});
 		case "container":
-			return t("Work doesn't go into or out of a container yet. Push it first.");
+			return t(
+				"An older maxd can't take work into or out of a container. Update it there, or push the work first."
+			);
+		case "unreachable":
+			return t("Its container doesn't answer. Start it first, or wait for it to come back.");
 		case "no_repo":
 			return t("Its folder isn't in a git repository.");
 		case "no_commits":
@@ -144,6 +148,16 @@ const renamedLine = (renamed: string, device: string): string => {
 	}
 };
 
+/** What keeps files that may be anyone's from running by themselves. */
+export const untilTrusted = (): string =>
+	t(
+		"Until you trust them there, the new agent starts without the hooks, MCP servers and settings in them."
+	);
+
+/** Whether the work comes out of a container into a folder on a device. */
+export const leavesContainer = (work: MoveWork | null | undefined): boolean =>
+	(work?.warnings ?? []).some((warning) => warning.about === "leaves_container");
+
 const warningLine = (warning: WorkWarning, from: string): string => {
 	switch (warning.about) {
 		case "shared_folder":
@@ -179,6 +193,10 @@ const warningLine = (warning: WorkWarning, from: string): string => {
 				"Git was told not to look for new files in that repository, so any there are stay on {{device}}.",
 				{ device: from }
 			);
+		case "leaves_container":
+			return `${t(
+				"An agent in a container made these files, and outside it nothing holds back what runs them."
+			)} ${untilTrusted()}`;
 	}
 };
 
@@ -253,6 +271,14 @@ export const workLines = (
 				device: from,
 				names: some(work.ignored, work.ignored_names ?? []),
 			})
+		);
+	}
+	if (goes && (work.env_there ?? []).length > 0) {
+		lines.push(
+			t(
+				"The project's own ignored files on {{device}} aren't copied in beside it, since they can hold keys: {{names}}",
+				{ device: to, names: names(work.env_there ?? []) }
+			)
 		);
 	}
 	const warnings = goes

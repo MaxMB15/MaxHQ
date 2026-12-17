@@ -21,7 +21,9 @@ use maxhq_hold::{Holds, Writer};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::find::PathMatch;
-use maxhq_protocol::guest::{FolderScan, SessionFork, WatchedHolder, Worktree};
+use maxhq_protocol::guest::{
+    FolderScan, SessionFork, WatchedHolder, WorkAnswer, WorkStep, Worktree,
+};
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttachmentId, BootId, ProjectId, SessionId, WorkspaceId,
 };
@@ -228,6 +230,15 @@ pub trait HolderPlaces: Send + Sync + 'static {
         let _ = (workspace, fork);
         Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
     }
+    /// Has a workspace's guest run a step of taking an agent's work along.
+    fn work(
+        &self,
+        workspace: WorkspaceId,
+        step: WorkStep,
+    ) -> BoxFuture<Result<WorkAnswer, Unanswered>> {
+        let _ = (workspace, step);
+        Box::pin(async { Err(Unanswered::Gone) })
+    }
     /// Has a workspace's guest list the processes in `holder`'s tree, for
     /// the Running list. `TooOld` when the guest can't.
     fn list_processes(
@@ -272,6 +283,16 @@ pub trait HolderPlaces: Send + Sync + 'static {
     fn keep_picture(&self, picture: drive::pictures::ForGuest) {
         let _ = picture;
     }
+}
+
+/// Why a guest said nothing to a step of taking work along.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unanswered {
+    /// Its link is down, or dropped before the answer came, so the step can
+    /// be asked again.
+    Gone,
+    /// It can't, and why.
+    Refused(String),
 }
 
 /// A guest link coming up or going down, or its workspace deleted.

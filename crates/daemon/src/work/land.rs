@@ -41,7 +41,7 @@ use crate::changes::git::{Git, Scratch};
 use crate::changes::inside;
 use crate::changes::snapshot::{read_still, Difference, Name, State};
 use crate::db::Db;
-use crate::guest::worktree::check_name;
+use crate::guest::worktree::{self, check_name, WORKTREES};
 use crate::worktrees::{self, Came, LandedBranch, Record, Tree};
 
 /// How long a look at where work would land may take.
@@ -59,19 +59,85 @@ const MAX_TRIES: usize = 100;
 pub(crate) struct Where {
     /// The folder the agent goes to.
     pub(crate) folder: PathBuf,
-    /// The folder that holds worktrees, as the setting has it.
-    pub(crate) holder: String,
-    /// The name of the project, for the worktree's folder.
-    pub(crate) project: String,
+    /// Where the worktree goes.
+    pub(crate) home: Home,
     /// What the project's new worktrees get here.
     pub(crate) kept: ProjectWorktrees,
     /// The most work that lands here, in MB.
     pub(crate) limit_mb: u32,
-    /// Whether the device it comes from asked for the move, so it may hold
-    /// what anyone who broke in there wants.
+    /// Whether it may hold what anyone wants: the device it comes from asked
+    /// for the move, or it comes out of a container into a folder here.
     pub(crate) unproven: bool,
     /// The time now.
     pub(crate) now: Timestamp,
+}
+
+/// Where the worktrees of a repository go.
+#[derive(Clone, Debug)]
+pub(crate) enum Home {
+    /// Into a folder of the device's own.
+    Device {
+        /// The folder that holds worktrees, as the setting has it.
+        holder: String,
+        /// The name of the project, for the worktree's folder.
+        project: String,
+    },
+    /// Into the work folder of the container this runs in, each by its
+    /// branch, where `guest::worktree` looks for the one of a new agent.
+    Container(PathBuf),
+}
+
+impl Home {
+    fn boxed(&self) -> bool {
+        matches!(self, Self::Container(_))
+    }
+
+    /// The folder that holds the worktrees of the repository at `root`.
+    fn holds(&self, root: &Path) -> Result<PathBuf, String> {
+        match self {
+            Self::Device { holder, .. } => worktrees::holder(holder, root),
+            Self::Container(work) => Ok(work.join(WORKTREES)),
+        }
+    }
+
+    /// Whether a worktree for `branch` has a place here. A device's gets a
+    /// number behind its name when its own is taken.
+    fn takes(&self, branch: &str) -> bool {
+        match self {
+            Self::Device { .. } => true,
+            Self::Container(work) => !worktree::path(work, branch).exists(),
+        }
+    }
+
+    /// The folder [`Home::make`] would make now.
+    fn next(&self, root: &Path, branch: &str) -> Result<PathBuf, String> {
+        match self {
+            Self::Device { project, .. } => {
+                let holder = self.holds(root)?;
+                worktrees::next_folder(&holder.to_string_lossy(), project, branch)
+                    .ok_or_else(|| "there are too many worktrees by that name".to_owned())
+            }
+            Self::Container(work) => Ok(worktree::path(work, branch)),
+        }
+    }
+
+    /// Makes an empty folder for the worktree of `branch`.
+    fn make(&self, root: &Path, branch: &str) -> Result<PathBuf, String> {
+        match self {
+            Self::Device { project, .. } => {
+                let holder = self.holds(root)?;
+                worktrees::free_folder(&holder.to_string_lossy(), project, branch)
+            }
+            Self::Container(work) => {
+                let path = worktree::path(work, branch);
+                let failed = |err: io::Error| format!("couldn't make {}: {err}", path.display());
+                std::fs::create_dir_all(work.join(WORKTREES)).map_err(failed)?;
+                // Making it is what claims it.
+                std::fs::create_dir(&path).map_err(failed)?;
+                Ok(path)
+            }
+        }
+    }
 }
 
 /// Says where the work `look` describes would land, and which of its
@@ -83,6 +149,7 @@ pub(crate) fn landing(look: &WorkLook, at: &Where) -> WorkLanding {
         Ok(found) => WorkLanding { limit_mb, ..found },
         Err(why) => WorkLanding {
             limit_mb,
+            boxed: Some(at.home.boxed()),
             stays: Some(why),
             ..WorkLanding::default()
         },
@@ -90,12 +157,14 @@ pub(crate) fn landing(look: &WorkLook, at: &Where) -> WorkLanding {
 }
 
 fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
-    let checkout = Checkout::open(&at.folder, true, LOOK_WITHIN).map_err(|why| match why {
+    let boxed = at.home.boxed();
+    let open = Checkout::open(&at.folder, true, LOOK_WITHIN, boxed);
+    let checkout = open.map_err(|why| match why {
         WorkStays::NoRepo => WorkStays::NoCheckout,
         why => why,
     })?;
-    let git = &checkout.git;
-    let holder = worktrees::holder(&at.holder, &checkout.tree.root).map_err(failed)?;
+    let (git, root) = (&checkout.git, &checkout.tree.root);
+    let holder = at.home.holds(root).map_err(failed)?;
     let has = known(git, &look.history).map_err(failed)?;
     if has.is_empty() {
         return Err(WorkStays::NoShared);
@@ -116,17 +185,16 @@ fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
             .fold(look.work.bytes, |sum, file| sum.saturating_add(file.bytes)),
     )?;
     let history: HashSet<&String> = look.history.iter().collect();
-    let chosen = choose(
-        git,
-        look.branch.as_deref(),
-        &look.head,
-        at.unproven,
-        |tip| Ok(history.contains(&tip.to_owned())),
-    )
+    let chosen = choose(git, at, look.branch.as_deref(), &look.head, |tip| {
+        Ok(history.contains(&tip.to_owned()))
+    })
     .map_err(failed)?;
-    let holder = holder.to_string_lossy();
-    let path = worktrees::next_folder(&holder, &at.project, &chosen.name)
-        .ok_or_else(|| failed("there are too many worktrees by that name".into()))?;
+    let path = at.home.next(root, &chosen.name).map_err(failed)?;
+    let env_there = if at.unproven {
+        worktrees::comes_along(root, &at.kept)
+    } else {
+        Vec::new()
+    };
     Ok(WorkLanding {
         has,
         lands: Some(WorkPlace {
@@ -141,6 +209,8 @@ fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
             token: programs.token,
         }),
         stays: None,
+        boxed: Some(boxed),
+        env_there: env_there.into_iter().take(MAX_NAMES).collect(),
     })
 }
 
@@ -232,13 +302,13 @@ struct Chosen {
 /// Picks the branch that work on commit `head` lands on: the `wanted` one
 /// when it's free, or when nothing has it checked out and `ours` says that
 /// its last commit is one the work builds on. Any other gets a number
-/// behind its name, and so does one that's here already when the work is
-/// `unproven`.
+/// behind its name, and so does one that's here already when the work may
+/// be anyone's.
 fn choose(
     git: &Git<'_>,
+    at: &Where,
     wanted: Option<&str>,
     head: &str,
-    unproven: bool,
     ours: impl Fn(&str) -> Result<bool, String>,
 ) -> Result<Chosen, String> {
     let folds = folds_case(git)?;
@@ -286,7 +356,7 @@ fn choose(
         })
     };
     let fits = |name: &str| -> Result<bool, String> {
-        if !free(name) || remotes(name) {
+        if !free(name) || remotes(name) || !at.home.takes(name) {
             return Ok(false);
         }
         let reads = git.command(["rev-parse", "--verify", "--quiet", name]);
@@ -310,8 +380,10 @@ fn choose(
             let renamed = match there {
                 _ if fits(wanted)? => return Ok(chosen(wanted, None, None)),
                 _ if out.contains(&wanted) => BranchRenamed::CheckedOut,
-                _ if unproven => BranchRenamed::Name,
-                Some((_, tip)) if ours(tip)? => return Ok(chosen(wanted, Some(tip), None)),
+                _ if at.unproven => BranchRenamed::Name,
+                Some((_, tip)) if at.home.takes(wanted) && ours(tip)? => {
+                    return Ok(chosen(wanted, Some(tip), None))
+                }
                 Some(_) => BranchRenamed::OwnCommits,
                 None => BranchRenamed::Name,
             };
@@ -365,6 +437,8 @@ struct Unpacked {
     chosen: Chosen,
     /// The token of the programs you agreed to, when git runs any.
     trusted: Option<String>,
+    /// Whether it's in the container this runs in.
+    boxed: bool,
 }
 
 /// Lands `pack`, whose files are in the folder `staged`, in a worktree of
@@ -385,8 +459,7 @@ pub(super) async fn land(
         worktrees::blocking(move || unpack(&to, &from, &wanted, &asked, agreed.as_deref()))
             .await??;
     let name = unpacked.chosen.name.clone();
-    let holder = worktrees::holder(&at.holder, &unpacked.root)?;
-    let path = worktrees::free_folder(&holder.to_string_lossy(), &at.project, &name)?;
+    let path = at.home.make(&unpacked.root, &name)?;
     let mut record = Record {
         repo: main_checkout(&unpacked.root).unwrap_or_else(|| unpacked.root.clone()),
         project: String::new(),
@@ -421,7 +494,12 @@ pub(super) async fn land(
         }
     };
     // What came along first, so this device's own copies never replace it.
-    let mut missed = worktrees::bring_along(&root, &path, &at.kept, &mut record).await;
+    // Files that may be anyone's don't find the keys kept here beside them.
+    let mut missed = if at.unproven {
+        Vec::new()
+    } else {
+        worktrees::bring_along(&root, &path, &at.kept, &mut record).await
+    };
     missed.extend(left.into_iter().map(|name| format!("{name} (Git LFS)")));
     if let Err(err) = db.put_worktree(&path, &record) {
         worktrees::discard(db, &path, &record).await;
@@ -450,7 +528,9 @@ fn unpack(
     branch: &str,
     trusted: Option<&str>,
 ) -> Result<Unpacked, String> {
-    let checkout = Checkout::open(&at.folder, true, LAND_WITHIN).map_err(|why| reason(&why))?;
+    let boxed = at.home.boxed();
+    let open = Checkout::open(&at.folder, true, LAND_WITHIN, boxed);
+    let checkout = open.map_err(|why| reason(&why))?;
     checkout.agreed(trusted)?;
     let Checkout { git, tree, .. } = &checkout;
     let WorkState {
@@ -506,7 +586,7 @@ fn unpack(
             .fold(0, |sum, file| sum.saturating_add(file.bytes));
         check_names(git, &found)?;
     }
-    let chosen = choose(git, Some(branch), head, at.unproven, |tip| {
+    let chosen = choose(git, at, Some(branch), head, |tip| {
         let mut command = git.command(["merge-base", "--is-ancestor", tip, head]);
         beside.hand_to(&mut command);
         git.says_yes(command)
@@ -519,6 +599,7 @@ fn unpack(
         bytes,
         chosen,
         trusted: checkout.programs.map(|programs| programs.token),
+        boxed,
     })
 }
 
@@ -555,6 +636,7 @@ fn fill(
         storage,
         bytes,
         chosen,
+        boxed,
         ..
     } = unpacked;
     let state = &pack.state;
@@ -597,7 +679,7 @@ fn fill(
         put_env(&staged.join(ENV).join(at.to_string()), path, env)
             .map_err(|err| format!("couldn't write {}: {err}", env.path))?;
     }
-    let held = read_back(path, state, storage)?;
+    let held = read_back(path, state, storage, *boxed)?;
     Ok((held, left))
 }
 
@@ -642,8 +724,13 @@ fn within(dir: &Path) -> Git<'static> {
 
 /// Reads back what the worktree at `path` holds, every file of it, and
 /// gives it when that's what was `sent`.
-fn read_back(path: &Path, sent: &WorkState, storage: &Path) -> Result<WorkState, String> {
-    let open = Checkout::open(path, true, LAND_WITHIN).map_err(|why| reason(&why))?;
+fn read_back(
+    path: &Path,
+    sent: &WorkState,
+    storage: &Path,
+    boxed: bool,
+) -> Result<WorkState, String> {
+    let open = Checkout::open(path, true, LAND_WITHIN, boxed).map_err(|why| reason(&why))?;
     let checkout = Checkout {
         git: open.git.with("core.sparseCheckout", "false"),
         ..open

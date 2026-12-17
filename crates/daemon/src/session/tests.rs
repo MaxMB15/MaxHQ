@@ -84,6 +84,7 @@ mod limits;
 mod loading;
 mod lookups;
 mod memory;
+mod move_boxed;
 mod move_work;
 mod moves;
 mod notes;

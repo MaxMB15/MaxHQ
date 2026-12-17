@@ -20,7 +20,7 @@ use maxhq_protocol::changes::ChangesAsk;
 use maxhq_protocol::frame::EncodeError;
 use maxhq_protocol::guest::{
     GuestLaunch, GuestToHost, HolderEvent, HostToGuest, SessionFork, TokenReply, TokenWant,
-    WatchedHolder, GUEST_PROTOCOL_VERSION, MAX_HISTORIES, MAX_HOLDER_CONNECTIONS,
+    WatchedHolder, WorkStep, GUEST_PROTOCOL_VERSION, MAX_HISTORIES, MAX_HOLDER_CONNECTIONS,
 };
 use maxhq_protocol::ids::{AgentId, BootId, SessionId, TransferId};
 use maxhq_protocol::model::Vendor;
@@ -34,7 +34,7 @@ use super::wire::{
     chunks, ended_out, exit_out, framing_in, hello_out, line_out, outcome_out, CHUNK_BUDGET,
     LINE_BUDGET,
 };
-use super::{lease, login_env, worktree, Files, Tunnels};
+use super::{lease, login_env, work, worktree, Files, Tunnels};
 use crate::changes;
 use crate::drive::claude::{self, own_mcp};
 use crate::folder_trust;
@@ -126,6 +126,8 @@ pub(crate) struct Guest {
     pub(crate) build: Option<String>,
     /// Where the host's skills mount is.
     pub(crate) mount: PathBuf,
+    /// What takes agents' work into and out of the container.
+    pub(crate) steps: Arc<work::Steps>,
     /// The guest's data folder, which keeps the pack installers' logs.
     pub(crate) data: PathBuf,
     current: Mutex<Option<Arc<Current>>>,
@@ -145,6 +147,9 @@ impl Guest {
         instance: String,
         boot_id: BootId,
     ) -> Self {
+        let work = PathBuf::from(crate::recipe::WORK);
+        let users: Users = |user| RunAs::lookup(user).map(Some);
+        let data = PathBuf::from(maxhq_core::paths::GUEST_DATA_DIR);
         Self {
             holders,
             pids,
@@ -153,15 +158,16 @@ impl Guest {
             tunnels,
             instance,
             boot_id,
-            work: PathBuf::from(crate::recipe::WORK),
-            users: |user| RunAs::lookup(user).map(Some),
+            steps: Arc::new(work::Steps::of(&data, &work, users)),
+            work,
+            users,
             folders: Folders::container(),
             history_poll: Duration::from_secs(1),
             unsaved_every: Some(super::unsaved::EVERY),
             test_host: None,
             build: crate::identity::build().map(str::to_owned),
             mount: PathBuf::from(maxhq_core::skills::MOUNT),
-            data: PathBuf::from(maxhq_core::paths::GUEST_DATA_DIR),
+            data,
             current: Mutex::new(None),
             rate: Mutex::new(TokenRate::default()),
             links: AtomicU64::new(1),
@@ -508,6 +514,7 @@ impl Relay {
             HostToGuest::CheckFiles { req, paths } => self.check_files(req, paths),
             HostToGuest::ReadChanges { req, cwd, ask } => self.read_changes(req, cwd, ask),
             HostToGuest::ForkSession { req, fork } => self.fork_session(req, fork),
+            HostToGuest::Work { req, step } => self.work(req, step),
             HostToGuest::ListProcesses { req, holder } => self.processes(req, holder),
             HostToGuest::SignalProcess {
                 req,
@@ -909,6 +916,20 @@ impl Relay {
             let _ = outbox
                 .send(&GuestToHost::SessionForked { req, result })
                 .await;
+        });
+    }
+
+    /// Runs a step of taking an agent's work along, as user `agent`. A
+    /// link that drops doesn't stop it, since the host asks again for the
+    /// answer.
+    fn work(&mut self, req: u64, step: WorkStep) {
+        let (steps, repo) = (self.guest.steps.clone(), self.current.repo.clone());
+        let outbox = self.outbox.clone();
+        let answer = tokio::spawn(async move { steps.ask(repo, step).await });
+        self.tasks.spawn(async move {
+            if let Ok(answer) = answer.await {
+                let _ = outbox.send(&GuestToHost::Worked { req, answer }).await;
+            }
         });
     }
 
