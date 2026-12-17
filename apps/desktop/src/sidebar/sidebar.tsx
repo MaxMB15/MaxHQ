@@ -23,7 +23,6 @@ import type { SidebarMode } from "@maxhq/shared/ui/store";
 
 import { AddDeviceButton } from "./add-device";
 import { Admissions } from "./admissions";
-import { CustomSnoozeHost } from "./custom-snooze";
 import { DeviceList } from "./devices";
 import { FilterField } from "./filter-field";
 import { SelectionBar } from "./inbox-menu";
@@ -192,7 +191,6 @@ export const Sidebar = () => {
 			) : (
 				<DevicesFooter />
 			)}
-			<CustomSnoozeHost />
 		</nav>
 	);
 };

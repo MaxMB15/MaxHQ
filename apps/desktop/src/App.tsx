@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The window: the header, the sidebar with the sub-agent panel beside it
-// when one is open, the main area, the status bar, the new-agent form and
-// the list of keyboard shortcuts.
+// when one is open, the main area, the status bar, the new-agent form, the
+// command palette and the list of keyboard shortcuts.
 // An error in the sidebar, the panel or the main area stays in its spot,
 // and one anywhere else takes the window until you try again.
 
@@ -21,7 +21,9 @@ import { Header } from "@/header/header";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { MainArea } from "@/main-area/main-area";
 import { NewAgent } from "@/new-agent/new-agent";
+import { PaletteHost } from "@/palette/palette";
 import { ShortcutSheet } from "@/shortcut-list/sheet";
+import { CustomSnoozeHost } from "@/sidebar/custom-snooze";
 import { SidebarFrame } from "@/sidebar/frame";
 import { Sidebar } from "@/sidebar/sidebar";
 import { cn } from "@/lib/utils";
@@ -88,6 +90,8 @@ export const Shell = () => {
 			<CopyProjectHost />
 			<CliSignInHost />
 			<ConfirmHost />
+			<CustomSnoozeHost />
+			<PaletteHost />
 			<CompactAtHost />
 			<UpdatePrompt />
 			<AppKeyHomePrompt />

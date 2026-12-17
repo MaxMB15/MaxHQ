@@ -1574,5 +1574,15 @@
 	"Reply on GitLab": "Auf GitLab antworten",
 	"{{countText}} merge requests ready to merge_one": "{{countText}} Merge Request bereit zum Mergen",
 	"{{countText}} merge requests ready to merge_other": "{{countText}} Merge Requests bereit zum Mergen",
-	"Runs you answered": "Läufe, die du beantwortet hast"
+	"Runs you answered": "Läufe, die du beantwortet hast",
+	"Command palette": "Befehlspalette",
+	"Open the command palette": "Befehlspalette öffnen",
+	"Open the command palette, from a terminal": "Befehlspalette öffnen, aus einem Terminal",
+	"Search agents, projects, notes, devices, settings and commands": "Agenten, Projekte, Notizen, Geräte, Einstellungen und Befehle suchen",
+	"Search, or type > for commands": "Suchen, oder > für Befehle eingeben",
+	"First {{shown}} of {{total}}": "Erste {{shown}} von {{total}}",
+	"Nothing matches": "Keine Treffer",
+	"{{count, number}} results": "{{count, number}} Ergebnisse",
+	"{{count, number}} results_one": "{{count, number}} Ergebnis",
+	"Snooze: {{when}}": "Zurückstellen: {{when}}"
 }

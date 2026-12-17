@@ -41,33 +41,21 @@ import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import type { AgentId, Timestamp } from "@maxhq/shared/bindings";
-import { formatClock, formatWhen } from "@maxhq/shared/status/format";
 import { deletableAgents } from "@maxhq/shared/ui/delete-agents";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
-import {
-	inboxMenu,
-	inboxTargets,
-	limitSnoozedText,
-	type InboxStep,
-} from "@maxhq/shared/view/inbox-actions";
+import { inboxMenu, inboxTargets } from "@maxhq/shared/view/inbox-actions";
 import { sessionIdLabel } from "@maxhq/shared/view/copy-agent";
-import { pickSnoozePreset, resolveSnoozePresets } from "@maxhq/shared/view/snooze";
 
-import { runChoice, runSteps } from "./commands";
-import { requestCustomSnooze } from "./custom-snooze";
+import { runChoice } from "./commands";
 import { noticesOf } from "./notices";
 import { usePrefs } from "./prefs";
+import { snoozeChoices } from "./snooze-choices";
 
 const ICON = "shrink-0 text-secondary-foreground";
 const LABEL = "min-w-0 flex-1 truncate text-[12.5px] font-[550]";
 const HINT = "shrink-0 text-[11px] text-muted-foreground";
 const SEPARATOR = "mx-1 my-[5px] h-px bg-border";
 const POPUP = cn(MENU_POPUP, "w-[250px]");
-
-const formatTime = (date: Date): string => formatClock(date.getTime());
-
-/** What the menu says when a snooze time passed while it was open. */
-export const PASSED = "That snooze time has passed. Choose another time.";
 
 const Item = ({
 	icon,
@@ -158,22 +146,7 @@ export const InboxMenuItems = ({
 		);
 	const menu = inboxMenu(view, targets, now);
 	const several = targets.length > 1;
-	const shown = resolveSnoozePresets(new Date(now), { presets, formatTime });
-
-	const snooze = (agents: readonly AgentId[], until: Timestamp) =>
-		runSteps(services, [{ agents, change: { change: "snooze", until } }]);
-	const pickPreset = (agents: readonly AgentId[], id: string) => {
-		const preset = pickSnoozePreset({ shown, id, now: new Date(now), presets, formatTime });
-		if (preset) snooze(agents, preset.until);
-		else showFailure(noticesOf(services), t(PASSED));
-	};
-	const custom = (agents: readonly AgentId[]) => {
-		void requestCustomSnooze(services).then((until) => {
-			if (until !== null) snooze(agents, until);
-		});
-	};
-	const untilLimit = (steps: readonly InboxStep[]) =>
-		runSteps(services, steps, steps.length > 1 ? limitSnoozedText : undefined);
+	const snoozes = snoozeChoices(services, menu, presets, now);
 
 	const deletable = deletableAgents(view, ids);
 	const remove = () => {
@@ -184,8 +157,6 @@ export const InboxMenuItems = ({
 
 	const settling = menu.settle?.steps[0]?.change.change === "settle";
 	const pinning = menu.pin?.steps[0]?.change.change === "pin";
-	const limitSteps = menu.untilLimit?.steps ?? [];
-	const limitAt = limitSteps.length === 1 ? limitSteps[0]!.change : null;
 
 	return (
 		<>
@@ -216,7 +187,7 @@ export const InboxMenuItems = ({
 					onClick={() => runChoice(services, menu.wake)}
 				/>
 			) : null}
-			{menu.snooze ? (
+			{menu.snooze && snoozes ? (
 				<Submenu
 					icon={<AlarmClock aria-hidden size={13} strokeWidth={2} className={ICON} />}
 					label={
@@ -225,27 +196,11 @@ export const InboxMenuItems = ({
 							: t("Snooze")
 					}
 				>
-					{shown.map((preset) => (
-						<Item
-							key={preset.id}
-							label={`${preset.label} (${preset.whenLabel})`}
-							onClick={() => pickPreset(menu.snooze!, preset.id)}
-						/>
+					{snoozes.times.map((choice) => (
+						<Item key={choice.id} label={choice.label} onClick={choice.run} />
 					))}
-					{menu.untilLimit ? (
-						<Item
-							label={
-								limitAt?.change === "snooze"
-									? `${menu.untilLimit.label} (${formatWhen(limitAt.until, now)})`
-									: menu.untilLimit.label
-							}
-							onClick={() => untilLimit(limitSteps)}
-						/>
-					) : null}
-					{shown.length > 0 || menu.untilLimit ? (
-						<Menu.Separator className={SEPARATOR} />
-					) : null}
-					<Item label={t("Custom…")} onClick={() => custom(menu.snooze!)} />
+					{snoozes.times.length > 0 ? <Menu.Separator className={SEPARATOR} /> : null}
+					<Item label={snoozes.custom.label} onClick={snoozes.custom.run} />
 				</Submenu>
 			) : null}
 			{menu.pin ? (

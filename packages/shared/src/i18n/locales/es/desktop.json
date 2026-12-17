@@ -1598,5 +1598,16 @@
 	"{{countText}} merge requests ready to merge_one": "{{countText}} merge request lista para fusionar",
 	"{{countText}} merge requests ready to merge_other": "{{countText}} merge requests listas para fusionar",
 	"{{countText}} merge requests ready to merge_many": "{{countText}} merge requests listas para fusionar",
-	"Runs you answered": "Ejecuciones que respondiste"
+	"Runs you answered": "Ejecuciones que respondiste",
+	"Command palette": "Paleta de comandos",
+	"Open the command palette": "Abrir la paleta de comandos",
+	"Open the command palette, from a terminal": "Abrir la paleta de comandos, desde una terminal",
+	"Search agents, projects, notes, devices, settings and commands": "Buscar agentes, proyectos, notas, dispositivos, ajustes y comandos",
+	"Search, or type > for commands": "Busca, o escribe > para ver los comandos",
+	"First {{shown}} of {{total}}": "Primeros {{shown}} de {{total}}",
+	"Nothing matches": "Sin coincidencias",
+	"{{count, number}} results": "{{count, number}} resultados",
+	"{{count, number}} results_one": "{{count, number}} resultado",
+	"Snooze: {{when}}": "Posponer: {{when}}",
+	"{{count, number}} results_many": "{{count, number}} resultados"
 }

@@ -415,7 +415,7 @@ export const dispatcherHomes = (view: ViewState): ReadonlySet<string> =>
  * no agent started it. One an agent started there is an ordinary agent,
  * so the sidebar lists it, and what it starts, as an agent's.
  */
-const isDispatcher = (homes: ReadonlySet<string>, agent: Agent): boolean =>
+export const isDispatcher = (homes: ReadonlySet<string>, agent: Agent): boolean =>
 	homes.has(agent.workspace) && !agent.origin;
 
 /** One project in the sidebar. */
