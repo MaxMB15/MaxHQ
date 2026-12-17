@@ -43,7 +43,7 @@ use super::clock::{Clock, FakeClock};
 use super::drivers::STOP_GRACE;
 use super::fake::{
     FakeCredentials, FakeFiles, FakeHolders, FakeLeases, FakePeers, FakePlaces, FakePower,
-    FakeUnsaved, FakeVendors, FakeWorkspaces, Say,
+    FakeUnsaved, FakeVendors, FakeWorkspaces, Say, FIRST_PID, HOLDER,
 };
 use super::held::{Held, HoldRecord};
 use super::{start, Client, Config, Owners, Sessions, CLIENT_BACKLOG};
@@ -1077,7 +1077,7 @@ async fn a_claude_agent_starts_in_a_holder_and_gets_its_first_message() {
     assert_eq!(shown.control, Control::Held);
     assert_eq!(shown.link, AgentLink::Live);
     assert_eq!(shown.session, Some(session));
-    assert_eq!(shown.pid, Some(1000));
+    assert_eq!(shown.pid, Some(FIRST_PID));
     assert_eq!(shown.activity, Activity::Starting);
     assert_eq!(shown.title, "Fix the build");
     assert_eq!(
@@ -3075,7 +3075,7 @@ async fn a_holder_that_vanishes_counts_as_a_crash() {
     eventually("a resumed holder", || h.holders.sessions().len() == 2).await;
     // The old holder was ended first, named by the process ID its hello
     // gave, so its CLI never ran beside the new one.
-    assert_eq!(h.holders.ends(s1), [Some(11_000)]);
+    assert_eq!(h.holders.ends(s1), [Some(FIRST_PID + HOLDER)]);
     assert!(h.holders.exited(s1));
     assert_eq!(h.holders.overlaps(), 0);
     let s2 = h.holders.last();
@@ -3095,7 +3095,7 @@ async fn a_holder_that_dies_before_its_cli_ends_the_cli_first() {
     let (agent, s1) = h.start_claude(None).await;
     h.holders.orphan(s1);
     eventually("a resumed holder", || h.holders.sessions().len() == 2).await;
-    assert_eq!(h.holders.ends(s1), [Some(11_000)]);
+    assert_eq!(h.holders.ends(s1), [Some(FIRST_PID + HOLDER)]);
     assert_eq!(h.holders.overlaps(), 0);
     let s2 = h.holders.last();
     h.print(s2, "{}").await;
@@ -3116,7 +3116,10 @@ async fn a_holder_that_never_sends_its_clis_exit_counts_as_lost() {
         "{outcome:?}"
     );
     // The holder is ended as lost, and the agent comes back on a new one.
-    eventually("the holder ended", || h.holders.ends(s1) == [Some(11_000)]).await;
+    eventually("the holder ended", || {
+        h.holders.ends(s1) == [Some(FIRST_PID + HOLDER)]
+    })
+    .await;
     eventually("a resumed holder", || h.holders.sessions().len() == 2).await;
     assert_eq!(h.holders.overlaps(), 0);
     let s2 = h.holders.last();

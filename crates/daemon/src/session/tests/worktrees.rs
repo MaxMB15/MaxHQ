@@ -98,7 +98,8 @@ impl Harness {
     }
 
     fn tree(&self, branch: &str) -> PathBuf {
-        self.dir.path().join("trees/project").join(branch)
+        let trees = self.dir.path().join("trees");
+        trees.join("project").join(branch)
     }
 
     fn setup(&self, agent: AgentId) -> Option<WorktreeSetup> {

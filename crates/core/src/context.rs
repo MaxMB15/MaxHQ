@@ -37,6 +37,7 @@ use uuid::Uuid;
 use crate::attached::{self, clean_name, Attached};
 use crate::handoff;
 use crate::mask::mask_text;
+use crate::names::last_name;
 
 /// What opens the block.
 pub const OPEN: &str = "<maxhq_context>";
@@ -662,7 +663,7 @@ pub fn parse(full: &str, id: impl Fn(&str) -> AttachmentId) -> Parsed {
                 else {
                     continue;
                 };
-                file.name = name.unwrap_or_else(|| base_name(&file.path).to_owned());
+                file.name = name.unwrap_or_else(|| last_name(&file.path).to_owned());
                 paths.insert(index, file.path.clone());
                 files.push(file);
             }
@@ -675,7 +676,7 @@ pub fn parse(full: &str, id: impl Fn(&str) -> AttachmentId) -> Parsed {
             }
             | Entry::Visual { path, .. } => files.push(Attached {
                 kind: AttachmentKind::File,
-                name: base_name(path).to_owned(),
+                name: last_name(path).to_owned(),
                 path: path.clone(),
                 text: None,
                 holds: None,
@@ -2294,15 +2295,6 @@ fn quoted(text: &str) -> Vec<String> {
             }
         })
         .collect()
-}
-
-/// The last part of a path.
-fn base_name(path: &str) -> &str {
-    path.trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .filter(|name| !name.is_empty())
-        .unwrap_or(path)
 }
 
 /// A count after a marker's word, such as the 2 in "Image 2".

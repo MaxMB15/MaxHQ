@@ -31,17 +31,26 @@ pub fn project(device: DeviceId, root: &str, remote: Option<&str>) -> ProjectNam
             name,
         };
     }
-    let name = root
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .filter(|n| !n.is_empty())
-        .unwrap_or(root)
-        .to_owned();
     ProjectName {
         id: ProjectId::derive(&format!("folder:{device}:{root}")),
-        name,
+        name: last_name(root).to_owned(),
     }
+}
+
+/// The last name in a path from any device, or the whole path when it has
+/// none, as `/` does. Windows puts a `\` or a `/` between names, while a
+/// Mac's or Linux's name may hold a `\`, so the path's own text says which
+/// it is, the way the app's `pathStyleOf` reads it.
+pub fn last_name(path: &str) -> &str {
+    let drive = matches!(path.as_bytes(), [letter, b':', rest @ ..]
+        if letter.is_ascii_alphabetic() && matches!(rest.first(), None | Some(b'\\' | b'/')));
+    let windows = drive || path.starts_with(r"\\") || (path.contains('\\') && !path.contains('/'));
+    let between: &[char] = if windows { &['/', '\\'] } else { &['/'] };
+    path.trim_end_matches(between)
+        .rsplit(between)
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path)
 }
 
 /// A folder or container on a device.
@@ -117,6 +126,29 @@ mod tests {
         let b = project(node(), "/Users/max/scratch/", None);
         assert_ne!(a.id, b.id);
         assert_eq!(a.name, "scratch");
+    }
+
+    #[test]
+    fn a_path_from_any_device_gives_its_last_name() {
+        for (path, name) in [
+            ("/Users/me/scratch", "scratch"),
+            ("/Users/me/scratch/", "scratch"),
+            (r"/home/me/odd\name", r"odd\name"),
+            ("/", "/"),
+            (r"C:\Users\me\scratch", "scratch"),
+            (r"C:\Users\me\scratch\", "scratch"),
+            (r"C:\Users\me/scratch", "scratch"),
+            ("C:/Users/me/scratch", "scratch"),
+            (r"\\server\share\scratch", "scratch"),
+            (r"C:\", "C:"),
+            ("instance", "instance"),
+        ] {
+            assert_eq!(last_name(path), name, "{path}");
+        }
+        assert_eq!(
+            project(mac(), r"C:\code\example-app", None).name,
+            "example-app"
+        );
     }
 
     #[test]
