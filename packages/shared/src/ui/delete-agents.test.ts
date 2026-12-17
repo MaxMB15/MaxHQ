@@ -74,6 +74,48 @@ describe("deleting agents", () => {
 		]);
 	});
 
+	describe("with its worktree", () => {
+		const tree = held({
+			id: "t1",
+			title: "Fix login",
+			worktree: { path: "/trees/app/fix", repo: "/app", setup: null },
+		});
+		const [a1] = deletableAgents(view, ["a1"]);
+
+		it("offers the box for one agent that has one", () => {
+			expect(deleteQuestion([tree]).worktree?.label).toBe("Delete its worktree too");
+			expect(deleteQuestion([a1!]).worktree).toBeUndefined();
+			expect(deleteQuestion([tree, a1!]).worktree).toBeUndefined();
+		});
+
+		it("sends it only when you ticked the box", async () => {
+			const deleteAgent = vi.fn(async (): Promise<ActionResult> => DONE);
+			await deleteAgents({ deleteAgent }, [tree]);
+			await deleteAgents({ deleteAgent }, [tree], true);
+			expect(deleteAgent.mock.calls).toEqual([["t1"], ["t1", true]]);
+		});
+
+		it("counts an agent whose worktree stayed as deleted, and says why it stayed", async () => {
+			const kept = {
+				status: "worktree_kept" as const,
+				path: "/trees/app/fix",
+				reason: "Another agent uses it.",
+			};
+			const deleteAgent = async (): Promise<ActionResult> => ({ status: "ok", data: kept });
+			const outcome = await deleteAgents({ deleteAgent }, [tree], true);
+			expect(outcome).toEqual({
+				deleted: new Set(["t1"]),
+				failures: [],
+				kept: [
+					{
+						text: 'Deleted "Fix login", but its worktree stays. Another agent uses it.',
+						path: "/trees/app/fix",
+					},
+				],
+			});
+		});
+	});
+
 	it("opens the first lead left in the deleted agent's project", () => {
 		// a2 was active last, then a3, then the one from a terminal.
 		expect(agentAfterDelete(view, "a1", new Set(["a1"]))).toBe("a2");

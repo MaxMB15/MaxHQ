@@ -51,8 +51,9 @@ use crate::db::{Db, HolderRow};
 use crate::hub::{self, Command, Hub};
 use crate::testing::TempDir;
 
-/// How long a test waits for something before it fails.
-const WAIT: Duration = Duration::from_secs(5);
+/// How long a test waits for something before it fails. It costs a test
+/// that passes nothing, and a busy CI runner can take several seconds.
+const WAIT: Duration = Duration::from_secs(20);
 
 /// How long a test waits to be sure something didn't happen.
 const QUIET: Duration = Duration::from_millis(50);
@@ -2476,6 +2477,7 @@ async fn device_settings_are_stored_and_published() {
         gitlab: Default::default(),
         workflow_quiet_minutes: 60,
         worktrees: Default::default(),
+        agent_guidance: true,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

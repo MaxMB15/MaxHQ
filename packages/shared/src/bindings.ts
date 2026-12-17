@@ -50,7 +50,7 @@ export const FINISHED_SUB_AGENTS_SINCE = 44 as const;
 
 export const FOLDERS_SINCE = 46 as const;
 
-export const FORGE_GATES_SINCE = 103 as const;
+export const FORGE_GATES_SINCE = 104 as const;
 
 export const FRESH_SESSIONS_SINCE = 64 as const;
 
@@ -88,7 +88,7 @@ export const PIPELINE_DAYS_DEFAULT = 7 as const;
 
 export const PIPELINE_DAYS_MAX = 365 as const;
 
-export const PROTOCOL_VERSION = 103 as const;
+export const PROTOCOL_VERSION = 104 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -6341,7 +6341,11 @@ value: number } |
 /**  See [`DeviceSettings::worktrees`]. */
 { field: "worktrees"; 
 /**  What it becomes. */
-value: WorktreeSettings };
+value: WorktreeSettings } | 
+/**  See [`DeviceSettings::agent_guidance`]. */
+{ field: "agent_guidance"; 
+/**  What it becomes. */
+value: boolean };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -6580,6 +6584,15 @@ export type DeviceSettings = {
 	 *  [`crate::message::WORKTREES_SINCE`] leaves it out and makes none.
 	 */
 	worktrees?: WorktreeSettings,
+	/**
+	 *  Whether agents on this device read how to write a reply MaxHQ can
+	 *  make something of: a command in a block you can run, a file with the
+	 *  line to open it at, data as a visual. It costs about 100 tokens of
+	 *  each conversation, and a conversation keeps what it started with. A
+	 *  `maxd` from before [`crate::message::GUIDANCE_SINCE`] leaves it out,
+	 *  and gives only Claude Code and Cursor the part on visuals.
+	 */
+	agent_guidance?: boolean,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */

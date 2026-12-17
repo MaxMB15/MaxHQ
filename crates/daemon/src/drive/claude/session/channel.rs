@@ -76,7 +76,8 @@ impl ClaudeSession {
         }
         let message = body.get("message").unwrap_or(&Value::Null);
         let offered = self.place.tools_for(&self.login);
-        match tools::mcp(message, env!("CARGO_PKG_VERSION"), offered) {
+        let version = env!("CARGO_PKG_VERSION");
+        match tools::mcp(message, version, offered, self.place.guidance) {
             Mcp::Answer(answer) => {
                 let line = wire::success(id, json!({"mcp_response": answer}));
                 self.mcp_reply(id, line, fx);

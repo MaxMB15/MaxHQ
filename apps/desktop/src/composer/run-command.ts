@@ -9,17 +9,16 @@
 // stands for all its commands. The newest command it started may open the
 // terminal panel by itself once its program takes the whole screen.
 
-import { t } from "@maxhq/shared/i18n";
-
 import type { AgentId, TerminalId, Timestamp } from "@maxhq/shared/bindings";
-import { attempt, failureOf } from "@maxhq/shared/composer/send";
-import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
+import { attempt } from "@maxhq/shared/composer/send";
+import type { DataSource } from "@maxhq/shared/data/source";
 import { type JustRan, opensPanel } from "@maxhq/shared/terminal/handoff";
 import { runCommand, openedTerminal, type TerminalSize } from "@maxhq/shared/terminal/requests";
 import { startedOutput } from "@maxhq/shared/terminal/output";
 import { type SessionRan, sessionRanOf } from "@maxhq/shared/terminal/session";
 import { terminalById } from "@maxhq/shared/terminal/select";
 import { runPlace } from "@maxhq/shared/terminal/shell";
+import { notRun, type Started } from "@maxhq/shared/terminal/start-run";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
@@ -94,25 +93,12 @@ export const forgetNewest = (): void => {
 	newest = null;
 };
 
-/** What starting a command came to: its terminal, or why it didn't start. */
-export type Started =
-	| { readonly terminal: TerminalId; readonly error?: undefined }
-	| { readonly error: string; readonly terminal?: undefined };
-
 /** A command to run for an agent. */
 type Run = {
 	readonly agent: AgentId;
 	readonly command: string;
 	readonly private: boolean;
 	readonly size: TerminalSize;
-};
-
-/** Why a command didn't run. */
-const notRun = (result: ActionResult): string => {
-	const reason = failureOf(result);
-	return reason
-		? t("Couldn't run the command. {{reason}}.", { reason })
-		: t("Couldn't run the command.");
 };
 
 /**
@@ -167,10 +153,15 @@ export const startSessionRun = async (
 	return { terminal };
 };
 
-/** Notes that this window started the command, and puts its output pill in unless it's private. */
-const follow = (view: () => ViewState, run: Run, terminal: TerminalId) => {
+/** Notes that this window started the command in a shell of its own. */
+export const startedApart = (terminal: TerminalId): void => {
 	startHere(terminal);
 	startedNow(terminal, null);
+};
+
+/** Notes that this window started the command, and puts its output pill in unless it's private. */
+const follow = (view: () => ViewState, run: Run, terminal: TerminalId) => {
+	startedApart(terminal);
 	if (!run.private) {
 		const state = view();
 		const place = runPlace(state, run.agent);

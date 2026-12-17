@@ -3903,6 +3903,11 @@ pub const FORK_SINCE: u32 = 96;
 /// nothing, and a path in inline code stays text.
 pub const CHECK_FILES_SINCE: u32 = 97;
 
+/// The first protocol whose `maxd` keeps
+/// [`crate::model::DeviceSettings::agent_guidance`]. The app sends the
+/// setting to no older `maxd` and says the device needs an update.
+pub const GUIDANCE_SINCE: u32 = 102;
+
 /// The most files one [`ClientMessage::CheckFiles`] asks about.
 pub const CHECK_FILES_MOST: usize = 64;
 
@@ -3936,16 +3941,16 @@ pub const CONVERSATION_SEARCH_SINCE: u32 = 101;
 /// and [`crate::actions::ActionEnd::on`], from the phone it knows or the
 /// [`ClientHello::device_name`] the app gives. An older `maxd` leaves both
 /// out, and a card says only that another device answered. Since protocol
-/// 102.
-pub const ANSWERED_ON_SINCE: u32 = 102;
+/// 103.
+pub const ANSWERED_ON_SINCE: u32 = 103;
 
 /// The protocol version whose `maxd` logs the one notice a restart of its
 /// device makes for the agents it cut off, as
 /// [`crate::notices::NoticeKind::Restart`] with its
 /// [`crate::notices::Notice::restart`], and names the device in that push's
 /// target, so a tap opens the list of them. An older client gets no such
-/// notice from the log. Since protocol 102.
-pub const RESTART_NOTICES_SINCE: u32 = 102;
+/// notice from the log. Since protocol 103.
+pub const RESTART_NOTICES_SINCE: u32 = 103;
 
 /// The protocol version whose `maxd` watches GitLab for runs that wait on
 /// you too: a deployment held for approval and a manual job a pipeline
@@ -3961,8 +3966,8 @@ pub const RESTART_NOTICES_SINCE: u32 = 102;
 /// [`crate::run_gates::RunGateSettings::start_approved`]. An older client
 /// shows a GitLab gate in GitHub's words, reads the new outcomes as
 /// unknown, and drops the settings it doesn't know when it saves. Since
-/// protocol 103.
-pub const FORGE_GATES_SINCE: u32 = 103;
+/// protocol 104.
+pub const FORGE_GATES_SINCE: u32 = 104;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5684,6 +5689,7 @@ mod tests {
                         gitlab: Default::default(),
                         workflow_quiet_minutes: 60,
                         worktrees: Default::default(),
+                        agent_guidance: true,
                     }),
                 },
             ),
@@ -7306,6 +7312,7 @@ mod tests {
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
+            agent_guidance: true,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

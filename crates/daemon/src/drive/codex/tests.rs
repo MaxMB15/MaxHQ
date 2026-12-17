@@ -96,6 +96,7 @@ fn place() -> Place {
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        guidance: false,
         compact_at: None,
     }
 }
@@ -3307,4 +3308,125 @@ fn the_compaction_point_goes_in_the_config_beside_the_trust() {
         let params = sent_once(&run.take(), "thread/resume")["params"].clone();
         assert_eq!(params["config"], config);
     }
+}
+
+/// A place whose agents get the guidance, in a folder trusted as `trusted`
+/// says.
+fn guided(trusted: Option<bool>) -> Place {
+    Place {
+        guidance: true,
+        trust: trusted.map(|trusted| FolderTrust {
+            trusted,
+            paths: vec!["/work/ws".to_owned()],
+        }),
+        ..place()
+    }
+}
+
+/// A run that asked to start a thread in `at`, with the `config/read` it
+/// sent first.
+fn starting(at: Place) -> (Run, Value) {
+    let mut run = Run::ready();
+    let Action::Start { spec, first, .. } = start(key(1), None) else {
+        unreachable!()
+    };
+    run.act(Action::Start {
+        key: key(1),
+        place: at,
+        spec,
+        first,
+        agent: None,
+    });
+    let fx = run.take();
+    assert!(sent(&fx, "thread/start").is_empty());
+    (run, sent_once(&fx, "config/read"))
+}
+
+/// The developer instructions `thread/start` carries once `config/read`
+/// gives these layers.
+fn instructions_with(trusted: Option<bool>, layers: Value) -> Value {
+    let (mut run, read) = starting(guided(trusted));
+    assert_eq!(
+        read["params"],
+        json!({ "cwd": "/work/ws", "includeLayers": true })
+    );
+    run.feed(&json!({"id": read["id"], "result": {"config": {}, "layers": layers}}).to_string());
+    sent_once(&run.take(), "thread/start")["params"]["developerInstructions"].clone()
+}
+
+#[test]
+fn a_thread_reads_the_guidance_after_your_own_instructions() {
+    let guidance = tools::GUIDANCE;
+    let user = json!({
+        "name": {"type": "user"},
+        "config": {"developer_instructions": "Be brief."},
+    });
+    let empty = json!({"name": {"type": "user"}, "config": {}});
+    assert_eq!(instructions_with(None, json!([empty])), guidance);
+    assert_eq!(
+        instructions_with(None, json!([user])),
+        format!("Be brief.\n\n{guidance}")
+    );
+
+    // A project's own come first, but only from a folder that's trusted.
+    // Codex leaves them out of a folder it doesn't trust itself, though
+    // MaxHQ tells it to for the thread.
+    let project = |disabled: Value| {
+        json!({
+            "name": {"type": "project"},
+            "config": {"developer_instructions": "Use tabs."},
+            "disabledReason": disabled,
+        })
+    };
+    let off = project("Add it as a trusted project.".into());
+    for (trusted, project, own) in [
+        (Some(true), &off, "Use tabs."),
+        (Some(false), &project(Value::Null), "Be brief."),
+        (None, &off, "Be brief."),
+        (None, &project(Value::Null), "Use tabs."),
+    ] {
+        assert_eq!(
+            instructions_with(trusted, json!([project, user])),
+            format!("{own}\n\n{guidance}"),
+            "{trusted:?}"
+        );
+    }
+}
+
+#[test]
+fn a_thread_starts_without_the_guidance_when_the_config_cant_be_read() {
+    let (mut run, read) = starting(guided(None));
+    run.feed(&json!({"id": read["id"], "error": {"code": -32601, "message": "no"}}).to_string());
+    let params = sent_once(&run.take(), "thread/start")["params"].clone();
+    assert!(params.get("developerInstructions").is_none());
+    assert_eq!(params["cwd"], "/work/ws");
+}
+
+#[test]
+fn a_resume_carries_the_guidance_and_the_dispatcher_never_does() {
+    let mut run = Run::ready();
+    run.act(Action::Adopt {
+        key: key(2),
+        place: guided(None),
+        agent: agent(),
+        thread: THREAD.into(),
+    });
+    let read = sent_once(&run.take(), "config/read");
+    run.feed(&json!({"id": read["id"], "result": {"config": {}, "layers": []}}).to_string());
+    let params = sent_once(&run.take(), "thread/resume")["params"].clone();
+    assert_eq!(params["threadId"], THREAD);
+    assert_eq!(params["developerInstructions"], tools::GUIDANCE);
+
+    let mut run = Run::ready();
+    run.act(Action::Adopt {
+        key: key(3),
+        place: Place {
+            dispatcher: true,
+            ..guided(None)
+        },
+        agent: agent(),
+        thread: THREAD.into(),
+    });
+    let params = sent_once(&run.take(), "thread/resume")["params"].clone();
+    assert_eq!(params["developerInstructions"], dispatch::instructions());
 }

@@ -694,6 +694,9 @@
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Oder stimme ihnen in MaxHQ auf dem PC zu und sieh dir die Änderungen dort an.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Oder stimme ihnen in MaxHQ auf dem Computer zu und sieh dir die Änderungen dort an.",
 	"Tells the agent you did it after all. It decides whether to switch.": "Sagt dem Agent, dass du es doch erledigt hast. Er entscheidet, ob er wechselt.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it.": "Der Befehl fragt etwas, das das Telefon noch nicht beantworten kann. Beantworte es in der Unterhaltung dieses Agenten auf dem Mac oder stoppe ihn.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._windows": "Der Befehl fragt etwas, das das Telefon noch nicht beantworten kann. Beantworte es in der Unterhaltung dieses Agenten auf dem PC oder stoppe ihn.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._linux": "Der Befehl fragt etwas, das das Telefon noch nicht beantworten kann. Beantworte es in der Unterhaltung dieses Agenten auf dem Computer oder stoppe ihn.",
 	"Keep private": "Privat halten",
 	"Share with the agent": "Mit dem Agenten teilen"
 }

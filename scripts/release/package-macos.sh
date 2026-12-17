@@ -3,11 +3,12 @@
 # Copyright (c) 2026 Max Boksem
 
 # Builds MaxHQ.app for this Mac's CPU with everything a release carries in it,
-# then the DMG and the updater archive. The release workflow runs `build` in
-# a job with no secret and `assemble` in a separate signing job, which runs
-# nothing the build made. A local build can run both.
+# then the DMG, the updater archive, and the files for a Mac without the app.
+# The release workflow runs `build` in a job with no secret and `assemble` in
+# a separate signing job, which runs nothing the build made. A local build
+# can run both.
 #
-#   sh scripts/release/package-macos.sh [build|assemble|all] [options]
+#   sh scripts/release/package-macos.sh [build|assemble|all|maxd] [options]
 #
 # build      cargo build of maxd and maxd-vm, then `tauri build --bundles app`.
 #            It never sees a signing key or Apple secret.
@@ -15,22 +16,28 @@
 #            codesign maxd and maxd-vm, add the Linux maxd and SHA256SUMS to
 #            Resources, write and sign maxd-release.json, codesign the app,
 #            notarize and staple it, make the DMG (signed, notarized and
-#            stapled), then the updater archive and its .sig.
+#            stapled), then the updater archive and its .sig, and last
+#            this CPU's maxd on its own (mac-maxd.sh): the same bytes as in
+#            the app, the app's signed maxd-release.json and a .pkg.
 # all        both (the default).
+# maxd       builds maxd alone and makes only those last files, with a list
+#            that names only it. The release dry run uses it.
 #
 # Options:
 #   --linux-dir DIR   folder holding maxd-x86_64-unknown-linux-musl and
 #                     maxd-aarch64-unknown-linux-musl. A missing one is skipped
 #                     with a warning.
 #   --require-linux   fail instead when either Linux binary is missing.
-#   --notarize        notarize and staple the app and the DMG. Needs
+#   --notarize        notarize and staple the app, the DMG and the .pkg. Needs
 #                     APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH.
-#   --out DIR         where the DMG and the updater archive go. Default
+#   --out DIR         where the files to ship go. Default
 #                     target/release/bundle/release.
 #
 # Environment:
 #   MAXHQ_SIGN_IDENTITY, or else APPLE_SIGNING_IDENTITY: the codesign
 #     identity. Without either, everything is signed ad hoc (`-`).
+#   MAXHQ_INSTALLER_IDENTITY, or else APPLE_INSTALLER_IDENTITY: the identity
+#     that signs the .pkg (see mac-maxd.sh).
 #   TAURI_SIGNING_PRIVATE_KEY, or TAURI_SIGNING_PRIVATE_KEY_PATH, and
 #     TAURI_SIGNING_PRIVATE_KEY_PASSWORD: the update key that signs
 #     maxd-release.json and the updater archive (see sign.mjs). The same
@@ -60,7 +67,7 @@ RELEASE=$ROOT/scripts/release
 
 phase=all
 case "${1:-}" in
-build | assemble | all)
+build | assemble | all | maxd)
 	phase=$1
 	shift
 	;;
@@ -112,20 +119,23 @@ esac
 
 app=$target_dir/release/bundle/macos/MaxHQ.app
 
-build() {
-	note "Building maxd, maxd-vm and MaxHQ.app"
-	# No signing key or Apple secret reaches the build, which runs every
-	# package's scripts. Tauri would sign and notarize with the Apple ones,
-	# before the binaries below are in the bundle.
-	set -- env -u APPLE_SIGNING_IDENTITY -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD \
+# Runs a build command in the checkout. No signing key or Apple secret
+# reaches it, since a build runs every package's scripts. Tauri would sign
+# and notarize with the Apple ones, before everything is in the bundle.
+without_keys() {
+	(cd "$ROOT" && env -u APPLE_SIGNING_IDENTITY -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD \
 		-u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH -u APPLE_ID -u APPLE_PASSWORD \
 		-u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PATH \
-		-u TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-	(cd "$ROOT" && "$@" cargo build --release --locked -p maxd -p maxhq-vm)
+		-u TAURI_SIGNING_PRIVATE_KEY_PASSWORD "$@")
+}
+
+build() {
+	note "Building maxd, maxd-vm and MaxHQ.app"
+	without_keys cargo build --release --locked -p maxd -p maxhq-vm
 	# The updater archive is made in assemble, after the app is signed.
 	# updater-config.mjs checks the updater's endpoint and key.
 	config=$(node "$RELEASE/updater-config.mjs") || exit 1
-	(cd "$ROOT" && "$@" pnpm --filter ./apps/desktop exec tauri build --bundles app --config "$config")
+	without_keys pnpm --filter ./apps/desktop exec tauri build --bundles app --config "$config"
 	[ -d "$app" ] || die "tauri build made no $app"
 }
 
@@ -175,11 +185,9 @@ sign_code() {
 	fi
 }
 
-assemble() {
-	[ -d "$app" ] || die "$app doesn't exist; run the build phase first"
-	for bin in maxd maxd-vm; do
-		[ -f "$target_dir/release/$bin" ] || die "$target_dir/release/$bin doesn't exist; run the build phase first"
-	done
+# Fails before anything is signed when a key is missing or can't do its
+# part, and sets version and, with an identity, team.
+ready_to_sign() {
 	if [ "${MAXHQ_UNSIGNED_UPDATES:-}" != 1 ]; then
 		check_update_keys "no usable update key; set MAXHQ_UNSIGNED_UPDATES=1 to build without one"
 	fi
@@ -187,14 +195,45 @@ assemble() {
 		die "--notarize needs a Developer ID identity; Apple won't notarize ad hoc code"
 	fi
 	version=$(node "$RELEASE/version.mjs" get)
-	macos=$app/Contents/MacOS
-	resources=$app/Contents/Resources
 	if [ "$identity" = - ]; then
 		note "Signing ad hoc"
 	else
 		read_team
 		note "Signing with $identity, team $team"
 	fi
+}
+
+# The files for a Mac without the app, from a signed maxd and its list.
+own_files() {
+	note "Making the files for a Mac without the app"
+	set -- "$@" "$out"
+	if [ "$notarize" = 1 ]; then set -- --notarize "$@"; fi
+	sh "$RELEASE/mac-maxd.sh" "$@"
+}
+
+maxd_alone() {
+	note "Building maxd"
+	without_keys cargo build --release --locked -p maxd
+	ready_to_sign
+	[ "$notarize" = 0 ] || die "only a maxd that's in a notarized app has Apple's ticket; use assemble"
+	stage=$(mktemp -d)
+	install -m 0755 "$target_dir/release/maxd" "$stage/maxd"
+	sign_code com.maxagenthq.maxd "$stage/maxd"
+	node "$RELEASE/maxd-release.mjs" --version "$version" --out "$stage/maxd-release.json" \
+		"maxd-$mac_target=$stage/maxd"
+	update_sign "$stage/maxd-release.json"
+	own_files "$stage/maxd" "$stage/maxd-release.json"
+	rm -rf "$stage"
+}
+
+assemble() {
+	[ -d "$app" ] || die "$app doesn't exist; run the build phase first"
+	for bin in maxd maxd-vm; do
+		[ -f "$target_dir/release/$bin" ] || die "$target_dir/release/$bin doesn't exist; run the build phase first"
+	done
+	ready_to_sign
+	macos=$app/Contents/MacOS
+	resources=$app/Contents/Resources
 
 	# Inner code first, each signed on its own, so its bytes are final before
 	# they're hashed. maxd's enrollment check needs the hardened runtime.
@@ -271,15 +310,20 @@ assemble() {
 		node "$RELEASE/sign.mjs" --next --app-version "$version" --out "$archive.next.sig" "$archive"
 	fi
 
+	# After the app is notarized, which is what gives this maxd Apple's ticket.
+	own_files "$macos/maxd" "$manifest"
+
 	note "Done"
 	echo "  app      $app"
 	echo "  dmg      $dmg"
 	echo "  updater  $archive"
+	echo "  maxd     $out/maxd-$mac_target"
 }
 
 case "$phase" in
 build) build ;;
 assemble) assemble ;;
+maxd) maxd_alone ;;
 all)
 	build
 	assemble

@@ -26,6 +26,7 @@ import { DEFAULT_SETTLE_DAYS, keepsInboxes, MAX_SETTLE_DAYS, parseSettleDays } f
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
 import { workspaceHosts } from "../workspaces/state";
+import { worktreesLast } from "../workspaces/worktrees";
 
 import { accountDevices } from "./accounts";
 
@@ -330,7 +331,10 @@ export const projectRows = (view: ViewState): ProjectRow[] => {
 		const at = order.findIndex((d) => d.device === device);
 		return at === -1 ? order.length : at;
 	};
-	const spaces = all(view, "workspace").sort((a, b) => rank(a.device) - rank(b.device));
+	const spaces = worktreesLast(
+		view,
+		all(view, "workspace").sort((a, b) => rank(a.device) - rank(b.device))
+	);
 	return all(view, "project")
 		.sort((a, b) => a.name.localeCompare(b.name))
 		.map((project) => {

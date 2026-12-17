@@ -9,7 +9,8 @@
 // that needs a sign-in gets its sign-in card there. So does a folder still
 // cloning or missing files a copy brought, and a notice while this Mac's
 // maxd, which runs it, can't be reached. A local agent shows Loading model
-// there while its model loads. A file dropped or pasted on an answer field
+// there while its model loads, and one in a worktree of its own the setup
+// command that runs first. A file dropped or pasted on an answer field
 // goes to the composer. It fills its parent and scrolls on its own, and any
 // number can be open side by side.
 
@@ -51,6 +52,7 @@ import { slideLead, spotOf } from "@maxhq/shared/ui/store";
 import { TimelineList } from "./timeline-list";
 import { useAutoOpen } from "./auto-open";
 import { useTimeline } from "./use-timeline";
+import { WorktreeSetupLine } from "./worktree-setup";
 
 /**
  * One agent's conversation. Fills its parent's height. `onSending` hears
@@ -90,7 +92,7 @@ export const AgentView = ({
 	const [paneFiles] = useState(createPaneFiles);
 	// The conversation's scroller, where you pick text to quote.
 	const [scroller, setScroller] = useState<HTMLElement | null>(null);
-	// What lets find go to an item, once the list mounts.
+	// What lets find and the setup line go to an item, once the list mounts.
 	const [target, setTarget] = useState<JumpTarget | null>(null);
 	const find = useFind(agent.id, timeline, pane, target);
 
@@ -186,6 +188,7 @@ export const AgentView = ({
 				) : null}
 				<RunawayCards agent={agent} />
 				<LoadingModel agent={agent} />
+				<WorktreeSetupLine agent={agent} timeline={timeline.store} target={target} />
 				{device ? (
 					<ErrorBoundary key={`${agent.id}:composer`} part="composer" look="strip">
 						<Composer

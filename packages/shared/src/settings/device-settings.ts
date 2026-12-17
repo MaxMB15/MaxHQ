@@ -15,7 +15,12 @@ import {
 } from "../actions/settings";
 import { agentLimitsOf, keepsAgentLimits } from "../agent-limits/settings";
 import { setsEffort } from "../agent-view/effort";
-import { DEFAULT_WORKTREES_FOLDER, type DeviceId, FCM_SINCE } from "../bindings";
+import {
+	DEFAULT_WORKTREES_FOLDER,
+	type DeviceId,
+	FCM_SINCE,
+	type WorktreeSettings,
+} from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
 import {
 	filledGitlabSettings,
@@ -37,7 +42,9 @@ import {
 } from "../run-gates/settings";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
+import { makesWorktrees } from "../workspaces/worktrees";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
+import { knowsGuidance } from "./agent-guidance";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
 import { DEFAULT_COMPACT_AT, knowsCompactAt } from "./compact-at";
@@ -56,6 +63,14 @@ import { DEFAULT_QUIET_MINUTES, knowsWorkflowQuiet } from "./workflow-quiet";
 
 /** Every setting a save sends. */
 export type DeviceFields = Required<Omit<DeviceSettings, "device">>;
+
+/** Where a device's worktrees go and when, with the defaults filled in. */
+export const filledWorktreeSettings = (
+	kept: WorktreeSettings | undefined
+): Required<WorktreeSettings> => ({
+	folder: kept?.folder ?? DEFAULT_WORKTREES_FOLDER,
+	remove_settled: kept?.remove_settled ?? false,
+});
 
 /** A device's settings as it has them, with the defaults filled in. */
 export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceFields => {
@@ -99,10 +114,8 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		run_gates: runGateWire(runGateSettingsOf(view, device)),
 		gitlab: gitlabSettingsOf(view, device),
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
-		worktrees: {
-			folder: kept?.worktrees?.folder ?? DEFAULT_WORKTREES_FOLDER,
-			remove_settled: kept?.worktrees?.remove_settled ?? false,
-		},
+		worktrees: filledWorktreeSettings(kept?.worktrees),
+		agent_guidance: kept?.agent_guidance ?? true,
 	};
 };
 
@@ -142,6 +155,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.workflow_quiet_minutes === b.workflow_quiet_minutes &&
 	a.worktrees.folder === b.worktrees.folder &&
 	a.worktrees.remove_settled === b.worktrees.remove_settled &&
+	a.agent_guidance === b.agent_guidance &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -310,6 +324,10 @@ export type SettingsWhy = {
 	readonly gitlab: string | null;
 	/** When a workflow run goes quiet, which needs a `maxd` that says so. */
 	readonly workflowQuiet: string | null;
+	/** Where agents' worktrees go and when, which needs a `maxd` that makes them. */
+	readonly worktrees: string | null;
+	/** Whether new agents get the guidance on replies, which needs a `maxd` that has it. */
+	readonly guidance: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -357,5 +375,7 @@ export const settingsWhy = (
 		actions: tooOld(keepsActionSettings(view, device), true),
 		gitlab: tooOld(readsGitlab(view, device), true),
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
+		worktrees: tooOld(makesWorktrees(view, device), true),
+		guidance: tooOld(knowsGuidance(view, device), false),
 	};
 };

@@ -31,6 +31,7 @@ import { failureOf } from "@maxhq/shared/data/failure";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import { wordingFor } from "@maxhq/shared/lib/os";
 import { modeOptions } from "@maxhq/shared/new-agent/spec";
+import { GUIDANCE_WORDS, knowsGuidance } from "@maxhq/shared/settings/agent-guidance";
 import { AUTO_QUESTION, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
 import {
 	cursorUsageText,
@@ -140,6 +141,24 @@ export const NewAgentsCard = ({ view, device, lets, why, saver }: CardProps) => 
 				onSave={(change) => void save("compactAt", change)}
 			/>
 			<PartNote note={noteFor("compactAt")} />
+		</Card>
+	);
+};
+
+/** Whether new agents read the short text on writing replies you can click. */
+export const GuidanceCard = ({ view, device, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Card title={GUIDANCE_WORDS.group} note={t("On by default")}>
+			<SwitchRow
+				label={GUIDANCE_WORDS.label}
+				sub={why.guidance ?? GUIDANCE_WORDS.sub}
+				value={knowsGuidance(view, device) && shown.agent_guidance}
+				off={isOff(why.guidance, lets)}
+				onChange={(on) => void save("guidance", { agent_guidance: on })}
+			/>
+			<PartNote note={noteFor("guidance")} />
 		</Card>
 	);
 };

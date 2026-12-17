@@ -226,7 +226,7 @@ export const Downloads = ({ downloads }: { downloads: DownloadsModel }) => {
 					/>
 					<Bold
 						text={t(
-							"<b>In-app updates</b> are the Mac update archives the app fetches by itself. <b>maxd</b> counts the daemon's Linux and Windows builds."
+							"<b>In-app updates</b> are the Mac update archives the app fetches by itself. <b>maxd</b> counts the daemon's own files, for Linux, Windows and Macs."
 						)}
 					/>
 					<Bold

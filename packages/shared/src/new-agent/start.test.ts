@@ -9,7 +9,7 @@ import { account, device, entities, link, project, workspace } from "../test/bui
 import { applySnapshot, type ViewState } from "../view/replica";
 
 import { type Choices, emptyChoices, resolve } from "./spec";
-import { modeNote, startNewAgent } from "./start";
+import { modeNote, startNewAgent, type WorktreeTrust } from "./start";
 
 const settings = (device: string, mode: PermissionMode): Entity => ({
 	entity: "device_settings",
@@ -151,5 +151,66 @@ describe("starting a new agent", () => {
 		});
 		expect(outcome).toEqual({ failure: "It didn't start. Try again." });
 		warn.mockRestore();
+	});
+
+	describe("in a worktree", () => {
+		const TREE: AgentSpec = { ...SPEC, worktree: { branch: null, base: null, trusted: null } };
+		const asksFor = (token: string): ActionResult => ({
+			status: "ok",
+			data: {
+				status: "worktree_needs_trust",
+				settings: [`filter.a.smudge = ${token}`],
+				token,
+			},
+		});
+		/** Starts with a yes kept for `kept`, answering each question with `yes`. */
+		const startTree = async (needs: string | null, kept: string | null, yes: boolean) => {
+			const start = vi.fn(async (spec: AgentSpec) =>
+				needs === null || spec.worktree?.trusted === needs ? STARTED : asksFor(needs)
+			);
+			const ask = vi.fn<WorktreeTrust["ask"]>(async () => yes);
+			const write = vi.fn();
+			const outcome = await startNewAgent(TREE, "ask", {
+				agree: async (mode) => ({ mode, failure: null }),
+				start,
+				trust: { kept: { read: () => kept, write }, ask },
+			});
+			const sent = start.mock.calls.map(([spec]) => spec.worktree?.trusted);
+			return { outcome, sent, ask, write };
+		};
+
+		it("shows the repository's settings, then starts with your yes and keeps it", async () => {
+			const { outcome, sent, ask, write } = await startTree("one", null, true);
+			expect(ask).toHaveBeenCalledExactlyOnceWith(["filter.a.smudge = one"]);
+			expect(sent).toEqual([null, "one"]);
+			expect(write).toHaveBeenCalledExactlyOnceWith("one");
+			expect(outcome).toEqual({ agent: "ag-new" });
+		});
+
+		it("starts nothing when you cancel, and says nothing went wrong", async () => {
+			const { outcome, sent, write } = await startTree("one", null, false);
+			expect(outcome).toEqual({ failure: null });
+			expect(sent).toEqual([null]);
+			expect(write).not.toHaveBeenCalled();
+		});
+
+		it("sends a yes from before, and asks again once the settings changed", async () => {
+			const same = await startTree("one", "one", true);
+			expect(same.ask).not.toHaveBeenCalled();
+			const changed = await startTree("two", "one", true);
+			expect(changed.ask).toHaveBeenCalledOnce();
+			expect(changed.sent).toEqual(["one", "two"]);
+		});
+
+		it("says what it needs where nothing can ask", async () => {
+			const outcome = await startNewAgent(TREE, "ask", {
+				agree: async (mode) => ({ mode, failure: null }),
+				start: async () => asksFor("one"),
+			});
+			expect(outcome).toEqual({
+				failure:
+					"This repository's own git settings name programs that need your yes first.",
+			});
+		});
 	});
 });

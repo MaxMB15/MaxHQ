@@ -370,15 +370,18 @@ impl Manager {
             ),
             None => (self.attachments.agent_dir(name), PlaceHost::Local),
         };
+        let dispatcher = dispatcher && guest.is_none() && self.dispatcher.home() == Some(workspace);
+        let settings = self.device_settings();
         Place {
             device: self.device,
             workspace,
             cwd,
             attachments,
             host,
-            dispatcher: dispatcher && guest.is_none() && self.dispatcher.home() == Some(workspace),
+            dispatcher,
             trust: None,
-            claude_artifacts: self.device_settings().claude_artifacts,
+            claude_artifacts: settings.claude_artifacts,
+            guidance: settings.agent_guidance && !dispatcher,
             compact_at,
         }
     }

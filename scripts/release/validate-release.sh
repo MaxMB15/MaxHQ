@@ -7,8 +7,9 @@
 # a change of the update key), which lists the Windows and Linux installers
 # too, the versionless DMGs the README links to, SHA256SUMS and each maxd it
 # lists, both Linux ones among them, maxd-release.json's .sig when the
-# release has the file, the model catalog and its .sig, and mobile.json with
-# the APK and App Bundle when it names an Android build.
+# release has the file, each Mac's maxd with its signed list, whose sum must
+# be the one in SHA256SUMS, and its .pkg, the model catalog and its .sig, and
+# mobile.json with the APK and App Bundle when it names an Android build.
 #
 #   sh scripts/release/validate-release.sh [<owner>/<repo>] [tag]
 #
@@ -33,6 +34,7 @@ else
 fi
 
 echo "=== $repo, release $tag ==="
+RELEASE=$(cd "$(dirname "$0")" && pwd)
 failed=0
 check() {
 	code=$(curl -sIL -o /dev/null -w '%{http_code}' "$2")
@@ -47,8 +49,11 @@ check() {
 json=$(mktemp)
 trap 'rm -f "$json"' EXIT
 
-# Checks one update manifest that answered 200 into $json.
+# Checks one update manifest that answered 200 into $json, and sets version
+# to its own. After a change of the update key latest.json stays at an older
+# release, so the last one checked has this release's.
 manifest() {
+	version=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$json")
 	# One "platforms url signed" line per download, since an installer's
 	# platform keys share its URL. signed is 0 when a signature is empty.
 	platforms=$(node -e '
@@ -103,8 +108,8 @@ for name in MaxHQ_aarch64.dmg MaxHQ_x64.dmg SHA256SUMS model-catalog.json model-
 	check "$name" "$base/$name"
 done
 
-# Each maxd SHA256SUMS lists: both Linux ones, and each Windows one that
-# built.
+# Each maxd SHA256SUMS lists: both Linux ones, each Windows one that built,
+# and the Macs' with their .pkg.
 echo "--- maxd"
 sums=$(curl -sfL "$base/SHA256SUMS" || true)
 for name in maxd-x86_64-unknown-linux-musl maxd-aarch64-unknown-linux-musl; do
@@ -132,6 +137,43 @@ elif [ "$code" = 404 ]; then
 else
 	echo "--- maxd-release.json: HTTP $code"
 	failed=1
+fi
+
+# What an app fetches for a Mac it carries no maxd for, and the .pkg for
+# someone who wants a file to open. v0.1.12 and older have none of it.
+echo "--- maxd for Macs"
+listed=$(printf '%s\n' "$sums" | grep -c -- '-apple-darwin$' || true)
+if [ "$listed" = 0 ] && node -e '
+	const [major, minor, patch] = process.argv[1].split(".").map(Number);
+	process.exit(major === 0 && (minor === 0 || (minor === 1 && patch <= 12)) ? 0 : 1);' "$version"; then
+	echo "  none (a release from before Macs had one of their own)"
+else
+	while read -r target arch; do
+		list=maxd-release-$target.json
+		sum=$(printf '%s\n' "$sums" | sed -n "s/^\([0-9a-f]*\) [ *]maxd-$target\$/\1/p")
+		if [ -z "$sum" ]; then
+			echo "  SHA256SUMS: has no maxd-$target"
+			failed=1
+		fi
+		code=$(curl -sL -o "$json" -w '%{http_code}' "$base/$list")
+		if [ "$code" != 200 ]; then
+			echo "  $list: HTTP $code"
+			failed=1
+		elif [ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).binaries[process.argv[2]]' \
+			"$json" "maxd-$target")" != "$sum" ]; then
+			echo "  $list: lists another sum for maxd-$target than SHA256SUMS"
+			failed=1
+		else
+			echo "  $list: OK"
+		fi
+		check "$list.sig" "$base/$list.sig"
+		# SHA256SUMS lists it when there is one, which the loop above checked.
+		if ! printf '%s\n' "$sums" | grep -q "maxd_$arch.pkg\$"; then
+			echo "  maxd_$arch.pkg: none (no Developer ID Installer certificate)"
+		fi
+	done <<EOF
+$(node "$RELEASE/bundles.mjs" macs)
+EOF
 fi
 
 # Releases from before the phone builds have no mobile.json.

@@ -2225,6 +2225,13 @@ impl Manager {
                 "Claude's claude.ai page tools turned on or off"
             );
         }
+        // A conversation keeps the text it started with.
+        if settings.agent_guidance != before.agent_guidance {
+            tracing::info!(
+                on = settings.agent_guidance,
+                "the guidance on replies turned on or off"
+            );
+        }
         self.power.set_mode(settings.keep_awake);
         self.keep_to(&settings);
         // Turning Cursor usage on or off shows now, not at the next check.

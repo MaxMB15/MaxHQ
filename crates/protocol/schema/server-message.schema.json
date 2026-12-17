@@ -8788,6 +8788,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::agent_guidance`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "agent_guidance"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -8798,6 +8816,11 @@
         "actions": {
           "description": "What `maxd` does with the actions agents here ask you to do: the\nreminders, an optional action's fallback, a required one's expiry,\nthe hold for a quick answer, a secret's life, how often its checks\nlook, and how many may be open. A `maxd` from before\n[`crate::message::ACTIONS_SINCE`] leaves it out, which reads as the\ndefaults.",
           "$ref": "#/$defs/ActionSettings"
+        },
+        "agent_guidance": {
+          "description": "Whether agents on this device read how to write a reply MaxHQ can\nmake something of: a command in a block you can run, a file with the\nline to open it at, data as a visual. It costs about 100 tokens of\neach conversation, and a conversation keeps what it started with. A\n`maxd` from before [`crate::message::GUIDANCE_SINCE`] leaves it out,\nand gives only Claude Code and Cursor the part on visuals.",
+          "type": "boolean",
+          "default": true
         },
         "agent_limits": {
           "description": "What `maxd` does when memory runs short, and the caps on what all\nagents use together. A `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as\nthe defaults: [`crate::limits::MemoryMode::Gentle`] and no caps.",

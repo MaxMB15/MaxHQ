@@ -6,9 +6,17 @@
 // Every agent shows the same checkout, but one whose checkout also has a
 // long file with wide lines, and one whose repository names git settings
 // you have to agree to first. The branch comparison adds a file the branch
-// committed before.
+// committed before. A commit and a push you make show in it as they would
+// in a real one.
 
-import type { AgentId, ChangedFile, ChangedPatch, ChangesAsk, ChangesRead } from "../bindings";
+import type {
+	AgentId,
+	ChangedFile,
+	ChangedPatch,
+	ChangesAsk,
+	ChangesRead,
+	Entity,
+} from "../bindings";
 
 /** The sample agent whose checkout has a long file with wide lines. */
 export const LONG_CHANGES_AGENT: AgentId = "agent-cursor-seek";
@@ -183,13 +191,47 @@ const patchOf = (seed: Seed): ChangedPatch => {
 	return { path, patch: `${header}\n${seed.body}\n`, missing: null };
 };
 
+/** What the git commands you ran left of a sample checkout's work. */
+type Left = {
+	/** Whether a file isn't committed yet. */
+	readonly loose: (path: string) => boolean;
+	readonly unpushed: number;
+};
+
+const UNTOUCHED: Left = { loose: () => true, unpushed: 1 };
+
+/** Reads what's left from the commands that ended well in the agent's terminals. */
+export const leftAfterRuns = (entities: Iterable<Entity>, agent: AgentId): Left => {
+	let left = UNTOUCHED;
+	for (const e of entities) {
+		if (e.entity !== "terminal" || e.agent !== agent || e.kind.type !== "run") continue;
+		if (e.status.state !== "exited" || e.status.code !== 0) continue;
+		const { command } = e.kind;
+		const { loose, unpushed } = left;
+		if (/^git -C \S+ push /.test(command)) left = { loose, unpushed: 0 };
+		else if (/^git -C \S+ .*\bcommit -m /s.test(command)) {
+			// Only a commit of some of the files names them.
+			const some = command.includes(" --literal-pathspecs commit ");
+			left = {
+				loose: (path) => some && loose(path) && !command.includes(path),
+				unpushed: unpushed + 1,
+			};
+		}
+	}
+	return left;
+};
+
 /** Reads the sample checkout of `agent` the way a device reads a real one. */
-export const readMockChanges = (ask: ChangesAsk, agent?: AgentId): ChangesRead => {
+export const readMockChanges = (
+	ask: ChangesAsk,
+	agent?: AgentId,
+	{ loose, unpushed }: Left = UNTOUCHED
+): ChangesRead => {
 	if (agent === UNTRUSTED_AGENT && ask.trusted !== UNTRUSTED.token)
 		return { kind: "needs_trust", ...UNTRUSTED };
 	const branch = ask.of.kind === "branch";
 	const seeds = (agent === LONG_CHANGES_AGENT ? LONG_SEEDS : SEEDS).filter(
-		(seed) => branch || !seed.committed
+		(seed) => branch || (!seed.committed && loose(seed.file.path))
 	);
 	if (ask.part.kind === "patches") {
 		return {
@@ -214,9 +256,9 @@ export const readMockChanges = (ask: ChangesAsk, agent?: AgentId): ChangesRead =
 			base: ask.of.kind === "branch" ? (ask.of.base ?? bases[0]!) : null,
 			bases,
 			upstream: "origin/usage-cache",
-			ahead: 1,
+			ahead: unpushed,
 			behind: 0,
-			unpushed: 1,
+			unpushed,
 			files,
 			files_total: files.length,
 			additions: files.reduce((sum, one) => sum + one.additions, 0),

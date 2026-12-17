@@ -41,6 +41,13 @@
 # desktop app). The Mac and iPhone signing wait for the Windows and Linux
 # app builds now, which usually end about when the Intel Mac build does.
 #
+# That list names no Mac's maxd. Codesigning one changes its sha256, and by
+# then the installers carry the list, whose signature fits only that very
+# text. So each Mac's maxd has a list of its own, maxd-release-<target>.json,
+# which is the signed one in that Mac's app: sign-macos makes it as before,
+# with no key used anywhere else and no job waiting for another. An app that
+# needs a Mac's maxd fetches that list (mac_maxd.rs in the desktop app).
+#
 # Nothing ships unless the Mac and iPhone pass. sign-macos and
 # release-testflight run only once ci and the Linux maxd, Mac and iPhone
 # builds have succeeded, and publish-latest-json publishes the draft only
@@ -304,6 +311,9 @@ jobs:
 
   # Signs each Mac build: maxd and maxd-vm, maxd-release.json with the update
   # key, the app, notarizing, the DMG, and the updater archive and its .sig.
+  # Then come the files for a Mac without the app (mac-maxd.sh): the same
+  # signed maxd, the same signed list under a name of this Mac's own, and
+  # the .pkg. publish-latest-json uploads those.
   # The Apple secrets and the update key live in the macos-signing
   # environment, so a reviewer approves before it starts. It waits for every
   # build, though it uses only the Linux maxd and the Mac's, so it reaches
@@ -398,6 +408,8 @@ jobs:
         with:
           certificate: ${{ secrets.APPLE_CERTIFICATE }}
           certificate-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          installer-certificate: ${{ secrets.APPLE_INSTALLER_CERTIFICATE }}
+          installer-certificate-password: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
           api-key-id: ${{ secrets.APPLE_API_KEY_ID }}
           api-issuer: ${{ secrets.APPLE_API_ISSUER }}
           api-private-key: ${{ secrets.APPLE_API_PRIVATE_KEY }}
@@ -431,9 +443,12 @@ jobs:
         if: steps.apple.outputs.signing == 'true'
         env:
           NOTARIZED: ${{ steps.apple.outputs.notarizing == 'true' && '--notarized' || '' }}
+          # No .pkg to check without its certificate.
+          PKG: ${{ steps.apple.outputs.installer == 'true' && format('dist/maxd_{0}.pkg', matrix.arch) || '' }}
         run: |
           sh scripts/release/verify-signing.sh $NOTARIZED \
-            "$RUNNER_TEMP/build/target/release/bundle/macos/MaxHQ.app" "$OUT/MaxHQ_$ARCH.dmg"
+            "$RUNNER_TEMP/build/target/release/bundle/macos/MaxHQ.app" "$OUT/MaxHQ_$ARCH.dmg" \
+            "$OUT"/maxd-*-apple-darwin "$PKG"
 
       # The catalog every maxd refreshes from, signed with the key that signs
       # this release. One Mac signs it; publish-latest-json uploads it.
@@ -471,6 +486,24 @@ jobs:
           path: |
             ${{ env.OUT }}/MaxHQ_${{ env.VERSION }}_${{ matrix.arch }}.app.tar.gz.sig
             ${{ env.OUT }}/MaxHQ_${{ env.VERSION }}_${{ matrix.arch }}.app.tar.gz.next.sig
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+      # Without its certificate, package-macos.sh still makes a .pkg to try
+      # out when it doesn't notarize. Gatekeeper would turn that one away.
+      - name: Leave out an unsigned .pkg
+        if: steps.apple.outputs.installer != 'true'
+        run: rm -f "$OUT/maxd_$ARCH.pkg"
+
+      # This Mac's maxd on its own, its signed list and the .pkg, which
+      # publish-latest-json uploads, also in a later attempt of the run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-maxd-${{ matrix.arch }}
+          path: |
+            ${{ env.OUT }}/maxd-*
+            ${{ env.OUT }}/maxd_${{ matrix.arch }}.pkg
           retention-days: 7
           if-no-files-found: error
           overwrite: true
@@ -1116,13 +1149,14 @@ jobs:
           gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber \
             "$RUNNER_TEMP/signed/MaxHQ.apk" "$RUNNER_TEMP/signed/MaxHQ.aab"
 
-  # Uploads maxd, the update manifests, the model catalog and mobile.json
-  # once ci and the Mac, iPhone and Linux maxd builds have passed and the iPhone
-  # build is in TestFlight, then publishes the draft when the tag asked for
-  # it. It waits for the Windows maxd, fleet, Windows and Linux app and
-  # Android jobs to finish, but not for them to pass: what they made goes
-  # in, and a platform whose job failed is left out until "Re-run failed
-  # jobs", which runs this job again. In such an attempt the Mac signing and
+  # Uploads every maxd, with the Macs' signed ones, their lists and their
+  # .pkg, the update manifests, the model catalog and mobile.json once ci and
+  # the Mac, iPhone and Linux maxd builds have passed and the iPhone build is
+  # in TestFlight, then publishes the draft when the tag asked for it. It
+  # waits for the Windows maxd, fleet, Windows and Linux app and Android jobs
+  # to finish, but not for them to pass: what they made goes in, and a
+  # platform whose job failed is left out until "Re-run failed jobs", which
+  # runs this job again. In such an attempt the Mac signing and
   # the TestFlight upload an earlier one finished count as done (resume),
   # and their artifacts from it are still here.
   publish-latest-json:
@@ -1179,7 +1213,21 @@ jobs:
           merge-multiple: true
           path: maxd
 
-      # By name, each from its sign-macos job.
+      # By name, each from its sign-macos job: the signed maxd, its list and
+      # the .pkg. maxd-sums.sh stops when a maxd or a list is missing.
+      - name: Download the Apple silicon maxd
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: macos-maxd-aarch64
+          path: maxd
+
+      - name: Download the Intel Mac maxd
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: macos-maxd-x64
+          path: maxd
+
+      # By name too.
       - name: Download the Apple silicon updater signatures
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -1207,13 +1255,14 @@ jobs:
           name: model-catalog
           path: catalog
 
-      # Both Linux maxd, each Windows maxd that built, and SHA256SUMS.
+      # Both Linux maxd, each Windows maxd that built, both Macs' files, each
+      # checked against its signed list, and SHA256SUMS.
       - name: Upload maxd and SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sh scripts/release/maxd-sums.sh maxd > maxd-assets
+          sh scripts/release/maxd-sums.sh --macs maxd > maxd-assets
           mapfile -t assets < maxd-assets
           cd maxd
           gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"

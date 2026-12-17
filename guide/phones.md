@@ -68,6 +68,25 @@ A repository's own git settings can name programs git runs to show changes, and 
 
 On a device whose maxd is too old, Changes says it needs a newer one. See [Agents and the composer](agents-composer.md) for the same on your computer.
 
+## Commit, push and open a PR on the phone
+<!-- id: phones/commit -->
+
+The button at the bottom of Changes is the next step for the agent's work: Commit, then Push, then Open PR, or Open MR on GitLab. Tap the three dots beside it for the steps after it. While comments wait to go in a message, Add to message has the blue button under it.
+
+To commit:
+
+1. Tap Commit and type the Commit message. It stays on the phone until you commit, through a restart too.
+2. Untick the files you want to leave out. The tick at the top takes all of them or none. A file in conflict can't be ticked until you resolve it.
+3. Tap Commit, or Commit and push to push too once the commit worked. The push starts from the phone, so keep MaxHQ open until it says Committed and pushed.
+
+The bar shows the command as it runs, and what it printed if it fails. Your message and ticks stay then. Stop ends it. When the command asks something, such as a passphrase, the phone can't answer it yet: answer in the agent's conversation in MaxHQ on your computer, or stop it.
+
+Push goes where it does on your computer and never forces. When the remote has commits yours doesn't, it says so instead. A push to a branch others start from, such as main, asks first.
+
+To open a pull or merge request, tap Open PR, pick the branch it goes into, check the title and the description, turn on Draft if it isn't ready, and tap Open PR. With commits still to push the button reads Push and open PR and does both. It opens under your name, and its chip then shows in the bar.
+
+Commit and Push run commands on the device, so they need Let this phone do everything for it. Without it they're grayed out, and you can still open a request for a branch that's pushed. An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal, or ask the agent.
+
 ## Fork an agent on the phone
 <!-- id: phones/fork -->
 
@@ -186,7 +205,7 @@ With it off, the phone can still follow your agents and act on the ones that run
 - Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, commit or push an agent's work, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
 

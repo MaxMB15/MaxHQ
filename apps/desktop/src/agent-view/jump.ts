@@ -101,6 +101,12 @@ export const bringIntoView = (scroller: HTMLElement, rect: DOMRect) => {
 	scroller.scrollTop += rect.top - box.top - Math.max(0, (box.height - rect.height) / 2);
 };
 
+/** Lights a whole row for a moment. */
+export const flashRow = (row: HTMLElement): void => {
+	row.setAttribute(FLASH_ATTRIBUTE, "");
+	setTimeout(() => row.removeAttribute(FLASH_ATTRIBUTE), FLASH_MS);
+};
+
 /** Lights the passage, or its whole row when it's gone or the webview can't light a range. */
 const flash = (row: HTMLElement, range: Range | null) => {
 	if (range !== null && supportsHighlights()) {
@@ -112,8 +118,7 @@ const flash = (row: HTMLElement, range: Range | null) => {
 		}, FLASH_MS);
 		return;
 	}
-	row.setAttribute(FLASH_ATTRIBUTE, "");
-	setTimeout(() => row.removeAttribute(FLASH_ATTRIBUTE), FLASH_MS);
+	flashRow(row);
 };
 
 /** Why going to an item stopped short. */

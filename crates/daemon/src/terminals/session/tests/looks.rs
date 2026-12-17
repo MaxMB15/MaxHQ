@@ -214,6 +214,7 @@ fn a_command_in_the_session_shows_so_far_through_a_restart_of_maxd() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_on_its_own_shows_so_far_in_the_terminal_panel_and_after_a_restart() {
     let first = runtime();

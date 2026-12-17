@@ -604,6 +604,7 @@ impl Rig {
             dispatcher: false,
             trust: None,
             claude_artifacts: true,
+            guidance: false,
             compact_at: None,
         };
         let boxed = Place {
@@ -617,6 +618,7 @@ impl Rig {
             dispatcher: false,
             trust: None,
             claude_artifacts: true,
+            guidance: false,
             compact_at: None,
         };
         let transfers = Transfers::new(Config {

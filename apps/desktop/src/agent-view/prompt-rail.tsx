@@ -35,7 +35,7 @@ import type { TimelineStore } from "@maxhq/shared/timeline/store";
 
 import { cn } from "@/lib/utils";
 
-import { FLASH_ATTRIBUTE, FLASH_MS, type JumpTarget, seekItem } from "./jump";
+import { flashRow, type JumpTarget, seekItem } from "./jump";
 
 type Delta = -1 | 1;
 
@@ -116,8 +116,7 @@ export const usePromptSteps = ({
 			id,
 			(row) => {
 				done();
-				row.setAttribute(FLASH_ATTRIBUTE, "");
-				setTimeout(() => row.removeAttribute(FLASH_ATTRIBUTE), FLASH_MS);
+				flashRow(row);
 			},
 			done,
 			{ align: "start" }

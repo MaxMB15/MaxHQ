@@ -1708,6 +1708,7 @@ fn a_boxed_claude_names_maxhq_as_the_app_running_it() {
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        guidance: false,
         compact_at: None,
     };
     let raw = crate::drive::claude::launch(

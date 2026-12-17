@@ -26,6 +26,7 @@ import { sentence } from "@maxhq/shared/status/format";
 
 import { color, font, radius, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
+import { CheckBox } from "../../ui/CheckBox";
 
 const Row = ({ row }: { row: ConsentRow }) => {
 	const { t } = useI18n();
@@ -100,9 +101,7 @@ const RememberCheck = ({
 				onPress={() => onChange(!checked)}
 				style={styles.check}
 			>
-				<View style={[styles.box, checked && styles.ticked]}>
-					{checked ? <Text style={styles.tick}>✓</Text> : null}
-				</View>
+				<CheckBox checked={checked} />
 				<Text style={styles.label}>{label}</Text>
 			</Pressable>
 			{checked ? (
@@ -235,17 +234,6 @@ const styles = StyleSheet.create({
 	strong: { color: color.errorText, fontSize: size.tiny, fontWeight: "600" },
 	remember: { gap: 2 },
 	check: { minHeight: TOUCH, flexDirection: "row", alignItems: "center", gap: 10 },
-	box: {
-		width: 18,
-		height: 18,
-		borderRadius: 4,
-		borderWidth: 1.5,
-		borderColor: color.mutedForeground,
-		alignItems: "center",
-		justifyContent: "center",
-	},
-	ticked: { borderColor: color.primary, backgroundColor: color.primary },
-	tick: { color: color.primaryForeground, fontSize: 12, fontWeight: "700" },
 	label: { color: color.foreground, fontSize: size.small },
 	where: { color: color.mutedForeground, fontSize: size.tiny, marginLeft: 28 },
 	buttons: { flexDirection: "row", flexWrap: "wrap", gap: 6 },

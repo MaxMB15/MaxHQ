@@ -56,7 +56,8 @@ export type Part =
 	| "pictures"
 	| "access"
 	| "actions"
-	| "workflowQuiet";
+	| "workflowQuiet"
+	| "guidance";
 
 export type DeviceSave = {
 	/** The settings as the page shows them, with what you just picked. */

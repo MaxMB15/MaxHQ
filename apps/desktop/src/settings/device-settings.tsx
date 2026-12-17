@@ -3,7 +3,8 @@
 
 // A device's tab in Settings: how it's reached, the mode new agents on it
 // start in with their usage limits, the notice before a banked reset
-// expires and placement, when its idle agents settle and when a workflow
+// expires and placement, where the worktrees made for agents go, when its
+// idle agents settle and when a workflow
 // run that may go on without its agents shows as quiet, the resources its
 // agents get (how long an idle agent keeps its CLI running, how much of
 // each agent's timeline its `maxd` keeps, and on a Mac when it keeps the
@@ -59,6 +60,7 @@ import {
 	type DeviceFields as Fields,
 	deviceSettingsOf,
 	cursorUsageText,
+	filledWorktreeSettings,
 	keepAwakeOptions,
 	keepsAwake,
 	nameOptions,
@@ -67,6 +69,7 @@ import {
 	sameDeviceFields as same,
 	settingsWhy,
 } from "@maxhq/shared/settings/device-settings";
+import { GUIDANCE_WORDS, knowsGuidance } from "@maxhq/shared/settings/agent-guidance";
 import { knowsClaudeArtifacts } from "@maxhq/shared/settings/claude-artifacts";
 import {
 	knowsMissingAccess,
@@ -125,6 +128,7 @@ import { failureOf, type Note } from "./result";
 import { deviceCardId } from "./store";
 import { Value } from "./value";
 import { WindowsShellRow, windowsShellTerms } from "./windows-shell";
+import { WorktreesCard, worktreeTerms } from "./worktree-settings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 type Part =
@@ -153,6 +157,8 @@ type Part =
 	| "pictures"
 	| "gitlab"
 	| "workflow-quiet"
+	| "worktrees"
+	| "guidance"
 	| AgentLimitsPart;
 
 /**
@@ -262,6 +268,8 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Compact at"),
 				translate("Claude Code compacts at"),
 				translate("Codex compacts at"),
+				GUIDANCE_WORDS.group,
+				GUIDANCE_WORDS.label,
 				translate("Usage limits"),
 				translate("Claude Code agents continue"),
 				translate("Codex agents continue"),
@@ -272,6 +280,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("New agents you don't place"),
 			],
 		},
+		{ id: "worktrees", terms: worktreeTerms() },
 		{
 			id: "inbox",
 			terms: [
@@ -565,6 +574,23 @@ const Cards = ({
 						onSave={(change) => void save("compact-at", change)}
 					/>
 					<CardPart
+						title={GUIDANCE_WORDS.group}
+						label={translate("Replies on {{name}}", { name: name })}
+						hint={translate("On by default")}
+					>
+						<Row title={GUIDANCE_WORDS.label} sub={why.guidance ?? GUIDANCE_WORDS.sub}>
+							<StatusNote note={noteFor("guidance")} />
+							<Switch
+								aria-label={GUIDANCE_WORDS.label}
+								checked={knowsGuidance(view, device) && shown.agent_guidance}
+								disabled={why.guidance !== null}
+								onCheckedChange={(on) =>
+									void save("guidance", { agent_guidance: on })
+								}
+							/>
+						</Row>
+					</CardPart>
+					<CardPart
 						title={translate("Usage limits")}
 						label={translate("Usage limits on {{name}}", { name: name })}
 						hint={translate("Off by default")}
@@ -664,6 +690,16 @@ const Cards = ({
 						</Row>
 					</CardPart>
 				</Section>
+			) : null}
+			{shows("worktrees") ? (
+				<WorktreesCard
+					device={device}
+					name={name}
+					shown={filledWorktreeSettings(shown.worktrees)}
+					why={why.worktrees}
+					note={noteFor("worktrees")}
+					onSave={(worktrees) => void save("worktrees", { worktrees })}
+				/>
 			) : null}
 			{shows("inbox") ? (
 				<Section

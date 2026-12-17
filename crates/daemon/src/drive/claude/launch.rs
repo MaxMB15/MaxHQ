@@ -439,6 +439,7 @@ mod tests {
             dispatcher: false,
             trust: None,
             claude_artifacts: true,
+            guidance: false,
             compact_at: None,
         }
     }

@@ -602,7 +602,10 @@
         "Memory per container",
         "Commit author",
         "Allowed commands",
-        "Hooks, CI and task files"
+        "Hooks, CI and task files",
+        "Worktrees",
+        "Ignored files that come along",
+        "Setup command"
       ],
       "title": "A project's settings"
     },
@@ -642,6 +645,8 @@
         "Compact at",
         "Claude Code compacts at",
         "Codex compacts at",
+        "Replies",
+        "Tell new agents what you can click",
         "Usage limits",
         "Claude Code agents continue",
         "Codex agents continue",
@@ -652,6 +657,15 @@
         "New agents you don't place"
       ],
       "title": "New agents"
+    },
+    {
+      "id": "settings/device/worktrees",
+      "link": "maxhq://device/{device}/worktrees",
+      "terms": [
+        "Folder for worktrees",
+        "Remove the worktree when an agent settles"
+      ],
+      "title": "Worktrees"
     },
     {
       "id": "settings/device/inbox",

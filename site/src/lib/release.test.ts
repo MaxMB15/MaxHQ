@@ -71,6 +71,8 @@ describe("pickFiles", () => {
 		expect(offer.files.linux).toHaveLength(6);
 		expect(offer.files.android.map((f) => f.name)).toEqual(["MaxHQ.apk"]);
 		expect(offer.daemons.map((f) => f.name)).toEqual([
+			"maxd_aarch64.pkg",
+			"maxd_x64.pkg",
 			"maxd-x86_64-unknown-linux-musl",
 			"maxd-aarch64-unknown-linux-musl",
 			"maxd-x86_64-pc-windows-msvc",
@@ -85,6 +87,8 @@ describe("pickFiles", () => {
 			"MaxHQ.aab",
 			"MaxHQ_1.2.3_x64.app.tar.gz",
 			"mobile.json",
+			"maxd-aarch64-apple-darwin",
+			"maxd-release-aarch64-apple-darwin.json",
 		]) {
 			expect(named).not.toContain(name);
 		}

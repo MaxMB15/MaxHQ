@@ -10,6 +10,7 @@ use super::*;
 use crate::testing::TempDir;
 
 /// launchd's name for the LaunchAgent, and for the LaunchDaemon.
+#[cfg(unix)]
 const AGENT: &str = "gui/501/com.maxagenthq.maxd";
 const DAEMON: &str = "system/com.maxagenthq.maxd.501";
 
@@ -128,6 +129,8 @@ fn maxd_opens_its_own_log_as_you() {
     }
 }
 
+// The paths are a Mac's, which Windows writes its own way.
+#[cfg(unix)]
 #[test]
 fn starting_with_the_mac_takes_the_launch_agent_away() {
     let dir = TempDir::new();
@@ -404,6 +407,8 @@ fn with_nobody_logged_in_install_leaves_the_launch_agent_for_the_next_login() {
     );
 }
 
+// The paths are a Mac's, which Windows writes its own way.
+#[cfg(unix)]
 #[test]
 fn the_owner_is_who_ran_sudo() {
     let line = "dev:********:501:20::0:0:Dev Person:/Users/dev:/bin/zsh\n";

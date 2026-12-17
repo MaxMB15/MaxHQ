@@ -109,7 +109,9 @@ The [download page](https://maxmb15.github.io/MaxHQ/download/) picks the right f
 - **Linux.** The AppImage runs on most distributions without installing. The `.deb` is for Debian and Ubuntu, the `.rpm` for Fedora and RHEL. Each needs Ubuntu 22.04's glibc or newer.
 - **Android 7.0 or later**, once the APK ships.
 
-Each desktop app carries its own `maxd`, plus a static `maxd` for x86_64 and arm64 Linux that it copies to the Linux devices you add. The Windows and Linux apps also carry `maxd` for both Windows CPUs, for the Windows PCs you add. The same binaries are on each release, with their checksums in `SHA256SUMS`. The app updates itself from the latest release, and Update everything copies the new `maxd` to your devices, which check its signature before they run it.
+**A Mac you use as a server needs no app.** [Add it over SSH](guide/devices.md#add-a-mac-over-ssh), and MaxHQ puts `maxd`, its service, there. If you'd rather open a file on that Mac, the [download page](https://maxmb15.github.io/MaxHQ/download/) has `maxd_aarch64.pkg` for Apple silicon and `maxd_x64.pkg` for Intel. It installs `maxd` for you alone, without an admin password, and ends by saying how to add the Mac from the app.
+
+Each desktop app carries its own `maxd`, plus a static `maxd` for x86_64 and arm64 Linux that it copies to the Linux devices you add. The Windows and Linux apps also carry `maxd` for both Windows CPUs, for the Windows PCs you add. For a Mac whose CPU isn't your own Mac's, or from Windows or Linux, the app fetches the signed `maxd` from its release. The same binaries are on each release, with their checksums in `SHA256SUMS`. The app updates itself from the latest release, and Update everything copies the new `maxd` to your devices, which check its signature before they run it.
 
 ## Features
 

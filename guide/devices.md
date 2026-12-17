@@ -42,6 +42,8 @@ maxd goes in `~/.local/bin` and starts after you log in at the Mac's screen. If 
 
 When the Mac runs the MaxHQ app already, the dialog reads "runs the MaxHQ app, so MaxHQ links to its maxd". It adds no second maxd, and that Mac's app keeps updating its own.
 
+**If you'd rather open a file on that Mac.** MaxHQ installs maxd when you add the Mac, so you don't need to. To install it yourself first, open MaxHQ's download page on the Mac and get `maxd_aarch64.pkg` for Apple silicon or `maxd_x64.pkg` for an Intel Mac. Open it and click through. It installs maxd for you alone, asks for no admin password and starts it, and its last page says how to add the Mac from MaxHQ, which is the two steps above. It opens without an internet connection too. On a Mac that runs the MaxHQ app it adds nothing.
+
 Your app carries the maxd for a Mac with the same kind of CPU as your own. For the other kind, or from Windows or Linux, it fetches the one for its version from the release on GitHub, and sends it only when the release's signature lists it. Later updates come through Update everything, like any other device's.
 
 **When maxd starts.** On the Mac's page, When maxd starts reads After you log in or When the Mac starts.
@@ -246,6 +248,18 @@ Each device's settings are on its tab in Settings, under Devices and phones. Ope
 
 A vendor's effort row shows once a login of it on the device lists levels.
 
+## Worktrees: where they go and when they're removed
+
+<!-- id: devices/worktrees -->
+<!-- covers: settings/device/worktrees -->
+
+The Worktrees card on a device's tab is about the git worktrees MaxHQ makes for agents you start with In its own worktree. See [Projects and workspaces](projects.md).
+
+- Folder for worktrees: the folder that holds them all, ~/.maxhq/worktrees by default. Each worktree is in a folder for its project, named after its branch. Type another folder or click Browse…, then Save. Pick one outside your repositories. Worktrees made before stay where they are. Reset to default puts it back.
+- Remove the worktree when an agent settles: off by default. On, settling an agent removes its worktree, but only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.
+
+A device whose maxd is too old for these says so on the card. Update it first.
+
 ## Other agents: reading without a permission
 
 <!-- id: devices/other-agents -->
@@ -277,6 +291,19 @@ The Inbox card sets when idle agents on the device settle by themselves. They se
 - Workflow runs: Show a run as quiet after sets how long a workflow run that may go on without its agents, such as one a script moves, can go without a change before it shows No updates since its last change instead of running. It's 1 hour by default, with Never and Custom… for a time of your own, and Reset to default puts it back. A run whose agents stopped shows as Stopped at once either way. A device whose maxd is too old for this says so on the row. Update it first.
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).
+
+## Replies: tell agents what you can click
+
+<!-- id: devices/replies -->
+<!-- covers: settings/device/new-agents -->
+
+Replies, in the New agents card, sets whether agents on the device read a short text about what MaxHQ does with a reply. It's on by default.
+
+- Tell new agents what you can click: the text asks an agent to put a command for you to run in its own block, so it has a Run menu, to name a file with its line, so a click opens it there, and to show data as a visual. It adds about 100 tokens to each conversation.
+- A change counts for new agents. Claude Code and Codex agents that already started keep the text they started with until their conversation compacts. A Cursor agent takes the change when its CLI next starts.
+- A Cursor agent in a container doesn't get the text, since it has no MaxHQ tools there. The dispatcher doesn't get it either.
+
+Models follow it to different degrees, so a reply may still name a command in a sentence. A device whose maxd is too old for this says so on the row. Update it first.
 
 ## Usage limits: continue after the limit
 

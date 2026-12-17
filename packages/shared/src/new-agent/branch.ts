@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The branch an agent in a container works on: whether the guest takes the
-// name, the branches the field suggests as you type, and the agents that
-// already work on one. The name rules are `check_name` in
+// The branch an agent in a container or in a worktree of its own works on:
+// whether git's side takes the name, the branches the field suggests as you
+// type, and the agents that already work on one. The name rules are `check_name` in
 // crates/daemon/src/guest/worktree.rs, and both sides test the names in
 // crates/daemon/fixtures/branch-names.json so they can't drift. The
 // suggestions come from what the client already has, the agents' branches
@@ -40,6 +40,16 @@ export const branchProblem = (name: string): string | null => {
 	if (/\s/.test(odd)) return t("A branch can't have spaces.");
 	return t('A branch can\'t have "{{odd}}" in it.', { odd: odd });
 };
+
+/**
+ * Why `maxd` would refuse `name` as what a new branch starts from, or null
+ * when it takes it: a branch, a tag or a commit, also one counted back from
+ * with `~` and `^`.
+ */
+export const baseProblem = (name: string): string | null =>
+	branchProblem(name.replace(/[~^]/g, "")) === null
+		? null
+		: t("{{name}} can't be a branch, a tag or a commit.", { name });
 
 /** A branch the field suggests. */
 export type BranchSuggestion = {

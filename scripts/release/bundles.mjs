@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The Windows and Linux desktop builds a release carries, in one table the
-// release scripts share: package-desktop.mjs names the installers it stages
+// The Windows and Linux desktop builds a release carries, and the Macs it
+// has a maxd of their own for, in one table the release scripts share: package-desktop.mjs names the installers it stages
 // from it, sign-desktop signs each updater asset in it, latest-json.mjs turns
 // each signature into a platform entry, and validate-release.sh checks the
 // release has every asset.
@@ -40,6 +40,16 @@ export const SUFFIX = {
 // so SHA256SUMS, the manifest and a folder of binaries all use one name.
 export const maxdAsset = (target) => `maxd-${target}`;
 
+// The Macs, for what a release carries beside their apps: each one's maxd, the
+// signed list with its sha256, and the .pkg that installs it. mac-maxd.sh
+// makes the three.
+export const MACS = [
+	{ target: "aarch64-apple-darwin", arch: "aarch64" },
+	{ target: "x86_64-apple-darwin", arch: "x64" },
+];
+export const macListAsset = (target) => `maxd-release-${target}.json`;
+export const macPackageAsset = (arch) => `maxd_${arch}.pkg`;
+
 export const assetName = (arch, bundle) => {
 	if (!(bundle in SUFFIX)) throw new Error(`"${bundle}" isn't a desktop bundle type`);
 	return `MaxHQ_${arch}${SUFFIX[bundle]}`;
@@ -70,8 +80,8 @@ export const targetInfo = (target) => {
 };
 
 // Prints a list for the shell, one per line: `assets [<os>]` the installer
-// names, `platforms [<os>]` the updater platform keys they fill, and `maxd`
-// the Windows maxd asset names.
+// names, `platforms [<os>]` the updater platform keys they fill, `maxd` the
+// Windows maxd asset names, and `macs` each Mac's target and CPU name.
 const main = () => {
 	const [what, os] = process.argv.slice(2);
 	const mine = (target) => !os || targetInfo(target).os === os;
@@ -83,8 +93,10 @@ const main = () => {
 	} else if (what === "maxd") {
 		for (const { target, os: system } of DESKTOP_TARGETS)
 			if (system === "windows") console.log(maxdAsset(target));
+	} else if (what === "macs") {
+		for (const { target, arch } of MACS) console.log(`${target} ${arch}`);
 	} else {
-		console.error("usage: bundles.mjs assets|platforms [windows|linux] | maxd");
+		console.error("usage: bundles.mjs assets|platforms [windows|linux] | maxd | macs");
 		process.exit(2);
 	}
 };

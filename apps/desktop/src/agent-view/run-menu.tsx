@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // Run ▾ on a shell code block in an agent's reply, and on a shell command
-// the agent ran. Nothing runs from the menu: Run puts the command in the
+// the agent ran. A command in inline code opens the same entries, see
+// inline-command.tsx. Nothing runs from the menu: Run puts the command in the
 // agent's composer in shell mode, ready to read and edit, and Paste into
 // terminal types it into the terminal panel without Enter. Only an agent
 // that takes messages has one, and only while its device has terminals,
@@ -18,7 +19,7 @@ import {
 	Play,
 	SquareTerminal,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import type { AgentId } from "@maxhq/shared/bindings";
 import { t, useI18n } from "@maxhq/shared/i18n";
@@ -46,7 +47,7 @@ export const MENU_KEY = "ml-auto shrink-0 pl-4 font-mono text-[11px] text-subtle
  * Whether the agent can run commands from here: it takes messages, and its
  * device has terminals.
  */
-const useRuns = (agent: AgentId | null): boolean =>
+export const useRuns = (agent: AgentId | null): boolean =>
 	useView((state) => {
 		if (agent === null) return false;
 		if (state.view.tables.agent.get(agent)?.control === "observed") return false;
@@ -98,16 +99,38 @@ const RunPopup = ({ label, children }: { label: string; children: ReactNode }) =
 			{t("Run")}
 			<ChevronDown aria-hidden className="size-3" strokeWidth={2.2} />
 		</Menu.Trigger>
-		<Menu.Portal>
-			<Menu.Positioner side="bottom" align="end" sideOffset={6} className="z-[130]">
-				<Menu.Popup
-					className={cn(MENU_POPUP, "w-auto min-w-[250px] font-sans text-[12.5px]")}
-				>
-					{children}
-				</Menu.Popup>
-			</Menu.Positioner>
-		</Menu.Portal>
+		<RunPanel align="end">{children}</RunPanel>
 	</Menu.Root>
+);
+
+/** The panel of a Run menu, under its button or the `anchor` it opened from. */
+export const RunPanel = ({
+	className,
+	label,
+	children,
+	...place
+}: {
+	align: "start" | "end";
+	anchor?: RefObject<Element | null>;
+	className?: string;
+	/** What the menu is called, when no button names it. */
+	label?: string;
+	children: ReactNode;
+}) => (
+	<Menu.Portal>
+		<Menu.Positioner {...place} side="bottom" sideOffset={6} className="z-[130]">
+			<Menu.Popup
+				aria-label={label}
+				className={cn(
+					MENU_POPUP,
+					"w-auto min-w-[250px] font-sans text-[12.5px]",
+					className
+				)}
+			>
+				{children}
+			</Menu.Popup>
+		</Menu.Positioner>
+	</Menu.Portal>
 );
 
 /** Paste into terminal, which types the command into the panel without Enter. */
@@ -136,28 +159,34 @@ const ShellRunMenu = ({ code, lang }: { code: string; lang: string | null }) => 
 	const agent = useVisualOrigin()?.agent.id ?? null;
 	const runs = useRuns(agent);
 	if (agent === null || !runs) return null;
-	const command = () => commandOfBlock(code, lang);
 	return (
 		<RunPopup label={t("Run this code")}>
-			<Entry
-				icon={Eye}
-				label={t("Run")}
-				detail={t("The agent sees the output")}
-				keys="!"
-				onClick={() => putCommand(agent, command(), false)}
-			/>
-			<Entry
-				icon={LockKeyhole}
-				label={t("Run privately")}
-				detail={t("The agent doesn't see it")}
-				keys="!!"
-				onClick={() => putCommand(agent, command(), true)}
-			/>
-			<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
-			<PasteEntry agent={agent} command={command} />
+			<RunEntries agent={agent} command={() => commandOfBlock(code, lang)} />
 		</RunPopup>
 	);
 };
+
+/** What a command in a reply offers: Run, Run privately and Paste into terminal. */
+export const RunEntries = ({ agent, command }: { agent: AgentId; command: () => string }) => (
+	<>
+		<Entry
+			icon={Eye}
+			label={t("Run")}
+			detail={t("The agent sees the output")}
+			keys="!"
+			onClick={() => putCommand(agent, command(), false)}
+		/>
+		<Entry
+			icon={LockKeyhole}
+			label={t("Run privately")}
+			detail={t("The agent doesn't see it")}
+			keys="!!"
+			onClick={() => putCommand(agent, command(), true)}
+		/>
+		<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
+		<PasteEntry agent={agent} command={command} />
+	</>
+);
 
 /**
  * Run ▾ for a shell command the agent ran, so you can run it yourself.
