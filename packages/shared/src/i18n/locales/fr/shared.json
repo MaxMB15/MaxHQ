@@ -2279,5 +2279,7 @@
 	"Workflow runs": "Exécutions de flux de travail",
 	"Show a run as quiet after": "Afficher une exécution comme inactive après",
 	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Une exécution qui peut continuer sans ses agents, comme celle qu'un script ou un autre outil fait avancer, s'affiche sans mise à jour une fois qu'elle n'a pas changé depuis cette durée. Une exécution dont les agents se sont arrêtés s'affiche aussitôt comme arrêtée.",
-	"Opened last": "Ouverts récemment"
+	"Opened last": "Ouverts récemment",
+	"Conversations": "Conversations",
+	"You:": "Toi :"
 }

@@ -7,10 +7,20 @@
 // the agents that need you, the ones you opened last and the commands used
 // most.
 
-import type { Agent, AgentId, LinkId, NoteId, ProjectId, Timestamp } from "../bindings";
+import type {
+	Agent,
+	AgentId,
+	ConversationHit,
+	ItemId,
+	LinkId,
+	NoteId,
+	ProjectId,
+	Timestamp,
+} from "../bindings";
 import type { SettingsPlace } from "../guide/settings-link";
 import { t } from "../i18n";
 import { CONNECTION_LABEL, deviceLook } from "../status/connection";
+import { formatAgoShort } from "../status/format";
 import { inboxOf, isSnoozed } from "../view/inbox";
 import { notesOf, projectsWithNotes } from "../view/notes";
 import { all, type ViewState } from "../view/replica";
@@ -31,9 +41,19 @@ import type {
 	PaletteSourceId,
 } from "./rank";
 
+/** A passage of a message, to go to. */
+export type MessagePlace = {
+	readonly agent: AgentId;
+	readonly item: ItemId;
+	/** The passage, and where it starts in the message as the app shows it. */
+	readonly text: string;
+	readonly position: number;
+};
+
 /** Where an entry leads, or what it does. */
 export type PaletteTarget =
 	| { readonly kind: "agent"; readonly agent: AgentId }
+	| ({ readonly kind: "message" } & MessagePlace)
 	| { readonly kind: "project"; readonly project: ProjectId }
 	| { readonly kind: "note"; readonly project: ProjectId; readonly note: NoteId }
 	| { readonly kind: "device"; readonly link: LinkId }
@@ -51,6 +71,21 @@ const shelfOf = (agent: Agent, now: Timestamp): string | undefined => {
 	const inbox = inboxOf(agent);
 	if (inbox.settled) return t("Settled");
 	return isSnoozed(inbox, now) ? t("Snoozed") : undefined;
+};
+
+// Where an agent works: its project, its device and its branch.
+const placeOf = (
+	view: ViewState,
+	agent: Agent,
+	nameOf: (device: string) => string = (device) => deviceName(view, device)
+): string => {
+	const workspace = view.tables.workspace.get(agent.workspace);
+	const project = workspace?.project
+		? view.tables.project.get(workspace.project)?.name
+		: undefined;
+	return [project, workspace && nameOf(workspace.device), agent.branch]
+		.filter(Boolean)
+		.join(" · ");
 };
 
 /**
@@ -83,21 +118,49 @@ export const agentEntries = (
 				b.last_activity_at - a.last_activity_at ||
 				a.id.localeCompare(b.id)
 		)
-		.map((agent) => {
-			const workspace = view.tables.workspace.get(agent.workspace);
-			const project = workspace?.project
-				? view.tables.project.get(workspace.project)?.name
-				: undefined;
-			const parts = [project, workspace && nameOf(workspace.device), agent.branch];
-			return {
-				key: agentKey(agent.id),
+		.map((agent) => ({
+			key: agentKey(agent.id),
+			title: agent.title,
+			detail: placeOf(view, agent, nameOf),
+			terms: [],
+			hint: asks.get(agent.id) ?? shelfOf(agent, now),
+			target: { kind: "agent", agent: agent.id },
+		}));
+};
+
+/** How many messages the palette shows. */
+const MESSAGES_SHOWN = 8;
+
+/**
+ * The messages a search across conversations found, best first, under the
+ * agent each is in. One whose agent the app doesn't list is left out.
+ */
+export const messageGroup = (
+	view: ViewState,
+	hits: readonly ConversationHit[],
+	now: Timestamp
+): PaletteGroup<PaletteTarget> | null => {
+	const entries = hits.flatMap((hit): Entry[] => {
+		const agent = view.tables.agent.get(hit.agent);
+		if (!agent) return [];
+		const { item, text, position } = hit;
+		return [
+			{
+				key: `message:${hit.agent}:${item}`,
 				title: agent.title,
-				detail: parts.filter(Boolean).join(" · "),
+				detail: placeOf(view, agent),
 				terms: [],
-				hint: asks.get(agent.id) ?? shelfOf(agent, now),
-				target: { kind: "agent", agent: agent.id },
-			};
-		});
+				hint: hit.at === null ? undefined : formatAgoShort(hit.at, now),
+				excerpt:
+					hit.by === "user"
+						? [{ text: `${t("You:")} `, hit: false }, ...hit.excerpt]
+						: hit.excerpt,
+				target: { kind: "message", agent: hit.agent, item, text, position },
+			},
+		];
+	});
+	if (entries.length === 0) return null;
+	return { id: "message", entries: entries.slice(0, MESSAGES_SHOWN), total: entries.length };
 };
 
 const byName = (a: { readonly name: string }, b: { readonly name: string }): number =>
@@ -152,6 +215,7 @@ const GROUP_TITLE: Record<PaletteGroupId, string> = {
 	device: "Devices",
 	command: "Commands",
 	setting: "Settings",
+	message: "Conversations",
 };
 
 /** A group's heading. */

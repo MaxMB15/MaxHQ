@@ -15,8 +15,8 @@ import { fold, searchWords } from "../lib/words";
 /** The lists a search looks through, which also head its groups. */
 export type PaletteSourceId = "agent" | "project" | "note" | "device" | "command" | "setting";
 
-/** A heading of the palette: a list, or one of the two it opens with. */
-export type PaletteGroupId = PaletteSourceId | "needs" | "recent";
+/** A heading of the palette: a list, one of the two it opens with, or the messages the devices found. */
+export type PaletteGroupId = PaletteSourceId | "needs" | "recent" | "message";
 
 /** One line of the palette. */
 export type PaletteEntry<T> = {
@@ -32,6 +32,8 @@ export type PaletteEntry<T> = {
 	readonly terms: readonly string[];
 	/** A few words at the line's end, such as a command's key. Not searched. */
 	readonly hint?: string;
+	/** A piece of a message under the title, with the words that matched marked. */
+	readonly excerpt?: readonly { readonly text: string; readonly hit: boolean }[];
 	/** Whether it's a command the palette offers before you type. */
 	readonly common?: boolean;
 	/** What picking it does. */

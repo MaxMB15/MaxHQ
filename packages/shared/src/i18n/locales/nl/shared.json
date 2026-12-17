@@ -2216,5 +2216,7 @@
 	"Workflow runs": "Workflow-uitvoeringen",
 	"Show a run as quiet after": "Een uitvoering als stil tonen na",
 	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Een uitvoering die zonder haar agents verder kan gaan, zoals een die een script of een ander hulpmiddel voortzet, toont geen updates meer zodra ze zo lang niet is veranderd. Een uitvoering waarvan de agents gestopt zijn, toont meteen als gestopt.",
-	"Opened last": "Laatst geopend"
+	"Opened last": "Laatst geopend",
+	"Conversations": "Gesprekken",
+	"You:": "Jij:"
 }

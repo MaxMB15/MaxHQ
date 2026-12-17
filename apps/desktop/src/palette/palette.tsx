@@ -5,18 +5,29 @@
 // one list of the agents on every device, the projects, notes, devices and
 // settings, and the commands that can run now. Focus stays in the field
 // while the arrows move through the list. Enter opens the line or runs it,
-// ⌘Enter opens an agent or a note in a split, and Esc closes the palette
-// and puts focus back where it was. Before you type, it lists the agents
-// that need you, the ones you opened last and the commonest commands, and
-// a leading > keeps only the commands.
+// ⌘Enter opens an agent, a message or a note in a split, and Esc closes the
+// palette and puts focus back where it was. Before you type, it lists the
+// agents that need you, the ones you opened last and the commonest commands,
+// and a leading > keeps only the commands.
 //
 // It opens and closes with no motion, so it's there at once. What it lists
 // is put together when it opens and when the view changes, never for a key.
+//
+// The devices search what was said in their agents' conversations once
+// typing pauses, and those messages come last, so a late answer never moves
+// the lines above it.
 
-import { useI18n } from "@maxhq/shared/i18n";
+import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { ChevronRight, Folder, NotebookText, Search, Settings } from "lucide-react";
+import {
+	ChevronRight,
+	Folder,
+	MessageSquareText,
+	NotebookText,
+	Search,
+	Settings,
+} from "lucide-react";
 import {
 	type CSSProperties,
 	type KeyboardEvent,
@@ -31,6 +42,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
+import { jumpToMessage } from "@/agent-view/jump";
 import { goToWaiting, openAgent } from "@/app/open-agent";
 import { type Services, useServices, useSteadyView, useUi } from "@/app/services";
 import { type EditorChoice, OpenInSetup, useEditorOpening } from "@/agent-view/open-in";
@@ -62,6 +74,7 @@ import {
 	deviceEntries,
 	type Entry,
 	groupTitle,
+	messageGroup,
 	noteEntries,
 	type PaletteTarget,
 	projectEntries,
@@ -74,6 +87,12 @@ import {
 	readQuery,
 	searchPalette,
 } from "@maxhq/shared/palette/rank";
+import {
+	type ConversationsState,
+	createConversations,
+	type NoAnswer,
+	searchDevices,
+} from "@maxhq/shared/find/conversations";
 import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import { deviceLook } from "@maxhq/shared/status/connection";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
@@ -104,6 +123,10 @@ const follow = (services: Services, target: PaletteTarget, split: boolean): void
 			focusComposer(services);
 			// One that waits on you opens at the card it waits on, as ⌘J does.
 			return goToWaiting(services, target.agent);
+		case "message":
+			letGo();
+			jumpToMessage(services, target, { split });
+			return focusComposer(services);
 		case "project":
 			return openNewAgent(services, target.project);
 		case "note":
@@ -193,6 +216,8 @@ const Mark = ({
 				<ConnectionDot look={deviceLook(linkContext(view, link))} size={10} decorative />
 			) : null;
 		}
+		case "message":
+			return <MessageSquareText aria-hidden size={14} strokeWidth={1.9} className={ICON} />;
 		case "project":
 			return <Folder aria-hidden size={14} strokeWidth={1.9} className={ICON} />;
 		case "note":
@@ -252,30 +277,62 @@ const Line = memo(function Line({
 			onPointerMove={active ? undefined : () => onPoint(entry.key)}
 			onClick={(e) => onPick(entry.target, e.altKey || holdsCommand(e))}
 			className={cn(
-				"flex h-8 cursor-default items-center gap-2.5 rounded-[7px] px-2.5 text-[13px]",
+				"cursor-default rounded-[7px] px-2.5 text-[13px]",
 				active && "bg-selected shadow-[inset_0_0_0_1px_var(--selected-ring)]"
 			)}
 		>
-			<span className="grid size-4 shrink-0 place-items-center">
-				<Mark target={entry.target} view={view} now={now} />
-			</span>
-			<span
-				className={cn(
-					"min-w-0 shrink truncate",
-					active ? "text-foreground-strong" : "text-foreground"
-				)}
-			>
-				<Marked spans={title} />
-			</span>
-			<span className="min-w-12 flex-1 shrink-[2] truncate text-[12px] text-muted-foreground">
-				<Marked spans={detail} />
-			</span>
-			{entry.hint ? (
-				<span className="shrink-0 text-[11px] text-muted-foreground">{entry.hint}</span>
+			<div className="flex h-8 items-center gap-2.5">
+				<span className="grid size-4 shrink-0 place-items-center">
+					<Mark target={entry.target} view={view} now={now} />
+				</span>
+				<span
+					className={cn(
+						"min-w-0 shrink truncate",
+						active ? "text-foreground-strong" : "text-foreground"
+					)}
+				>
+					<Marked spans={title} />
+				</span>
+				<span className="min-w-12 flex-1 shrink-[2] truncate text-[12px] text-muted-foreground">
+					<Marked spans={detail} />
+				</span>
+				{entry.hint ? (
+					<span className="shrink-0 text-[11px] text-muted-foreground">{entry.hint}</span>
+				) : null}
+			</div>
+			{entry.excerpt ? (
+				<p className="-mt-1 line-clamp-2 pb-1.5 pl-[26px] text-[12px] leading-[1.45] break-words text-secondary-foreground">
+					<Marked spans={entry.excerpt} />
+				</p>
 			) : null}
 		</div>
 	);
 });
+
+// What the search across conversations still does, and what it couldn't look at.
+const conversationNotes = (said: ConversationsState): string[] => {
+	const without = (why: NoAnswer) =>
+		said.missing
+			.filter((one) => one.why === why)
+			.map((one) => one.name)
+			.join(", ");
+	const offline = without("offline");
+	const old = without("too_old");
+	const failed = without("failed");
+	return [
+		said.searching && translate("Searching conversations…"),
+		said.unread > 0 &&
+			translate("Still reading {{count, number}} conversations", { count: said.unread }),
+		offline && translate("Not connected, so not searched: {{devices}}", { devices: offline }),
+		old && translate("Needs an update to search conversations: {{devices}}", { devices: old }),
+		failed && translate("Couldn't search conversations: {{devices}}", { devices: failed }),
+		said.leftOut > 0 &&
+			translate("{{count, number}} conversations in containers not searched", {
+				count: said.leftOut,
+			}),
+		said.olderLeftOut && translate("The oldest messages aren't searched"),
+	].filter((note): note is string => Boolean(note));
+};
 
 const Keys = ({ keys, what }: { keys: string; what: string }) => (
 	<span className="inline-flex items-center gap-1.5">
@@ -295,6 +352,7 @@ const Body = ({
 }) => {
 	const { t } = useI18n();
 	const id = useId();
+	const services = useServices();
 	const view = useSteadyView();
 	const now = useNow(CLOCK_MS);
 	const current = useUi((s) => s.selectedAgent);
@@ -308,13 +366,21 @@ const Body = ({
 	const index = useMemo(() => indexPalette(sources), [sources]);
 	const query = useMemo(() => readQuery(text), [text]);
 	const searching = query.commandsOnly || query.words.length > 0;
-	const groups = useMemo<readonly PaletteGroup<PaletteTarget>[]>(
+	const [conversations] = useState(() =>
+		createConversations(services.source, () => searchDevices(services.view.getState().view))
+	);
+	useEffect(() => () => conversations.stop(), [conversations]);
+	const said = useStore(conversations.store);
+	const messages = useMemo(() => messageGroup(view, said.hits, now), [view, said.hits, now]);
+	const found = useMemo<readonly PaletteGroup<PaletteTarget>[]>(
 		() =>
 			searching
 				? searchPalette(index, query)
 				: startGroups(sources, { waiting: needsYou(view, now), recent, current }),
 		[searching, index, query, sources, view, now, recent, current]
 	);
+	const groups = messages ? [...found, messages] : found;
+	const notes = conversationNotes(said);
 	const lines = groups.flatMap((group) => group.entries);
 	const at = Math.max(
 		0,
@@ -349,7 +415,9 @@ const Body = ({
 				<input
 					type="text"
 					role="combobox"
-					aria-label={t("Search agents, projects, notes, devices, settings and commands")}
+					aria-label={t(
+						"Search agents, conversations, projects, notes, devices, settings and commands"
+					)}
 					aria-expanded={lines.length > 0}
 					aria-controls={`${id}-list`}
 					aria-autocomplete="list"
@@ -363,6 +431,9 @@ const Body = ({
 					onChange={(e) => {
 						setText(e.target.value);
 						setChosen(null);
+						conversations.type(
+							readQuery(e.target.value).commandsOnly ? "" : e.target.value
+						);
 					}}
 					onKeyDown={onKeyDown}
 					className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-foreground-strong outline-none placeholder:text-muted-foreground"
@@ -390,7 +461,13 @@ const Body = ({
 							>
 								{groupTitle(group.id)}
 							</span>
-							{group.total > group.entries.length ? (
+							{group.id === "message" && said.more ? (
+								<span className="tabular-nums">
+									{t("First {{shown}}, and more match", {
+										shown: group.entries.length,
+									})}
+								</span>
+							) : group.total > group.entries.length ? (
 								<span className="tabular-nums">
 									{t("First {{shown}} of {{total}}", {
 										shown: group.entries.length,
@@ -415,14 +492,21 @@ const Body = ({
 					</div>
 				))}
 			</div>
-			{lines.length === 0 ? (
+			{notes.length > 0 ? (
+				<p className="shrink-0 px-4 py-1.5 text-[11px] text-muted-foreground">
+					{notes.join(" · ")}
+				</p>
+			) : null}
+			{lines.length === 0 && !said.searching ? (
 				<p aria-hidden className="px-4 py-8 text-center text-[13px] text-muted-foreground">
 					{t("Nothing matches")}
 				</p>
 			) : null}
 			<p role="status" className="sr-only">
 				{lines.length === 0
-					? t("Nothing matches")
+					? said.searching
+						? t("Searching conversations…")
+						: t("Nothing matches")
 					: searching
 						? t("{{count, number}} results", { count: total })
 						: ""}

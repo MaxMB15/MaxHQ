@@ -2216,5 +2216,7 @@
 	"Workflow runs": "Workflow-Läufe",
 	"Show a run as quiet after": "Einen Lauf als still zeigen nach",
 	"A run that may go on without its agents, such as one a script or another tool moves, shows as having no updates once it hasn't changed for this long. A run whose agents stopped shows as stopped at once.": "Ein Lauf, der ohne seine Agenten weitergehen kann, etwa einer, den ein Skript oder ein anderes Werkzeug voranbringt, zeigt keine Updates mehr, sobald er sich so lange nicht geändert hat. Ein Lauf, dessen Agenten gestoppt sind, zeigt sich sofort als gestoppt.",
-	"Opened last": "Zuletzt geöffnet"
+	"Opened last": "Zuletzt geöffnet",
+	"Conversations": "Unterhaltungen",
+	"You:": "Du:"
 }

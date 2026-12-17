@@ -18,7 +18,14 @@ import { DEFAULT_INBOX } from "../view/inbox";
 import { applySnapshot } from "../view/replica";
 import { needsYou } from "../view/select";
 
-import { agentEntries, deviceEntries, noteEntries, projectEntries, startGroups } from "./entries";
+import {
+	agentEntries,
+	deviceEntries,
+	messageGroup,
+	noteEntries,
+	projectEntries,
+	startGroups,
+} from "./entries";
 import { opened, readRecent, RECENT_KEPT } from "./recent";
 
 const settled = { ...DEFAULT_INBOX, settled: { at: NOW - MIN, by: "you" as const } };
@@ -173,5 +180,49 @@ describe("the agents opened last", () => {
 		expect(readRecent('{"a": 1}')).toEqual([]);
 		expect(readRecent("not json")).toEqual([]);
 		expect(readRecent(null)).toEqual([]);
+	});
+});
+
+describe("the messages a search found", () => {
+	const hit = {
+		agent: "tiles",
+		item: "m1",
+		at: NOW - 3 * MIN,
+		by: "user" as const,
+		fit: "words" as const,
+		excerpt: [
+			{ text: "Cache the ", hit: false },
+			{ text: "tiles", hit: true },
+		],
+		text: "tiles",
+		position: 10,
+	};
+
+	it("show under the agent they're in, with where and when it was", () => {
+		const group = messageGroup(view, [hit, { ...hit, by: "agent", at: null, item: "m2" }], NOW);
+		expect(group).toMatchObject({
+			id: "message",
+			total: 2,
+			entries: [
+				{
+					title: "Tile cache",
+					detail: "Mosaic · devbox · fix/tiles",
+					hint: "3m",
+					excerpt: [{ text: "You: ", hit: false }, ...hit.excerpt],
+					target: {
+						kind: "message",
+						agent: "tiles",
+						item: "m1",
+						text: "tiles",
+						position: 10,
+					},
+				},
+				{ hint: undefined, excerpt: hit.excerpt },
+			],
+		});
+	});
+
+	it("leave out an agent the app doesn't list", () => {
+		expect(messageGroup(view, [{ ...hit, agent: "gone" }], NOW)).toBeNull();
 	});
 });
