@@ -1274,6 +1274,7 @@ pub(crate) mod tests {
             build: Some(build.into()),
             target: None,
             wsl: None,
+            mac_service: None,
             limits: None,
         })
     }

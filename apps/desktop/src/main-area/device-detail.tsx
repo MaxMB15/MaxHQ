@@ -16,7 +16,14 @@ import { openAgent } from "@/app/open-agent";
 import { useServices } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { ActivityDot, ConnectionDot } from "@/components/status/dots";
-import type { Agent, DeviceId, DeviceLink, LinkState, Timestamp } from "@maxhq/shared/bindings";
+import type {
+	Agent,
+	DeviceId,
+	DeviceLink,
+	LinkState,
+	MacService,
+	Timestamp,
+} from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
@@ -36,6 +43,7 @@ import {
 	WIND_DOWN_MINUTES,
 } from "@maxhq/shared/status/device-page";
 import { formatDuration, formatWhen } from "@maxhq/shared/status/format";
+import { isMacServer, macUninstallCommand } from "@maxhq/shared/status/mac-service";
 import { versionNote } from "@maxhq/shared/status/reach";
 import { wslCommand } from "@maxhq/shared/status/wsl";
 import { kindName, ownKind } from "@maxhq/shared/status/agent-kind";
@@ -55,6 +63,7 @@ import { DeviceLoad } from "./device-load";
 import { DeviceRegistry } from "./device-registry";
 import { DeviceRoutes } from "./device-routes";
 import { DeviceSetup } from "./device-setup";
+import { DeviceStart, MacCommand } from "./device-start";
 import { DeviceTools } from "./device-tools";
 import { LocalMaxd, StartMaxdButton, useStartMaxd } from "./local-maxd";
 
@@ -509,8 +518,12 @@ const Restart = ({
 	);
 };
 
-/** Forgets a device you added, which cuts its link on every device. */
-const RemoveDevice = ({ link }: { link: DeviceLink }) => {
+/**
+ * Forgets a device you added, which cuts its link on every device. For a
+ * Mac set up over SSH it shows the command that takes maxd off it, which
+ * differs with when maxd starts there.
+ */
+const RemoveDevice = ({ link, service }: { link: DeviceLink; service: MacService | null }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
 	const { busy, note, run } = useAnswer();
@@ -534,6 +547,15 @@ const RemoveDevice = ({ link }: { link: DeviceLink }) => {
 					onConfirm={() => void run(() => source.removeDevice(link.id))}
 				/>
 			</Row>
+			{service && isMacServer(service) ? (
+				<MacCommand
+					command={macUninstallCommand(service.starts)}
+					note={t(
+						"maxd keeps running on {{name}}. To take it off too, run this there first. It stops every agent on {{name}}.",
+						{ name: link.name }
+					)}
+				/>
+			) : null}
 		</Section>
 	);
 };
@@ -547,6 +569,7 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 	const connection = deviceConnection(node.ctx, now);
 	const checks = linkChecks(node.ctx, now);
 	const live = connection.look === "live";
+	const service = node.ctx.device?.mac_service ?? null;
 	const until = node.ctx.device?.winding_down_until ?? null;
 	const version = versionNote(link);
 	const tone =
@@ -679,8 +702,11 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 				<DeviceIdentity link={link} view={view} />
 
 				<Restart link={link} live={live} winding={until !== null && until > now} />
+				{service ? <DeviceStart link={link} service={service} /> : null}
 				{link.route.type === "local" ? <LocalMaxd link={link} /> : null}
-				{link.route.type !== "local" ? <RemoveDevice link={link} /> : null}
+				{link.route.type !== "local" ? (
+					<RemoveDevice link={link} service={service} />
+				) : null}
 
 				<section
 					aria-label={t("Agents on {{name}}", { name: link.name })}

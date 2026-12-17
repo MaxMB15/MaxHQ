@@ -40,6 +40,7 @@ pub mod pill_text;
 pub mod prove;
 pub mod pulls;
 pub mod quote_span;
+pub mod release;
 pub mod schedule;
 pub mod service;
 pub mod shell;

@@ -185,7 +185,7 @@ export const HowItWorks = () => {
 					</ol>
 					<p style={{ margin: 0, color: "#b8c0cc", maxWidth: 760 }}>
 						{t(
-							"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows. MaxHQ can't set up a Mac over SSH yet."
+							"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows, and a Mac through Remote Login."
 						)}
 					</p>
 					<GuideLink

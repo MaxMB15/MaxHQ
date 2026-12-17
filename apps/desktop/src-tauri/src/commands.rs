@@ -228,7 +228,8 @@ pub async fn update_fleet(
     // because it doesn't look for updates by itself, fetches it now, so
     // what it sends goes out signed.
     crate::fleet_signature::fetch(&handle).await;
-    let binaries = BinaryDirs::for_app();
+    let mut binaries = BinaryDirs::for_app();
+    crate::mac_maxd::add_missing(&handle, &devices, &mut binaries).await;
     let report = move |step| {
         let _ = progress.send(step);
     };
@@ -243,6 +244,7 @@ pub async fn update_fleet(
 #[tauri::command]
 #[specta::specta]
 pub async fn setup_device(
+    handle: AppHandle,
     app: State<'_, App>,
     host: String,
     secrets: Vec<SetupSecret>,
@@ -251,7 +253,8 @@ pub async fn setup_device(
     let report = move |step| {
         let _ = progress.send(step);
     };
-    app.setup_device(host, secrets, &report).await
+    let release = crate::mac_maxd::Release(&handle);
+    app.setup_device(host, secrets, &release, &report).await
 }
 
 /// Fetches a file or folder an agent can see into `~/Downloads/MaxHQ`,

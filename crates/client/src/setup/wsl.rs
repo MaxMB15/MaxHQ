@@ -14,9 +14,7 @@
 use maxhq_core::shell::powershell::literal;
 
 use super::windows::powershell;
-use super::{
-    parse_probe, stop, Confirmations, Prepared, Run, Setup, SetupBinary, SetupError, Step,
-};
+use super::{parse_probe, stop, Confirmations, MaxdSource, Prepared, Run, Setup, SetupError, Step};
 use super::{SetupPaths, PROBE};
 use crate::wsl::{self, exec_args, is_distro_name};
 
@@ -72,7 +70,7 @@ impl<'a, R: Run> Setup<'a, R> {
     /// when it's another, then the Linux probe and steps in the distro.
     pub(super) async fn prepare_wsl(
         mut self,
-        binary: impl Fn(&str) -> Option<SetupBinary>,
+        maxds: &impl MaxdSource,
         confirms: &Confirmations,
         step: &(dyn Fn(Step) + Sync),
     ) -> Result<Prepared, SetupError> {
@@ -82,8 +80,8 @@ impl<'a, R: Run> Setup<'a, R> {
             self.host_key(confirms, step).await?;
         }
         step(Step::Probe);
-        let facts = parse_probe(&self.linux(PROBE, &[], None).await?);
-        self.prepare_linux(facts, binary, step, (Vec::new(), false))
+        let facts = parse_probe(&self.sh(PROBE, &[], None).await?);
+        self.prepare_linux(facts, maxds, step, (Vec::new(), false))
             .await
     }
 
@@ -161,7 +159,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::super::tests::script_of;
-    use super::super::{Output, MAXD_LINK_TEMP};
+    use super::super::{Output, SetupBinary, MAXD_LINK_TEMP};
     use super::*;
 
     /// A program it ran: its name, its arguments and what went to its
@@ -271,6 +269,7 @@ mod tests {
                 host_keys: Vec::new(),
                 host_keys_confirmed: false,
                 linger: false,
+                waits_for_login: false,
             }
         );
         let ran = fake.ran();

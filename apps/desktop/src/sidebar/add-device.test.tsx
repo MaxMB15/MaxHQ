@@ -135,6 +135,26 @@ describe("the Add device wizard", () => {
 		expect(await screen.findByText("loginctl enable-linger $USER", {}, SLOW)).toBeVisible();
 		await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("lingering"));
 	});
+
+	it("sets up a Mac and shows the command that has maxd start with it", async () => {
+		const { dialog } = await open();
+		await pick(dialog, "mac-mini");
+		fireEvent.click(await screen.findByRole("button", { name: "Set up mac-mini" }));
+		const key = await screen.findByRole("group", { name: "Host key" }, SLOW);
+		fireEvent.click(within(key).getByRole("button", { name: "Trust this key" }));
+		expect(
+			await screen.findByText("sudo ~/.local/bin/maxd service start-at boot", {}, SLOW)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				"Run it on mac-mini. It runs maxd there once as an admin, so sudo asks for a password, which MaxHQ never sees."
+			)
+		).toBeVisible();
+		// Nothing has to happen before it's done.
+		expect(
+			await screen.findByRole("heading", { name: "mac-mini is set up" }, SLOW)
+		).toBeVisible();
+	});
 });
 
 describe("follow", () => {
@@ -163,6 +183,12 @@ describe("follow", () => {
 		expect(phaseText("reading_host_key", "devbox")).toBe("Reading devbox's host key");
 		expect(phaseText("waiting_for_answer", "devbox")).toBe(
 			"Waiting for your answer about which device this is"
+		);
+		expect(phaseText("using_app_maxd", "studio-mac")).toBe(
+			"studio-mac runs the MaxHQ app, so MaxHQ links to its maxd"
+		);
+		expect(phaseText("waiting_for_login", "mac-mini")).toBe(
+			"Waiting for maxd to start on mac-mini"
 		);
 	});
 });

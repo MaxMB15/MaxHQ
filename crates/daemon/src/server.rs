@@ -2312,6 +2312,7 @@ pub(crate) mod tests {
                 build: None,
                 target: None,
                 wsl: None,
+                mac_service: None,
                 limits: None,
             },
             HashMap::new(),

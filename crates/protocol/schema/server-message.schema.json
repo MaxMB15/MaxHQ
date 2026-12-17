@@ -7440,6 +7440,17 @@
             }
           ]
         },
+        "mac_service": {
+          "description": "How `maxd` starts on a Mac and what that needs. Unset on other\nsystems, when no service runs `maxd`, and from a `maxd` older than\n[`crate::message::MAC_SERVICE_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MacService"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "maxd_version": {
           "description": "The `maxd` version running there.",
           "type": "string"
@@ -13977,6 +13988,55 @@
         "from",
         "to",
         "count"
+      ]
+    },
+    "MacService": {
+      "description": "The service that runs `maxd` on a Mac.",
+      "type": "object",
+      "properties": {
+        "desktop": {
+          "description": "Whether it's the `maxd` of the MaxHQ app there, which starts and\nupdates it. A Mac set up over SSH, with no app, has its own.",
+          "type": "boolean"
+        },
+        "filevault": {
+          "description": "Whether FileVault is on, once `maxd` has asked. Then nothing starts\nafter a restart until someone unlocks the disk.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "macos": {
+          "description": "The macOS version's first number, such as 26, which says what can\nunlock the disk.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "starts": {
+          "description": "When it starts.",
+          "$ref": "#/$defs/MacStart"
+        }
+      },
+      "required": [
+        "starts",
+        "desktop"
+      ]
+    },
+    "MacStart": {
+      "description": "When `maxd` starts on a Mac.",
+      "oneOf": [
+        {
+          "description": "After you log in at the Mac's screen, as a LaunchAgent.",
+          "type": "string",
+          "const": "login"
+        },
+        {
+          "description": "When the Mac starts, before anyone logs in, as a LaunchDaemon that\nruns as you.",
+          "type": "string",
+          "const": "boot"
+        }
       ]
     },
     "Maker": {

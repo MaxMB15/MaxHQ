@@ -5,7 +5,8 @@
 //! and then stops and uninstalls itself, so nothing of it keeps running.
 //!
 //! On macOS it watches its own program inside the app, and only when the
-//! LaunchAgent runs this very program from inside an app. On Linux the
+//! LaunchAgent runs this very program from inside an app. The `maxd` of a
+//! Mac set up over SSH has no app to miss, so it isn't watched. On Linux the
 //! service runs a copy of the app's `maxd`, which outlives a package or an
 //! AppImage, so it watches the file the app named when it installed the
 //! service: the AppImage, or the `maxd` a deb or rpm put in `/usr`. It
@@ -24,8 +25,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub use maxhq_core::service::program_in;
 use maxhq_core::service::{app_in_unit, program_in_unit};
+pub use maxhq_core::service::{in_app, program_in};
 
 /// How often the app is looked for.
 pub const CHECK_EVERY: Duration = Duration::from_secs(60);
@@ -102,26 +103,8 @@ pub fn watched_by_unit(file: &Path, exe: &Path) -> Option<PathBuf> {
 
 /// Whether the service's `program` is `exe`, which is canonical, by that
 /// path or through a link to it.
-fn runs(program: &Path, exe: &Path) -> bool {
+pub(super) fn runs(program: &Path, exe: &Path) -> bool {
     program == exe || fs::canonicalize(program).is_ok_and(|program| program == exe)
-}
-
-/// Whether `exe` is `<name>.app/Contents/MacOS/maxd`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn in_app(exe: &Path) -> bool {
-    let named = |path: Option<&Path>, name: &str| {
-        path.and_then(Path::file_name)
-            .is_some_and(|file_name| file_name == name)
-    };
-    let macos = exe.parent();
-    let contents = macos.and_then(Path::parent);
-    let app = contents.and_then(Path::parent);
-    named(Some(exe), "maxd")
-        && named(macos, "MacOS")
-        && named(contents, "Contents")
-        && app
-            .and_then(Path::extension)
-            .is_some_and(|extension| extension == "app")
 }
 
 /// The app being watched: a file that goes when you remove it, and the
@@ -239,6 +222,17 @@ mod tests {
 
         write(Path::new("/Users/me/.local/lib/maxhq/1.0.0/maxd"));
         assert!(!watched(&file, &exe), "the agent runs another maxd");
+
+        // A Mac set up over SSH runs a build of its own through a link, and
+        // has no app to miss.
+        let build = dir.path().join("versions/0123456789abcdef/maxd");
+        fs::create_dir_all(build.parent().unwrap()).unwrap();
+        fs::write(&build, "").unwrap();
+        let build = fs::canonicalize(build).unwrap();
+        let link = dir.path().join("local-maxd");
+        std::os::unix::fs::symlink(&build, &link).unwrap();
+        write(&link);
+        assert!(!watched(&file, &build));
 
         let outside = dir.path().join("bin/maxd");
         fs::create_dir_all(outside.parent().unwrap()).unwrap();

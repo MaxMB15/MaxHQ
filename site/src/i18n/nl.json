@@ -38,7 +38,7 @@
 	"a task that starts when you sign in": "een taak die start als je je aanmeldt",
 	"A token bound to the phone's key": "Een token gebonden aan de sleutel van de telefoon",
 	"A trusted app key": "Een vertrouwde appsleutel",
-	"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows. MaxHQ can't set up a Mac over SSH yet.": "Een Windows-pc voeg je op dezelfde manier toe, via de OpenSSH Server die bij Windows zit. Een Mac kan MaxHQ nog niet via SSH inrichten.",
+	"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows, and a Mac through Remote Login.": "Een Windows-pc voeg je op dezelfde manier toe, via de OpenSSH Server die bij Windows zit, en een Mac via Extern inloggen.",
 	"Access keys": "Toegangssleutels",
 	"Activity": "Activiteit",
 	"Add a device over SSH": "Apparaat toevoegen via SSH",

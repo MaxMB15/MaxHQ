@@ -165,6 +165,10 @@ impl Clis {
 /// it only stops the service and removes a unit of your own, as it always
 /// has, and refuses to delete the data.
 ///
+/// On a Mac where `maxd` starts with the Mac, only root may take the
+/// service away, so this does nothing and names the command that does
+/// ([`super::boot::uninstall`]).
+///
 /// A service that won't stop is an error before anything else is touched.
 /// Anything else left is reported together at the end, as
 /// [`ServiceError::Unfinished`].
@@ -186,6 +190,9 @@ pub fn uninstall(
         let _ = runner.run("systemctl", &["--user", "daemon-reload"]);
         say(format!("Stopped maxd and removed {}.", file.display()));
         return Ok(());
+    }
+    if setup.at_boot() {
+        return Err(setup.uninstall_needs_admin(how.delete_data));
     }
     let mut steps = Steps {
         setup,

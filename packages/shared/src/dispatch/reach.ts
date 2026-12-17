@@ -12,6 +12,7 @@ import { wordingFor } from "../lib/os";
 import type { Account, AccountId, DeviceId, DeviceLink, Dispatcher } from "../bindings";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
+import { isMacServer } from "../status/mac-service";
 
 import { dispatcherAccount } from "./plan";
 
@@ -23,7 +24,7 @@ const firstOf = (links: readonly DeviceLink[]): DeviceId | null =>
 
 // The systems whose maxd always runs a dispatcher once it's new enough.
 // Linux is left out: a Linux maxd without one may be a server's, which
-// never gets one.
+// never gets one. Nor does that of a Mac set up over SSH, which says so.
 const DESKTOP_OS: ReadonlySet<string> = new Set(["macos", "windows"]);
 
 /**
@@ -39,7 +40,12 @@ export const dispatcherDevice = (view: ViewState): DeviceId | null => {
 		links.filter((l) => l.device !== null && test(l.device));
 	return (
 		firstOf(has((d) => view.tables.dispatcher.has(d))) ??
-		firstOf(has((d) => DESKTOP_OS.has(view.tables.device.get(d)?.os ?? "")))
+		firstOf(
+			has((d) => {
+				const device = view.tables.device.get(d);
+				return DESKTOP_OS.has(device?.os ?? "") && !isMacServer(device?.mac_service);
+			})
+		)
 	);
 };
 

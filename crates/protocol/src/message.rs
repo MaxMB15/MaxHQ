@@ -3827,6 +3827,11 @@ pub const CHECK_FILES_SINCE: u32 = 97;
 /// The most files one [`ClientMessage::CheckFiles`] asks about.
 pub const CHECK_FILES_MOST: usize = 64;
 
+/// The first protocol whose `maxd` says when it starts on a Mac, in
+/// [`crate::model::Device::mac_service`]. An older one leaves it out, and
+/// the app then shows nothing about it.
+pub const MAC_SERVICE_SINCE: u32 = 98;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

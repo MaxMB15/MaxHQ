@@ -3525,6 +3525,7 @@ dependencies = [
  "maxhq-os",
  "maxhq-protocol",
  "maxhq-transfer",
+ "minisign-verify",
  "pulldown-cmark",
  "regex",
  "ring",

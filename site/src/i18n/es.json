@@ -38,7 +38,7 @@
 	"a task that starts when you sign in": "una tarea que arranca al iniciar sesión",
 	"A token bound to the phone's key": "Un token ligado a la clave del teléfono",
 	"A trusted app key": "Una clave de aplicación de confianza",
-	"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows. MaxHQ can't set up a Mac over SSH yet.": "Un PC con Windows se añade igual, a través del OpenSSH Server que trae Windows. MaxHQ aún no puede configurar un Mac por SSH.",
+	"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows, and a Mac through Remote Login.": "Un PC con Windows se añade igual, a través del OpenSSH Server que trae Windows, y un Mac a través del inicio de sesión remoto.",
 	"Access keys": "Claves de acceso",
 	"Activity": "Actividad",
 	"Add a device over SSH": "Añadir un dispositivo por SSH",

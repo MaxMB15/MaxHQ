@@ -23,7 +23,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use specta::Type;
 
-use super::{connected_device, down_reason, Run, SetupPhase, HELLO_WITHIN};
+use super::{connected_device, down_reason, Run, SetupPhase, LOGIN_WITHIN};
 use crate::devices::Connector;
 use crate::merge::Merge;
 use crate::request::CommandError;
@@ -31,6 +31,11 @@ use crate::App;
 
 /// How long setup waits for your answer about which device a host is.
 const ANSWER_WITHIN: Duration = prepare::CONFIRM_WITHIN;
+
+/// Why setup stopped on a Mac nobody logged in to in time. Trying again
+/// picks up where it was.
+const NOBODY_LOGGED_IN: &str = "Nobody logged in at that Mac's screen, so its maxd isn't running \
+     yet. Log in there, or run the command above, then try again";
 
 /// Where you change your answer later, as the question says.
 pub const WHERE_TO_CHANGE: &str = "Identity, on the device's page in the sidebar";
@@ -122,7 +127,7 @@ impl<C: Connector> App<C> {
         link: LinkId,
         asked: &mut bool,
     ) -> Result<DeviceId, String> {
-        let mut deadline = Instant::now() + HELLO_WITHIN;
+        let mut deadline = Instant::now() + run.hello_within;
         let mut waiting = false;
         loop {
             let (device, claim) = self
@@ -151,6 +156,8 @@ impl<C: Connector> App<C> {
                     format!(
                         "No answer came about which device this is. The question waits under {WHERE_TO_CHANGE}"
                     )
+                } else if run.hello_within == LOGIN_WITHIN {
+                    NOBODY_LOGGED_IN.to_owned()
                 } else {
                     self.view
                         .read(|merge| down_reason(merge, link))

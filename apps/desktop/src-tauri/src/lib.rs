@@ -11,6 +11,7 @@ mod commands;
 mod fleet_signature;
 mod key_home;
 mod launch;
+mod mac_maxd;
 mod native;
 mod notify;
 mod privacy;
@@ -38,6 +39,7 @@ use maxhq_app::view::{Emit, View};
 use maxhq_app::viewer;
 use maxhq_app::{App, Opening, Shell};
 use maxhq_protocol::ids::AgentId;
+use maxhq_protocol::model::MacStart;
 use maxhq_protocol::state::Delta;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -295,6 +297,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::run_gates::MAX_FINISHED_MINUTES,
         )
         .constant("GITLAB_SINCE", maxhq_protocol::message::GITLAB_SINCE)
+        .constant(
+            "MAC_START_COMMANDS",
+            [MacStart::Login, MacStart::Boot].map(maxhq_core::service::start_at_command),
+        )
+        .constant(
+            "MAC_UNINSTALL_COMMANDS",
+            [MacStart::Login, MacStart::Boot].map(maxhq_core::service::mac_uninstall_command),
+        )
         .constant(
             "GITLAB_DEFAULTS",
             maxhq_protocol::gitlab::GitlabSettings::default(),

@@ -38,7 +38,7 @@
 	"a task that starts when you sign in": "a task that starts when you sign in",
 	"A token bound to the phone's key": "A token bound to the phone's key",
 	"A trusted app key": "A trusted app key",
-	"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows. MaxHQ can't set up a Mac over SSH yet.": "A Windows PC joins the same way, through the OpenSSH Server that comes with Windows. MaxHQ can't set up a Mac over SSH yet.",
+	"A Windows PC joins the same way, through the OpenSSH Server that comes with Windows, and a Mac through Remote Login.": "A Windows PC joins the same way, through the OpenSSH Server that comes with Windows, and a Mac through Remote Login.",
 	"Access keys": "Access keys",
 	"Activity": "Activity",
 	"Add a device over SSH": "Add a device over SSH",

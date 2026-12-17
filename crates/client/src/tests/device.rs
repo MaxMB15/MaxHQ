@@ -33,6 +33,7 @@ fn this_device(winding_down_until: Option<Timestamp>) -> ServerMessage {
             build: None,
             target: None,
             wsl: None,
+            mac_service: None,
             limits: None,
         })],
     })

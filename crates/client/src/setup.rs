@@ -8,7 +8,8 @@
 //! A Linux device runs each step in `sh`. A Windows PC, found when that
 //! fails or runs in a POSIX layer, runs them in PowerShell instead
 //! ([`windows`]). A WSL distro runs the Linux steps through `wsl.exe`
-//! ([`wsl`]).
+//! ([`wsl`]). A Mac runs them too, with launchd in systemd's place
+//! ([`mac`]).
 //!
 //! Nothing runs on the device before you confirm a host key ssh hasn't
 //! seen. Secrets never pass through here: the app sends them over the
@@ -33,9 +34,11 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
+pub use mac::REMOTE_LOGIN;
 pub use windows::{shell_refusal, target_for_windows, SSHD_STEPS};
 pub use wsl::over_ssh as wsl_over_ssh;
 
+mod mac;
 mod windows;
 mod wsl;
 
@@ -148,6 +151,28 @@ pub struct SetupBinary {
     pub sha256: String,
 }
 
+/// Where setup gets the `maxd` for a target: the app's own files, or those
+/// of its release. A plain function that finds one works too.
+pub trait MaxdSource: Send + Sync {
+    /// The `maxd` for `target`, or none when there isn't one to send.
+    fn maxd(
+        &self,
+        target: &str,
+    ) -> impl Future<Output = Result<Option<SetupBinary>, SetupError>> + Send;
+}
+
+impl<F: Fn(&str) -> Option<SetupBinary> + Send + Sync> MaxdSource for F {
+    fn maxd(
+        &self,
+        target: &str,
+    ) -> impl Future<Output = Result<Option<SetupBinary>, SetupError>> + Send {
+        std::future::ready(Ok(self(target)))
+    }
+}
+
+/// A host's keys, as `type base64` pairs, and whether you vouched for them.
+type HostKeys = (Vec<String>, bool);
+
 /// How far a setup has got, for the wizard to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
@@ -168,6 +193,18 @@ pub enum Step {
     Linger {
         /// The command, for you to run there.
         command: String,
+    },
+    /// The Mac runs the MaxHQ app, so setup sends no `maxd` and links to
+    /// the app's.
+    AppMaxd,
+    /// The Mac's `maxd` starts after you log in at its screen, until you
+    /// run this.
+    StartAtBoot {
+        /// The command, for you to run there. It asks for an admin password.
+        command: String,
+        /// Whether someone is logged in there now. Without that `maxd`
+        /// doesn't run yet.
+        logged_in: bool,
     },
     /// Adding MaxHQ's key to `authorized_keys`.
     Key {
@@ -195,6 +232,9 @@ pub struct Prepared {
     pub host_keys_confirmed: bool,
     /// Whether its service keeps running after you log out.
     pub linger: bool,
+    /// Whether its `maxd` runs only once someone logs in at the Mac's
+    /// screen, or you run the command [`Step::StartAtBoot`] gave.
+    pub waits_for_login: bool,
 }
 
 /// Why a setup stopped, in words a window shows.
@@ -268,6 +308,8 @@ pub fn target_for(uname: &str) -> Option<&'static str> {
     match (os, arch) {
         ("Linux", "x86_64" | "amd64") => Some("x86_64-unknown-linux-musl"),
         ("Linux", "aarch64" | "arm64") => Some("aarch64-unknown-linux-musl"),
+        ("Darwin", "x86_64") => Some("x86_64-apple-darwin"),
+        ("Darwin", "arm64") => Some("aarch64-apple-darwin"),
         _ => None,
     }
 }
@@ -278,13 +320,26 @@ pub fn authorized_line(home: &str, public_key: &str) -> Result<String, SetupErro
     authorized_keys::line(home, public_key, None).map_err(stop)
 }
 
-/// What the probe prints, one `key=value` a line.
+/// What the probe prints, one `key=value` a line. On a Mac it also says
+/// whether someone is logged in at the screen, whether `maxd` starts with
+/// the Mac already, and whether the MaxHQ app runs one.
 const PROBE: &str = r#"echo "uname=$(uname -sm)"
 echo "home=$HOME"
 echo "user=$(id -un)"
 if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then echo systemd=yes; else echo systemd=no; fi
 echo "linger=$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || echo unknown)"
 if [ -x "$HOME/.local/bin/maxd" ]; then echo "build=$("$HOME/.local/bin/maxd" --build 2>/dev/null || true)"; fi
+if [ "$(uname)" = Darwin ]; then
+u=$(id -u)
+if launchctl print "gui/$u" >/dev/null 2>&1; then echo session=yes; else echo session=no; fi
+if [ -e "/Library/LaunchDaemons/com.maxagenthq.maxd.$u.plist" ]; then echo boot=yes; fi
+p="$HOME/Library/LaunchAgents/com.maxagenthq.maxd.plist"
+if [ -f "$p" ]; then
+a=$(/usr/libexec/PlistBuddy -c "Print :ProgramArguments:0" "$p" 2>/dev/null || true)
+if [ -L "$a" ]; then a=$(readlink "$a"); fi
+case "$a" in */Contents/MacOS/maxd) if [ -x "$a" ]; then echo app=yes; fi ;; esac
+fi
+fi
 "#;
 
 /// Installs the `maxd` that comes on stdin into `versions/<build>/`, after
@@ -382,18 +437,18 @@ impl<'a, R: Run> Setup<'a, R> {
     }
 
     /// Checks the host key, installs `maxd`, starts its service and adds
-    /// MaxHQ's restricted key. `binary` gives the `maxd` for a target.
+    /// MaxHQ's restricted key. `maxds` gives the `maxd` for a target.
     pub async fn prepare(
         mut self,
-        binary: impl Fn(&str) -> Option<SetupBinary>,
+        maxds: impl MaxdSource,
         confirms: &Confirmations,
         step: &(dyn Fn(Step) + Sync),
     ) -> Result<Prepared, SetupError> {
         if self.wsl.is_some() {
-            return self.prepare_wsl(binary, confirms, step).await;
+            return self.prepare_wsl(&maxds, confirms, step).await;
         }
         step(Step::HostKey);
-        let (host_keys, host_keys_confirmed) = self.host_key(confirms, step).await?;
+        let keys = self.host_key(confirms, step).await?;
 
         step(Step::Probe);
         // Windows has no `sh` unless a POSIX layer brings one, which isn't
@@ -407,21 +462,24 @@ impl<'a, R: Run> Setup<'a, R> {
         if (probe.is_err() || posix_layer)
             && let Some(facts) = self.windows_facts().await
         {
-            let keys = (host_keys, host_keys_confirmed);
-            return self.prepare_windows(facts, binary, step, keys).await;
+            return self.prepare_windows(facts, &maxds, step, keys).await;
         }
         let facts = parse_probe(&probe?);
-        self.prepare_linux(facts, binary, step, (host_keys, host_keys_confirmed))
-            .await
+        match facts.get("uname") {
+            Some(uname) if uname.starts_with("Darwin") => {
+                self.prepare_mac(facts, &maxds, step, keys).await
+            }
+            _ => self.prepare_linux(facts, &maxds, step, keys).await,
+        }
     }
 
     /// The rest of [`Setup::prepare`] on Linux, from its probe's facts.
     async fn prepare_linux(
         self,
         facts: BTreeMap<String, String>,
-        binary: impl Fn(&str) -> Option<SetupBinary>,
+        maxds: &impl MaxdSource,
         step: &(dyn Fn(Step) + Sync),
-        (host_keys, host_keys_confirmed): (Vec<String>, bool),
+        (host_keys, host_keys_confirmed): HostKeys,
     ) -> Result<Prepared, SetupError> {
         let home = facts.get("home").cloned().unwrap_or_default();
         let uname = facts.get("uname").map_or("", String::as_str);
@@ -436,22 +494,8 @@ impl<'a, R: Run> Setup<'a, R> {
                 }
             }));
         }
-        let binary = checked(binary(target), target)?;
-
-        step(Step::Install);
-        let build = &binary.sha256[..BUILD_LEN];
-        if facts.get("build").map(String::as_str) != Some(build) {
-            let bytes = std::fs::read(&binary.path)
-                .map_err(|error| stop(format!("Reading maxd failed: {error}")))?;
-            self.linux(
-                INSTALL,
-                &[&binary.sha256, build, MAXD_LINK_TEMP],
-                Some(bytes),
-            )
-            .await?;
-        }
-        self.linux("\"$HOME/.local/bin/maxd\" service install", &[], None)
-            .await?;
+        let binary = checked(maxds.maxd(target).await?, target)?;
+        self.install(&facts, &binary, step).await?;
         let linger = facts.get("linger").map(String::as_str) == Some("yes");
         if !linger {
             let user = facts
@@ -468,12 +512,7 @@ impl<'a, R: Run> Setup<'a, R> {
 
         let public = self.public_key()?;
         let line = authorized_line(&home, &public)?;
-        let key = key_of(&public);
-        match &self.app_key {
-            Some((app_key, label)) => self.linux(ADD_KEYS, &[&key, app_key, label], None).await,
-            None => self.linux(ADD_KEY, &[&key], None).await,
-        }?;
-        step(Step::Key { line });
+        self.add_key(&public, line, step).await?;
 
         let host = match &self.wsl {
             Some(distro) => {
@@ -488,7 +527,50 @@ impl<'a, R: Run> Setup<'a, R> {
             host_keys,
             host_keys_confirmed,
             linger,
+            waits_for_login: false,
         })
+    }
+
+    /// Sends `binary` unless the probe found that build there, and has it
+    /// install its service, on Linux and on a Mac.
+    async fn install(
+        &self,
+        facts: &BTreeMap<String, String>,
+        binary: &SetupBinary,
+        step: &(dyn Fn(Step) + Sync),
+    ) -> Result<(), SetupError> {
+        step(Step::Install);
+        let build = &binary.sha256[..BUILD_LEN];
+        if facts.get("build").map(String::as_str) != Some(build) {
+            let bytes = std::fs::read(&binary.path)
+                .map_err(|error| stop(format!("Reading maxd failed: {error}")))?;
+            self.sh(
+                INSTALL,
+                &[&binary.sha256, build, MAXD_LINK_TEMP],
+                Some(bytes),
+            )
+            .await?;
+        }
+        self.sh("\"$HOME/.local/bin/maxd\" service install", &[], None)
+            .await
+            .map(drop)
+    }
+
+    /// Has the `maxd` there add MaxHQ's key `public`, as `line`, and trust
+    /// the app key when there's one to hand over.
+    async fn add_key(
+        &self,
+        public: &str,
+        line: String,
+        step: &(dyn Fn(Step) + Sync),
+    ) -> Result<(), SetupError> {
+        let key = key_of(public);
+        match &self.app_key {
+            Some((app_key, label)) => self.sh(ADD_KEYS, &[&key, app_key, label], None).await,
+            None => self.sh(ADD_KEY, &[&key], None).await,
+        }?;
+        step(Step::Key { line });
+        Ok(())
     }
 
     /// The host's keys, and whether you vouched for them. One your
@@ -498,7 +580,7 @@ impl<'a, R: Run> Setup<'a, R> {
         &mut self,
         confirms: &Confirmations,
         step: &(dyn Fn(Step) + Sync),
-    ) -> Result<(Vec<String>, bool), SetupError> {
+    ) -> Result<HostKeys, SetupError> {
         let keys = known_host_keys(self.run, &self.host).await;
         if !keys.is_empty() {
             let asked = crate::ssh_config::resolve_with(self.run, &self.host)
@@ -544,7 +626,7 @@ impl<'a, R: Run> Setup<'a, R> {
         let text = std::fs::read_to_string(&scratch).unwrap_or_default();
         let Some(shown) = text.lines().find(|line| !key_lines(line).is_empty()) else {
             return Err(stop(format!(
-                "{} didn't show a host key. Check that its SSH server is on. {SSHD_STEPS}",
+                "{} didn't show a host key. Check that its SSH server is on. {REMOTE_LOGIN} {SSHD_STEPS}",
                 self.host
             )));
         };
@@ -591,7 +673,7 @@ impl<'a, R: Run> Setup<'a, R> {
 
     /// Runs `script` in `sh` on the device with `args`, as `$1` onward:
     /// over your own login, or in the WSL distro.
-    async fn linux(
+    async fn sh(
         &self,
         script: &str,
         args: &[&str],

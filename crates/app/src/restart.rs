@@ -13,11 +13,13 @@
 
 use std::future::Future;
 use std::io;
+use std::path::{Path, PathBuf};
 
 use maxhq_client::setup::{wsl_over_ssh, Output};
 use maxhq_client::wsl;
 use maxhq_core::service::{
-    remote_restart_command, remote_restart_command_windows, restart_command, Manager,
+    boot_restart_command, launch_daemon_file, remote_restart_command,
+    remote_restart_command_windows, restart_command, Manager,
 };
 use maxhq_protocol::link::Route;
 
@@ -42,21 +44,28 @@ pub trait Restarter: Send + Sync {
 
 /// This machine's service manager and your user ID, which the local
 /// restart needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Here {
     /// launchd, systemd or Task Scheduler, or none on a system with none
     /// of them.
     pub manager: Option<Manager>,
     /// Your user ID, which names your launchd session.
     pub uid: u32,
+    /// Your home folder, when this Mac's `maxd` starts with the Mac. It
+    /// was set up over SSH before the app came, and restarts itself.
+    pub at_boot: Option<PathBuf>,
 }
 
 impl Here {
     /// This machine.
     pub fn now() -> Self {
+        let (manager, uid) = (Manager::here(), user_id());
+        let at_boot =
+            manager == Some(Manager::Launchd) && launch_daemon_file(Path::new("/"), uid).exists();
         Self {
-            manager: Manager::here(),
-            uid: user_id(),
+            manager,
+            uid,
+            at_boot: at_boot.then(crate::app_update::home).flatten(),
         }
     }
 }
@@ -78,7 +87,7 @@ fn user_id() -> u32 {
 pub async fn restart(
     route: &Route,
     system: Option<&str>,
-    here: Here,
+    here: &Here,
     runner: &impl Restarter,
 ) -> Result<(), CommandError> {
     let ran = match route {
@@ -88,9 +97,18 @@ pub async fn restart(
                     "This system has no service manager MaxHQ can restart maxd with",
                 ));
             };
-            let (program, args) = restart_command(manager, here.uid);
+            let (program, args) = match &here.at_boot {
+                Some(home) => {
+                    let (program, args) = boot_restart_command(home);
+                    (program.to_string_lossy().into_owned(), args)
+                }
+                None => {
+                    let (program, args) = restart_command(manager, here.uid);
+                    (program.to_owned(), args)
+                }
+            };
             runner
-                .here(program, args)
+                .here(&program, args)
                 .await
                 .map_err(|error| failed(&format!("Couldn't run {program}: {error}")))?
         }
@@ -204,13 +222,27 @@ pub(crate) mod tests {
         Here {
             manager: Some(Manager::Launchd),
             uid: 501,
+            at_boot: None,
         }
+    }
+
+    /// launchd lets only root restart a job that starts with the Mac, so
+    /// that `maxd` does it.
+    #[test]
+    fn a_maxd_that_starts_with_this_mac_restarts_itself() {
+        let runner = Recorded::answering(worked);
+        let here = Here {
+            at_boot: Some("/Users/dev".into()),
+            ..mac()
+        };
+        block_on(restart(&Route::Local, None, &here, &runner)).unwrap();
+        assert_eq!(runner.ran(), ["/Users/dev/.local/bin/maxd service restart"]);
     }
 
     #[test]
     fn each_route_and_manager_has_its_command() {
         let launchd = Recorded::answering(worked);
-        block_on(restart(&Route::Local, None, mac(), &launchd)).unwrap();
+        block_on(restart(&Route::Local, None, &mac(), &launchd)).unwrap();
         assert_eq!(
             launchd.ran(),
             ["launchctl kickstart -k gui/501/com.maxagenthq.maxd"]
@@ -220,15 +252,16 @@ pub(crate) mod tests {
         let linux = Here {
             manager: Some(Manager::Systemd),
             uid: 1000,
+            at_boot: None,
         };
-        block_on(restart(&Route::Local, None, linux, &systemd)).unwrap();
+        block_on(restart(&Route::Local, None, &linux, &systemd)).unwrap();
         assert_eq!(systemd.ran(), ["systemctl --user restart maxd.service"]);
 
         let ssh = Recorded::answering(worked);
         let route = Route::Ssh {
             host: "dev@devbox".to_owned(),
         };
-        block_on(restart(&route, None, mac(), &ssh)).unwrap();
+        block_on(restart(&route, None, &mac(), &ssh)).unwrap();
         assert_eq!(
             ssh.ran(),
             [format!("ssh dev@devbox {}", remote_restart_command())],
@@ -240,7 +273,7 @@ pub(crate) mod tests {
             distro: "Ubuntu".to_owned(),
             via: via.map(str::to_owned),
         };
-        block_on(restart(&wsl(None), None, mac(), &distro)).unwrap();
+        block_on(restart(&wsl(None), None, &mac(), &distro)).unwrap();
         let ran = distro.ran();
         assert!(
             ran[0].starts_with("wsl.exe -d Ubuntu --exec sh -c ")
@@ -249,7 +282,7 @@ pub(crate) mod tests {
         );
 
         let pc = Recorded::answering(worked);
-        block_on(restart(&wsl(Some("dev@pc")), None, mac(), &pc)).unwrap();
+        block_on(restart(&wsl(Some("dev@pc")), None, &mac(), &pc)).unwrap();
         let ran = pc.ran();
         assert!(
             ran[0].starts_with("ssh dev@pc powershell -NoProfile -NonInteractive -EncodedCommand "),
@@ -260,9 +293,10 @@ pub(crate) mod tests {
         let none = Here {
             manager: None,
             uid: 501,
+            at_boot: None,
         };
         assert_eq!(
-            block_on(restart(&Route::Local, None, none, &nothing)),
+            block_on(restart(&Route::Local, None, &none, &nothing)),
             Err(CommandError::Failed {
                 message: "This system has no service manager MaxHQ can restart maxd with"
                     .to_owned()
@@ -278,7 +312,7 @@ pub(crate) mod tests {
         };
         let ran = |system: Option<&str>| {
             let runner = Recorded::answering(worked);
-            block_on(restart(&route, system, mac(), &runner)).unwrap();
+            block_on(restart(&route, system, &mac(), &runner)).unwrap();
             runner.ran()
         };
         assert_eq!(
@@ -304,7 +338,7 @@ pub(crate) mod tests {
             })
         });
         assert_eq!(
-            block_on(restart(&Route::Local, None, mac(), &refused)),
+            block_on(restart(&Route::Local, None, &mac(), &refused)),
             Err(CommandError::Failed {
                 message: "Could not find service \"com.maxagenthq.maxd\"".to_owned()
             })
@@ -312,7 +346,7 @@ pub(crate) mod tests {
 
         let quiet = Recorded::answering(|| Ok(Output::default()));
         assert_eq!(
-            block_on(restart(&Route::Local, None, mac(), &quiet)),
+            block_on(restart(&Route::Local, None, &mac(), &quiet)),
             Err(CommandError::Failed {
                 message: "The service manager couldn't restart maxd".to_owned()
             })
@@ -323,7 +357,7 @@ pub(crate) mod tests {
             host: "dev@devbox".to_owned(),
         };
         assert_eq!(
-            block_on(restart(&route, None, mac(), &unreachable)),
+            block_on(restart(&route, None, &mac(), &unreachable)),
             Err(CommandError::Failed {
                 message: "Couldn't reach dev@devbox: SSH sign-in was refused".to_owned()
             })

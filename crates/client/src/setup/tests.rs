@@ -7,21 +7,24 @@ use super::*;
 
 const PUBLIC: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFake maxhq@mac\n";
+/// [`PUBLIC`] without its comment, as a step sends it.
+pub(super) const PUBLIC_KEY: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFake";
 const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostHostHostHostHostHostHostHostHostHost";
 
 /// One command the fake ran.
 #[derive(Debug, Clone)]
-struct Ran {
+pub(super) struct Ran {
     program: String,
-    args: Vec<String>,
-    stdin: Option<Vec<u8>>,
+    pub(super) args: Vec<String>,
+    pub(super) stdin: Option<Vec<u8>>,
 }
 
 /// A machine with ssh that knows `devbox`'s key or not, and a device that
 /// answers the probe.
-struct Fake {
+pub(super) struct Fake {
     known: bool,
-    probe: String,
+    pub(super) probe: String,
     /// More lines `ssh -G` prints.
     config: String,
     /// What ssh keeps from a host it hasn't met.
@@ -34,7 +37,7 @@ struct Fake {
 }
 
 impl Fake {
-    fn new(known: bool) -> Self {
+    pub(super) fn new(known: bool) -> Self {
         Self {
             known,
             probe: "uname=Linux x86_64\nhome=/home/dev\nuser=dev\nsystemd=yes\nlinger=no\n".into(),
@@ -55,7 +58,7 @@ impl Fake {
         }
     }
 
-    fn ran(&self) -> Vec<Ran> {
+    pub(super) fn ran(&self) -> Vec<Ran> {
         self.ran.lock().unwrap().clone()
     }
 
@@ -76,7 +79,7 @@ impl Fake {
     }
 
     /// The remote commands, after the host.
-    fn remote(&self) -> Vec<String> {
+    pub(super) fn remote(&self) -> Vec<String> {
         self.ssh()
             .into_iter()
             .filter_map(|ran| {
@@ -179,7 +182,7 @@ pub(super) fn script_of(command: &str) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
-fn temp_paths() -> SetupPaths {
+pub(super) fn temp_paths() -> SetupPaths {
     let dir = std::env::temp_dir().join(format!("maxhq-setup-{}", fastrand::u64(..)));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("id_ed25519.pub"), PUBLIC).unwrap();
@@ -213,7 +216,7 @@ fn windows_binary(paths: &SetupPaths) -> impl Fn(&str) -> Option<SetupBinary> {
     }
 }
 
-fn collect() -> (Arc<Mutex<Vec<Step>>>, impl Fn(Step) + Sync) {
+pub(super) fn collect() -> (Arc<Mutex<Vec<Step>>>, impl Fn(Step) + Sync) {
     let steps = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&steps);
     (steps, move |step| sink.lock().unwrap().push(step))
@@ -414,6 +417,7 @@ async fn a_known_host_installs_maxd_adds_the_key_and_hints_at_linger() {
             host_keys: vec![KEY.into()],
             host_keys_confirmed: true,
             linger: false,
+            waits_for_login: false,
         }
     );
     let line = "restrict,command=\"/home/dev/.local/bin/maxd proxy\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFake maxhq";
@@ -629,7 +633,7 @@ fn hosts_come_from_plain_host_lines() {
 }
 
 #[test]
-fn only_linux_on_two_arches_has_a_target() {
+fn linux_and_macs_on_two_arches_have_a_target() {
     assert_eq!(
         target_for("Linux x86_64"),
         Some("x86_64-unknown-linux-musl")
@@ -638,7 +642,9 @@ fn only_linux_on_two_arches_has_a_target() {
         target_for("Linux aarch64"),
         Some("aarch64-unknown-linux-musl")
     );
-    assert_eq!(target_for("Darwin arm64"), None);
+    assert_eq!(target_for("Darwin arm64"), Some("aarch64-apple-darwin"));
+    assert_eq!(target_for("Darwin x86_64"), Some("x86_64-apple-darwin"));
+    assert_eq!(target_for("FreeBSD amd64"), None);
 }
 
 #[test]
@@ -1030,6 +1036,7 @@ async fn a_windows_pc_is_set_up_through_powershell() {
             host_keys: vec![KEY.into()],
             host_keys_confirmed: true,
             linger: false,
+            waits_for_login: false,
         }
     );
     let line = r#"restrict,command="C:\Users\dev\AppData\Local\MaxHQ\bin\current\maxd.exe proxy" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFake maxhq"#;

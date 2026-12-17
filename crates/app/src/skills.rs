@@ -218,12 +218,13 @@ fn moving(merge: &Merge, to: DeviceId) -> Result<Result<Moving, String>, Command
 }
 
 /// Whether a device's settings say it holds the library, where none set
-/// means a Mac does.
+/// means a Mac does, unless it was set up as a server with no app on it.
 fn holds(merge: &Merge, settings: &DeviceSettings) -> bool {
     settings.skill_library.unwrap_or_else(|| {
         matches!(
             merge.store().get(&EntityKey::Device(settings.device)),
             Some(Entity::Device(device)) if device.os == "macos"
+                && device.mac_service.as_ref().is_none_or(|service| service.desktop)
         )
     })
 }
@@ -404,6 +405,7 @@ mod tests {
             build: None,
             target: None,
             wsl: None,
+            mac_service: None,
             limits: None,
         })
     }

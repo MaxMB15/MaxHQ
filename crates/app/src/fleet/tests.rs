@@ -75,6 +75,7 @@ fn machine(name: &str, build: &str) -> Machine {
         version: None,
         target: Some(TARGET.to_owned()),
         local: false,
+        by_its_app: false,
         workspaces: false,
         tools: Vec::new(),
     }
@@ -226,6 +227,40 @@ fn a_bundled_app_leaves_its_own_macs_maxd_to_move_with_it() {
         plan(&machines, &fleet_binaries(), false, false, false),
         Plan::default()
     );
+}
+
+#[test]
+fn a_mac_set_up_over_ssh_updates_and_one_with_the_app_leaves_it_to_that() {
+    const MAC: &str = "aarch64-apple-darwin";
+    let binaries = Fixed(vec![(UpdateKind::Maxd, MAC, binary("maxd"))]);
+    let old = "bbbbbbbbbbbbbbbb";
+    let mac = |name: &str, build: &str, by_its_app: bool| Machine {
+        target: Some(MAC.to_owned()),
+        by_its_app,
+        ..machine(name, build)
+    };
+    let machines = [
+        mac("mac-mini", old, false),
+        mac("studio-mac", old, true),
+        mac("current", NEW, true),
+        Machine {
+            tools: vec![claude_on_host()],
+            ..mac("with-tools", old, true)
+        },
+    ];
+    let plan = plan(&machines, &binaries, true, false, false);
+    let sent: Vec<_> = plan
+        .targets
+        .iter()
+        .map(|target| (target.name.as_str(), target.maxd.is_some()))
+        .collect();
+    assert_eq!(sent, [("mac-mini", true), ("with-tools", false)]);
+    let skipped: Vec<_> = plan
+        .skipped
+        .iter()
+        .map(|skipped| (skipped.name.as_str(), skipped.reason.as_str()))
+        .collect();
+    assert_eq!(skipped, [("studio-mac", ITS_APP_UPDATES_IT)]);
 }
 
 #[test]
@@ -733,6 +768,58 @@ fn a_manifest_without_its_signature_takes_the_one_fetched_for_it() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The Mac app carries its own `maxd` beside its program, and the release
+/// has the one for the other CPU.
+#[cfg(feature = "desktop")]
+#[test]
+fn a_mac_app_sends_its_own_maxd_and_fetches_the_other_cpus() {
+    let dir = tempdir();
+    let own = dir.join("maxd");
+    std::fs::write(&own, "the app's maxd").unwrap();
+    std::fs::write(dir.join(RELEASE_MANIFEST), "manifest").unwrap();
+    std::fs::write(dir.join(RELEASE_SIGNATURE), "signature").unwrap();
+    let mut dirs = BinaryDirs::new(vec![dir.clone()]).with_own("aarch64-apple-darwin", own.clone());
+    let found = dirs.find(UpdateKind::Maxd, "aarch64-apple-darwin").unwrap();
+    assert_eq!(found.path, own);
+    assert_eq!(found.sha256, sha256_file(&own).unwrap());
+    assert!(found.release.is_some(), "the app's release lists it");
+    assert!(dirs
+        .find(UpdateKind::Guest, "aarch64-apple-darwin")
+        .is_none());
+
+    let intel = "x86_64-apple-darwin";
+    assert!(dirs.find(UpdateKind::Maxd, intel).is_none());
+    let carried = dirs.bundled_with(&BTreeMap::new());
+    let targets = |builds: &[BundledBuild]| -> Vec<String> {
+        builds.iter().map(|build| build.target.clone()).collect()
+    };
+    assert_eq!(targets(&carried), ["aarch64-apple-darwin"]);
+
+    // Once the release's list is read, the app knows the other's build, and
+    // its own stays the one it carries.
+    let manifest = maxhq_core::release::Manifest {
+        version: "0.2.0".into(),
+        binaries: [
+            (
+                "maxd-x86_64-apple-darwin",
+                format!("{NEW}{}", "0".repeat(48)),
+            ),
+            ("maxd-aarch64-apple-darwin", "c".repeat(64)),
+            ("maxd-x86_64-unknown-linux-musl", "d".repeat(64)),
+        ]
+        .map(|(name, sum)| (name.to_owned(), sum))
+        .into(),
+    };
+    let known = dirs.bundled_with(&mac_builds(&manifest));
+    assert_eq!(targets(&known), ["aarch64-apple-darwin", intel]);
+    assert_eq!(known[0], carried[0]);
+    assert_eq!((known[1].build.as_str(), known[1].signed), (NEW, true));
+
+    dirs.add(intel, binary("maxd"));
+    assert_eq!(dirs.find(UpdateKind::Maxd, intel), Some(binary("maxd")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_maxd_build_is_the_first_16_hex_characters() {
     assert_eq!(binary("maxd").build(), NEW);
@@ -796,6 +883,7 @@ fn a_device_can_t_report_another_device_s_build() {
             build: Some(build.to_owned()),
             target: None,
             wsl: None,
+            mac_service: None,
             limits: None,
         })
     }

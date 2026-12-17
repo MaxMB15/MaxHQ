@@ -925,7 +925,7 @@ impl<C: Connector> Devices<C> {
     #[cfg(feature = "desktop")]
     pub async fn restart_maxd(&self, link: LinkId) -> Result<(), CommandError> {
         let runner = SystemRestarter(&*self.connector);
-        self.restart_maxd_with(link, Here::now(), &runner).await
+        self.restart_maxd_with(link, &Here::now(), &runner).await
     }
 
     /// [`Self::restart_maxd`], with what runs the commands.
@@ -933,7 +933,7 @@ impl<C: Connector> Devices<C> {
     pub(crate) async fn restart_maxd_with(
         &self,
         link: LinkId,
-        here: Here,
+        here: &Here,
         runner: &impl Restarter,
     ) -> Result<(), CommandError> {
         let (route, system) = self
@@ -4315,14 +4315,15 @@ pub(crate) mod tests {
         let mac = Here {
             manager: Some(Manager::Launchd),
             uid: 501,
+            at_boot: None,
         };
         let local = h.local();
         h.report(local.id, link_state(&local, connected()));
         h.report(nl.id, link_state(&nl, unreachable()));
 
         let runner = Recorded::answering(worked);
-        block_on(h.devices.restart_maxd_with(local_link(), mac, &runner)).unwrap();
-        block_on(h.devices.restart_maxd_with(nl.id, mac, &runner)).unwrap();
+        block_on(h.devices.restart_maxd_with(local_link(), &mac, &runner)).unwrap();
+        block_on(h.devices.restart_maxd_with(nl.id, &mac, &runner)).unwrap();
         assert_eq!(
             runner.ran(),
             [
@@ -4337,12 +4338,12 @@ pub(crate) mod tests {
         );
 
         let failing = Recorded::answering(|| Err(io::Error::other("SSH sign-in was refused")));
-        assert!(block_on(h.devices.restart_maxd_with(nl.id, mac, &failing)).is_err());
+        assert!(block_on(h.devices.restart_maxd_with(nl.id, &mac, &failing)).is_err());
         assert!(h.fake.calls().is_empty(), "a failed restart probes nothing");
         assert_eq!(
             block_on(
                 h.devices
-                    .restart_maxd_with(LinkId::generate(), mac, &runner)
+                    .restart_maxd_with(LinkId::generate(), &mac, &runner)
             ),
             Err(gone("This device"))
         );
@@ -4354,7 +4355,7 @@ pub(crate) mod tests {
         connect(&h, &nl, "devbox");
         h.report(nl.id, LinkEvent::Synced(vec![Entity::Device(pc)]));
         let windows = Recorded::answering(worked);
-        block_on(h.devices.restart_maxd_with(nl.id, mac, &windows)).unwrap();
+        block_on(h.devices.restart_maxd_with(nl.id, &mac, &windows)).unwrap();
         assert_eq!(
             windows.ran(),
             [format!(

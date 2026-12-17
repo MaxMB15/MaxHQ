@@ -266,6 +266,7 @@ pub fn start(app: &AppHandle) {
                     updates.check(&app).await;
                 }
                 fleet_signature::fetch(&app).await;
+                crate::mac_maxd::look(&app).await;
             }
             tokio::time::sleep(CHECK_EVERY).await;
         }
