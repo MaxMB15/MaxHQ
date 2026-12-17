@@ -1184,40 +1184,13 @@ async fn sign_in(inbox: &mut Inbox, secret: Secret) -> ActionOutcome {
 
 /// What `inbox`'s call to `tool` answered.
 async fn call_tool(inbox: &mut Inbox, tool: &str) -> ToolAnswer {
-    let key = IdempotencyKey::generate();
-    inbox.send(ClientMessage::CallTool {
-        key,
-        call: ToolCall {
-            tool: tool.into(),
-            arguments: json!({}),
-        },
-    });
-    match inbox.result(key).await {
-        ActionOutcome::Tool { answer } => answer,
-        other => panic!("not a tool answer: {other:?}"),
-    }
+    call_with(inbox, tool, json!({})).await
 }
 
 #[tokio::test]
 async fn a_cursor_agent_asks_for_actions_with_its_session_key_and_an_outside_key_cant() {
     let mut h = Harness::new();
-    h.cursor_account(LoginKind::ConfigDir);
-    let spec = h.spec(Vendor::Cursor, Some("Fix the build"));
-    let agent = started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);
-    let session = h.holders.last();
-    eventually("the first message", || {
-        h.sent(session).contains(&"Fix the build".to_owned())
-    })
-    .await;
-    let file = h
-        .dir
-        .path()
-        .join("keys")
-        .join("agents")
-        .join(format!("{agent}.key"));
-    let secret = crate::agents::read_key(&file).expect("the key file is private");
-    let mut cli = Inbox::new(&h.sessions, ClientId::derive("cursor mcp"));
-    assert_eq!(sign_in(&mut cli, secret).await, ActionOutcome::Done);
+    let (agent, _, mut cli) = keyed_cursor(&mut h).await;
     let ask = |key| ClientMessage::CallTool {
         key,
         call: ToolCall {
@@ -1271,6 +1244,149 @@ async fn a_cursor_agent_asks_for_actions_with_its_session_key_and_an_outside_key
         panic!("not a tool answer");
     };
     assert!(answer.failed, "{}", answer.text);
+}
+
+/// A Cursor agent at work on "Fix the build", its holder, and the client
+/// its CLI's `maxd mcp` is, signed in with the agent's session key.
+async fn keyed_cursor(h: &mut Harness) -> (AgentId, SessionId, Inbox) {
+    h.cursor_account(LoginKind::ConfigDir);
+    let spec = h.spec(Vendor::Cursor, Some("Fix the build"));
+    let agent = started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);
+    let session = h.holders.last();
+    eventually("the first message", || {
+        h.sent(session).contains(&"Fix the build".to_owned())
+    })
+    .await;
+    let file = h.dir.path().join("keys").join("agents");
+    let secret = crate::agents::read_key(&file.join(format!("{agent}.key"))).unwrap();
+    let mut cli = Inbox::new(&h.sessions, ClientId::derive("cursor mcp"));
+    assert_eq!(sign_in(&mut cli, secret).await, ActionOutcome::Done);
+    (agent, session, cli)
+}
+
+/// What `inbox`'s call to `tool` with `arguments` answered.
+async fn call_with(inbox: &mut Inbox, tool: &str, arguments: Value) -> ToolAnswer {
+    let key = IdempotencyKey::generate();
+    let tool = tool.to_owned();
+    let call = ToolCall { tool, arguments };
+    inbox.send(ClientMessage::CallTool { key, call });
+    match inbox.result(key).await {
+        ActionOutcome::Tool { answer } => answer,
+        other => panic!("not a tool answer: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_cursor_agent_shows_visuals_and_files_on_its_own_timeline() {
+    let mut h = Harness::new();
+    let (agent, session, mut cli) = keyed_cursor(&mut h).await;
+    let said = Say {
+        timeline: vec![upsert(
+            agent,
+            reply(agent, "r1", "Here it is", ItemStatus::Completed),
+        )],
+        ..Say::default()
+    };
+    h.say(session, &said).await;
+
+    let page = json!({"title": "Weekly usage", "html": "<p>hi</p>"});
+    let answer = call_with(&mut cli, "show_visual", page).await;
+    assert!(!answer.failed, "{}", answer.text);
+    let shown = maxhq_core::tools::parse_visual(&answer.text).expect("the answer names the page");
+    let items = h.items(agent).await;
+    let card = items.last().expect("the card");
+    let ItemBody::AgentVisual {
+        title, attachment, ..
+    } = &card.body
+    else {
+        panic!("not a visual: {card:?}");
+    };
+    assert_eq!(title, "Weekly usage");
+    assert_eq!(attachment, &shown.attachment);
+    assert_eq!(card.status, ItemStatus::Completed);
+
+    // The answer's id is the card's, so the agent can show a newer one.
+    let newer = json!({"title": "Usage", "html": "<p/>", "replaces": card.id.0});
+    let answer = call_with(&mut cli, "show_visual", newer).await;
+    assert!(!answer.failed, "{}", answer.text);
+    let unknown = json!({"title": "Usage", "html": "<p/>", "replaces": "nope"});
+    assert!(call_with(&mut cli, "show_visual", unknown).await.failed);
+
+    // Files come from its own folder, and the message goes beside them.
+    let cwd = h.fakes.files.shown()[0].0.cwd.clone();
+    fs::create_dir_all(&cwd).unwrap();
+    fs::write(cwd.join("plan.md"), "# Plan").unwrap();
+    let send = json!({"paths": ["plan.md"], "message": "The plan"});
+    let answer = call_with(&mut cli, "send_attachments", send).await;
+    assert!(!answer.failed, "{}", answer.text);
+    let open = json!({"path": "plan.md", "line": 1});
+    let answer = call_with(&mut cli, "open_file", open).await;
+    assert!(!answer.failed, "{}", answer.text);
+
+    // The vendor's history has none of the cards, so they're put back
+    // where they came when it's read again.
+    let kinds = |items: &[TimelineItem]| -> Vec<&'static str> {
+        items
+            .iter()
+            .filter_map(|item| match &item.body {
+                ItemBody::AssistantMessage { .. } => Some("reply"),
+                ItemBody::AgentVisual { .. } => Some("visual"),
+                ItemBody::AgentAttachments { text, .. } if text == "The plan" => Some("files"),
+                ItemBody::AgentOpenedFile { line: Some(1), .. } => Some("opened"),
+                _ => None,
+            })
+            .collect()
+    };
+    let all = ["reply", "visual", "visual", "files", "opened"];
+    assert_eq!(kinds(&h.items(agent).await), all);
+    let again = Say {
+        history: vec![(
+            agent,
+            vec![
+                reply(agent, "r1", "Here it is", ItemStatus::Completed),
+                reply(agent, "r2", "Done", ItemStatus::Completed),
+            ],
+        )],
+        ..Say::default()
+    };
+    h.say(session, &again).await;
+    let read = [&all[..], &["reply"]].concat();
+    for _ in 0..100 {
+        if kinds(&h.items(agent).await) == read {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the cards moved: {:?}", kinds(&h.items(agent).await));
+}
+
+#[tokio::test]
+async fn a_cursor_agent_gets_the_guidance_until_its_device_turns_it_off() {
+    let mut h = Harness::new();
+    keyed_cursor(&mut h).await;
+    let off = DeviceSettings {
+        agent_guidance: false,
+        ..hub::default_settings(&device())
+    };
+    let outcome = h
+        .act(|key| ClientMessage::SetDeviceSettings {
+            key,
+            settings: Box::new(off),
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let spec = h.spec(Vendor::Cursor, Some("And the tests"));
+    started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);
+    let flags: Vec<bool> = h
+        .vendors
+        .acp_kept()
+        .iter()
+        .map(|kept| {
+            let args = &kept.tools.as_ref().unwrap().args;
+            args.iter().any(|arg| arg == crate::agents::NO_GUIDANCE)
+        })
+        .collect();
+    assert_eq!(flags, [false, true]);
 }
 
 #[tokio::test]

@@ -285,7 +285,10 @@ fn main() -> ExitCode {
             Some(action) => service(action),
             None => usage_error(),
         },
-        ["mcp", "--key-file", path] => agents::mcp::run(Path::new(path)),
+        ["mcp", "--key-file", path] => agents::mcp::run(Path::new(path), true),
+        ["mcp", "--key-file", path, agents::NO_GUIDANCE] => {
+            agents::mcp::run(Path::new(path), false)
+        }
         // The probe runs on the host, so it isn't the guest role's.
         ["guest", "probe", targets] => workspace::probe(Path::new(targets)),
         ["guest", rest @ ..] => guest::main(rest).unwrap_or_else(usage_error),

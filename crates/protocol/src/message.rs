@@ -3879,6 +3879,11 @@ pub const FORK_SINCE: u32 = 96;
 /// nothing, and a path in inline code stays text.
 pub const CHECK_FILES_SINCE: u32 = 97;
 
+/// The first protocol whose `maxd` keeps
+/// [`crate::model::DeviceSettings::agent_guidance`]. The app sends the
+/// setting to no older `maxd` and says the device needs an update.
+pub const GUIDANCE_SINCE: u32 = 101;
+
 /// The most files one [`ClientMessage::CheckFiles`] asks about.
 pub const CHECK_FILES_MOST: usize = 64;
 
@@ -5604,6 +5609,7 @@ mod tests {
                         gitlab: Default::default(),
                         workflow_quiet_minutes: 60,
                         worktrees: Default::default(),
+                        agent_guidance: true,
                     }),
                 },
             ),
@@ -7181,6 +7187,7 @@ mod tests {
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
+            agent_guidance: true,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

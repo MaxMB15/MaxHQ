@@ -2339,5 +2339,8 @@
 	"the edited files setting": "le réglage des fichiers modifiés",
 	"Couldn't change who sees the command.": "Impossible de changer qui voit la commande.",
 	"Couldn't change who sees the command. {{reason}}.": "Impossible de changer qui voit la commande. {{reason}}.",
-	"The agent is waiting on this": "L'agent attend la fin de cette commande"
+	"The agent is waiting on this": "L'agent attend la fin de cette commande",
+	"Replies": "Réponses",
+	"Tell new agents what you can click": "Dire aux nouveaux agents sur quoi vous pouvez cliquer",
+	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Un court texte demande aux agents de mettre une commande que vous devez exécuter dans son propre bloc, de nommer un fichier avec sa ligne et de montrer les données sous forme de visualisation. Il ajoute environ 100 jetons à chaque conversation. Les agents déjà démarrés peuvent garder ce qu'ils ont."
 }

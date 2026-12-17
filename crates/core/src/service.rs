@@ -615,6 +615,8 @@ mod tests {
         );
     }
 
+    // The paths are a Mac's, which Windows writes its own way.
+    #[cfg(unix)]
     #[test]
     fn each_user_on_a_mac_has_a_launch_daemon_of_their_own() {
         assert_eq!(

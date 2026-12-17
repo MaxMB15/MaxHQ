@@ -69,8 +69,8 @@ pub fn blocks(
             sent,
         });
     }
-    // An ACP agent has none of MaxHQ's tools, so a visual pill tells it to
-    // answer with a fenced page instead.
+    // An ACP agent may have none of MaxHQ's tools, as one in a container
+    // doesn't, so a visual pill tells it to answer with a fenced page.
     let encoded = context::encode_for(text, refs, &files, to, Shows::Fence);
     let mut blocks = vec![text_block(encoded.text)];
     for (index, label) in &encoded.numbered {
@@ -177,7 +177,7 @@ mod tests {
         assert!(here[0]["text"].as_str().unwrap().contains("private.txt"));
     }
 
-    /// An ACP agent has no show tool, so a visual pill asks it for a
+    /// An ACP agent may have no show tool, so a visual pill asks it for a
     /// fenced page.
     #[test]
     fn a_visual_pill_asks_for_a_fenced_page() {

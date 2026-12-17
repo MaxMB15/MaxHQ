@@ -256,6 +256,7 @@ const SETTINGS: Entity[] = [
 		reset_notice_hours: 24,
 		unmarked_work: "left_running",
 		workflow_quiet_minutes: 60,
+		agent_guidance: true,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",
@@ -292,6 +293,7 @@ const SETTINGS: Entity[] = [
 		reset_notice_hours: 24,
 		unmarked_work: "left_running",
 		workflow_quiet_minutes: 60,
+		agent_guidance: true,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",

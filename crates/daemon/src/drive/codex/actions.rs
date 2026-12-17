@@ -53,6 +53,18 @@ pub enum Call {
         /// The agent the thread is, if not a new one.
         agent: Option<AgentId>,
     },
+    /// The config, read for the developer instructions it has, before the
+    /// request that starts or resumes a thread with the guidance.
+    Guide {
+        /// That request's method.
+        method: &'static str,
+        /// Its parameters so far.
+        params: Map<String, Value>,
+        /// Whether the thread's folder is trusted, as its place says.
+        trusted: Option<bool>,
+        /// What its reply is for.
+        then: Box<Call>,
+    },
     /// A copy of a thread for `Action::Fork`.
     ThreadFork {
         /// The action's key.
@@ -175,6 +187,7 @@ impl Call {
             | Call::ForkEnd { key, .. }
             | Call::Unsubscribe { key, .. } => Some(*key),
             Call::Resume { key, .. } | Call::Turns { key, .. } | Call::Settings { key, .. } => *key,
+            Call::Guide { then, .. } => then.key(),
             _ => None,
         }
     }
@@ -193,6 +206,7 @@ impl Call {
             | Call::Name { thread }
             | Call::Unsubscribe { thread, .. }
             | Call::Release { thread } => Some(thread),
+            Call::Guide { then, .. } => then.thread(),
             Call::Initialize
             | Call::Models
             | Call::RateLimits
@@ -382,6 +396,7 @@ impl CodexServer {
         // Codex takes them only here, so a thread keeps the ones it
         // started with. Most wait behind Codex's tool search.
         params.insert("dynamicTools".into(), tools::codex_tools(place.tools()));
+        let guided = Guided::at(Some(&place));
         let call = Call::ThreadStart {
             key,
             place,
@@ -391,8 +406,35 @@ impl CodexServer {
             first,
             agent,
         };
-        self.rpc
-            .send("thread/start", Value::Object(params), call, fx);
+        self.send_guided("thread/start", params, call, guided, fx);
+    }
+
+    /// Sends the `thread/start` or `thread/resume` of a thread that gets
+    /// the guidance when it's `guided`. Codex reads it as the thread's
+    /// developer instructions, which replace the ones in your config or a
+    /// trusted project's, so those are read first and go ahead of it.
+    /// Codex keeps the ones a thread started with until it compacts, so a
+    /// resume with a new text leaves the prompt, and its cache, as it was.
+    fn send_guided(
+        &mut self,
+        method: &'static str,
+        params: Map<String, Value>,
+        call: Call,
+        guided: Option<Guided>,
+        fx: &mut Effects,
+    ) {
+        let Some(Guided { cwd, trusted }) = guided else {
+            self.rpc.send(method, Value::Object(params), call, fx);
+            return;
+        };
+        let ask = json!({ "cwd": cwd, "includeLayers": true });
+        let call = Call::Guide {
+            method,
+            params,
+            trusted,
+            then: Box::new(call),
+        };
+        self.rpc.send("config/read", ask, call, fx);
     }
 
     /// Copies a thread up to one of its turns. Codex brings MaxHQ's own
@@ -787,6 +829,7 @@ impl CodexServer {
             thread.model = Some(model);
         }
         thread.dirty = false;
+        let guided = Guided::at(at);
         let call = Call::Resume {
             thread: id.to_owned(),
             key,
@@ -794,8 +837,7 @@ impl CodexServer {
             new,
             history,
         };
-        self.rpc
-            .send("thread/resume", Value::Object(params), call, fx);
+        self.send_guided("thread/resume", params, call, guided, fx);
     }
 
     /// Applies a mode or model change now when the thread is free, or
@@ -921,6 +963,28 @@ impl CodexServer {
                 }
                 Err(error) => refused(fx, key, &error.message),
             },
+            Call::Guide {
+                method,
+                mut params,
+                trusted,
+                then,
+            } => {
+                match outcome {
+                    Ok(config) => {
+                        let text = match own_instructions(&config, trusted) {
+                            Some(own) => format!("{own}\n\n{}", tools::GUIDANCE),
+                            None => tools::GUIDANCE.to_owned(),
+                        };
+                        params.insert("developerInstructions".into(), text.into());
+                    }
+                    // The thread goes without the guidance rather than
+                    // without your own instructions.
+                    Err(error) => {
+                        tracing::debug!(error = error.message, "codex config/read failed");
+                    }
+                }
+                self.rpc.send(method, Value::Object(params), *then, fx);
+            }
             Call::ThreadFork { key, place, fork } => {
                 self.thread_forked(outcome, key, place, fork, fx)
             }
@@ -1526,6 +1590,42 @@ fn add_instructions(place: Option<&Place>, params: &mut Map<String, Value>) {
             dispatch::instructions().into(),
         );
     }
+}
+
+/// Where a thread that gets the guidance runs.
+struct Guided {
+    /// Its folder.
+    cwd: String,
+    /// Whether the folder is trusted, as its place says.
+    trusted: Option<bool>,
+}
+
+impl Guided {
+    /// The thread in `place`, or none for one that goes without.
+    fn at(place: Option<&Place>) -> Option<Self> {
+        let place = place.filter(|place| place.guidance && !place.dispatcher)?;
+        Some(Self {
+            cwd: place.cwd.to_string_lossy().into_owned(),
+            trusted: place.trust.as_ref().map(|trust| trust.trusted),
+        })
+    }
+}
+
+/// The developer instructions a thread would have from Codex's own config,
+/// in a `config/read` reply with its layers, the first one winning. A
+/// project's count when the folder is `trusted`, or, with no word on that,
+/// when Codex itself loads them.
+fn own_instructions(read: &Value, trusted: Option<bool>) -> Option<&str> {
+    let layers = read.get("layers").and_then(Value::as_array)?;
+    layers
+        .iter()
+        .filter(|layer| {
+            let project = layer.pointer("/name/type").and_then(Value::as_str) == Some("project");
+            let loads = layer.get("disabledReason").is_none_or(Value::is_null);
+            trusted.filter(|_| project).unwrap_or(loads)
+        })
+        .filter_map(|layer| layer.pointer("/config/developer_instructions")?.as_str())
+        .find(|text| !text.trim().is_empty())
 }
 
 /// The config key for the token count Codex compacts a thread at.

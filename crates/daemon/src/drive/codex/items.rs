@@ -22,6 +22,7 @@ use maxhq_protocol::timeline::{
 };
 use serde_json::Value;
 
+use crate::drive::ToolResult;
 use crate::sidecar;
 
 /// The longest title taken from a prompt.
@@ -335,6 +336,17 @@ pub fn turn(
         _ => {}
     }
     out
+}
+
+/// The ID of what the call `call` showed, by its result.
+pub fn shown_id(call: &str, result: &ToolResult) -> ItemId {
+    match result {
+        ToolResult::Sent(_) => sent_id(call),
+        ToolResult::Opened(_) => opened_id(call),
+        ToolResult::Visual(_) => visual_id(call),
+        ToolResult::Posted(_) => update_id(call),
+        ToolResult::Text(_) | ToolResult::Mixed { .. } => item_id(call),
+    }
 }
 
 /// What a finished call to MaxHQ's send, open, show or update tool showed,

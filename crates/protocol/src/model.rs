@@ -1616,6 +1616,14 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::worktrees::WorktreeSettings::is_default"
     )]
     pub worktrees: crate::worktrees::WorktreeSettings,
+    /// Whether agents on this device read how to write a reply MaxHQ can
+    /// make something of: a command in a block you can run, a file with the
+    /// line to open it at, data as a visual. It costs about 100 tokens of
+    /// each conversation, and a conversation keeps what it started with. A
+    /// `maxd` from before [`crate::message::GUIDANCE_SINCE`] leaves it out,
+    /// and gives only Claude Code and Cursor the part on visuals.
+    #[serde(default = "yes")]
+    pub agent_guidance: bool,
 }
 
 impl DeviceSettings {
@@ -1666,6 +1674,7 @@ impl DeviceSettings {
             gitlab,
             workflow_quiet_minutes,
             worktrees,
+            agent_guidance,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1858,6 +1867,11 @@ impl DeviceSettings {
                 value: worktrees.clone(),
             });
         }
+        if differs(&|old| old.agent_guidance == *agent_guidance) {
+            changes.push(Change::AgentGuidance {
+                value: *agent_guidance,
+            });
+        }
         changes
     }
 
@@ -1909,6 +1923,7 @@ impl DeviceSettings {
                 self.workflow_quiet_minutes = value;
             }
             DeviceSettingChange::Worktrees { value } => self.worktrees = value,
+            DeviceSettingChange::AgentGuidance { value } => self.agent_guidance = value,
         }
     }
 
@@ -2025,6 +2040,7 @@ impl DeviceSettingChange {
             Self::Gitlab { .. } => crate::message::GITLAB_SINCE,
             Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
             Self::Worktrees { .. } => crate::message::WORKTREES_SINCE,
+            Self::AgentGuidance { .. } => crate::message::GUIDANCE_SINCE,
             _ => 26,
         }
     }
@@ -2242,6 +2258,11 @@ pub enum DeviceSettingChange {
     Worktrees {
         /// What it becomes.
         value: crate::worktrees::WorktreeSettings,
+    },
+    /// See [`DeviceSettings::agent_guidance`].
+    AgentGuidance {
+        /// What it becomes.
+        value: bool,
     },
 }
 
@@ -2975,6 +2996,28 @@ mod tests {
             changed.clamped().workflow_quiet_minutes,
             WORKFLOW_QUIET_MAX_MINUTES
         );
+    }
+
+    #[test]
+    fn agents_get_the_guidance_until_you_turn_it_off() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert!(settings.agent_guidance);
+        let off = DeviceSettingChange::AgentGuidance { value: false };
+        assert_eq!(
+            serde_json::to_value(&off).unwrap(),
+            json!({ "field": "agent_guidance", "value": false })
+        );
+        assert_eq!(off.since(), crate::message::GUIDANCE_SINCE);
+        let mut changed = settings.clone();
+        changed.change(off.clone());
+        assert!(!changed.agent_guidance);
+        assert_eq!(changed.changes_from(Some(&settings)), [off]);
     }
 
     #[test]
