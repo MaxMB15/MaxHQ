@@ -279,7 +279,7 @@ async fn an_agent_in_a_container_forks_there() {
 }
 
 impl Harness {
-    async fn lived_in_guest(&self, agent: AgentId, session: SessionId) {
+    pub(super) async fn lived_in_guest(&self, agent: AgentId, session: SessionId) {
         let say = Say {
             agents: vec![self.reported(agent, Activity::Idle)],
             timeline: (two_turns(agent).into_iter())

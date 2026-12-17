@@ -813,22 +813,23 @@ impl Connection {
         // removes a credential, signs in, changes how this device is set
         // up or installs anything. So a stolen phone's key can't either.
         // Nor can it read a file by its path on the device, list or make
-        // folders, start or move agents, let one control another, set one
-        // to Auto or Full access, start tasks, make, clone or remove
-        // workspaces, place files in them, open a shell, reach a guest's
-        // shell or ports, signal, stop or let run a process, start a turn
-        // ahead of the memory line, copy files out, download models, build
-        // or reset a test host, or change hosts, snapshots, moves, skills,
-        // the skill library or its sources, or Cursor's saved rules. Nor, as
-        // `terminals::access` says, run a `!` command, type into a terminal
-        // or watch a shell. The phone asks the dispatcher, answers and
-        // steers agents that already run. Unless the Mac turned the phone's
-        // switch on, which lets it do all of these.
+        // folders, start, fork, take back or move agents, let one control
+        // another, set one to Auto or Full access, start tasks, make, clone or
+        // remove workspaces, place files in them, open a shell, reach a
+        // guest's shell or ports, signal, stop or let run a process, start a
+        // turn ahead of the memory line, copy files out, download models,
+        // build or reset a test host, or change hosts, snapshots, moves,
+        // skills, the skill library or its sources, or Cursor's saved rules.
+        // Nor, as `terminals::access` says, run a `!` command, type into a
+        // terminal or watch a shell. The phone asks the dispatcher, answers
+        // and steers agents that already run. Unless the Mac turned the
+        // phone's switch on, which lets it do all of these.
         if self.phone.is_some()
             && matches!(
                 message,
                 ClientMessage::StartAgent { .. }
                     | ClientMessage::ForkAgent { .. }
+                    | ClientMessage::RewindAgent { .. }
                     | ClientMessage::MoveAgent { .. }
                     | ClientMessage::GrantControl { .. }
                     | ClientMessage::SetPermission {
@@ -1589,7 +1590,9 @@ impl Connection {
             }
             // Nor do they take an agent back to a message, or look what that
             // would do.
-            message @ ClientMessage::ReadRewind { .. } if self.terminal_caller().is_none() => {
+            message @ (ClientMessage::ReadRewind { .. } | ClientMessage::RewindAgent { .. })
+                if self.terminal_caller().is_none() =>
+            {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_REWINDS)
                     .await
             }
@@ -1600,6 +1603,7 @@ impl Connection {
             | ClientMessage::StartAgent { .. }
             | ClientMessage::ForkAgent { .. }
             | ClientMessage::ReadRewind { .. }
+            | ClientMessage::RewindAgent { .. }
             | ClientMessage::SendInput { .. }
             | ClientMessage::CancelQueued { .. }
             | ClientMessage::Interrupt { .. }
@@ -3740,6 +3744,11 @@ pub(crate) mod tests {
             ClientMessage::ReadRewind {
                 key: key("read"),
                 agent,
+                turn: turn.clone(),
+            },
+            ClientMessage::RewindAgent {
+                key: key("rewind"),
+                agent,
                 turn,
             },
         ];
@@ -4001,6 +4010,11 @@ pub(crate) mod tests {
             // A fork is a new agent too.
             ClientMessage::ForkAgent {
                 key: key("fork"),
+                agent: AgentId::derive("a"),
+                turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
+            },
+            ClientMessage::RewindAgent {
+                key: key("rewind"),
                 agent: AgentId::derive("a"),
                 turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
             },

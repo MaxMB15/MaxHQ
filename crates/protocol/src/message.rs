@@ -427,6 +427,21 @@ pub enum ClientMessage {
         /// The turn the message started.
         turn: TurnId,
     },
+    /// Takes an agent back to just before one of your messages. It stays
+    /// the same agent, and carries on from what came before. What came
+    /// after leaves its timeline, which marks the place with
+    /// [`crate::timeline::ItemBody::Rewind`], and what the agent did to
+    /// files, commits and other services stays. Nothing runs until you
+    /// write to it. The outcome is [`ActionOutcome::Done`], and a refusal
+    /// changed nothing. Since [`REWIND_SINCE`].
+    RewindAgent {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent to take back.
+        agent: AgentId,
+        /// The turn the message started.
+        turn: TurnId,
+    },
     /// Sends a message to an agent.
     SendInput {
         /// Makes a resend after a dropped connection safe.
@@ -2911,7 +2926,7 @@ impl ClientMessage {
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
-            Self::ReadRewind { .. } => REWIND_SINCE,
+            Self::ReadRewind { .. } | Self::RewindAgent { .. } => REWIND_SINCE,
             Self::SearchConversations { .. } => CONVERSATION_SEARCH_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
@@ -2943,6 +2958,7 @@ impl ClientMessage {
             Self::StartAgent { key, .. }
             | Self::ForkAgent { key, .. }
             | Self::ReadRewind { key, .. }
+            | Self::RewindAgent { key, .. }
             | Self::SendInput { key, .. }
             | Self::CancelQueued { key, .. }
             | Self::Interrupt { key, .. }
@@ -3970,9 +3986,9 @@ pub const CONVERSATION_SEARCH_SINCE: u32 = 101;
 pub const MOVE_SELF_SINCE: u32 = 103;
 
 /// The first protocol whose `maxd` takes an agent back to one of your
-/// messages, and says what that would do with
-/// [`ClientMessage::ReadRewind`]. The app asks an older one nothing and
-/// says the device needs an update.
+/// messages with [`ClientMessage::RewindAgent`], and says what that would
+/// do with [`ClientMessage::ReadRewind`]. The app asks an older one nothing
+/// and says the device needs an update.
 pub const REWIND_SINCE: u32 = 105;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
@@ -5913,6 +5929,13 @@ mod tests {
         assert_eq!(read.since(), REWIND_SINCE);
         assert_eq!(read.action_key(), Some(key()));
         assert_eq!(round_trip(&read)["turn"], "claude:0199a7c2");
+        let go = ClientMessage::RewindAgent {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+        };
+        assert_eq!((go.since(), go.action_key()), (REWIND_SINCE, Some(key())));
+        assert_eq!(round_trip(&go)["type"], "rewind_agent");
 
         let mut stays = RewindStays::default();
         (stays.commits).add(&ItemId("claude:toolu_1".into()), "1a2b3c4 Fix it".into());

@@ -14,7 +14,7 @@
 //! queued messages, prompts, grants and tasks all belong to the agent they
 //! were made for.
 
-use maxhq_core::names;
+use maxhq_core::{names, rewind};
 use maxhq_protocol::guest::{ForkEnd, SessionFork};
 use maxhq_protocol::ids::{AgentId, IdempotencyKey};
 use maxhq_protocol::message::ActionOutcome;
@@ -313,6 +313,7 @@ impl Manager {
                 model: info.model.clone(),
                 effort: info.effort.clone(),
                 title: info.title.clone(),
+                agent: None,
             }),
         };
         self.forks.insert(key, forking);
@@ -422,10 +423,7 @@ fn starts_turn(item: &TimelineItem) -> bool {
 /// `item` as a fork shows it: nothing in it runs or waits, since what does
 /// belongs to the other agent. None for what the fork leaves out.
 fn ended(mut item: TimelineItem) -> Option<TimelineItem> {
-    let open = matches!(
-        item.status,
-        ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
-    );
+    let open = rewind::is_open(&item);
     match &mut item.body {
         ItemBody::UserMessage { delivery, .. } if open || *delivery == Delivery::Queued => {
             return None
@@ -433,14 +431,7 @@ fn ended(mut item: TimelineItem) -> Option<TimelineItem> {
         // Your own terminals stay with the other agent.
         ItemBody::UserRun { .. } | ItemBody::UserSession { .. } if open => return None,
         ItemBody::Subagent { subagent, .. } => *subagent = None,
-        ItemBody::LimitWait { auto_resume, .. } => *auto_resume = false,
-        ItemBody::AssistantMessage { streaming, .. }
-        | ItemBody::Reasoning { streaming, .. }
-        | ItemBody::Plan { streaming, .. } => *streaming = false,
         _ => {}
     }
-    if open {
-        item.status = ItemStatus::Interrupted;
-    }
-    Some(item)
+    Some(rewind::closed(item))
 }

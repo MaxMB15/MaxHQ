@@ -269,6 +269,7 @@ impl Manager {
             ClientMessage::StartAgent { key, .. }
             | ClientMessage::ForkAgent { key, .. }
             | ClientMessage::ReadRewind { key, .. }
+            | ClientMessage::RewindAgent { key, .. }
             | ClientMessage::SendInput { key, .. }
             | ClientMessage::CancelQueued { key, .. }
             | ClientMessage::Interrupt { key, .. }
@@ -505,6 +506,7 @@ impl Manager {
             ClientMessage::StartAgent { spec, .. } => self.start_agent(key, spec),
             ClientMessage::ForkAgent { agent, turn, .. } => self.fork_agent(key, agent, turn),
             ClientMessage::ReadRewind { agent, turn, .. } => self.read_rewind(key, agent, turn),
+            ClientMessage::RewindAgent { agent, turn, .. } => self.rewind_agent(key, agent, turn),
             ClientMessage::TerminalOpen {
                 agent,
                 kind,
@@ -1991,7 +1993,7 @@ impl Manager {
     /// Sends a client the items before an ordinal. A held agent's
     /// timeline still read after a restart is read next, and answers then.
     pub(super) fn load_older(&mut self, conn: u64, agent: AgentId, before: u64, limit: u32) {
-        if self.loading.waits(agent) {
+        if self.loading.unread(agent) {
             self.hurry(agent);
             self.wait_for(
                 agent,

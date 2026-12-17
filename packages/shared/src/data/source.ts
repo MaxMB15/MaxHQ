@@ -511,6 +511,14 @@ export type DataSource = HelperCalls & {
 	 */
 	readonly readRewind: (agent: AgentId, turn: TurnId) => Promise<RewindPlan | null>;
 	/**
+	 * Takes an agent back to just before the message that started a turn. It
+	 * stays the same agent, what came after leaves its timeline, and nothing
+	 * runs until you write to it, so the message's text goes back to the
+	 * composer. Throws the reason when it couldn't, with nothing changed.
+	 * False when the device's maxd is too old to.
+	 */
+	readonly rewindAgent: (agent: AgentId, turn: TurnId) => Promise<boolean>;
+	/**
 	 * Pull requests and issues in the repo of an agent's folder, on GitHub
 	 * or a GitLab its device reads, for the `#` menu. A query of digits
 	 * looks that number up first. `repo`, "owner/name" or a GitLab

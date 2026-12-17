@@ -479,6 +479,10 @@ impl CodexServer {
                 let lower = error.message.to_ascii_lowercase();
                 let reason = if lower.contains("in-progress turn") {
                     FORK_RUNNING.to_owned()
+                } else if lower.contains("turn not found") && fork.agent.is_some() {
+                    "Codex's record of this conversation doesn't have the turn before that \
+                     message any more. Go back to another one."
+                        .to_owned()
                 } else if lower.contains("turn not found") {
                     "Codex's record of this conversation doesn't have that turn. Fork from \
                      another reply."
@@ -509,8 +513,8 @@ impl CodexServer {
         self.rpc.send("thread/turns/list", params, call, fx);
     }
 
-    /// The copy's last turn is known. It's a new agent's when it's the one
-    /// asked for, and is deleted otherwise.
+    /// The copy's last turn is known. It's the agent's, or a new one's,
+    /// when it's the one asked for, and is deleted otherwise.
     #[allow(clippy::too_many_arguments)]
     fn fork_checked(
         &mut self,
@@ -526,7 +530,7 @@ impl CodexServer {
             turns.pointer("/data/0/id").and_then(Value::as_str) == Some(fork.turn.as_str())
         });
         if ends_there {
-            let named = (Some(fork.title), None, fork.effort);
+            let named = (Some(fork.title), fork.agent, fork.effort);
             self.thread_started(copy, key, place, fork.mode, named, None, seen, fx);
             return;
         }
@@ -1159,8 +1163,9 @@ impl CodexServer {
             refused(fx, key, "Codex started a thread without an ID.");
             return;
         };
-        // A thread started for an agent that had one is a fresh session
-        // a task asked for, which leaves the old thread behind.
+        // A thread started for an agent that had one is a fresh session a
+        // task asked for, or a copy for an agent you took back. Either
+        // leaves the old thread behind.
         let left = agent
             .and_then(|agent| self.agents.get(&agent))
             .filter(|old| **old != id)

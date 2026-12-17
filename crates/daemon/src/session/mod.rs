@@ -970,6 +970,9 @@ struct Manager {
     /// What each Codex agent being forked starts with, until its thread
     /// is copied.
     forks: HashMap<IdempotencyKey, fork::Forking>,
+    /// Each Codex agent going back to a message, until its thread is
+    /// copied.
+    rewinding: HashMap<IdempotencyKey, rewind::Going>,
     /// Actions the manager sent on its own.
     internal: HashMap<IdempotencyKey, Internal>,
     /// Actions that run once another finishes.
@@ -1109,6 +1112,7 @@ impl Manager {
             answers: HashMap::new(),
             pending: HashMap::new(),
             forks: HashMap::new(),
+            rewinding: HashMap::new(),
             internal: HashMap::new(),
             followups: HashMap::new(),
             answering: HashMap::new(),
@@ -1585,7 +1589,7 @@ impl Manager {
         let mut owed: Vec<ServerMessage> = behind.results.into();
         for agent in behind.stale {
             // A read still filling the timeline resets it once it's done.
-            let filling = self.loading.waits(agent)
+            let filling = self.loading.unread(agent)
                 || self
                     .reads
                     .get(&agent)

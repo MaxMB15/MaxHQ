@@ -1719,6 +1719,7 @@
 	"Forking": "Fork wordt gemaakt",
 	"Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again.": "Start een nieuwe agent met het gesprek tot hier, in dezelfde map. Het kost niets tot je iets schrijft. Je eerste bericht laat de agent daarna het hele gesprek opnieuw lezen.",
 	"Forked from {{title}}": "Geforkt van {{title}}",
+	"Took the conversation back to here": "Gesprek teruggezet naar hier",
 	"Only the conversation was copied. The files are as they are now.": "Alleen het gesprek is gekopieerd. De bestanden zijn zoals ze nu zijn.",
 	"Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way.": "Alleen het gesprek is gekopieerd. De bestanden zijn zoals ze nu zijn, en beide agents werken in dezelfde map, dus ze kunnen elkaar in de weg zitten.",
 	"Update maxd on {{device}} to fork an agent there.": "Werk maxd bij op {{device}} om daar een agent te forken.",

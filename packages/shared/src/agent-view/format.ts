@@ -228,6 +228,9 @@ export const newSessionLine = (): string => t("New session, for a scheduled task
 /** Where a fork starts, such as "Forked from Fix the login". */
 export const forkLine = (title: string): string => t("Forked from {{title}}", { title });
 
+/** Where you took the agent back to one of your messages. */
+export const rewindLine = (): string => t("Took the conversation back to here");
+
 /** What a fork's line says under it. With the other agent gone, only what it says of the files. */
 export const forkNote = (gone: boolean): string =>
 	gone

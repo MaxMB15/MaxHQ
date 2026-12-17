@@ -810,5 +810,12 @@ describe("going back to a message", () => {
 		expect(plan?.text).toBe(first.kind === "user_message" ? first.text : "");
 		expect(plan?.stays.commands.count).toBeGreaterThan(0);
 		await expect(mock.readRewind(id, "elsewhere")).rejects.toThrow("that message");
+
+		const last = asked.at(-1)!;
+		const before = items.slice(0, items.indexOf(last)).map((item) => item.id);
+		expect(await mock.rewindAgent(id, last.turn!)).toBe(true);
+		const left = await shown(mock, id);
+		expect(left.slice(0, -1).map((item) => item.id)).toEqual(before);
+		expect(left.at(-1)).toMatchObject({ kind: "rewind", messages: 1 });
 	});
 });

@@ -8,7 +8,7 @@
 //! and its holder isn't reached, so a CLI that died while `maxd` was down
 //! is cut off from its whole timeline.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use maxhq_protocol::ids::{AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::message::ClientMessage;
@@ -35,6 +35,9 @@ pub(super) struct Loading {
     waiting: HashMap<AgentId, Vec<Later>>,
     /// How many reads run.
     reading: usize,
+    /// The agents whose conversation is being swapped for another. What
+    /// needs one waits too, but its timeline is in and shows as it is.
+    swapping: HashSet<AgentId>,
     /// The holders a previous run left, reached once their agents'
     /// timelines are in. None for one whose CLI died while `maxd` was down.
     holders: Vec<(SessionId, Option<u64>)>,
@@ -61,9 +64,23 @@ pub(super) enum Later {
 }
 
 impl Loading {
-    /// Whether the agent's timeline is still to be read.
+    /// Whether what needs the agent waits: its timeline is still to be
+    /// read, or its conversation is being swapped for another.
     pub fn waits(&self, agent: AgentId) -> bool {
         self.waiting.contains_key(&agent)
+    }
+
+    /// Whether the agent's timeline is still to be read, so there's nothing
+    /// to show of it yet.
+    pub fn unread(&self, agent: AgentId) -> bool {
+        self.waits(agent) && !self.swapping.contains(&agent)
+    }
+
+    /// Keeps what needs the agent waiting until [`Manager::let_go_on`],
+    /// while its conversation is swapped for another.
+    pub fn hold(&mut self, agent: AgentId) {
+        self.waiting.entry(agent).or_default();
+        self.swapping.insert(agent);
     }
 
     /// Keeps a holder back until its agents' timelines are in. `after` is
@@ -146,6 +163,7 @@ impl Manager {
                 continue;
             };
             let source = source(held);
+            let rewound = held.rewinds.at();
             let mut timeline = self.new_timeline(agent);
             let (vendors, places, db) =
                 (self.vendors.clone(), self.places.clone(), self.db.clone());
@@ -159,10 +177,15 @@ impl Manager {
                         timeline.thaw(items);
                     }
                     // The vendor's history doesn't have the `!` runs, so
-                    // they go back where they came.
+                    // they go back where they came. One from before you took
+                    // the agent back is in what it kept, or went.
                     match db.user_runs::<TimelineItem>(agent) {
                         Ok(runs) => timeline.add_runs(
                             (runs.into_iter())
+                                .filter(|run| {
+                                    rewound.is_none_or(|at| run.at >= at)
+                                        || timeline.contains(&run.record.id)
+                                })
                                 .map(|run| (run.record, run.after.map(ItemId), run.at))
                                 .collect(),
                         ),
@@ -239,6 +262,15 @@ impl Manager {
         }
     }
 
+    /// Carries on with what waited while [`Loading::hold`] held the agent.
+    pub(super) fn let_go_on(&mut self, agent: AgentId) {
+        self.loading.swapping.remove(&agent);
+        let laters = self.loading.waiting.remove(&agent).unwrap_or_default();
+        for later in laters {
+            self.go_on(agent, later);
+        }
+    }
+
     /// Reaches the holders whose agents' timelines are all in. One whose CLI
     /// died while `maxd` was down counts as lost, as a failed reach would.
     pub(super) fn release_holders(&mut self) {
@@ -247,7 +279,7 @@ impl Manager {
             if self
                 .leads_of(session)
                 .iter()
-                .any(|lead| self.loading.waits(*lead))
+                .any(|lead| self.loading.unread(*lead))
             {
                 self.loading.holders.push((session, after));
                 continue;
@@ -356,6 +388,7 @@ fn acts_on(message: &ClientMessage) -> Option<AgentId> {
         ClientMessage::SendInput { agent, .. }
         | ClientMessage::ForkAgent { agent, .. }
         | ClientMessage::ReadRewind { agent, .. }
+        | ClientMessage::RewindAgent { agent, .. }
         | ClientMessage::CancelQueued { agent, .. }
         | ClientMessage::Interrupt { agent, .. }
         | ClientMessage::SetPermission { agent, .. }

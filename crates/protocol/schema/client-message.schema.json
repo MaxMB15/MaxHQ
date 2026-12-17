@@ -259,6 +259,34 @@
       ]
     },
     {
+      "description": "Takes an agent back to just before one of your messages. It stays\nthe same agent, and carries on from what came before. What came\nafter leaves its timeline, which marks the place with\n[`crate::timeline::ItemBody::Rewind`], and what the agent did to\nfiles, commits and other services stays. Nothing runs until you\nwrite to it. The outcome is [`ActionOutcome::Done`], and a refusal\nchanged nothing. Since [`REWIND_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent to take back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "turn": {
+          "description": "The turn the message started.",
+          "$ref": "#/$defs/TurnId"
+        },
+        "type": {
+          "type": "string",
+          "const": "rewind_agent"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "turn"
+      ]
+    },
+    {
       "description": "Sends a message to an agent.",
       "type": "object",
       "properties": {
@@ -17201,7 +17229,7 @@
       ]
     },
     "RewindList": {
-      "description": "One kind of thing an agent did: how many, and the first\n[`MAX_LISTED`], oldest first.",
+      "description": "One kind of thing an agent did: how many, and the first\n[`MAX_LISTED`], oldest first. What stayed the last time you took it back\ncounts too, but isn't named, since its items went then.",
       "type": "object",
       "properties": {
         "count": {

@@ -314,7 +314,7 @@ impl Manager {
         let (place, agent) = match &mut action {
             Action::Start { place, agent, .. } => (place, *agent),
             Action::Adopt { place, agent, .. } => (place, Some(*agent)),
-            Action::Fork { place, .. } => (place, None),
+            Action::Fork { place, fork, .. } => (place, fork.agent),
             _ => return,
         };
         let trust = match &judged {

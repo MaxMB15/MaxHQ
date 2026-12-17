@@ -90,7 +90,8 @@ pub struct RewindStays {
 }
 
 /// One kind of thing an agent did: how many, and the first
-/// [`MAX_LISTED`], oldest first.
+/// [`MAX_LISTED`], oldest first. What stayed the last time you took it back
+/// counts too, but isn't named, since its items went then.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RewindList {
     /// How many there are.
@@ -150,6 +151,25 @@ impl RewindStays {
     }
 }
 
+impl RewindStays {
+    /// Counts what stayed an earlier time too, whose items are gone.
+    pub fn recount(&mut self, before: &RewindCounts) {
+        for (list, count) in [
+            (&mut self.commands, before.commands),
+            (&mut self.commits, before.commits),
+            (&mut self.pushes, before.pushes),
+            (&mut self.pulls, before.pulls),
+            (&mut self.messages, before.messages),
+            (&mut self.tools, before.tools),
+            (&mut self.subagents, before.subagents),
+            (&mut self.files, before.files),
+            (&mut self.outside, before.outside),
+        ] {
+            list.count = list.count.saturating_add(count);
+        }
+    }
+}
+
 impl RewindList {
     /// Adds one thing, named while there's room.
     pub fn add(&mut self, item: &ItemId, text: String) {
@@ -181,5 +201,10 @@ mod tests {
         };
         assert_eq!(stays.counts().commands as usize, MAX_LISTED + 5);
         assert_eq!(stays.counts().commits, 0);
+
+        let mut twice = stays.clone();
+        twice.recount(&stays.counts());
+        assert_eq!(twice.commands.count, 2 * stays.commands.count);
+        assert_eq!(twice.commands.items, stays.commands.items);
     }
 }

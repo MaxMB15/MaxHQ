@@ -1799,6 +1799,8 @@ export type MockTimelines = {
 	 * the line that says it's a fork. False when `from` has no such turn.
 	 */
 	readonly fork: (from: AgentId, turn: TurnId, to: AgentId, title: string) => boolean;
+	/** Makes `items` the agent's whole timeline, and sends it to every client that has it open. */
+	readonly recast: (agent: AgentId, items: readonly TimelineItem[]) => void;
 	/** Changes an item already in an agent's timeline, if it's there. */
 	readonly amend: (
 		agent: AgentId,
@@ -2168,6 +2170,27 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 		return true;
 	};
 
+	const recast = (agent: AgentId, items: readonly TimelineItem[]) => {
+		const live = liveOf(agent);
+		const next = items.map((item, i) => ({ ...item, agent, ordinal: live.next + i }));
+		live.items.splice(0, live.items.length, ...next);
+		live.index.clear();
+		next.forEach((item, i) => live.index.set(item.id, i));
+		live.next += next.length;
+		live.seq += 1;
+		for (const onUpdate of live.listeners) {
+			onUpdate(
+				{
+					type: "reset",
+					seq: live.seq,
+					items: live.items.slice(-PAGE),
+					has_older: live.items.length > PAGE,
+				},
+				false
+			);
+		}
+	};
+
 	const amend = (agent: AgentId, id: ItemId, change: (item: TimelineItem) => TimelineItem) => {
 		const live = lives.get(agent);
 		const item = live && current(live, id);
@@ -2282,6 +2305,7 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 		},
 		post,
 		fork,
+		recast,
 		amend,
 		find: (agent, query, at) => {
 			const needle = findQueryOf(query);

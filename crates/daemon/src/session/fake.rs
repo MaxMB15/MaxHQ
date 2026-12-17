@@ -844,8 +844,10 @@ impl FakeVendors {
 
     /// Copies a session's scripted history up to the turn, or to just
     /// before it, as the CLI copies its transcript. One that only looks
-    /// makes no copy and isn't one of [`FakeVendors::forks`].
+    /// makes no copy and isn't one of [`FakeVendors::forks`]. Holding the
+    /// reads of `copies` holds it.
     fn copy_session(&self, fork: &SessionFork) -> Result<(), String> {
+        self.gate.pass("copies");
         let mut state = lock(&self.state);
         if fork.look {
             return state.fork_fails.take().map_or(Ok(()), Err);

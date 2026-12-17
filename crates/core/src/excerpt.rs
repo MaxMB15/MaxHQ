@@ -609,6 +609,9 @@ fn steps_of(body: &ItemBody, status: ItemStatus) -> Vec<String> {
             ))
         }
         ItemBody::Fork { title, .. } => line(format!("Forked from \"{title}\" here.")),
+        ItemBody::Rewind { .. } => {
+            line("The user took the agent back to here, so what came after went.".to_owned())
+        }
         ItemBody::NewSession => line("Started a fresh session for a task's run.".to_owned()),
         ItemBody::Action { ask, end, .. } => {
             let how = match end.as_deref().map(|end| end.state) {

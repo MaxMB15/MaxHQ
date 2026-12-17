@@ -122,6 +122,75 @@ fn starts_anew(item: &TimelineItem) -> bool {
     left_behind(item).is_some()
 }
 
+/// The timeline of an agent that goes back to `point`: the items it keeps,
+/// and every item from the point on, as they were. It keeps what comes
+/// before the point, with nothing in it still running, since what ran there
+/// is the old session's. It also keeps two kinds of item from after it:
+/// what an earlier turn said while the message waited in the queue, and
+/// your own commands that still run, so you can stop them.
+pub fn split(
+    mut items: Vec<TimelineItem>,
+    point: &Point,
+) -> (Vec<TimelineItem>, Vec<TimelineItem>) {
+    let gone = items.split_off(point.at);
+    let turns: HashSet<TurnId> = items.iter().filter_map(|item| item.turn.clone()).collect();
+    let stays = |item: &&TimelineItem| {
+        item.turn.as_ref().is_some_and(|turn| turns.contains(turn))
+            || (is_yours(item) && is_open(item))
+    };
+    let late: Vec<TimelineItem> = gone.iter().filter(stays).cloned().collect();
+    let kept = items.into_iter().chain(late).map(closed).collect();
+    (kept, gone)
+}
+
+/// Whether an item runs or waits.
+pub fn is_open(item: &TimelineItem) -> bool {
+    matches!(
+        item.status,
+        ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
+    )
+}
+
+/// Whether an item is a command you ran, which no session of the agent
+/// holds.
+fn is_yours(item: &TimelineItem) -> bool {
+    matches!(
+        item.body,
+        ItemBody::UserRun { .. } | ItemBody::UserSession { .. }
+    )
+}
+
+/// `item` with nothing in it still under way, for an agent whose session no
+/// longer runs it. Your own commands go on.
+pub fn closed(mut item: TimelineItem) -> TimelineItem {
+    match &mut item.body {
+        ItemBody::LimitWait { auto_resume, .. } => *auto_resume = false,
+        ItemBody::AssistantMessage { streaming, .. }
+        | ItemBody::Reasoning { streaming, .. }
+        | ItemBody::Plan { streaming, .. } => *streaming = false,
+        _ => {}
+    }
+    if is_open(&item) && !is_yours(&item) {
+        item.status = ItemStatus::Interrupted;
+    }
+    item
+}
+
+/// What the agent reads with your next message after it went back, with how
+/// many commits it made since that message that are still there.
+pub fn note(commits: u32) -> String {
+    let commits = match commits {
+        0 => String::new(),
+        1 => ", and the commit you made after it is still there".to_owned(),
+        count => format!(", and the {count} commits you made after it are still there"),
+    };
+    format!(
+        "The user took this conversation back to this point. What came after it isn't in the \
+         conversation any more, but the files weren't put back{commits}. Check how things are \
+         now before you rely on what the conversation says."
+    )
+}
+
 /// How many of the agent's replies are in `gone`, the items that go, one
 /// for each turn it answered, and how many messages of yours.
 pub fn counts(gone: &[TimelineItem]) -> (u32, u32) {
@@ -159,6 +228,9 @@ pub fn stays(gone: &[TimelineItem], place: impl Fn(&str) -> Edited) -> RewindSta
     let mut seen: HashSet<Edited> = HashSet::new();
     for item in gone.iter().filter(|item| ran(item)) {
         match &item.body {
+            // What stayed the last time it went back is still there, though
+            // the items that show it went then.
+            ItemBody::Rewind { stays: before, .. } => stays.recount(before),
             ItemBody::Command {
                 command,
                 exit_code,
@@ -450,6 +522,62 @@ mod tests {
         items[2] = item("new", None, ItemBody::NewSession);
         assert_eq!(at(&items, "1"), Err(BEFORE_FRESH));
         assert_eq!(at(&items, "2").unwrap().session, RewindSession::Fresh);
+    }
+
+    #[test]
+    fn a_split_keeps_what_comes_before_and_your_commands_that_run() {
+        let run = |id: &str, status| {
+            let body = ItemBody::UserRun {
+                terminal: maxhq_protocol::ids::TerminalId::derive(id),
+                command: "make".into(),
+                cwd: "/w".into(),
+                device: maxhq_protocol::ids::DeviceId::derive("d"),
+                private: false,
+                process: maxhq_protocol::terminal::TerminalStatus::Running,
+                duration_ms: None,
+                lines: 0,
+                output: String::new(),
+                output_truncated: false,
+                moved: false,
+                fresh: None,
+                sent: false,
+                awaited: false,
+            };
+            let mut item = item(id, None, body);
+            item.status = status;
+            item
+        };
+        let mut left = ran_command("server", "npm run dev", None, "");
+        left.turn = Some(TurnId("1".into()));
+        left.status = ItemStatus::Running;
+        let mut late = reply("1");
+        late.id = ItemId("late".into());
+        let items = vec![
+            message("1", Delivery::Sent),
+            left,
+            message("2", Delivery::Sent),
+            // The first turn said this while the second message waited.
+            late,
+            reply("2"),
+            run("ended", ItemStatus::Completed),
+            run("runs", ItemStatus::Running),
+        ];
+        let point = at(&items, "2").unwrap();
+        let (kept, gone) = split(items.clone(), &point);
+        let ids = |items: &[TimelineItem]| -> Vec<String> {
+            items.iter().map(|item| item.id.0.clone()).collect()
+        };
+        assert_eq!(ids(&kept), ["m-1", "server", "late", "runs"]);
+        assert_eq!(kept[1].status, ItemStatus::Interrupted);
+        assert_eq!(kept[3].status, ItemStatus::Running);
+        assert_eq!(gone, items[2..]);
+    }
+
+    #[test]
+    fn the_note_counts_the_commits_that_stayed() {
+        assert!(!note(0).contains("commit"));
+        assert!(note(1).contains("the commit you made"));
+        assert!(note(2).contains("the 2 commits you made"));
     }
 
     #[test]

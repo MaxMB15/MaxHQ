@@ -7,6 +7,8 @@
 
 import type {
 	Agent,
+	ItemBody,
+	RewindCounts,
 	RewindItem,
 	RewindList,
 	RewindPlan,
@@ -85,7 +87,7 @@ const staysOf = (gone: readonly TimelineItem[], agent: Agent): RewindStays => {
 };
 
 /** How many replies and messages are in `gone`, with the message itself left out. */
-const countsOf = (gone: readonly TimelineItem[]) => ({
+const sizeOf = (gone: readonly TimelineItem[]) => ({
 	replies: new Set(gone.flatMap((item) => (item.kind === "assistant_message" ? [item.turn] : [])))
 		.size,
 	messages: gone.filter(starts).length - 1,
@@ -108,9 +110,42 @@ export const mockRewind = (
 		text: message?.kind === "user_message" ? message.text : "",
 		refs: message?.kind === "user_message" ? (message.refs ?? []) : [],
 		attachments: message?.kind === "user_message" ? message.attachments : [],
-		...countsOf(gone),
+		...sizeOf(gone),
 		session,
 		asks_again: session === "copy" && agent.session !== null,
 		stays: staysOf(gone, agent),
+	};
+};
+
+/** How much of what the agent did stayed, for the line where it went back. */
+const countsOf = (stays: RewindStays): RewindCounts => ({
+	commands: stays.commands.count,
+	commits: stays.commits.count,
+	pushes: stays.pushes.count,
+	pulls: stays.pulls.count,
+	messages: stays.messages.count,
+	tools: stays.tools.count,
+	subagents: stays.subagents.count,
+	files: stays.files.count,
+	outside: stays.outside.count,
+});
+
+/** The sample timeline split at the message, with the line that says it went back. */
+export const mockWentBack = (
+	items: readonly TimelineItem[],
+	turn: TurnId,
+	plan: RewindPlan
+): { kept: TimelineItem[]; gone: TimelineItem[]; marker: ItemBody } => {
+	const at = rewindPoint(items, turn);
+	return {
+		kept: items.slice(0, at),
+		gone: items.slice(at),
+		marker: {
+			kind: "rewind",
+			replies: plan.replies,
+			messages: plan.messages + 1,
+			session: plan.session,
+			stays: countsOf(plan.stays),
+		},
 	};
 };

@@ -301,6 +301,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "read_changes", agent, ask: read })),
 	forkAgent: async (agent, turn) => orThrow(await ask({ kind: "fork_agent", agent, turn })),
 	readRewind: async (agent, turn) => orThrow(await ask({ kind: "read_rewind", agent, turn })),
+	rewindAgent: async (agent, turn) => orThrow(await ask({ kind: "rewind_agent", agent, turn })),
 	findGitItems: async (agent, query, repo, host) => {
 		const search = orThrow(
 			await ask({

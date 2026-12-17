@@ -1719,6 +1719,7 @@
 	"Forking": "Fork wird erstellt",
 	"Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again.": "Startet einen neuen Agenten mit dem Gespräch bis hier, im selben Ordner. Es kostet nichts, bis du etwas schreibst. Deine erste Nachricht lässt ihn dann das gesamte Gespräch neu lesen.",
 	"Forked from {{title}}": "Fork von {{title}}",
+	"Took the conversation back to here": "Gespräch bis hierher zurückgesetzt",
 	"Only the conversation was copied. The files are as they are now.": "Nur das Gespräch wurde kopiert. Die Dateien sind so, wie sie jetzt sind.",
 	"Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way.": "Nur das Gespräch wurde kopiert. Die Dateien sind so, wie sie jetzt sind, und beide Agenten arbeiten im selben Ordner, sie können sich also in die Quere kommen.",
 	"Update maxd on {{device}} to fork an agent there.": "Aktualisiere maxd auf {{device}}, um dort einen Agenten zu forken.",

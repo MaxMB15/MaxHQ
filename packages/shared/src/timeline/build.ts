@@ -4,7 +4,7 @@
 // Builds timeline items for tests and sample data. Each takes the body and
 // the fields that matter, and fills in the rest.
 
-import type { ItemBody, TimelineItem } from "../bindings";
+import type { ItemBody, RewindSession, TimelineItem } from "../bindings";
 
 /** The fields every item has, whatever its body. */
 export type ItemHead = Pick<
@@ -53,6 +53,7 @@ const KINDS: Record<ItemBody["kind"], true> = {
 	handoff: true,
 	new_session: true,
 	fork: true,
+	rewind: true,
 	agent_attachments: true,
 	agent_opened_file: true,
 	agent_visual: true,
@@ -66,3 +67,22 @@ const KINDS: Record<ItemBody["kind"], true> = {
 
 /** Every kind of item, so tests can check each one is covered. */
 export const ITEM_KINDS = Object.keys(KINDS) as ItemBody["kind"][];
+
+/** The line where an agent went back, for tests. */
+export const wentBack = (session: RewindSession): ItemBody => ({
+	kind: "rewind",
+	replies: 1,
+	messages: 1,
+	session,
+	stays: {
+		commands: 0,
+		commits: 0,
+		pushes: 0,
+		pulls: 0,
+		messages: 0,
+		tools: 0,
+		subagents: 0,
+		files: 0,
+		outside: 0,
+	},
+});

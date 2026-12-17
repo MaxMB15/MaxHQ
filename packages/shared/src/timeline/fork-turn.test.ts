@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ItemBody, TimelineItem } from "../bindings";
 import { applyUpdate, EMPTY_TIMELINE, type TimelineState } from "./apply";
-import { type ItemHead, timelineItem } from "./build";
+import { type ItemHead, timelineItem, wentBack } from "./build";
 import { type Forkable, forkTurnAt, lastForkTurn } from "./fork-turn";
 
 const you = (delivery: "sent" | "steer" | "queued" = "sent"): ItemBody => ({
@@ -134,6 +134,9 @@ describe("the turn a reply forks after", () => {
 		expect(buttons(open(lines({ status: "pending" })))).toEqual({ r2: "t2" });
 		expect(buttons(open(lines({ status: "canceled" })))).toEqual({ r1: "t1", r2: "t2" });
 		expect(buttons(open(lines({}, { kind: "new_session" })))).toEqual({ r2: "t2" });
+		// Going back copies the session, unless the CLI had to start a new one.
+		expect(buttons(open(lines({}, wentBack("copy"))))).toEqual({ r1: "t1", r2: "t2" });
+		expect(buttons(open(lines({}, wentBack("summary"))))).toEqual({ r2: "t2" });
 	});
 
 	it("goes by the first turn it finds while the start hasn't loaded", () => {

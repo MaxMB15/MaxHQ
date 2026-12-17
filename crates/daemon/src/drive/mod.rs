@@ -322,6 +322,9 @@ pub struct Forked {
     pub effort: Option<String>,
     /// Its name.
     pub title: String,
+    /// The agent that goes on with the copy in place of the thread, for one
+    /// you take back to a message. None makes the copy a new agent.
+    pub agent: Option<AgentId>,
 }
 
 /// What a driver is asked to do. Each carries the client's key, so the
@@ -355,7 +358,8 @@ pub enum Action {
         thread: String,
     },
     /// Codex only: a new thread that's a copy of another up to one of its
-    /// turns. Claude sessions are copied by `claude::fork`.
+    /// turns, for a fork or an agent you take back. Claude sessions are
+    /// copied by `claude::fork`.
     Fork {
         /// The client's key.
         key: IdempotencyKey,

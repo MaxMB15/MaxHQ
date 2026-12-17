@@ -7,29 +7,45 @@
 //!
 //! The vendor's CLI copies its session up to there, the step a fork is
 //! made with too. The first message of a session leaves nothing to copy,
-//! so a new session starts.
+//! so a new session starts, and one that can't be copied gets what fits of
+//! the conversation in front of your next message, as a move to another
+//! vendor does.
+//!
+//! The copy takes the old session's place under the same agent. The old one
+//! stops and is kept as long as the agent, with every item that left the
+//! timeline. Nothing changes until the copy is made and checked. Then one
+//! write to the database puts all of it in place, so a stop of `maxd`
+//! halfway leaves the old conversation or the new one. Until it's over,
+//! what else needs the agent waits.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use maxhq_core::rewind::{self, Edited, Point};
 use maxhq_core::{fs_ext, skills};
 use maxhq_protocol::guest::{ForkEnd, SessionFork};
-use maxhq_protocol::ids::{AgentId, IdempotencyKey};
+use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::model::{Activity, Vendor};
+use maxhq_protocol::model::{Activity, ContextUsage, LoginKind, Vendor};
 use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::rewind::{RewindPlan, RewindSession};
 use maxhq_protocol::state::{Entity, EntityKey};
-use maxhq_protocol::timeline::{ItemBody, TimelineItem, TurnId};
+use maxhq_protocol::time::Timestamp;
+use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineItem, TurnId};
+use serde::{Deserialize, Serialize};
+use tracing::warn;
 use uuid::Uuid;
 
 use super::fork::{blocking, load, Items};
-use super::held::Held;
+use super::held::{Handoff, Held, Native, Target};
 use super::idem::Outcome;
-use super::timeline::Stored;
+use super::timeline::{Stored, Timeline};
 use super::{refused, Input, Manager};
-use crate::drive::{Place, PlaceHost};
+use crate::drive::{Action, Effects, Forked, Place, PlaceHost};
 use crate::posix_path;
+
+/// How many of the requests that took an agent back it remembers.
+const KEEP_DONE: usize = 16;
 
 /// The refusal for a sub-agent.
 const SUB_AGENT: &str = "A sub-agent can't go back. Take back the agent that started it.";
@@ -53,6 +69,14 @@ const WORKING: &str = "This agent is working. Wait for its turn to end or stop i
 /// The refusal for an agent whose CLI hasn't ended since you stopped it.
 const STOPPING: &str = "This agent is still stopping. Try again once it has.";
 
+/// The refusal for an agent whose CLI is starting.
+const STARTING: &str = "This agent is starting. Try again in a moment.";
+
+/// The refusal for an agent something happened to while its conversation was
+/// copied.
+const CHANGED: &str = "Something new came in while MaxHQ took this agent back, so it left \
+                       everything as it was. Try again.";
+
 /// The refusal for an agent whose sub-agents work.
 const SUBS_WORKING: &str = "A sub-agent of this agent is working. Wait for it or stop the agent \
                             first.";
@@ -67,12 +91,133 @@ const LIMITED: &str = "This agent carries on once its usage limit resets. Stop i
 const NO_TREE: &str = "This agent's worktree isn't there right now. Send the agent a message, \
                        which makes it again, then go back.";
 
+/// What an agent keeps of the times you took it back to a message.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Rewinds {
+    /// The conversations it left, oldest first. Each is kept as long as the
+    /// agent, with its items in the database under its marker's ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<Left>,
+    /// The newest requests that took it back, so a resend after a restart
+    /// of `maxd` doesn't do it twice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub done: Vec<IdempotencyKey>,
+    /// What the agent still has to hear about the last time, which goes in
+    /// front of its next message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+impl Rewinds {
+    /// Whether you never took the agent back, so nothing is stored.
+    pub fn is_empty(&self) -> bool {
+        self.left.is_empty() && self.done.is_empty() && self.note.is_none()
+    }
+
+    /// When you last took the agent back, if you did.
+    pub fn at(&self) -> Option<Timestamp> {
+        self.left.last().map(|left| left.at)
+    }
+
+    /// Remembers a request that's done.
+    fn remember(&mut self, key: IdempotencyKey) {
+        if self.done.len() >= KEEP_DONE {
+            self.done.remove(0);
+        }
+        self.done.push(key);
+    }
+}
+
+/// A conversation an agent left when you took it back: the session that
+/// holds it, and what the agent was then.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Left {
+    /// The marker in the timeline where it went back, which names it.
+    pub marker: ItemId,
+    /// When it did.
+    pub at: Timestamp,
+    /// The vendor it ran on.
+    pub vendor: Vendor,
+    /// The account it ran under.
+    pub account: AccountId,
+    /// The account's config folder.
+    pub config_dir: PathBuf,
+    /// How the account signs in.
+    pub login: LoginKind,
+    /// The model it ran.
+    pub model: Option<String>,
+    /// The effort level it ran at.
+    pub effort: Option<String>,
+    /// Its Claude session UUID, Codex thread ID or ACP session ID.
+    pub vendor_session: String,
+    /// [`Held::epoch`] then.
+    pub epoch: u32,
+    /// [`Held::unstarted`] then.
+    pub unstarted: bool,
+    /// How full its context was.
+    pub context: Option<ContextUsage>,
+    /// The sessions it had left by moving to another vendor.
+    pub natives: Vec<Native>,
+    /// The conversation its next message would have carried.
+    pub handoff: Option<Handoff>,
+}
+
+impl Left {
+    /// The conversation `held` has now, which it leaves at `marker`.
+    fn of(held: &Held, marker: ItemId, at: Timestamp) -> Self {
+        Self {
+            marker,
+            at,
+            vendor: held.vendor(),
+            account: held.account,
+            config_dir: held.config_dir.clone(),
+            login: held.login,
+            model: held.model.clone(),
+            effort: held.effort.clone(),
+            vendor_session: held.vendor_session.clone(),
+            epoch: held.epoch,
+            unstarted: held.unstarted,
+            context: held.agent.context,
+            natives: held.natives.clone(),
+            handoff: held.handoff.clone(),
+        }
+    }
+}
+
+/// An agent on its way back to a message, with nothing changed yet.
+pub(super) struct Going {
+    agent: AgentId,
+    /// The session it ran when you asked.
+    from: String,
+    /// The newest item on its timeline then.
+    newest: Option<ItemId>,
+    /// What it keeps of its session.
+    session: RewindSession,
+    /// The last turn it keeps, for Codex to copy up to.
+    last: Option<TurnId>,
+    /// The Claude session that's the copy, once it's made.
+    copy: Option<String>,
+    /// Its timeline from now on, the marker last.
+    kept: Vec<TimelineItem>,
+    /// The items that go.
+    gone: Vec<TimelineItem>,
+    /// How many commits it made in those.
+    commits: u32,
+}
+
 /// What came back for a rewind from off the loop.
 pub(super) enum Later {
     /// What going back would do was read, or why the agent can't.
     Read {
         key: IdempotencyKey,
         result: Result<Box<RewindPlan>, String>,
+    },
+    /// The agent can go back now, and a Claude session was copied, or why
+    /// it can't.
+    Ready {
+        key: IdempotencyKey,
+        agent: AgentId,
+        result: Result<Box<Going>, String>,
     },
 }
 
@@ -87,6 +232,17 @@ impl Manager {
                 };
                 self.finish(key, Outcome::Action(outcome));
             }
+            Later::Ready { key, agent, result } => match result {
+                Ok(going) if going.session == RewindSession::Copy && going.copy.is_none() => {
+                    self.copy_thread(key, *going);
+                }
+                Ok(going) => {
+                    let copy = going.copy.clone();
+                    let outcome = self.go_back(key, *going, copy);
+                    self.went_back(key, agent, outcome);
+                }
+                Err(reason) => self.went_back(key, agent, refused(reason)),
+            },
         }
     }
 
@@ -150,6 +306,252 @@ impl Manager {
         None
     }
 
+    /// Takes `agent` back to just before the message that started `turn`.
+    /// Reading its timeline and copying a Claude session take a while, so
+    /// they run off the loop, and what else needs the agent waits.
+    pub(super) fn rewind_agent(
+        &mut self,
+        key: IdempotencyKey,
+        agent: AgentId,
+        turn: TurnId,
+    ) -> Option<ActionOutcome> {
+        // A resend after a restart finds that it went back already.
+        if (self.held.get(&agent)).is_some_and(|held| held.rewinds.done.contains(&key)) {
+            return Some(ActionOutcome::Done);
+        }
+        let held = match self.can_go_back(agent) {
+            Ok(held) => held,
+            Err(outcome) => return Some(*outcome),
+        };
+        let vendor = held.vendor();
+        let guest = held.guest;
+        let from = held.vendor_session.clone();
+        let place = self.place(held);
+        let copies = self.check_copy(agent, held);
+        let fork = session_before(held, &turn, Uuid::now_v7());
+        let newest = self.timelines.get(&agent).and_then(Timeline::last_id);
+        let items = self.stored_items(agent);
+        let at = self.clock.wall();
+        let (vendors, places) = (self.vendors.clone(), self.places.clone());
+        let bytes = self.limits.disk;
+        let tx = self.tx.clone();
+        self.loading.hold(agent);
+        tokio::spawn(async move {
+            let result = async {
+                let reading = (vendors.clone(), places.clone());
+                let mut going = blocking(move || {
+                    let (vendors, places) = reading;
+                    let items = load(Items::Held(items), &*vendors, &*places, agent, bytes)?;
+                    let point = rewind::point(&items, &turn, can_copy(vendor))?;
+                    let plan = plan(&items, &point, &place);
+                    let (mut kept, gone) = rewind::split(items, &point);
+                    kept.push(marker(agent, &plan, at));
+                    Ok(Going {
+                        agent,
+                        from,
+                        newest,
+                        session: point.session,
+                        last: point.last,
+                        copy: None,
+                        kept,
+                        gone,
+                        commits: plan.stays.commits.count,
+                    })
+                })
+                .await?;
+                if going.session == RewindSession::Copy {
+                    copies?;
+                    if vendor == Vendor::Claude {
+                        going.copy = Some(fork.copy.clone());
+                        match guest {
+                            Some(workspace) => places.fork_session(workspace, fork).await?,
+                            None => blocking(move || vendors.claude_fork(&fork)).await?,
+                        }
+                    }
+                }
+                Ok(Box::new(going))
+            }
+            .await;
+            let _ = tx.send(Input::Rewind(Box::new(Later::Ready { key, agent, result })));
+        });
+        None
+    }
+
+    /// Asks the account's app-server to copy the thread of an agent that
+    /// goes back. Its driver moves the agent to the copy once that's made
+    /// and checked.
+    fn copy_thread(&mut self, key: IdempotencyKey, going: Going) {
+        let agent = going.agent;
+        let (Some(held), Some(shown)) = (self.held.get(&agent), self.view(agent)) else {
+            return self.went_back(key, agent, ActionOutcome::UnknownAgent);
+        };
+        let fork = Forked {
+            thread: held.vendor_session.clone(),
+            turn: going.last.clone().unwrap_or(TurnId(String::new())).0,
+            mode: held.mode,
+            model: held.model.clone(),
+            effort: held.effort.clone(),
+            title: shown.title,
+            agent: Some(agent),
+        };
+        let action = Action::Fork {
+            key,
+            place: self.place(held),
+            fork: Box::new(fork),
+        };
+        let server = held.server_key();
+        self.rewinding.insert(key, going);
+        self.work.push_back((Target::Codex(server), action));
+    }
+
+    /// Has each agent whose thread Codex copied go back, before the rest of
+    /// what its driver says refers to it.
+    pub(super) fn rewinds_copied(&mut self, fx: &mut Effects) {
+        if self.rewinding.is_empty() {
+            return;
+        }
+        let mut copied = Vec::new();
+        fx.results.retain(|(key, outcome)| {
+            let ours = matches!(outcome, ActionOutcome::Started { .. });
+            let Some(going) = ours.then(|| self.rewinding.remove(key)).flatten() else {
+                return true;
+            };
+            copied.push((*key, outcome.clone(), going));
+            false
+        });
+        for (key, started, going) in copied {
+            let agent = going.agent;
+            let thread = (fx.agents.iter())
+                .find(|found| found.id == agent)
+                .and_then(|found| found.vendor_session_id.clone());
+            let outcome = match &thread {
+                Some(_) => self.go_back(key, going, thread.clone()),
+                None => refused("Codex copied the conversation without an ID."),
+            };
+            if outcome != ActionOutcome::Done
+                && let Some(held) = self.held.get_mut(&agent)
+            {
+                // The driver moved on to the copy, so the next action loads
+                // the agent's own thread again.
+                held.adopt = true;
+                held.left = thread;
+                self.save(agent);
+            }
+            self.codex_loaded(key, &started, outcome == ActionOutcome::Done);
+            self.routed.remove(&key);
+            self.went_back(key, agent, outcome);
+        }
+    }
+
+    /// Lets an agent go on as it was when Codex couldn't copy its thread.
+    pub(super) fn rewind_failed(&mut self, key: IdempotencyKey) {
+        if let Some(going) = self.rewinding.remove(&key) {
+            self.let_go_on(going.agent);
+        }
+    }
+
+    /// Answers the request that took an agent back, or couldn't, and
+    /// carries on with what waited for it.
+    fn went_back(&mut self, key: IdempotencyKey, agent: AgentId, outcome: ActionOutcome) {
+        self.let_go_on(agent);
+        self.finish(key, Outcome::Action(outcome));
+    }
+
+    /// Puts the conversation up to the message in place of the one the agent
+    /// has, with `copy` as its session when its CLI made one. The database
+    /// takes all of it at once, before anything here changes.
+    fn go_back(
+        &mut self,
+        key: IdempotencyKey,
+        going: Going,
+        copy: Option<String>,
+    ) -> ActionOutcome {
+        let lead = going.agent;
+        let held = match self.can_go_back(lead) {
+            Ok(held) => held,
+            Err(outcome) => return *outcome,
+        };
+        let newest = self.timelines.get(&lead).and_then(Timeline::last_id);
+        let Some(marker) = going.kept.last().map(|item| item.id.clone()) else {
+            return refused(CHANGED);
+        };
+        if held.vendor_session != going.from || newest != going.newest {
+            return refused(CHANGED);
+        }
+        let mut next = held.clone();
+        next.rewinds
+            .left
+            .push(Left::of(held, marker.clone(), self.clock.wall()));
+        next.rewinds.remember(key);
+        next.rewinds.note = Some(rewind::note(going.commits));
+        go_on_from(&mut next, &going, &marker, copy);
+        let holder = held.session.and_then(|session| {
+            let mut record = self.holds.get(&session)?.record.clone();
+            record.agent = None;
+            Some((session, record))
+        });
+        let stored = self.db.leave_conversation(
+            lead,
+            &next,
+            &going.kept,
+            (&marker.0, &going.gone),
+            holder.as_ref().map(|(session, record)| (*session, record)),
+        );
+        if let Err(err) = stored {
+            warn!(%err, agent = %lead, "couldn't store that the agent went back");
+            return refused(format!(
+                "MaxHQ couldn't store the change, so it left everything as it was: {err}"
+            ));
+        }
+        self.swap_conversation(lead, next, going.kept);
+        ActionOutcome::Done
+    }
+
+    /// Has an agent go on as `next`, with `items` as its timeline, once the
+    /// database has both. Its old CLI stops and no longer speaks for it.
+    fn swap_conversation(&mut self, lead: AgentId, next: Held, items: Vec<TimelineItem>) {
+        let Some(old) = self.held.insert(lead, next) else {
+            return;
+        };
+        if let Some(session) = old.session {
+            if let Some(hold) = self.holds.get_mut(&session) {
+                // It ends as an idle one does, not as a crash.
+                hold.release = true;
+            }
+            self.leave_holder(session);
+        }
+        // Its sub-agents were the old session's.
+        for sub in self.subs_of(lead) {
+            self.gone(sub);
+        }
+        if let Some(notice) = old.notice {
+            self.close_attention(notice);
+        }
+        self.limit_waits.remove(&lead);
+        self.idle_ends.remove(&lead);
+        self.trust_restarts.remove(&lead);
+        self.trust_fresh.remove(&lead);
+        self.skill_restarts.remove(&lead);
+        // A new run asks again before it uses notes from a container.
+        self.agent_tools.notes.remove(&lead);
+        self.drop_flag(lead);
+        let said = crate::search::lines(&items);
+        self.timeline_mut(lead).recast(items);
+        self.index_history(lead, said);
+        self.reset_viewers(lead);
+        self.seal_gone_cards(lead);
+        self.save(lead);
+        self.publish(lead);
+    }
+
+    /// What an agent still has to hear since you took it back, for its next
+    /// message.
+    pub(super) fn take_rewind_note(&mut self, lead: AgentId) -> Option<String> {
+        let note = self.held.get_mut(&lead)?.rewinds.note.take()?;
+        self.save(lead);
+        Some(note)
+    }
+
     /// The agent to take back, or why it can't go anywhere now.
     fn can_go_back(&self, agent: AgentId) -> Result<&Held, Box<ActionOutcome>> {
         let refused = |reason: &str| Box::new(refused(reason));
@@ -178,6 +580,7 @@ impl Manager {
             Some(Activity::NeedsInput { .. }) => Some(ASKS.to_owned()),
             Some(Activity::WaitingForLimitReset { .. }) => Some(LIMITED.to_owned()),
             Some(Activity::Waiting { on }) => Some(waits(&on)),
+            Some(Activity::Starting) => Some(STARTING.to_owned()),
             // What its CLI last said it did ended when you stopped it.
             Some(Activity::Paused { .. }) => self.is_stopping(agent).then(|| STOPPING.to_owned()),
             // A message on its way counts too.
@@ -244,6 +647,78 @@ fn session_before(held: &Held, turn: &TurnId, copy: Uuid) -> SessionFork {
     }
 }
 
+/// Readies what MaxHQ holds for the agent to go on from before the message,
+/// with `copy` as its session, or a new one that its next message starts.
+fn go_on_from(held: &mut Held, going: &Going, marker: &ItemId, copy: Option<String>) {
+    let old = std::mem::take(&mut held.vendor_session);
+    held.left = Some(old).filter(|old| !old.is_empty());
+    held.start_anew();
+    held.session = None;
+    held.paused = None;
+    held.notice = None;
+    held.released = true;
+    held.cut_at_limit = false;
+    held.limit_resets_at = None;
+    held.unstarted = false;
+    held.queued = Vec::new();
+    // A session from before a move that saw more than the agent now has
+    // can't be taken up again.
+    let kept: HashSet<&ItemId> = going.kept.iter().map(|item| &item.id).collect();
+    held.natives.retain(|native| kept.contains(&native.seen));
+    held.handoff = (going.session == RewindSession::Summary).then(|| Handoff {
+        marker: marker.clone(),
+        since: None,
+        context: None,
+        brief: None,
+    });
+    match (held.vendor(), copy) {
+        (vendor, Some(copy)) => {
+            held.vendor_session = copy;
+            if vendor == Vendor::Codex {
+                // The app-server that made the copy has it loaded.
+                held.adopt = false;
+                held.released = false;
+            }
+        }
+        // A Claude session is named before it starts.
+        (Vendor::Claude, None) => {
+            held.vendor_session = Uuid::now_v7().to_string();
+            held.unstarted = true;
+        }
+        // A thread is started for the agent once its next message goes.
+        (Vendor::Codex, None) => held.adopt = true,
+        // An ACP CLI names the session it makes.
+        (_, None) => held.epoch += 1,
+    }
+}
+
+/// The line in the timeline where the agent went back, which carries on
+/// from what's above it.
+fn marker(agent: AgentId, plan: &RewindPlan, at: Timestamp) -> TimelineItem {
+    // A new session waits for your next message to bring it the rest.
+    let waits = plan.session == RewindSession::Summary;
+    TimelineItem {
+        id: ItemId(format!("maxhq-rewind-{}", Uuid::now_v7())),
+        agent,
+        turn: None,
+        parent: None,
+        ordinal: 0,
+        status: if waits {
+            ItemStatus::Pending
+        } else {
+            ItemStatus::Completed
+        },
+        started_at: Some(at),
+        completed_at: (!waits).then_some(at),
+        body: ItemBody::Rewind {
+            replies: plan.replies,
+            messages: plan.messages.saturating_add(1),
+            session: plan.session,
+            stays: plan.stays.counts(),
+        },
+    }
+}
+
 /// What going back to `point` does, but for what still runs.
 fn plan(items: &[TimelineItem], point: &Point, place: &Place) -> RewindPlan {
     let gone = &items[point.at..];
@@ -307,8 +782,6 @@ fn edited_in_guest(cwd: &Path, path: &str) -> Edited {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
 
     #[test]

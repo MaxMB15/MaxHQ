@@ -106,7 +106,7 @@ import { mockNotices } from "./mock-notices";
 import { mockCursorRules } from "./mock-cursor-rules";
 import { mockUsageDays } from "./mock-usage-days";
 import { mockResetCredits } from "./mock-reset-credits";
-import { mockRewind } from "./mock-rewind";
+import { mockRewind, mockWentBack } from "./mock-rewind";
 import { mockLinks } from "./mock-links";
 import { mockNetworkAccess, mockPhone, mockPhones } from "./mock-phones";
 import { type FleetContext, mockFleet, mockTools } from "./mock-fleet";
@@ -979,6 +979,20 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		return agent;
 	};
 
+	const rewindAgent = async (id: AgentId, turn: TurnId) => {
+		const agent = toRewind(id);
+		const items = timelines.items(id);
+		const { kept, marker } = mockWentBack(items, turn, mockRewind(agent, items, turn));
+		timelines.recast(id, kept);
+		timelines.post(id, marker);
+		update((e) =>
+			e.entity === "agent" && e.id === id
+				? { ...e, activity: { state: "idle" }, asleep: true, context: null, session: null }
+				: e
+		);
+		return true;
+	};
+
 	// Moves a held lead agent to another device the way maxd does, through
 	// the Mac: a new agent starts there under the same name, the old one
 	// stops and settles, and the tasks the Mac keeps that send to it follow.
@@ -1682,6 +1696,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		forkAgent,
 		readRewind: async (agent, turn) =>
 			mockRewind(toRewind(agent), timelines.items(agent), turn),
+		rewindAgent,
 		findGitItems: async (agent, query, repo) =>
 			findMockGitItems(repo ?? repoOf(agent), query, now()),
 		cancelQueued: done,

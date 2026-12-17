@@ -17,6 +17,7 @@ use crate::attention::{AttentionAnswer, AttentionOption};
 use crate::context::InlineRef;
 use crate::ids::{AccountId, AgentId, AttachmentId, AttentionId, ClientId, DeviceId, TerminalId};
 use crate::model::{EditKind, PermissionMode, Vendor};
+use crate::rewind::{RewindCounts, RewindSession};
 use crate::state::Seq;
 use crate::terminal::{FreshReason, SessionBlock, TerminalStatus};
 use crate::time::Timestamp;
@@ -391,6 +392,22 @@ pub enum ItemBody {
         from: AgentId,
         /// That agent's title when you forked it.
         title: String,
+    },
+    /// You took the agent back to just before a message that was here. It
+    /// carries on from what's above, and what came after is gone from its
+    /// conversation. Pending while a new session still waits for your next
+    /// message to bring it what fits of that. An older app shows nothing
+    /// for it. Since [`crate::message::REWIND_SINCE`].
+    Rewind {
+        /// How many of the agent's replies went.
+        replies: u32,
+        /// How many messages of yours went, the one you went back to
+        /// included.
+        messages: u32,
+        /// What the agent still has of the conversation above.
+        session: RewindSession,
+        /// How much of what it did since then stayed.
+        stays: RewindCounts,
     },
     /// Files the agent sent you with MaxHQ's send tool, from copies MaxHQ
     /// keeps in its attachments folder.
@@ -1439,6 +1456,15 @@ mod tests {
             ItemBody::Fork {
                 from: AgentId::derive("original"),
                 title: "Fix the login bug".into(),
+            },
+            ItemBody::Rewind {
+                replies: 3,
+                messages: 2,
+                session: RewindSession::Copy,
+                stays: RewindCounts {
+                    commits: 2,
+                    ..RewindCounts::default()
+                },
             },
             ItemBody::AgentAttachments {
                 text: "Here's the plot".into(),

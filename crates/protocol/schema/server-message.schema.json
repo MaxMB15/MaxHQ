@@ -20113,6 +20113,77 @@
         }
       ]
     },
+    "RewindCounts": {
+      "description": "How many of each thing stayed when an agent went back, as\n[`RewindStays`] lists them.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Commands it ran.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "commits": {
+          "description": "Commits those made.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "files": {
+          "description": "Files it edited in its folder.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "messages": {
+          "description": "Agents it started or wrote to.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "outside": {
+          "description": "Files it edited outside its folder.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pulls": {
+          "description": "Pull and merge requests it opened.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pushes": {
+          "description": "Commands that pushed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "subagents": {
+          "description": "Sub-agents it ran.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tools": {
+          "description": "Calls to other MCP servers' tools.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "commands",
+        "commits",
+        "pushes",
+        "pulls",
+        "messages",
+        "tools",
+        "subagents",
+        "files",
+        "outside"
+      ]
+    },
     "RewindItem": {
       "description": "One thing an agent did.",
       "type": "object",
@@ -20132,7 +20203,7 @@
       ]
     },
     "RewindList": {
-      "description": "One kind of thing an agent did: how many, and the first\n[`MAX_LISTED`], oldest first.",
+      "description": "One kind of thing an agent did: how many, and the first\n[`MAX_LISTED`], oldest first. What stayed the last time you took it back\ncounts too, but isn't named, since its items went then.",
       "type": "object",
       "properties": {
         "count": {
@@ -24254,6 +24325,43 @@
             "kind",
             "from",
             "title"
+          ]
+        },
+        {
+          "description": "You took the agent back to just before a message that was here. It\ncarries on from what's above, and what came after is gone from its\nconversation. Pending while a new session still waits for your next\nmessage to bring it what fits of that. An older app shows nothing\nfor it. Since [`crate::message::REWIND_SINCE`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "rewind"
+            },
+            "messages": {
+              "description": "How many messages of yours went, the one you went back to\nincluded.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "replies": {
+              "description": "How many of the agent's replies went.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "session": {
+              "description": "What the agent still has of the conversation above.",
+              "$ref": "#/$defs/RewindSession"
+            },
+            "stays": {
+              "description": "How much of what it did since then stayed.",
+              "$ref": "#/$defs/RewindCounts"
+            }
+          },
+          "required": [
+            "kind",
+            "replies",
+            "messages",
+            "session",
+            "stays"
           ]
         },
         {

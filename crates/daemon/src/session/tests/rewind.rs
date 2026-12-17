@@ -166,3 +166,570 @@ async fn only_an_agent_maxhq_runs_goes_back() {
     let nobody = h.act(read(AgentId::derive("nobody"), "t")).await;
     assert_eq!(nobody, ActionOutcome::UnknownAgent);
 }
+
+pub(super) fn rewind(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+    let turn = TurnId(turn.to_owned());
+    move |key| ClientMessage::RewindAgent { key, agent, turn }
+}
+
+/// The name a rewind's line goes by in [`Harness::reads`].
+const BACK: &str = "back";
+
+/// A turn of yours and the reply to it.
+fn turn(agent: AgentId, id: &str, text: &str, said: &str) -> Vec<TimelineItem> {
+    let item = format!("r-{id}");
+    vec![
+        asked(agent, id, text, Vec::new()),
+        of(id, reply(agent, &item, said, ItemStatus::Completed)),
+    ]
+}
+
+/// What a message said after the line about going back.
+fn after_note(sent: &str) -> &str {
+    assert!(
+        sent.contains("took this conversation back"),
+        "no note in {sent}"
+    );
+    assert!(sent.contains("files weren't put back"), "{sent}");
+    maxhq_core::handoff::strip(sent)
+}
+
+impl Harness {
+    /// The agent's timeline: each item's ID, with a rewind's line as
+    /// [`BACK`].
+    async fn reads(&self, agent: AgentId) -> Vec<String> {
+        let items = self.items(agent).await;
+        assert!(items.iter().all(|item| item.agent == agent), "{items:?}");
+        items
+            .into_iter()
+            .map(|item| match item.body {
+                ItemBody::Rewind { .. } => BACK.to_owned(),
+                _ => item.id.0,
+            })
+            .collect()
+    }
+
+    /// Takes a Codex agent on `thread-1` back to `turn`, with its thread
+    /// copied up to `last` as `thread-2`.
+    async fn codex_goes_back(&mut self, agent: AgentId, server: SessionId, turn: &str, last: &str) {
+        let key = IdempotencyKey::generate();
+        self.phone.send(rewind(agent, turn)(key));
+        self.logged(&format!("fork thread-1 after {last} {key}"))
+            .await;
+        let copy = Agent {
+            vendor_session_id: Some("thread-2".into()),
+            ..self.reported(agent, Activity::Idle)
+        };
+        let say = Say {
+            agents: vec![copy],
+            results: vec![(key, ActionOutcome::Started { agent })],
+            ..Say::default()
+        };
+        self.say(server, &say).await;
+        assert_eq!(self.phone.result(key).await, ActionOutcome::Done);
+    }
+
+    /// The items a search for `words` finds.
+    async fn searches(&mut self, words: &str) -> Vec<String> {
+        let found = self.search(words).await;
+        found.hits.into_iter().map(|hit| hit.item.0).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_claude_agent_goes_on_from_before_the_message() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    let mut items = two_turns(agent);
+    let mut commit = command(
+        agent,
+        "c1",
+        "git commit -m 'Write the docs'",
+        ItemStatus::Completed,
+    );
+    if let ItemBody::Command { output, .. } = &mut commit.body {
+        *output = "[main 1a2b3c4] Write the docs".into();
+    }
+    items.push(of("claude:u2", commit));
+    h.lived(agent, session, items, Activity::Idle).await;
+    let before = h.agent(agent);
+    let old = h.stored(agent).vendor_session;
+
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let asked = h.vendors.forks();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        (asked[0].session.as_str(), asked[0].turn.as_str()),
+        (old.as_str(), "u2")
+    );
+
+    // It's the same agent, asleep on the copy, and the timeline ends where
+    // the message was.
+    let shown = h.agent(agent);
+    assert_eq!(shown.title, before.title);
+    assert_eq!(shown.activity, Activity::Idle);
+    assert!(shown.asleep);
+    assert_eq!(shown.vendor_session_id, Some(asked[0].copy.clone()));
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+    let items = h.items(agent).await;
+    let ItemBody::Rewind {
+        replies,
+        messages,
+        session: kept,
+        stays,
+        ..
+    } = &items[2].body
+    else {
+        panic!("{items:?}");
+    };
+    assert_eq!((*replies, *messages, *kept), (1, 1, RewindSession::Copy));
+    assert_eq!((stays.commits, stays.commands), (1, 1));
+
+    // The old CLI stops, and what it still says reaches nobody.
+    eventually("the old CLI stopping", || {
+        h.holders.stops(session) == [STOP_GRACE]
+    })
+    .await;
+    let stored = h.stored(agent);
+    assert_eq!(stored.rewinds.left.len(), 1);
+    assert_eq!(stored.rewinds.left[0].vendor_session, old);
+
+    // Your next message starts the CLI on the copy, with one line about it.
+    assert_eq!(h.send(agent, "Another way").await, ActionOutcome::Done);
+    let holder = h.holders.last();
+    assert_ne!(holder, session);
+    let copy: Uuid = asked[0].copy.parse().unwrap();
+    assert_eq!(h.vendors.launches().last(), Some(&(copy, true)));
+    eventually("the message", || !h.sent(holder).is_empty()).await;
+    let sent = h.sent(holder);
+    assert_eq!(after_note(&sent[0]), "Another way");
+    assert!(sent[0].contains("the commit you made"), "{}", sent[0]);
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    assert_eq!(h.sent(holder)[1], "Go on", "only the first message has it");
+}
+
+#[tokio::test]
+async fn late_news_of_the_old_session_doesnt_reach_the_agent() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    h.holders.linger_on_stop();
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let late = Say {
+        agents: vec![h.reported(agent, Activity::Busy)],
+        timeline: vec![upsert(
+            agent,
+            of(
+                "claude:u2",
+                reply(agent, "r2", "Late.", ItemStatus::Completed),
+            ),
+        )],
+        ..Say::default()
+    };
+    h.say(session, &late).await;
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+    assert_eq!(h.activity(agent), Activity::Idle);
+}
+
+#[tokio::test]
+async fn a_rewound_agent_reads_the_same_after_a_restart() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let old = h.stored(agent).vendor_session;
+    h.vendors.set_history(&old, two_turns(agent));
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    h.restart().await;
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+    assert!(h.agent(agent).asleep, "a restart starts no CLI for it");
+
+    // What it says from here on comes after the line.
+    let copy = h.stored(agent).vendor_session;
+    let mut history = two_turns(agent);
+    history.truncate(2);
+    history.extend(turn(agent, "claude:u3", "Another way", "Sure."));
+    h.vendors.set_history(&copy, history);
+    h.restart().await;
+    assert_eq!(
+        h.reads(agent).await,
+        ["claude:u1", "r1", BACK, "claude:u3", "r-claude:u3"]
+    );
+}
+
+#[tokio::test]
+async fn a_resend_goes_back_once_even_after_a_restart() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let key = IdempotencyKey::generate();
+    h.phone.send(rewind(agent, "claude:u2")(key));
+    h.phone.send(rewind(agent, "claude:u2")(key));
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+    h.restart().await;
+    h.phone.send(rewind(agent, "claude:u2")(key));
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+    assert_eq!(h.vendors.forks().len(), 1);
+    assert_eq!(h.stored(agent).rewinds.left.len(), 1);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+}
+
+#[tokio::test]
+async fn a_copy_that_fails_changes_nothing() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let before = (h.agent(agent), h.items(agent).await);
+    let stored = serde_json::to_value(h.stored(agent)).unwrap();
+    h.vendors.fail_fork("the copy didn't end at that turn");
+    let refusal = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(reason(&refusal), "the copy didn't end at that turn");
+    assert_eq!((h.agent(agent), h.items(agent).await), before);
+    assert_eq!(serde_json::to_value(h.stored(agent)).unwrap(), stored);
+    assert!(h.holders.stops(session).is_empty());
+
+    // It goes on as it was.
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    assert_eq!(h.sent(session), ["Go on"]);
+}
+
+#[tokio::test]
+async fn a_stop_while_the_copy_is_made_leaves_the_old_conversation() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let old = h.stored(agent).vendor_session;
+    h.vendors.set_history(&old, two_turns(agent));
+    h.vendors.hold_reads("copies");
+    let key = IdempotencyKey::generate();
+    h.phone.send(rewind(agent, "claude:u2")(key));
+    eventually("the copy", || h.vendors.waiting_reads() == 1).await;
+    h.restart().await;
+    h.vendors.release_reads("copies");
+    let all = ["claude:u1", "r1", "claude:u2", "r2"];
+    assert_eq!(h.reads(agent).await, all);
+    let stored = h.stored(agent);
+    assert_eq!(stored.vendor_session, old);
+    assert!(stored.rewinds.is_empty());
+
+    // The same request does it now.
+    h.phone.send(rewind(agent, "claude:u2")(key));
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+}
+
+#[tokio::test]
+async fn what_comes_while_it_goes_back_waits_for_it() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    h.vendors.hold_reads("copies");
+    let key = IdempotencyKey::generate();
+    h.phone.send(rewind(agent, "claude:u2")(key));
+    eventually("the copy", || h.vendors.waiting_reads() == 1).await;
+    let message = IdempotencyKey::generate();
+    h.phone.send(ClientMessage::SendInput {
+        key: message,
+        agent,
+        input: UserInput {
+            text: "Another way".into(),
+            attachments: Vec::new(),
+            refs: Vec::new(),
+        },
+        mode: SendMode::Queue,
+    });
+    tokio::time::sleep(QUIET).await;
+    assert!(h.sent(session).is_empty(), "the old session got it");
+    assert_eq!(h.reads(agent).await.len(), 4, "its timeline still opens");
+    h.vendors.release_reads("copies");
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+    assert_eq!(h.phone.result(message).await, ActionOutcome::Done);
+    assert!(h.sent(session).is_empty());
+    let holder = h.holders.last();
+    assert_eq!(after_note(&h.sent(holder)[0]), "Another way");
+}
+
+#[tokio::test]
+async fn going_back_twice_goes_back_from_where_it_was() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    let mut items = two_turns(agent);
+    items.extend(turn(agent, "claude:u3", "And the tests", "Green."));
+    h.lived(agent, session, items, Activity::Idle).await;
+    let outcome = h.act(rewind(agent, "claude:u3")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let first = h.stored(agent).vendor_session;
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.vendors.forks()[1].session, first);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+    assert_eq!(h.stored(agent).rewinds.left.len(), 2);
+
+    // A message that went is gone.
+    let refusal = h.act(rewind(agent, "claude:u3")).await;
+    assert!(reason(&refusal).contains("doesn't have that message"));
+}
+
+#[tokio::test]
+async fn the_first_message_starts_a_new_session() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let old = h.stored(agent).vendor_session;
+    let outcome = h.act(rewind(agent, "claude:u1")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert!(h.vendors.forks().is_empty(), "there's nothing to copy");
+    assert_eq!(h.reads(agent).await, [BACK]);
+    h.restart().await;
+    assert_eq!(h.reads(agent).await, [BACK]);
+
+    assert_eq!(h.send(agent, "From scratch").await, ActionOutcome::Done);
+    let (uuid, resume) = *h.vendors.launches().last().unwrap();
+    assert!(!resume, "a new session has nothing to resume");
+    assert_ne!(uuid.to_string(), old);
+    let sent = h.sent(h.holders.last());
+    assert_eq!(after_note(&sent[0]), "From scratch");
+}
+
+#[tokio::test]
+async fn the_first_message_after_a_move_takes_the_conversation_along_again() {
+    let mut h = Harness::new();
+    let (agent, server) = h.start_codex("thread-1").await;
+    h.lived(
+        agent,
+        server,
+        turn(agent, "t1", "Ship it", "Shipped."),
+        Activity::Idle,
+    )
+    .await;
+    let claude = h.claude;
+    let moved = h.act(|key| ClientMessage::SetModel {
+        key,
+        agent,
+        model: String::new(),
+        account: Some(claude),
+    });
+    assert_eq!(moved.await, ActionOutcome::Done);
+    eventually("a Claude CLI", || h.vendors.launches().len() == 1).await;
+    assert_eq!(h.send(agent, "Test it").await, ActionOutcome::Done);
+    let session = h.holders.last();
+    h.lived(
+        agent,
+        session,
+        turn(agent, "claude:u1", "Test it", "Green."),
+        Activity::Idle,
+    )
+    .await;
+
+    let refusal = h.act(rewind(agent, "t1")).await;
+    assert!(reason(&refusal).contains("moved to another vendor"));
+    let outcome = h.act(rewind(agent, "claude:u1")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let items = h.items(agent).await;
+    assert_eq!(items.last().unwrap().status, ItemStatus::Pending);
+    assert_eq!(h.send(agent, "Lint it").await, ActionOutcome::Done);
+    eventually("a new CLI", || h.vendors.launches().len() == 2).await;
+    assert!(!h.vendors.launches()[1].1);
+    let sent = h.sent(h.holders.last());
+    assert!(sent[0].contains("Shipped."), "{}", sent[0]);
+    assert!(!sent[0].contains("Green."), "{}", sent[0]);
+    assert_eq!(after_note(&sent[0]), "Lint it");
+    let items = h.items(agent).await;
+    let marker = items
+        .iter()
+        .find(|item| matches!(item.body, ItemBody::Rewind { .. }));
+    assert_eq!(marker.unwrap().status, ItemStatus::Completed);
+}
+
+#[tokio::test]
+async fn a_codex_agent_goes_on_in_the_copy_of_its_thread() {
+    let mut h = Harness::new();
+    let (agent, server) = h.start_codex("thread-1").await;
+    let mut items = turn(agent, "t1", "Ship it", "Shipped.");
+    items.extend(turn(agent, "t2", "And the docs", "Written."));
+    h.lived(agent, server, items, Activity::Idle).await;
+
+    h.codex_goes_back(agent, server, "t2", "t1").await;
+    assert_eq!(h.reads(agent).await, ["t1", "r-t1", BACK]);
+    let stored = h.stored(agent);
+    assert_eq!(stored.vendor_session, "thread-2");
+    assert_eq!(stored.rewinds.left[0].vendor_session, "thread-1");
+    assert_eq!(h.send(agent, "Another way").await, ActionOutcome::Done);
+    let sent = h.sent(server);
+    assert_eq!(after_note(sent.last().unwrap()), "Another way");
+
+    // The old thread's news no longer counts.
+    let late = Say {
+        agents: vec![Agent {
+            vendor_session_id: Some("thread-1".into()),
+            ..h.reported(agent, Activity::Busy)
+        }],
+        ..Say::default()
+    };
+    h.say(server, &late).await;
+    assert_eq!(h.activity(agent), Activity::Idle);
+}
+
+#[tokio::test]
+async fn a_codex_thread_that_cant_be_copied_stays_the_agents() {
+    let mut h = Harness::new();
+    let (agent, server) = h.start_codex("thread-1").await;
+    let mut items = turn(agent, "t1", "Ship it", "Shipped.");
+    items.extend(turn(agent, "t2", "And the docs", "Written."));
+    h.lived(agent, server, items, Activity::Idle).await;
+    let key = IdempotencyKey::generate();
+    h.phone.send(rewind(agent, "t2")(key));
+    h.logged(&format!("fork thread-1 after t1 {key}")).await;
+    let refusal = ActionOutcome::Refused {
+        reason: "no such turn".into(),
+    };
+    let say = Say {
+        results: vec![(key, refusal.clone())],
+        ..Say::default()
+    };
+    h.say(server, &say).await;
+    assert_eq!(h.phone.result(key).await, refusal);
+    assert_eq!(h.reads(agent).await, ["t1", "r-t1", "t2", "r-t2"]);
+    let stored = h.stored(agent);
+    assert_eq!(stored.vendor_session, "thread-1");
+    assert!(stored.rewinds.is_empty());
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    assert_eq!(h.sent(server).last().unwrap(), "Go on");
+}
+
+#[tokio::test]
+async fn an_agent_in_a_container_goes_back_there() {
+    let mut h = Harness::on(restarts::server());
+    let workspace = h.container(None);
+    let (agent, session) = h.start_boxed_claude(None).await;
+    h.lived_in_guest(agent, session).await;
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let cwd = h.stored(agent).cwd.to_string_lossy().into_owned();
+    assert_eq!(h.vendors.forks()[0].cwd, cwd);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+
+    h.fakes.places.down(workspace, "the container stopped");
+    eventually("the link going down", || {
+        matches!(h.agent(agent).link, AgentLink::Down { .. })
+            || h.activity(agent) == Activity::NotAccessible
+    })
+    .await;
+    // Nothing has to be copied to start over.
+    let outcome = h.act(rewind(agent, "claude:u1")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+}
+
+#[tokio::test]
+async fn a_search_no_longer_finds_what_went() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    assert_eq!(h.searches("docs").await, ["claude:u2"]);
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert!(h.searches("docs").await.is_empty());
+    assert_eq!(h.searches("rework").await, ["claude:u1"]);
+    h.restart().await;
+    assert_eq!(h.reads(agent).await.len(), 3);
+    assert!(h.searches("docs").await.is_empty());
+}
+
+#[tokio::test]
+async fn commands_you_ran_go_with_it_unless_they_still_run() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let terminal = maxhq_protocol::ids::TerminalId::generate();
+    let ended = h.wrote(agent, terminal, 1, "make test", false).await;
+    h.block_ended(agent, terminal, 1, Timestamp::now(), "ok");
+    eventually("the command ending", || {
+        h.session_card(agent, &ended).status == ItemStatus::Completed
+    })
+    .await;
+    h.clock.advance(Duration::from_secs(1));
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+
+    // The next one starts a card of its own, and one that runs stays.
+    h.clock.advance(Duration::from_secs(1));
+    let runs = h.wrote(agent, terminal, 2, "npm run dev", false).await;
+    assert_ne!(runs, ended);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK, &runs.0]);
+    h.clock.advance(Duration::from_secs(1));
+    let outcome = h.act(rewind(agent, "claude:u1")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.reads(agent).await, [&runs.0, BACK]);
+    h.restart().await;
+    assert_eq!(h.reads(agent).await, [&runs.0, BACK]);
+}
+
+#[tokio::test]
+async fn a_quote_of_what_went_says_the_agent_went_back() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let (reader, other) = h.start_claude(None).await;
+    let quote = InlineRef::Quote {
+        agent,
+        agent_title: "docs".into(),
+        item: ItemId("r2".into()),
+        text: "Done too.".into(),
+        position: 0,
+        source: QuoteSource::Reply,
+        from: None,
+    };
+    let text = format!("See {}", maxhq_protocol::context::REF_MARK);
+    let items = vec![asked(reader, "claude:q1", &text, vec![quote])];
+    h.lived(reader, other, items, Activity::Idle).await;
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let item = Some("r2".to_owned());
+    let say = Say {
+        reads: vec![(
+            "quoted".into(),
+            reader,
+            agent.to_string(),
+            None,
+            item,
+            None,
+            None,
+        )],
+        ..Say::default()
+    };
+    h.say(other, &say).await;
+    let answered =
+        |h: &Harness| (h.vendors.log().into_iter()).find(|entry| entry.starts_with("tool quoted"));
+    eventually("the read", || answered(&h).is_some()).await;
+    let answer = answered(&h).unwrap();
+    assert!(answer.contains("took the agent back"), "{answer}");
+}
+
+#[tokio::test]
+async fn an_old_cli_that_outlived_maxd_ends_at_the_next_start() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    h.holders.linger_on_stop();
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert!(!h.holders.exited(session));
+    h.restart().await;
+    eventually("the old CLI ending", || !h.holders.ends(session).is_empty()).await;
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+    assert!(h.agent(agent).asleep);
+}
