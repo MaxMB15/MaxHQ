@@ -27,14 +27,13 @@ fn runs(file: &Path, exe: &Path) {
     fs::write(file, plist(exe, "/usr/bin", Path::new("/tmp/log"))).unwrap();
 }
 
-const BUILD: &str = "home/.local/lib/maxhq/versions/0123456789abcdef/maxd";
-
 #[cfg(unix)]
 #[test]
 fn it_says_which_service_runs_this_maxd() {
     let dir = TempDir::new();
     let (root, home) = (dir.path(), dir.path().join("home"));
-    let exe = program(&dir, BUILD);
+    let build = "home/.local/lib/maxhq/versions/0123456789abcdef/maxd";
+    let exe = program(&dir, build);
     let told = || service(root, &home, 501, &exe);
     assert_eq!(told(), None, "no service runs it");
 
