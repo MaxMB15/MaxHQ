@@ -46,6 +46,19 @@ export const moveAllowedHint = (): string =>
 	);
 
 /**
+ * Where one counts, for its row. One given while the agent ran on the device
+ * that runs MaxHQ counts only there, and one given elsewhere only from there,
+ * to what the card showed.
+ */
+export const moveAllowedWhere = ({ home, right }: MoveAllowed): string => {
+	const on = right.bounds?.on ?? home;
+	if (right.agent.device !== on) return t("Counts again once it's back where you allowed it");
+	return right.bounds
+		? t("From where it runs now, to the folder and account you saw")
+		: t("It may move itself there");
+};
+
+/**
  * Takes one back, and says why it didn't go in a sentence for an error
  * line, or gives null once it did.
  */

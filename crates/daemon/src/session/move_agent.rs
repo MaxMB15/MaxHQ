@@ -22,7 +22,7 @@ use maxhq_core::tools::agents::MAX_LIST;
 use maxhq_core::{inbox, names};
 use maxhq_protocol::agents::{
     Actor, AgentAt, AgentMoveStep, Arrival, Departure, MoveCheck, MoveRight, MoveTo, Moved,
-    Permission, ToolAnswer,
+    OwnMove, Permission, ToolAnswer,
 };
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId, ProjectId};
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, ClientMessage};
@@ -40,9 +40,11 @@ use super::held::{internal_key, Handoff};
 use super::idem::{Outcome, Seen};
 use super::inbox::Busy;
 use super::lookups::Take;
+use super::move_away::{Away, AwayLooked, Finished};
 use super::move_room::Tools;
-use super::move_self::{Carry, OwnLooked, Went};
+use super::move_self::{Carry, Leaving, OwnLooked, Went};
 use super::move_tool::{Asking, Looked};
+use super::move_via_home::{HomeLet, Poll};
 use super::requests::usable_folder;
 use super::{refused, stopping, Input, Manager, Sessions};
 use crate::agents::{PeerCalls, Unreachable};
@@ -55,6 +57,12 @@ pub(super) type Done = oneshot::Sender<ActionOutcome>;
 /// What a device other than the one that runs the MaxHQ app answers a
 /// move with.
 pub(super) const NOT_HOME: &str = "Only the device that runs the MaxHQ app moves agents.";
+
+/// What a move of an agent that's moving answers.
+const MOVING_ALREADY: &str = "That agent is moving already.";
+
+/// What an agent that asked to move reads when you move it yourself.
+const MOVED_BY_HAND: &str = "The user moves you themselves, so this ask is off.";
 
 /// What a move to the device the agent is on answers.
 pub(super) const ALREADY_THERE: &str = "The agent is on that device already.";
@@ -83,12 +91,20 @@ pub(super) struct Moves {
     pub(super) carry: HashMap<AgentId, Carry>,
     /// Where you let agents move without asking, as this device keeps it.
     pub(super) rights: Vec<MoveRight>,
+    /// The moves of agents here that the device that runs the MaxHQ app let
+    /// go, and when to ask it how each stands.
+    pub(super) polls: HashMap<AgentId, Poll>,
+    /// The moves agents on other devices ask for themselves, when this
+    /// device runs the MaxHQ app.
+    pub(super) away: Away,
 }
 
 impl Moves {
-    /// When the next card nobody answers runs out.
+    /// When the next card nobody answers runs out, or a move of an agent
+    /// elsewhere is gone on with.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        self.asking.iter().map(|asking| asking.until).min()
+        let cards = self.asking.iter().map(|asking| asking.until);
+        cards.chain(self.away.deadline()).min()
     }
 }
 
@@ -160,6 +176,29 @@ pub(super) enum Later {
         lead: AgentId,
         outcome: ActionOutcome,
     },
+    /// The device that runs the MaxHQ app said whether an agent here may
+    /// move itself.
+    HomeLet(Box<HomeLet>),
+    /// It said how the move of `lead` that `key` names stands, or why it
+    /// said nothing.
+    HomeSaid {
+        lead: AgentId,
+        key: IdempotencyKey,
+        said: Result<ActionOutcome, String>,
+    },
+    /// An agent on another device asks to move itself, or its device says
+    /// something about that.
+    Away {
+        at: AgentAt,
+        ask: OwnMove,
+        done: Done,
+    },
+    /// The device such an agent goes to said what it could.
+    AwayLooked(Box<AwayLooked>),
+    /// The move of such an agent ended, or the new one is there.
+    AwayRan { at: AgentAt, went: Went },
+    /// One try at having the new one carry on ended.
+    AwayFinished { at: AgentAt, said: Finished },
     /// A move this device ran ended, with the new agent or why not.
     Ran {
         key: IdempotencyKey,
@@ -227,12 +266,18 @@ impl Manager {
         if from == to.device {
             return Some(refused(ALREADY_THERE));
         }
-        if !self.moves.moving.insert(agent) {
-            return Some(refused("That agent is moving already."));
+        let at = AgentAt {
+            device: from,
+            agent,
+        };
+        if self.away_runs(at) || !self.moves.moving.insert(agent) {
+            return Some(refused(MOVING_ALREADY));
         }
         // You chose where it goes, so a move of its own gives way.
         if from == home {
             self.forget_plan(agent);
+        } else {
+            self.call_off_away(at, None, MOVED_BY_HAND);
         }
         let project = (from == home).then(|| self.project_of(agent)).flatten();
         let along = self.takes_along(agent, from, &to);
@@ -341,6 +386,12 @@ impl Manager {
             }
             Later::OwnRan { lead, to, went } => self.own_ran(lead, to, went),
             Later::Carried { lead, outcome } => self.carried(lead, &outcome),
+            Later::HomeLet(heard) => self.home_let(*heard),
+            Later::HomeSaid { lead, key, said } => self.home_said(lead, key, said),
+            Later::Away { at, ask, done } => self.away_move(at, ask, done),
+            Later::AwayLooked(looked) => self.away_looked(*looked),
+            Later::AwayRan { at, went } => self.away_ran(at, went),
+            Later::AwayFinished { at, said } => self.away_finished(at, said),
             Later::Located {
                 to,
                 project,
@@ -445,7 +496,20 @@ impl Manager {
                     });
                 });
             }
-            AgentMoveStep::Leave { agent, stop } => self.leave_device(agent, stop, done),
+            AgentMoveStep::Leave {
+                agent,
+                own: Some(key),
+                ..
+            } => self.leave_via_home(agent, key, done),
+            AgentMoveStep::Leave {
+                agent,
+                stop,
+                own: None,
+            } => {
+                // You chose where it goes, so a move of its own gives way.
+                self.forget_plan(agent);
+                self.leave_device(agent, stop, done);
+            }
             AgentMoveStep::Arrive { arrival } => self.arrive_here(from, arrival, done),
             AgentMoveStep::Settle { agent, to, revoke } => {
                 let _ = done.send(self.settle_moved(from, agent, to, &revoke));
@@ -588,6 +652,9 @@ impl Manager {
         if let Some(outcome) = self.kept_from_leaving(agent, stop) {
             let _ = done.send(outcome);
             return;
+        }
+        if let Some(held) = self.held.get_mut(&agent) {
+            held.went_on = false;
         }
         let key = internal_key();
         // The stop may finish at once, so the step waits for it first.
@@ -780,8 +847,9 @@ impl Manager {
     }
 
     /// Marks an agent that left moved to `to`, settles it, and takes back
-    /// the permissions of the tasks that left with it.
-    fn settle_moved(
+    /// the permissions of the tasks that left with it. It may hear so more
+    /// than once, and one that went on here after all isn't marked.
+    pub(super) fn settle_moved(
         &mut self,
         from: DeviceId,
         agent: AgentId,
@@ -791,19 +859,28 @@ impl Manager {
         let Some(held) = self.held.get_mut(&agent) else {
             return ActionOutcome::UnknownAgent;
         };
-        held.moved.get_or_insert_with(Box::default).to = Some(to);
-        self.agent_tools.notes.remove(&agent);
-        self.save(agent);
-        self.publish(agent);
-        // It stopped when it left, so nothing it does keeps it from
-        // settling.
-        let settled = inbox::apply(
-            &self.hub.inbox(agent),
-            &InboxChange::Settle,
-            self.clock.wall(),
-        );
-        self.write_inbox(agent, settled);
-        self.stop_settled(agent);
+        if held.moved.as_ref().is_none_or(|moved| moved.to != Some(to)) {
+            if held.went_on {
+                return refused(WENT_ON);
+            }
+            held.moved.get_or_insert_with(Box::default).to = Some(to);
+            if matches!(held.leaving, Some(Leaving::ViaHome { .. })) {
+                held.leaving = None;
+                self.moves.polls.remove(&agent);
+            }
+            self.agent_tools.notes.remove(&agent);
+            self.save(agent);
+            self.publish(agent);
+            // It stopped when it left, so nothing it does keeps it from
+            // settling.
+            let settled = inbox::apply(
+                &self.hub.inbox(agent),
+                &InboxChange::Settle,
+                self.clock.wall(),
+            );
+            self.write_inbox(agent, settled);
+            self.stop_settled(agent);
+        }
         for id in revoke {
             let ours = self
                 .agent_tools
@@ -837,6 +914,9 @@ impl Manager {
     }
 }
 
+/// What a device answers when an agent that left went on there after all.
+const WENT_ON: &str = "The agent went on working there, since nothing was heard of its move.";
+
 /// What a device answers when the account a move names isn't there.
 const NO_ACCOUNT: &str = "That account isn't on that device.";
 
@@ -855,14 +935,23 @@ pub(super) struct Mover {
 }
 
 impl Mover {
-    /// What `device` answers a step with.
+    /// What `device` answers a step with. One that can't be reached counts
+    /// as refusing it.
     pub(super) async fn step(&self, device: DeviceId, step: AgentMoveStep) -> ActionOutcome {
+        self.try_step(device, step)
+            .await
+            .unwrap_or_else(|Unreachable(reason)| refused(reason))
+    }
+
+    /// The same, telling a device that refuses from one that can't be
+    /// reached.
+    pub(super) async fn try_step(
+        &self,
+        device: DeviceId,
+        step: AgentMoveStep,
+    ) -> Result<ActionOutcome, Unreachable> {
         if device != self.here {
-            return self
-                .peers
-                .move_step(device, step)
-                .await
-                .unwrap_or_else(|Unreachable(reason)| refused(reason));
+            return self.peers.move_step(device, step).await;
         }
         let (done, answer) = oneshot::channel();
         let later = Later::Step {
@@ -871,9 +960,9 @@ impl Mover {
             done,
         };
         if self.tx.send(Input::Move(Box::new(later))).is_err() {
-            return refused(stopping().text);
+            return Ok(refused(stopping().text));
         }
-        answer.await.unwrap_or_else(|_| refused(stopping().text))
+        Ok(answer.await.unwrap_or_else(|_| refused(stopping().text)))
     }
 
     /// This device.
@@ -912,7 +1001,12 @@ impl Mover {
             ActionOutcome::Checked { .. } => {}
             other => return refused(failure(&other)),
         }
-        let departure = match self.step(from, AgentMoveStep::Leave { agent, stop }).await {
+        let leave = AgentMoveStep::Leave {
+            agent,
+            stop,
+            own: None,
+        };
+        let departure = match self.step(from, leave).await {
             ActionOutcome::Departed { departure } => departure,
             other => return refused(failure(&other)),
         };

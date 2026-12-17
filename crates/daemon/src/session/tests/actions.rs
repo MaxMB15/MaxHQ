@@ -688,6 +688,7 @@ fn an_older_client_sees_an_action_as_a_question_it_can_answer() {
         created_at: Timestamp(1),
         expires_at: None,
         action: None,
+        away: None,
     };
     event.for_protocol(88);
     assert_eq!(event.kind, AttentionKind::Question);

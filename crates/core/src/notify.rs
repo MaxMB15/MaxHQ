@@ -830,6 +830,20 @@ pub fn gate_agent(gate: RunGateId) -> AgentId {
     AgentId(gate.0)
 }
 
+/// The notification that an agent on another device asks you something this
+/// device decides about: `title` is the agent's name, as the card shows it,
+/// and `from` the name of its device. A click opens the agent.
+pub fn away_notice(event: &AttentionEvent, title: &str, from: &str) -> Notification {
+    Notification {
+        id: Alert::NeedsInput(event.id).id(event.agent),
+        agent: event.agent,
+        title: show_hidden(title),
+        subtitle: Some(show_hidden(from)),
+        body: show_hidden(event.summary.trim()),
+        sound: true,
+    }
+}
+
 /// The ID of a gate's notification.
 fn gate_notice_id(gate: RunGateId) -> String {
     format!("run-gate:{gate}")
@@ -1163,6 +1177,7 @@ mod tests {
             created_at: Timestamp(3),
             expires_at: None,
             action: None,
+            away: None,
         };
         (
             id,
@@ -1272,6 +1287,7 @@ mod tests {
                 item: ItemId(format!("maxhq-action-{name}")),
                 checking: None,
             })),
+            away: None,
         };
         (
             id,
@@ -1625,6 +1641,7 @@ mod tests {
                 created_at: Timestamp(3),
                 expires_at: Some(Timestamp(600_003)),
                 action: None,
+                away: None,
             }),
         }]);
         // maxd shows the agent needing you while the card holds its call.

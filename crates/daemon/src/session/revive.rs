@@ -1543,6 +1543,7 @@ impl Manager {
             created_at: self.clock.wall(),
             expires_at: None,
             action: None,
+            away: None,
         };
         self.attention.insert(
             id,

@@ -396,6 +396,12 @@ fn deliver_from(
         .then(|| render_history(&selected.messages, &selected.context))
 }
 
+/// Whether the summary another device sent for a moved agent is longer than
+/// any it could have made, so it isn't one.
+pub fn oversized(brief: &str) -> bool {
+    u64::try_from(brief.len()).unwrap_or(u64::MAX) > BYTE_CAP
+}
+
 /// Whether a history made earlier still fits `budget`.
 pub fn fits(history: &str, budget: u64) -> bool {
     json_len(&Value::from(history)) <= budget

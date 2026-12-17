@@ -845,6 +845,16 @@ pub struct MoveAsk {
     /// asking from then on, by its label, when the card offers it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub always: Option<String>,
+    /// Set when another device asks this for an agent it runs: its name,
+    /// its mode, what stays behind and the summary the new agent starts
+    /// from are that device's word, which nothing can check. Since
+    /// [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unproven: bool,
+    /// Whether it goes to the device that runs the MaxHQ app. Set only with
+    /// `unproven`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub comes_home: bool,
 }
 
 /// An agent asking for access its grant doesn't give, or asking without a

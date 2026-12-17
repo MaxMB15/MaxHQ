@@ -11,7 +11,9 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { StyleSheet, Text, View } from "react-native";
 
+import { movePause } from "@maxhq/shared/agent-access/move-card";
 import type { AttentionAnswer, MoveAsk, Question } from "@maxhq/shared/bindings";
+import { useShownFor } from "@maxhq/shared/lib/shown-for";
 
 import { color, size } from "../../theme";
 import { AskButtons } from "./AskButtons";
@@ -34,9 +36,11 @@ export const MoveBlock = ({
 }) => {
 	const { t } = useI18n();
 	const { card, buttons, held } = moveShown(ask, question, mayChangeAccess);
+	const open = useShownFor(movePause(ask));
 	return (
 		<View style={styles.block}>
 			<Text style={styles.what}>{card.what}</Text>
+			{card.trust ? <Text style={styles.warning}>{card.trust}</Text> : null}
 			{card.wall ? <Text style={styles.what}>{card.wall}</Text> : null}
 			{card.warnings.map((line) => (
 				<Text key={line} style={styles.warning}>
@@ -53,7 +57,7 @@ export const MoveBlock = ({
 				buttons={buttons}
 				held={held}
 				heldNote={ask.always ? undefined : t("This phone can't start it in that mode.")}
-				busy={busy}
+				busy={busy || !open}
 				onSubmit={onSubmit}
 			/>
 			{buttons.some((button) => button.key === "always") ? (

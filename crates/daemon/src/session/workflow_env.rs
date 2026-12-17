@@ -221,6 +221,7 @@ impl Manager {
             created_at: now,
             expires_at: None,
             action: None,
+            away: None,
         };
         let choice = |label: &str, description: &str| QuestionOption {
             label: label.to_owned(),

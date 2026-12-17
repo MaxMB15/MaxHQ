@@ -16,8 +16,8 @@ use std::pin::Pin;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use maxhq_protocol::agents::{AgentMoveStep, McpCommand, PeerCall, PeerWake, ToolAnswer};
-use maxhq_protocol::ids::{DeviceId, KeyId, PermissionId};
+use maxhq_protocol::agents::{AgentMoveStep, McpCommand, OwnMove, PeerCall, PeerWake, ToolAnswer};
+use maxhq_protocol::ids::{AgentId, DeviceId, KeyId, PermissionId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::Secret;
 use ring::digest::{digest, SHA256};
@@ -38,6 +38,10 @@ pub const KEYS_DIR: &str = "keys";
 /// The folder under [`KEYS_DIR`] that holds agent session keys, apart
 /// from the access keys you mint.
 pub const AGENT_KEYS_DIR: &str = "agents";
+
+/// What a device answers a request it can't read, from a newer `maxd`. An
+/// older one answers the same words, so they tell that it's older.
+pub const TOO_OLD: &str = "This maxd is too old for that; update it.";
 
 /// Why a call to another device didn't get there.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -81,6 +85,16 @@ pub trait PeerCalls: Send + Sync {
 
     /// Asks `device` for a step of moving an agent.
     fn move_step(&self, _device: DeviceId, _step: AgentMoveStep) -> Stepped<'_> {
+        Box::pin(async {
+            Err(Unreachable(
+                "MaxHQ can't reach other devices from here yet.".into(),
+            ))
+        })
+    }
+
+    /// Tells `device`, which runs the MaxHQ app, something about a move its
+    /// caller's `agent` asks for itself.
+    fn own_move(&self, _device: DeviceId, _agent: AgentId, _ask: OwnMove) -> Stepped<'_> {
         Box::pin(async {
             Err(Unreachable(
                 "MaxHQ can't reach other devices from here yet.".into(),

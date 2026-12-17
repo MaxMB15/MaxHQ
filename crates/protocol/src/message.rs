@@ -4055,13 +4055,24 @@ pub const TURN_ENDS_SINCE: u32 = 107;
 /// Since protocol 108.
 pub const GITLAB_EVENTS_SINCE: u32 = 108;
 
+/// The first protocol whose `maxd` lets an agent on another device than the
+/// one that runs the MaxHQ app ask to move itself. Its device passes the ask
+/// on with [`crate::agents::PeerRequest::OwnMove`], and the device that runs
+/// the app checks, asks you with an
+/// [`crate::attention::AttentionEvent::away`] and runs the move. It also
+/// adds [`crate::agents::MoveRight::bounds`] and the key in
+/// [`crate::agents::AgentMoveStep::Leave`]. An older `maxd` on the device
+/// that runs the app refuses the ask, and the agent reads that you can move
+/// it yourself.
+pub const MOVE_FROM_ELSEWHERE_SINCE: u32 = 109;
+
 /// The first protocol whose `maxd` makes container workspaces for GitLab
 /// projects: it takes [`ClientMessage::SetForgeProjectToken`], publishes
 /// [`crate::model::CredentialKind::GitlabProject`] and keeps
 /// [`crate::model::DeviceSettings::gitlab_containers`]. An older client
 /// drops those credentials, and the app sends the message and the setting
-/// to no older `maxd`. Since protocol 109.
-pub const CONTAINER_TOKENS_SINCE: u32 = 109;
+/// to no older `maxd`. Since protocol 110.
+pub const CONTAINER_TOKENS_SINCE: u32 = 110;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

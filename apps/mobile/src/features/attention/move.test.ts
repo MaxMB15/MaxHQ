@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { MoveAsk, Question } from "@maxhq/shared/bindings";
 
 import { moveShown } from "./move";
-import { promptOfItem } from "./prompt";
+import { promptOfEvent, promptOfItem, promptWithoutCard } from "./prompt";
 
 const ALWAYS = "Always allow this agent to move to devbox";
 
@@ -89,5 +89,59 @@ describe("moveShown", () => {
 			undefined
 		);
 		expect(prompt.title).toBe("Site search wants to move to devbox");
+	});
+
+	it("leaves Approve off for a mode only another device says the agent runs in", () => {
+		const elsewhere: MoveAsk = {
+			...ask,
+			from: "devbox",
+			to: "Mac",
+			mode: "auto",
+			always: undefined,
+			unproven: true,
+			comes_home: true,
+		};
+		const asked = question(elsewhere, ["Approve", "Decline"]);
+		const shown = moveShown(elsewhere, asked, false);
+		expect(shown.held).toBe(true);
+		expect(shown.buttons.map((b) => b.key)).toEqual(["decline"]);
+		expect(moveShown(elsewhere, asked, true).buttons).toHaveLength(2);
+		const careful: MoveAsk = { ...elsewhere, mode: "ask" };
+		expect(moveShown(careful, asked, false).buttons).toHaveLength(2);
+	});
+
+	it("shows a question about an agent elsewhere on the agent's screen, and its line in the inbox", () => {
+		const elsewhere: MoveAsk = {
+			...ask,
+			from: "devbox",
+			to: "Mac",
+			always: undefined,
+			unproven: true,
+			comes_home: true,
+		};
+		const event = {
+			id: "e1",
+			agent: "lead",
+			kind: "question" as const,
+			summary: 'Move "Site search" from devbox to Mac?',
+			options: [],
+			accepts_text: false,
+			created_at: 5,
+			expires_at: null,
+			away: {
+				home: "mac",
+				device: "devbox",
+				question: question(elsewhere, ["Approve", "Decline"]),
+			},
+		};
+		const full = promptWithoutCard(event);
+		expect(full.title).toBe('"Site search" on devbox wants to move to Mac');
+		expect(full.attention).toBe("e1");
+		expect(full.questions).toHaveLength(1);
+		const line = promptOfEvent(event);
+		expect(line.title).toBe(event.summary);
+		expect(line.questions).toEqual([]);
+		const own = { ...event, away: undefined };
+		expect(promptWithoutCard(own)).toEqual(promptOfEvent(own));
 	});
 });

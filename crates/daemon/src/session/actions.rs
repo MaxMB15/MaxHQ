@@ -169,6 +169,7 @@ impl Kept {
                 item: self.item.clone(),
                 checking: self.checking.clone(),
             })),
+            away: None,
         }
     }
 

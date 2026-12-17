@@ -8,7 +8,8 @@
 // composer, or one that opens the agent it moved to, and a local ACP agent
 // that needs a sign-in gets its sign-in card there. So does a folder still
 // cloning or missing files a copy brought, and a notice while this Mac's
-// maxd, which runs it, can't be reached. A local agent shows Loading model
+// maxd, which runs it, can't be reached. A question this Mac asks about an
+// agent elsewhere, as whether it may move, sits there too. A local agent shows Loading model
 // there while its model loads, and one in a worktree of its own the setup
 // command that runs first. A file dropped or pasted on an answer field
 // goes to the composer. It fills its parent and scrolls on its own, and any
@@ -34,6 +35,7 @@ import { isRemoteDevice, PortOffers } from "@/ports";
 import { TerminalDrawer } from "@/terminal/drawer";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { subAgentLead, useKeepSubAgent } from "@maxhq/shared/agent-view/finished";
+import { AwayAskCard } from "./away-ask";
 import { CloneBanner } from "./clone-banner";
 import { FindBar } from "./find/bar";
 import { FindProvider } from "@maxhq/shared/agent-view/find-context";
@@ -174,6 +176,9 @@ export const AgentView = ({
 					<FindBar find={find} />
 				</div>
 				<TimelineQuotes agent={agent} viewport={scroller} store={timeline.store} />
+				<RowProvider value={row}>
+					<AwayAskCard agent={agent.id} />
+				</RowProvider>
 				<CloneBanner workspace={agent.workspace} className="shrink-0 px-7 pb-2" />
 				{observed ? <OutsideBanner agent={agent} /> : null}
 				{movedAway(agent) ? (
