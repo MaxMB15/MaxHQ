@@ -3,10 +3,23 @@
 
 // What an agent's checkout holds in the sample build: a branch with a
 // changed file, a new one, one that moved, one that's gone and a picture.
-// Every agent shows the same checkout. The branch comparison adds a file
-// the branch committed before.
+// Every agent shows the same checkout, but one whose checkout also has a
+// long file with wide lines, and one whose repository names git settings
+// you have to agree to first. The branch comparison adds a file the branch
+// committed before.
 
-import type { ChangedFile, ChangedPatch, ChangesAsk, ChangesRead } from "../bindings";
+import type { AgentId, ChangedFile, ChangedPatch, ChangesAsk, ChangesRead } from "../bindings";
+
+/** The sample agent whose checkout has a long file with wide lines. */
+export const LONG_CHANGES_AGENT: AgentId = "agent-cursor-seek";
+/** The sample agent whose repository's own git settings need your yes. */
+export const UNTRUSTED_AGENT: AgentId = "agent-stop-times";
+
+/** The settings it names, and what stands for your yes to them. */
+const UNTRUSTED = {
+	settings: ["core.fsmonitor = ./scripts/watch.sh", "diff.lockfile.textconv = ./scripts/lock.sh"],
+	token: "sample-trust",
+};
 
 type Seed = { readonly file: ChangedFile; readonly body: string | null; readonly committed?: true };
 
@@ -119,6 +132,50 @@ const SEEDS: readonly Seed[] = [
 	},
 ];
 
+const LONG_PATH = "src/player/thumbnails.ts";
+
+// Several hunks in a long file: each swaps a few short lines for many, and
+// every ninth new line is far wider than a phone.
+const longSeed = (): Seed => {
+	const added = [130, 40, 60, 25, 45];
+	const removed = 6;
+	const context = ["", "// The next group of thumbnails.", ""];
+	let before = 20;
+	let after = 20;
+	const hunks = added.flatMap((count, group) => {
+		const old = context.length * 2 + removed;
+		const now = context.length * 2 + count;
+		const head = `@@ -${before},${old} +${after},${now} @@ export const group${group} = () => {`;
+		before += old + 80;
+		after += now + 80;
+		return [
+			head,
+			...context.map((line) => ` ${line}`),
+			...Array.from({ length: removed }, (_, i) => `-\tdraw(old[${i}]);`),
+			...Array.from({ length: count }, (_, i) =>
+				i % 9 === 8
+					? `+\tconst frame${i} = await decode(video, { at: ${i} * STEP, width: 320, height: 180, fit: "cover", quality: 0.8, signal: controller.signal, label: "line ${i + 1} of ${count}" });`
+					: `+\tdraw(frames[${i}], ${i} * WIDTH); // line ${i + 1} of ${count}`
+			),
+			...context.map((line) => ` ${line}`),
+		];
+	});
+	return {
+		file: file(LONG_PATH, {
+			additions: added.reduce((sum, count) => sum + count, 0),
+			deletions: removed * added.length,
+		}),
+		body: [
+			"index 2b3c4d5..6e7f8a9 100644",
+			`--- a/${LONG_PATH}`,
+			`+++ b/${LONG_PATH}`,
+			...hunks,
+		].join("\n"),
+	};
+};
+
+const LONG_SEEDS: readonly Seed[] = [...SEEDS, longSeed()];
+
 const patchOf = (seed: Seed): ChangedPatch => {
 	const { path, from } = seed.file;
 	if (seed.body === null) return { path, patch: null, missing: "binary" };
@@ -126,10 +183,14 @@ const patchOf = (seed: Seed): ChangedPatch => {
 	return { path, patch: `${header}\n${seed.body}\n`, missing: null };
 };
 
-/** Reads the sample checkout the way a device reads a real one. */
-export const readMockChanges = (ask: ChangesAsk): ChangesRead => {
+/** Reads the sample checkout of `agent` the way a device reads a real one. */
+export const readMockChanges = (ask: ChangesAsk, agent?: AgentId): ChangesRead => {
+	if (agent === UNTRUSTED_AGENT && ask.trusted !== UNTRUSTED.token)
+		return { kind: "needs_trust", ...UNTRUSTED };
 	const branch = ask.of.kind === "branch";
-	const seeds = SEEDS.filter((seed) => branch || !seed.committed);
+	const seeds = (agent === LONG_CHANGES_AGENT ? LONG_SEEDS : SEEDS).filter(
+		(seed) => branch || !seed.committed
+	);
 	if (ask.part.kind === "patches") {
 		return {
 			kind: "patches",

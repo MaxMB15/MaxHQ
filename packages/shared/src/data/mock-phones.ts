@@ -6,7 +6,7 @@
 // switch off. A pairing shows a code that's only its corner squares, and
 // the addresses for the phone live in memory.
 
-import type { DeviceId, NetworkAccessSettings, PhoneDevice } from "../bindings";
+import type { DeviceId, NetworkAccessSettings, PhoneDevice, PhoneId } from "../bindings";
 import type { Entity } from "../fleet/wire";
 import { DEFAULT_PORT } from "../settings/network-access";
 import { DEVBOX, MAC } from "./mock-view";
@@ -32,10 +32,13 @@ export const mockNetworkAccess = (
 	};
 };
 
+/** The sample phone's ID. */
+export const SAMPLE_PHONE: PhoneId = "phone-sample";
+
 /** The sample phone, paired with devbox three days before `now`. */
 export const mockPhone = (now: number): Entity => ({
 	entity: "phone",
-	id: "phone-sample",
+	id: SAMPLE_PHONE,
 	device: DEVBOX,
 	name: "iPhone",
 	ssh_public: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGV4YW1wbGUtcGhvbmUta2V5LWZvci10ZXN0cw",
