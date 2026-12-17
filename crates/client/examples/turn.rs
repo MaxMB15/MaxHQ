@@ -79,6 +79,7 @@ async fn main() {
     };
 
     let spec = AgentSpec {
+        worktree: None,
         vendor: args.vendor,
         account,
         place: AgentPlace::Folder {

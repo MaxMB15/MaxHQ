@@ -588,6 +588,7 @@ mod tests {
                     workflow_env: true,
                     memory_soft: None,
                     workflow_env_allowed: None,
+                    worktrees: Default::default(),
                 }),
             },
         ]);
@@ -638,6 +639,7 @@ mod tests {
                 local: None,
                 usage: None,
                 update: None,
+                worktree: None,
             }),
         }]);
         ports.report(world.container, vec![cli, port(3000, Some("a"))]);

@@ -113,6 +113,9 @@ impl Manager {
         if held.guest.is_some() {
             return Err(IN_GUEST);
         }
+        if self.worktree_went(agent) {
+            return Err(super::worktrees::WENT);
+        }
         Ok(held.cwd.clone())
     }
 
@@ -120,6 +123,8 @@ impl Manager {
     pub(super) fn run_note(&mut self, note: RunNote) {
         match note {
             RunNote::Opened { key, agent, result } => {
+                let opened = result.as_ref().map(|terminal| terminal.id);
+                self.setup_opened(key, opened.map_err(String::as_str));
                 let outcome = match result {
                     Err(reason) => refused(reason),
                     Ok(terminal) if !self.held.contains_key(&agent) => {
@@ -146,6 +151,7 @@ impl Manager {
                     end_run(item, exit.as_ref(), stopped);
                 });
                 self.terminals.release(terminal);
+                self.setup_ended(agent, terminal, exit.as_ref().and_then(|exit| exit.code));
             }
             RunNote::Moved { agent, terminal } => {
                 self.change_run(agent, terminal, |item| {

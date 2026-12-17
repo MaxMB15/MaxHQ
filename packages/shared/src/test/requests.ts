@@ -195,6 +195,11 @@ export const ACTIONS: Case[] = [
 	],
 	["deleteAgent", (s) => s.deleteAgent("agent-1"), { kind: "delete_agent", agent: "agent-1" }],
 	[
+		"deleteAgent",
+		(s) => s.deleteAgent("agent-1", true),
+		{ kind: "delete_agent", agent: "agent-1", worktree: true },
+	],
+	[
 		"moveAgent",
 		(s) => s.moveAgent("device-1", "agent-1", "device-2", MOVE_TO, true),
 		{
@@ -256,6 +261,17 @@ export const ACTIONS: Case[] = [
 		"deleteWorkspace",
 		(s) => s.deleteWorkspace("workspace-1", true),
 		{ kind: "delete_workspace", workspace: "workspace-1", discard_unpushed: true },
+	],
+	[
+		"setProjectWorktrees",
+		(s) =>
+			s.setProjectWorktrees("dev-1", "project-1", { copy: [".env"], setup: "pnpm install" }),
+		{
+			kind: "set_project_worktrees",
+			device: "dev-1",
+			project: "project-1",
+			worktrees: { copy: [".env"], setup: "pnpm install" },
+		},
 	],
 	[
 		"setProjectSettings",

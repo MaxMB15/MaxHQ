@@ -289,6 +289,10 @@ pub fn migrations() -> Migrations<'static> {
             "CREATE TABLE run_gates (id TEXT PRIMARY KEY, repo TEXT NOT NULL, at INTEGER NOT NULL); \
              CREATE INDEX run_gates_by_repo ON run_gates (repo);",
         ),
+        // The worktrees made for agents on this device, by path. A row goes
+        // once its worktree is removed for good, or is found gone with no
+        // agent left to come back to it.
+        M::up("CREATE TABLE worktrees (path TEXT PRIMARY KEY, record TEXT NOT NULL);"),
     ])
 }
 
@@ -1258,6 +1262,67 @@ impl Db {
             "INSERT INTO project_settings (project, record) VALUES (?1, ?2)
              ON CONFLICT (project) DO UPDATE SET record = excluded.record",
             params![settings.project.to_string(), record],
+        )?;
+        Ok(())
+    }
+
+    /// The worktrees made for agents on this device. A row that doesn't
+    /// parse is skipped.
+    pub fn worktrees(&self) -> rusqlite::Result<Vec<(PathBuf, crate::worktrees::Record)>> {
+        let conn = self.lock();
+        let mut query = conn.prepare("SELECT path, record FROM worktrees ORDER BY path")?;
+        let rows = query.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut found = Vec::new();
+        for row in rows {
+            let (path, record) = row?;
+            match serde_json::from_str(&record) {
+                Ok(record) => found.push((PathBuf::from(path), record)),
+                Err(err) => tracing::warn!(path, %err, "skipping a worktree that doesn't parse"),
+            }
+        }
+        Ok(found)
+    }
+
+    /// What's stored about the worktree whose top folder is `path`, if
+    /// `maxd` made it.
+    pub fn worktree(&self, path: &Path) -> Option<crate::worktrees::Record> {
+        let record: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT record FROM worktrees WHERE path = ?1",
+                params![path.to_string_lossy()],
+                |row| row.get(0),
+            )
+            .optional()
+            .inspect_err(|err| tracing::warn!(%err, "couldn't read a worktree"))
+            .ok()?;
+        serde_json::from_str(&record?)
+            .inspect_err(|err| tracing::warn!(%err, "a worktree doesn't parse"))
+            .ok()
+    }
+
+    /// Stores what's known of a worktree.
+    pub fn put_worktree(
+        &self,
+        path: &Path,
+        record: &crate::worktrees::Record,
+    ) -> Result<(), RecordError> {
+        let record = serde_json::to_string(record)?;
+        self.lock().execute(
+            "INSERT INTO worktrees (path, record) VALUES (?1, ?2)
+             ON CONFLICT (path) DO UPDATE SET record = excluded.record",
+            params![path.to_string_lossy(), record],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets a worktree.
+    pub fn remove_worktree(&self, path: &Path) -> rusqlite::Result<()> {
+        self.lock().execute(
+            "DELETE FROM worktrees WHERE path = ?1",
+            params![path.to_string_lossy()],
         )?;
         Ok(())
     }
@@ -2243,6 +2308,7 @@ mod tests {
             workflow_env: true,
             memory_soft: None,
             workflow_env_allowed: None,
+            worktrees: Default::default(),
         };
         db.put_project_settings(&settings).unwrap();
         let mut changed = settings.clone();
@@ -2352,6 +2418,7 @@ mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            worktrees: Default::default(),
         }
     }
 

@@ -71,6 +71,7 @@ pub(crate) async fn prepare(
     let git = Git {
         repo: &repo,
         user: user.as_ref(),
+        ours: false,
     };
     let done = || Worktree {
         path: path.display().to_string(),
@@ -90,7 +91,28 @@ pub(crate) async fn prepare(
             head.trim()
         ));
     }
+    add(&git, &path, branch, base, None).await?;
+    Ok(done())
+}
 
+/// Makes a worktree at `path` on `branch`. A branch that's here is checked
+/// out as it is. One the remote has is checked out tracking it, unless
+/// `base` says where a new one starts. Any other is made from `base`, or
+/// from `otherwise`, which is the remote's default branch when it's none.
+/// Only the guest looks for the branch on the remote itself: a fetch runs
+/// programs a repository's config names, and on the device nobody agreed
+/// to those.
+pub(crate) async fn add(
+    git: &Git<'_>,
+    path: &Path,
+    branch: &str,
+    base: Option<&str>,
+    otherwise: Option<&str>,
+) -> Result<(), String> {
+    check_name("branch", branch, false)?;
+    if let Some(base) = base {
+        check_name("base", base, true)?;
+    }
     let local = format!("refs/heads/{branch}");
     let path_arg = path.as_os_str();
     if git.ok(["rev-parse", "--verify", "--quiet", &local]).await {
@@ -103,12 +125,12 @@ pub(crate) async fn prepare(
             branch.as_ref(),
         ])
         .await?;
-        return Ok(done());
+        return Ok(());
     }
     let remote = format!("refs/remotes/origin/{branch}");
     if base.is_none()
         && (git.ok(["rev-parse", "--verify", "--quiet", &remote]).await
-            || git.fetched(branch).await)
+            || (!git.ours && git.fetched(branch).await))
     {
         // A branch already on the remote, such as a pull request's head,
         // is checked out tracking it, so the agent starts
@@ -124,9 +146,9 @@ pub(crate) async fn prepare(
             upstream.as_ref(),
         ])
         .await?;
-        return Ok(done());
+        return Ok(());
     }
-    let base = match base {
+    let base = match base.or(otherwise) {
         Some(base) => base.to_owned(),
         None if git
             .ok([
@@ -154,7 +176,7 @@ pub(crate) async fn prepare(
         base.as_ref(),
     ];
     git.run(args).await?;
-    Ok(done())
+    Ok(())
 }
 
 /// Lists the files git ignores in the checkout at `cwd`, which must be
@@ -175,7 +197,7 @@ pub(crate) async fn ignored(work: &Path, cwd: &str, user: Option<RunAs>) -> Igno
 /// rules for a branch, so the new-agent form can say what's wrong before
 /// Start. Both test the names in fixtures/branch-names.json, so a change
 /// here goes there too.
-fn check_name(what: &str, name: &str, base: bool) -> Result<(), String> {
+pub(crate) fn check_name(what: &str, name: &str, base: bool) -> Result<(), String> {
     let fine = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-');
     let fine_base = |c: char| fine(c) || matches!(c, '~' | '^');
     let bad = name.is_empty()
@@ -595,17 +617,27 @@ pub(crate) fn as_user(command: &mut std::process::Command, user: &RunAs) {
 pub(crate) fn as_user(_command: &mut std::process::Command, _user: &RunAs) {}
 
 /// Runs git in the repo as the worktree's user.
-struct Git<'a> {
-    repo: &'a Path,
-    user: Option<&'a RunAs>,
+pub(crate) struct Git<'a> {
+    pub(crate) repo: &'a Path,
+    pub(crate) user: Option<&'a RunAs>,
+    /// Set on the device itself, outside any sandbox, where git runs no
+    /// program an option can stop.
+    pub(crate) ours: bool,
 }
 
 impl Git<'_> {
     fn command(&self, dir: &Path) -> Command {
-        let mut command = Command::from(git(self.user));
+        let mut command = git(self.user);
+        command.arg("-C").arg(dir);
+        if self.ours {
+            crate::changes::keep_safe(&mut command);
+        }
+        // A worktree nested deep passes Windows' old limit on a path.
+        #[cfg(windows)]
+        command.args(["-c", "core.longpaths=true"]);
+        let mut command = Command::from(command);
         command
-            .arg("-C")
-            .arg(dir)
+            .kill_on_drop(true)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -639,8 +671,7 @@ impl Git<'_> {
         command
             .args(["fetch", "--quiet", "--no-tags", "origin", &refspec])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
+            .stderr(Stdio::null());
         matches!(
             tokio::time::timeout(FETCH_TIMEOUT, command.status()).await,
             Ok(Ok(status)) if status.success()
@@ -648,7 +679,7 @@ impl Git<'_> {
     }
 
     /// Runs git in the repo, giving back what it printed.
-    async fn run<I, S>(&self, args: I) -> Result<String, String>
+    pub(crate) async fn run<I, S>(&self, args: I) -> Result<String, String>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,

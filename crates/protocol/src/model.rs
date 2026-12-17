@@ -484,6 +484,18 @@ pub struct ProjectSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub workflow_env_allowed: Option<AllowedWorkflowEnv>,
+    /// What this project's new worktrees get: the ignored files that come
+    /// along and the command that sets them up. Only
+    /// [`crate::message::ClientMessage::SetProjectWorktrees`] changes it;
+    /// `maxd` ignores what a client sends here, so one from before
+    /// [`crate::message::WORKTREES_SINCE`] can't wipe it. Left out, it reads
+    /// as the defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::worktrees::ProjectWorktrees::is_default"
+    )]
+    #[specta(optional)]
+    pub worktrees: crate::worktrees::ProjectWorktrees,
 }
 
 /// The workflow variables you allowed for a project's agents on a device.
@@ -919,6 +931,11 @@ pub struct Agent {
     /// and from a `maxd` from before [`crate::message::STATUSES_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateMark>,
+    /// The worktree on your computer `maxd` made that the agent runs in, or
+    /// none for one that runs anywhere else, a sub-agent, and an agent of a
+    /// `maxd` from before [`crate::message::WORKTREES_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Box<crate::worktrees::AgentWorktree>>,
 }
 
 /// An update an agent posted with `post_update`, which marks its row until
@@ -1559,6 +1576,14 @@ pub struct DeviceSettings {
     /// out, and shows every run that hasn't finished as running.
     #[serde(default = "default_workflow_quiet_minutes")]
     pub workflow_quiet_minutes: u16,
+    /// Where this device keeps the worktrees it makes for agents, and
+    /// whether settling an agent removes its own. A `maxd` from before
+    /// [`crate::message::WORKTREES_SINCE`] leaves it out and makes none.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::worktrees::WorktreeSettings::is_default"
+    )]
+    pub worktrees: crate::worktrees::WorktreeSettings,
 }
 
 impl DeviceSettings {
@@ -1608,6 +1633,7 @@ impl DeviceSettings {
             run_gates,
             gitlab,
             workflow_quiet_minutes,
+            worktrees,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1795,6 +1821,11 @@ impl DeviceSettings {
                 value: *workflow_quiet_minutes,
             });
         }
+        if differs(&|old| old.worktrees == *worktrees) {
+            changes.push(Change::Worktrees {
+                value: worktrees.clone(),
+            });
+        }
         changes
     }
 
@@ -1845,6 +1876,7 @@ impl DeviceSettings {
             DeviceSettingChange::WorkflowQuietMinutes { value } => {
                 self.workflow_quiet_minutes = value;
             }
+            DeviceSettingChange::Worktrees { value } => self.worktrees = value,
         }
     }
 
@@ -1857,6 +1889,7 @@ impl DeviceSettings {
         self.actions = self.actions.in_range();
         self.run_gates = self.run_gates.in_range();
         self.gitlab = self.gitlab.in_range();
+        self.worktrees = self.worktrees.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self
     }
@@ -1959,6 +1992,7 @@ impl DeviceSettingChange {
             Self::RunGates { .. } => crate::message::RUN_GATES_SINCE,
             Self::Gitlab { .. } => crate::message::GITLAB_SINCE,
             Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
+            Self::Worktrees { .. } => crate::message::WORKTREES_SINCE,
             _ => 26,
         }
     }
@@ -2171,6 +2205,11 @@ pub enum DeviceSettingChange {
     WorkflowQuietMinutes {
         /// What it becomes.
         value: u16,
+    },
+    /// See [`DeviceSettings::worktrees`].
+    Worktrees {
+        /// What it becomes.
+        value: crate::worktrees::WorktreeSettings,
     },
 }
 

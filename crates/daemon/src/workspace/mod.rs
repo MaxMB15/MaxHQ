@@ -38,9 +38,10 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 use maxhq_protocol::dispatch::ProjectSettingChange;
 use maxhq_protocol::guest::GuestUnsaved;
-use maxhq_protocol::ids::{ProjectId, WorkspaceId};
+use maxhq_protocol::ids::{DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{ProjectSettings, WorkspaceSpec};
+use maxhq_protocol::worktrees::ProjectWorktrees;
 use maxhq_protocol::Secret;
 use tokio::time::Instant;
 
@@ -55,6 +56,8 @@ pub use moved::mover;
 pub(crate) use repo::Repo;
 #[cfg(all(test, unix))]
 pub(crate) use tests::install_slow_stop;
+#[cfg(test)]
+pub(crate) use unsaved::in_folder as unsaved_in;
 
 use crate::incus::InstanceName;
 use crate::server::not_yet;
@@ -206,6 +209,15 @@ pub async fn restore_snapshot(
 /// Answers `SetProjectSettings`.
 pub async fn set_project_settings(settings: ProjectSettings) -> ActionOutcome {
     answer(|manager| async move { manager.set_project_settings(settings).await }).await
+}
+
+/// Answers `SetProjectWorktrees`.
+pub async fn set_project_worktrees(
+    device: DeviceId,
+    project: ProjectId,
+    worktrees: ProjectWorktrees,
+) -> ActionOutcome {
+    answer(|manager| async move { manager.set_project_worktrees(device, project, worktrees) }).await
 }
 
 /// Makes some changes to a project's settings on this device, for the

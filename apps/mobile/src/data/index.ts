@@ -8,7 +8,8 @@
 // reload lets go of what the old page watched. Within one page it opens
 // once: on Android, a Deny from a notification can start the app's code
 // without its screen (push/deny.ts), and the screen that mounts later uses
-// the same core rather than starting it over.
+// the same core rather than starting it over. On sample data,
+// sample-phone.ts says which phone the build is.
 
 import { Paths } from "expo-file-system";
 import * as core from "maxhq-core";

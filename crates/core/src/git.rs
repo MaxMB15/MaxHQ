@@ -9,6 +9,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use crate::fs_ext;
+
 /// The most of a `.git` pointer, `commondir` or HEAD file that's read.
 const SMALL: u64 = 16 * 1024;
 
@@ -59,7 +61,7 @@ pub fn main_checkout(root: &Path) -> Option<PathBuf> {
     if fs::metadata(&dot_git).ok()?.is_dir() {
         return None;
     }
-    let common = fs::canonicalize(common_dir(&dot_git, root)?).ok()?;
+    let common = fs_ext::canonicalize(common_dir(&dot_git, root)?).ok()?;
     if common.file_name()? != ".git" {
         return None;
     }
@@ -277,7 +279,10 @@ mod tests {
         let linked = find_checkout(&wt).unwrap();
         assert_eq!(linked.root, wt);
         assert_eq!(linked.remote, found.remote);
-        assert_eq!(main_checkout(&wt), Some(fs::canonicalize(&main).unwrap()));
+        assert_eq!(
+            main_checkout(&wt),
+            Some(fs_ext::canonicalize(&main).unwrap())
+        );
         assert_eq!(main_checkout(&main), None);
         assert_eq!(checkout_at(&main), Some(found));
         assert_eq!(checkout_at(&deep), None, "only the top folder counts");

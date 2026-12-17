@@ -107,6 +107,7 @@ mod tests {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         }
     }
 

@@ -131,6 +131,7 @@ impl Harness {
     /// A new agent in the container.
     pub(super) fn boxed(&self, vendor: Vendor, first: Option<&str>) -> AgentSpec {
         AgentSpec {
+            worktree: None,
             place: AgentPlace::Workspace {
                 workspace: workspace(),
             },
@@ -1366,6 +1367,7 @@ async fn resume_off_leaves_agents_paused_after_a_restart() {
         workflow_env: true,
         memory_soft: None,
         workflow_env_allowed: None,
+        worktrees: Default::default(),
     }));
     let ws = h.container(Some(project));
     let (agent, first) = h.start_boxed_claude(Some("Run the tests")).await;
