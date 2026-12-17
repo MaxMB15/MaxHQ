@@ -9,7 +9,8 @@
 // as `<details>` and `<kbd>`. An image shows the picture or video it names on
 // the agent's device, through the media cache, and one on the web shows as a
 // link to open in the browser. Inline code that names a file that's there
-// opens it, see inline-code.tsx. A fence named `html visual` draws its page
+// opens it, and inline code that's a command offers to run it, see
+// inline-code.tsx. A fence named `html visual` draws its page
 // as a visual once the fence has closed. A message you wrote also has its
 // line breaks, its raw HTML as text, and its pills in place. A selection in
 // any but yours copies as the Markdown it shows, see copy-markdown.ts, so
@@ -27,7 +28,9 @@ import {
 	use,
 	useCallback,
 	useId,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 } from "react";
 import ReactMarkdown, {
 	type Components,
@@ -56,6 +59,7 @@ import { CodeBlock } from "./code-block";
 import { copiedMarkdown, copyableUrl } from "./copy-markdown";
 import { Diagram } from "./diagram";
 import { FilesThere, InlineCode, InLink } from "./inline-code";
+import { CommandsFor, setCommandStop } from "./inline-command";
 import { LinkFolder, MarkdownLink } from "./markdown-link";
 import {
 	htmlSchema,
@@ -423,9 +427,11 @@ export const Markdown = ({
 		[plain]
 	);
 	// A raw copy reads the text back from the element, see raw-clipboard.
+	const root = useRef<HTMLDivElement>(null);
 	const keep = useCallback(
-		(root: HTMLDivElement | null) => {
-			if (root) keepMarkdownSource(root, { text, blocks, plain });
+		(element: HTMLDivElement | null) => {
+			root.current = element;
+			if (element) keepMarkdownSource(element, { text, blocks, plain });
 		},
 		[text, blocks, plain]
 	);
@@ -440,6 +446,12 @@ export const Markdown = ({
 		row?.agent ?? null,
 		streaming || written || inFile ? null : text
 	);
+	// After every draw, since a file the device turns out to have can take
+	// the place of the first command.
+	const commands = use(CommandsFor) !== null;
+	useLayoutEffect(() => {
+		if (commands && root.current) setCommandStop(root.current);
+	});
 	// Footnotes link by id, so each message's are its own.
 	const ids = `md-${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
 	return (

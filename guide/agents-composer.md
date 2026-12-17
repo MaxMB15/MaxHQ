@@ -418,6 +418,8 @@ Agents often write a file as code, such as `src/main.rs:12`. Once a reply is fin
 - The device has to run a maxd new enough to say which files are there. With an older one, every path stays plain.
 - On the phone a tap opens it the same way.
 
+A command written as code, such as `pnpm test`, has a bar at its start instead, and a click offers to run or copy it. See [Terminals](terminals.md).
+
 ## Download a remote agent's files
 <!-- id: agents-composer/download -->
 

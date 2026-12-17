@@ -29,8 +29,10 @@ import { DownloadButton } from "../download";
 import { useFileDrag } from "../file-drag";
 import { attachmentMeta, formatBytes, sentFilesLine } from "@maxhq/shared/agent-view/format";
 import { Markdown } from "../markdown";
+import { CommandsFor } from "../inline-command";
 import { PictureSet } from "../picture-set";
 import { PictureThumb } from "../picture-viewer";
+import { useRuns } from "../run-menu";
 import { SentText } from "./sent-text";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -264,6 +266,7 @@ const writeReply = (text: string, shown: Element | null | undefined) => {
 export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }) => {
 	useI18n();
 	const origin = useOrigin(item);
+	const runs = useRuns(origin?.agent.id ?? null);
 	const { timeline } = useRow();
 	const reply = useRef<HTMLDivElement>(null);
 	const write = (text: string) =>
@@ -288,11 +291,13 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 	return (
 		<div ref={reply} className="group/reply flex flex-col gap-1">
 			<VisualOriginContext value={origin}>
-				<Markdown
-					text={item.text}
-					streaming={item.streaming}
-					className={item.streaming ? `mt-0.5 gap-2.5 ${CARET}` : "mt-0.5 gap-2.5"}
-				/>
+				<CommandsFor value={origin && runs && !item.streaming ? origin.agent.id : null}>
+					<Markdown
+						text={item.text}
+						streaming={item.streaming}
+						className={item.streaming ? `mt-0.5 gap-2.5 ${CARET}` : "mt-0.5 gap-2.5"}
+					/>
+				</CommandsFor>
 			</VisualOriginContext>
 			{!item.streaming && item.text.trim() !== "" ? (
 				<div className={REPLY_ACTIONS}>

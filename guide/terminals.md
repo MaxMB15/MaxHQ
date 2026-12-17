@@ -176,7 +176,7 @@ Once it ends:
 - Ask about this puts "Look at this output." in the composer.
 - Run again, Copy command, and Keep private or Attach to next message.
 
-## Run a code block from an agent's reply
+## Run a command from an agent's reply
 <!-- id: terminals/run-code-block -->
 
 A shell code block in an agent's reply, such as one marked bash, zsh, sh or fish, has a Run menu. So does a block with no language when every line in it reads as a command, as after a `$` prompt. Output, code and file lists don't. Nothing runs from the menu itself, so you can read the command first.
@@ -185,9 +185,15 @@ A shell code block in an agent's reply, such as one marked bash, zsh, sh or fish
 - Run privately, with "The agent doesn't see it", does the same after !!.
 - Paste into terminal types it into the terminal panel without pressing Enter.
 
+A command inside a sentence, such as `pnpm test`, has a small bar at its start once the reply is finished. Point at the command and the bar turns into a play mark. Click the command for the same choices, and Copy.
+
+- It has to read as one whole command. A program's name alone, a command with a part to fill in, a setting and a branch stay plain code.
+- A file that's there opens instead. See [Agents and the composer](agents-composer.md).
+- With the keyboard, Tab goes to the first command in a reply, the Left and Right arrows move between its commands, and Return opens the choices.
+
 A command the agent ran in its shell has the same menu once it ends. Run it yourself puts it in the composer with !, ready to edit, and Paste into terminal types it into the panel.
 
-The menu shows only on agents that take messages, on devices with terminals.
+These show only on agents that take messages, on devices with terminals, and not on the phone.
 
 ## Turn shell integration on or off
 <!-- id: terminals/shell-integration -->
