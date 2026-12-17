@@ -63,6 +63,7 @@ mod renew;
 mod requests;
 mod restart;
 mod revive;
+mod rewind;
 mod running;
 mod runs;
 mod scheduled;
@@ -719,6 +720,8 @@ enum Input {
         key: IdempotencyKey,
         result: Result<Box<fork::Ready>, String>,
     },
+    /// Something came back for taking an agent back to a message.
+    Rewind(Box<rewind::Later>),
     /// Something came back for the agent tools.
     Agents(Box<agent_tools::Later>),
     /// Something came back for the actions agents asked you to do.
@@ -1374,6 +1377,7 @@ impl Manager {
                 }
             }
             Input::Forked { key, result } => self.forked(key, result),
+            Input::Rewind(later) => self.rewind_later(*later),
             Input::Staged { key, result } => {
                 let outcome = match result {
                     Ok(attachment) => {

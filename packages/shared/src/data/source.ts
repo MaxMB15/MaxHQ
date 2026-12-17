@@ -91,6 +91,7 @@ import type {
 	ProposalSeen,
 	PullAction,
 	PullListState,
+	RewindPlan,
 	Run,
 	RunKey,
 	SavedNote,
@@ -502,6 +503,13 @@ export type DataSource = HelperCalls & {
 	 * that still runs. Null when the device's maxd is too old to fork.
 	 */
 	readonly forkAgent: (agent: AgentId, turn: TurnId) => Promise<AgentId | null>;
+	/**
+	 * What taking an agent back to just before the message that started a
+	 * turn would do: the message for the composer, how much goes, and what
+	 * already happened and stays. Changes nothing. Throws the reason when the
+	 * agent can't go back there. Null when the device's maxd is too old to.
+	 */
+	readonly readRewind: (agent: AgentId, turn: TurnId) => Promise<RewindPlan | null>;
 	/**
 	 * Pull requests and issues in the repo of an agent's folder, on GitHub
 	 * or a GitLab its device reads, for the `#` menu. A query of digits

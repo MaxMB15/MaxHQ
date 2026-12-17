@@ -101,6 +101,11 @@ const NOT_FOR_RUN_GATES: &str = "Only the MaxHQ app and phones that proved their
 const NOT_FOR_FORKS: &str = "Only the MaxHQ app and phones that proved their keys may fork an \
                              agent on this device.";
 
+/// The refusal for taking an agent back from anything but the app or a
+/// phone.
+const NOT_FOR_REWINDS: &str = "Only the MaxHQ app and phones that proved their keys may take an \
+                               agent on this device back to a message.";
+
 /// The refusal for opening a PR from anything but the app or a phone.
 const NOT_FOR_OPENING: &str = "Only the MaxHQ app and phones that proved their keys may open a \
                                pull request from this device.";
@@ -1582,12 +1587,19 @@ impl Connection {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FORKS)
                     .await
             }
+            // Nor do they take an agent back to a message, or look what that
+            // would do.
+            message @ ClientMessage::ReadRewind { .. } if self.terminal_caller().is_none() => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_REWINDS)
+                    .await
+            }
             // Answers, actions, timelines and lookups belong to the session
             // manager. Its replies arrive through `run`.
             message @ (ClientMessage::Answer { .. }
             | ClientMessage::ActionLater { .. }
             | ClientMessage::StartAgent { .. }
             | ClientMessage::ForkAgent { .. }
+            | ClientMessage::ReadRewind { .. }
             | ClientMessage::SendInput { .. }
             | ClientMessage::CancelQueued { .. }
             | ClientMessage::Interrupt { .. }
@@ -3714,13 +3726,23 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_app_and_proven_phones_may_fork_an_agent() {
+    async fn only_the_app_and_proven_phones_may_fork_an_agent_or_take_one_back() {
         let served = serve();
-        let fork = ClientMessage::ForkAgent {
-            key: IdempotencyKey::derive("fork"),
-            agent: AgentId::derive("nobody"),
-            turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
-        };
+        let key = IdempotencyKey::derive;
+        let agent = AgentId::derive("nobody");
+        let turn = maxhq_protocol::timeline::TurnId("claude:turn".into());
+        let asks = [
+            ClientMessage::ForkAgent {
+                key: key("fork"),
+                agent,
+                turn: turn.clone(),
+            },
+            ClientMessage::ReadRewind {
+                key: key("read"),
+                agent,
+                turn,
+            },
+        ];
 
         let mut tools = TestClient::connect(&served.socket).await;
         let ClientMessage::Hello(mut hello) = hello(ProtocolRange::OURS) else {
@@ -3729,27 +3751,29 @@ pub(crate) mod tests {
         hello.role = ClientRole::Mcp;
         tools.send(&ClientMessage::Hello(hello)).await;
         assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
-        tools.send(&fork).await;
-        assert!(matches!(
-            tools.recv().await,
-            ServerMessage::Error {
-                code: ErrorCode::NotAllowed,
-                ..
-            }
-        ));
+        for ask in &asks {
+            tools.send(ask).await;
+            assert!(matches!(
+                tools.recv().await,
+                ServerMessage::Error {
+                    code: ErrorCode::NotAllowed,
+                    ..
+                }
+            ));
+        }
 
         let (mut unproven, _) = TestClient::unproven(&served.socket).await;
-        unproven.send(&fork).await;
-        let outcome = unproven.outcome(fork.action_key().unwrap()).await;
-        assert!(matches!(outcome, ActionOutcome::Refused { .. }));
-
         let (mut app, _) = TestClient::greeted(&served.socket).await;
-        app.send(&fork).await;
-        let outcome = app.outcome(fork.action_key().unwrap()).await;
-        assert!(
-            !matches!(&outcome, ActionOutcome::Refused { reason } if reason == NOT_FOR_FORKS),
-            "{outcome:?}"
-        );
+        for ask in &asks {
+            let key = ask.action_key().unwrap();
+            unproven.send(ask).await;
+            let outcome = unproven.outcome(key).await;
+            assert!(matches!(outcome, ActionOutcome::Refused { .. }));
+
+            app.send(ask).await;
+            let outcome = app.outcome(key).await;
+            assert_eq!(outcome, ActionOutcome::UnknownAgent);
+        }
     }
 
     /// Opens a PR in a repository that isn't anyone's.

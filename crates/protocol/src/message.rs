@@ -46,6 +46,7 @@ use crate::pulls::{
     ChecksState, NewPull, PullAction, PullCheck, PullComment, PullDetail, PullFile, PullKey,
     PullListState, PullSummary,
 };
+use crate::rewind::RewindPlan;
 use crate::secret::Secret;
 use crate::skills::{
     EffectiveSkill, GlobalsPlan, LockedSkill, ProposalAction, ProposalDiff, ProposalSeen,
@@ -412,6 +413,18 @@ pub enum ClientMessage {
         agent: AgentId,
         /// The last turn the copy keeps. It has to have ended, and a
         /// message has to have started it.
+        turn: TurnId,
+    },
+    /// Reads what taking an agent back to just before one of your messages
+    /// would do, and changes nothing. The outcome is
+    /// [`ActionOutcome::Rewind`], or a refusal that says why the agent
+    /// can't go back there. A resend hears the same. Since [`REWIND_SINCE`].
+    ReadRewind {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent to take back.
+        agent: AgentId,
+        /// The turn the message started.
         turn: TurnId,
     },
     /// Sends a message to an agent.
@@ -2898,6 +2911,7 @@ impl ClientMessage {
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
+            Self::ReadRewind { .. } => REWIND_SINCE,
             Self::SearchConversations { .. } => CONVERSATION_SEARCH_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
@@ -2928,6 +2942,7 @@ impl ClientMessage {
         match self {
             Self::StartAgent { key, .. }
             | Self::ForkAgent { key, .. }
+            | Self::ReadRewind { key, .. }
             | Self::SendInput { key, .. }
             | Self::CancelQueued { key, .. }
             | Self::Interrupt { key, .. }
@@ -3954,6 +3969,12 @@ pub const CONVERSATION_SEARCH_SINCE: u32 = 101;
 /// not checked, and an agent that moves there waits for a message.
 pub const MOVE_SELF_SINCE: u32 = 103;
 
+/// The first protocol whose `maxd` takes an agent back to one of your
+/// messages, and says what that would do with
+/// [`ClientMessage::ReadRewind`]. The app asks an older one nothing and
+/// says the device needs an update.
+pub const REWIND_SINCE: u32 = 105;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4150,6 +4171,11 @@ pub enum ActionOutcome {
     Conversations {
         /// The messages that match, and what the search couldn't look at.
         search: ConversationSearch,
+    },
+    /// What a [`ClientMessage::ReadRewind`] read. Since [`REWIND_SINCE`].
+    Rewind {
+        /// What going back there would do.
+        plan: Box<RewindPlan>,
     },
     /// What a [`ClientMessage::ListIgnoredFiles`] found.
     IgnoredFiles {
@@ -5873,6 +5899,38 @@ mod tests {
         assert_eq!(sent["status"], "files_checked");
         assert_eq!(sent["there"], json!(["src/main.rs"]));
         const { assert!(CHECK_FILES_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
+    fn reading_a_rewind_survives_a_round_trip_and_needs_its_protocol() {
+        use crate::rewind::{RewindPlan, RewindSession, RewindStays};
+
+        let read = ClientMessage::ReadRewind {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+        };
+        assert_eq!(read.since(), REWIND_SINCE);
+        assert_eq!(read.action_key(), Some(key()));
+        assert_eq!(round_trip(&read)["turn"], "claude:0199a7c2");
+
+        let mut stays = RewindStays::default();
+        (stays.commits).add(&ItemId("claude:toolu_1".into()), "1a2b3c4 Fix it".into());
+        let found = round_trip(&ActionOutcome::Rewind {
+            plan: Box::new(RewindPlan {
+                text: "Fix it".into(),
+                refs: Vec::new(),
+                attachments: Vec::new(),
+                replies: 3,
+                messages: 2,
+                session: RewindSession::Copy,
+                asks_again: true,
+                stays,
+            }),
+        });
+        assert_eq!(found["status"], "rewind");
+        assert_eq!(found["plan"]["session"], "copy");
+        assert_eq!(found["plan"]["stays"]["commits"]["count"], 1);
     }
 
     #[test]

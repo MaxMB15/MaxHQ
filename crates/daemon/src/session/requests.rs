@@ -268,6 +268,7 @@ impl Manager {
             ClientMessage::MoveAgent { .. } => return self.move_message(conn, message),
             ClientMessage::StartAgent { key, .. }
             | ClientMessage::ForkAgent { key, .. }
+            | ClientMessage::ReadRewind { key, .. }
             | ClientMessage::SendInput { key, .. }
             | ClientMessage::CancelQueued { key, .. }
             | ClientMessage::Interrupt { key, .. }
@@ -503,6 +504,7 @@ impl Manager {
         match message {
             ClientMessage::StartAgent { spec, .. } => self.start_agent(key, spec),
             ClientMessage::ForkAgent { agent, turn, .. } => self.fork_agent(key, agent, turn),
+            ClientMessage::ReadRewind { agent, turn, .. } => self.read_rewind(key, agent, turn),
             ClientMessage::TerminalOpen {
                 agent,
                 kind,

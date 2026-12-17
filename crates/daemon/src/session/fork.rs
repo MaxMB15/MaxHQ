@@ -15,7 +15,7 @@
 //! were made for.
 
 use maxhq_core::names;
-use maxhq_protocol::guest::SessionFork;
+use maxhq_protocol::guest::{ForkEnd, SessionFork};
 use maxhq_protocol::ids::{AgentId, IdempotencyKey};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{Activity, Vendor};
@@ -77,8 +77,8 @@ pub(super) struct Ready {
     forking: Forking,
 }
 
-/// Where the items of the agent to fork come from.
-enum Items {
+/// Where the items of an agent come from.
+pub(super) enum Items {
     /// The timeline of an agent MaxHQ holds.
     Held(Vec<Stored<'static>>),
     /// The history of a session in a terminal.
@@ -139,6 +139,8 @@ impl Manager {
             turn: turn.0.strip_prefix("claude:").unwrap_or(&turn.0).to_owned(),
             copy: copy.to_string(),
             busy,
+            end: ForkEnd::After,
+            look: false,
         });
         let mut ready = Ready {
             key,
@@ -353,7 +355,7 @@ impl Manager {
 }
 
 /// Runs `work` off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(work)
@@ -361,8 +363,8 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|err| Err(format!("the copy stopped: {err}")))
 }
 
-/// Every item of the agent to fork, oldest first.
-fn load(
+/// Every item of an agent, oldest first.
+pub(super) fn load(
     items: Items,
     vendors: &dyn Vendors,
     places: &dyn HolderPlaces,

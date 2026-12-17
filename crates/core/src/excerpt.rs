@@ -642,7 +642,7 @@ fn steps_of(body: &ItemBody, status: ItemStatus) -> Vec<String> {
 
 /// `text` on one line, each run of whitespace made one space, cut to `max`
 /// characters.
-fn one_line(text: &str, max: usize) -> String {
+pub(crate) fn one_line(text: &str, max: usize) -> String {
     let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if joined.chars().count() <= max {
         return joined;

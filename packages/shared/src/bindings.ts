@@ -84,7 +84,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 103 as const;
+export const PROTOCOL_VERSION = 105 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -644,6 +644,10 @@ find: TimelineFind }) & { agent?: never; answer?: never; at?: never; attachment?
 ({ status: "conversations"; 
 /**  The messages that match, and what the search couldn't look at. */
 search: ConversationSearch }) & { agent?: never; answer?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; files?: never; find?: never; flavor?: never; forward?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; list?: never; listing?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; outcome?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; plan?: never; probe?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; state?: never; stored?: never; task?: never; terminal?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; workspace?: never; written?: never } | 
+/**  What a [`ClientMessage::ReadRewind`] read. Since [`REWIND_SINCE`]. */
+({ status: "rewind"; 
+/**  What going back there would do. */
+plan: RewindPlan }) & { agent?: never; answer?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; files?: never; find?: never; flavor?: never; forward?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; list?: never; listing?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; outcome?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; probe?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; search?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; state?: never; stored?: never; task?: never; terminal?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; workspace?: never; written?: never } | 
 /**  What a [`ClientMessage::ListIgnoredFiles`] found. */
 ({ status: "ignored_files"; 
 /**  The files, sorted by path, at most 200. */
@@ -2912,6 +2916,19 @@ agent: AgentId;
  *  The last turn the copy keeps. It has to have ended, and a
  *  message has to have started it.
  */
+turn: TurnId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
+ *  Reads what taking an agent back to just before one of your messages
+ *  would do, and changes nothing. The outcome is
+ *  [`ActionOutcome::Rewind`], or a refusal that says why the agent
+ *  can't go back there. A resend hears the same. Since [`REWIND_SINCE`].
+ */
+({ type: "read_rewind"; 
+/**  Matches the result. */
+key: IdempotencyKey; 
+/**  The agent to take back. */
+agent: AgentId; 
+/**  The turn the message started. */
 turn: TurnId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**  Sends a message to an agent. */
 ({ type: "send_input"; 
@@ -12558,6 +12575,14 @@ export type Request =
  */
 { kind: "fork_agent"; agent: AgentId; turn: TurnId } | 
 /**
+ *  Reads what taking `agent` back to just before the message that
+ *  started `turn` would do: the message for the composer, how much
+ *  goes, and what already happened and stays. It changes nothing. Fails
+ *  with the reason when the agent can't go back there. Null when the
+ *  device's `maxd` is too old to.
+ */
+{ kind: "read_rewind"; agent: AgentId; turn: TurnId } | 
+/**
  *  Looks up pull requests and issues in the repo of an agent's folder
  *  for the `#` menu, or in `repo`, "owner/name" or a GitLab project's
  *  path on `host`, such as one a pasted link names. A query of digits
@@ -13314,7 +13339,7 @@ export type ResetNotice = {
  *  The answer to a [`Request`], of the same kind. A request that only
  *  does something answers with its kind alone.
  */
-export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
+export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "read_rewind"; value?: RewindPlan | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,
@@ -13343,6 +13368,109 @@ export type ReviewVerdict =
 "commented" | 
 /**  Was dismissed. */
 "dismissed";
+
+/**  One thing an agent did. */
+export type RewindItem = {
+	/**  The item that shows it. */
+	item: ItemId,
+	/**  One line that says what it was. */
+	text: string,
+};
+
+/**
+ *  One kind of thing an agent did: how many, and the first
+ *  [`MAX_LISTED`], oldest first.
+ */
+export type RewindList = {
+	/**  How many there are. */
+	count: number,
+	/**  Each, with the item that shows it. */
+	items: RewindItem[],
+};
+
+/**  What taking an agent back to just before one of your messages does. */
+export type RewindPlan = {
+	/**
+	 *  The message's text, for the composer, with U+FFFC where each placed
+	 *  ref sits.
+	 */
+	text: string,
+	/**  The refs in the text, in text order. */
+	refs: InlineRef[],
+	/**  The files sent with it. Each can go with the next message as it is. */
+	attachments: AttachmentRef[],
+	/**
+	 *  How many of the agent's replies go, the one to this message
+	 *  included.
+	 */
+	replies: number,
+	/**  How many of your messages after this one go with them. */
+	messages: number,
+	/**  What the agent still has of the conversation before the message. */
+	session: RewindSession,
+	/**
+	 *  Whether the agent asks again for what you allowed for its session,
+	 *  since a copy forgets those answers.
+	 */
+	asks_again: boolean,
+	/**  What already happened and stays as it is. */
+	stays: RewindStays,
+};
+
+/**
+ *  What an agent has of the conversation before the message it went back
+ *  to.
+ */
+export type RewindSession = 
+/**  All of it: the CLI copies its session up to there. */
+"copy" | 
+/**  Nothing, since the message was the first. A new session starts. */
+"fresh" | 
+/**
+ *  The parts that fit in front of your next message, without its
+ *  thinking, what tools gave back or attached files. The CLI can't
+ *  copy its session up to there, so a new one starts.
+ */
+"summary";
+
+/**
+ *  What an agent did after the message, which going back doesn't undo. It
+ *  comes from the timeline, so a commit or a push is found by the command
+ *  that made it, and what a command did to another service can't be known.
+ */
+export type RewindStays = {
+	/**  The commands it ran. */
+	commands: RewindList,
+	/**
+	 *  The commits those made. The text is the short hash and the subject,
+	 *  or the command when git printed neither.
+	 */
+	commits: RewindList,
+	/**  The commands that pushed. */
+	pushes: RewindList,
+	/**  The pull and merge requests it opened. The text is the link. */
+	pulls: RewindList,
+	/**  The agents it started or wrote to. The text is what it did. */
+	messages: RewindList,
+	/**
+	 *  Calls to tools of MCP servers other than MaxHQ's own, which may have
+	 *  changed something elsewhere. The text is the server and the tool.
+	 */
+	tools: RewindList,
+	/**  The sub-agents it ran, whose own work isn't in the other lists. */
+	subagents: RewindList,
+	/**  The files it edited in its folder, by path, each once. */
+	files: RewindList,
+	/**  The files it edited outside its folder, by path, each once. */
+	outside: RewindList,
+	/**  What it started that still runs, or none when nothing does. */
+	running?: AgentRunning | null,
+	/**
+	 *  Whether going back stops what still runs: the agent's own CLI stops
+	 *  and takes its background commands along. A Codex agent's go on.
+	 */
+	running_stops: boolean,
+};
 
 /**  How a client reaches a device. */
 export type Route = 

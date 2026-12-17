@@ -43,6 +43,25 @@ describe("openPull", () => {
 	});
 });
 
+describe("readRewind", () => {
+	it("gives what going back does, or null from an old maxd, and throws a refusal", async () => {
+		for (const data of [{ text: "Fix it", replies: 2 }, null]) {
+			const ask = vi.fn().mockResolvedValue({ status: "ok", data });
+			await expect(requestCalls(ask).readRewind("agent-1", "turn-1")).resolves.toBe(data);
+			expect(ask).toHaveBeenCalledExactlyOnceWith({
+				kind: "read_rewind",
+				agent: "agent-1",
+				turn: "turn-1",
+			});
+		}
+		const error = { kind: "failed", message: "This agent is working." };
+		const ask = vi.fn().mockResolvedValue({ status: "error", error });
+		await expect(requestCalls(ask).readRewind("agent-1", "turn-1")).rejects.toThrow(
+			"This agent is working"
+		);
+	});
+});
+
 describe("forkAgent", () => {
 	it("gives the new agent, or null from an old maxd, and throws a refusal", async () => {
 		for (const data of ["agent-2", null]) {

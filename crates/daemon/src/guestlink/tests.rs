@@ -16,7 +16,7 @@ use maxhq_protocol::changes::{ChangesAsk, ChangesOf, ChangesPart, ChangesRead};
 use maxhq_protocol::find::{PathKind, PathMatch};
 use maxhq_protocol::frame::{encode_message, MAX_FRAME_LEN};
 use maxhq_protocol::guest::{
-    ChildState, GuestPort, GuestToHost, HolderEvent, HolderHello, HolderLine, HostToGuest,
+    ChildState, ForkEnd, GuestPort, GuestToHost, HolderEvent, HolderHello, HolderLine, HostToGuest,
     SessionFork, TokenReply, TokenWant, TunnelTarget, WatchedHolder, GUEST_PROTOCOL_VERSION,
     MAX_HISTORIES, MAX_HOLDER_CONNECTIONS, MAX_MESSAGE_LEN, MAX_PORTS,
     MAX_TOKEN_REQUESTS_PER_MINUTE, MAX_TUNNELS,
@@ -1412,6 +1412,8 @@ async fn a_claude_session_is_copied_in_its_guest() {
         turn: "turn".into(),
         copy: "copy".into(),
         busy: false,
+        end: ForkEnd::Before,
+        look: true,
     };
     let failed = Err("that turn hasn't ended".to_owned());
     for result in [Ok(()), failed] {

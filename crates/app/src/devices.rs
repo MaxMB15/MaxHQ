@@ -2706,6 +2706,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::CheckFiles { agent, .. }
         | ClientMessage::ReadChanges { agent, .. }
         | ClientMessage::ForkAgent { agent, .. }
+        | ClientMessage::ReadRewind { agent, .. }
         | ClientMessage::ListProcesses { agent, .. }
         | ClientMessage::SignalProcess { agent, .. }
         | ClientMessage::StopProcess { agent, .. }
@@ -3093,6 +3094,7 @@ pub(crate) mod tests {
         Account, Activity, DeviceSettings, Inbox, LoginKind, PermissionMode, ProjectSettings,
         Settler, Vendor, WorkspaceSpec,
     };
+    use maxhq_protocol::rewind::{RewindPlan, RewindSession, RewindStays};
     use maxhq_protocol::state::{Delta, Seq};
     use maxhq_protocol::time::Timestamp;
     use maxhq_protocol::timeline::{
@@ -3366,6 +3368,21 @@ pub(crate) mod tests {
                 ClientMessage::ReadChanges { .. } => (
                     Some(ActionOutcome::Changes {
                         read: ChangesRead::NoCheckout,
+                    }),
+                    false,
+                ),
+                ClientMessage::ReadRewind { .. } => (
+                    Some(ActionOutcome::Rewind {
+                        plan: Box::new(RewindPlan {
+                            text: "Fix it".into(),
+                            refs: Vec::new(),
+                            attachments: Vec::new(),
+                            replies: 1,
+                            messages: 0,
+                            session: RewindSession::Copy,
+                            asks_again: false,
+                            stays: RewindStays::default(),
+                        }),
                     }),
                     false,
                 ),

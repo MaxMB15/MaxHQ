@@ -106,6 +106,7 @@ import { mockNotices } from "./mock-notices";
 import { mockCursorRules } from "./mock-cursor-rules";
 import { mockUsageDays } from "./mock-usage-days";
 import { mockResetCredits } from "./mock-reset-credits";
+import { mockRewind } from "./mock-rewind";
 import { mockLinks } from "./mock-links";
 import { mockNetworkAccess, mockPhone, mockPhones } from "./mock-phones";
 import { type FleetContext, mockFleet, mockTools } from "./mock-fleet";
@@ -968,6 +969,16 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		return id;
 	};
 
+	// A lead agent you can take back to a message.
+	const toRewind = (id: AgentId) => {
+		const agent = current.get(`agent:${id}`);
+		if (agent?.entity !== "agent") throw new Error("This agent isn't there any more.");
+		if (agent.parent) {
+			throw new Error("A sub-agent can't go back. Take back the agent that started it.");
+		}
+		return agent;
+	};
+
 	// Moves a held lead agent to another device the way maxd does, through
 	// the Mac: a new agent starts there under the same name, the old one
 	// stops and settles, and the tasks the Mac keeps that send to it follow.
@@ -1669,6 +1680,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		readChanges: async (agent, ask) =>
 			readMockChanges(ask, agent, leftAfterRuns(current.values(), agent)),
 		forkAgent,
+		readRewind: async (agent, turn) =>
+			mockRewind(toRewind(agent), timelines.items(agent), turn),
 		findGitItems: async (agent, query, repo) =>
 			findMockGitItems(repo ?? repoOf(agent), query, now()),
 		cancelQueued: done,

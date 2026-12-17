@@ -73,6 +73,54 @@ pub fn changes_pulls(command: &str) -> bool {
         })
 }
 
+/// Whether a command runs `git commit` or another git command that makes
+/// a commit, whether one of those only rewrites the last commit, and
+/// whether it runs `git push`. Like [`created_by`] it reads the command's
+/// own words, so a message or a comment that names git counts for nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GitRuns {
+    /// It makes a commit.
+    pub commits: bool,
+    /// It rewrites the last commit.
+    pub amends: bool,
+    /// It pushes.
+    pub pushes: bool,
+}
+
+/// What `command` does with git.
+pub fn git_runs(command: &str) -> GitRuns {
+    let mut runs = GitRuns::default();
+    if !command.contains("git") {
+        return runs;
+    }
+    for words in commands(&code_of(&unwrap_shell(command))) {
+        let ["git", words @ ..] = words.as_slice() else {
+            continue;
+        };
+        let mut words = words.iter();
+        // Options before the verb, `-C` and `-c` with a word of their own.
+        let verb = loop {
+            match words.next() {
+                Some(&("-C" | "-c")) => {
+                    words.next();
+                }
+                Some(option) if option.starts_with('-') => {}
+                verb => break verb.copied(),
+            }
+        };
+        match verb {
+            Some("commit") => {
+                runs.commits = true;
+                runs.amends |= words.any(|word| *word == "--amend");
+            }
+            Some("cherry-pick" | "revert" | "am") => runs.commits = true,
+            Some("push") => runs.pushes |= !words.any(|word| matches!(*word, "--dry-run" | "-n")),
+            _ => {}
+        }
+    }
+    runs
+}
+
 /// The script a command runs, out of a `sh -c` wrapper such as Codex's
 /// `/bin/zsh -lc '...'`, or a PowerShell or cmd one on Windows. The
 /// wrapper's argument may be quoted in pieces.
