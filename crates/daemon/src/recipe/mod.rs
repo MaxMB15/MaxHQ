@@ -25,7 +25,7 @@ use thiserror::Error;
 /// The recipe's version. A container records the version it last finished
 /// in `user.maxhq.recipe`. Raise it with the version of any step that
 /// changes.
-pub const RECIPE_VERSION: u32 = 4;
+pub const RECIPE_VERSION: u32 = 5;
 
 /// Where Claude's native installer puts its launcher. The launches, the
 /// check and the agent's `PATH` all read this one constant.

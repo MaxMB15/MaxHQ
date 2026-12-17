@@ -2438,5 +2438,21 @@
 	"Repeated alerts": "Wiederholte Hinweise",
 	"10 minutes by default": "Standardmäßig 10 Minuten",
 	"Skip an alert that repeats within": "Einen wiederholten Hinweis überspringen innerhalb von",
-	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Ein Hinweis zu einem Agenten hier, der genau das sagt, was sein letzter sagte, erscheint innerhalb dieser Zeit nicht erneut auf deinem Mac und erreicht deine Telefone nicht erneut. Eine Abfrage, die auf dich wartet, kommt immer durch."
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Ein Hinweis zu einem Agenten hier, der genau das sagt, was sein letzter sagte, erscheint innerhalb dieser Zeit nicht erneut auf deinem Mac und erreicht deine Telefone nicht erneut. Eine Abfrage, die auf dich wartet, kommt immer durch.",
+	"Give the project's full path, such as group/app.": "Gib den vollständigen Pfad des Projekts an, etwa group/app.",
+	"GitLab containers": "GitLab-Container",
+	"A day each, six hours before, by default": "Standardmäßig je ein Tag, sechs Stunden vorher",
+	"A container workspace of a GitLab project gets a token for that project alone. This device makes one with your sign-in, which needs the Maintainer role, and Premium on gitlab.com, or uses one you give it. Your own sign-in never goes into a container.": "Ein Container-Arbeitsbereich eines GitLab-Projekts bekommt ein Token nur für dieses Projekt. Dieses Gerät erstellt eines mit deiner Anmeldung, wofür es die Rolle Maintainer braucht, und Premium auf gitlab.com, oder nimmt eines, das du ihm gibst. Deine eigene Anmeldung kommt nie in einen Container.",
+	"Each token lasts": "Jedes Token gilt",
+	"GitLab ends tokens at midnight UTC, so one lasts up to a day more.": "GitLab beendet Tokens um Mitternacht UTC, ein Token gilt also bis zu einem Tag länger.",
+	"Make the next one": "Das nächste erstellen",
+	"Before the last one ends, for a container an agent uses.": "Bevor das letzte abläuft, für einen Container, den ein Agent nutzt.",
+	"Let agents use GitLab's API": "Agents die API von GitLab nutzen lassen",
+	"glab and opening a merge request through the API need it. Without it agents clone and push, and open a merge request with git push -o merge_request.create.": "glab und das Öffnen eines Merge Requests über die API brauchen es. Ohne klonen und pushen Agents und öffnen einen Merge Request mit git push -o merge_request.create.",
+	"Container tokens": "Container-Tokens",
+	"No tokens yet. A container makes its own when it first clones.": "Noch keine Tokens. Ein Container erstellt sein eigenes beim ersten Klonen.",
+	"Give a token for a project": "Ein Token für ein Projekt geben",
+	"A project access token, or a fine-grained token made for that project alone, with write_repository. This device checks it reaches nothing else before it keeps it. Its containers use it instead of making their own.": "Ein Project Access Token oder ein Fine-grained Token nur für dieses Projekt, mit write_repository. Dieses Gerät prüft, dass es nichts anderes erreicht, bevor es das Token behält. Seine Container nutzen es, statt eigene zu erstellen.",
+	"Given by you": "Von dir gegeben",
+	"Made for {{name}}": "Erstellt für {{name}}"
 }

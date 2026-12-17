@@ -193,6 +193,8 @@ pub(crate) struct Current {
     outbox: Outbox,
     /// The repository the host says the workspace checks out.
     pub(crate) repo: Option<String>,
+    /// Where the GitLab it's on is, when it's on a GitLab.
+    pub(crate) gitlab: Option<String>,
     next: AtomicU64,
     tokens: Mutex<HashMap<u64, oneshot::Sender<TokenReply>>>,
 }
@@ -312,14 +314,15 @@ async fn handshake(
         Ok(Err(err)) => return err.to_string(),
         Err(_) => return "the host didn't say hello".to_owned(),
     };
-    let (protocol, maxd_version, workspace, repo) = match serde_json::from_slice(&first) {
+    let (protocol, maxd_version, workspace, repo, gitlab) = match serde_json::from_slice(&first) {
         Ok(HostToGuest::Hello {
             protocol,
             maxd_version,
             workspace,
             repo,
+            gitlab,
             ..
-        }) => (protocol, maxd_version, workspace, repo),
+        }) => (protocol, maxd_version, workspace, repo, gitlab),
         Ok(_) => return "the host didn't start with a hello".to_owned(),
         Err(err) => return format!("the host's hello didn't parse: {err}"),
     };
@@ -355,6 +358,7 @@ async fn handshake(
     let current = Arc::new(Current {
         outbox: outbox.clone(),
         repo,
+        gitlab,
         next: AtomicU64::new(1),
         tokens: Mutex::new(HashMap::new()),
     });

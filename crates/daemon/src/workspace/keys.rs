@@ -46,6 +46,8 @@ pub mod key {
     /// Where the repo is, for a workspace moved in from the old scripts,
     /// whose repo stays where they put it.
     pub const PATH: &str = "user.maxhq.path";
+    /// Where the GitLab the repo is on is, for a GitLab project.
+    pub const GITLAB: &str = "user.maxhq.gitlab";
 }
 
 /// What a container says about itself in its instance keys.
@@ -73,6 +75,10 @@ pub struct Keys {
     /// workspace keeps the folder the old scripts used.
     #[serde(default)]
     pub path: Option<String>,
+    /// Where the GitLab the repo is on is, such as
+    /// `https://gitlab.example.com`, for a GitLab project. None on GitHub.
+    #[serde(default)]
+    pub gitlab: Option<String>,
 }
 
 /// Why an instance's keys can't be read.
@@ -113,6 +119,7 @@ impl Keys {
         ]
         .into_iter()
         .chain(self.path.clone().map(|path| (key::PATH, path)))
+        .chain(self.gitlab.clone().map(|gitlab| (key::GITLAB, gitlab)))
         .map(|(k, v)| (k.to_owned(), v))
         .collect()
     }
@@ -169,6 +176,7 @@ impl Keys {
             agents,
             created,
             path: config.get(key::PATH).filter(|v| !v.is_empty()).cloned(),
+            gitlab: config.get(key::GITLAB).filter(|v| !v.is_empty()).cloned(),
         })
     }
 }
@@ -218,7 +226,7 @@ impl Record {
         if let Some(path) = &self.keys.path {
             return path.clone();
         }
-        super::repo::Repo::parse(&self.keys.repo)
+        super::repo::Repo::of(&self.keys.repo, self.keys.gitlab.as_deref())
             .map_or_else(|| crate::recipe::WORK.to_owned(), |repo| repo.dir())
     }
 
@@ -314,6 +322,7 @@ mod tests {
             }],
             created: Timestamp(1_700_000_000_000),
             path: None,
+            gitlab: None,
         }
     }
 

@@ -69,6 +69,7 @@ export const DEVICE_CARDS = [
 	"library",
 	"network",
 	"gitlab-reads",
+	"gitlab-containers",
 	"test-machines",
 ] as const;
 

@@ -159,11 +159,125 @@ impl GitlabSettings {
     }
 }
 
+/// How the tokens a device makes for GitLab projects in its container
+/// workspaces live. GitLab has nothing like a GitHub App's one-hour token,
+/// so each workspace gets a project access token of its own, made with
+/// your sign-in and ended when the workspace goes, or uses a token you
+/// made for the project. Your own sign-in never goes into a container. A
+/// `maxd` from before [`crate::message::CONTAINER_TOKENS_SINCE`] leaves it
+/// out, which reads as the defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ContainerTokenSettings {
+    /// Days each token MaxHQ makes lasts, from 1 to [`MAX_TOKEN_DAYS`].
+    /// GitLab ends a token at midnight UTC, so one lasts at least this
+    /// long and less than a day more.
+    #[serde(default = "default_token_days")]
+    pub token_days: u16,
+    /// Hours before a token ends that the device makes the next one, from
+    /// 1 to [`MAX_ROTATE_HOURS`].
+    #[serde(default = "default_rotate_hours")]
+    pub rotate_hours: u16,
+    /// Whether the token may use GitLab's API, the `api` scope, which
+    /// `glab` and opening a merge request through the API need. Without
+    /// it the token only clones and pushes, with `read_repository` and
+    /// `write_repository`, and an agent opens a merge request with the
+    /// push options `merge_request.create`.
+    #[serde(default = "yes")]
+    pub api: bool,
+}
+
+/// The default days a container's token lasts: GitLab's shortest.
+pub const DEFAULT_TOKEN_DAYS: u16 = 1;
+/// The default hours before a token ends that the next one is made.
+pub const DEFAULT_ROTATE_HOURS: u16 = 6;
+/// The most days a container's token lasts.
+pub const MAX_TOKEN_DAYS: u16 = 30;
+/// The most hours before a token ends that the next one is made, under
+/// the shortest token's day.
+pub const MAX_ROTATE_HOURS: u16 = 23;
+
+fn default_token_days() -> u16 {
+    DEFAULT_TOKEN_DAYS
+}
+
+fn default_rotate_hours() -> u16 {
+    DEFAULT_ROTATE_HOURS
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for ContainerTokenSettings {
+    fn default() -> Self {
+        Self {
+            token_days: DEFAULT_TOKEN_DAYS,
+            rotate_hours: DEFAULT_ROTATE_HOURS,
+            api: true,
+        }
+    }
+}
+
+impl ContainerTokenSettings {
+    /// Whether these are the defaults, which the settings leave out.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// These settings brought into range: from 1 to [`MAX_TOKEN_DAYS`]
+    /// days, and from 1 to [`MAX_ROTATE_HOURS`] hours.
+    #[must_use]
+    pub fn in_range(mut self) -> Self {
+        self.token_days = self.token_days.clamp(1, MAX_TOKEN_DAYS);
+        self.rotate_hours = self.rotate_hours.clamp(1, MAX_ROTATE_HOURS);
+        self
+    }
+
+    /// The scopes a token made with these settings asks for.
+    #[must_use]
+    pub fn scopes(&self) -> Vec<&'static str> {
+        let mut scopes = vec!["read_repository", "write_repository"];
+        if self.api {
+            scopes.push("api");
+        }
+        scopes
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn container_token_settings_left_out_read_as_the_defaults() {
+        let read: ContainerTokenSettings = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(read, ContainerTokenSettings::default());
+        assert!(read.is_default());
+        assert_eq!((read.token_days, read.rotate_hours, read.api), (1, 6, true));
+        assert_eq!(
+            read.scopes(),
+            ["read_repository", "write_repository", "api"]
+        );
+        let narrow = ContainerTokenSettings { api: false, ..read };
+        assert_eq!(narrow.scopes(), ["read_repository", "write_repository"]);
+        let wild = ContainerTokenSettings {
+            token_days: 0,
+            rotate_hours: 99,
+            api: true,
+        }
+        .in_range();
+        assert_eq!((wild.token_days, wild.rotate_hours), (1, MAX_ROTATE_HOURS));
+        let long = ContainerTokenSettings {
+            token_days: 400,
+            rotate_hours: 0,
+            api: true,
+        }
+        .in_range();
+        assert_eq!((long.token_days, long.rotate_hours), (MAX_TOKEN_DAYS, 1));
+    }
 
     #[test]
     fn settings_left_out_read_as_the_defaults() {

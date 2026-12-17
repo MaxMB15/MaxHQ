@@ -1554,5 +1554,15 @@
 	"Keep at most": "Maximaal bewaren",
 	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Telefoons proberen eerst de adressen die {{name}} nu vermeldt, daarna deze, de nieuwste eerst. Elk adres dat niet antwoordt, maakt verbinden een moment langer.",
 	"addresses": "adressen",
-	"Repeated alerts on {{name}}": "Herhaalde meldingen op {{name}}"
+	"Repeated alerts on {{name}}": "Herhaalde meldingen op {{name}}",
+	"Revoking": "Intrekken",
+	"Couldn't drop the container token": "Kon het containertoken niet verwijderen",
+	"Ends {{date}}": "Loopt af op {{date}}",
+	"{{path}} on {{host}}": "{{path}} op {{host}}",
+	"Revoke it on GitLab? The workspace's next clone or push makes another.": "Intrekken op GitLab? De volgende kloon of push van de werkruimte maakt een nieuwe.",
+	"Forget it here? It stays on GitLab until you revoke it there.": "Hier vergeten? Het blijft op GitLab tot je het daar intrekt.",
+	"project token": "projecttoken",
+	"A token made for this project alone": "Een token voor alleen dit project",
+	"Kept for {{path}}'s containers.": "Bewaard voor de containers van {{path}}.",
+	"GitLab containers on {{name}}": "GitLab-containers op {{name}}"
 }

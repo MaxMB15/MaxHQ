@@ -1250,6 +1250,19 @@ export type DataSource = HelperCalls & {
 		host: string
 	) => Promise<ActionResult>;
 	/**
+	 * Gives `device` a token you made for the project at `path` on a forge's
+	 * host, for its container workspaces of that project. The device checks
+	 * it reaches that project alone; nothing here keeps a copy.
+	 */
+	readonly setForgeProjectToken: (
+		device: DeviceId,
+		forge: Forge,
+		host: string,
+		path: string,
+		token: string,
+		setup: ForgeHostSetup
+	) => Promise<ActionResult>;
+	/**
 	 * Runs the CLI's own login again for a Claude, Codex or Cursor account
 	 * on `device`, the one that holds it. The outcome gives the page to
 	 * sign in on. `deviceCode` asks Codex for a code to enter on any device.

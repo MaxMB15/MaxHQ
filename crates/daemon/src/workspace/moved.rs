@@ -178,6 +178,7 @@ impl MoveHost {
             agents: Vec::new(),
             created: Timestamp::now(),
             path: Some(path),
+            gitlab: None,
         };
         let mut config = keys.encode();
         let memory = manager.memory_soft(project);

@@ -48,7 +48,7 @@ use crate::timeline::TimelineItem;
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 16;
+pub const GUEST_PROTOCOL_VERSION: u32 = 17;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -121,6 +121,12 @@ pub enum HostToGuest {
         /// The repository the workspace checks out, the only one its
         /// credential helper serves.
         repo: Option<String>,
+        /// Where the GitLab the repository is on answers, such as
+        /// `https://gitlab.example.com`, with a port or the path of one
+        /// installed under it, when it's on a GitLab. None on GitHub. Its
+        /// credential helper and `glab` wrapper serve that GitLab only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gitlab: Option<String>,
     },
     /// Starts a holder for a CLI.
     Spawn {
@@ -1341,6 +1347,13 @@ pub enum TokenWant {
         /// The repository, as "owner/name".
         repo: String,
     },
+    /// The token for the workspace's own GitLab project: one MaxHQ made
+    /// for this workspace alone, or one you made for the project. Never
+    /// your own sign-in.
+    Gitlab {
+        /// The project's clone URL, which must be the workspace's own.
+        repo: String,
+    },
 }
 
 /// The host's answer to a token request.
@@ -1687,6 +1700,18 @@ mod tests {
                     device: "0199a7c2-0000-7000-8000-0000000000e5".parse().unwrap(),
                     workspace: "0199a7c2-0000-7000-8000-0000000000e6".parse().unwrap(),
                     repo: Some("https://github.com/example-user/maxhq.git".into()),
+                    gitlab: None,
+                },
+            ),
+            (
+                "hello",
+                HostToGuest::Hello {
+                    protocol: GUEST_PROTOCOL_VERSION,
+                    maxd_version: "0.1.0".into(),
+                    device: "0199a7c2-0000-7000-8000-0000000000e5".parse().unwrap(),
+                    workspace: "0199a7c2-0000-7000-8000-0000000000e6".parse().unwrap(),
+                    repo: Some("https://gitlab.example.com:8443/group/app.git".into()),
+                    gitlab: Some("https://gitlab.example.com:8443".into()),
                 },
             ),
             (
@@ -2364,6 +2389,16 @@ mod tests {
                     session: session(),
                     want: TokenWant::Github {
                         repo: "example-user/maxhq".into(),
+                    },
+                },
+            ),
+            (
+                "token_request",
+                GuestToHost::TokenRequest {
+                    req: 10,
+                    session: session(),
+                    want: TokenWant::Gitlab {
+                        repo: "https://gitlab.example.com/group/app.git".into(),
                     },
                 },
             ),

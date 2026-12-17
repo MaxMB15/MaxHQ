@@ -1554,5 +1554,15 @@
 	"Keep at most": "Höchstens behalten",
 	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Telefone versuchen zuerst die Adressen, die {{name}} jetzt angibt, dann diese, die neuesten zuerst. Jede, die nicht antwortet, verlängert das Verbinden um einen Moment.",
 	"addresses": "Adressen",
-	"Repeated alerts on {{name}}": "Wiederholte Hinweise auf {{name}}"
+	"Repeated alerts on {{name}}": "Wiederholte Hinweise auf {{name}}",
+	"Revoking": "Wird widerrufen",
+	"Couldn't drop the container token": "Das Container-Token ließ sich nicht entfernen",
+	"Ends {{date}}": "Läuft ab am {{date}}",
+	"{{path}} on {{host}}": "{{path}} auf {{host}}",
+	"Revoke it on GitLab? The workspace's next clone or push makes another.": "Auf GitLab widerrufen? Das nächste Klonen oder Pushen des Arbeitsbereichs erstellt ein neues.",
+	"Forget it here? It stays on GitLab until you revoke it there.": "Hier vergessen? Es bleibt auf GitLab, bis du es dort widerrufst.",
+	"project token": "Projekt-Token",
+	"A token made for this project alone": "Ein Token nur für dieses Projekt",
+	"Kept for {{path}}'s containers.": "Für die Container von {{path}} behalten.",
+	"GitLab containers on {{name}}": "GitLab-Container auf {{name}}"
 }

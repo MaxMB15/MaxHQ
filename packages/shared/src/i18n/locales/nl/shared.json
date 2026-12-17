@@ -2438,5 +2438,21 @@
 	"Repeated alerts": "Herhaalde meldingen",
 	"10 minutes by default": "Standaard 10 minuten",
 	"Skip an alert that repeats within": "Een herhaalde melding overslaan binnen",
-	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Een melding over een agent hier die precies zegt wat zijn vorige zei, verschijnt binnen deze tijd niet opnieuw op je Mac en bereikt je telefoons niet opnieuw. Een prompt die op je wacht, komt altijd door."
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Een melding over een agent hier die precies zegt wat zijn vorige zei, verschijnt binnen deze tijd niet opnieuw op je Mac en bereikt je telefoons niet opnieuw. Een prompt die op je wacht, komt altijd door.",
+	"Give the project's full path, such as group/app.": "Geef het volledige pad van het project, zoals group/app.",
+	"GitLab containers": "GitLab-containers",
+	"A day each, six hours before, by default": "Standaard een dag per stuk, zes uur van tevoren",
+	"A container workspace of a GitLab project gets a token for that project alone. This device makes one with your sign-in, which needs the Maintainer role, and Premium on gitlab.com, or uses one you give it. Your own sign-in never goes into a container.": "Een containerwerkruimte van een GitLab-project krijgt een token voor alleen dat project. Dit apparaat maakt er een met jouw aanmelding, wat de rol Maintainer vraagt, en Premium op gitlab.com, of gebruikt er een die jij geeft. Je eigen aanmelding gaat nooit een container in.",
+	"Each token lasts": "Elk token geldt",
+	"GitLab ends tokens at midnight UTC, so one lasts up to a day more.": "GitLab beëindigt tokens om middernacht UTC, dus een token geldt tot een dag langer.",
+	"Make the next one": "Maak de volgende",
+	"Before the last one ends, for a container an agent uses.": "Voordat het vorige afloopt, voor een container die een agent gebruikt.",
+	"Let agents use GitLab's API": "Agents de API van GitLab laten gebruiken",
+	"glab and opening a merge request through the API need it. Without it agents clone and push, and open a merge request with git push -o merge_request.create.": "glab en een merge request openen via de API hebben het nodig. Zonder klonen en pushen agents, en openen ze een merge request met git push -o merge_request.create.",
+	"Container tokens": "Containertokens",
+	"No tokens yet. A container makes its own when it first clones.": "Nog geen tokens. Een container maakt er zelf een bij de eerste kloon.",
+	"Give a token for a project": "Geef een token voor een project",
+	"A project access token, or a fine-grained token made for that project alone, with write_repository. This device checks it reaches nothing else before it keeps it. Its containers use it instead of making their own.": "Een project access token, of een fine-grained token voor alleen dat project, met write_repository. Dit apparaat controleert dat het verder niets bereikt voordat het het bewaart. De containers ervan gebruiken het in plaats van er zelf een te maken.",
+	"Given by you": "Door jou gegeven",
+	"Made for {{name}}": "Gemaakt voor {{name}}"
 }

@@ -691,6 +691,17 @@ pub enum Request {
         forge: Forge,
         host: String,
     },
+    /// Gives the device named a token you made for one project on a
+    /// forge's host, for its container workspaces of that project. The app
+    /// keeps no copy once it's sent, and never logs it.
+    SetForgeProjectToken {
+        device: DeviceId,
+        forge: Forge,
+        host: String,
+        path: String,
+        token: Secret,
+        setup: ForgeHostSetup,
+    },
     /// Runs the CLI's own login again for a Claude, Codex or Cursor account
     /// on the device that holds it. The outcome holds the page to sign in on.
     BeginCliLogin {
@@ -1344,6 +1355,7 @@ pub enum Response {
     CheckForgeSignIn(ActionOutcome),
     SetForgeToken(ActionOutcome),
     ForgetForgeSignIn(ActionOutcome),
+    SetForgeProjectToken(ActionOutcome),
     BeginCliLogin(ActionOutcome),
     FinishCliLogin(ActionOutcome),
     CheckCliLogin(ActionOutcome),
@@ -1594,6 +1606,7 @@ impl Request {
             Self::CheckForgeSignIn { .. } => "check_forge_sign_in",
             Self::SetForgeToken { .. } => "set_forge_token",
             Self::ForgetForgeSignIn { .. } => "forget_forge_sign_in",
+            Self::SetForgeProjectToken { .. } => "set_forge_project_token",
             Self::BeginCliLogin { .. } => "begin_cli_login",
             Self::FinishCliLogin { .. } => "finish_cli_login",
             Self::CheckCliLogin { .. } => "check_cli_login",
@@ -1844,6 +1857,7 @@ impl Response {
             Self::CheckForgeSignIn(_) => "check_forge_sign_in",
             Self::SetForgeToken(_) => "set_forge_token",
             Self::ForgetForgeSignIn(_) => "forget_forge_sign_in",
+            Self::SetForgeProjectToken(_) => "set_forge_project_token",
             Self::BeginCliLogin(_) => "begin_cli_login",
             Self::FinishCliLogin(_) => "finish_cli_login",
             Self::CheckCliLogin(_) => "check_cli_login",
@@ -2770,6 +2784,24 @@ impl<C: Connector> App<C> {
                     key,
                     forge,
                     host,
+                    token,
+                    setup,
+                })
+                .await?,
+            ),
+            Request::SetForgeProjectToken {
+                device,
+                forge,
+                host,
+                path,
+                token,
+                setup,
+            } => Response::SetForgeProjectToken(
+                self.act_on_forge_sign_in(device, |key| ClientMessage::SetForgeProjectToken {
+                    key,
+                    forge,
+                    host,
+                    path,
                     token,
                     setup,
                 })
@@ -4471,6 +4503,15 @@ mod tests {
                 "setup": {"url": "https://gitlab.example.com", "read_only": true},
             }),
             json!({"kind": "forget_forge_sign_in", "device": mac, "forge": "gitlab", "host": "gitlab.com"}),
+            json!({
+                "kind": "set_forge_project_token",
+                "device": mac,
+                "forge": "gitlab",
+                "host": "gitlab.com",
+                "path": "group/app",
+                "token": "test-not-a-real-token",
+                "setup": {"read_only": false},
+            }),
             json!({"kind": "begin_cli_login", "device": mac, "account": AccountId::derive("a")}),
             json!({"kind": "finish_cli_login", "device": mac, "sign_in": SignInId::derive("s"), "code": "abc"}),
             json!({"kind": "check_cli_login", "device": mac, "sign_in": SignInId::derive("s")}),
@@ -5560,7 +5601,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 192);
+        assert_eq!(kinds.len() + mac_only.len(), 193);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

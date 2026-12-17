@@ -38,6 +38,7 @@ use crate::forge::ForgeError;
 use crate::session::clock::{Clock, SystemClock};
 
 mod api;
+mod containers;
 #[cfg(test)]
 pub(crate) mod fake;
 mod gates;
@@ -48,6 +49,7 @@ mod sign_in;
 #[cfg(test)]
 mod tests;
 
+pub use self::containers::ContainerToken;
 pub use self::gates::GitlabGates;
 pub use self::reads::Rates;
 
@@ -87,6 +89,9 @@ pub enum GitlabError {
     /// `glab` ran but couldn't read from GitLab.
     #[error("glab couldn't read from GitLab: {0}")]
     GlabFailed(String),
+    /// A container workspace can't have a token, for this reason.
+    #[error("{0}")]
+    Container(String),
 }
 
 impl From<GitlabError> for ForgeError {
@@ -178,6 +183,8 @@ pub struct Gitlab {
     cache: Mutex<Cache>,
     /// How fast each host may be read.
     rates: Mutex<Rates>,
+    /// The tokens container workspaces use.
+    containers: containers::Containers,
     /// What polling waits on. Tests bring their own.
     clock: Mutex<Arc<dyn Clock>>,
 }
@@ -208,6 +215,7 @@ impl Gitlab {
             clients: Clients::default(),
             cache: Mutex::new(Cache::default()),
             rates: Mutex::new(Rates::default()),
+            containers: containers::Containers::default(),
             clock: Mutex::new(Arc::new(SystemClock)),
         }
     }
@@ -310,17 +318,24 @@ impl Secrets {
 
     /// Reads the sign-ins the folder holds, and publishes them.
     pub(in crate::secrets) fn load_gitlab(&self) {
+        // The container tokens show even without a sign-in.
+        let containers = self.load_gitlab_containers();
+        let publish = || {
+            if containers {
+                self.publish_gitlab();
+            }
+        };
         let text = match self.inner.folder.read(GITLAB_FILE) {
             Ok(Some(text)) => text,
-            Ok(None) => return,
+            Ok(None) => return publish(),
             Err(err) => {
                 warn!("skipped {GITLAB_FILE}: {err}");
-                return;
+                return publish();
             }
         };
         let Ok(kept) = serde_json::from_str::<Kept>(text.expose()) else {
             warn!("skipped {GITLAB_FILE}: it doesn't hold GitLab sign-ins");
-            return;
+            return publish();
         };
         let mut sessions = lock(&self.gitlab().sessions);
         for session in kept.sessions {
@@ -342,9 +357,9 @@ impl Secrets {
         self.inner.folder.write(GITLAB_FILE, &text)
     }
 
-    /// Shows each sign-in and each host `glab` reads that has none as a
-    /// credential, takes away those that went, and tells which hosts are
-    /// GitLab.
+    /// Shows each sign-in, each host `glab` reads that has none, and each
+    /// container token as a credential, takes away those that went, and
+    /// tells which hosts are GitLab.
     fn publish_gitlab(&self) {
         let device = self.device();
         let sessions = lock(&self.gitlab().sessions).clone();
@@ -391,12 +406,13 @@ impl Secrets {
                 problem: None,
             });
         }
+        shown.extend(self.container_credentials(device));
         let ids: Vec<CredentialId> = shown.iter().map(|credential| credential.id).collect();
         let gone: Vec<CredentialId> = self.inner.hub.pick(|entity| match entity {
             Entity::Credential(Credential {
                 id,
                 device: on,
-                kind: CredentialKind::GitlabUser { .. },
+                kind: CredentialKind::GitlabUser { .. } | CredentialKind::GitlabProject { .. },
                 ..
             }) if *on == device && !ids.contains(id) => Some(*id),
             _ => None,
@@ -410,10 +426,12 @@ impl Secrets {
                 key: EntityKey::Credential(id),
             }));
         self.inner.hub.apply(changes);
+        let given = self.given_urls();
         let hosts = sessions
             .values()
             .filter_map(|session| KnownHost::gitlab(&session.url))
-            .chain(glab.iter().filter_map(|host| KnownHost::gitlab(&host.url)));
+            .chain(glab.iter().filter_map(|host| KnownHost::gitlab(&host.url)))
+            .chain(given.iter().filter_map(|url| KnownHost::gitlab(url)));
         self.gitlab().known.set(hosts);
         self.inner.hub.refresh_forges();
     }
@@ -445,6 +463,7 @@ impl Secrets {
         for host in hosts {
             self.check_gitlab_host(&host).await;
         }
+        self.rotate_container_tokens().await;
     }
 
     /// Answers `ForgetForgeSignIn`: signs this device out of `host`.

@@ -9,8 +9,9 @@ use std::sync::LazyLock;
 use futures::future::FutureExt;
 
 use super::files::{
-    self, BASHRC_PATH, GH_WRAPPER, GH_WRAPPER_PATH, GITCONFIG, GITCONFIG_PATH, GUEST_UNIT,
-    GUEST_UNIT_DROP_INS, GUEST_UNIT_NAME, GUEST_UNIT_PATH, TEST_HOST, TEST_HOST_PATH,
+    self, BASHRC_PATH, GH_WRAPPER, GH_WRAPPER_PATH, GITCONFIG, GITCONFIG_PATH, GLAB_WRAPPER,
+    GLAB_WRAPPER_PATH, GUEST_UNIT, GUEST_UNIT_DROP_INS, GUEST_UNIT_NAME, GUEST_UNIT_PATH,
+    TEST_HOST, TEST_HOST_PATH,
 };
 use maxhq_protocol::model::Tool;
 use maxhq_protocol::state::{ToolKind, ToolState};
@@ -141,7 +142,7 @@ pub fn all() -> Vec<Step> {
         },
         Step {
             id: "gitconfig",
-            version: 1,
+            version: 5,
             check: |exec| fixed_check(exec, &GITCONFIG_FILE).boxed(),
             apply: |exec| fixed_apply(exec, &GITCONFIG_FILE).boxed(),
         },
@@ -150,6 +151,12 @@ pub fn all() -> Vec<Step> {
             version: 1,
             check: |exec| fixed_check(exec, &GH_WRAPPER_FILE).boxed(),
             apply: |exec| fixed_apply(exec, &GH_WRAPPER_FILE).boxed(),
+        },
+        Step {
+            id: "glab-wrapper",
+            version: 5,
+            check: |exec| fixed_check(exec, &GLAB_WRAPPER_FILE).boxed(),
+            apply: |exec| fixed_apply(exec, &GLAB_WRAPPER_FILE).boxed(),
         },
         Step {
             id: "guest-unit",
@@ -549,6 +556,12 @@ const GITCONFIG_FILE: Fixed = Fixed {
 const GH_WRAPPER_FILE: Fixed = Fixed {
     path: GH_WRAPPER_PATH,
     text: GH_WRAPPER,
+    mode: 0o755,
+};
+
+const GLAB_WRAPPER_FILE: Fixed = Fixed {
+    path: GLAB_WRAPPER_PATH,
+    text: GLAB_WRAPPER,
     mode: 0o755,
 };
 

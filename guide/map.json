@@ -778,6 +778,19 @@
       "title": "GitLab"
     },
     {
+      "id": "settings/device/gitlab-containers",
+      "link": "maxhq://device/{device}/gitlab-containers",
+      "terms": [
+        "Each token lasts",
+        "Make the next one",
+        "Let agents use GitLab's API",
+        "Reset to default",
+        "Container tokens",
+        "Give a token for a project"
+      ],
+      "title": "GitLab containers"
+    },
+    {
       "id": "settings/device/test-machines",
       "link": "maxhq://device/{device}/test-machines",
       "terms": [

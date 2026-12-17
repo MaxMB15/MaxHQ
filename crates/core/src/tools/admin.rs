@@ -362,6 +362,9 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         S::CursorUsage { .. }
         | S::Network { .. }
         | S::ClaudeSetupToken { .. }
+        // It decides how long containers' GitLab tokens last and what they
+        // may do.
+        | S::GitlabContainers { .. }
         | S::DispatcherActs { .. } => Risk::Never,
     }
 }

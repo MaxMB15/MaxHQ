@@ -238,6 +238,7 @@ describe("settingsWhy", () => {
 			remembered: offline,
 			moves: offline,
 			repeatAlerts: offline,
+			containerTokens: offline,
 		});
 	});
 
@@ -268,6 +269,7 @@ describe("settingsWhy", () => {
 			remembered: null,
 			moves: null,
 			repeatAlerts: null,
+			containerTokens: null,
 		});
 	});
 
@@ -282,6 +284,7 @@ describe("settingsWhy", () => {
 		expect(why.guidance).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.remembered).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.repeatAlerts).toBe("oldbox's maxd is too old for this. Update it first.");
+		expect(why.containerTokens).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.resetNotice).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.idle).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.effort).toBe("oldbox's maxd is too old for this. Update it first.");

@@ -20,6 +20,7 @@ import {
 } from "@maxhq/shared/bindings";
 import { DEFAULT_MOVE_LIMITS } from "@maxhq/shared/settings/move-limits";
 import { DEFAULT_ACTION_SETTINGS } from "@maxhq/shared/actions/settings";
+import { DEFAULT_CONTAINER_TOKENS } from "@maxhq/shared/forge/container-tokens";
 import { DEFAULT_GITLAB_SETTINGS } from "@maxhq/shared/forge/gitlab-settings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
 import { NO_LIMIT_WARNING } from "@maxhq/shared/settings/memory";
@@ -198,6 +199,7 @@ describe("device settings", () => {
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -256,6 +258,7 @@ describe("device settings", () => {
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -338,6 +341,7 @@ describe("device settings", () => {
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -483,6 +487,7 @@ describe("device settings", () => {
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -546,6 +551,7 @@ describe("device settings", () => {
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -623,6 +629,7 @@ describe("device settings", () => {
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -808,6 +815,7 @@ describe("device settings", () => {
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],

@@ -2438,5 +2438,21 @@
 	"Repeated alerts": "Repeated alerts",
 	"10 minutes by default": "10 minutes by default",
 	"Skip an alert that repeats within": "Skip an alert that repeats within",
-	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does."
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.",
+	"Give the project's full path, such as group/app.": "Give the project's full path, such as group/app.",
+	"GitLab containers": "GitLab containers",
+	"A day each, six hours before, by default": "A day each, six hours before, by default",
+	"A container workspace of a GitLab project gets a token for that project alone. This device makes one with your sign-in, which needs the Maintainer role, and Premium on gitlab.com, or uses one you give it. Your own sign-in never goes into a container.": "A container workspace of a GitLab project gets a token for that project alone. This device makes one with your sign-in, which needs the Maintainer role, and Premium on gitlab.com, or uses one you give it. Your own sign-in never goes into a container.",
+	"Each token lasts": "Each token lasts",
+	"GitLab ends tokens at midnight UTC, so one lasts up to a day more.": "GitLab ends tokens at midnight UTC, so one lasts up to a day more.",
+	"Make the next one": "Make the next one",
+	"Before the last one ends, for a container an agent uses.": "Before the last one ends, for a container an agent uses.",
+	"Let agents use GitLab's API": "Let agents use GitLab's API",
+	"glab and opening a merge request through the API need it. Without it agents clone and push, and open a merge request with git push -o merge_request.create.": "glab and opening a merge request through the API need it. Without it agents clone and push, and open a merge request with git push -o merge_request.create.",
+	"Container tokens": "Container tokens",
+	"No tokens yet. A container makes its own when it first clones.": "No tokens yet. A container makes its own when it first clones.",
+	"Give a token for a project": "Give a token for a project",
+	"A project access token, or a fine-grained token made for that project alone, with write_repository. This device checks it reaches nothing else before it keeps it. Its containers use it instead of making their own.": "A project access token, or a fine-grained token made for that project alone, with write_repository. This device checks it reaches nothing else before it keeps it. Its containers use it instead of making their own.",
+	"Given by you": "Given by you",
+	"Made for {{name}}": "Made for {{name}}"
 }

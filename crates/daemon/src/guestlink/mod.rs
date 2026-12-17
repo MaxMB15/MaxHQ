@@ -12,9 +12,10 @@
 //! a backoff. A guest whose version differs from this build gets this
 //! build's guest binary through [`Upgrader`], then a reconnect.
 //!
-//! Token requests go to [`CodexTokens`] and [`GithubTokens`] once
-//! [`SessionOwners`] confirms the session runs in the guest's own
-//! workspace, and for GitHub once the repo is the workspace's own. File
+//! Token requests go to [`CodexTokens`], [`GithubTokens`] and
+//! [`GitlabTokens`] once [`SessionOwners`] confirms the session runs in
+//! the guest's own workspace, and for GitHub and GitLab once the repo is
+//! the workspace's own. File
 //! and tunnel messages go to [`GuestFiles`] and [`GuestTunnels`], which
 //! send back through [`Guests::sender`].
 
@@ -92,6 +93,33 @@ pub fn github_repo(url: &str) -> Option<String> {
         .map(|repo| repo.key())
 }
 
+/// What a workspace checks out: the only repository its helpers get
+/// tokens for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checkout {
+    /// Its clone URL.
+    pub url: String,
+    /// Where the GitLab it's on is, such as `https://gitlab.example.com`,
+    /// when it's on a GitLab. None on GitHub.
+    pub gitlab: Option<String>,
+}
+
+impl From<String> for Checkout {
+    fn from(url: String) -> Self {
+        Self { url, gitlab: None }
+    }
+}
+
+/// Whether two clone URLs name the same repository: the same once a
+/// trailing slash and `.git` are dropped, whatever their case.
+pub fn same_url(a: &str, b: &str) -> bool {
+    let plain = |url: &str| {
+        let url = url.trim().trim_end_matches('/');
+        url.strip_suffix(".git").unwrap_or(url).to_ascii_lowercase()
+    };
+    plain(a) == plain(b)
+}
+
 /// XC's install of a new guest binary. It pushes the binary into the
 /// instance as `/usr/local/bin/maxd` and restarts `maxhq-guest` through
 /// exec.
@@ -123,6 +151,44 @@ impl GithubTokens for GithubApp {
             crate::secrets::github(&repo)
                 .await
                 .map_or_else(TokenReply::from, TokenReply::from)
+        })
+    }
+}
+
+/// The broker for the tokens container workspaces use on GitLab.
+pub trait GitlabTokens: Send + Sync + 'static {
+    /// The token for the GitLab project `checkout` names, the workspace's
+    /// own. The link has already checked the guest asked for that one.
+    fn token(&self, workspace: WorkspaceId, checkout: Checkout) -> BoxFuture<TokenReply>;
+}
+
+/// Tokens made for each workspace, or given for its project, through
+/// [`crate::secrets::container_token`]. Never your own sign-in's.
+pub struct GitlabProjects;
+
+impl GitlabTokens for GitlabProjects {
+    fn token(&self, workspace: WorkspaceId, checkout: Checkout) -> BoxFuture<TokenReply> {
+        Box::pin(async move {
+            let Some(repo) = crate::workspace::Repo::of(&checkout.url, checkout.gitlab.as_deref())
+                .map(|repo| repo.reference().clone())
+            else {
+                return TokenReply::Refused {
+                    reason: "this workspace's repository isn't on a GitLab this device knows"
+                        .to_owned(),
+                };
+            };
+            // A token made now is named after the container, as at create.
+            let label =
+                crate::workspace::instance_of(workspace).unwrap_or_else(|| workspace.to_string());
+            match crate::secrets::container_token(workspace, &repo, &label).await {
+                Ok(token) => TokenReply::Token {
+                    value: token.value,
+                    expires_at: token.expires_at,
+                },
+                Err(err) => TokenReply::Refused {
+                    reason: err.to_string(),
+                },
+            }
         })
     }
 }
@@ -181,6 +247,8 @@ pub struct Config {
     pub codex: Arc<dyn CodexTokens>,
     /// The GitHub broker, [`GithubApp`] in `maxd`.
     pub github: Arc<dyn GithubTokens>,
+    /// The GitLab broker, [`GitlabProjects`] in `maxd`.
+    pub gitlab: Arc<dyn GitlabTokens>,
     /// XC's guest install.
     pub upgrader: Arc<dyn Upgrader>,
     /// The binary [`Upgrader`] installs, from [`guest_binary`].
@@ -301,10 +369,10 @@ impl Guests {
     }
 
     /// Starts keeping a link to a container workspace's guest, through
-    /// the proxy socket for `instance`. `repo` is the URL the workspace
+    /// the proxy socket for `instance`. `repo` is what the workspace
     /// checks out, the only repository its helpers get tokens for. A
     /// workspace added again starts over with the new details.
-    pub fn add(&self, workspace: WorkspaceId, instance: InstanceName, repo: Option<String>) {
+    pub fn add(&self, workspace: WorkspaceId, instance: InstanceName, repo: Option<Checkout>) {
         self.remove(workspace);
         let mut state = self.shared.lock();
         state.next_task += 1;
@@ -393,8 +461,8 @@ impl Drop for Guests {
 
 /// How XC's workspace manager opens and closes the links.
 impl GuestLinks for Guests {
-    fn open(&self, workspace: WorkspaceId, instance: &InstanceName, repo: Option<&str>) {
-        self.add(workspace, instance.clone(), repo.map(str::to_owned));
+    fn open(&self, workspace: WorkspaceId, instance: &InstanceName, repo: Option<Checkout>) {
+        self.add(workspace, instance.clone(), repo);
     }
 
     fn close(&self, workspace: WorkspaceId) {

@@ -1203,6 +1203,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         remembered_addresses: Default::default(),
         move_limits: Default::default(),
         repeat_alert_minutes: maxhq_protocol::model::DEFAULT_REPEAT_ALERT_MINUTES,
+        gitlab_containers: Default::default(),
     }
 }
 

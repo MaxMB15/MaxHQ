@@ -358,6 +358,22 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "GITLAB_DEFAULTS",
             maxhq_protocol::gitlab::GitlabSettings::default(),
         )
+        .constant(
+            "CONTAINER_TOKENS_SINCE",
+            maxhq_protocol::message::CONTAINER_TOKENS_SINCE,
+        )
+        .constant(
+            "CONTAINER_TOKEN_DEFAULTS",
+            maxhq_protocol::gitlab::ContainerTokenSettings::default(),
+        )
+        .constant(
+            "MAX_CONTAINER_TOKEN_DAYS",
+            maxhq_protocol::gitlab::MAX_TOKEN_DAYS,
+        )
+        .constant(
+            "MAX_CONTAINER_ROTATE_HOURS",
+            maxhq_protocol::gitlab::MAX_ROTATE_HOURS,
+        )
 }
 
 /// The exporter settings for the generated file.

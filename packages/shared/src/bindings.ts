@@ -24,6 +24,10 @@ export const CLI_LOGIN_SINCE = 35 as const;
 
 export const CLOUD_SERVERS_SINCE = 65 as const;
 
+export const CONTAINER_TOKENS_SINCE = 108 as const;
+
+export const CONTAINER_TOKEN_DEFAULTS = {"api":true,"rotate_hours":6,"token_days":1} as const;
+
 export const CURSOR_LOGIN_SINCE = 36 as const;
 
 export const DEFAULT_COPIED = [".env",".env.*",".envrc",".dev.vars"] as const;
@@ -72,6 +76,10 @@ export const MAC_START_COMMANDS = ["sudo ~/.local/bin/maxd service start-at logi
 
 export const MAC_UNINSTALL_COMMANDS = ["~/.local/bin/maxd service uninstall","sudo ~/.local/bin/maxd service uninstall"] as const;
 
+export const MAX_CONTAINER_ROTATE_HOURS = 23 as const;
+
+export const MAX_CONTAINER_TOKEN_DAYS = 30 as const;
+
 export const MAX_GATE_COMMENT = 2000 as const;
 
 export const MAX_INLINE_ATTACHMENT = 8388608 as const;
@@ -96,7 +104,7 @@ export const PIPELINE_DAYS_DEFAULT = 7 as const;
 
 export const PIPELINE_DAYS_MAX = 365 as const;
 
-export const PROTOCOL_VERSION = 107 as const;
+export const PROTOCOL_VERSION = 108 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -4311,6 +4319,33 @@ forge: Forge;
 /**  The host. */
 host: string }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
+ *  Gives this device a token you made for one project on a forge's
+ *  host, such as a GitLab project access token or a fine-grained
+ *  token, for its container workspaces of that project to clone and
+ *  push with instead of one it makes with your sign-in. The device
+ *  checks the token reaches that project alone and may push before it
+ *  keeps it, and it goes only into those workspaces. The outcome is
+ *  [`ActionOutcome::Done`] once it's kept, and the device publishes a
+ *  [`crate::model::CredentialKind::GitlabProject`]. Since
+ *  [`CONTAINER_TOKENS_SINCE`].
+ */
+({ type: "set_forge_project_token"; 
+/**  Makes a resend after a dropped connection safe. */
+key: IdempotencyKey; 
+/**  The forge the host is. */
+forge: Forge; 
+/**  The host, such as "gitlab.com". */
+host: string; 
+/**  The project's full path, such as "group/app". */
+path: string; 
+/**  The token. */
+token: Secret; 
+/**
+ *  Where its API is and a CA certificate, for a host this device
+ *  hasn't signed in to. A sign-in's own are used otherwise.
+ */
+setup: ForgeHostSetup }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
  *  Runs the CLI's own login for a Claude, Codex or Cursor account that
  *  keeps its login in a config folder, on the device that holds it. A
  *  `maxd` before [`CURSOR_LOGIN_SINCE`] refuses a Cursor one. The CLI
@@ -5679,6 +5714,37 @@ export type ConsentRow = {
 	strong: boolean,
 };
 
+/**
+ *  How the tokens a device makes for GitLab projects in its container
+ *  workspaces live. GitLab has nothing like a GitHub App's one-hour token,
+ *  so each workspace gets a project access token of its own, made with
+ *  your sign-in and ended when the workspace goes, or uses a token you
+ *  made for the project. Your own sign-in never goes into a container. A
+ *  `maxd` from before [`crate::message::CONTAINER_TOKENS_SINCE`] leaves it
+ *  out, which reads as the defaults.
+ */
+export type ContainerTokenSettings = {
+	/**
+	 *  Days each token MaxHQ makes lasts, from 1 to [`MAX_TOKEN_DAYS`].
+	 *  GitLab ends a token at midnight UTC, so one lasts at least this
+	 *  long and less than a day more.
+	 */
+	token_days?: number,
+	/**
+	 *  Hours before a token ends that the device makes the next one, from
+	 *  1 to [`MAX_ROTATE_HOURS`].
+	 */
+	rotate_hours?: number,
+	/**
+	 *  Whether the token may use GitLab's API, the `api` scope, which
+	 *  `glab` and opening a merge request through the API need. Without
+	 *  it the token only clones and pushes, with `read_repository` and
+	 *  `write_repository`, and an agent opens a merge request with the
+	 *  push options `merge_request.create`.
+	 */
+	api?: boolean,
+};
+
 /**  What one container workspace has used in all, as Incus counts it. */
 export type ContainerUse = {
 	/**  The workspace. */
@@ -5909,6 +5975,30 @@ custom_ca?: boolean;
 /**  GitLab's version there, as it last said. */
 version?: string | null; 
 /**  When a token you gave the device stops working, as GitLab said. */
+expires_at?: Timestamp | null } | 
+/**
+ *  A token for one GitLab project that container workspaces on this
+ *  device clone and push with: a project access token the device made
+ *  with your sign-in for one workspace, which it ends when the
+ *  workspace goes, or a token you made for the project and gave it.
+ *  Never your own sign-in. A client from before
+ *  [`crate::message::CONTAINER_TOKENS_SINCE`] drops this credential.
+ */
+{ type: "gitlab_project"; 
+/**  The host, in lower case, such as "gitlab.com". */
+host: string; 
+/**  The project's full path, such as "group/app". */
+path: string; 
+/**
+ *  The workspace the device made it for, or none for a token you
+ *  gave it, which every workspace of the project here uses.
+ */
+workspace?: WorkspaceId | null; 
+/**  The token's name on GitLab. */
+name?: string | null; 
+/**  What GitLab lets it do, such as `write_repository`. */
+scopes?: string[]; 
+/**  When GitLab ends it. */
 expires_at?: Timestamp | null } | 
 /**  The APNs key this device signs its pushes to phones with. */
 { type: "apns"; 
@@ -6453,7 +6543,11 @@ value: MoveLimits } |
 /**  See [`DeviceSettings::repeat_alert_minutes`]. */
 { field: "repeat_alert_minutes"; 
 /**  What it becomes. */
-value: number };
+value: number } | 
+/**  See [`DeviceSettings::gitlab_containers`]. */
+{ field: "gitlab_containers"; 
+/**  What it becomes. */
+value: ContainerTokenSettings };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -6725,6 +6819,14 @@ export type DeviceSettings = {
 	 *  [`DEFAULT_REPEAT_ALERT_MINUTES`].
 	 */
 	repeat_alert_minutes?: number,
+	/**
+	 *  How long the tokens this device makes for GitLab projects in its
+	 *  container workspaces last, how long before one ends the next is
+	 *  made, and whether they may use GitLab's API. A `maxd` from before
+	 *  [`crate::message::CONTAINER_TOKENS_SINCE`] leaves it out, which
+	 *  reads as the defaults.
+	 */
+	gitlab_containers?: ContainerTokenSettings,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -13123,6 +13225,12 @@ host?: string | null; number: number } |
 /**  Signs the device named out of a forge's host. */
 { kind: "forget_forge_sign_in"; device: DeviceId; forge: Forge; host: string } | 
 /**
+ *  Gives the device named a token you made for one project on a
+ *  forge's host, for its container workspaces of that project. The app
+ *  keeps no copy once it's sent, and never logs it.
+ */
+{ kind: "set_forge_project_token"; device: DeviceId; forge: Forge; host: string; path: string; token: Secret; setup: ForgeHostSetup } | 
+/**
  *  Runs the CLI's own login again for a Claude, Codex or Cursor account
  *  on the device that holds it. The outcome holds the page to sign in on.
  */
@@ -13534,7 +13642,7 @@ export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snap
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,
-} } | { kind: "list_ignored_files"; value: IgnoredFiles } | { kind: "clone_cancel"; value: ActionOutcome } | { kind: "clone_retry"; value: ActionOutcome } | { kind: "clone_remove"; value: ActionOutcome } | { kind: "list_editors"; value: Editors } | { kind: "open_in_editor" } | { kind: "set_project_settings"; value: ActionOutcome } | { kind: "set_project_worktrees"; value: ActionOutcome } | { kind: "set_project_hidden"; value: ActionOutcome } | { kind: "remove_command_rule"; value: ActionOutcome } | { kind: "remove_allowed_edit"; value: ActionOutcome } | { kind: "git_identity"; value: GitIdentity } | { kind: "wind_down"; value: ActionOutcome } | { kind: "store_claude_token"; value: ActionReply[] } | { kind: "store_cursor_key"; value: ActionReply[] } | { kind: "sign_in_chatgpt"; value: ActionOutcome } | { kind: "sign_in_openrouter"; value: ActionOutcome } | { kind: "cancel_sign_in" } | { kind: "set_github_app"; value: ActionReply[] } | { kind: "check_github_app"; value: ActionOutcome } | { kind: "set_apns_key"; value: ActionReply[] } | { kind: "set_fcm_key"; value: ActionReply[] } | { kind: "forget_credential"; value: ActionOutcome } | { kind: "set_acp_agent"; value: ActionOutcome } | { kind: "delete_acp_agent"; value: ActionOutcome } | { kind: "list_pulls"; value: ActionOutcome } | { kind: "list_branches"; value: ActionOutcome } | { kind: "get_pull"; value: ActionOutcome } | { kind: "pull_files"; value: ActionOutcome } | { kind: "pull_comments"; value: ActionOutcome } | { kind: "pull_checks"; value: ActionOutcome } | { kind: "pull_action"; value: ActionOutcome } | { kind: "open_pull"; value?: OpenedPull | null } | { kind: "answer_run_gate"; value: ActionOutcome } | { kind: "pulls_due"; value: ActionOutcome } | { kind: "link_pull"; value: ActionOutcome } | { kind: "unlink_pull"; value: ActionOutcome } | { kind: "begin_github_sign_in"; value: ActionOutcome } | { kind: "cancel_github_sign_in"; value: ActionOutcome } | { kind: "check_github_sign_in"; value: ActionOutcome } | { kind: "begin_forge_sign_in"; value: ActionOutcome } | { kind: "cancel_forge_sign_in"; value: ActionOutcome } | { kind: "check_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_token"; value: ActionOutcome } | { kind: "forget_forge_sign_in"; value: ActionOutcome } | { kind: "begin_cli_login"; value: ActionOutcome } | { kind: "finish_cli_login"; value: ActionOutcome } | { kind: "check_cli_login"; value: ActionOutcome } | { kind: "cancel_cli_login"; value: ActionOutcome } | { kind: "read_load"; value: DeviceLoad[] } | { kind: "read_diagnostics"; value: ActionOutcome } | { kind: "update_tools"; value: ActionOutcome } | { kind: "confirm_host_key" } | { kind: "set_routes" } | { kind: "answer_link_claim" } | { kind: "ask_link_claim_again" } | { kind: "forget_link_identity" } | { kind: "link_claim_details"; value: LinkClaimDetails } | { kind: "list_setup_hosts"; value: SetupHost[] } | { kind: "list_permissions"; value: Permission[] } | { kind: "grant_permission"; value: ActionOutcome } | { kind: "revoke_permission"; value: ActionOutcome } | { kind: "grant_control"; value: ActionOutcome } | { kind: "take_back_control"; value: ActionOutcome } | { kind: "take_back_move"; value: ActionOutcome } | { kind: "mint_key"; value: ActionOutcome } | { kind: "list_keys"; value: AccessKey[] } | { kind: "list_device_links"; value: PeerLink[] } | { kind: "set_device_link" } | { kind: "list_phone_devices"; value: PhoneDevice[] } | { kind: "begin_phone_pair"; value: PhonePairing } | { kind: "remove_phone" } | 
+} } | { kind: "list_ignored_files"; value: IgnoredFiles } | { kind: "clone_cancel"; value: ActionOutcome } | { kind: "clone_retry"; value: ActionOutcome } | { kind: "clone_remove"; value: ActionOutcome } | { kind: "list_editors"; value: Editors } | { kind: "open_in_editor" } | { kind: "set_project_settings"; value: ActionOutcome } | { kind: "set_project_worktrees"; value: ActionOutcome } | { kind: "set_project_hidden"; value: ActionOutcome } | { kind: "remove_command_rule"; value: ActionOutcome } | { kind: "remove_allowed_edit"; value: ActionOutcome } | { kind: "git_identity"; value: GitIdentity } | { kind: "wind_down"; value: ActionOutcome } | { kind: "store_claude_token"; value: ActionReply[] } | { kind: "store_cursor_key"; value: ActionReply[] } | { kind: "sign_in_chatgpt"; value: ActionOutcome } | { kind: "sign_in_openrouter"; value: ActionOutcome } | { kind: "cancel_sign_in" } | { kind: "set_github_app"; value: ActionReply[] } | { kind: "check_github_app"; value: ActionOutcome } | { kind: "set_apns_key"; value: ActionReply[] } | { kind: "set_fcm_key"; value: ActionReply[] } | { kind: "forget_credential"; value: ActionOutcome } | { kind: "set_acp_agent"; value: ActionOutcome } | { kind: "delete_acp_agent"; value: ActionOutcome } | { kind: "list_pulls"; value: ActionOutcome } | { kind: "list_branches"; value: ActionOutcome } | { kind: "get_pull"; value: ActionOutcome } | { kind: "pull_files"; value: ActionOutcome } | { kind: "pull_comments"; value: ActionOutcome } | { kind: "pull_checks"; value: ActionOutcome } | { kind: "pull_action"; value: ActionOutcome } | { kind: "open_pull"; value?: OpenedPull | null } | { kind: "answer_run_gate"; value: ActionOutcome } | { kind: "pulls_due"; value: ActionOutcome } | { kind: "link_pull"; value: ActionOutcome } | { kind: "unlink_pull"; value: ActionOutcome } | { kind: "begin_github_sign_in"; value: ActionOutcome } | { kind: "cancel_github_sign_in"; value: ActionOutcome } | { kind: "check_github_sign_in"; value: ActionOutcome } | { kind: "begin_forge_sign_in"; value: ActionOutcome } | { kind: "cancel_forge_sign_in"; value: ActionOutcome } | { kind: "check_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_token"; value: ActionOutcome } | { kind: "forget_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_project_token"; value: ActionOutcome } | { kind: "begin_cli_login"; value: ActionOutcome } | { kind: "finish_cli_login"; value: ActionOutcome } | { kind: "check_cli_login"; value: ActionOutcome } | { kind: "cancel_cli_login"; value: ActionOutcome } | { kind: "read_load"; value: DeviceLoad[] } | { kind: "read_diagnostics"; value: ActionOutcome } | { kind: "update_tools"; value: ActionOutcome } | { kind: "confirm_host_key" } | { kind: "set_routes" } | { kind: "answer_link_claim" } | { kind: "ask_link_claim_again" } | { kind: "forget_link_identity" } | { kind: "link_claim_details"; value: LinkClaimDetails } | { kind: "list_setup_hosts"; value: SetupHost[] } | { kind: "list_permissions"; value: Permission[] } | { kind: "grant_permission"; value: ActionOutcome } | { kind: "revoke_permission"; value: ActionOutcome } | { kind: "grant_control"; value: ActionOutcome } | { kind: "take_back_control"; value: ActionOutcome } | { kind: "take_back_move"; value: ActionOutcome } | { kind: "mint_key"; value: ActionOutcome } | { kind: "list_keys"; value: AccessKey[] } | { kind: "list_device_links"; value: PeerLink[] } | { kind: "set_device_link" } | { kind: "list_phone_devices"; value: PhoneDevice[] } | { kind: "begin_phone_pair"; value: PhonePairing } | { kind: "remove_phone" } | 
 /**  The devices that didn't take the switch, by name. */
 { kind: "set_phone_everything"; value: string[] } | 
 /**  The devices that didn't get a new code, by name. */

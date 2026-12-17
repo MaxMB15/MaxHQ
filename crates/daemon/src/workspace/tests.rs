@@ -14,6 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use maxhq_core::forge::RepoRef;
 use maxhq_core::names;
 use maxhq_protocol::ids::{AccountId, AgentId, BootId, DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::ActionOutcome;
@@ -37,7 +38,7 @@ use super::manifest;
 use super::probe::{Outcome, Report, Targets, Tried};
 use super::test_host::TEST_HOST_KEY;
 use super::unsaved::WORKTREE_SCRIPT;
-use super::{Github, GuestLinks};
+use super::{Github, Gitlab, GuestLinks};
 use crate::db::Db;
 use crate::hub::Hub;
 use crate::incus::fake::{self, ExecCall, ExecReply, FakeIncus, State};
@@ -111,6 +112,7 @@ fn keys_for(instance: &str, recipe: u32, boot: bool) -> Keys {
         agents: Vec::new(),
         created: Timestamp(1_700_000_000_000),
         path: None,
+        gitlab: None,
     }
 }
 
@@ -339,6 +341,45 @@ impl Github for FakeGithub {
     }
 }
 
+/// A GitLab broker that knows one GitLab, and notes each token it makes
+/// and revokes.
+#[derive(Default)]
+struct FakeGitlab {
+    /// Each token made: the workspace, the project and the name.
+    made: Mutex<Vec<(WorkspaceId, String, String)>>,
+    revoked: Mutex<Vec<WorkspaceId>>,
+}
+
+/// The GitLab the fake broker knows.
+const GITLAB: &str = "https://gitlab.example.com:8443";
+
+impl Gitlab for FakeGitlab {
+    fn url(&self, host: &str) -> Option<String> {
+        (host == "gitlab.example.com").then(|| GITLAB.to_owned())
+    }
+
+    fn mint<'a>(
+        &'a self,
+        workspace: WorkspaceId,
+        repo: &'a RepoRef,
+        label: &'a str,
+    ) -> BoxFuture<'a, Result<Secret, String>> {
+        async move {
+            self.made
+                .lock()
+                .unwrap()
+                .push((workspace, repo.path().to_owned(), label.to_owned()));
+            Ok(Secret::new(TOKEN.to_owned()))
+        }
+        .boxed()
+    }
+
+    fn revoke(&self, workspace: WorkspaceId) -> BoxFuture<'_, ()> {
+        self.revoked.lock().unwrap().push(workspace);
+        async {}.boxed()
+    }
+}
+
 /// Guest links that come up after a pause, counting how many wait at once.
 #[derive(Default)]
 struct FakeLinks {
@@ -352,7 +393,12 @@ struct FakeLinks {
 }
 
 impl GuestLinks for FakeLinks {
-    fn open(&self, workspace: WorkspaceId, _instance: &InstanceName, _repo: Option<&str>) {
+    fn open(
+        &self,
+        workspace: WorkspaceId,
+        _instance: &InstanceName,
+        _repo: Option<crate::guestlink::Checkout>,
+    ) {
         self.opened.lock().unwrap().push(workspace);
     }
 
@@ -417,6 +463,7 @@ struct Rig {
     dir: TempDir,
     guest: Arc<Mutex<Guest>>,
     github: Arc<FakeGithub>,
+    gitlab: Arc<FakeGitlab>,
     links: Arc<FakeLinks>,
 }
 
@@ -440,6 +487,7 @@ impl Rig {
             dir,
             guest,
             github: Arc::new(FakeGithub::default()),
+            gitlab: Arc::new(FakeGitlab::default()),
             links: Arc::new(links),
         }
     }
@@ -476,6 +524,7 @@ impl Rig {
             self.data(),
         );
         config.github = self.github.clone();
+        config.gitlab = self.gitlab.clone();
         config.links = self.links.clone();
         config.guest_binary = Some(self.dir.path().join("maxd-guest"));
         config.recipe = 2;
@@ -851,12 +900,94 @@ async fn create_refuses_what_it_cant_do_before_it_writes() {
     rig.project(None);
     assert_eq!(
         refusal(manager.create(rig.spec(Some("other"))).await),
-        "MaxHQ has no GitHub remote, so it can't have a container."
+        "MaxHQ has no GitHub remote or GitLab remote this device knows, so it can't have a container."
     );
+
+    // A GitLab this device knows nothing of can't have one either.
+    rig.project(Some("git@gitlab.com:group/app.git"));
+    let reason = refusal(manager.create(rig.spec(Some("other"))).await);
+    assert!(
+        reason.starts_with("This device doesn't know where the GitLab at gitlab.com is."),
+        "{reason}"
+    );
+    assert!(rig.gitlab.made.lock().unwrap().is_empty());
 
     assert_eq!(rig.changes(), Vec::<String>::new());
     assert!(manager.shared().records.is_empty());
     assert!(manager.shared().ops.is_empty());
+}
+
+#[tokio::test]
+async fn a_gitlab_project_gets_a_container_with_a_token_for_it_alone() {
+    // The device signed in to this GitLab, so its remotes read as GitLab's.
+    let known = maxhq_core::forge::Known::new();
+    known.set(maxhq_core::forge::KnownHost::gitlab(GITLAB));
+    let rig = Rig::new();
+    rig.place();
+    rig.project(Some("ssh://git@gitlab.example.com:2222/group/app.git"));
+    let manager = rig.manager();
+
+    let workspace = names::workspace(
+        device_id(),
+        &WorkspaceLocation::Container {
+            instance: "mhq-maxhq".to_owned(),
+            path: "/home/agent/work/app".to_owned(),
+        },
+    );
+    assert_eq!(
+        manager.create(rig.spec(None)).await,
+        ActionOutcome::Created { workspace }
+    );
+    settles(&manager, workspace, WorkspaceState::Running).await;
+
+    // It clones over https from where the GitLab is, port and all, and
+    // keeps where that is.
+    let url = "https://gitlab.example.com:8443/group/app.git";
+    assert_eq!(rig.config_key("mhq-maxhq", key::REPO).as_deref(), Some(url));
+    assert_eq!(
+        rig.config_key("mhq-maxhq", key::GITLAB).as_deref(),
+        Some(GITLAB)
+    );
+    let execs = rig.fake.state().execs.clone();
+    let clone = execs
+        .iter()
+        .find(|call| call.command.iter().any(|w| w == "clone"))
+        .unwrap();
+    assert!(
+        clone.command.iter().any(|w| w == url),
+        "{:?}",
+        clone.command
+    );
+    assert_eq!(clone.stdin, format!("{TOKEN}\n").into_bytes());
+
+    // The token is the project's, made for this workspace under its
+    // container's name, and the GitHub App never heard of it.
+    assert_eq!(
+        *rig.gitlab.made.lock().unwrap(),
+        [
+            (workspace, "group/app".to_owned(), "mhq-maxhq".to_owned()),
+            (workspace, "group/app".to_owned(), "mhq-maxhq".to_owned()),
+        ]
+    );
+    assert!(rig.github.asked.lock().unwrap().is_empty());
+
+    // The container had to reach its GitLab.
+    let targets = rig.guest.lock().unwrap().targets.clone().unwrap();
+    assert!(targets
+        .targets
+        .iter()
+        .any(|t| t.required && t.label() == "gitlab.example.com:8443"));
+
+    // It reads back from its keys, and goes with its token.
+    let record = manager.record(workspace).unwrap();
+    assert_eq!(record.keys.gitlab.as_deref(), Some(GITLAB));
+    assert_eq!(record.repo_dir(), "/home/agent/work/app");
+    assert_eq!(manager.delete(workspace, true).await, ActionOutcome::Done);
+    forgotten(&manager, workspace).await;
+    until("the token to be revoked", || {
+        rig.gitlab.revoked.lock().unwrap().as_slice() == [workspace]
+    })
+    .await;
 }
 
 #[tokio::test]
