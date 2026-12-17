@@ -70,6 +70,7 @@ import { useServices, useView } from "../../services";
 import { color, font, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Card, CardRow } from "../../ui/Card";
+import { CheckBox } from "../../ui/CheckBox";
 import { choose } from "../../ui/choose";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
@@ -121,9 +122,7 @@ const FileRow = ({
 		onPress={() => onTick(!ticked)}
 		style={({ pressed }) => [styles.file, !first && styles.line, pressed && styles.pressed]}
 	>
-		<View style={[styles.box, ticked && styles.ticked]}>
-			{ticked ? <Text style={styles.tick}>✓</Text> : null}
-		</View>
+		<CheckBox checked={ticked} />
 		<Text numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
 			{file.path}
 		</Text>
@@ -613,17 +612,6 @@ const styles = StyleSheet.create({
 	},
 	line: { borderTopColor: color.border, borderTopWidth: StyleSheet.hairlineWidth },
 	pressed: { backgroundColor: color.accent },
-	box: {
-		width: 18,
-		height: 18,
-		borderRadius: 4,
-		borderWidth: 1.5,
-		borderColor: color.mutedForeground,
-		alignItems: "center",
-		justifyContent: "center",
-	},
-	ticked: { borderColor: color.primary, backgroundColor: color.primary },
-	tick: { color: color.primaryForeground, fontSize: 12, fontWeight: "700" },
 	path: { flex: 1, color: color.foreground, fontFamily: font.mono, fontSize: size.meta },
 	size: { color: color.mutedForeground, fontSize: size.meta, fontVariant: ["tabular-nums"] },
 	missed: { gap: 2, paddingHorizontal: 14, paddingVertical: 10 },

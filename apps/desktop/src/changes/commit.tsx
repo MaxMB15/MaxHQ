@@ -20,26 +20,34 @@ import { PullButton } from "@/pulls/chip";
 import { FIELD, PRIMARY, SECONDARY } from "@/settings/controls";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
-import { cleanMessage, commitCommand, pushCommand } from "@maxhq/shared/changes/git-commands";
-import { type GitRunner, pushPlan, type PushPlan } from "@maxhq/shared/changes/git-state";
 import {
+	behindText,
+	commitForm,
+	commitSteps,
+	type NewPullOffer,
+	pullForm,
+	pullSteps,
+	pushQuestion,
+	pushStep,
+	pushText,
+} from "@maxhq/shared/changes/git-form";
+import { type GitRunner, pushPlan } from "@maxhq/shared/changes/git-state";
+import {
+	doingText,
 	draftOf,
 	type GitRun,
-	type GitStep,
 	leftOf,
 	type PullDraft,
 	runText,
 } from "@maxhq/shared/changes/git-work";
 import {
+	agentTerms,
 	MAX_PULL_BODY,
 	MAX_PULL_TITLE,
-	type PullOffer,
 	pullOffer,
-	startingText,
 } from "@maxhq/shared/changes/pull-offer";
-import { agentRepoRef } from "@maxhq/shared/forge/sign-ins";
-import { type ForgeTerms, forgeTerms } from "@maxhq/shared/forge/terms";
-import { t, formatNumber, useI18n } from "@maxhq/shared/i18n";
+import type { ForgeTerms } from "@maxhq/shared/forge/terms";
+import { useI18n } from "@maxhq/shared/i18n";
 import { userRunOf } from "@maxhq/shared/terminal/output";
 import { isRemoteDevice } from "@/ports";
 
@@ -52,17 +60,10 @@ export type GitPanel = "commit" | "push" | "pull" | null;
 
 /** Asks before a push to a branch others start from. */
 const agreesToPush = async (services: Services, branch: string): Promise<boolean> =>
-	requestConfirm(services, {
-		title: t("Push to {{branch}}?", { branch }),
-		detail: t("Others start from this branch, and a push goes there without a review."),
-		action: t("Push"),
-	});
+	requestConfirm(services, pushQuestion(branch));
 
 /** The agent's words for a pull request, or null for a project on no forge the app knows. */
-const useTerms = (agent: AgentId): ForgeTerms | null => {
-	const forge = useView((s) => agentRepoRef(s.view, agent)?.forge ?? null);
-	return forge ? forgeTerms(forge) : null;
-};
+const useTerms = (agent: AgentId): ForgeTerms | null => useView((s) => agentTerms(s.view, agent));
 
 /** Commit, Push and Open PR. Each shows only when there may be something for it to do. */
 export const GitButtons = ({
@@ -88,12 +89,9 @@ export const GitButtons = ({
 	const offer = useMemo(() => pullOffer(changes, record), [changes, record]);
 	const push = async () => {
 		if (runner.blocked !== undefined || plan.kind !== "ready") return onPanel("push");
-		const { target, asks } = plan;
-		if (asks && !(await agreesToPush(services, target.to))) return;
+		if (plan.asks && !(await agreesToPush(services, plan.target.to))) return;
 		onPanel(null);
-		gitWorkIn(services).run(agent, runner.agent, [
-			{ kind: "push", command: pushCommand(runner.shell, changes.root, target) },
-		]);
+		gitWorkIn(services).run(agent, runner.agent, [pushStep(runner, changes, plan)]);
 	};
 	return (
 		<>
@@ -110,15 +108,7 @@ export const GitButtons = ({
 				<button
 					type="button"
 					className={cn(SECONDARY, SMALL)}
-					title={
-						plan.kind === "ready"
-							? t("Push {{countText}} commits to {{branch}}", {
-									count: plan.commits,
-									countText: formatNumber(plan.commits),
-									branch: `${plan.target.remote}/${plan.target.to}`,
-								})
-							: undefined
-					}
+					title={plan.kind === "ready" ? pushText(plan) : undefined}
 					disabled={running}
 					onClick={() => void push()}
 				>
@@ -166,44 +156,17 @@ const CommitForm = ({
 	const [failure, setFailure] = useState<string | null>(null);
 	useEffect(() => field.current?.focus(), []);
 
-	const able = useMemo(() => changes.files.filter((file) => !file.conflict), [changes.files]);
-	const picked = useMemo(
-		() => new Set(able.flatMap(({ path }) => (left.has(path) ? [] : [path]))),
-		[able, left]
-	);
-	const conflicts = changes.files.length - able.length;
+	const form = useMemo(() => commitForm(changes, left, message), [changes, left, message]);
+	const { able, picked, conflicts, ready, after } = form;
 	const all = picked.size === able.length;
-	const ready = picked.size > 0 && cleanMessage(message) !== "";
-	const after = pushPlan(changes, 1);
 
 	const commit = async (push: boolean) => {
 		if (!ready) return;
-		setFailure(null);
-		const text = cleanMessage(message);
-		const made = commitCommand(runner.shell, { changes, picked, message: text });
-		if ("tooLong" in made) {
-			setFailure(
-				t("That's too many files for one command. Commit all of them, or fewer at a time.")
-			);
-			return;
-		}
-		const steps: GitStep[] = [
-			{
-				kind: "commit",
-				command: made.command,
-				message: text,
-				branch: changes.branch,
-				// Nothing of its own is on the remote and nothing waits to go.
-				first: after.kind === "ready" && after.target.follow && after.commits === 1,
-			},
-		];
-		if (push && after.kind === "ready") {
-			if (after.asks && !(await agreesToPush(services, after.target.to))) return;
-			steps.push({
-				kind: "push",
-				command: pushCommand(runner.shell, changes.root, after.target),
-			});
-		}
+		const { steps, failure } = commitSteps(runner, changes, form, message, push);
+		setFailure(failure ?? null);
+		if (!steps) return;
+		if (push && after.kind === "ready" && after.asks)
+			if (!(await agreesToPush(services, after.target.to))) return;
 		work.run(agent, runner.agent, steps);
 	};
 	const onKeyDown = (event: KeyboardEvent) => {
@@ -294,53 +257,21 @@ const PullForm = ({
 	agent: AgentId;
 	changes: Changes;
 	runner: GitRunner;
-	offer: Extract<PullOffer, { kind: "offer" }>;
+	offer: NewPullOffer;
 	terms: ForgeTerms;
 }) => {
 	const { t } = useI18n();
 	const services = useServices();
 	const work = gitWorkIn(services);
-	const { pull, made } = useStore(work.store, (state) => draftOf(state, agent));
+	const typed = useStore(work.store, (state) => draftOf(state, agent));
 	const { head, bases, pushes } = offer;
-	const branch = changes.branch ?? head;
-	const form: PullDraft =
-		pull?.branch === branch
-			? pull
-			: {
-					branch,
-					...startingText(branch, made, changes.unpushed),
-					base: null,
-					draft: false,
-				};
-	const base = form.base !== null && bases.includes(form.base) ? form.base : offer.base;
-	const set = (over: Partial<PullDraft>) => work.setPull(agent, { ...form, ...over });
-	const plan = pushPlan(changes);
-	// A push has to go first, and can't.
-	const stuck = !pushes
-		? null
-		: runner.blocked !== undefined
-			? runner.blocked
-			: plan.kind === "behind"
-				? behindText(plan)
-				: null;
-	const title = form.title.trim();
-	const loose = changes.base === null ? changes.files_total : 0;
+	const form = pullForm(changes, offer, typed, runner);
+	const { draft, base, stuck, note, ready } = form;
+	const set = (over: Partial<PullDraft>) => work.setPull(agent, { ...draft, ...over });
 	const open = () => {
-		if (title === "" || stuck !== null) return;
-		const push: GitStep[] =
-			pushes && runner.blocked === undefined && plan.kind === "ready"
-				? [
-						{
-							kind: "push",
-							command: pushCommand(runner.shell, changes.root, plan.target),
-						},
-					]
-				: [];
-		const request = { head, base, title, body: form.body, draft: form.draft };
-		work.run(agent, runner.blocked === undefined ? runner.agent : agent, [
-			...push,
-			{ kind: "open", pull: request },
-		]);
+		if (!ready) return;
+		const { runner: who, steps } = pullSteps(agent, runner, changes, offer, form);
+		work.run(agent, who, steps);
 	};
 	return (
 		<form
@@ -371,7 +302,7 @@ const PullForm = ({
 			<input
 				aria-label={t("Title")}
 				placeholder={t("Title")}
-				value={form.title}
+				value={draft.title}
 				maxLength={MAX_PULL_TITLE}
 				onChange={(event) => set({ title: event.target.value })}
 				className={FIELD}
@@ -380,7 +311,7 @@ const PullForm = ({
 				aria-label={t("Description")}
 				placeholder={t("Description, in Markdown")}
 				rows={5}
-				value={form.body}
+				value={draft.body}
 				maxLength={MAX_PULL_BODY}
 				onChange={(event) => set({ body: event.target.value })}
 				className={AREA}
@@ -389,19 +320,15 @@ const PullForm = ({
 				<label className="inline-flex items-center gap-2 text-[12px] text-foreground">
 					<Checkbox
 						aria-label={t("Draft")}
-						checked={form.draft}
-						onCheckedChange={(draft) => set({ draft })}
+						checked={draft.draft}
+						onCheckedChange={(on) => set({ draft: on })}
 					/>
 					{t("Draft")}
 				</label>
 				<span className={NOTE}>
 					{t("Opens under your name on {{forge}}", { forge: terms.name })}
 				</span>
-				<button
-					type="submit"
-					className={cn(PRIMARY, SMALL, "ml-auto")}
-					disabled={title === "" || stuck !== null}
-				>
+				<button type="submit" className={cn(PRIMARY, SMALL, "ml-auto")} disabled={!ready}>
 					{pushes
 						? t("Push and open {{short}}", { short: terms.short })
 						: t("Open {{short}}", { short: terms.short })}
@@ -409,27 +336,12 @@ const PullForm = ({
 			</div>
 			{stuck !== null ? (
 				<p className="text-[12px] text-secondary-foreground">{stuck}</p>
-			) : loose > 0 ? (
-				<p className={NOTE}>
-					{t("{{countText}} files aren't committed, so they won't be in it.", {
-						count: loose,
-						countText: formatNumber(loose),
-					})}
-				</p>
+			) : note !== null ? (
+				<p className={NOTE}>{note}</p>
 			) : null}
 		</form>
 	);
 };
-
-const behindText = (plan: Extract<PushPlan, { kind: "behind" }>): string =>
-	t(
-		"{{upstream}} has {{countText}} commits this branch doesn't. Bring them in first, then push.",
-		{
-			upstream: plan.upstream,
-			count: plan.commits,
-			countText: formatNumber(plan.commits),
-		}
-	);
 
 /** What's open under the top: the commit you're writing, or why a button can't do its work. */
 export const GitPanelFor = ({
@@ -512,12 +424,6 @@ const RunCard = ({ run }: { run: GitRun }) => {
 	);
 };
 
-const DOING: Record<GitStep["kind"], () => string> = {
-	commit: () => t("Committing…"),
-	push: () => t("Pushing…"),
-	open: () => t("Opening it on the forge…"),
-};
-
 /** How the last commit or push goes or went. */
 export const GitRunStatus = ({ agent, run }: { agent: AgentId; run: GitRun }) => {
 	const { t } = useI18n();
@@ -550,7 +456,7 @@ export const GitRunStatus = ({ agent, run }: { agent: AgentId; run: GitRun }) =>
 						failed ? "text-status-error-text" : "text-foreground"
 					)}
 				>
-					{runText(run, terms) ?? DOING[run.step.kind]()}
+					{runText(run, terms) ?? doingText(run)}
 				</span>
 				{/* A linked one has its chip in the button's place already. */}
 				{run.opened?.link_problem != null && record ? (

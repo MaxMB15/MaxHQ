@@ -4,7 +4,14 @@
 import { describe, expect, it } from "vitest";
 
 import { patchLines } from "../timeline/diff";
-import { LONG_CHANGES_AGENT, readMockChanges, UNTRUSTED_AGENT } from "./mock-changes";
+import type { Terminal } from "../bindings";
+import { commitCommand, pushCommand } from "../changes/git-commands";
+import {
+	leftAfterRuns,
+	LONG_CHANGES_AGENT,
+	readMockChanges,
+	UNTRUSTED_AGENT,
+} from "./mock-changes";
 import { mockEntities } from "./mock-view";
 
 const read = (of: Parameters<typeof readMockChanges>[0]["of"], agent?: string) => {
@@ -45,6 +52,50 @@ describe("the sample checkout", () => {
 		expect(loose.base).toBeNull();
 		expect(branch.base).toBe("origin/dev");
 		expect(branch.files.length).toBe(loose.files.length + 1);
+	});
+
+	it("shows the commits and the push you made", () => {
+		const all = read({ kind: "uncommitted" });
+		const ask = {
+			of: { kind: "uncommitted" },
+			part: { kind: "files" },
+			trusted: null,
+		} as const;
+		const after = (...commands: (readonly [string, number])[]) => {
+			const runs = commands.map(
+				([command, code]) =>
+					({
+						entity: "terminal",
+						agent: "a",
+						kind: { type: "run", command, private: true },
+						status: { state: "exited", code, signal: null },
+					}) as unknown as Terminal & { entity: "terminal" }
+			);
+			const found = readMockChanges(ask, "a", leftAfterRuns(runs, "a"));
+			if (found.kind !== "files") throw new Error("expected files");
+			return [found.changes.files.map((file) => file.path), found.changes.unpushed];
+		};
+		const paths = all.files.map((file) => file.path);
+		const commit = (picked: readonly string[]) => {
+			const made = commitCommand("sh", {
+				changes: all,
+				picked: new Set(picked),
+				message: "Keep it, then push it",
+			});
+			if ("tooLong" in made) throw new Error("too long");
+			return made.command;
+		};
+		const push = pushCommand("sh", all.root, {
+			remote: "origin",
+			branch: "usage-cache",
+			to: "usage-cache",
+			follow: false,
+		});
+		expect(after()).toEqual([paths, 1]);
+		expect(after([commit(paths), 1])).toEqual([paths, 1]);
+		expect(after([commit(paths.slice(1)), 0])).toEqual([paths.slice(0, 1), 2]);
+		expect(after([commit(paths), 0])).toEqual([[], 2]);
+		expect(after([commit(paths), 0], [push, 0])).toEqual([[], 0]);
 	});
 
 	it("has a long file with wide lines for one agent", () => {

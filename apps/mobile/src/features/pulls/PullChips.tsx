@@ -16,7 +16,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import type { Agent, PullLink } from "@maxhq/shared/bindings";
+import type { Agent, PullKey, PullLink } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import {
 	type ChipChecks,
@@ -25,7 +25,7 @@ import {
 	type ChipState,
 	chipState,
 } from "@maxhq/shared/pulls/chip";
-import { shownPulls } from "@maxhq/shared/pulls/links";
+import { samePull, shownPulls } from "@maxhq/shared/pulls/links";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
@@ -80,6 +80,55 @@ const DOT_LOOK: Record<ChipChecks, string> = {
 // The chip is 26 tall, and its slop takes a touch to 44.
 const SLOP = { top: 9, bottom: 9 };
 
+/** A PR's number, colored by its state when it's linked to the agent, which opens it. */
+export const PullButton = ({
+	agent,
+	pull,
+	linked,
+}: {
+	agent: Agent;
+	pull: PullKey;
+	/** The link it's for, in a chip whose arrow follows it. */
+	linked?: PullLink;
+}) => {
+	useI18n();
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	const device = useView((s) => agentDevice(s.view, agent));
+	const link = linked ?? shownPulls(agent).find((one) => samePull(one.key, pull));
+	const look = STATE_LOOK[link ? chipState(link) : "unread"];
+	const checks = link ? chipChecks(link) : null;
+	const { repo, number, host, forge } = pull;
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={link ? chipLabel(link) : termsFor(pull).numbered(number)}
+			accessibilityState={{ disabled: !device }}
+			disabled={!device}
+			hitSlop={SLOP}
+			onPress={() =>
+				device &&
+				navigation.navigate("Pull", {
+					device,
+					repo,
+					number,
+					...(host ? { host } : {}),
+					...(forge ? { forge } : {}),
+				})
+			}
+			style={({ pressed }) => [
+				styles.body,
+				{ backgroundColor: look.box, borderColor: look.border },
+				linked && styles.joined,
+				pressed && styles.pressed,
+			]}
+		>
+			<GitPullRequest size={11} strokeWidth={2.2} color={look.text} />
+			<Text style={[styles.number, { color: look.text }]}>{pullMark(pull)}</Text>
+			{checks ? <View style={[styles.dot, { backgroundColor: DOT_LOOK[checks] }]} /> : null}
+		</Pressable>
+	);
+};
+
 const PullChip = ({
 	agent,
 	link,
@@ -93,10 +142,7 @@ const PullChip = ({
 
 	const services = useServices();
 	const { source } = services;
-	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
-	const device = useView((s) => agentDevice(s.view, agent));
 	const look = STATE_LOOK[chipState(link)];
-	const checks = chipChecks(link);
 	const { repo, number, host, forge } = link.key;
 	const shown = pullMark(link.key);
 	const words = pullWords(forge);
@@ -150,30 +196,7 @@ const PullChip = ({
 	const box = { backgroundColor: look.box, borderColor: look.border };
 	return (
 		<View style={styles.chip}>
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel={chipLabel(link)}
-				accessibilityState={{ disabled: !device }}
-				disabled={!device}
-				hitSlop={SLOP}
-				onPress={() =>
-					device &&
-					navigation.navigate("Pull", {
-						device,
-						repo,
-						number,
-						...(host ? { host } : {}),
-						...(forge ? { forge } : {}),
-					})
-				}
-				style={({ pressed }) => [styles.body, box, pressed && styles.pressed]}
-			>
-				<GitPullRequest size={11} strokeWidth={2.2} color={look.text} />
-				<Text style={[styles.number, { color: look.text }]}>{shown}</Text>
-				{checks ? (
-					<View style={[styles.dot, { backgroundColor: DOT_LOOK[checks] }]} />
-				) : null}
-			</Pressable>
+			<PullButton agent={agent} pull={link.key} linked={link} />
 			<Pressable
 				accessibilityRole="button"
 				accessibilityLabel={words.more(String(number))}
@@ -235,12 +258,15 @@ const styles = StyleSheet.create({
 		flexDirection: "row",
 		alignItems: "center",
 		gap: 5,
-		paddingLeft: 8,
-		paddingRight: 5,
+		paddingHorizontal: 8,
 		borderWidth: StyleSheet.hairlineWidth,
+		borderRadius: 6,
+	},
+	joined: {
+		paddingRight: 5,
 		borderRightWidth: 0,
-		borderTopLeftRadius: 6,
-		borderBottomLeftRadius: 6,
+		borderTopRightRadius: 0,
+		borderBottomRightRadius: 0,
 	},
 	arrow: {
 		height: 26,

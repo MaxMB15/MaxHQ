@@ -14,6 +14,7 @@ import type { DraftStorage } from "../composer/saved-drafts";
 import { type ForgeTerms, forgeTerms } from "../forge/terms";
 import { t } from "../i18n";
 import { endedText, type ExitedStatus } from "../terminal/ended";
+import type { Started } from "../terminal/start-run";
 import { cleanMessage } from "./git-commands";
 import { type MadeCommits, openedText } from "./pull-offer";
 
@@ -76,13 +77,7 @@ export type GitWorkState = {
 /** What the work needs from its client. */
 export type GitWorkHost = {
 	/** Runs a command in a fresh shell for an agent: its terminal, or why it didn't start. */
-	readonly start: (
-		agent: AgentId,
-		command: string
-	) => Promise<
-		| { readonly terminal: TerminalId; readonly error?: undefined }
-		| { readonly error: string; readonly terminal?: undefined }
-	>;
+	readonly start: (agent: AgentId, command: string) => Promise<Started>;
 	/**
 	 * Hears once how the command in a terminal ended, or null when the
 	 * device forgot it. Returns a call that stops.
@@ -171,6 +166,15 @@ const failedText = (kind: "commit" | "push", status: ExitedStatus | null): strin
 		? t("The commit didn't go through: {{how}}.", { how })
 		: t("The push didn't go through: {{how}}.", { how });
 };
+
+const DOING: Record<GitStep["kind"], () => string> = {
+	commit: () => t("Committing…"),
+	push: () => t("Pushing…"),
+	open: () => t("Opening it on the forge…"),
+};
+
+/** What a step does while it runs, in words. */
+export const doingText = (run: Pick<GitRun, "step">): string => DOING[run.step.kind]();
 
 /** What the last work came to, in words, or null while it runs. */
 export const runText = (run: GitRun, terms: ForgeTerms = forgeTerms(null)): string | null => {
