@@ -502,6 +502,7 @@ export const Composer = ({
 				messages={waiting}
 				now={nowMode(turnOf(activity))}
 				pending={pending}
+				agent={agent}
 				onSteer={(message) => void steerNow(message)}
 				onEdit={(message) => void edit(message)}
 				onRemove={(message) => void remove(message)}

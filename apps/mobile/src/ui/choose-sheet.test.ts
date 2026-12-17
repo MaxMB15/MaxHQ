@@ -16,9 +16,10 @@ import {
 	type SheetPage,
 	sheetState,
 	showSheet,
+	tick,
 	topPage,
 } from "./choose-sheet";
-import { answer, choose, confirm } from "./choose";
+import { agrees, answer, choose, confirm } from "./choose";
 
 const state = () => sheetState.getState();
 const page = () => topPage(state());
@@ -265,7 +266,40 @@ describe("the confirm card", () => {
 		closed();
 		closed();
 		expect(answered).toHaveBeenCalledTimes(1);
-		expect(answered).toHaveBeenCalledWith("action");
+		expect(answered).toHaveBeenCalledWith("action", false);
+	});
+
+	it("says whether its box was ticked, which starts off on each card", () => {
+		const run = vi.fn();
+		const box = { label: "Take it along", detail: "It goes too." };
+		confirm({ title: "Delete?", detail: "", box }, "Delete", run);
+		tick();
+		tick();
+		tick();
+		press("action");
+		// Too late: the card is on its way out with what you said.
+		tick();
+		closed();
+		expect(run).toHaveBeenLastCalledWith(true);
+		confirm({ title: "Delete?", detail: "", box }, "Delete", run);
+		press("action");
+		closed();
+		expect(run).toHaveBeenLastCalledWith(false);
+	});
+
+	it("shows the lines it's about, and gives a yes or a no", async () => {
+		const lines = { label: "Git settings", items: ["filter.a = ./b.sh"], note: "Asks again." };
+		const asked = { title: "Run them?", detail: "As you.", lines, action: "Start anyway" };
+		const yes = agrees(asked);
+		const { showing } = state();
+		expect(showing?.kind === "confirm" && showing.card.lines).toEqual(lines);
+		press("action");
+		closed();
+		expect(await yes).toBe(true);
+		const no = agrees(asked);
+		dismiss();
+		closed();
+		expect(await no).toBe(false);
 	});
 
 	it("answers null for the card a new sheet takes the place of", async () => {

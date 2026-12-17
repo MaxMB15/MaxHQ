@@ -2,23 +2,24 @@
 // Copyright (c) 2026 Max Boksem
 
 // One agent: its feed, newest at the bottom, drawn as the desktop draws it,
-// with replies and your messages as Markdown, each tool step as one line that
-// opens to show more, and its approvals and questions as cards, then a box to
-// send it a message. Opened for a prompt, it scrolls to that prompt's card, or to the
-// end when the feed has none, and opened for a message a search found, to
-// that message. Looking at a done agent marks it seen. Until
-// the devices answer, an agent the view doesn't have yet shows Loading.
-// Pulling the feed down tries the devices again and reloads its newest
-// page. New output keeps the feed at its end while you read there, and a
-// finger on the feed stops that until it comes to rest at the end again.
-// Scrolled up, a Latest button over the feed takes it back. Find, from
-// the header or More, searches the whole feed and goes to each match, and
-// Your prompts, from More, jumps to a prompt you sent. The header's second
-// line opens the agent's details. Ports the agent's processes listen on
-// stack at the top of the feed, and the ones this phone forwards show as
+// with replies and your messages as Markdown, each tool step as one line
+// that opens to show more, and its approvals and questions as cards, then a
+// box to send it a message. Opened for a prompt, it scrolls to that
+// prompt's card, or to the end when the feed has none, and opened for a
+// message a search found, to that message. Looking at a done agent marks it
+// seen. Until the devices answer, an agent the view doesn't have yet shows
+// Loading. Pulling the feed down tries the devices again and reloads its
+// newest page. New output keeps the feed at its end while you read there,
+// and a finger on the feed stops that until it comes to rest at the end
+// again. Scrolled up, a Latest button over the feed takes it back. Find,
+// from the header or More, searches the whole feed and goes to each match,
+// and Your prompts, from More, jumps to a prompt you sent. The header's
+// second line opens the agent's details. Ports the agent's processes listen
+// on stack at the top of the feed, and the ones this phone forwards show as
 // chips under the header. Over the composer sit the clone, moved and resume
-// banners, as on the desktop. Hidden under other screens for a while, it
-// lets its feed go and loads it again, at the end, when it shows.
+// banners and the setup command of the agent's worktree, as on the desktop.
+// Hidden under other screens for a while, it lets its feed go and loads it
+// again, at the end, when it shows.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -100,6 +101,7 @@ import { PromptsSheet } from "./PromptsSheet";
 import { useShownTitle } from "./renames";
 import { ResumeBanner } from "./ResumeBanner";
 import { RunawayCard } from "./RunawayCard";
+import { WorktreeSetup } from "./WorktreeSetup";
 
 type Back = { label: string; onPress: () => void };
 
@@ -463,6 +465,11 @@ const AgentBody = ({
 				<MovedBanner agent={agent} way="to" />
 				{observed ? null : <ResumeBanner agent={agent} />}
 				{observed ? null : <RunawayCard agent={agent} />}
+				<WorktreeSetup
+					agent={agent}
+					timeline={timeline.store}
+					onShow={(item) => goTo({ item, position: 0 }, () => {})}
+				/>
 				{hasComposer(agent) ? (
 					<Composer key={agent.id} agent={agent} device={device} queued={queued} />
 				) : (

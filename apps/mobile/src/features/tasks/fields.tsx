@@ -54,6 +54,7 @@ export const TextField = ({
 	secure,
 	lines,
 	keyboardType,
+	disabled,
 }: {
 	label: string;
 	value: string;
@@ -66,6 +67,8 @@ export const TextField = ({
 	/** How many lines it shows, for a field that takes several. */
 	lines?: number;
 	keyboardType?: TextInputProps["keyboardType"];
+	/** Dims it and takes no typing. */
+	disabled?: boolean;
 }) => {
 	const plain = mono || secure || keyboardType !== undefined;
 	return (
@@ -76,6 +79,8 @@ export const TextField = ({
 				value={value}
 				onChangeText={onChange}
 				placeholder={placeholder}
+				editable={!disabled}
+				accessibilityState={{ disabled: Boolean(disabled) }}
 				secureTextEntry={secure}
 				textContentType={secure ? "password" : undefined}
 				autoComplete="off"
@@ -88,6 +93,7 @@ export const TextField = ({
 				textAlignVertical={lines !== undefined ? "top" : undefined}
 				style={[
 					mono && styles.mono,
+					disabled && styles.off,
 					lines !== undefined && { minHeight: 22 + lines * 19, lineHeight: 19 },
 				]}
 			/>
@@ -188,6 +194,7 @@ const styles = StyleSheet.create({
 	hint: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
 	warn: { color: color.busyText },
 	mono: { fontFamily: font.mono, fontSize: size.meta },
+	off: { opacity: 0.55 },
 	tick: { flexDirection: "row", alignItems: "center", gap: 12 },
 	tickText: { flex: 1, gap: 2 },
 	tickLabel: { color: color.foreground, fontSize: size.small },

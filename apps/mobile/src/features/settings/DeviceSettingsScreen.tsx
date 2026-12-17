@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // One device's settings, opened from its page, as the desktop's device
-// settings show them: the mode and effort new agents start at, the inbox,
+// settings show them: the mode and effort new agents start at, where the
+// worktrees made for agents go, the inbox,
 // usage limits, banked resets, what happens when an agent needs access it
 // doesn't have or asks you to do something, placement, idle agents,
 // memory, pictures and setup-tokens, a Mac's sleep and Cursor usage, an
@@ -51,6 +52,7 @@ import { NetworkCard, OnTheMacCard } from "./device-network";
 import { PicturesCard } from "./device-pictures";
 import { type CardProps, useDeviceSave } from "./device-parts";
 import { someCards } from "./device-settings";
+import { WorktreesCard } from "./device-worktrees";
 
 const Cards = (section: SectionProps) => {
 	const { view, device, name, live } = section;
@@ -63,6 +65,7 @@ const Cards = (section: SectionProps) => {
 		<>
 			{lets ? null : <NeedsSwitch />}
 			<NewAgentsCard {...props} />
+			<WorktreesCard {...props} />
 			<InboxCard {...props} />
 			<AgentStatusCard {...props} />
 			<WorkflowQuietCard {...props} />

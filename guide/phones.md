@@ -84,6 +84,26 @@ A repository's own git settings can name programs git runs to show changes, and 
 
 On a device whose maxd is too old, Changes says it needs a newer one. See [Agents and the composer](agents-composer.md) for the same on your computer.
 
+## Give an agent a git worktree on the phone
+
+<!-- id: phones/worktrees -->
+
+An agent in a git worktree of its own works in another folder of the same repository, on its own branch, so two agents don't trip over each other's changes. See [Projects and workspaces](projects.md) for what a worktree gets and what happens to it.
+
+1. On Agents, tap More, then New agent, and pick a place in a git checkout.
+2. Turn on In its own worktree. It's grayed out while the device's maxd is too old.
+3. Type a Branch and what it Starts from, or leave them empty: MaxHQ then names a new branch and starts it from the branch the checkout left. Names that match show under each field. Tap one to fill it in.
+4. Tap Start agent.
+
+When the repository's own git settings name programs that git would run, the phone asks first with "Making the worktree can run programs" and lists those settings. Tap Start anyway only if you know them. That yes stays on this phone, apart from the one for showing changes.
+
+- While the project's setup command runs, a line above the composer names it and the agent waits. Start now lets it go ahead, and Show output goes to the command in the conversation. When the command failed, the agent started anyway, and Dismiss hides the line.
+- Details marks the folder of an agent in a worktree and names the checkout it was made from.
+- When you delete such an agent, tick Delete its worktree too to take the worktree along. It goes only when everything in it is committed and pushed and nothing else uses it. When it can't go, a note in Agents says why and has its folder to copy.
+- The Worktrees card in a device's settings has where worktrees go and whether settling an agent removes its own. A project's settings have Worktrees on and the device's name, with the ignored files that come along and the setup command.
+
+Starting an agent, Start now and those two cards need Let this phone do everything. Deleting an agent with its worktree doesn't.
+
 ## Fork an agent on the phone
 <!-- id: phones/fork -->
 
@@ -202,7 +222,7 @@ With it off, the phone can still follow your agents and act on the ones that run
 - Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings or what a project's new worktrees get, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
 

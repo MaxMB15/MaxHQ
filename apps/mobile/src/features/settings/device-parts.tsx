@@ -36,6 +36,7 @@ export type Part =
 	| "mode"
 	| "effort"
 	| "compactAt"
+	| "worktrees"
 	| "inbox"
 	| "limits"
 	| "resetNotice"

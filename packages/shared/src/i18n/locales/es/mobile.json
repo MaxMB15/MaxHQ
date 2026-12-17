@@ -154,6 +154,7 @@
 	"No agents yet. Start one on the Mac, and it shows here._windows": "Aún no hay agentes. Inicia uno en el PC y aparecerá aquí.",
 	"No agents yet. Start one on the Mac, and it shows here._linux": "Aún no hay agentes. Inicia uno en el equipo y aparecerá aquí.",
 	"Search agents and conversations": "Buscar agentes y conversaciones",
+	"A worktree of {{repo}}": "Un worktree de {{repo}}",
 	"No longer ready. Add it again.": "Ya no está listo. Añádelo de nuevo.",
 	"No matches": "Sin coincidencias",
 	"No notes here. {{reason}}": "No hay notas aquí. {{reason}}",

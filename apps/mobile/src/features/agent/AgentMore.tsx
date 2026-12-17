@@ -19,25 +19,27 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 
 import { STOP_AGENT } from "@maxhq/shared/agent-view/controls";
 import type { Agent, Permission } from "@maxhq/shared/bindings";
 import { changedCount } from "@maxhq/shared/changes/look";
-import { deleteAgents, deleteQuestion } from "@maxhq/shared/ui/delete-agents";
+import { showKept } from "@maxhq/shared/ui/inbox-notice";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import type { Screens } from "../../navigation";
 import { readAgain, useAgentChanges } from "../changes";
+import { noticesOf } from "../inbox/notices";
 import { LinkPullSheet } from "../pulls";
 import { agentForge } from "../pulls/pulls";
 import { useServices, useView } from "../../services";
 import { confirm, showSheet } from "../../ui/choose";
+import { copyText } from "../../ui/copy";
 import { IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
-import { notify, notifyError } from "../../ui/notice";
+import { notifyError } from "../../ui/notice";
 import { useControlPages } from "./control-pages";
+import { confirmDelete } from "./delete";
 import type { ExportTo } from "./ExportConversation";
 import {
 	type CopyOut,
@@ -90,13 +92,16 @@ export const AgentMore = ({
 	const { run } = controls;
 	const changes = useAgentChanges(agent.id);
 
-	const remove = async () => {
-		const { deleted, failures } = await deleteAgents(source, [agent]);
-		if (deleted.has(agent.id)) onDeleted();
-		else if (failures.length > 0) notifyError(failures.join(" "));
-	};
-	const confirmDelete = () =>
-		confirm({ ...deleteQuestion([agent]), icon: "delete" }, t("Delete"), () => void remove());
+	const remove = () =>
+		confirmDelete(
+			services,
+			[agent],
+			({ failures, kept }) => {
+				showKept(noticesOf(services), kept);
+				if (failures.length > 0) notifyError(failures.join(" "));
+			},
+			onDeleted
+		);
 	const confirmStop = () =>
 		confirm(stopQuestion(title), STOP_AGENT.label, () =>
 			run("stop the agent", () => source.stopAgent(agent.id))
@@ -105,11 +110,7 @@ export const AgentMore = ({
 		copyOutSheet(now, (what: CopyOut) => {
 			if (what !== "session") return onExport(what);
 			const id = now.vendor_session_id;
-			if (id)
-				void Clipboard.setStringAsync(id).then(
-					() => notify(t("Copied"), { detail: id }),
-					() => notifyError(t("Couldn't copy"))
-				);
+			if (id) copyText(id);
 		});
 	// The pages read the view as it is when you tap, so they list what's there now.
 	const open = () => {
@@ -135,7 +136,7 @@ export const AgentMore = ({
 			access: go(() => navigation.navigate("AgentAccess", { agent: now.id })),
 			move: go(() => navigation.navigate("MoveAgent", { agent: now.id })),
 			stop: go(confirmStop),
-			delete: go(confirmDelete),
+			delete: go(remove),
 		};
 		const page = () =>
 			morePage(view, now, title, picks, Date.now(), changedCount(changes.store.getState()));

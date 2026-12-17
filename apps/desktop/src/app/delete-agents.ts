@@ -16,7 +16,12 @@ import { panesOf } from "@/layout/panes";
 import { noticesOf } from "@/sidebar/notices";
 import type { Agent, AgentId } from "@maxhq/shared/bindings";
 import { runningCommands } from "@maxhq/shared/terminal/drawer";
-import { agentAfterDelete, deleteAgents, deleteQuestion } from "@maxhq/shared/ui/delete-agents";
+import {
+	agentAfterDelete,
+	deleteAgents,
+	deleteQuestion,
+	watchGone,
+} from "@maxhq/shared/ui/delete-agents";
 import { showKept } from "@maxhq/shared/ui/inbox-notice";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 
@@ -46,26 +51,14 @@ export const confirmAndDelete = async (
 	if (!yes) return [];
 	const before = services.view.getState().view;
 	// The answer waits for the worktree, and the agent goes before that.
-	const stop = yes.ticked ? leaveOnceGone(services, before, agents) : () => {};
+	const stop = yes.ticked
+		? watchGone(services.view, agents, (gone) => leave(services, before, gone))
+		: () => {};
 	const { deleted, kept, failures } = await deleteAgents(services.source, agents, yes.ticked);
 	stop();
 	if (deleted.size > 0) leave(services, before, deleted);
 	showKept(noticesOf(services), kept);
 	return failures;
-};
-
-/** Leaves each agent's pane as soon as the view loses it. Returns a call that stops. */
-const leaveOnceGone = (
-	services: Services,
-	before: ViewState,
-	agents: readonly Agent[]
-): (() => void) => {
-	const left = new Set(agents.map((agent) => agent.id));
-	return services.view.subscribe(({ view }) => {
-		const gone = [...left].filter((id) => !view.tables.agent.has(id));
-		for (const id of gone) left.delete(id);
-		if (gone.length > 0) leave(services, before, new Set(gone));
-	});
 };
 
 const leave = (services: Services, before: ViewState, deleted: ReadonlySet<AgentId>) => {
