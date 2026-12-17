@@ -21,6 +21,7 @@ import {
 } from "@maxhq/shared/pills/draft";
 import { visualBytes } from "@maxhq/shared/visuals/visual";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
+import { useQuoteWent } from "@maxhq/shared/timeline/use-went";
 import type { FileProgress } from "@maxhq/shared/pills/label";
 import { type PillAccess, pillLevel, pillLevelWord } from "@maxhq/shared/agent-access/pill-level";
 import { Extension, mergeAttributes, Node } from "@tiptap/core";
@@ -237,13 +238,14 @@ const VisualPillView = ({ node, selected, deleteNode }: ReactNodeViewProps) => {
 
 const QuotePillView = ({ node, selected }: ReactNodeViewProps) => {
 	useI18n();
-	const { now } = usePills();
+	const { now, agent, timeline } = usePills();
 	const ref = node.attrs.ref as QuoteRef;
+	const gone = useQuoteWent(timeline, agent, ref) ? "row" : null;
 	return (
 		<NodeViewWrapper as="span" className="pill-node" contentEditable={false}>
 			<ShownPill
 				presentation={presentPill(
-					{ kind: "quote", ref, onJump: () => jumpToQuote(ref) },
+					{ kind: "quote", ref, gone, onJump: () => jumpToQuote(ref) },
 					{ now }
 				)}
 				selected={selected}

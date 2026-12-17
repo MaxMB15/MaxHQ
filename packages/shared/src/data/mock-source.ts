@@ -1002,11 +1002,13 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const rewindAgent = async (id: AgentId, turn: TurnId) => {
 		const agent = toRewind(id);
 		const items = timelines.items(id);
-		const { kept, gone, marker } = mockWentBack(items, turn, mockRewind(agent, items, turn));
-		settle(id, kept);
-		timelines.post(id, marker);
-		const line = timelines.items(id).at(-1)!.id;
-		left.set(id, [...(left.get(id) ?? []), { marker: line, gone, undo: true }]);
+		const back = mockWentBack(items, turn, mockRewind(agent, items, turn), now());
+		// The line comes with the rest of the timeline, as maxd sends it.
+		settle(id, [...back.kept, back.marker]);
+		left.set(id, [
+			...(left.get(id) ?? []),
+			{ marker: back.marker.id, gone: back.gone, undo: true },
+		]);
 		return true;
 	};
 
@@ -1051,7 +1053,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		last.undo = false;
 		timelines.amend(id, last.marker, (item) =>
 			item.kind === "rewind"
-				? { ...item, undo: false, open: item.session !== "summary" }
+				? { ...item, status: "completed", undo: false, open: item.session !== "summary" }
 				: item
 		);
 	};

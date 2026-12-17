@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// What you sent, on the right in a bubble, the files the agent sent you,
-// on the left in a frame, and the agent's reply as Markdown across the
-// column, with a button under it that copies the reply and, on the last one
-// of a turn, one that forks the agent from there. A picture in either opens
-// whole on a click. A file you placed in your message's text
+// What you sent, on the right in a bubble, with a button under it that
+// takes the agent back to there, the files the agent sent you, on the left
+// in a frame, and the agent's reply as Markdown across the column, with a
+// button under it that copies the reply and, on the last one of a turn, one
+// that forks the agent from there. A picture in either opens whole on a
+// click. A file you placed in your message's text
 // carries the number its pill shows, and an agent's excerpt goes to the
 // agent without showing as a file. An update the agent posts while it
 // keeps working shows as a card with a primary edge.
 
-import { File, FileText, Folder, Image, Split } from "lucide-react";
+import { File, FileText, Folder, Image, PencilLine, Split } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { useStore } from "zustand";
 
@@ -34,6 +35,9 @@ import {
 	useForkState,
 	useForkTurn,
 } from "@maxhq/shared/agent-view/fork";
+import { canRewind, REWIND_WORDS, rewindBlocked } from "@maxhq/shared/agent-view/rewind";
+import { startedTurn } from "@maxhq/shared/timeline/rewind-turn";
+import { askRewind } from "../rewind-dialog";
 import { DownloadButton } from "../download";
 import { useFileDrag } from "../file-drag";
 import { attachmentMeta, formatBytes, sentFilesLine } from "@maxhq/shared/agent-view/format";
@@ -153,13 +157,51 @@ const Attachments = ({
 	);
 };
 
-/** A message you sent. */
+// The actions under a message or a finished reply. They show while the
+// pointer is on it or one has focus, always on a touch screen, and while a
+// fork from the reply is on its way.
+const ACTIONS =
+	"flex h-[22px] items-center opacity-0 transition-opacity duration-150 select-none group-hover/said:opacity-100 focus-within:opacity-100 has-aria-busy:opacity-100 pointer-coarse:opacity-100";
+
+const ACTION_LOOK =
+	"inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-[7px] text-[11.5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-busy:cursor-default aria-busy:hover:bg-transparent aria-busy:hover:text-muted-foreground aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground";
+
+// While the agent can't go back it stays, grayed out, and says why.
+const RewindButton = ({ turn }: { turn: TurnId }) => {
+	useI18n();
+	const services = useServices();
+	const { agent } = useRow();
+	const blocked = useView((s) => rewindBlocked(s.view, agent));
+	return (
+		<Tooltip content={blocked ?? REWIND_WORDS.about}>
+			<button
+				type="button"
+				aria-disabled={blocked !== null || undefined}
+				onClick={() => {
+					if (blocked === null) askRewind(services, agent, turn);
+				}}
+				className={ACTION_LOOK}
+			>
+				<PencilLine size={12} aria-hidden />
+				{REWIND_WORDS.label}
+			</button>
+		</Tooltip>
+	);
+};
+
+/**
+ * A message you sent. One that started a turn has a button that takes the
+ * agent back to just before it.
+ */
 export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 	useI18n();
 	const at = item.started_at ?? item.completed_at;
 	const sent = useMemo(() => sentMessage(item), [item]);
+	const { agent } = useRow();
+	const goes = useView((s) => canRewind(s.view, agent));
+	const turn = goes ? startedTurn(item) : null;
 	return (
-		<div className="flex flex-col items-end gap-1">
+		<div className="group/said flex flex-col items-end gap-1">
 			<div className="flex max-w-[78%] min-w-0 flex-col gap-[9px] rounded-xl border border-track bg-secondary px-3 py-2.5">
 				<Attachments files={sent.shown} numbers={sent.numbers} />
 				{item.text ? (
@@ -171,13 +213,22 @@ export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 					/>
 				) : null}
 			</div>
-			{at !== null ? (
-				<span className="pr-1 text-[11px] text-muted-foreground tabular-nums">
-					{item.delivery === "steer"
-						? translate("{{clock}}, sent while it worked", { clock: formatClock(at) })
-						: formatClock(at)}
-				</span>
-			) : null}
+			<div className="flex min-w-0 items-center gap-1">
+				{turn !== null ? (
+					<div className={ACTIONS}>
+						<RewindButton turn={turn} />
+					</div>
+				) : null}
+				{at !== null ? (
+					<span className="pr-1 text-[11px] text-muted-foreground tabular-nums">
+						{item.delivery === "steer"
+							? translate("{{clock}}, sent while it worked", {
+									clock: formatClock(at),
+								})
+							: formatClock(at)}
+					</span>
+				) : null}
+			</div>
 		</div>
 	);
 };
@@ -230,15 +281,6 @@ export const AgentUpdate = ({ item }: { item: ItemOf<"agent_update"> }) => {
 // A blinking bar after the last block while the reply streams in.
 const CARET =
 	"[&>:last-child]:after:ml-0.5 [&>:last-child]:after:text-muted-foreground [&>:last-child]:after:content-['▍'] motion-safe:[&>:last-child]:after:animate-pulse";
-
-// The row under a finished reply. It shows while the pointer is on the
-// reply or a button has focus, always on a touch screen, and while a fork
-// from the reply is on its way.
-const REPLY_ACTIONS =
-	"-ml-[7px] flex h-[22px] items-center opacity-0 transition-opacity duration-150 select-none group-hover/reply:opacity-100 focus-within:opacity-100 has-aria-busy:opacity-100 pointer-coarse:opacity-100";
-
-const ACTION_LOOK =
-	"inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-[7px] text-[11.5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-busy:cursor-default aria-busy:hover:bg-transparent aria-busy:hover:text-muted-foreground";
 
 /**
  * Where the reply's visuals came from, so Tell the agent can quote their
@@ -339,7 +381,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 	}
 	// The reply keeps its place in the tree when it finishes, so it doesn't draw again.
 	return (
-		<div ref={reply} className="group/reply flex flex-col gap-1">
+		<div ref={reply} className="group/said flex flex-col gap-1">
 			<VisualOriginContext value={origin}>
 				<CommandsFor value={origin && runs && !item.streaming ? origin.agent.id : null}>
 					<Markdown
@@ -350,7 +392,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 				</CommandsFor>
 			</VisualOriginContext>
 			{!item.streaming && item.text.trim() !== "" ? (
-				<div className={REPLY_ACTIONS}>
+				<div className={cn("-ml-[7px]", ACTIONS)}>
 					<CopyButton
 						text={item.text}
 						write={write}

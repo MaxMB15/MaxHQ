@@ -14,6 +14,7 @@ import { useState } from "react";
 import { CompactAtHost } from "@/agent-limits/custom-compact";
 import { ServicesProvider, useUi, useView } from "@/app/services";
 import { StatusBar } from "@/app/status-bar";
+import { RewindHost } from "@/agent-view/rewind-dialog";
 import { ConfirmHost } from "@/components/confirm";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { createSource, type DataSource } from "@/data";
@@ -90,6 +91,7 @@ export const Shell = () => {
 			<CopyProjectHost />
 			<CliSignInHost />
 			<ConfirmHost />
+			<RewindHost />
 			<CustomSnoozeHost />
 			<PaletteHost />
 			<CompactAtHost />

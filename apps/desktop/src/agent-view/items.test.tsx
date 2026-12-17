@@ -42,7 +42,7 @@ import {
 	workspace,
 } from "@maxhq/shared/test/build";
 import { applyUpdate } from "@maxhq/shared/timeline/apply";
-import { ITEM_KINDS, timelineItem } from "@maxhq/shared/timeline/build";
+import { ITEM_KINDS, timelineItem, wentBack } from "@maxhq/shared/timeline/build";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
@@ -111,11 +111,8 @@ const storeOf = (items: TimelineItem[], hasOlder = false) => {
 	return store;
 };
 
-// A rewind's line has no renderer yet. It comes with the dialog that asks.
-const DRAWN = ITEM_KINDS.filter((kind) => kind !== "rewind");
-
 // One body of every kind, and text its renderer must show.
-const SAMPLES: Record<(typeof DRAWN)[number], [ItemBody, string | RegExp, ItemStatus?]> = {
+const SAMPLES: Record<ItemBody["kind"], [ItemBody, string | RegExp, ItemStatus?]> = {
 	user_message: [
 		{ kind: "user_message", text: "Ship the release notes", attachments: [], delivery: "sent" },
 		"Ship the release notes",
@@ -285,6 +282,7 @@ const SAMPLES: Record<(typeof DRAWN)[number], [ItemBody, string | RegExp, ItemSt
 		{ kind: "fork", from: "agent-gone", title: "Fix the login" },
 		"Forked from Fix the login",
 	],
+	rewind: [wentBack("copy"), /^Took the conversation back to here at/],
 	agent_attachments: [
 		{
 			kind: "agent_attachments",
@@ -388,10 +386,10 @@ const SAMPLES: Record<(typeof DRAWN)[number], [ItemBody, string | RegExp, ItemSt
 
 describe("item renderers", () => {
 	it("cover every kind", () => {
-		expect(Object.keys(SAMPLES).sort()).toEqual([...DRAWN].sort());
+		expect(Object.keys(SAMPLES).sort()).toEqual([...ITEM_KINDS].sort());
 	});
 
-	it.each(DRAWN)("draw a %s item", (kind) => {
+	it.each(ITEM_KINDS)("draw a %s item", (kind) => {
 		const [body, text, status] = SAMPLES[kind];
 		show(item(body, status));
 		expect(screen.getAllByText(text).length).toBeGreaterThan(0);

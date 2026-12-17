@@ -32,6 +32,13 @@ import {
 	type HistoryPosition,
 	stepHistory,
 } from "@maxhq/shared/composer/history";
+import {
+	putBefore,
+	type Rewound,
+	rewoundTo,
+	takenBack,
+	typedUnder,
+} from "@maxhq/shared/composer/rewound";
 import type {
 	Activity,
 	Agent,
@@ -81,7 +88,7 @@ import { gitlabHosts } from "@maxhq/shared/forge/sign-ins";
 import { type GitLink, gitLinkOf, sameRepo } from "@maxhq/shared/pills/git-link";
 import { refreshGitItems } from "@maxhq/shared/pills/git-refresh";
 import { agentPillOf } from "@maxhq/shared/pills/agent-pill";
-import { messageFragment } from "@maxhq/shared/pills/sent";
+import { messageFragment, type SentInput } from "@maxhq/shared/pills/sent";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
 import { localSpeed } from "@maxhq/shared/local-models/running";
@@ -235,11 +242,11 @@ const filePills = (keys: readonly string[]): Segment[] =>
 		{ type: "pill", pill: { type: "attachment", key } },
 	]);
 
-/** A message the queue gave back, as the draft model reads one. */
-const inputOf = (message: QueuedMessage) => ({
+/** A message that went to the agent, as the draft model reads one. */
+const inputOf = (message: SentInput) => ({
 	text: message.text,
 	attachments: message.attachments.map((ref) => ref.id),
-	...(message.refs && message.refs.length > 0 ? { refs: message.refs } : {}),
+	...(message.refs && message.refs.length > 0 ? { refs: [...message.refs] } : {}),
 });
 
 const EMPTY_CHANGE: EditorChange = { text: "", segments: [], caret: 0, held: new Set() };
@@ -258,6 +265,9 @@ const dropFiles = (files: AttachmentsStore) => {
 
 /** Where a walk through an agent's earlier messages is kept, with the draft it put aside. */
 const walkKey = (agent: AgentId) => `history:${agent}`;
+
+/** Where the box as your last "Edit from here" left it is kept, for an undo. */
+const rewoundKey = (agent: AgentId) => `rewound:${agent}`;
 
 /** Every word that opens a menu, as the composer's text box has them all. */
 const ALL_TRIGGERS: readonly TriggerKind[] = ["path", "git-item", "skill", "command"];
@@ -644,43 +654,6 @@ const ComposerBody = ({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [agent.id, attachments, device, dropTarget, native, remote, source]);
 
-	// Text for the message shows the message, not the command in shell mode.
-	const leaveShell = useEffectEvent(() => shell.leave());
-
-	// Quotes sent here from a timeline's menu or the sidebar, now and later,
-	// go in at the caret the way a dropped one does. Text, such as comments
-	// on the agent's changes, goes after the draft.
-	useEffect(() => {
-		const take = () => {
-			const handle = editor.current;
-			if (!handle) return;
-			const quotes = quoteInbox.take(agent.id);
-			if (quotes.length === 0) return;
-			const texts = quotes.flatMap(({ text }) => text ?? []);
-			const pills = quotes
-				.filter(({ quote, visual }) => quote !== undefined || visual !== undefined)
-				.flatMap(({ quote, visual }, index): Segment[] => [
-					...(index > 0 ? [{ type: "text", text: " " } as const] : []),
-					...(quote
-						? [{ type: "pill", pill: quote } as const]
-						: visual
-							? placeVisual(visual)
-							: []),
-				]);
-			const focus = quotes.some((quote) => quote.focus);
-			if (pills.length > 0) handle.dropSegments(pills, focus);
-			if (texts.length > 0) {
-				leaveShell();
-				handle.append(texts.join("\n\n"), focus);
-			}
-			if (focus && pills.length === 0 && texts.length === 0) handle.focus();
-		};
-		take();
-		return quoteInbox.watch(agent.id, take);
-		// A visual stages with the context as it is when it lands.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [agent.id]);
-
 	const factsOf = (key: string): FileFacts | undefined => {
 		const chip = attachments.getState().chips.find((each) => each.key === key);
 		return chip && { name: chip.name, kind: chip.kind };
@@ -731,15 +704,17 @@ const ComposerBody = ({
 	};
 
 	/**
-	 * Saves the draft on this Mac for the next run. While a walk through
-	 * earlier messages shows one, the draft it put aside is the one saved.
+	 * What you typed yourself: the box, or the draft a walk through earlier
+	 * messages put aside while it shows one.
 	 */
-	const saveDraft = (segments: readonly Segment[]) => {
+	const typedIn = (segments: readonly Segment[]): readonly Segment[] => {
 		const walk = keptValue<HistoryPosition | null>(walkKey(agent.id), null);
-		const shown =
-			walk !== null && markedText(segments) === walk.recalled ? walk.draft : segments;
-		draftsOf(services).save(agent.id, fragmentOf(shown));
+		return walk !== null && markedText(segments) === walk.recalled ? walk.draft : segments;
 	};
+
+	/** Saves the draft on this Mac for the next run. */
+	const saveDraft = (segments: readonly Segment[]) =>
+		draftsOf(services).save(agent.id, fragmentOf(typedIn(segments)));
 
 	// A file that stages after the last key is saved with its staged copy.
 	useEffect(() => {
@@ -1046,8 +1021,10 @@ const ComposerBody = ({
 			);
 			if (!sent) return;
 			if (agreed.failure) setError(agreed.failure);
-			// A message brought back with Up goes out like any other, and the walk ends.
+			// A message brought back with Up goes out like any other, and the walk
+			// ends. So does one from a rewind, which can't be undone anymore.
 			keepDraft(walkKey(agent.id), null);
+			keepDraft(rewoundKey(agent.id), null);
 			if (!editor.current) {
 				// The pane closed while it sent, so the draft it kept went out.
 				if (keptValue(draftKey(agent.id), EMPTY_CHANGE).text === text) {
@@ -1102,20 +1079,45 @@ const ComposerBody = ({
 		mark(message.id, false);
 	};
 
-	/** Puts a message the queue gave back in the box, before anything already there. */
-	const restore = (message: QueuedMessage) => {
+	/**
+	 * Puts a message that went to the agent back in the box, before what you
+	 * typed. Its files are still in the agent's folder.
+	 */
+	const restore = (message: SentInput, typed?: readonly Segment[]) => {
+		const box = editor.current;
+		if (!box) return;
 		const excerpts = excerptIds(message.refs);
 		const files = message.attachments.filter((ref) => !excerpts.has(ref.id));
 		const keys = attachments.getState().restore(files);
 		const keyOf = new Map(files.map((ref, index) => [ref.id, keys[index]]));
 		const restored = fromUserInput(inputOf(message), (id) => keyOf.get(id) ?? id);
 		gitPills.getState().seed(keyedGitItems(markedText(restored.segments), restored.gitItems));
-		const current = editor.current?.segments() ?? [];
-		editor.current?.setSegments(
-			isBlank({ segments: current, gitItems: [] })
-				? restored.segments
-				: [...restored.segments, { type: "text", text: "\n\n" }, ...current]
-		);
+		box.setSegments(putBefore(restored.segments, typed ?? box.segments()));
+	};
+
+	/** Puts the message you took the agent back to in the box, and keeps what an undo needs. */
+	const putRewound = (message: SentInput) => {
+		const box = editor.current;
+		if (!box) return;
+		shell.leave();
+		// Only what you typed stays with it, not a message Up brought back or
+		// one the last rewind did.
+		const before = typedIn(box.segments());
+		const last = keptValue<Rewound | null>(rewoundKey(agent.id), null);
+		keepDraft(walkKey(agent.id), null);
+		restore(message, typedUnder(last, before));
+		keepDraft(rewoundKey(agent.id), rewoundTo(last, before, box.segments()));
+		// A word the message ends with opens no menu.
+		pillMenu.shutAt(box.text());
+	};
+
+	/** Takes that message out again once the rewind is undone, unless you changed the box since. */
+	const takeRewound = () => {
+		const box = editor.current;
+		const rewound = keptValue<Rewound | null>(rewoundKey(agent.id), null);
+		const before = box && takenBack(rewound, box.segments());
+		keepDraft(rewoundKey(agent.id), before ? (rewound?.earlier ?? null) : null);
+		if (box && before) box.setSegments(before);
 	};
 
 	const edit = async (message: QueuedMessage) => {
@@ -1414,6 +1416,48 @@ const ComposerBody = ({
 			else setOpened(run);
 		},
 	});
+
+	// Text for the message shows the message, not the command in shell mode.
+	const leaveShell = useEffectEvent(() => shell.leave());
+	const takeMessage = useEffectEvent((message: SentInput | null) =>
+		message === null ? takeRewound() : putRewound(message)
+	);
+
+	// Quotes sent here from a timeline's menu or the sidebar, now and later,
+	// go in at the caret the way a dropped one does. Text, such as comments
+	// on the agent's changes, goes after the draft, and the message you took
+	// the agent back to before it.
+	useEffect(() => {
+		const take = () => {
+			const handle = editor.current;
+			if (!handle) return;
+			const quotes = quoteInbox.take(agent.id);
+			if (quotes.length === 0) return;
+			for (const { rewound } of quotes) if (rewound !== undefined) takeMessage(rewound);
+			const texts = quotes.flatMap(({ text }) => text ?? []);
+			const pills = quotes
+				.filter(({ quote, visual }) => quote !== undefined || visual !== undefined)
+				.flatMap(({ quote, visual }, index): Segment[] => [
+					...(index > 0 ? [{ type: "text", text: " " } as const] : []),
+					...(quote
+						? [{ type: "pill", pill: quote } as const]
+						: visual
+							? placeVisual(visual)
+							: []),
+				]);
+			const focus = quotes.some((quote) => quote.focus);
+			if (pills.length > 0) handle.dropSegments(pills, focus);
+			if (texts.length > 0) {
+				leaveShell();
+				handle.append(texts.join("\n\n"), focus);
+			}
+			if (focus && pills.length === 0 && texts.length === 0) handle.focus();
+		};
+		take();
+		return quoteInbox.watch(agent.id, take);
+		// A visual stages with the context as it is when it lands.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [agent.id]);
 
 	const pills = useMemo(
 		(): PillsContextValue => ({

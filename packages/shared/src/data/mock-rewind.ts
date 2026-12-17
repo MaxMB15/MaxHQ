@@ -7,13 +7,13 @@
 
 import type {
 	Agent,
-	ItemBody,
 	RewindCounts,
 	RewindItem,
 	RewindList,
 	RewindPlan,
 	RewindStays,
 	TimelineItem,
+	Timestamp,
 	TurnId,
 } from "../bindings";
 
@@ -134,13 +134,25 @@ const countsOf = (stays: RewindStays): RewindCounts => ({
 export const mockWentBack = (
 	items: readonly TimelineItem[],
 	turn: TurnId,
-	plan: RewindPlan
-): { kept: TimelineItem[]; gone: TimelineItem[]; marker: ItemBody } => {
+	plan: RewindPlan,
+	now: Timestamp
+): { kept: TimelineItem[]; gone: TimelineItem[]; marker: TimelineItem } => {
 	const at = rewindPoint(items, turn);
+	const message = items[at]!;
+	// A new session waits for your next message to bring it the rest.
+	const waits = plan.session === "summary";
 	return {
 		kept: items.slice(0, at),
 		gone: items.slice(at),
 		marker: {
+			id: `${message.id}:rewind-${now}`,
+			agent: message.agent,
+			turn: null,
+			parent: null,
+			ordinal: 0,
+			status: waits ? "pending" : "completed",
+			started_at: now,
+			completed_at: waits ? null : now,
 			kind: "rewind",
 			replies: plan.replies,
 			messages: plan.messages + 1,

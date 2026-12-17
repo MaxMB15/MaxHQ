@@ -307,6 +307,9 @@ const TimelineListView = ({
 	const [lastRow, setLastRow] = useState(last);
 	if (last !== lastRow) {
 		setLastRow(last);
+		// The row you saw last can go, when the agent is taken back. What's
+		// here then isn't new.
+		if (seen !== null && rows.lastIndexOf(seen) < 0) setSeen(last);
 		if (!following && last && store.getState().items.get(last)?.kind === "user_message") {
 			setFollowing(true);
 		}

@@ -66,7 +66,8 @@ import { noticesOf } from "@/sidebar/notices";
 import { useUpdatePlan } from "@/sidebar/update-capsule";
 import { updateRunOf } from "@/sidebar/update-run";
 import { forkableTurns } from "@maxhq/shared/agent-view/fork";
-import type { AgentId, Timestamp, TurnId, WorkspaceId } from "@maxhq/shared/bindings";
+import { canRewind, rewindBlocked } from "@maxhq/shared/agent-view/rewind";
+import type { AgentId, Timestamp, WorkspaceId } from "@maxhq/shared/bindings";
 import { isActive } from "@maxhq/shared/fleet/update-view";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { hasWord } from "@maxhq/shared/lib/words";
@@ -97,6 +98,7 @@ import {
 import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import { deviceLook } from "@maxhq/shared/status/connection";
 import { lastForkTurn } from "@maxhq/shared/timeline/fork-turn";
+import { lastStartedTurn } from "@maxhq/shared/timeline/rewind-turn";
 import { sharedTimeline } from "@maxhq/shared/timeline/registry";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
@@ -148,19 +150,27 @@ const follow = (services: Services, target: PaletteTarget, split: boolean): void
 
 const NO_TIMELINE = createTimelineStore();
 
-// The turn "Fork from here" forks after, from the timeline the agent's pane
-// has open. An agent that can't be forked has none opened for it.
-const useNewestForkTurn = (view: ViewState, agent: AgentId | undefined): TurnId | null => {
+// The turns "Fork from here" forks after and "Edit from here" goes back to,
+// from the timeline the agent's pane has open. An agent that can do
+// neither has none opened for it.
+const useNewestTurns = (view: ViewState, agent: AgentId | undefined) => {
 	const { source } = useServices();
 	const forkable = agent === undefined ? "none" : forkableTurns(view, agent);
+	const rewinds =
+		agent !== undefined && canRewind(view, agent) && rewindBlocked(view, agent) === null;
 	const store =
-		agent === undefined || forkable === "none"
+		agent === undefined || (forkable === "none" && !rewinds)
 			? NO_TIMELINE
 			: sharedTimeline(source, agent).store;
-	return useStore(
+	const forkTurn = useStore(
 		store,
 		useCallback((s) => lastForkTurn(s, forkable), [forkable])
 	);
+	const rewindTurn = useStore(
+		store,
+		useCallback((s) => (rewinds ? lastStartedTurn(s) : null), [rewinds])
+	);
+	return { forkTurn, rewindTurn };
 };
 
 // Everything the palette lists, put together again only when something in it
@@ -175,7 +185,7 @@ const useSources = (
 	const selected = useUi((s) => s.selectedAgent);
 	const agent = selected === null ? undefined : view.tables.agent.get(selected);
 	const workspace = agent?.workspace;
-	const forkTurn = useNewestForkTurn(view, agent?.id);
+	const { forkTurn, rewindTurn } = useNewestTurns(view, agent?.id);
 	const ask = useCallback(
 		(editor: EditorChoice) => {
 			if (workspace !== undefined) onAskEditor(workspace, editor);
@@ -202,6 +212,7 @@ const useSources = (
 					now,
 					agent,
 					forkTurn,
+					rewindTurn,
 					editor,
 					updates: updating ? null : plan,
 				}),
@@ -210,7 +221,7 @@ const useSources = (
 		],
 		// The texts change with the language.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[services, view, now, agent, forkTurn, editor, plan, updating, language]
+		[services, view, now, agent, forkTurn, rewindTurn, editor, plan, updating, language]
 	);
 };
 

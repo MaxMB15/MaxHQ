@@ -1113,6 +1113,7 @@
 	"The most an agent may ask for.": "Lo máximo que puede solicitar un agente.",
 	"The note closed.": "La nota se cerró.",
 	"The page is gone": "La página ya no existe",
+	"This isn't in the conversation anymore": "Esto ya no está en la conversación",
 	"The page is {{size}}, more than the {{most}} a visual can be.": "La página ocupa {{size}}, más de los {{most}} que puede ocupar una visualización.",
 	"The program": "El programa",
 	"The prompt uses no placeholders.": "La instrucción no usa marcadores.",
