@@ -1799,6 +1799,24 @@
           ]
         },
         {
+          "description": "What a [`ClientMessage::ReadRewind`] read. Since [`REWIND_SINCE`].",
+          "type": "object",
+          "properties": {
+            "plan": {
+              "description": "What going back there would do.",
+              "$ref": "#/$defs/RewindPlan"
+            },
+            "status": {
+              "type": "string",
+              "const": "rewind"
+            }
+          },
+          "required": [
+            "status",
+            "plan"
+          ]
+        },
+        {
           "description": "What a [`ClientMessage::ListIgnoredFiles`] found.",
           "type": "object",
           "properties": {
@@ -20729,6 +20747,265 @@
         }
       ]
     },
+    "RewindCounts": {
+      "description": "How many of each thing stayed when an agent went back, as\n[`RewindStays`] lists them.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Commands it ran.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "commits": {
+          "description": "Commits those made.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "files": {
+          "description": "Files it edited in its folder.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "messages": {
+          "description": "Agents it started or wrote to.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "outside": {
+          "description": "Files it edited outside its folder.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pulls": {
+          "description": "Pull and merge requests it opened.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pushes": {
+          "description": "Commands that pushed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "subagents": {
+          "description": "Sub-agents it ran.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tools": {
+          "description": "Calls to other MCP servers' tools.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "commands",
+        "commits",
+        "pushes",
+        "pulls",
+        "messages",
+        "tools",
+        "subagents",
+        "files",
+        "outside"
+      ]
+    },
+    "RewindItem": {
+      "description": "One thing an agent did.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "description": "The item that shows it.",
+          "$ref": "#/$defs/ItemId"
+        },
+        "text": {
+          "description": "One line that says what it was.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "text"
+      ]
+    },
+    "RewindList": {
+      "description": "One kind of thing an agent did: how many, and the first\n[`MAX_LISTED`], oldest first. What stayed the last time you took it back\ncounts too, but isn't named, since its items went then.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many there are.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "items": {
+          "description": "Each, with the item that shows it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RewindItem"
+          }
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ]
+    },
+    "RewindPlan": {
+      "description": "What taking an agent back to just before one of your messages does.",
+      "type": "object",
+      "properties": {
+        "asks_again": {
+          "description": "Whether the agent asks again for what you allowed for its session,\nsince a copy forgets those answers.",
+          "type": "boolean"
+        },
+        "attachments": {
+          "description": "The files sent with it. Each can go with the next message as it is.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttachmentRef"
+          }
+        },
+        "messages": {
+          "description": "How many of your messages after this one go with them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "refs": {
+          "description": "The refs in the text, in text order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InlineRef"
+          }
+        },
+        "replies": {
+          "description": "How many of the agent's replies go, the one to this message\nincluded.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "session": {
+          "description": "What the agent still has of the conversation before the message.",
+          "$ref": "#/$defs/RewindSession"
+        },
+        "stays": {
+          "description": "What already happened and stays as it is.",
+          "$ref": "#/$defs/RewindStays"
+        },
+        "text": {
+          "description": "The message's text, for the composer, with U+FFFC where each placed\nref sits.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "refs",
+        "attachments",
+        "replies",
+        "messages",
+        "session",
+        "asks_again",
+        "stays"
+      ]
+    },
+    "RewindSession": {
+      "description": "What an agent has of the conversation before the message it went back\nto.",
+      "oneOf": [
+        {
+          "description": "All of it: the CLI copies its session up to there.",
+          "type": "string",
+          "const": "copy"
+        },
+        {
+          "description": "Nothing, since the message was the first. A new session starts.",
+          "type": "string",
+          "const": "fresh"
+        },
+        {
+          "description": "The parts that fit in front of your next message, without its\nthinking, what tools gave back or attached files. The CLI can't\ncopy its session up to there, so a new one starts.",
+          "type": "string",
+          "const": "summary"
+        }
+      ]
+    },
+    "RewindStays": {
+      "description": "What an agent did after the message, which going back doesn't undo. It\ncomes from the timeline, so a commit or a push is found by the command\nthat made it, and what a command did to another service can't be known.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "The commands it ran.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "commits": {
+          "description": "The commits those made. The text is the short hash and the subject,\nor the command when git printed neither.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "files": {
+          "description": "The files it edited in its folder, by path, each once.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "messages": {
+          "description": "The agents it started or wrote to. The text is what it did.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "outside": {
+          "description": "The files it edited outside its folder, by path, each once.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "pulls": {
+          "description": "The pull and merge requests it opened. The text is the link.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "pushes": {
+          "description": "The commands that pushed.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "running": {
+          "description": "What it started that still runs, or none when nothing does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentRunning"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "running_stops": {
+          "description": "Whether going back stops what still runs: the agent's own CLI stops\nand takes its background commands along. A Codex agent's go on.",
+          "type": "boolean"
+        },
+        "subagents": {
+          "description": "The sub-agents it ran, whose own work isn't in the other lists.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "tools": {
+          "description": "Calls to tools of MCP servers other than MaxHQ's own, which may have\nchanged something elsewhere. The text is the server and the tool.",
+          "$ref": "#/$defs/RewindList"
+        }
+      },
+      "required": [
+        "commands",
+        "commits",
+        "pushes",
+        "pulls",
+        "messages",
+        "tools",
+        "subagents",
+        "files",
+        "outside",
+        "running_stops"
+      ]
+    },
     "Route": {
       "description": "How a client reaches a device.",
       "oneOf": [
@@ -24720,6 +24997,53 @@
             "kind",
             "from",
             "title"
+          ]
+        },
+        {
+          "description": "You took the agent back to just before a message that was here. It\ncarries on from what's above, and what came after is gone from its\nconversation. Pending while a new session still waits for your next\nmessage to bring it what fits of that. An older app shows nothing\nfor it. Since [`crate::message::REWIND_SINCE`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "rewind"
+            },
+            "messages": {
+              "description": "How many messages of yours went, the one you went back to\nincluded.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "open": {
+              "description": "Whether [`crate::ClientMessage::OpenRewound`] opens what was here\nas a new agent, once it can't be undone any more.",
+              "type": "boolean"
+            },
+            "replies": {
+              "description": "How many of the agent's replies went.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "session": {
+              "description": "What the agent still has of the conversation above.",
+              "$ref": "#/$defs/RewindSession"
+            },
+            "stays": {
+              "description": "How much of what it did since then stayed.",
+              "$ref": "#/$defs/RewindCounts"
+            },
+            "undo": {
+              "description": "Whether [`crate::ClientMessage::UndoRewind`] still brings back\nwhat was here. Your next message to the agent ends that.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "replies",
+            "messages",
+            "session",
+            "stays",
+            "undo",
+            "open"
           ]
         },
         {

@@ -104,9 +104,8 @@ impl CodexServer {
         }
     }
 
-    /// Forgets the thread `id` and the threads it spawned, once a task
-    /// started a fresh session for their agent, and lets the app-server
-    /// let go of them. Their late news is dropped, so the agent shows only
+    /// Forgets the thread `id` and the threads it spawned, once their agent
+    /// goes on in another thread, and lets the app-server let go of them. Their late news is dropped, so the agent shows only
     /// its new thread.
     pub(super) fn retire(&mut self, id: &str, fx: &mut Effects) {
         let family: Vec<(String, bool)> = self

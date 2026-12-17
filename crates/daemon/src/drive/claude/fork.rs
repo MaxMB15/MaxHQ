@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Copying a Claude session up to the end of one of its turns, for a fork.
+//! Copying a Claude session up to the end of one of its turns, for a fork,
+//! or to just before one, for an agent you take back to your message.
 //! It runs where the transcript is: in host `maxd` for a session on the
 //! device, and in `maxd guest` for one in a container, as the agent's user.
 //!
@@ -24,9 +25,9 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use maxhq_core::bounded;
+use maxhq_core::{bounded, rewind};
 use maxhq_hold::RunAs;
-use maxhq_protocol::guest::SessionFork;
+use maxhq_protocol::guest::{ForkEnd, SessionFork};
 use maxhq_protocol::ids::AccountId;
 use maxhq_protocol::Secret;
 use serde_json::{json, Value};
@@ -58,6 +59,24 @@ const NOTE: &str = "<system-reminder>\nThis conversation is a copy of another ag
                     the user can take it another way from here. The other agent may have gone \
                     on since, so the files may differ from what this conversation says.\n\
                     </system-reminder>";
+
+/// The note the copy ends with when you took the agent back. Your next
+/// message tells it the rest.
+const WENT_BACK: &str = "<system-reminder>\nThe user took this conversation back to here. What \
+                         came after it isn't in it any more.\n</system-reminder>";
+
+/// The refusal for a message the transcript doesn't have when you take the
+/// agent back.
+const NO_MESSAGE: &str = "Claude Code's record of this conversation doesn't have that message \
+                          any more. Go back to another one.";
+
+/// The refusal for a transcript with nothing said in it.
+const EMPTY: &str = "Claude Code's record of this conversation is empty.";
+
+/// The refusal for going back to the first message of a transcript, which
+/// leaves nothing to copy.
+const FIRST: &str = "Claude Code's record of this conversation starts with that message, so \
+                     there's nothing before it to go back to.";
 
 /// The refusal for a turn the transcript doesn't have.
 const NO_TURN: &str = "Claude Code's record of this conversation has no message of yours that \
@@ -93,7 +112,15 @@ fn copy(fork: &SessionFork, host: &Host, user: Option<&RunAs>) -> Result<(), Str
     Uuid::parse_str(&fork.copy).map_err(|_| "the copy's session ID isn't a UUID")?;
     let original = history::transcript(config_dir, &fork.session)
         .ok_or("Claude Code has no record of this conversation")?;
-    let end = Lines::read(&original)?.end_of(&fork.turn, fork.busy)?;
+    let lines = Lines::read(&original)?;
+    let end = match fork.end {
+        ForkEnd::After => lines.end_of(&fork.turn, fork.busy)?,
+        ForkEnd::Before => lines.before(&fork.turn)?,
+        ForkEnd::Whole => lines.newest.clone().ok_or(EMPTY)?,
+    };
+    if fork.look {
+        return Ok(());
+    }
     let note = Uuid::now_v7().to_string();
     let ran = run(fork, host, user, &end, &note);
     let made = history::transcript(config_dir, &fork.copy);
@@ -165,6 +192,10 @@ fn run(
     command
         .env("CLAUDE_CODE_MAX_RETRIES", "0")
         .env("DISABLE_AUTOUPDATER", "1");
+    let text = match fork.end {
+        ForkEnd::After | ForkEnd::Whole => NOTE,
+        ForkEnd::Before => WENT_BACK,
+    };
     let line = json!({
         "type": "user",
         "uuid": note,
@@ -173,7 +204,7 @@ fn run(
         // are.
         "shouldQuery": false,
         "isSynthetic": true,
-        "message": {"role": "user", "content": NOTE},
+        "message": {"role": "user", "content": text},
     });
     let input = format!("{line}\n").into_bytes();
     let ran = bounded::run(
@@ -319,6 +350,24 @@ impl Lines {
         Ok(end.to_owned())
     }
 
+    /// The last line something was said on before the prompt `turn`.
+    fn before(&self, turn: &str) -> Result<String, String> {
+        if self.steered.contains(turn) {
+            return Err(rewind::STEERED.to_owned());
+        }
+        let path = self.path();
+        let start = path
+            .iter()
+            .position(|(id, kind)| *id == turn && *kind == Kind::Prompt)
+            .ok_or(NO_MESSAGE)?;
+        let (end, _) = path[..start]
+            .iter()
+            .rev()
+            .find(|(_, kind)| *kind != Kind::Other)
+            .ok_or(FIRST)?;
+        Ok((*end).to_owned())
+    }
+
     /// Whether the last thing said is `note`, right after the line `end`.
     fn ends_with(&self, note: &str, end: &str) -> bool {
         self.newest.as_deref() == Some(note)
@@ -407,6 +456,22 @@ mod tests {
     }
 
     #[test]
+    fn going_back_ends_on_the_last_thing_said_before_the_message() {
+        let mut records = conversation();
+        // You stopped the third turn before it said a thing, then wrote
+        // again.
+        records.truncate(9);
+        records.push(prompt("p4", Some("p3")));
+        let lines = lines(&records);
+        assert_eq!(lines.before("p2").as_deref(), Ok("a2"));
+        assert_eq!(lines.before("p3").as_deref(), Ok("a3"));
+        assert_eq!(lines.before("p4").as_deref(), Ok("p3"));
+        assert_eq!(lines.before("p1").unwrap_err(), FIRST);
+        assert_eq!(lines.before("s").unwrap_err(), rewind::STEERED);
+        assert_eq!(lines.before("a1").unwrap_err(), NO_MESSAGE);
+    }
+
+    #[test]
     fn a_turn_the_conversation_went_back_from_is_no_point() {
         let mut records = conversation();
         // You went back to the first turn's end and went on from there.
@@ -474,6 +539,8 @@ mod tests {
             turn: "p2".to_owned(),
             copy: COPY.to_owned(),
             busy: true,
+            end: ForkEnd::After,
+            look: false,
         }
     }
 
@@ -533,6 +600,33 @@ mod tests {
                 before.unwrap().unwrap(),
                 "the original stays as it is"
             );
+        }
+
+        #[test]
+        fn going_back_copies_up_to_the_message_and_a_look_copies_nothing() {
+            let dir = TempDir::new();
+            let mut fork = account(&dir);
+            fork.end = ForkEnd::Before;
+            fork.look = true;
+            let host = cli(
+                &dir,
+                &format!("[ \"$AT\" = a2 ] || exit 3\nhead -6 \"$FROM\" > \"$TO\"; END=$AT\n{WRITE_NOTE}"),
+            );
+            assert_eq!(copy(&fork, &host, None), Ok(()));
+            assert!(!made(&dir), "a look makes nothing");
+
+            fork.look = false;
+            assert_eq!(copy(&fork, &host, None), Ok(()));
+            assert!(made(&dir));
+
+            // The whole session ends where it does, whatever the turn.
+            fork.end = ForkEnd::Whole;
+            let host = cli(&dir, &format!("cp \"$FROM\" \"$TO\"; END=a4\n{WRITE_NOTE}"));
+            assert_eq!(copy(&fork, &host, None), Ok(()));
+
+            fork.end = ForkEnd::Before;
+            fork.turn = "p1".to_owned();
+            assert_eq!(copy(&fork, &host, None).unwrap_err(), FIRST);
         }
 
         #[test]

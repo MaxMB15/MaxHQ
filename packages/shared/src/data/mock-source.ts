@@ -26,6 +26,8 @@ import {
 	type DeviceLink,
 	type Inbox,
 	type IgnoredFile,
+	type ItemId,
+	type TimelineItem,
 	type InboxChange,
 	type LinkId,
 	type LinkState,
@@ -106,6 +108,7 @@ import { mockNotices } from "./mock-notices";
 import { mockCursorRules } from "./mock-cursor-rules";
 import { mockUsageDays } from "./mock-usage-days";
 import { mockResetCredits } from "./mock-reset-credits";
+import { mockRewind, mockWentBack } from "./mock-rewind";
 import { mockLinks } from "./mock-links";
 import { mockNetworkAccess, mockPhone, mockPhones } from "./mock-phones";
 import { type FleetContext, mockFleet, mockTools } from "./mock-fleet";
@@ -943,11 +946,16 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 				"This agent's CLI can't copy a conversation, so it can't be forked yet."
 			);
 		}
-		started += 1;
-		const id = `agent-new-${started}`;
+		const id = `agent-new-${started + 1}`;
 		if (!timelines.fork(agent, turn, id, from.title)) {
 			throw new Error("MaxHQ doesn't have that turn any more. Fork from a newer reply.");
 		}
+		return addFork(from, id);
+	};
+
+	// The agent that has a copy of another's conversation.
+	const addFork = (from: Agent, id: AgentId): AgentId => {
+		started += 1;
 		const at = now();
 		base = [
 			...base,
@@ -978,6 +986,86 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		];
 		commit();
 		return id;
+	};
+
+	// A lead agent you can take back to a message.
+	const toRewind = (id: AgentId) => {
+		const agent = current.get(`agent:${id}`);
+		if (agent?.entity !== "agent") throw new Error("This agent isn't there any more.");
+		if (agent.parent) {
+			throw new Error("A sub-agent can't go back. Take back the agent that started it.");
+		}
+		return agent;
+	};
+
+	// What each agent left when you took it back, the last one at the end.
+	const left = new Map<AgentId, { marker: ItemId; gone: TimelineItem[]; undo: boolean }[]>();
+
+	// An agent whose timeline changed under it goes to sleep.
+	const settle = (id: AgentId, items: readonly TimelineItem[]) => {
+		timelines.recast(id, items);
+		update((e) =>
+			e.entity === "agent" && e.id === id
+				? { ...e, activity: { state: "idle" }, asleep: true, context: null, session: null }
+				: e
+		);
+	};
+
+	const rewindAgent = async (id: AgentId, turn: TurnId) => {
+		const agent = toRewind(id);
+		const items = timelines.items(id);
+		const { kept, gone, marker } = mockWentBack(items, turn, mockRewind(agent, items, turn));
+		settle(id, kept);
+		timelines.post(id, marker);
+		const line = timelines.items(id).at(-1)!.id;
+		left.set(id, [...(left.get(id) ?? []), { marker: line, gone, undo: true }]);
+		return true;
+	};
+
+	// The conversation an agent left at `marker`, whole.
+	const whole = (id: AgentId, marker: ItemId): TimelineItem[] | null => {
+		const all = left.get(id) ?? [];
+		const at = all.findIndex((one) => one.marker === marker);
+		if (at < 0) return null;
+		let items = [...timelines.items(id)];
+		for (const one of all.slice(at).reverse()) {
+			const cut = items.findIndex((item) => item.id === one.marker);
+			items = [...items.slice(0, Math.max(cut, 0)), ...one.gone];
+		}
+		return items;
+	};
+
+	const undoRewind = async (id: AgentId) => {
+		toRewind(id);
+		const last = left.get(id)?.at(-1);
+		if (!last) throw new Error("There's nothing to undo. The agent wasn't taken back.");
+		if (!last.undo) {
+			throw new Error("A message went to the agent since, so this can't be undone any more.");
+		}
+		settle(id, whole(id, last.marker) ?? []);
+		left.get(id)?.pop();
+		return true;
+	};
+
+	const openRewound = async (id: AgentId, marker: ItemId) => {
+		const from = toRewind(id);
+		const items = whole(id, marker);
+		if (!items) throw new Error("This agent left no conversation there.");
+		const made = `agent-new-${started + 1}`;
+		timelines.copy(id, items, made, from.title);
+		return addFork(from, made);
+	};
+
+	// A message ends the undo, and what was left opens as an agent instead.
+	const wroteTo = (id: AgentId) => {
+		const last = left.get(id)?.at(-1);
+		if (!last?.undo) return;
+		last.undo = false;
+		timelines.amend(id, last.marker, (item) =>
+			item.kind === "rewind"
+				? { ...item, undo: false, open: item.session !== "summary" }
+				: item
+		);
 	};
 
 	// Moves a held lead agent to another device the way maxd does, through
@@ -1673,6 +1761,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		sendInput: async (agent, input) => {
 			// A message closes the cards of commands you ran before it.
 			sealSessions(agent, input);
+			wroteTo(agent);
 			if (current.has(`agent:${agent}`)) setups?.hold(agent, input);
 			return DONE;
 		},
@@ -1681,6 +1770,11 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		readChanges: async (agent, ask) =>
 			readMockChanges(ask, agent, leftAfterRuns(current.values(), agent)),
 		forkAgent,
+		readRewind: async (agent, turn) =>
+			mockRewind(toRewind(agent), timelines.items(agent), turn),
+		rewindAgent,
+		undoRewind,
+		openRewound,
 		findGitItems: async (agent, query, repo) =>
 			findMockGitItems(repo ?? repoOf(agent), query, now()),
 		cancelQueued: done,

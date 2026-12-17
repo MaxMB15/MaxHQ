@@ -453,6 +453,27 @@ impl Manager {
         (open, blocks)
     }
 
+    /// Seals the agent's open cards that its timeline no longer shows, so
+    /// your next command starts one that it does.
+    pub(super) fn seal_gone_cards(&mut self, agent: AgentId) {
+        let mut still = Vec::new();
+        for mut row in self.open_cards(agent) {
+            let id = ItemId(row.item.clone());
+            if (self.timelines.get(&agent)).is_some_and(|timeline| timeline.contains(&id)) {
+                still.push(id);
+                continue;
+            }
+            if let ItemBody::UserSession { sealed, .. } = &mut row.record.body {
+                *sealed = true;
+            }
+            let after = row.after.as_deref();
+            if let Err(err) = (self.db).put_user_run(agent, &row.item, after, row.at, &row.record) {
+                warn!(%err, %agent, "couldn't keep a run");
+            }
+        }
+        self.open_cards.insert(agent, still);
+    }
+
     /// Whether a session's shell still runs, as the hub has it.
     fn session_runs(&self, terminal: TerminalId) -> bool {
         matches!(

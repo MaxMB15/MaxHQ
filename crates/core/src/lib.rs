@@ -44,6 +44,7 @@ pub mod prove;
 pub mod pulls;
 pub mod quote_span;
 pub mod release;
+pub mod rewind;
 pub mod schedule;
 pub mod service;
 pub mod shell;

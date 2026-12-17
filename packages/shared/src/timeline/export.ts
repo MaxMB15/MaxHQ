@@ -11,7 +11,7 @@
 
 import type { AttachmentId, TimelineItem } from "../bindings";
 import type { ToolNames } from "../agent-view/agent-tools";
-import { forkLine, handoffKinds, handoffLine } from "../agent-view/format";
+import { forkLine, rewindLine, handoffKinds, handoffLine } from "../agent-view/format";
 import { inlineCode, toolLines } from "../agent-view/tool-line";
 import { fileNameText } from "../lib/file-name";
 import { excerptIds } from "../pills/draft";
@@ -163,6 +163,10 @@ export const conversationMarkdown = (
 			case "fork":
 				flushSteps();
 				blocks.push(`*${forkLine(oneLine(item.title))}*`);
+				break;
+			case "rewind":
+				flushSteps();
+				blocks.push(`*${rewindLine()}*`);
 				break;
 			default: {
 				const lines = toolLines(item, names);

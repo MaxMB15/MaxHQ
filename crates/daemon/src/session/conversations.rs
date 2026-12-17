@@ -281,7 +281,7 @@ impl Manager {
                 if self.searches.index.is_live(id) {
                     continue;
                 }
-                if self.loading.waits(id) {
+                if self.loading.unread(id) {
                     unread += 1;
                 } else {
                     asks.push(Ask {

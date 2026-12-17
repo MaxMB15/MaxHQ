@@ -1799,6 +1799,15 @@ export type MockTimelines = {
 	 * the line that says it's a fork. False when `from` has no such turn.
 	 */
 	readonly fork: (from: AgentId, turn: TurnId, to: AgentId, title: string) => boolean;
+	/** Makes `items` the agent's whole timeline, and sends it to every client that has it open. */
+	readonly recast: (agent: AgentId, items: readonly TimelineItem[]) => void;
+	/** Gives the new agent `to` these items, and the line that says it's a fork of `from`. */
+	readonly copy: (
+		from: AgentId,
+		items: readonly TimelineItem[],
+		to: AgentId,
+		title: string
+	) => void;
 	/** Changes an item already in an agent's timeline, if it's there. */
 	readonly amend: (
 		agent: AgentId,
@@ -2151,21 +2160,50 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 		emit(live, [{ type: "upsert", item }]);
 	};
 
+	const copy = (from: AgentId, items: readonly TimelineItem[], to: AgentId, title: string) => {
+		const mine = items.map((item): TimelineItem =>
+			item.kind === "rewind"
+				? { ...item, agent: to, undo: false, open: false }
+				: { ...item, agent: to }
+		);
+		lives.set(to, {
+			agent: to,
+			items: mine,
+			index: new Map(mine.map((item, i) => [item.id, i])),
+			seq: 1,
+			next: mine.length,
+			listeners: new Set(),
+		});
+		post(to, { kind: "fork", from, title });
+	};
+
 	const fork = (from: AgentId, turn: TurnId, to: AgentId, title: string) => {
 		const { items } = liveOf(from);
 		const last = items.map((item) => item.turn).lastIndexOf(turn);
 		if (last < 0) return false;
-		const copy = items.slice(0, last + 1).map((item): TimelineItem => ({ ...item, agent: to }));
-		lives.set(to, {
-			agent: to,
-			items: copy,
-			index: new Map(copy.map((item, i) => [item.id, i])),
-			seq: 1,
-			next: copy.length,
-			listeners: new Set(),
-		});
-		post(to, { kind: "fork", from, title });
+		copy(from, items.slice(0, last + 1), to, title);
 		return true;
+	};
+
+	const recast = (agent: AgentId, items: readonly TimelineItem[]) => {
+		const live = liveOf(agent);
+		const next = items.map((item, i) => ({ ...item, agent, ordinal: live.next + i }));
+		live.items.splice(0, live.items.length, ...next);
+		live.index.clear();
+		next.forEach((item, i) => live.index.set(item.id, i));
+		live.next += next.length;
+		live.seq += 1;
+		for (const onUpdate of live.listeners) {
+			onUpdate(
+				{
+					type: "reset",
+					seq: live.seq,
+					items: live.items.slice(-PAGE),
+					has_older: live.items.length > PAGE,
+				},
+				false
+			);
+		}
 	};
 
 	const amend = (agent: AgentId, id: ItemId, change: (item: TimelineItem) => TimelineItem) => {
@@ -2282,6 +2320,8 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 		},
 		post,
 		fork,
+		copy,
+		recast,
 		amend,
 		find: (agent, query, at) => {
 			const needle = findQueryOf(query);

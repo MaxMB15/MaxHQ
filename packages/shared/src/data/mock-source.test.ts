@@ -747,6 +747,16 @@ describe("mock source ACP agents", () => {
 	});
 });
 
+/** The items an agent's timeline shows as it opens. */
+const shown = async (mock: ReturnType<typeof source>, agent: string) => {
+	let items: TimelineItem[] = [];
+	const close = await mock.openTimeline(agent, (update) => {
+		if (update.type === "reset") items = update.items;
+	});
+	close();
+	return items;
+};
+
 describe("forking an agent", () => {
 	it("copies the conversation up to the turn and leaves the agent alone", async () => {
 		const mock = source();
@@ -755,25 +765,71 @@ describe("forking an agent", () => {
 			(e) => e.entity === "agent" && e.vendor === "claude" && !e.parent && e.title
 		);
 		if (from?.entity !== "agent") throw new Error("no agent to fork");
-		const shown = async (agent: string) => {
-			let items: TimelineItem[] = [];
-			const close = await mock.openTimeline(agent, (update) => {
-				if (update.type === "reset") items = update.items;
-			});
-			close();
-			return items;
-		};
-		const before = await shown(from.id);
+		const before = await shown(mock, from.id);
 		const turns = [...new Set(before.flatMap((item) => item.turn ?? []))];
 		const turn = turns[0]!;
 		const id = await mock.forkAgent(from.id, turn);
 		if (!id) throw new Error("no fork");
 
-		const copy = await shown(id);
+		const copy = await shown(mock, id);
 		expect(copy.at(-1)).toMatchObject({ kind: "fork", from: from.id, title: from.title });
 		expect(copy.at(-2)?.turn).toBe(turn);
 		expect(copy.every((item) => item.agent === id)).toBe(true);
-		expect(await shown(from.id)).toEqual(before);
+		expect(await shown(mock, from.id)).toEqual(before);
 		await expect(mock.forkAgent(from.id, "elsewhere")).rejects.toThrow("that turn");
+	});
+});
+
+describe("going back to a message", () => {
+	it("says what goes and what stays", async () => {
+		const mock = source();
+		const { entities } = await mock.snapshot();
+		const leads = entities.filter(
+			(e) =>
+				e.entity === "agent" &&
+				e.vendor === "claude" &&
+				!e.parent &&
+				e.activity.state !== "busy"
+		);
+		const sent = (item: TimelineItem) =>
+			item.kind === "user_message" && item.delivery === "sent" && item.turn !== null;
+		const found = (
+			await Promise.all(
+				leads.map(async (e) => {
+					const id = (e as { id: string }).id;
+					return { id, items: await shown(mock, id) };
+				})
+			)
+		).find(({ items }) => items.some((item) => item.kind === "command") && items.some(sent));
+		if (!found) throw new Error("no agent to take back");
+		const { id, items } = found;
+		const asked = items.filter(sent);
+		const first = asked[0]!;
+		const plan = await mock.readRewind(id, first.turn!);
+		expect(plan?.messages).toBe(asked.length - 1);
+		expect(plan?.text).toBe(first.kind === "user_message" ? first.text : "");
+		expect(plan?.stays.commands.count).toBeGreaterThan(0);
+		await expect(mock.readRewind(id, "elsewhere")).rejects.toThrow("that message");
+
+		const last = asked.at(-1)!;
+		const before = items.slice(0, items.indexOf(last)).map((item) => item.id);
+		expect(await mock.rewindAgent(id, last.turn!)).toBe(true);
+		const left = await shown(mock, id);
+		expect(left.slice(0, -1).map((item) => item.id)).toEqual(before);
+		expect(left.at(-1)).toMatchObject({ kind: "rewind", messages: 1, undo: true });
+
+		const whole = items.map((item) => item.id);
+		const ids = async (agent: string) => (await shown(mock, agent)).map((item) => item.id);
+		expect(await mock.undoRewind(id)).toBe(true);
+		expect(await ids(id)).toEqual(whole);
+		await expect(mock.undoRewind(id)).rejects.toThrow("nothing to undo");
+
+		await mock.rewindAgent(id, last.turn!);
+		await mock.sendInput(id, { text: "Another way", attachments: [], refs: [] }, "queue");
+		const line = (await shown(mock, id)).find((item) => item.kind === "rewind")!;
+		expect(line).toMatchObject({ undo: false, open: true });
+		await expect(mock.undoRewind(id)).rejects.toThrow("went to the agent since");
+		const opened = await mock.openRewound(id, line.id);
+		expect((await ids(opened!)).slice(0, -1)).toEqual(whole);
 	});
 });
