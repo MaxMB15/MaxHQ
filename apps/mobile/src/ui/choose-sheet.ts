@@ -26,6 +26,7 @@ export type SheetIcon =
 	| "copy"
 	| "delete"
 	| "details"
+	| "edit"
 	| "effort"
 	| "export"
 	| "find"

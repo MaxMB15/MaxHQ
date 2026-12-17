@@ -117,3 +117,6 @@ export const commandLine = (
 
 /** Where the box keeps what you typed for an agent, so it stays with that agent. */
 export const draftKey = (agent: AgentId): string => `draft:${agent}`;
+
+/** The key for what an undo takes out of an agent's box again, after you took it back to a message. */
+export const rewoundKey = (agent: AgentId): string => `rewound:${agent}`;

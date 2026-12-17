@@ -196,6 +196,16 @@ export type FeedAway = { readonly last: string | null } | null;
 export const feedAway = (was: FeedAway, rows: readonly FeedRow[], atEnd: boolean): FeedAway =>
 	atEnd ? null : (was ?? { last: rows.at(-1)?.id ?? null });
 
+/**
+ * Where you are once the rows changed. The last row there when you left the
+ * end can go, as when the agent is taken back to a message, and what's here
+ * then isn't new.
+ */
+export const awayAfter = (away: FeedAway, rows: readonly FeedRow[]): FeedAway =>
+	away === null || away.last === null || rows.some((row) => row.id === away.last)
+		? away
+		: { last: rows.at(-1)?.id ?? null };
+
 /** Whether rows came in since you left the end. */
 export const rowsSince = (away: FeedAway, rows: readonly FeedRow[]): boolean =>
 	away !== null && (rows.at(-1)?.id ?? null) !== away.last;

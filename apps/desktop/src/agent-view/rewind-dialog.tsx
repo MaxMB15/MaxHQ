@@ -19,7 +19,7 @@ import { type Services, useServices, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
-import { goBack, readRewind, REWIND_WORDS, type RewindRead } from "@maxhq/shared/agent-view/rewind";
+import { goBack, REWIND_WORDS, useRewindRead } from "@maxhq/shared/agent-view/rewind";
 import {
 	REWIND_DIALOG_WORDS,
 	rewindFiles,
@@ -214,19 +214,8 @@ const Plan = ({ asked, plan, onDone }: { asked: Asked; plan: RewindPlan; onDone:
 
 const Body = ({ asked, onDone }: { asked: Asked; onDone: () => void }) => {
 	const { t } = useI18n();
-	const services = useServices();
-	const [read, setRead] = useState<RewindRead | null>(null);
-	useEffect(() => {
-		let over = false;
-		const { source, view } = services;
-		void readRewind(source, view.getState().view, asked.agent, asked.turn).then((found) => {
-			if (!over) setRead(found);
-		});
-		return () => {
-			over = true;
-		};
-	}, [services, asked]);
-
+	const { source, view } = useServices();
+	const read = useRewindRead(source, view, asked.agent, asked.turn);
 	if (read?.plan) return <Plan asked={asked} plan={read.plan} onDone={onDone} />;
 	return (
 		<div className="flex flex-col gap-3.5">

@@ -134,6 +134,20 @@ A fork is a new agent with the conversation up to a reply you pick, in the same 
 
 It needs Let this phone do everything for the agent's device. Without it, Fork from here is grayed out and the sheet says where to turn that on. See [Agents and the composer](agents-composer.md) for what a fork takes along and which agents have one.
 
+## Edit from one of your messages on the phone
+<!-- id: phones/rewind -->
+
+Take an agent back to just before one of your messages, change the message and send it again.
+
+1. Tap the three dots under your message, next to its time.
+2. Tap Edit from here. A sheet counts the replies and later messages that go, and says what already happened and stays. Tap a count, such as 14 commands, to see each.
+3. Tap Edit from here under it. Nothing is sent: the message is in the box again, with its pills and files, and the keyboard is up. What you were typing stays, under the message.
+4. Change it and send it.
+
+A line in the conversation says when the agent went back and how much it left. Undo there brings it all back, and takes the message out of the box again unless you changed what's in the box or the app restarted since. Once you send a message, the line has Open what was here before, which opens the old conversation as a new agent.
+
+Edit from here is grayed out while the agent works or waits for you, while your message to it is still on its way, and on a device whose maxd needs an update. The sheet says which. It needs Let this phone do everything for the agent's device, and so do Undo and Open what was here before. See [Agents and the composer](agents-composer.md) for what stays as it is, and when to fork instead.
+
 ## Let a phone reach a device over the network
 
 <!-- id: phones/network-access -->
@@ -243,7 +257,7 @@ With it off, the phone can still follow your agents and act on the ones that run
 - Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings or what a project's new worktrees get, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, commit or push an agent's work, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start, fork or move agents, take one back to a message, set one to Auto or Full access, save a scheduled task, change a device's settings or what a project's new worktrees get, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, commit or push an agent's work, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
 

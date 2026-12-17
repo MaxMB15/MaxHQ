@@ -10,7 +10,7 @@
 
 import type { AttachmentId, AttachmentRef, DeviceId, UserInput } from "@maxhq/shared/bindings";
 import type { Copies, FileFailure } from "@maxhq/shared/composer/copies";
-import type { QueuedMessage } from "@maxhq/shared/composer/send";
+import { putBefore } from "@maxhq/shared/composer/rewound";
 import { clipboardFileOf, type StagedFile } from "@maxhq/shared/composer/staging";
 import type { ClipboardFragment } from "@maxhq/shared/pills/clipboard";
 import {
@@ -27,6 +27,7 @@ import {
 	trimEnd,
 	withExcerpts,
 } from "@maxhq/shared/pills/draft";
+import type { SentInput } from "@maxhq/shared/pills/sent";
 import { type FieldEdit, replaceMarked } from "@maxhq/shared/pills/text-field";
 
 /** What the box holds: the text with its pills, and the files in the strip by key. */
@@ -85,19 +86,10 @@ export const filled = (draft: PhoneDraft): boolean =>
  * A draft brought back, such as a queued message to edit, put before what
  * the box holds, with a blank line between them.
  */
-export const withRestored = (restored: PhoneDraft, current: PhoneDraft): PhoneDraft => {
-	const loose = [...new Set([...restored.loose, ...current.loose])];
-	if (isBlank({ segments: current.segments, gitItems: [] }))
-		return { segments: restored.segments, loose };
-	return {
-		segments: normalize([
-			...restored.segments,
-			{ type: "text", text: "\n\n" },
-			...current.segments,
-		]),
-		loose,
-	};
-};
+export const withRestored = (restored: PhoneDraft, current: PhoneDraft): PhoneDraft => ({
+	segments: putBefore(restored.segments, current.segments),
+	loose: [...new Set([...restored.loose, ...current.loose])],
+});
 
 /**
  * Text another screen sends, such as comments on the agent's changes, after
@@ -111,19 +103,19 @@ export const withAppended = (segments: readonly Segment[], text: string): FieldE
 	return replaceMarked(segments, kept.length, all.length, [{ type: "text", text: gap + text }]);
 };
 
-/** A queued message as it goes to the agent again, such as when it steers. */
-export const queuedInput = (message: QueuedMessage): UserInput => ({
+/** A message as it goes to the agent again, such as a queued one when it steers. */
+export const queuedInput = (message: SentInput): UserInput => ({
 	text: message.text,
 	attachments: message.attachments.map((ref) => ref.id),
-	...(message.refs && message.refs.length > 0 ? { refs: message.refs } : {}),
+	...(message.refs && message.refs.length > 0 ? { refs: [...message.refs] } : {}),
 });
 
 /**
- * The files of a queued message that come back with it. An agent's excerpt
- * or a note's copy was for that send only, and the next one takes a new
- * one.
+ * The files of a message that come back with it, from the queue or because
+ * you took the agent back to it. An agent's excerpt or a note's copy was for
+ * that send only, and the next one takes a new one.
  */
-export const queuedFiles = (message: QueuedMessage): AttachmentRef[] => {
+export const queuedFiles = (message: SentInput): AttachmentRef[] => {
 	const excerpts = excerptIds(message.refs);
 	return message.attachments.filter((ref) => !excerpts.has(ref.id));
 };
@@ -134,11 +126,8 @@ export type Restored = {
 	readonly gitItems: ReadonlyMap<string, GitItemRef>;
 };
 
-/** A queued message as a draft again, each file under the key `keyOf` gives it. */
-export const queuedDraft = (
-	message: QueuedMessage,
-	keyOf: (id: AttachmentId) => string
-): Restored => {
+/** A message as a draft again, each file under the key `keyOf` gives it. */
+export const queuedDraft = (message: SentInput, keyOf: (id: AttachmentId) => string): Restored => {
 	const restored = fromUserInput(queuedInput(message), keyOf);
 	return {
 		draft: splitLoose(restored.segments),

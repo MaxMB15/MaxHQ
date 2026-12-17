@@ -56,6 +56,9 @@ export const useBoxShown = (agent: AgentId): boolean =>
 /** Marks a send from an agent's box as on its way. Returns what marks it done. */
 export const sendFromBox = (agent: AgentId): (() => void) => hold(sendingBoxes, agent);
 
+/** Whether a send from the agent's box is on its way now. */
+export const boxSending = (agent: AgentId): boolean => sendingBoxes.getState().counts.has(agent);
+
 /** Whether a send from the agent's box is on its way, as it changes. */
 export const useBoxSending = (agent: AgentId): boolean =>
 	useStore(sendingBoxes, ({ counts }) => counts.has(agent));

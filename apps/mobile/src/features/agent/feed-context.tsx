@@ -8,7 +8,7 @@
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { useStore } from "zustand";
 
-import type { Agent, AgentId, TimelineItem, Vendor } from "@maxhq/shared/bindings";
+import type { Agent, AgentId, TimelineItem, TurnId, Vendor } from "@maxhq/shared/bindings";
 import type { TimelineState } from "@maxhq/shared/timeline/apply";
 import { type FeedRow, feedRows } from "@maxhq/shared/timeline/output";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
@@ -24,6 +24,11 @@ type Feed = {
 	 * or a sub-agent that finished.
 	 */
 	readonly readOnly: boolean;
+	/**
+	 * Opens the sheet that takes the agent back to one of your messages, or
+	 * null in a feed that has none, such as the dispatcher's.
+	 */
+	readonly onRewind: ((turn: TurnId) => void) | null;
 };
 
 const Context = createContext<Feed | null>(null);
@@ -34,6 +39,7 @@ export const FeedProvider = ({
 	device,
 	store,
 	readOnly = false,
+	onRewind = null,
 	children,
 }: {
 	agent: Pick<Agent, "id" | "vendor" | "control">;
@@ -41,13 +47,15 @@ export const FeedProvider = ({
 	store: TimelineStore;
 	/** Set for a feed nothing answers, such as a finished sub-agent's. */
 	readOnly?: boolean;
+	/** Keep it the same between renders, since a change redraws every row. */
+	onRewind?: Feed["onRewind"];
 	children: ReactNode;
 }) => {
 	const { id, vendor, control } = agent;
 	const shut = readOnly || control === "observed";
 	const value = useMemo(
-		() => ({ agent: id, vendor, device, store, readOnly: shut }),
-		[id, vendor, device, store, shut]
+		() => ({ agent: id, vendor, device, store, readOnly: shut, onRewind }),
+		[id, vendor, device, store, shut, onRewind]
 	);
 	return <Context value={value}>{children}</Context>;
 };

@@ -6,12 +6,15 @@
 // back would do, going back, undoing it, and opening what was left. The
 // words for what a plan says are in rewind-words.ts.
 
+import { useEffect, useState } from "react";
+
 import { type AgentId, type ItemId, REWIND_SINCE, type RewindPlan, type TurnId } from "../bindings";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 import { reasonOf } from "../lib/outcome";
 import type { ViewState } from "../view/replica";
 import { agentDeviceName, dispatcherHomes, isDispatcher, linkForDevice } from "../view/select";
+import type { ViewStore } from "../view/store";
 import { type Attempt, createAttempts } from "./attempts";
 
 /**
@@ -72,6 +75,26 @@ export const readRewind = async (
 	} catch (error) {
 		return { refused: reasonOf(error) };
 	}
+};
+
+/** What taking an agent back to a message would do, or null while maxd is asked. */
+export const useRewindRead = (
+	source: DataSource,
+	view: ViewStore,
+	agent: AgentId,
+	turn: TurnId
+): RewindRead | null => {
+	const [read, setRead] = useState<RewindRead | null>(null);
+	useEffect(() => {
+		let over = false;
+		void readRewind(source, view.getState().view, agent, turn).then((found) => {
+			if (!over) setRead(found);
+		});
+		return () => {
+			over = true;
+		};
+	}, [source, view, agent, turn]);
+	return read;
 };
 
 /** Takes an agent back to just before a message. Gives why it couldn't, or null when it did. */
