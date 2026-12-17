@@ -9,13 +9,13 @@ use std::sync::{Mutex, MutexGuard};
 use maxhq_hold::{RunOutput, TermExit};
 use maxhq_protocol::ids::TerminalId;
 use maxhq_protocol::terminal::{Terminal, TerminalKind, TerminalStatus};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::deletes::add_sub;
 use super::restarts::server;
 use super::*;
 use crate::terminals::access::Opener;
-use crate::terminals::{Host, OpenRequest, RunNote, SessionRequest, Wiring};
+use crate::terminals::{Host, Look, OpenRequest, RunNote, Seen, SessionRequest, Wiring};
 
 #[derive(Default)]
 struct Calls {
@@ -23,6 +23,8 @@ struct Calls {
     released: Vec<TerminalId>,
     ended: Vec<AgentId>,
     sessions: Vec<SessionRequest>,
+    /// The looks asked for and not yet answered.
+    looks: Vec<(TerminalId, Option<u32>, oneshot::Sender<Seen>)>,
     /// Where notes go to the manager that runs now.
     notes: Option<mpsc::UnboundedSender<RunNote>>,
 }
@@ -70,6 +72,15 @@ impl FakeTerminals {
         self.lock().ended.clone()
     }
 
+    /// Answers the oldest look still waiting with `seen`, and gives what it
+    /// looked at.
+    pub(super) async fn show(&self, seen: Seen) -> (TerminalId, Option<u32>) {
+        eventually("a look", || !self.lock().looks.is_empty()).await;
+        let (terminal, block, tx) = self.lock().looks.remove(0);
+        let _ = tx.send(seen);
+        (terminal, block)
+    }
+
     pub(super) fn sessions(&self) -> Vec<SessionRequest> {
         self.lock().sessions.clone()
     }
@@ -91,6 +102,12 @@ impl Host for FakeTerminals {
     fn session(&self, request: SessionRequest) {
         self.lock().sessions.push(request);
     }
+
+    fn look(&self, terminal: TerminalId, block: Option<u32>) -> Look {
+        let (tx, rx) = oneshot::channel();
+        self.lock().looks.push((terminal, block, tx));
+        Box::pin(async move { rx.await.unwrap_or(Seen::Gone) })
+    }
 }
 
 fn run(command: &str) -> TerminalKind {
@@ -101,7 +118,7 @@ fn run(command: &str) -> TerminalKind {
 }
 
 /// How a run ended, with what it wrote.
-fn exit(code: i32, text: &str) -> TermExit {
+pub(super) fn exit(code: i32, text: &str) -> TermExit {
     TermExit {
         code: Some(code),
         signal: None,
@@ -158,7 +175,7 @@ impl Harness {
 
     /// Opens a terminal for `agent`: waits for the manager to ask for it,
     /// then says it opened, as the terminals do.
-    async fn open_terminal(&mut self, agent: AgentId, kind: TerminalKind) -> Terminal {
+    pub(super) async fn open_terminal(&mut self, agent: AgentId, kind: TerminalKind) -> Terminal {
         let terminals = self.fakes.terminals.clone();
         let from = terminals.opens().len();
         let key = self.ask_terminal(agent, kind);

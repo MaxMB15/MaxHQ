@@ -37,12 +37,15 @@ pub use session::{BlockChange, SessionAsk, SessionRequest, SessionResult};
 pub use typed::InputFrom;
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use maxhq_hold::{
-    Commands, Reached, TermControl, TermEvent, TermExit, TermHello, TermLaunch, TermLink, TermModes,
+    Commands, Looked, Reached, TermControl, TermEvent, TermExit, TermHello, TermLaunch, TermLink,
+    TermLook, TermModes,
 };
 use maxhq_protocol::frame::{self, MAX_TERMINAL_CHUNK};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, TerminalId};
@@ -53,7 +56,7 @@ use maxhq_protocol::terminal::{SessionBlock, Terminal, TerminalKind, TerminalSta
 use maxhq_protocol::time::Timestamp;
 use maxhq_wire::{Queue, Sender};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tracing::{debug, warn};
 
@@ -86,6 +89,9 @@ pub const NOTHING_TO_STOP: &str = "Nothing runs there to stop.";
 /// before Force stop.
 pub const NO_FORCE_STOP: &str =
     "This terminal started before Force stop. Close the session to end it.";
+
+/// How long a look at what a command shows so far waits for it.
+const LOOK_WAIT: Duration = Duration::from_secs(5);
 
 /// How long a request waits at most for the terminals a previous `maxd`
 /// left to come back.
@@ -135,6 +141,23 @@ pub trait Host: Send + Sync {
     /// as [`RunNote::Session`], and a fresh shell's as [`RunNote::Opened`]
     /// after it.
     fn session(&self, request: SessionRequest);
+    /// Looks at what a `!` run, or the block of a session, shows so far. A
+    /// look only reads: nothing about the command changes.
+    fn look(&self, terminal: TerminalId, block: Option<u32>) -> Look;
+}
+
+/// A look under way, which [`Host::look`] gives.
+pub type Look = Pin<Box<dyn Future<Output = Seen> + Send>>;
+
+/// What a look at a command found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// What it shows so far.
+    Shown(TermLook),
+    /// Its holder is from before it could say, so only its end does.
+    TooOld,
+    /// It ended, or its terminal can't be reached.
+    Gone,
 }
 
 /// A terminal to open for an agent.
@@ -282,10 +305,9 @@ struct Open {
     /// For a session, whether what you typed may have left something at
     /// its prompt.
     keys: session::Typed,
-    /// For a session, the block that runs, and where to say you sent a
-    /// password while it waited for one, or a secret, and whether the
-    /// prompt showed what you typed.
-    block: Option<(u32, mpsc::UnboundedSender<bool>)>,
+    /// For a session, the block that runs, and where to tell what follows
+    /// it.
+    block: Option<(u32, mpsc::UnboundedSender<session::BlockAsk>)>,
     /// For a session, where the prompt was that `maxd` sent a command at,
     /// until the quiet link hears its start: the first start after it is
     /// that command's, not a line you typed.
@@ -865,7 +887,7 @@ impl Terminals {
         loop {
             while let Some(event) = events.recv().await {
                 match event {
-                    TermEvent::Output { .. } => {}
+                    TermEvent::Output { .. } | TermEvent::Look(_) => {}
                     TermEvent::Password(on) => self.update(terminal, |open| {
                         let changed = open.entity.password_prompt != on;
                         open.entity.password_prompt = on;
@@ -1359,6 +1381,47 @@ impl Host for Terminals {
 
     fn session(&self, request: SessionRequest) {
         self.serve_session(request);
+    }
+
+    fn look(&self, terminal: TerminalId, block: Option<u32>) -> Look {
+        let this = self.clone();
+        Box::pin(async move {
+            let look = async {
+                match block {
+                    Some(block) => this.look_at_block(terminal, block).await,
+                    None => this.look_at_run(terminal).await,
+                }
+            };
+            (tokio::time::timeout(LOOK_WAIT, look).await).unwrap_or(Seen::Gone)
+        })
+    }
+}
+
+impl Terminals {
+    /// What a `!` run shows so far, which its holder renders.
+    async fn look_at_run(&self, terminal: TerminalId) -> Seen {
+        match self.inner.holds.look(terminal).await {
+            Ok(Looked::Shown(look)) => Seen::Shown(look),
+            Ok(Looked::TooOld) => Seen::TooOld,
+            Ok(Looked::Gone) => Seen::Gone,
+            Err(err) => {
+                warn!(%err, %terminal, "couldn't look at what a command shows");
+                Seen::Gone
+            }
+        }
+    }
+
+    /// What a session's block shows so far, from what follows it.
+    async fn look_at_block(&self, terminal: TerminalId, block: u32) -> Seen {
+        let (tx, rx) = oneshot::channel();
+        let asked = (self.lock().get(&terminal))
+            .and_then(|open| open.block.as_ref())
+            .filter(|(id, _)| *id == block)
+            .is_some_and(|(_, ask)| ask.send(session::BlockAsk::Look(tx)).is_ok());
+        if !asked {
+            return Seen::Gone;
+        }
+        rx.await.map_or(Seen::Gone, Seen::Shown)
     }
 }
 

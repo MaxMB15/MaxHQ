@@ -2360,5 +2360,8 @@
 	"Paused, or couldn't start again. Open one to carry on.": "En pause, ou n'ont pas pu redémarrer. Ouvrez-en un pour continuer.",
 	"Carry on": "Continuent",
 	"Started again by themselves, or once their usage limit resets.": "Redémarrés d'eux-mêmes, ou dès que leur limite d'utilisation se réinitialise.",
-	"No agent was busy.": "Aucun agent ne travaillait."
+	"No agent was busy.": "Aucun agent ne travaillait.",
+	"Couldn't change who sees the command.": "Impossible de changer qui voit la commande.",
+	"Couldn't change who sees the command. {{reason}}.": "Impossible de changer qui voit la commande. {{reason}}.",
+	"The agent is waiting on this": "L'agent attend la fin de cette commande"
 }

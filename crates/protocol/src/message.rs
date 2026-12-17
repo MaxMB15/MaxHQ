@@ -2618,7 +2618,11 @@ pub enum ClientMessage {
         rows: u16,
     },
     /// Keeps one block of a session card from the agent, or shares it
-    /// again. Refused once the card is sealed.
+    /// again. Refused once a message sealed the card without its pill.
+    /// Since [`READ_RUNS_SINCE`] it also takes a card your message took
+    /// along, which changes only what the agent may read from then on, and
+    /// the card of a command that ran on its own once a message took its
+    /// output along. An older `maxd` refuses both.
     SessionShare {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
@@ -2626,7 +2630,8 @@ pub enum ClientMessage {
         agent: AgentId,
         /// The card.
         item: ItemId,
-        /// The block's ID in the card.
+        /// The block's ID in the card, and 0 for a command that ran on its
+        /// own.
         block: u32,
         /// Whether the block is private.
         private: bool,
@@ -3897,21 +3902,29 @@ pub const WORKTREES_SINCE: u32 = 98;
 /// the app then shows nothing about it.
 pub const MAC_SERVICE_SINCE: u32 = 99;
 
+/// The first protocol whose `maxd` lets an agent follow a command you ran
+/// with `!` and sent it: it reads what the command wrote so far, and can
+/// wait for its end. From then on [`ClientMessage::SessionShare`] also
+/// changes a card your message took along, and a command that ran on its
+/// own, so you can stop the agent reading one. The app offers neither on an
+/// older `maxd`, which refuses both.
+pub const READ_RUNS_SINCE: u32 = 100;
+
 /// The protocol version whose `maxd` names where an answer that got there
 /// first came from, in [`crate::attention::AnswerOutcome::AlreadyAnswered`]
 /// and [`crate::actions::ActionEnd::on`], from the phone it knows or the
 /// [`ClientHello::device_name`] the app gives. An older `maxd` leaves both
 /// out, and a card says only that another device answered. Since protocol
-/// 100.
-pub const ANSWERED_ON_SINCE: u32 = 100;
+/// 101.
+pub const ANSWERED_ON_SINCE: u32 = 101;
 
 /// The protocol version whose `maxd` logs the one notice a restart of its
 /// device makes for the agents it cut off, as
 /// [`crate::notices::NoticeKind::Restart`] with its
 /// [`crate::notices::Notice::restart`], and names the device in that push's
 /// target, so a tap opens the list of them. An older client gets no such
-/// notice from the log. Since protocol 100.
-pub const RESTART_NOTICES_SINCE: u32 = 100;
+/// notice from the log. Since protocol 101.
+pub const RESTART_NOTICES_SINCE: u32 = 101;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

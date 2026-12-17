@@ -345,6 +345,7 @@ fn a_tab_says_whether_its_holder_keeps_to_the_shells_marks() {
             cwd: None,
             marks,
             modes: None,
+            looks: false,
         };
         let open = Open::new(
             note.clone(),
@@ -384,6 +385,7 @@ fn a_tab_says_whether_its_holder_answers_and_how_its_program_reads() {
         cwd: None,
         marks: false,
         modes,
+        looks: false,
     };
     let open = |hello: &TermHello| {
         Open::new(
@@ -931,10 +933,12 @@ async fn a_connection_that_fell_behind_hears_it_starts_over() {
     );
 }
 
-/// No agent tool reads or writes a terminal: none is about one, and the
-/// code that serves agents' tools, over `maxd mcp` or from another device,
-/// never reaches the terminals. A tool that did would let an agent, or
-/// what it read, type into your shell or read what you typed.
+/// No agent tool types into a terminal or watches one: none is about one,
+/// and the code that serves agents' tools, over `maxd mcp` or from another
+/// device, never reaches the terminals. A tool that did would let an agent,
+/// or what it read, type into your shell or read what you typed. The one
+/// way there is `read_command`, which looks at what a command you sent the
+/// agent printed, and does nothing else.
 #[test]
 fn no_agent_tool_reaches_a_terminal() {
     for tool in Tool::ALL.into_iter().chain(Tool::DISPATCHER) {
@@ -992,4 +996,20 @@ fn no_agent_tool_reaches_a_terminal() {
             );
         }
     }
+    let follows = include_str!("../session/commands.rs");
+    for word in reaches.into_iter().filter(|word| *word != "terminals::") {
+        assert!(!follows.contains(word), "read_command goes through {word}");
+    }
+    let asks: Vec<&str> = (follows.lines())
+        .filter(|line| line.contains("terminals.") || line.contains("terminals::"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        asks,
+        [
+            "use crate::terminals::Seen;",
+            "let look = self.terminals.look(terminal, block);"
+        ],
+        "read_command only looks"
+    );
 }

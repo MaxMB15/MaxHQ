@@ -2290,5 +2290,8 @@
 	"Paused, or couldn't start again. Open one to carry on.": "Paused, or couldn't start again. Open one to carry on.",
 	"Carry on": "Carry on",
 	"Started again by themselves, or once their usage limit resets.": "Started again by themselves, or once their usage limit resets.",
-	"No agent was busy.": "No agent was busy."
+	"No agent was busy.": "No agent was busy.",
+	"Couldn't change who sees the command.": "Couldn't change who sees the command.",
+	"Couldn't change who sees the command. {{reason}}.": "Couldn't change who sees the command. {{reason}}.",
+	"The agent is waiting on this": "The agent is waiting on this"
 }

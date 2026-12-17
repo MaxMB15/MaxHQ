@@ -64,6 +64,14 @@ fn trust_of(place: &Place) -> String {
     )
 }
 
+/// The process the first fake CLI says it is, and each one after it the
+/// next. No system gives a process a number this high, so a check whether
+/// it still runs never finds some real program.
+pub const FIRST_PID: u32 = 5_000_000;
+
+/// How far a fake holder's own process is from its CLI's.
+pub const HOLDER: u32 = 10_000;
+
 /// Holders that live in memory.
 #[derive(Clone, Default)]
 pub struct FakeHolders {
@@ -372,7 +380,7 @@ impl Holders for FakeHolders {
             })
         } else {
             let session = launch.session;
-            let pid = 1000 + u32::try_from(state.order.len()).unwrap_or(0);
+            let pid = FIRST_PID + u32::try_from(state.order.len()).unwrap_or(0);
             let same = |other: &Launch| {
                 other.program == launch.program
                     && other.cwd == launch.cwd
@@ -446,7 +454,7 @@ impl Holders for FakeHolders {
         let ended = match state.holders.get_mut(&session) {
             Some(hold) => match hold.unconfirmable.clone() {
                 Some(reason) => Ended::Unconfirmed {
-                    pid: Some(hold.pid + 10_000),
+                    pid: Some(hold.pid + HOLDER),
                     reason,
                 },
                 None => {
@@ -489,7 +497,7 @@ impl FakeHolders {
             }
         };
         let hello = Hello {
-            holder_pid: hold.pid + 10_000,
+            holder_pid: hold.pid + HOLDER,
             child,
             first_seq: hold.lines.first().map_or(last_seq + 1, |line| line.seq),
             last_seq,

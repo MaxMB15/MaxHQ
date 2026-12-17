@@ -13,7 +13,6 @@ import type {
 	AgentId,
 	DeviceId,
 	FreshReason,
-	ItemId,
 	Terminal,
 	TerminalId,
 	TerminalKind,
@@ -23,7 +22,7 @@ import { runsCommand } from "../terminal/drawer";
 import type { TerminalCalls, TerminalSize } from "../terminal/requests";
 import type { TerminalStream } from "../terminal/stream";
 import type { FleetContext } from "./mock-fleet";
-import { type MockSessionCalls, mockSessionCalls, SAMPLE_SESSION } from "./mock-sessions";
+import { type MockSessionCalls, mockSessionCalls, runItem, SAMPLE_SESSION } from "./mock-sessions";
 import { mockTerminalStream } from "./mock-terminal-stream";
 import type { MockTimelines } from "./mock-timeline";
 import type { ActionResult, CommandResult } from "./source";
@@ -62,9 +61,6 @@ export const STILL_RUNNING = "Still running. Close anyway?";
 
 /** The signal a terminal that closes sends what runs in it. */
 const SIGHUP = 1;
-
-/** The ID of a `!` run's card, as `maxd` names it. */
-const runItem = (terminal: TerminalId): ItemId => `run-${terminal}`;
 
 /** The tab's name until the shell or you set one. */
 const defaultTitle = (terminal: Pick<Terminal, "kind">) =>

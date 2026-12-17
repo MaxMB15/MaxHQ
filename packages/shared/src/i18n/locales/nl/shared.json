@@ -2290,5 +2290,8 @@
 	"Paused, or couldn't start again. Open one to carry on.": "Gepauzeerd, of konden niet opnieuw starten. Open er een om verder te gaan.",
 	"Carry on": "Gaan verder",
 	"Started again by themselves, or once their usage limit resets.": "Zelf opnieuw gestart, of zodra hun gebruikslimiet wordt hersteld.",
-	"No agent was busy.": "Geen agent was bezig."
+	"No agent was busy.": "Geen agent was bezig.",
+	"Couldn't change who sees the command.": "Kon niet wijzigen wie de opdracht ziet.",
+	"Couldn't change who sees the command. {{reason}}.": "Kon niet wijzigen wie de opdracht ziet. {{reason}}.",
+	"The agent is waiting on this": "De agent wacht hierop"
 }

@@ -2360,5 +2360,8 @@
 	"Paused, or couldn't start again. Open one to carry on.": "En pausa, o no pudieron volver a empezar. Abre uno para seguir.",
 	"Carry on": "Siguen",
 	"Started again by themselves, or once their usage limit resets.": "Volvieron a empezar solos, o lo harán cuando se restablezca su límite de uso.",
-	"No agent was busy.": "Ningún agente estaba trabajando."
+	"No agent was busy.": "Ningún agente estaba trabajando.",
+	"Couldn't change who sees the command.": "No se pudo cambiar quién ve el comando.",
+	"Couldn't change who sees the command. {{reason}}.": "No se pudo cambiar quién ve el comando. {{reason}}.",
+	"The agent is waiting on this": "El agente está esperando esto"
 }

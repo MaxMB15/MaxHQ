@@ -279,8 +279,6 @@
 	"Copying {{project}} to {{where}}": "{{project}} kopiëren naar {{where}}",
 	"Cores": "Kernen",
 	"Couldn't change the address. Try again.": "Het adres wijzigen is mislukt. Probeer het opnieuw.",
-	"Couldn't change who sees the command.": "Kon niet wijzigen wie de opdracht ziet.",
-	"Couldn't change who sees the command. {{reason}}.": "Kon niet wijzigen wie de opdracht ziet. {{reason}}.",
 	"Couldn't delete it. Try again.": "Verwijderen is mislukt. Probeer het opnieuw.",
 	"Couldn't close the shell.": "Kon de shell niet sluiten.",
 	"Couldn't close the shell. {{reason}}.": "Kon de shell niet sluiten. {{reason}}.",

@@ -372,3 +372,70 @@ fn a_screen_answers_and_looks_but_keeps_no_scrollback() {
     let transcript = shell.transcript();
     assert!(transcript.lines <= 24, "{}", transcript.lines);
 }
+
+#[test]
+fn a_look_at_a_running_program_is_plain_and_changes_nothing() {
+    let mut emulator = emulator(80, 24);
+    emulator.feed(b"\x1b[31mFAIL\x1b[0m one\r\nbuilding 10%\rbuilding 20%");
+    let so_far = emulator.so_far();
+    assert_eq!(so_far.text, "FAIL one\nbuilding 20%");
+    assert_eq!((so_far.lines, so_far.truncated), (2, false));
+    emulator.feed(b"\rbuilding 99%\r\ndone\r\n");
+    assert_eq!(emulator.so_far().text, "FAIL one\nbuilding 99%\ndone");
+    assert_eq!(
+        emulator.transcript().text,
+        "\x1b[0;31mFAIL\x1b[0m one\nbuilding 99%\ndone"
+    );
+}
+
+#[test]
+fn a_look_at_a_full_screen_program_shows_its_screen_and_leaves_it_up() {
+    let mut emulator = emulator(20, 4);
+    emulator.feed(b"before\r\n\x1b[?1049h\x1b[H\x1b[7mtop\x1b[0m - 10:21\r\nload 0.5");
+    let so_far = emulator.so_far();
+    assert_eq!(so_far.text, "top - 10:21\nload 0.5");
+    assert_eq!((so_far.lines, so_far.truncated), (2, false));
+    assert!(emulator.look().full_screen);
+    emulator.feed(b"\x1b[?1049lafter\r\n");
+    assert_eq!(emulator.so_far().text, "before\nafter");
+}
+
+#[test]
+fn a_look_counts_the_lines_it_leaves_out() {
+    let mut emulator = emulator(80, 24);
+    for line in 0..MAX_LINES + 5_000 {
+        emulator.feed(format!("line {line}\r\n").as_bytes());
+    }
+    let so_far = emulator.so_far();
+    assert_eq!(so_far.lines as usize, MAX_LINES + 5_000);
+    assert!(so_far.truncated);
+    assert_eq!(so_far.text.lines().count(), MAX_LINES);
+    assert!(so_far
+        .text
+        .ends_with(&format!("line {}", MAX_LINES + 4_999)));
+}
+
+#[test]
+fn a_copy_goes_on_by_itself_from_where_the_terminal_stood() {
+    let mut emulator = emulator(80, 24);
+    for line in 0..5_000 {
+        emulator.feed(format!("line {line}\r\n").as_bytes());
+    }
+    emulator.feed(b"waiting");
+    let mut copy = emulator.copy();
+    copy.feed(b"\rcopied!\r\nmore");
+    let copied = copy.so_far();
+    assert_eq!(copied.lines, 5_002);
+    assert!(copied.text.ends_with("line 4999\ncopied!\nmore"));
+    let so_far = emulator.so_far();
+    assert_eq!(so_far.lines, 5_001);
+    assert!(so_far.text.ends_with("line 4999\nwaiting"));
+
+    // One on the alternate screen stays there.
+    emulator.feed(b"\x1b[?1049h\x1b[Hscreen");
+    let mut copy = emulator.copy();
+    copy.feed(b" two");
+    assert_eq!(copy.so_far().text, "screen two");
+    assert!(copy.look().full_screen);
+    assert_eq!(emulator.so_far().text, "screen");
+}

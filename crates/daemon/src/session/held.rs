@@ -159,6 +159,10 @@ pub struct Held {
     /// conversation to resume yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unstarted: bool,
+    /// The commands you ran that the agent waits on, in the order it named
+    /// them. Each wakes it once when it ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub awaits: Vec<super::commands::Awaited>,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -245,6 +249,7 @@ impl Held {
             fork: None,
             worktree: None,
             unstarted: false,
+            awaits: Vec::new(),
         }
     }
 
