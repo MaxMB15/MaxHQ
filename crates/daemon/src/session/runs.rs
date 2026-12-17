@@ -23,6 +23,7 @@ use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem};
 use tracing::warn;
 
+use super::commands::{set_awaited, Spot};
 use super::idem::{Outcome, Seen};
 use super::loading::Later;
 use super::{refused, Manager};
@@ -149,7 +150,13 @@ impl Manager {
             } => {
                 self.change_run(agent, terminal, |item| {
                     end_run(item, exit.as_ref(), stopped);
+                    set_awaited(item, None, false);
                 });
+                let spot = Spot {
+                    item: run_item(terminal),
+                    block: None,
+                };
+                self.command_ended(agent, &spot);
                 self.terminals.release(terminal);
                 self.setup_ended(agent, terminal, exit.as_ref().and_then(|exit| exit.code));
             }
@@ -205,6 +212,8 @@ impl Manager {
                 output_truncated: false,
                 moved: false,
                 fresh,
+                sent: false,
+                awaited: false,
             },
         };
         self.add_kept(item, terminal.started_at);
@@ -254,7 +263,9 @@ impl Manager {
         let Some(row) = self.db.user_run::<TimelineItem>(agent, &id.0) else {
             return;
         };
-        self.timeline_events(vec![(agent, TimelineEvent::Upsert { item: row.record })]);
+        let mut item = row.record;
+        self.show_readings(agent, &mut item);
+        self.timeline_events(vec![(agent, TimelineEvent::Upsert { item })]);
     }
 }
 
@@ -325,6 +336,8 @@ mod tests {
                 output_truncated: false,
                 moved: false,
                 fresh: None,
+                sent: false,
+                awaited: false,
             },
         }
     }

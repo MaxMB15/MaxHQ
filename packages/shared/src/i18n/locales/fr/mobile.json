@@ -714,5 +714,7 @@
 	"Hold a line to comment on it.": "Maintiens le doigt sur une ligne pour la commenter.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Ou accepte-les dans MaxHQ sur le Mac et consulte les modifications là-bas.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Ou accepte-les dans MaxHQ sur le PC et consulte les modifications là-bas.",
-	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Ou accepte-les dans MaxHQ sur l'ordinateur et consulte les modifications là-bas."
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Ou accepte-les dans MaxHQ sur l'ordinateur et consulte les modifications là-bas.",
+	"Keep private": "Garder privé",
+	"Share with the agent": "Partager avec l'agent"
 }

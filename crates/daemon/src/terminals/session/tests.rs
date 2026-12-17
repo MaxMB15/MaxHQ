@@ -1184,6 +1184,7 @@ fn note(after: u64, start: Option<u64>) -> BlockNote {
         done: false,
         exit: None,
         typed: false,
+        secrets: Vec::new(),
     }
 }
 
@@ -1555,4 +1556,5 @@ fn a_line_the_shell_waits_for_more_of_ends_canceled() {
     assert!(!cutter.waiting_for_more());
 }
 
+mod looks;
 mod typed;

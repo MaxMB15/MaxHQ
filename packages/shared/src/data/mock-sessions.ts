@@ -55,8 +55,15 @@ export const noSessions: SessionCalls = {
 	sessionEnd: async () => refused(NO_SESSIONS),
 };
 
-/** What a device says to moving a sealed card's block. */
-export const CARD_SEALED = "That message went, so its commands can't change.";
+/** What a device says to switching a command of a card a message closed without taking it along. */
+export const CARD_SEALED =
+	"Your message closed that card without it, so its commands stay as they are.";
+
+/** What a device says to switching a command that ran on its own before a message took it along. */
+export const RUN_NOT_SENT = "That command hasn't gone to the agent, so there's nothing to change.";
+
+/** The card of a command that ran on its own in this terminal, as `maxd` names it. */
+export const runItem = (terminal: TerminalId): ItemId => `run-${terminal}`;
 
 /** The size a session opens at when the folder chip opens it. */
 const CD_SIZE: TerminalSize = { cols: 100, rows: 24 };
@@ -575,8 +582,12 @@ export const mockSessionCalls = (hooks: MockSessionHooks): MockSessionCalls => {
 		sessionShare: async (agent, item, block, privately) => {
 			let outcome = notFound(`item ${item}`);
 			runs?.amend(agent, item, (card) => {
+				if (card.kind === "user_run") {
+					outcome = card.sent ? DONE : refused(RUN_NOT_SENT);
+					return card.sent ? { ...card, private: privately } : card;
+				}
 				if (card.kind !== "user_session") return card;
-				if (card.sealed) {
+				if (card.sealed && !card.sent) {
 					outcome = refused(CARD_SEALED);
 					return card;
 				}
@@ -615,6 +626,12 @@ export const mockSessionCalls = (hooks: MockSessionHooks): MockSessionCalls => {
 		},
 		sealSessions: (agent, input) => {
 			seed();
+			for (const ref of input.refs ?? []) {
+				if (ref.type !== "output" || !ref.terminal || ref.lines) continue;
+				runs?.amend(agent, runItem(ref.terminal), (card) =>
+					card.kind === "user_run" ? { ...card, sent: true } : card
+				);
+			}
 			const open = openCards.get(agent);
 			if (!open || open.size === 0) return;
 			const taken = new Set(

@@ -25,7 +25,9 @@ use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor, Timeout};
 use alacritty_terminal::Term;
 
 use crate::scan::{Scanner, Seen};
-use crate::{Emulator, Look, Transcript, FULL_SCREEN, MAX_ANSWERS, MAX_BYTES, MAX_LINES};
+use crate::{
+    plain, Emulator, Look, Transcript, FULL_SCREEN, MAX_ANSWERS, MAX_BYTES, MAX_LINES, MAX_SO_FAR,
+};
 
 /// The backend's scrollback, in rows, for an emulator that keeps every
 /// line.
@@ -209,6 +211,34 @@ impl Screen {
         self.drain();
     }
 
+    /// The lines the backend holds, rendered.
+    fn screen_lines(&self) -> Vec<String> {
+        let grid = self.term.grid();
+        logical_lines(grid, grid.topmost_line().0, grid.bottommost_line().0)
+    }
+
+    /// Every line this keeps with `screen`, the backend's own, and how many
+    /// the program printed. On the alternate screen, only that screen's.
+    fn all_lines<'a>(&'a self, screen: &'a [String]) -> (Vec<&'a str>, u32) {
+        let alt = self.on_alt();
+        let mut all: Vec<&str> = (self.kept.iter())
+            .filter(|_| !alt)
+            .chain(screen)
+            .map(String::as_str)
+            .collect();
+        while all.last().is_some_and(|line| line.is_empty()) {
+            all.pop();
+        }
+        let dropped = if alt { 0 } else { self.dropped() };
+        let lines = u32::try_from(dropped + all.len() as u64).unwrap_or(u32::MAX);
+        (all, lines)
+    }
+
+    /// How many lines left `kept` as more came.
+    fn dropped(&self) -> u64 {
+        self.moved - self.kept.len() as u64
+    }
+
     fn act_on(&mut self, seen: Seen) {
         match seen {
             Seen::AltScreen { on, legacy } => {
@@ -331,19 +361,8 @@ impl Emulator for Screen {
         if self.on_alt() {
             self.advance(b"\x1b[?1049l");
         }
-        let grid = self.term.grid();
-        let screen = logical_lines(grid, grid.topmost_line().0, grid.bottommost_line().0);
-        let mut all: Vec<&str> = self
-            .kept
-            .iter()
-            .map(String::as_str)
-            .chain(screen.iter().map(String::as_str))
-            .collect();
-        while all.last().is_some_and(|line| line.is_empty()) {
-            all.pop();
-        }
-        let dropped = self.moved - self.kept.len() as u64;
-        let lines = u32::try_from(dropped + all.len() as u64).unwrap_or(u32::MAX);
+        let screen = self.screen_lines();
+        let (all, lines) = self.all_lines(&screen);
         let (max_lines, max_bytes) = if self.used_alt {
             (MAX_LINES - 1, MAX_BYTES - FULL_SCREEN.len() - 1)
         } else {
@@ -359,8 +378,37 @@ impl Emulator for Screen {
         Transcript {
             text,
             lines,
-            truncated: left_out || dropped > 0 || self.cut,
+            truncated: left_out || self.dropped() > 0 || self.cut,
         }
+    }
+
+    fn so_far(&self) -> Transcript {
+        let screen = self.screen_lines();
+        let (all, lines) = self.all_lines(&screen);
+        let (text, left_out) = join_tail(&all, MAX_LINES, MAX_SO_FAR);
+        Transcript {
+            text: plain(&text),
+            lines,
+            truncated: left_out || (!self.on_alt() && (self.dropped() > 0 || self.cut)),
+        }
+    }
+
+    fn copy(&self) -> Box<dyn Emulator> {
+        let grid = self.term.grid();
+        let cols = u16::try_from(grid.columns()).unwrap_or(u16::MAX);
+        let rows = u16::try_from(grid.screen_lines()).unwrap_or(u16::MAX);
+        let mut copy = Self::new(cols, rows, self.history);
+        if self.on_alt() {
+            copy.parser.advance(&mut copy.term, b"\x1b[?1049h");
+        }
+        copy.term.grid_mut().clone_from(grid);
+        copy.scanner = self.scanner.clone();
+        copy.kept.clone_from(&self.kept);
+        copy.kept_bytes = self.kept_bytes;
+        copy.moved = self.moved;
+        copy.cut = self.cut;
+        copy.used_alt = self.used_alt;
+        Box::new(copy)
     }
 
     fn answers(&mut self) -> Vec<u8> {

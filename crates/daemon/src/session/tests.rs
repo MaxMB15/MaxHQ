@@ -63,6 +63,7 @@ mod agent_limits;
 mod agents;
 mod automated;
 mod children;
+mod commands;
 mod compact;
 mod container_reach;
 mod deletes;

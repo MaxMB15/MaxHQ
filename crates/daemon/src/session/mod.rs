@@ -20,6 +20,7 @@ pub mod attach;
 mod children;
 pub mod clock;
 mod command_rules;
+mod commands;
 mod consent;
 pub mod dispatcher;
 mod dispatcher_admin;
@@ -855,6 +856,8 @@ struct Manager {
     owner_words: owner_words::OwnerWords,
     /// Each agent's session cards no message has sealed yet, once read.
     open_cards: HashMap<AgentId, Vec<ItemId>>,
+    /// The reads of a command that wait for its end.
+    reading: Vec<commands::Reading>,
     /// The agent and card of each session block that runs, by its
     /// session and ID.
     blocks: HashMap<(maxhq_protocol::ids::TerminalId, u32), (AgentId, ItemId)>,
@@ -1018,6 +1021,7 @@ impl Manager {
             yours: HashSet::new(),
             owner_words: owner_words::OwnerWords::default(),
             open_cards: HashMap::new(),
+            reading: Vec::new(),
             blocks: HashMap::new(),
             hub: config.hub,
             db: config.db,
@@ -1142,6 +1146,7 @@ impl Manager {
         self.restore().await;
         self.load_actions();
         self.start_tasks();
+        self.wakes_owed();
         let tx = self.tx.clone();
         tokio::spawn(async move {
             while let Some(change) = changes.next().await {
@@ -1210,6 +1215,7 @@ impl Manager {
             .chain(self.agent_tools.deadline())
             .chain(self.right_deadline())
             .chain(self.children.deadline())
+            .chain(self.reading_deadline())
             .chain(self.moves.deadline())
             .chain(self.task_deadline())
             .chain(self.idle.deadline())
@@ -1266,6 +1272,7 @@ impl Manager {
         self.inbox_timers();
         self.settle_waits();
         self.replies_due();
+        self.readings_due();
         self.task_timers();
         self.send_due();
         self.actions_due();

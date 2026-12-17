@@ -7,7 +7,9 @@
 //! `ENV`, `ZDOTDIR` and the XDG folders pointed at the test's own folder,
 //! so no shell reads anyone's startup files.
 
-use maxhq_hold::{Mark, Reached, ShellCommand, TermEvent, TermLaunch, TermModes, Terminals};
+use maxhq_hold::{
+    Looked, Mark, Reached, ShellCommand, TermEvent, TermLaunch, TermLook, TermModes, Terminals,
+};
 use maxhq_protocol::ids::TerminalId;
 
 use super::*;
@@ -312,6 +314,62 @@ pub(super) async fn a_raw_prompt_that_asks_for_a_secret_waits_as_a_password_prom
     );
     assert!(!seen.text().contains(&canary));
     assert_no_file_has(&ctx.root, &canary);
+}
+
+pub(super) async fn a_run_shows_what_it_wrote_so_far_without_the_secret_you_typed(ctx: Ctx) {
+    let canary = format!("canary-{}", TerminalId::generate().0.simple());
+    // The prompt shows what you type, so its echo would show the secret.
+    let ask = "printf '\\033[31mred\\033[0m\\n10%%\\r20%%\\nEnter the phrase: '; read line; \
+               echo \"kept ${#line}\"; read more; printf '\\033[?1049h\\033[Hscreen'; read more";
+    let launch = sh_run(&ctx, ask);
+    let terminals = terminals(&ctx);
+    let mut link = start(&ctx, &launch).await;
+    let mut seen = Seen::from(&link);
+    seen.until_text(&mut link, "Enter the phrase: ").await;
+    let look = |text: &str, lines, full_screen| {
+        Looked::Shown(TermLook {
+            text: text.into(),
+            lines,
+            truncated: false,
+            full_screen,
+        })
+    };
+    assert_eq!(
+        terminals.look(launch.terminal).await.unwrap(),
+        look("red\n20%\nEnter the phrase:", 3, false)
+    );
+    assert!(link
+        .control
+        .input_secret(format!("{canary}\n").into_bytes()));
+    let kept = format!("kept {}", canary.len());
+    seen.until_text(&mut link, &kept).await;
+    let after = format!(
+        "red\n20%\nEnter the phrase:{}\n{kept}",
+        maxhq_term::SECRET_SENT
+    );
+    assert_eq!(
+        terminals.look(launch.terminal).await.unwrap(),
+        look(&after, 4, false)
+    );
+
+    // A full-screen program shows its screen.
+    assert!(link.control.input(b"\n".to_vec()));
+    seen.until_text(&mut link, "screen").await;
+    assert_eq!(
+        terminals.look(launch.terminal).await.unwrap(),
+        look("screen", 1, true)
+    );
+    assert!(link.control.input(b"\n".to_vec()));
+    let exit = seen.until_exit(&mut link).await;
+    let output = exit.output.unwrap();
+    assert!(!output.text.contains(&canary), "{:?}", output.text);
+    assert_no_file_has(&ctx.root, &canary);
+    assert!(link.control.goodbye());
+    eventually("its holder went", || {
+        !terminal_dir(&ctx, launch.terminal).exists()
+    })
+    .await;
+    assert_eq!(terminals.look(launch.terminal).await.unwrap(), Looked::Gone);
 }
 
 pub(super) async fn a_quiet_question_waits_and_offers_its_answers(ctx: Ctx) {

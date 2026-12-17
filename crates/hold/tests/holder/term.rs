@@ -126,6 +126,7 @@ impl Seen {
                 TermEvent::Cwd(cwd) => self.cwd = Some(cwd),
                 TermEvent::Mark { offset, mark, .. } => self.marks.push((offset, mark)),
                 TermEvent::Modes(modes) => self.modes = modes,
+                TermEvent::Look(_) => panic!("a look nobody asked for"),
                 TermEvent::Exit(exit) => {
                     assert!(self.exit.is_none(), "two exits");
                     self.exit = Some(exit);

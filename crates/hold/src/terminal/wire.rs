@@ -17,7 +17,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt};
 
 use super::marks::Mark;
-use super::{RunOutput, TermExit, TermHello, TermModes};
+use super::{RunOutput, TermExit, TermHello, TermLook, TermModes};
 use crate::secret::{zero, Secret};
 
 /// The longest message read from the socket, in bytes. Output and input
@@ -66,6 +66,10 @@ pub(crate) enum ToHolder {
     /// the shell's own, so the shell lives on. Only a holder whose hello
     /// has modes takes it: one from before ends the connection at it.
     StopCommand,
+    /// Asks what a `!` run shows so far, which comes back as
+    /// [`FromHolder::Look`]. Only a holder whose hello says it looks takes
+    /// it: one from before ends the connection at it.
+    Look,
     /// `maxd` is letting go of the connection, and the terminal runs on.
     Detach,
     /// `maxd` has read the exit, so the holder deletes its folder and ends.
@@ -105,6 +109,8 @@ pub(crate) enum FromHolder {
         at: Timestamp,
         mark: Mark,
     },
+    /// What a `!` run shows so far, for a connection that asked.
+    Look(TermLook),
     /// The terminal's process ended. Nothing but output before it comes
     /// after.
     Exit(TermExit),

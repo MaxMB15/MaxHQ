@@ -13036,6 +13036,13 @@
               ],
               "format": "int32"
             },
+            "follow": {
+              "description": "What the agent it goes to reads the command by while it runs.\nOnly `maxd` sets it, as the message goes, since\n[`crate::message::READ_RUNS_SINCE`].",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "lines": {
               "description": "The lines `text` holds when you picked them in the drawer,\ncounted in all the terminal printed. None means its last lines.",
               "anyOf": [
@@ -20721,6 +20728,10 @@
       "description": "One command you ran in an agent's session, as a block in its card. It\nhas the fields of a `UserRun` card, so the app shows it the same way.",
       "type": "object",
       "properties": {
+        "awaited": {
+          "description": "Whether the agent waits for it to end. False from a `maxd` before\n[`crate::message::READ_RUNS_SINCE`], where no agent can.",
+          "type": "boolean"
+        },
         "command": {
           "description": "The command line, as typed after the `!`.",
           "type": "string"
@@ -20851,6 +20862,13 @@
             "null"
           ],
           "format": "int32"
+        },
+        "follow": {
+          "description": "What the agent it goes to reads the command by while it runs. Only\n`maxd` sets it, as the message goes, since\n[`crate::message::READ_RUNS_SINCE`].",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "lines_total": {
           "description": "How many lines it wrote in all, which may be more than `text` holds.",
@@ -23640,6 +23658,10 @@
           "description": "A command you ran with `!` in the composer, as a card. The command\nruns in a terminal of its own, and the card shows it live until it\nends. Since protocol 45.",
           "type": "object",
           "properties": {
+            "awaited": {
+              "description": "Whether the agent waits for it to end. False from a `maxd`\nbefore [`crate::message::READ_RUNS_SINCE`].",
+              "type": "boolean"
+            },
             "command": {
               "description": "The command line, as typed after the `!`.",
               "type": "string"
@@ -23696,12 +23718,16 @@
               "type": "boolean"
             },
             "private": {
-              "description": "Whether you ran it with `!!`, so its output only goes to the\nagent when you attach it to a message.",
+              "description": "Whether you ran it with `!!`, so its output only goes to the\nagent when you attach it to a message, or made it private since.",
               "type": "boolean"
             },
             "process": {
               "description": "Whether its process still runs, and how it ended. It isn't\ncalled `status`, which is the item's own: running while the\ncommand runs, then completed when it exits with 0 and failed\notherwise.",
               "$ref": "#/$defs/TerminalStatus"
+            },
+            "sent": {
+              "description": "Whether a message you sent took its output along, so the agent\nmay read it while it isn't private. False from a `maxd` before\n[`crate::message::READ_RUNS_SINCE`], where no agent can.",
+              "type": "boolean"
             },
             "terminal": {
               "description": "The terminal it runs in.",
@@ -23742,7 +23768,7 @@
               "const": "user_session"
             },
             "sealed": {
-              "description": "Whether a message you sent closed the card, so its blocks can't\nchange between shared and private and the next command starts\na new card.",
+              "description": "Whether a message you sent closed the card, so the next command\nstarts a new one. Its blocks then change between shared and\nprivate only when the message took the card along, and since\n[`crate::message::READ_RUNS_SINCE`].",
               "type": "boolean"
             },
             "sent": {

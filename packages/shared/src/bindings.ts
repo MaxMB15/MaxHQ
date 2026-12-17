@@ -82,7 +82,9 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 99 as const;
+export const PROTOCOL_VERSION = 100 as const;
+
+export const READ_RUNS_SINCE = 100 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -5145,7 +5147,11 @@ cols: number;
 rows: number }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
  *  Keeps one block of a session card from the agent, or shares it
- *  again. Refused once the card is sealed.
+ *  again. Refused once a message sealed the card without its pill.
+ *  Since [`READ_RUNS_SINCE`] it also takes a card your message took
+ *  along, which changes only what the agent may read from then on, and
+ *  the card of a command that ran on its own once a message took its
+ *  output along. An older `maxd` refuses both.
  */
 ({ type: "session_share"; 
 /**  Makes a resend after a dropped connection safe. */
@@ -5154,7 +5160,10 @@ key: IdempotencyKey;
 agent: AgentId; 
 /**  The card. */
 item: ItemId; 
-/**  The block's ID in the card. */
+/**
+ *  The block's ID in the card, and 0 for a command that ran on its
+ *  own.
+ */
 block: number; 
 /**  Whether the block is private. */
 private: boolean }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
@@ -8207,7 +8216,13 @@ terminal?: TerminalId | null;
  *  The lines `text` holds when you picked them in the drawer,
  *  counted in all the terminal printed. None means its last lines.
  */
-lines?: LineSpan | null } | 
+lines?: LineSpan | null; 
+/**
+ *  What the agent it goes to reads the command by while it runs.
+ *  Only `maxd` sets it, as the message goes, since
+ *  [`crate::message::READ_RUNS_SINCE`].
+ */
+follow?: string | null } | 
 /**
  *  The commands you ran in an agent's session, from one card: the
  *  blocks you shared, in order, each with its last lines as plain text.
@@ -8627,7 +8642,7 @@ cwd: string;
 device: DeviceId; 
 /**
  *  Whether you ran it with `!!`, so its output only goes to the
- *  agent when you attach it to a message.
+ *  agent when you attach it to a message, or made it private since.
  */
 private: boolean; 
 /**
@@ -8658,7 +8673,18 @@ moved: boolean;
  *  Why it ran in a fresh shell rather than the agent's session.
  *  None from a `maxd` before protocol 48, which had no sessions.
  */
-fresh?: FreshReason | null } | 
+fresh?: FreshReason | null; 
+/**
+ *  Whether a message you sent took its output along, so the agent
+ *  may read it while it isn't private. False from a `maxd` before
+ *  [`crate::message::READ_RUNS_SINCE`], where no agent can.
+ */
+sent?: boolean; 
+/**
+ *  Whether the agent waits for it to end. False from a `maxd`
+ *  before [`crate::message::READ_RUNS_SINCE`].
+ */
+awaited?: boolean } | 
 /**
  *  The commands you ran with `!` in the agent's session between two of
  *  your messages, as one card with a block for each. The item runs
@@ -8672,9 +8698,10 @@ device: DeviceId;
 /**  The commands, in the order they ran. */
 blocks: SessionBlock[]; 
 /**
- *  Whether a message you sent closed the card, so its blocks can't
- *  change between shared and private and the next command starts
- *  a new card.
+ *  Whether a message you sent closed the card, so the next command
+ *  starts a new one. Its blocks then change between shared and
+ *  private only when the message took the card along, and since
+ *  [`crate::message::READ_RUNS_SINCE`].
  */
 sealed: boolean; 
 /**
@@ -13807,6 +13834,11 @@ export type SessionBlock = {
 	 *  less. None until the shell marks the command's start.
 	 */
 	start: number | null,
+	/**
+	 *  Whether the agent waits for it to end. False from a `maxd` before
+	 *  [`crate::message::READ_RUNS_SINCE`], where no agent can.
+	 */
+	awaited?: boolean,
 };
 
 /**  A process kept alive by `maxd hold`. */
@@ -13841,6 +13873,12 @@ export type SessionRefBlock = {
 	lines_total: number,
 	/**  Its last lines, as plain text. */
 	text: string,
+	/**
+	 *  What the agent it goes to reads the command by while it runs. Only
+	 *  `maxd` sets it, as the message goes, since
+	 *  [`crate::message::READ_RUNS_SINCE`].
+	 */
+	follow?: string | null,
 };
 
 /**  When and why an agent was settled. */

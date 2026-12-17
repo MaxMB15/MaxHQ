@@ -38,6 +38,7 @@ use maxhq_protocol::ids::{
 use maxhq_protocol::leases::TestKind;
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, ClientMessage, UserInput};
 use maxhq_protocol::model::{Activity, Agent, PermissionMode, Vendor};
+use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::tasks::Maker;
 use maxhq_protocol::time::Timestamp;
@@ -270,6 +271,11 @@ pub(super) enum Later {
         result: Result<ToolResult, String>,
         release: Option<PermissionId>,
     },
+    /// What a command you ran shows came back, for an agent's read of it.
+    Looked {
+        reply: Reply,
+        looked: super::commands::Looked,
+    },
     /// The brief on the agent a start takes context from was read, so the
     /// start goes on, or fails with why it couldn't be read.
     Brief {
@@ -482,6 +488,7 @@ impl Manager {
                 }
                 self.reply(reply, result).await;
             }
+            Later::Looked { reply, looked } => self.looked(reply, looked),
             Later::Brief { key, spec, brief } => self.briefed(key, *spec, brief),
             Later::Peer { from, call, done } => self.peer_call(from, call, done).await,
             Later::Wake { from, wake, done } => {
@@ -837,6 +844,14 @@ impl Manager {
             let id = raw_call_id(&reply);
             return self.request_action(reply, agent, id, asked);
         }
+        // The commands you ran and sent an agent are its own to follow.
+        if matches!(call, Call::ReadCommand(_) | Call::WaitOn(_)) {
+            let agent = caller.agent.filter(|_| !here && caller.device.is_none());
+            return match agent {
+                Some(agent) => self.command_call(reply, agent, call),
+                None => self.reply_now(reply, Err(NOT_ALLOWED.into())),
+            };
+        }
         if caller.mode == Some(PermissionMode::Plan) && self.plan_holds(&call) {
             return self.reply_now(reply, Err(IN_PLAN.into()));
         }
@@ -1011,7 +1026,8 @@ impl Manager {
             | Call::Chat(_)
             | Call::WaitOn(_)
             | Call::PostUpdate(_)
-            | Call::RequestAction(_) => {
+            | Call::RequestAction(_)
+            | Call::ReadCommand(_) => {
                 self.reply_now(reply, Err(NOT_ALLOWED.into()));
             }
             Call::ScheduleTask(asked) => {
@@ -1835,7 +1851,7 @@ impl Manager {
             },
         };
         if here {
-            self.reply_sent(parent);
+            self.reply_sent(parent, AgentWait::Agents { count: 1 });
             return self.queue_wake(&wake);
         }
         // The caller is on another device, which gets the wake over its
@@ -1862,7 +1878,7 @@ impl Manager {
         if !allowed || !self.held.contains_key(&wake.parent) {
             return Err(NOT_ALLOWED.into());
         }
-        self.reply_sent(wake.parent);
+        self.reply_sent(wake.parent, AgentWait::Agents { count: 1 });
         self.queue_wake(&wake);
         Ok(())
     }

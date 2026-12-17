@@ -10,9 +10,11 @@
 //! timeline stood at its first command, and is kept with the `!` runs, in
 //! their table, so a timeline read again gets it back in place.
 //!
-//! Your next message to the agent seals its open cards: their blocks stay
-//! shared or private as they are, the next command starts a new card, and
-//! each card notes whether the message took its pill along. Before any
+//! Your next message to the agent seals its open cards: the next command
+//! starts a new card, and each card notes whether the message took its pill
+//! along. The blocks of one it took can still change between shared and
+//! private, which says whether the agent may read them from then on (see
+//! [`super::commands`]). Before any
 //! message goes to an agent, each session pill in it keeps only the
 //! blocks its card still shares, so a private block never reaches an
 //! agent, whatever a client sends.
@@ -28,6 +30,7 @@ use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem};
 use tracing::warn;
 
+use super::commands::{set_awaited, Spot};
 use super::idem::Outcome;
 use super::{refused, Manager};
 use crate::db::UserRunRow;
@@ -40,8 +43,13 @@ const NO_COMMAND: &str = "Type a command after the !.";
 /// The refusal for a share toggle on a block no card here has.
 const NO_BLOCK: &str = "No session card here has that block.";
 
-/// The refusal for a share toggle on a sealed card.
-const SEALED: &str = "Your message sealed that card, so its blocks stay as they are.";
+/// The refusal for a share toggle on a card a message closed without
+/// taking it along.
+const SEALED: &str = "Your message closed that card without it, so its commands stay as they are.";
+
+/// The refusal for a share toggle on a command that ran on its own and no
+/// message took along.
+const NOT_SENT: &str = "That command hasn't gone to the agent, so there's nothing to change.";
 
 /// The refusal for a command that went into the session after its agent
 /// ended.
@@ -212,6 +220,7 @@ impl Manager {
                     output_truncated: false,
                     secret_prompts: 0,
                     start: None,
+                    awaited: false,
                 };
                 let item = self.add_block(agent, terminal, added);
                 ActionOutcome::SessionRan {
@@ -298,7 +307,8 @@ impl Manager {
         let Some(item) = self.block_card(agent, terminal, block) else {
             return;
         };
-        if matches!(change, BlockChange::Ended { .. }) {
+        let ended = matches!(change, BlockChange::Ended { .. });
+        if ended {
             self.blocks.remove(&(terminal, block));
             if !self.session_runs(terminal) {
                 self.blocks.retain(|(kept, _), _| *kept != terminal);
@@ -306,8 +316,18 @@ impl Manager {
         }
         self.change_kept(agent, &item, |card| {
             change_block(card, block, change);
+            if ended {
+                set_awaited(card, Some(block), false);
+            }
             settle(card);
         });
+        if ended {
+            let spot = Spot {
+                item,
+                block: Some(block),
+            };
+            self.command_ended(agent, &spot);
+        }
     }
 
     /// The card that holds a session's block: the one it went into in
@@ -328,8 +348,10 @@ impl Manager {
         })
     }
 
-    /// Shares a block of an open card with the agent again, or keeps it
-    /// from it.
+    /// Shares a command with the agent again, or keeps it from it: a block
+    /// of a card that's open or that your message took along, or a command
+    /// that ran on its own and went with a message. Kept from it, the agent
+    /// can't read it any more, nor does its end wake the agent.
     pub(super) fn share_block(
         &mut self,
         agent: AgentId,
@@ -340,22 +362,36 @@ impl Manager {
         let Some(row) = self.db.user_run::<TimelineItem>(agent, &item.0) else {
             return refused(NO_BLOCK);
         };
-        let ItemBody::UserSession { blocks, sealed, .. } = &row.record.body else {
-            return refused(NO_BLOCK);
-        };
-        if !blocks.iter().any(|kept| kept.id == block) {
-            return refused(NO_BLOCK);
-        }
-        if *sealed {
-            return refused(SEALED);
-        }
-        self.change_kept(agent, item, |card| {
-            if let ItemBody::UserSession { blocks, .. } = &mut card.body
-                && let Some(kept) = blocks.iter_mut().find(|kept| kept.id == block)
-            {
-                kept.private = private;
+        let block = match &row.record.body {
+            ItemBody::UserRun { sent: false, .. } => return refused(NOT_SENT),
+            ItemBody::UserRun { .. } => None,
+            ItemBody::UserSession { blocks, .. } if !blocks.iter().any(|kept| kept.id == block) => {
+                return refused(NO_BLOCK);
             }
+            ItemBody::UserSession {
+                sealed: true,
+                sent: false,
+                ..
+            } => return refused(SEALED),
+            ItemBody::UserSession { .. } => Some(block),
+            _ => return refused(NO_BLOCK),
+        };
+        self.change_kept(agent, item, |card| match &mut card.body {
+            ItemBody::UserRun { private: kept, .. } => *kept = private,
+            ItemBody::UserSession { blocks, .. } => {
+                for kept in blocks.iter_mut().filter(|kept| Some(kept.id) == block) {
+                    kept.private = private;
+                }
+            }
+            _ => {}
         });
+        if private {
+            let spot = Spot {
+                item: item.clone(),
+                block,
+            };
+            self.command_hidden(agent, &spot);
+        }
         ActionOutcome::Done
     }
 
@@ -427,12 +463,19 @@ impl Manager {
 
     /// Leaves each session pill in `refs` only the blocks its card still
     /// shares, in its order. A pill whose card isn't here keeps none. The
-    /// pill itself always stays, so its text keeps its place.
+    /// pill itself always stays, so its text keeps its place. Only `maxd`
+    /// names a command an agent may follow, so a name a client gave goes.
     pub(super) fn keep_shared(&self, refs: &mut [InlineRef]) {
         for made in refs {
+            if let InlineRef::Output { follow, .. } = made {
+                *follow = None;
+            }
             let InlineRef::Session { blocks, item, .. } = made else {
                 continue;
             };
+            for block in blocks.iter_mut() {
+                block.follow = None;
+            }
             let card = (item.as_ref()).and_then(|item| {
                 (self.db.user_run_anywhere::<TimelineItem>(&item.0)).map(|(_, row)| row.record)
             });

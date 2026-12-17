@@ -2610,7 +2610,11 @@ pub enum ClientMessage {
         rows: u16,
     },
     /// Keeps one block of a session card from the agent, or shares it
-    /// again. Refused once the card is sealed.
+    /// again. Refused once a message sealed the card without its pill.
+    /// Since [`READ_RUNS_SINCE`] it also takes a card your message took
+    /// along, which changes only what the agent may read from then on, and
+    /// the card of a command that ran on its own once a message took its
+    /// output along. An older `maxd` refuses both.
     SessionShare {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
@@ -2618,7 +2622,8 @@ pub enum ClientMessage {
         agent: AgentId,
         /// The card.
         item: ItemId,
-        /// The block's ID in the card.
+        /// The block's ID in the card, and 0 for a command that ran on its
+        /// own.
         block: u32,
         /// Whether the block is private.
         private: bool,
@@ -3888,6 +3893,14 @@ pub const WORKTREES_SINCE: u32 = 98;
 /// [`crate::model::Device::mac_service`]. An older one leaves it out, and
 /// the app then shows nothing about it.
 pub const MAC_SERVICE_SINCE: u32 = 99;
+
+/// The first protocol whose `maxd` lets an agent follow a command you ran
+/// with `!` and sent it: it reads what the command wrote so far, and can
+/// wait for its end. From then on [`ClientMessage::SessionShare`] also
+/// changes a card your message took along, and a command that ran on its
+/// own, so you can stop the agent reading one. The app offers neither on an
+/// older `maxd`, which refuses both.
+pub const READ_RUNS_SINCE: u32 = 100;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

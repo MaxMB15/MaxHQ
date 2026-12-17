@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 //! The status tools every agent gets: `wait_on`, which keeps it Waiting
-//! while a background command or monitor it will carry on from runs, and
-//! `post_update`, which tells the user something while it keeps working.
+//! while a background command or monitor, or a command the user sent it,
+//! that it will carry on from runs, and `post_update`, which tells the user something while it keeps working.
 
 use maxhq_protocol::timeline::AttachmentRef;
 use serde_json::{json, Map, Value};
@@ -17,12 +17,15 @@ pub const MAX_UPDATE: usize = 300;
 /// What `wait_on` answers on a CLI whose background commands MaxHQ can't
 /// see.
 pub const NO_BACKGROUND: &str = "MaxHQ can't see this CLI's background commands, so it can't \
-     wait on them. Finish your turn when the work is done instead.";
+     wait on them, only on a command the user sent you, by the id read_command gives. Finish \
+     your turn when the work is done instead.";
 
 /// A call to `wait_on`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaitOn {
-    /// The background command or monitor, by the ID the CLI gave it.
+    /// The background command or monitor, by the ID the CLI gave it, or a
+    /// command the user sent the agent, by the one [`super::commands::id`]
+    /// gave.
     pub id: String,
     /// Whether to stop waiting on it instead.
     pub clear: bool,
@@ -60,9 +63,10 @@ pub(super) fn description(tool: Tool) -> &'static str {
     match tool {
         Tool::WaitOn => {
             "Keep your turn from counting as finished while a background command or monitor \
-             you started runs, because you'll carry on when it ends, such as tests or a \
-             build. Until it ends, MaxHQ shows you as Waiting on it and doesn't tell the user \
-             you finished. Give the id the CLI gave the command. Don't use it for a dev server \
+             you started, or a command the user sent you, runs, because you'll carry on when \
+             it ends, such as tests or a build. Until it ends, MaxHQ shows you as Waiting on \
+             it and doesn't tell the user you finished. Give the id the CLI gave the command, \
+             or for the user's the one read_command gives, whose end wakes you. Don't use it for a dev server \
              or watcher you leave running for the user: those show as left running. Give \
              `clear` to stop waiting on one. Your sub-agents and the wakeups you set count \
              without it."
@@ -84,7 +88,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
     let (properties, required) = match tool {
         Tool::WaitOn => (
             json!({
-                "id": {"type": "string", "minLength": 1, "description": "The background command's or monitor's id, as the CLI gave it."},
+                "id": {"type": "string", "minLength": 1, "description": "The command's or monitor's id."},
                 "clear": {"type": "boolean", "description": "Stop waiting on it. False when left out."},
             }),
             json!(["id"]),

@@ -48,7 +48,7 @@ use super::modes::{self, Pty, QUIET};
 use super::osc::{Scanner, Set};
 use super::ring::{Ring, RING_BYTES};
 use super::wire::{self, FromHolder, ToHolder, Typed, CHUNK};
-use super::{socket_name, LaunchFile, RunOutput, TermExit, TermHello, TermModes};
+use super::{socket_name, LaunchFile, RunOutput, TermExit, TermHello, TermLook, TermModes};
 use crate::files::{self, HolderFile, EXIT, HOLDER, LAUNCH, LOCK};
 use crate::holder::{
     quiet_stdin, read_stdin, say_ready, take_lock, DRAIN_WAIT, FLUSH_WAIT, HELLO_WAIT, QUIT_GRACE,
@@ -157,6 +157,7 @@ impl Started {
                 at_prompt: true,
                 password: false,
                 noted: false,
+                echo: false,
                 busy: launch.run,
                 cols: launch.cols,
                 rows: launch.rows,
@@ -278,6 +279,9 @@ struct State {
     password: bool,
     /// The transcript already says a password went at this prompt.
     noted: bool,
+    /// The echo of a secret you sent, up to the line's end, has yet to
+    /// come, and stays out of the headless terminal.
+    echo: bool,
     busy: bool,
     cols: u16,
     rows: u16,
@@ -299,7 +303,7 @@ impl State {
         }
         let start = self.ring.end();
         self.ring.push(&shown);
-        self.emulator.feed(&shown);
+        self.emulator.feed(past_echo(&mut self.echo, &shown));
         // A command starts in the folder the shell said before it.
         let mut scanned = 0;
         for (at, kind) in found {
@@ -354,6 +358,17 @@ impl State {
         drop(self.emulator.answers());
         !held.is_empty()
     }
+}
+
+/// What of `shown` comes after the echo of a secret you sent, while `echo`
+/// says it has yet to end.
+fn past_echo<'a>(echo: &mut bool, shown: &'a [u8]) -> &'a [u8] {
+    if !*echo {
+        return shown;
+    }
+    let end = (shown.iter()).position(|byte| matches!(byte, b'\r' | b'\n'));
+    *echo = end.is_none();
+    &shown[end.unwrap_or(shown.len())..]
 }
 
 /// A mark and where it is in the output.
@@ -471,8 +486,11 @@ impl Holder {
                     // counts as one wherever it goes.
                     let ends_line = typed.0.iter().any(|&byte| matches!(byte, b'\r' | b'\n'));
                     let hidden = || self.master.password_mode() || self.lock().password;
-                    if ends_line && (*secret || hidden()) {
-                        self.note_secret();
+                    if ends_line {
+                        let hidden = hidden();
+                        if *secret || hidden {
+                            self.note_secret(!hidden);
+                        }
                     }
                     &typed.0
                 }
@@ -484,9 +502,10 @@ impl Holder {
         }
     }
 
-    /// Marks a run's transcript where a password went, once per prompt. A
-    /// shell's terminal keeps no transcript.
-    fn note_secret(&self) {
+    /// Marks a run's transcript where a password went, once per prompt. When
+    /// the prompt `echoes` what you type, the echo up to the line's end
+    /// stays out. A shell's terminal keeps no transcript.
+    fn note_secret(&self, echoes: bool) {
         if !self.run {
             return;
         }
@@ -497,6 +516,7 @@ impl Holder {
         // The prompt goes in first, even when it came before the marker.
         state.release();
         state.noted = true;
+        state.echo = echoes;
         state.emulator.note(maxhq_term::SECRET_SENT);
     }
 
@@ -770,8 +790,15 @@ impl Holder {
             cwd: view.cwd.clone(),
             marks: true,
             modes: Some(view.modes.clone()),
+            looks: self.run,
         };
         (hello, view, first_mark)
+    }
+
+    /// What a run shows so far. One that still waits for its marker shows
+    /// nothing yet.
+    fn look(&self) -> TermLook {
+        TermLook::at(&*self.lock().emulator)
     }
 
     /// What a connection at `cursor` sends next, with no output for a
@@ -883,7 +910,8 @@ async fn serve(holder: Arc<Holder>, stream: LocalStream) {
     {
         return;
     }
-    let mut requests = tokio::spawn(handle_requests(holder.clone(), read));
+    let (looks, mut looked) = mpsc::unbounded_channel();
+    let mut requests = tokio::spawn(handle_requests(holder.clone(), read, looks));
     let mut changes_seen = holder.changed.subscribe();
     let mut sent_exit = false;
     let served: io::Result<()> = async {
@@ -912,6 +940,9 @@ async fn serve(holder: Arc<Holder>, stream: LocalStream) {
                 Next::Idle(_) => {
                     tokio::select! {
                         changed = changes_seen.changed() => if changed.is_err() { return Ok(()) },
+                        Some(look) = looked.recv() => {
+                            wire::send(&mut write, &FromHolder::Look(look)).await?;
+                        }
                         _ = &mut requests => return Ok(()),
                     }
                 }
@@ -927,9 +958,14 @@ async fn serve(holder: Arc<Holder>, stream: LocalStream) {
     requests.abort();
 }
 
-/// Reads a client's requests and acts on each. Ends when the client
-/// detaches or goes.
-async fn handle_requests(holder: Arc<Holder>, read: BufReader<ReadHalf>) {
+/// Reads a client's requests and acts on each, with what a run shows for a
+/// client that asks going to `looks`. Ends when the client detaches or
+/// goes.
+async fn handle_requests(
+    holder: Arc<Holder>,
+    read: BufReader<ReadHalf>,
+    looks: mpsc::UnboundedSender<TermLook>,
+) {
     let mut read = read;
     let mut buf = Vec::new();
     while let Ok(Some(request)) = wire::recv::<_, ToHolder>(&mut read, &mut buf).await {
@@ -942,6 +978,9 @@ async fn handle_requests(holder: Arc<Holder>, read: BufReader<ReadHalf>) {
                 tokio::spawn(holder.clone().kill(Duration::from_millis(grace_ms)));
             }
             ToHolder::StopCommand => holder.stop_command(),
+            ToHolder::Look => {
+                let _ = looks.send(holder.look());
+            }
             ToHolder::Detach => return,
             ToHolder::Goodbye => holder.goodbye(),
         }
@@ -1011,6 +1050,7 @@ mod tests {
             at_prompt: true,
             password: false,
             noted: false,
+            echo: false,
             busy: false,
             cols: 80,
             rows: 24,

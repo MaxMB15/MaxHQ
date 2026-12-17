@@ -4,7 +4,9 @@
 //! An agent whose turn ended waits on the agents it started through
 //! MaxHQ with wake on, until each has replied: while one works, asks or
 //! starts, and a moment after its reply goes, for the turn the reply
-//! starts. Stopping the agent ends the wait until its next turn.
+//! starts. It waits on a command you ran the same way, when it said so (see
+//! [`super::commands`]). Stopping the agent ends the wait until its next
+//! turn.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -24,9 +26,9 @@ const LINGER: Duration = Duration::from_secs(15);
 /// The leads waiting on a reply's turn, and the leads you stopped.
 #[derive(Debug, Default)]
 pub(super) struct Children {
-    /// The leads a reply went to, and until when they wait for the turn it
-    /// starts.
-    replied: HashMap<AgentId, Instant>,
+    /// The leads a reply went to, until when they wait for the turn it
+    /// starts, and what they show they wait on.
+    replied: HashMap<AgentId, (Instant, AgentWait)>,
     /// The leads you stopped, which wait on none of their agents until
     /// their next turn.
     stopped: HashSet<AgentId>,
@@ -35,7 +37,7 @@ pub(super) struct Children {
 impl Children {
     /// When a lead's wait for a reply's turn ends.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        self.replied.values().copied().min()
+        self.replied.values().map(|(until, _)| *until).min()
     }
 }
 
@@ -69,28 +71,34 @@ impl Manager {
         u32::try_from(count).unwrap_or(u32::MAX)
     }
 
-    /// Shows the lead Waiting on the agents it started while its own turn
-    /// is over and they haven't all replied.
+    /// Shows the lead Waiting on the agents it started, or a command of
+    /// yours, while its own turn is over and they haven't all replied.
     pub(super) fn wait_on_children(&self, lead: AgentId, agent: &mut Agent) {
         if self.children.stopped.contains(&lead) {
             return;
         }
         let working = self.children_at_work(lead);
-        let replied = self
-            .children
-            .replied
-            .get(&lead)
-            .is_some_and(|until| *until > self.clock.now());
-        if working == 0 && !replied {
+        let idle = matches!(
+            agent.activity,
+            Activity::Idle | Activity::IdleCacheWarm { .. }
+        );
+        if working == 0 {
+            let replied = (self.children.replied.get(&lead))
+                .filter(|(until, _)| *until > self.clock.now())
+                .map(|(_, on)| on.clone());
+            let on = self.awaited_command(lead).or(replied);
+            if let Some(on) = on.filter(|_| idle) {
+                agent.activity = Activity::Waiting { on };
+            }
             return;
         }
         let count = match &agent.activity {
-            Activity::Idle | Activity::IdleCacheWarm { .. } => working.max(1),
+            _ if idle => working,
             // Its own sub-agents count with them.
             Activity::Waiting {
                 on: AgentWait::Agents { count },
             } => count.saturating_add(working),
-            Activity::Waiting { .. } if working > 0 => working,
+            Activity::Waiting { .. } => working,
             _ => return,
         };
         agent.activity = Activity::Waiting {
@@ -120,10 +128,10 @@ impl Manager {
     }
 
     /// Notes that a reply went to `lead`, which waits for the turn it
-    /// starts.
-    pub(super) fn reply_sent(&mut self, lead: AgentId) {
+    /// starts, and shows until then that it waits on `on`.
+    pub(super) fn reply_sent(&mut self, lead: AgentId, on: AgentWait) {
         let until = self.clock.now() + LINGER;
-        self.children.replied.insert(lead, until);
+        self.children.replied.insert(lead, (until, on));
     }
 
     /// Notes that you stopped `lead`, which ends what it waits on.
@@ -150,7 +158,7 @@ impl Manager {
             .children
             .replied
             .iter()
-            .filter(|(_, until)| **until <= now)
+            .filter(|(_, (until, _))| *until <= now)
             .map(|(lead, _)| *lead)
             .collect();
         for lead in due {
