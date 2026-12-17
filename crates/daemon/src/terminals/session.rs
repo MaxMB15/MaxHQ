@@ -240,6 +240,29 @@ pub(super) struct BlockNote {
     /// Whether you typed it by hand at the session's prompt.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) typed: bool,
+    /// The passwords you sent it so far, so a `maxd` that cuts its output
+    /// again keeps what they echoed out of it too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) secrets: Vec<SecretNote>,
+}
+
+/// A password you sent a block, as its note keeps it: never what it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct SecretNote {
+    /// Where the output stood when it went.
+    at: u64,
+    /// Whether the prompt showed what you typed.
+    echoes: bool,
+}
+
+/// What `maxd` tells the task that follows a block.
+#[derive(Debug)]
+pub(super) enum BlockAsk {
+    /// You sent a password while it waited for one, or a secret, and
+    /// whether the prompt showed what you typed.
+    Secret(bool),
+    /// Says what the block shows so far.
+    Look(oneshot::Sender<TermLook>),
 }
 
 /// What you typed into a session's terminal, as far as whether a command
@@ -695,11 +718,12 @@ impl Terminals {
             done: false,
             exit: None,
             typed: false,
+            secrets: Vec::new(),
         };
         session.current = Some(block.clone());
         self.save(terminal, &open.note);
-        let (secrets, secrets_rx) = mpsc::unbounded_channel();
-        open.block = Some((block.id, secrets));
+        let (asks, asks_rx) = mpsc::unbounded_channel();
+        open.block = Some((block.id, asks));
         open.sent_at = Some(after);
         let (cols, rows) = (open.entity.cols, open.entity.rows);
         // The manager hears of the block before anything about it.
@@ -726,7 +750,7 @@ impl Terminals {
             terminal,
             request.agent,
             block,
-            secrets_rx,
+            asks_rx,
             cols,
             rows,
         ));
@@ -735,9 +759,9 @@ impl Terminals {
 
     /// Follows a block that went in again, after a restart.
     pub(super) fn resume_block(&self, terminal: TerminalId, entity: &Terminal, block: BlockNote) {
-        let (secrets, secrets_rx) = mpsc::unbounded_channel();
+        let (asks, asks_rx) = mpsc::unbounded_channel();
         if let Some(open) = self.lock().get_mut(&terminal) {
-            open.block = Some((block.id, secrets));
+            open.block = Some((block.id, asks));
             // A start this `maxd` hears is the block's, when none came
             // before it went.
             open.sent_at = (!block.typed && block.start.is_none()).then_some(block.after);
@@ -746,20 +770,21 @@ impl Terminals {
             terminal,
             entity.agent,
             block,
-            secrets_rx,
+            asks_rx,
             entity.cols,
             entity.rows,
         ));
     }
 
-    /// Cuts a block's output from the session's terminal, and tells the
-    /// manager when the command starts and how it ended.
+    /// Cuts a block's output from the session's terminal, says what it
+    /// shows so far when asked, and tells the manager when the command
+    /// starts and how it ended.
     pub(super) async fn follow_block(
         self,
         terminal: TerminalId,
         agent: AgentId,
         block: BlockNote,
-        mut secrets: mpsc::UnboundedReceiver<bool>,
+        mut asks: mpsc::UnboundedReceiver<BlockAsk>,
         cols: u16,
         rows: u16,
     ) {
@@ -784,7 +809,7 @@ impl Terminals {
                 let mut more = cutter
                     .waiting_for_more()
                     .then(|| tokio::time::Instant::now() + CONTINUATION_WAIT);
-                let mut secrets_open = true;
+                let mut asks_open = true;
                 loop {
                     tokio::select! {
                         event = events.recv() => {
@@ -837,13 +862,23 @@ impl Terminals {
                                 TermEvent::Exit(_) => break,
                                 TermEvent::Password(true)
                                 | TermEvent::Busy(_)
+                                | TermEvent::Look(_)
                                 | TermEvent::Modes(_)
                                 | TermEvent::Title(_) => {}
                             }
                         }
-                        secret = secrets.recv(), if secrets_open => match secret {
-                            Some(echoes) => cutter.secret(echoes),
-                            None => secrets_open = false,
+                        ask = asks.recv(), if asks_open => match ask {
+                            Some(BlockAsk::Secret(echoes)) => {
+                                if let Some(sent) = cutter.secret(echoes) {
+                                    self.keep_block(terminal, block.id, |kept| {
+                                        kept.secrets.push(sent);
+                                    });
+                                }
+                            }
+                            Some(BlockAsk::Look(look)) => {
+                                let _ = look.send(cutter.look());
+                            }
+                            None => asks_open = false,
                         },
                         () = until(more) => {
                             more = None;
@@ -1122,12 +1157,12 @@ impl Open {
         // The secret goes at Enter. A prompt that reads each key gets the
         // rest before it.
         let sent = data.iter().any(|&byte| matches!(byte, b'\r' | b'\n'));
-        if let Some((_, secrets)) = &self.block
+        if let Some((_, asks)) = &self.block
             && sent
             && (hidden || secret)
         {
             // A prompt that shows what you type echoes the secret.
-            let _ = secrets.send(!hidden);
+            let _ = asks.send(BlockAsk::Secret(!hidden));
         }
         if hidden {
             return;
@@ -1322,6 +1357,9 @@ struct Cutter {
     /// Whether the echo of a secret you sent, up to the line's end, has
     /// yet to come.
     echo: bool,
+    /// The passwords an earlier `maxd` saw go, oldest first, until the
+    /// output comes to where each went.
+    sent: std::collections::VecDeque<SecretNote>,
 }
 
 impl Cutter {
@@ -1347,10 +1385,33 @@ impl Cutter {
             prompt_at: None,
             canceled: false,
             echo: false,
+            sent: block.secrets.iter().copied().collect(),
         }
     }
 
-    fn output(&mut self, offset: u64, data: &[u8]) {
+    /// Takes in output, with each password an earlier `maxd` saw go noted
+    /// where it went.
+    fn output(&mut self, mut offset: u64, mut data: &[u8]) {
+        while let Some(sent) = self.sent.front().copied()
+            && sent.at < offset + data.len() as u64
+        {
+            self.sent.pop_front();
+            if sent.at < offset {
+                // It went in output the holder no longer has.
+                self.secrets += 1;
+                continue;
+            }
+            let before = usize::try_from(sent.at - offset).unwrap_or(usize::MAX);
+            let (until, rest) = data.split_at(before.min(data.len()));
+            self.take(offset, until);
+            self.secret(sent.echoes);
+            offset += until.len() as u64;
+            data = rest;
+        }
+        self.take(offset, data);
+    }
+
+    fn take(&mut self, offset: u64, data: &[u8]) {
         let end = offset + data.len() as u64;
         if end <= self.next {
             return;
@@ -1386,6 +1447,10 @@ impl Cutter {
         self.noted = false;
         if self.buf.len() > HOLD_MAX {
             let gone = self.buf.len() - HOLD_KEEP;
+            // At a whole line, so a look at what's left never starts in an
+            // escape.
+            let gone = (self.buf[..gone].iter().rposition(|byte| *byte == b'\n'))
+                .map_or(gone, |at| at + 1);
             // Before the start, what goes is the prompt and the line, or
             // what a command the shell marked no start for wrote, whose
             // start [`Cutter::skip_to`] then finds gone.
@@ -1501,15 +1566,37 @@ impl Cutter {
 
     /// Notes a password you sent, once per prompt. When the prompt
     /// `echoes` what you type, the echo up to the line's end stays out.
-    fn secret(&mut self, echoes: bool) {
+    /// Returns what to keep of it, when it was noted.
+    fn secret(&mut self, echoes: bool) -> Option<SecretNote> {
         if !matches!(self.phase, Phase::Running { .. }) || self.noted {
-            return;
+            return None;
         }
         self.feed_to(self.next);
         self.emulator.note(maxhq_term::SECRET_SENT);
         self.secrets += 1;
         self.noted = true;
         self.echo = echoes;
+        Some(SecretNote {
+            at: self.next,
+            echoes,
+        })
+    }
+
+    /// What the block shows so far. What it holds back until the mark that
+    /// ends it goes into a copy of its terminal, so it may show the prompt
+    /// after the command for a moment, and the block's own output never
+    /// does.
+    fn look(&self) -> TermLook {
+        if matches!(self.phase, Phase::Waiting) {
+            return TermLook::default();
+        }
+        let mut copy = self.emulator.copy();
+        if matches!(self.phase, Phase::Running { .. }) {
+            copy.feed(&self.buf);
+        }
+        let mut look = TermLook::at(&*copy);
+        look.truncated |= self.cut;
+        look
     }
 
     /// What of `data`, at `offset`, comes after the echo of a secret you

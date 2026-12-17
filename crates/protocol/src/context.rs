@@ -143,6 +143,11 @@ pub enum InlineRef {
         /// counted in all the terminal printed. None means its last lines.
         #[serde(default)]
         lines: Option<LineSpan>,
+        /// What the agent it goes to reads the command by while it runs.
+        /// Only `maxd` sets it, as the message goes, since
+        /// [`crate::message::READ_RUNS_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follow: Option<String>,
     },
     /// The commands you ran in an agent's session, from one card: the
     /// blocks you shared, in order, each with its last lines as plain text.
@@ -234,6 +239,11 @@ pub struct SessionRefBlock {
     pub lines_total: u32,
     /// Its last lines, as plain text.
     pub text: String,
+    /// What the agent it goes to reads the command by while it runs. Only
+    /// `maxd` sets it, as the message goes, since
+    /// [`crate::message::READ_RUNS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<String>,
 }
 
 /// What kind of item a quote is from.
@@ -348,6 +358,7 @@ mod tests {
                 text: "FAIL src/cache.test.ts\n1 failed".into(),
                 terminal: None,
                 lines: Some(LineSpan { first: 6, last: 8 }),
+                follow: None,
             },
             InlineRef::Session {
                 device_name: "devbox".into(),
@@ -362,6 +373,7 @@ mod tests {
                         duration_ms: Some(3),
                         lines_total: 0,
                         text: String::new(),
+                        follow: None,
                     },
                     SessionRefBlock {
                         command: "pnpm test".into(),
@@ -373,6 +385,7 @@ mod tests {
                         duration_ms: Some(9_100),
                         lines_total: 41,
                         text: "Tests: 1 failed, 37 passed".into(),
+                        follow: Some("cmd-3f9a1c2b".into()),
                     },
                 ],
                 item: Some(ItemId("session:1".into())),
@@ -467,6 +480,7 @@ mod tests {
                         "duration_ms": 9_100,
                         "lines_total": 41,
                         "text": "Tests: 1 failed, 37 passed",
+                        "follow": "cmd-3f9a1c2b",
                     },
                 ],
                 "item": "session:1",

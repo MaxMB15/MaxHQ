@@ -691,5 +691,7 @@
 	"Hold a line to comment on it.": "Hold a line to comment on it.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Or agree to them in MaxHQ on the Mac, and see the changes there.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Or agree to them in MaxHQ on the PC, and see the changes there.",
-	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Or agree to them in MaxHQ on the computer, and see the changes there."
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Or agree to them in MaxHQ on the computer, and see the changes there.",
+	"Keep private": "Keep private",
+	"Share with the agent": "Share with the agent"
 }

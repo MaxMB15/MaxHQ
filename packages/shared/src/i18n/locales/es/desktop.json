@@ -271,8 +271,6 @@
 	"Copying {{project}} to {{where}}": "Copiando {{project}} a {{where}}",
 	"Cores": "Núcleos",
 	"Couldn't change the address. Try again.": "No se pudo cambiar la dirección. Inténtalo de nuevo.",
-	"Couldn't change who sees the command.": "No se pudo cambiar quién ve el comando.",
-	"Couldn't change who sees the command. {{reason}}.": "No se pudo cambiar quién ve el comando. {{reason}}.",
 	"Couldn't delete it. Try again.": "No se pudo eliminar. Inténtalo de nuevo.",
 	"Couldn't close the shell.": "No se pudo cerrar el shell.",
 	"Couldn't close the shell. {{reason}}.": "No se pudo cerrar el shell. {{reason}}.",

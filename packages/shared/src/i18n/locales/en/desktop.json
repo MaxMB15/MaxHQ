@@ -276,8 +276,6 @@
 	"Copying {{project}} to {{where}}": "Copying {{project}} to {{where}}",
 	"Cores": "Cores",
 	"Couldn't change the address. Try again.": "Couldn't change the address. Try again.",
-	"Couldn't change who sees the command.": "Couldn't change who sees the command.",
-	"Couldn't change who sees the command. {{reason}}.": "Couldn't change who sees the command. {{reason}}.",
 	"Couldn't delete it. Try again.": "Couldn't delete it. Try again.",
 	"Couldn't close the shell.": "Couldn't close the shell.",
 	"Couldn't close the shell. {{reason}}.": "Couldn't close the shell. {{reason}}.",

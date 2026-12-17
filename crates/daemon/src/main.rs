@@ -1884,6 +1884,7 @@ mod testing {
             text: "FAIL src/cache.test.ts\n```\nexpected 1, got 2\n```\n1 failed".to_owned(),
             terminal: None,
             lines: None,
+            follow: None,
         }
     }
 }

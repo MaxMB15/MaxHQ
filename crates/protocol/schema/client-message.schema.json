@@ -5810,7 +5810,7 @@
       ]
     },
     {
-      "description": "Keeps one block of a session card from the agent, or shares it\nagain. Refused once the card is sealed.",
+      "description": "Keeps one block of a session card from the agent, or shares it\nagain. Refused once a message sealed the card without its pill.\nSince [`READ_RUNS_SINCE`] it also takes a card your message took\nalong, which changes only what the agent may read from then on, and\nthe card of a command that ran on its own once a message took its\noutput along. An older `maxd` refuses both.",
       "type": "object",
       "properties": {
         "agent": {
@@ -5818,7 +5818,7 @@
           "$ref": "#/$defs/AgentId"
         },
         "block": {
-          "description": "The block's ID in the card.",
+          "description": "The block's ID in the card, and 0 for a command that ran on its\nown.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
@@ -12412,6 +12412,13 @@
               ],
               "format": "int32"
             },
+            "follow": {
+              "description": "What the agent it goes to reads the command by while it runs.\nOnly `maxd` sets it, as the message goes, since\n[`crate::message::READ_RUNS_SINCE`].",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "lines": {
               "description": "The lines `text` holds when you picked them in the drawer,\ncounted in all the terminal printed. None means its last lines.",
               "anyOf": [
@@ -16749,6 +16756,13 @@
             "null"
           ],
           "format": "int32"
+        },
+        "follow": {
+          "description": "What the agent it goes to reads the command by while it runs. Only\n`maxd` sets it, as the message goes, since\n[`crate::message::READ_RUNS_SINCE`].",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "lines_total": {
           "description": "How many lines it wrote in all, which may be more than `text` holds.",

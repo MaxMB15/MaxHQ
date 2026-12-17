@@ -188,6 +188,31 @@ fn wait_on_an_unknown_id_fails_and_names_what_runs() {
 }
 
 #[test]
+fn a_wait_on_a_command_you_ran_goes_on_to_the_manager() {
+    let mut run = idle();
+    let wait = |id: &str| {
+        json!({
+            "type": "control_request",
+            "request_id": id,
+            "request": {"subtype": "mcp_message", "server_name": "maxhq", "message": {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "wait_on", "arguments": {"id": "cmd-3f9a1c2b"}},
+            }},
+        })
+    };
+    let fx = run.feed(wait("req-cmd"));
+    assert!(fx.writes.is_empty(), "the manager answers it");
+    assert!(
+        matches!(&fx.calls[..], [call] if matches!(&call.call, tools::Call::WaitOn(wait) if wait.id == "cmd-3f9a1c2b")),
+        "{:?}",
+        fx.calls
+    );
+    assert!(done(&run), "the manager shows the wait too");
+}
+
+#[test]
 fn a_sub_agent_past_the_turn_keeps_it_waiting() {
     let mut run = idle();
     let sub = json!({"task_id": "a1", "tool_use_id": "toolu_agent", "description": "check the tests",

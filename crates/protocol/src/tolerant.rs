@@ -770,6 +770,8 @@ mod tests {
             output_truncated: false,
             moved: false,
             fresh: None,
+            sent: false,
+            awaited: false,
         })
         .unwrap();
         assert_eq!(run["kind"], "user_run");

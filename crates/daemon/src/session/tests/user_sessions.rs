@@ -22,7 +22,7 @@ const FOLDER: &str = "~/code/example-app";
 impl Harness {
     /// Sends a session request as the app does, through the terminals'
     /// door, and gives its key.
-    fn through_terminals(
+    pub(super) fn through_terminals(
         &self,
         make: impl FnOnce(IdempotencyKey) -> ClientMessage,
     ) -> IdempotencyKey {
@@ -55,7 +55,7 @@ impl Harness {
 
     /// Runs `command` as block `block` of the session `terminal`, as the
     /// terminals would, and gives the card it went into.
-    async fn wrote(
+    pub(super) async fn wrote(
         &mut self,
         agent: AgentId,
         terminal: TerminalId,
@@ -92,7 +92,7 @@ impl Harness {
 
     /// Says block `block` of the session `terminal` ended, having written
     /// `text`.
-    fn block_ended(
+    pub(super) fn block_ended(
         &self,
         agent: AgentId,
         terminal: TerminalId,
@@ -121,7 +121,7 @@ impl Harness {
 
     /// Sends `text` with these pills, as a person does, the way `mode`
     /// says.
-    async fn send_refs(
+    pub(super) async fn send_refs(
         &mut self,
         agent: AgentId,
         text: &str,
@@ -143,14 +143,14 @@ impl Harness {
     }
 
     /// The card `item` as kept.
-    fn session_card(&self, agent: AgentId, item: &ItemId) -> TimelineItem {
+    pub(super) fn session_card(&self, agent: AgentId, item: &ItemId) -> TimelineItem {
         (self.db.user_run::<TimelineItem>(agent, &item.0))
             .expect("the card is kept")
             .record
     }
 
     /// The pills the last message sent to `agent` carried.
-    fn last_refs(&self, agent: AgentId) -> Vec<InlineRef> {
+    pub(super) fn last_refs(&self, agent: AgentId) -> Vec<InlineRef> {
         (self.vendors.sent_refs().into_iter())
             .rev()
             .find(|(to, _)| *to == agent)
@@ -160,7 +160,7 @@ impl Harness {
 }
 
 /// A card's blocks, whether it's sealed, and whether its pill went along.
-fn card_of(item: &TimelineItem) -> (&[SessionBlock], bool, bool) {
+pub(super) fn card_of(item: &TimelineItem) -> (&[SessionBlock], bool, bool) {
     match &item.body {
         ItemBody::UserSession {
             blocks,
@@ -174,7 +174,7 @@ fn card_of(item: &TimelineItem) -> (&[SessionBlock], bool, bool) {
 
 /// The pill for the card `item`, with a block for each command, as a
 /// client makes one.
-fn pill(item: Option<&ItemId>, commands: &[&str]) -> InlineRef {
+pub(super) fn pill(item: Option<&ItemId>, commands: &[&str]) -> InlineRef {
     InlineRef::Session {
         device_name: "devbox".into(),
         blocks: (commands.iter())
@@ -188,6 +188,7 @@ fn pill(item: Option<&ItemId>, commands: &[&str]) -> InlineRef {
                 duration_ms: Some(5),
                 lines_total: 1,
                 text: format!("what {command} wrote"),
+                follow: None,
             })
             .collect(),
         item: item.cloned(),
@@ -558,13 +559,13 @@ async fn a_message_seals_the_cards_and_takes_only_shared_blocks_along() {
     let card = h.session_card(agent, &item);
     assert_eq!((card_of(&card).1, card_of(&card).2), (true, true));
 
-    // A sealed card's blocks stay as they are, and the next command starts
-    // a new card.
-    let key = h.through_terminals(share(&item, 1, true));
-    assert_eq!(
-        reason(&h.phone.result(key).await),
-        "Your message sealed that card, so its blocks stay as they are."
-    );
+    // The blocks of a card your message took can still go private, and
+    // back. The next command starts a new card.
+    for private in [true, false] {
+        let key = h.through_terminals(share(&item, 1, private));
+        assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+        assert_eq!(card_of(&h.session_card(agent, &item)).0[0].private, private);
+    }
     let next = h.wrote(agent, terminal, 3, "pnpm build", false).await;
     assert_eq!(next.0, format!("session-{terminal}-3"));
 
@@ -575,6 +576,11 @@ async fn a_message_seals_the_cards_and_takes_only_shared_blocks_along() {
     assert_eq!(outcome, ActionOutcome::Done);
     let card = h.session_card(agent, &next);
     assert_eq!((card_of(&card).1, card_of(&card).2), (true, false));
+    let key = h.through_terminals(share(&next, 3, true));
+    assert_eq!(
+        reason(&h.phone.result(key).await),
+        "Your message closed that card without it, so its commands stay as they are."
+    );
 }
 
 #[tokio::test]
@@ -936,7 +942,7 @@ async fn the_manager_lets_go_of_cards_and_blocks_it_no_longer_needs() {
 
 /// Block `id` of a session, for a line you typed at its prompt, as the
 /// terminals say it started.
-fn typed(id: u32, command: &str) -> SessionBlock {
+pub(super) fn typed(id: u32, command: &str) -> SessionBlock {
     SessionBlock {
         id,
         command: command.into(),
@@ -952,6 +958,7 @@ fn typed(id: u32, command: &str) -> SessionBlock {
         output_truncated: false,
         secret_prompts: 0,
         start: Some(4096 + u64::from(id)),
+        awaited: false,
     }
 }
 

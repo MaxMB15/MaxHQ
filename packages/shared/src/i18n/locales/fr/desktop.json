@@ -271,8 +271,6 @@
 	"Copying {{project}} to {{where}}": "Copie de {{project}} vers {{where}}",
 	"Cores": "Cœurs",
 	"Couldn't change the address. Try again.": "Impossible de modifier l'adresse. Réessayez.",
-	"Couldn't change who sees the command.": "Impossible de changer qui voit la commande.",
-	"Couldn't change who sees the command. {{reason}}.": "Impossible de changer qui voit la commande. {{reason}}.",
 	"Couldn't delete it. Try again.": "Impossible de supprimer. Réessayez.",
 	"Couldn't close the shell.": "Impossible de fermer le shell.",
 	"Couldn't close the shell. {{reason}}.": "Impossible de fermer le shell. {{reason}}.",

@@ -808,6 +808,33 @@ impl Db {
         })
     }
 
+    /// The newest `count` `!` runs and session cards an agent kept, newest
+    /// first. A row that doesn't parse is skipped.
+    pub fn newest_user_runs<T: DeserializeOwned>(
+        &self,
+        agent: AgentId,
+        count: usize,
+    ) -> rusqlite::Result<Vec<T>> {
+        let conn = self.lock();
+        let mut query = conn.prepare(
+            "SELECT item, record FROM user_runs WHERE agent = ?1
+             ORDER BY at DESC, rowid DESC LIMIT ?2",
+        )?;
+        let count = i64::try_from(count).unwrap_or(i64::MAX);
+        let rows = query.query_map(params![agent.to_string(), count], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut runs = Vec::new();
+        for row in rows {
+            let (item, record) = row?;
+            match serde_json::from_str(&record) {
+                Ok(record) => runs.push(record),
+                Err(err) => tracing::warn!(%agent, item, %err, "skipping a run that doesn't parse"),
+            }
+        }
+        Ok(runs)
+    }
+
     /// The agent that kept the item `item`, and the item, found by its ID
     /// alone, since no two agents' runs or cards share one. None when no
     /// agent has it or it doesn't parse.

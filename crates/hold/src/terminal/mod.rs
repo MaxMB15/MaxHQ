@@ -209,6 +209,48 @@ pub struct RunOutput {
     pub truncated: bool,
 }
 
+/// What a `!` run that still runs shows so far, as plain text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TermLook {
+    /// Its last lines, or the screen while it shows the alternate one.
+    pub text: String,
+    /// How many lines it printed, counting those left out.
+    pub lines: u32,
+    /// Whether `text` holds only the last part.
+    pub truncated: bool,
+    /// Whether it shows the alternate screen, as a full-screen program
+    /// does.
+    pub full_screen: bool,
+}
+
+impl TermLook {
+    /// What the terminal behind `emulator` shows so far.
+    pub fn at(emulator: &dyn maxhq_term::Emulator) -> Self {
+        let maxhq_term::Transcript {
+            text,
+            lines,
+            truncated,
+        } = emulator.so_far();
+        Self {
+            text,
+            lines,
+            truncated,
+            full_screen: emulator.look().full_screen,
+        }
+    }
+}
+
+/// What [`Terminals::look`] found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Looked {
+    /// What the run shows so far.
+    Shown(TermLook),
+    /// The holder is from before it could say, so only the run's end does.
+    TooOld,
+    /// The run has ended, and its holder went.
+    Gone,
+}
+
 /// How a terminal's program ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TermExit {
@@ -261,6 +303,10 @@ pub struct TermHello {
     /// leaves answering to whoever looks.
     #[serde(default)]
     pub modes: Option<TermModes>,
+    /// Whether the holder takes [`TermControl::look`], as a `!` run's does.
+    /// One from before it could doesn't say.
+    #[serde(default)]
+    pub looks: bool,
 }
 
 /// How a terminal's program reads input, as a holder since protocol 59
@@ -501,6 +547,25 @@ impl Terminals {
     /// its exit. It costs nothing however much the terminal prints.
     pub async fn watch(&self, terminal: TerminalId) -> io::Result<Reached> {
         client::connect(&self.dir(terminal), terminal, None, true, true).await
+    }
+
+    /// What a `!` run shows so far, from the headless terminal its holder
+    /// renders its output with, so a password or a secret you typed stays
+    /// out as it does in the run's transcript.
+    pub async fn look(&self, terminal: TerminalId) -> io::Result<Looked> {
+        let Reached::Live(mut link) = self.watch(terminal).await? else {
+            return Ok(Looked::Gone);
+        };
+        if !link.hello.looks {
+            return Ok(Looked::TooOld);
+        }
+        link.control.look();
+        while let Some(event) = link.events.recv().await {
+            if let TermEvent::Look(look) = event {
+                return Ok(Looked::Shown(look));
+            }
+        }
+        Ok(Looked::Gone)
     }
 
     /// Deletes the folder of a terminal whose holder has gone. Returns

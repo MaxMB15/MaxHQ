@@ -269,6 +269,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "RUN_STALLS_SINCE",
             maxhq_protocol::message::RUN_STALLS_SINCE,
         )
+        .constant("READ_RUNS_SINCE", maxhq_protocol::message::READ_RUNS_SINCE)
         .constant(
             "DEFAULT_WORKFLOW_QUIET_MINUTES",
             maxhq_protocol::model::DEFAULT_WORKFLOW_QUIET_MINUTES,

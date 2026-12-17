@@ -691,7 +691,7 @@ impl Manager {
                 self.keep_shared(&mut refs);
                 // An answer that took a session pill along seals its card.
                 if self.clients.get(&conn).is_some_and(|viewer| viewer.person) {
-                    self.seal_cards(self.lead_of(agent), &refs, false);
+                    self.commands_sent(self.lead_of(agent), &mut refs, false);
                 }
                 // A plan can hand on the pills you answered the dispatcher with.
                 if self.is_dispatcher(agent) {
@@ -1367,6 +1367,7 @@ impl Manager {
                 // Stop ends what it waits on with its turn, and the
                 // actions it asked in it.
                 self.children_stopped(lead);
+                self.drop_waits(lead);
                 self.interrupt_actions(lead);
                 Action::Interrupt { key, agent: lead }
             }
@@ -1488,7 +1489,7 @@ impl Manager {
         // you sent seals the cards as it goes, queued or not.
         self.keep_shared(&mut message.refs);
         if self.yours.remove(&key) {
-            self.seal_cards(lead, &message.refs, true);
+            self.commands_sent(lead, &mut message.refs, true);
             // Actions that closed without waking the agent go with your
             // next message.
             self.tell_with_message(lead, &mut message.text);

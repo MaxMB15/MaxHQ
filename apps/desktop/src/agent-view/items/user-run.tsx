@@ -13,7 +13,10 @@
 // says so in place of its clock, and Stop turns into Stop and Force stop
 // once the command ignores it. A program that takes the whole screen is in
 // the terminal, and the card says so in one line. A picker that reads keys
-// one at a time takes your keys in the card once you click its output.
+// one at a time takes your keys in the card once you click its output. Once
+// a message of yours took it along, the agent may read it, and the card
+// switches it between Shared and Private and says when the agent waits for
+// it to end.
 
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -22,6 +25,8 @@ import {
 	CircleCheck,
 	CircleX,
 	Ellipsis,
+	Eye,
+	Hourglass,
 	Keyboard,
 	LockKeyhole,
 	MessageSquare,
@@ -46,6 +51,12 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import { type OutputRef, type Segment, toUserInput } from "@maxhq/shared/pills/draft";
 import { stripAnsi } from "@maxhq/shared/timeline/ansi";
 import { endedText, type ExitedStatus } from "@maxhq/shared/terminal/ended";
+import {
+	awaitedLabel,
+	runSwitches,
+	shareCommand,
+	supportsFollowing,
+} from "@maxhq/shared/terminal/follow";
 import {
 	type Handoff,
 	handoffLabel,
@@ -224,6 +235,67 @@ export const useOpensPanel = (
 	}, [full, agent, terminal, block]);
 };
 
+/** The chip that says the agent waits for a command to end. */
+export const AwaitedChip = () => {
+	useI18n();
+	return (
+		<span
+			data-awaited
+			className="inline-flex items-center gap-[5px] rounded-full bg-primary/10 px-2 py-px text-xs whitespace-nowrap text-primary"
+		>
+			<Hourglass aria-hidden className="size-3" strokeWidth={2.2} />
+			{awaitedLabel()}
+		</span>
+	);
+};
+
+/** Switches a command between Shared, which the agent may read, and Private. */
+export const ShareSwitch = ({
+	command,
+	hidden,
+	quiet = false,
+	onToggle,
+	className,
+}: {
+	command: string;
+	/** Whether it's private now. */
+	hidden: boolean;
+	/** Plain until you point at it, for a command that's over and went with a message. */
+	quiet?: boolean;
+	onToggle: () => void;
+	className?: string;
+}) => {
+	useI18n();
+	return (
+		<button
+			type="button"
+			aria-pressed={!hidden}
+			aria-label={
+				hidden
+					? t("Share {{command}} with the agent", { command })
+					: t("Keep {{command}} private", { command })
+			}
+			onClick={onToggle}
+			className={cn(
+				"inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1 rounded-md border px-[7px] text-[11.5px] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				quiet
+					? "border-transparent text-subtle-foreground hover:border-border hover:text-foreground focus-visible:text-foreground"
+					: hidden
+						? "border-status-busy/45 bg-status-busy/10 text-status-busy-text"
+						: "border-[var(--pill-output-border)] bg-[var(--pill-output-bg)] text-[var(--pill-output-text)]",
+				className
+			)}
+		>
+			{hidden ? (
+				<LockKeyhole aria-hidden className="size-3" strokeWidth={2} />
+			) : (
+				<Eye aria-hidden className="size-3" strokeWidth={2} />
+			)}
+			{hidden ? t("Private") : t("Shared")}
+		</button>
+	);
+};
+
 /** The color and icon of a command that ended: yours to stop, done or failed. */
 export const endedLook = (
 	status: ExitedStatus
@@ -342,20 +414,43 @@ export const UserRunCard = ({ item }: { item: UserRunItem }) => {
 	const status = runStatus(terminal, item) ?? item.process;
 	const moved = item.moved || terminal?.moved === true;
 	if (moved && status.state === "running")
-		return <MovedStub item={item} full={inTerminal(true, terminal)} />;
+		return (
+			<MovedStub
+				item={item}
+				full={inTerminal(true, terminal)}
+				follows={supportsFollowing(view, item.device)}
+			/>
+		);
 	return <RunCard item={item} terminal={terminal} status={status} />;
 };
+
+/** Switches a command that ran on its own between shared and private. */
+const toggleRun = (source: Services["source"], agent: AgentId, item: UserRunItem) =>
+	shareCommand(source, agent, item.id, { id: 0, private: item.private });
 
 /**
  * A command moved to the terminal, as a line that links to its tab. While
  * its program takes the whole screen it says so, and offers the tab only
  * while this window doesn't show it.
  */
-const MovedStub = ({ item, full }: { item: UserRunItem; full: boolean }) => {
+const MovedStub = ({
+	item,
+	full,
+	follows,
+}: {
+	item: UserRunItem;
+	full: boolean;
+	/** Whether its device lets the agent follow it. */
+	follows: boolean;
+}) => {
 	useI18n();
 	const { agent, readOnly } = useRow();
+	const { source } = useServices();
 	const actions = useTerminalActions();
 	const shown = useShownInPanel(agent, item.terminal);
+	const [error, setError] = useState<string | null>(null);
+	const opens = !(full && (readOnly || shown));
+	const switches = !readOnly && runSwitches(item, follows);
 	return (
 		<div
 			data-user-run="moved"
@@ -376,16 +471,33 @@ const MovedStub = ({ item, full }: { item: UserRunItem; full: boolean }) => {
 						{t("· moved to the terminal, still running")}
 					</span>
 				)}
-				{full && (readOnly || shown) ? null : (
-					<button
-						type="button"
-						className={cn(BOXED, "ml-auto")}
-						onClick={() => actions.showInDrawer(agent, item.terminal)}
-					>
-						{t("Open in terminal")}
-					</button>
-				)}
+				{item.awaited ? <AwaitedChip /> : null}
+				{opens || switches ? (
+					<span className="ml-auto flex flex-wrap items-center gap-1">
+						{switches ? (
+							<ShareSwitch
+								command={item.command}
+								hidden={item.private}
+								onToggle={() => void toggleRun(source, agent, item).then(setError)}
+							/>
+						) : null}
+						{opens ? (
+							<button
+								type="button"
+								className={BOXED}
+								onClick={() => actions.showInDrawer(agent, item.terminal)}
+							>
+								{t("Open in terminal")}
+							</button>
+						) : null}
+					</span>
+				) : null}
 			</div>
+			{error !== null ? (
+				<p role="alert" className="mt-1 pl-[22px] text-[11.5px] text-status-error-text">
+					{error}
+				</p>
+			) : null}
 			{full ? (
 				<p data-in-terminal className="mt-1 pl-[22px] text-[12px]">
 					{inTerminalText(item.command)}
@@ -518,6 +630,12 @@ const RunCard = ({
 		});
 		setBusy(false);
 		if (result.error !== undefined) setError(result.error);
+	};
+
+	// The output stays in view as you make it private.
+	const toggleShare = async () => {
+		if (!item.private) setOpen(true);
+		setError(await toggleRun(services.source, row.agent, item));
 	};
 
 	const attach = () => quoteInbox.send(row.agent, pill(), true);
@@ -668,7 +786,16 @@ const RunCard = ({
 					)}
 				</span>
 				{state}
+				{running && item.awaited ? <AwaitedChip /> : null}
 				<span className="ml-auto flex flex-wrap items-center gap-1">
+					{acts && runSwitches(item, supportsFollowing(view, item.device)) ? (
+						<ShareSwitch
+							command={item.command}
+							hidden={item.private}
+							quiet={!running}
+							onToggle={() => void toggleShare()}
+						/>
+					) : null}
 					{buttons}
 					{menu}
 				</span>

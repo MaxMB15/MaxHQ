@@ -2248,5 +2248,8 @@
 	"In the conversation": "In het gesprek",
 	"Files a turn edited": "Bestanden die een beurt bewerkte",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Toont aan het einde van een beurt hoeveel bestanden de agent met zijn bewerktools heeft bewerkt, met de diff van elk bestand.",
-	"the edited files setting": "de instelling voor bewerkte bestanden"
+	"the edited files setting": "de instelling voor bewerkte bestanden",
+	"Couldn't change who sees the command.": "Kon niet wijzigen wie de opdracht ziet.",
+	"Couldn't change who sees the command. {{reason}}.": "Kon niet wijzigen wie de opdracht ziet. {{reason}}.",
+	"The agent is waiting on this": "De agent wacht hierop"
 }

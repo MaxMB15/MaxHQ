@@ -80,6 +80,8 @@ Type ! at the start of the composer to run a shell command instead of sending a 
 3. The command runs in the Agent shell, so cd and export carry over to the next one.
 4. Press ⌥↩ instead to run it in a fresh shell of its own. Off a Mac, press Alt+Enter.
 
+A command that still runs when the message goes stays in the agent's sight. See Let the agent follow a command that still runs, below.
+
 The hints under the composer read "↩ run · ⌥↩ fresh shell · !! private · ⌃` full terminal". Click the last one to open the terminal panel on the Agent shell.
 
 Press ↑ and ↓ in shell mode to reach commands you ran before. Backspace at the start steps back one ! at a time. The folder chip lets you Pick the folder the Agent shell runs in.
@@ -95,12 +97,29 @@ Type !! at the start of the composer to run a command the agent doesn't see. The
 
 Use it for commands that print secrets or long output the agent doesn't need.
 
+## Let the agent follow a command that still runs
+<!-- id: terminals/follow -->
+<!-- covers: tool/read_command -->
+
+Once your message takes a command along, the agent can come back to it, such as a test run or a dev server you started with !.
+
+- It reads what the command printed since, and whether it still runs or how it ended.
+- It can wait for the end, or end its turn and be woken once when the command ends. Its row then says Waiting on the command, and the command's card says "The agent is waiting on this".
+- It can only read. It can't type into your command or stop it.
+- It sees only commands you sent to it, never another agent's, and never one you ran with !!. Asked about a private one, MaxHQ answers as if it doesn't exist.
+
+To stop it after your message went, click Shared on the command's card, so it reads Private. The agent can't read it from then on, and the command's end doesn't wake it. What your message already took stays with the agent. Click Private to share it again.
+
+Passwords and replies you hid with the lock stay out of what the agent reads, and so does what looks like a token or a key.
+
+A command that ran on its own and started before the device's maxd was updated shows its output to the agent only once it ends. On a device whose maxd is too old, the agent gets what your message took and nothing more.
+
 ## Work with the Agent shell
 <!-- id: terminals/session -->
 
 The ! commands you run between two of your messages gather in one card, "Commands you ran on" the device. Each is a block with its output and exit code.
 
-- Each block switches between Shared and Private. A line counts what goes with your next message, such as "1 of 1 go with your next message".
+- Each block switches between Shared and Private, also after your message took it. A line counts what goes with your next message, such as "1 of 1 go with your next message".
 - Send now sends the shared blocks now, on their own.
 - Add to next message puts them in the next message you send.
 - Open in terminal shows the Agent shell tab in the terminal panel.
@@ -175,6 +194,8 @@ Once it ends:
 - Show output and Hide output fold it.
 - Ask about this puts "Look at this output." in the composer.
 - Run again, Copy command, and Keep private or Attach to next message.
+
+After your message took it along, the card also switches between Shared and Private. On the phone, the line has Keep private and Share with the agent, when the phone may do everything on that device.
 
 ## Run a code block from an agent's reply
 <!-- id: terminals/run-code-block -->

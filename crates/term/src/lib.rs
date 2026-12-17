@@ -34,6 +34,10 @@ pub const MAX_LINES: usize = 2_000;
 /// The most bytes a transcript's text keeps, counted from the end.
 pub const MAX_BYTES: usize = 512 * 1024;
 
+/// The most bytes of a program's lines [`Emulator::so_far`] gives, counted
+/// from the end.
+pub const MAX_SO_FAR: usize = 256 * 1024;
+
 /// Shown after a prompt line when you sent input while the terminal hid
 /// what you typed.
 pub const SECRET_SENT: &str = " 🔒 sent";
@@ -69,6 +73,14 @@ pub trait Emulator: Send {
     /// The lines so far. Ask once the program has ended: a program still on
     /// the alternate screen is taken off it, back to the normal screen.
     fn transcript(&mut self) -> Transcript;
+    /// The lines so far as plain text, from a program that may still run,
+    /// which changes nothing. While the program shows the alternate screen,
+    /// they're what that screen shows.
+    fn so_far(&self) -> Transcript;
+    /// A second terminal as this one stands, to feed output this one must
+    /// not take yet. What it isn't told of is the scroll region and the
+    /// screen under the alternate one, which a program sets again.
+    fn copy(&self) -> Box<dyn Emulator>;
     /// The answers to what the program asked its terminal since the last
     /// call, in order, for the program to read: the cursor's place, the
     /// terminal's status, its kind and its size in cells. Anything else it
@@ -83,6 +95,18 @@ pub trait Emulator: Send {
 /// [`Emulator::answers`]. A program that floods its terminal with questions
 /// gets no more.
 pub const MAX_ANSWERS: usize = 4 * 1024;
+
+/// A transcript's `text` without its styles.
+pub fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('\x1b') {
+        out.push_str(&rest[..at]);
+        rest = rest[at..].find('m').map_or("", |end| &rest[at + end + 1..]);
+    }
+    out.push_str(rest);
+    out
+}
 
 /// The emulator a `!` run uses, `cols` by `rows` cells, which keeps every
 /// line for its transcript.

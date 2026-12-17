@@ -148,6 +148,10 @@ pub struct Held {
     /// ends, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fresh: Vec<FreshRun>,
+    /// The commands you ran that the agent waits on, in the order it named
+    /// them. Each wakes it once when it ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub awaits: Vec<super::commands::Awaited>,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -231,6 +235,7 @@ impl Held {
             epoch: 0,
             left: None,
             fresh: Vec::new(),
+            awaits: Vec::new(),
         }
     }
 

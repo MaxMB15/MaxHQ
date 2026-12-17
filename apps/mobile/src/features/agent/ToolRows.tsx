@@ -10,14 +10,15 @@
 // row, whose own tap opens its changes. A claude.ai page a Claude agent
 // published or read opens in the browser from the arrow at its row's end.
 // A command you ran with `!` gets a row too, saying whether it waits for you
-// or how it ended, with its output once it ended.
+// or how it ended, with its output once it ended. Once your message took it
+// along, the row also says when the agent waits on it, and keeps it private.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { ComponentType, ReactNode } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { agentToolLine, agentToolOf, viewNames } from "@maxhq/shared/agent-view/agent-tools";
@@ -49,6 +50,12 @@ import type {
 } from "@maxhq/shared/bindings";
 
 import { endedText } from "@maxhq/shared/terminal/ended";
+import {
+	awaitedLabel,
+	runSwitches,
+	shareCommand,
+	supportsFollowing,
+} from "@maxhq/shared/terminal/follow";
 import { handoffOf, handoffPhoneText } from "@maxhq/shared/terminal/handoff";
 import { runStatus } from "@maxhq/shared/terminal/output";
 import { terminalById, waitsForYou } from "@maxhq/shared/terminal/select";
@@ -56,9 +63,10 @@ import { editPath } from "@maxhq/shared/timeline/diff";
 import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
+import { useServices, useView } from "../../services";
 import { color, font, radius, size, TOUCH } from "../../theme";
 import { AnsiText } from "../../ui/AnsiText";
+import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Dot";
 import { Elapsed } from "../../ui/Elapsed";
 import {
@@ -84,6 +92,7 @@ import {
 } from "../../ui/glyphs";
 import { PictureThumbs } from "../../ui/Picture";
 import { computerWordingNow } from "../macs/wording";
+import { useLetsPhone } from "../phone/everything";
 import { fileRoute } from "../viewer/file";
 import { useFeedOrigin } from "../visuals/feed-origin";
 import { visualOfItem } from "../visuals/visual";
@@ -391,6 +400,48 @@ export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 };
 
 /**
+ * Under a command your message took along: that the agent waits on it, and a
+ * button that keeps it private or shares it again, when its device takes
+ * that from this phone.
+ */
+const RunFollow = ({ item, running }: { item: ItemOf<"user_run">; running: boolean }) => {
+	const { t } = useI18n();
+	const { agent } = useFeed();
+	const { source } = useServices();
+	const follows = useView((s) => supportsFollowing(s.view, item.device));
+	const lets = useLetsPhone(item.device);
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
+	const awaited = running && item.awaited === true;
+	const switches = lets && runSwitches(item, follows);
+	if (!awaited && !switches) return null;
+
+	const toggle = async () => {
+		setBusy(true);
+		setFailure(await shareCommand(source, agent, item.id, { id: 0, private: item.private }));
+		setBusy(false);
+	};
+	return (
+		<View style={styles.follow}>
+			{awaited ? <Text style={styles.followText}>{awaitedLabel()}</Text> : null}
+			{switches ? (
+				<Button
+					label={item.private ? t("Share with the agent") : t("Keep private")}
+					small
+					disabled={busy}
+					onPress={() => void toggle()}
+				/>
+			) : null}
+			{failure !== null ? (
+				<Text style={styles.failed} accessibilityRole="alert">
+					{failure}
+				</Text>
+			) : null}
+		</View>
+	);
+};
+
+/**
  * A command you ran with `!`: how long it has run, that it waits for you,
  * or how it ended, with its output when opened once it ended. A program
  * that takes the whole screen, or reads keys one at a time, says to open
@@ -401,11 +452,12 @@ export const UserRunRow = ({ item }: { item: ItemOf<"user_run"> }) => {
 	const terminal = useView((s) => terminalById(s.view, item.terminal));
 	const [open, setOpen] = useFold(`open:${item.id}`, item.id);
 	const status = runStatus(terminal, item) ?? item.process;
+	const running = status.state === "running";
 	const waits = terminal !== undefined && waitsForYou(terminal);
-	const handoff = handoffOf(status.state === "running", terminal);
+	const handoff = handoffOf(running, terminal);
 	const ended = status.state === "exited" ? status : null;
 	const failed = ended !== null && ended.stopped !== true && ended.code !== 0;
-	return (
+	const row = (
 		<ToolRow
 			icon={Terminal}
 			verb={t("You ran")}
@@ -422,7 +474,7 @@ export const UserRunRow = ({ item }: { item: ItemOf<"user_run"> }) => {
 				) : null
 			}
 			since={terminal?.started_at ?? item.started_at}
-			running={status.state === "running" && !waits && handoff === null}
+			running={running && !waits && handoff === null}
 			open={ended ? open : undefined}
 			onToggle={() => setOpen(!open)}
 		>
@@ -433,6 +485,12 @@ export const UserRunRow = ({ item }: { item: ItemOf<"user_run"> }) => {
 				truncated={item.output_truncated}
 			/>
 		</ToolRow>
+	);
+	return (
+		<View style={styles.step}>
+			{row}
+			{running || open ? <RunFollow item={item} running={running} /> : null}
+		</View>
 	);
 };
 
@@ -816,6 +874,8 @@ const styles = StyleSheet.create({
 	clock: { color: color.busyText },
 	failed: { color: color.errorText },
 	indent: { marginLeft: 28 },
+	follow: { marginLeft: 28, alignItems: "flex-start", gap: 6 },
+	followText: { color: color.mutedForeground, fontSize: size.tiny },
 	detail: {
 		marginLeft: 28,
 		overflow: "hidden",

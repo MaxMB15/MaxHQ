@@ -2248,5 +2248,8 @@
 	"In the conversation": "In the conversation",
 	"Files a turn edited": "Files a turn edited",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.",
-	"the edited files setting": "the edited files setting"
+	"the edited files setting": "the edited files setting",
+	"Couldn't change who sees the command.": "Couldn't change who sees the command.",
+	"Couldn't change who sees the command. {{reason}}.": "Couldn't change who sees the command. {{reason}}.",
+	"The agent is waiting on this": "The agent is waiting on this"
 }

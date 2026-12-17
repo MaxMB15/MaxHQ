@@ -17,7 +17,7 @@ use tokio::time::Instant;
 
 use super::marks::Mark;
 use super::wire::{self, FromHolder, ToHolder, Typed};
-use super::{TermExit, TermHello, TermModes};
+use super::{TermExit, TermHello, TermLook, TermModes};
 use crate::files::{self, HolderFile, EXIT, HOLDER, LOCK};
 
 /// How long to wait for a holder that's starting.
@@ -90,6 +90,9 @@ pub enum TermEvent {
         /// What it marks.
         mark: Mark,
     },
+    /// What a `!` run shows so far, for a connection that asked with
+    /// [`TermControl::look`].
+    Look(TermLook),
     /// The program ended.
     Exit(TermExit),
 }
@@ -141,6 +144,13 @@ impl TermControl {
     /// closes the connection at it.
     pub fn stop_command(&self) -> bool {
         self.send(ToHolder::StopCommand)
+    }
+
+    /// Asks what a `!` run shows so far, which comes as
+    /// [`TermEvent::Look`]. Send it only to a holder whose hello says it
+    /// looks: one from before closes the connection at it.
+    pub fn look(&self) -> bool {
+        self.send(ToHolder::Look)
     }
 
     /// Tells the holder its exit is safe with `maxd`, so it deletes its
@@ -292,6 +302,7 @@ async fn read_holder(mut read: BufReader<ReadHalf>, events: mpsc::Sender<TermEve
             FromHolder::Title { title } => TermEvent::Title(title),
             FromHolder::Cwd { cwd } => TermEvent::Cwd(cwd),
             FromHolder::Mark { offset, at, mark } => TermEvent::Mark { offset, at, mark },
+            FromHolder::Look(look) => TermEvent::Look(look),
             FromHolder::Exit(exit) => TermEvent::Exit(exit),
             FromHolder::Hello(_) | FromHolder::Refused { .. } => continue,
         };

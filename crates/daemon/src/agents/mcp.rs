@@ -390,11 +390,13 @@ mod tests {
     }
 
     #[test]
-    fn an_agents_own_key_lists_request_action_and_an_access_key_doesnt() {
+    fn an_agents_own_key_lists_what_goes_between_you_and_it_and_an_access_key_doesnt() {
         assert!(is_session_key(Path::new("/data/keys/agents/a.key")));
         assert!(!is_session_key(Path::new("/data/keys/ci-bot.key")));
-        assert!(key_tools(true).contains(&Tool::RequestAction));
-        assert!(!key_tools(false).contains(&Tool::RequestAction));
+        for tool in [Tool::RequestAction, Tool::ReadCommand, Tool::WaitOn] {
+            assert!(key_tools(true).contains(&tool), "{tool:?}");
+            assert!(!key_tools(false).contains(&tool), "{tool:?}");
+        }
     }
 
     #[tokio::test]

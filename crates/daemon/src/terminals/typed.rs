@@ -136,10 +136,11 @@ impl Terminals {
             done: false,
             exit: None,
             typed: true,
+            secrets: Vec::new(),
         };
         session.current = Some(block.clone());
-        let (secrets, secrets_rx) = mpsc::unbounded_channel();
-        open.block = Some((block.id, secrets));
+        let (asks, asks_rx) = mpsc::unbounded_channel();
+        open.block = Some((block.id, asks));
         open.stopped_at = None;
         let agent = open.note.agent;
         // The manager hears of the block before anything about it.
@@ -161,12 +162,13 @@ impl Terminals {
                 output_truncated: false,
                 secret_prompts: 0,
                 start: Some(offset),
+                awaited: false,
             },
         });
         let (cols, rows) = (open.entity.cols, open.entity.rows);
         tokio::spawn(
             self.clone()
-                .follow_block(terminal, agent, block, secrets_rx, cols, rows),
+                .follow_block(terminal, agent, block, asks_rx, cols, rows),
         );
         true
     }
