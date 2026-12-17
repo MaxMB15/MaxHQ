@@ -68,7 +68,7 @@ impl Repo {
     }
 
     /// Every file under `.git` with its bytes, which a read must not change.
-    fn insides(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+    pub(crate) fn insides(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut found = BTreeMap::new();
         let mut folders = vec![self.root.join(".git")];
         while let Some(folder) = folders.pop() {
@@ -520,20 +520,20 @@ fn what_a_guest_sends_is_checked() {
 
 /// The planted programs are shell scripts, so these run on Unix.
 #[cfg(unix)]
-mod planted {
+pub(crate) mod planted {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
 
     /// A script that leaves a file behind when it runs, and passes on what
     /// it's given.
-    struct Planted {
-        script: PathBuf,
+    pub(crate) struct Planted {
+        pub(crate) script: PathBuf,
         ran: PathBuf,
     }
 
     impl Planted {
-        fn new(repo: &Repo, name: &str) -> Self {
+        pub(crate) fn new(repo: &Repo, name: &str) -> Self {
             let script = repo.temp.path().join(name);
             let ran = repo.temp.path().join(format!("{name}.ran"));
             fs::write(
@@ -545,12 +545,22 @@ mod planted {
             Self { script, ran }
         }
 
-        fn path(&self) -> &str {
+        pub(crate) fn path(&self) -> &str {
             self.script.to_str().unwrap()
         }
 
-        fn ran(&self) -> bool {
+        pub(crate) fn ran(&self) -> bool {
             self.ran.exists()
+        }
+
+        /// Has it say nothing back, for a place where git would go on
+        /// talking with a program that repeats what it hears.
+        pub(crate) fn mute(&self) {
+            fs::write(
+                &self.script,
+                format!("#!/bin/sh\ntouch '{}'\n", self.ran.display()),
+            )
+            .unwrap();
         }
     }
 

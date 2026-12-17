@@ -77,6 +77,23 @@ impl FileType {
     }
 }
 
+/// What a file looks like from outside. Writing to it changes at least one
+/// part, so a file whose stamp is as it was holds what it held, unless it
+/// was written within the same tick of the disk's clock as it was looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Stamp {
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it was last written, in nanoseconds since 1970.
+    pub modified: i64,
+    /// When anything about it last changed, its mode and name included, which
+    /// no program can set back. Windows gives when it was made in its place.
+    pub changed: i64,
+    /// Which file it is on its disk, so one swapped in under the same name
+    /// differs.
+    pub file: u64,
+}
+
 /// An open folder that operations stay inside.
 #[derive(Debug)]
 pub struct Dir {
@@ -151,14 +168,14 @@ impl Dir {
 
     /// Opens the file `name` here to read, refusing a link. A pipe in its
     /// place opens without waiting for a writer.
-    pub fn read_file(&self, name: &str) -> io::Result<File> {
-        imp::read_file(&self.handle, OsStr::new(name))
+    pub fn read_file(&self, name: impl AsRef<OsStr>) -> io::Result<File> {
+        imp::read_file(&self.handle, name.as_ref())
     }
 
     /// Opens the regular file `name` here to read. A link or anything else
     /// that isn't a regular file is refused, and a pipe can't block the
     /// open.
-    pub fn read_regular(&self, name: &str) -> io::Result<File> {
+    pub fn read_regular(&self, name: impl AsRef<OsStr>) -> io::Result<File> {
         regular(self.read_file(name)?)
     }
 
@@ -175,13 +192,13 @@ impl Dir {
     }
 
     /// Where the link `name` here points.
-    pub fn read_link(&self, name: &str) -> io::Result<OsString> {
-        imp::read_link(&self.handle, OsStr::new(name))
+    pub fn read_link(&self, name: impl AsRef<OsStr>) -> io::Result<OsString> {
+        imp::read_link(&self.handle, name.as_ref())
     }
 
     /// The metadata of `name` here, without following a link.
-    pub fn stat(&self, name: &str) -> io::Result<Stat> {
-        imp::stat(&self.handle, OsStr::new(name))
+    pub fn stat(&self, name: impl AsRef<OsStr>) -> io::Result<Stat> {
+        imp::stat(&self.handle, name.as_ref())
     }
 
     /// Renames `from` to `to`, both in this folder, replacing what's at
@@ -272,9 +289,10 @@ impl Dir {
         imp::space(&self.handle)
     }
 
-    /// The stat of `name` here, `None` when it's missing.
-    fn found(&self, name: &str) -> io::Result<Option<Stat>> {
-        match imp::stat(&self.handle, OsStr::new(name)) {
+    /// The metadata of `name` here as [`Dir::stat`] gives it, `None` when
+    /// it's missing.
+    pub fn found(&self, name: impl AsRef<OsStr>) -> io::Result<Option<Stat>> {
+        match imp::stat(&self.handle, name.as_ref()) {
             Ok(stat) => Ok(Some(stat)),
             Err(err) if imp::missing(&err) => Ok(None),
             Err(err) => Err(err),
@@ -296,7 +314,7 @@ impl Dir {
     }
 
     /// Opens the folder `name` here, refusing a link.
-    pub(crate) fn subdir(&self, name: &OsStr) -> io::Result<Dir> {
+    pub fn subdir(&self, name: &OsStr) -> io::Result<Dir> {
         Ok(Dir {
             handle: imp::open_dir_at(&self.handle, name)?,
         })

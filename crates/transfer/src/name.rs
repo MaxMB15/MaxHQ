@@ -98,7 +98,7 @@ pub fn skipped(name: &str) -> bool {
 /// The name as a Mac disk compares it: APFS and HFS+ ignore case, APFS folds
 /// `\u{17f}` to `s` and the two `st` ligatures to `st`, and HFS+ ignores the
 /// invisible characters listed here. The result is only good for comparing.
-pub(crate) fn folded(name: &str) -> String {
+pub fn folded(name: &str) -> String {
     let mut folded = String::with_capacity(name.len());
     for c in name.chars() {
         match c {

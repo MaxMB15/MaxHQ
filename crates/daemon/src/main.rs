@@ -49,6 +49,9 @@ mod app_keys;
 mod agent_device;
 mod agents;
 mod changes;
+// Nothing saves a checkout's files yet.
+#[allow(dead_code, unused_imports)]
+mod checkout;
 mod clone;
 mod codesign;
 mod db;
@@ -100,6 +103,9 @@ mod push;
 mod recipe;
 mod reset_notice;
 mod run_gates;
+// Nothing saves a checkout's files yet.
+#[allow(dead_code, unused_imports)]
+mod saves;
 mod search;
 // XH's and XI's secret store. Nothing reads ChatGPT sign-ins from it
 // before XI's Codex broker.

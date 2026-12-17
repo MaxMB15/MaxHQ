@@ -69,9 +69,11 @@ const DIFF: &[&str] = &[
 ];
 
 /// Where a checkout keeps what a read needs.
-pub(super) struct Tree {
+pub(crate) struct Tree {
     /// Its top folder.
-    pub(super) root: PathBuf,
+    pub(crate) root: PathBuf,
+    /// The folder all of its repository's worktrees share.
+    pub(crate) common: PathBuf,
     index: PathBuf,
     objects: PathBuf,
 }
@@ -98,14 +100,14 @@ pub(super) struct Patch {
 }
 
 /// Git in one checkout, until the read's deadline.
-pub(super) struct Git<'a> {
+pub(crate) struct Git<'a> {
     dir: PathBuf,
     user: Option<&'a RunAs>,
     until: Instant,
 }
 
 impl<'a> Git<'a> {
-    pub(super) fn new(dir: &Path, user: Option<&'a RunAs>, until: Instant) -> Self {
+    pub(crate) fn new(dir: &Path, user: Option<&'a RunAs>, until: Instant) -> Self {
         Self {
             dir: dir.to_owned(),
             user,
@@ -114,7 +116,7 @@ impl<'a> Git<'a> {
     }
 
     /// The same, in another folder.
-    pub(super) fn at(&self, dir: &Path) -> Self {
+    pub(crate) fn at(&self, dir: &Path) -> Self {
         Self::new(dir, self.user, self.until)
     }
 
@@ -198,11 +200,12 @@ impl<'a> Git<'a> {
 
     /// Where the checkout's parts are. None in a repository with no files
     /// checked out.
-    pub(super) fn tree(&self) -> Result<Option<Tree>, String> {
+    pub(crate) fn tree(&self) -> Result<Option<Tree>, String> {
         let args = [
             "rev-parse",
             "--path-format=absolute",
             "--show-toplevel",
+            "--git-common-dir",
             "--git-path",
             "index",
             "--git-path",
@@ -212,20 +215,21 @@ impl<'a> Git<'a> {
             return Ok(None);
         };
         let lines: Vec<&str> = printed.lines().collect();
-        let [root, index, objects] = lines[..] else {
+        let [root, common, index, objects] = lines[..] else {
             return Err("the checkout's path has a line break in it".to_owned());
         };
         Ok(Some(Tree {
             // Git writes "/" on every system, and a Windows device writes its
             // own paths with "\\", which putting the parts together again does.
             root: Path::new(root).components().collect(),
+            common: Path::new(common).components().collect(),
             index: PathBuf::from(index),
             objects: PathBuf::from(objects),
         }))
     }
 
     /// The commit `name` stands for.
-    pub(super) fn commit(&self, name: &str) -> Result<Option<String>, String> {
+    pub(crate) fn commit(&self, name: &str) -> Result<Option<String>, String> {
         let name = format!("{name}^{{commit}}");
         self.maybe([
             "rev-parse",
@@ -353,19 +357,41 @@ impl<'a> Git<'a> {
         Ok(count.and_then(|n| n.parse().ok()).unwrap_or(0))
     }
 
-    /// The new files git doesn't track and doesn't ignore. A repository
-    /// told not to look for them, as one over a home folder often is, has
-    /// none, and neither has one over the whole home folder, where looking
-    /// would go through every app's data.
-    pub(super) fn untracked(&self, root: &Path) -> Result<Untracked, String> {
-        let none = Untracked {
-            paths: HashSet::new(),
-            left_out: 0,
-        };
+    /// Whether to look for new files. A repository told not to, as one over
+    /// a home folder often is, gets no look, and neither does one over the
+    /// whole home folder, where looking would go through every app's data.
+    fn looks_for_new(&self, root: &Path) -> Result<bool, String> {
         let look = self.maybe(["config", "--get", "status.showUntrackedFiles"])?;
         let home = std::env::home_dir().is_some_and(|home| home == root);
-        if home || matches!(look.as_deref(), Some("no" | "false")) {
-            return Ok(none);
+        Ok(!home && !matches!(look.as_deref(), Some("no" | "false")))
+    }
+
+    /// The files git tracks and the new ones it doesn't ignore, each ended
+    /// by a NUL, in no order and some twice. None when their names take more
+    /// than `limit` bytes.
+    pub(crate) fn present(&self, root: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
+        let mut command = self.command(["ls-files", "--cached", "-z"]);
+        if self.looks_for_new(root)? {
+            command.args(["--others", "--exclude-standard"]);
+        }
+        let ran = self.ran(command, None, limit)?;
+        if ran.over {
+            return Ok(None);
+        }
+        if !ran.ok {
+            return Err(words(&ran.stderr));
+        }
+        Ok(Some(ran.stdout))
+    }
+
+    /// The new files git doesn't track and doesn't ignore, when it looks for
+    /// them at all.
+    pub(super) fn untracked(&self, root: &Path) -> Result<Untracked, String> {
+        if !self.looks_for_new(root)? {
+            return Ok(Untracked {
+                paths: HashSet::new(),
+                left_out: 0,
+            });
         }
         let args = ["ls-files", "--others", "--exclude-standard", "-z"];
         let listed = self.must(self.command(args), None)?;
@@ -462,7 +488,7 @@ impl<'a> Git<'a> {
 }
 
 /// Git's words for what went wrong, on one line.
-fn words(stderr: &str) -> String {
+pub(crate) fn words(stderr: &str) -> String {
     let said: String = stderr
         .lines()
         .next()

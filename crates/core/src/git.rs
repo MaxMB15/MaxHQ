@@ -54,6 +54,13 @@ pub fn head_branch(root: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The folder that the repository of the checkout at `root` shares between
+/// its worktrees, with no links in its path. None when `root` isn't the top
+/// of a checkout.
+pub fn shared_dir(root: &Path) -> Option<PathBuf> {
+    fs_ext::canonicalize(common_dir(&root.join(".git"), root)?).ok()
+}
+
 /// The main checkout behind the linked worktree at `root`, or none when
 /// `root` is a main checkout or no checkout at all.
 pub fn main_checkout(root: &Path) -> Option<PathBuf> {
@@ -61,7 +68,7 @@ pub fn main_checkout(root: &Path) -> Option<PathBuf> {
     if fs::metadata(&dot_git).ok()?.is_dir() {
         return None;
     }
-    let common = fs_ext::canonicalize(common_dir(&dot_git, root)?).ok()?;
+    let common = shared_dir(root)?;
     if common.file_name()? != ".git" {
         return None;
     }

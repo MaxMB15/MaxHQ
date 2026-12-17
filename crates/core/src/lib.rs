@@ -44,6 +44,7 @@ pub mod pulls;
 pub mod quote_span;
 pub mod release;
 pub mod schedule;
+pub mod secret_names;
 pub mod service;
 pub mod shell;
 pub mod skills;

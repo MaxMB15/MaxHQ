@@ -302,6 +302,17 @@ pub fn migrations() -> Migrations<'static> {
              to_device TEXT NOT NULL, at INTEGER NOT NULL, \
              PRIMARY KEY (device, agent, to_device));",
         ),
+        // Each agent's turns with the files saved before and after them,
+        // which `crate::saves` reads and writes. A row goes with its agent,
+        // once it's older than the device's settings keep, when the saved
+        // files outgrow their limit, or when you delete them all.
+        M::up(
+            "CREATE TABLE turn_saves (agent TEXT NOT NULL, turn TEXT NOT NULL, \
+             at INTEGER NOT NULL, store TEXT, before_save TEXT, after_save TEXT, \
+             record TEXT NOT NULL, PRIMARY KEY (agent, turn)); \
+             CREATE INDEX turn_saves_by_at ON turn_saves (at); \
+             CREATE INDEX turn_saves_by_store ON turn_saves (store);",
+        ),
     ])
 }
 
