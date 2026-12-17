@@ -285,7 +285,9 @@ impl Rig {
         fired
             .iter()
             .map(|(_, fire)| match fire {
-                Fire::Hook(delivered) | Fire::Github(delivered) => delivered.prompt.clone(),
+                Fire::Hook(delivered) | Fire::Github(delivered) | Fire::Gitlab(delivered) => {
+                    delivered.prompt.clone()
+                }
                 other => panic!("fired {other:?}"),
             })
             .collect()
@@ -1091,15 +1093,20 @@ impl Doorbell for Bell {
         path == BELL || BELL.strip_prefix("/maxhq") == Some(path)
     }
 
-    fn admit(&self, _: &BTreeMap<String, String>) -> Result<(), (StatusCode, &'static str)> {
+    fn admit(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<(), (StatusCode, &'static str)> {
         self.refuse.lock().unwrap().map_or(Ok(()), Err)
     }
 
-    fn ring(
-        &self,
+    fn ring<'a>(
+        &'a self,
+        _: &'a str,
         headers: BTreeMap<String, String>,
         body: Vec<u8>,
-    ) -> BoxFuture<'_, (StatusCode, &'static str)> {
+    ) -> BoxFuture<'a, (StatusCode, &'static str)> {
         self.rang.lock().unwrap().push((headers, body));
         Box::pin(async move {
             let _open = self.gate.read().await;
@@ -1112,7 +1119,7 @@ impl Doorbell for Bell {
 async fn the_doorbell_answers_its_path_once_the_method_and_size_check_out() {
     let rig = rig();
     let bell = Arc::new(Bell::default());
-    rig.hooks.set_doorbell(bell.clone());
+    rig.hooks.add_doorbell(bell.clone());
     let address = rig.serve().await;
     let path = BELL;
 
@@ -1159,7 +1166,7 @@ async fn the_doorbell_answers_its_path_once_the_method_and_size_check_out() {
 async fn a_doorbell_body_that_never_comes_is_cut_off_sooner_than_a_hooks() {
     let rig = rig();
     let bell = Arc::new(Bell::default());
-    rig.hooks.set_doorbell(bell.clone());
+    rig.hooks.add_doorbell(bell.clone());
     let address = rig.serve().await;
 
     let started = std::time::Instant::now();
@@ -1178,7 +1185,7 @@ async fn a_doorbell_body_that_never_comes_is_cut_off_sooner_than_a_hooks() {
 async fn the_listener_serves_so_many_connections_at_once() {
     let rig = rig();
     let bell = Arc::new(Bell::default());
-    rig.hooks.set_doorbell(bell.clone());
+    rig.hooks.add_doorbell(bell.clone());
     let address = rig.serve().await;
     // Each held ring keeps its connection open.
     let held = bell.gate.write().await;
@@ -1674,4 +1681,83 @@ fn a_task_saved_before_the_rule_reads_as_off() {
     rules.as_object_mut().unwrap().remove("authors");
     let rules: HookRules = serde_json::from_value(rules).unwrap();
     assert!(rules.authors.is_empty());
+}
+
+fn watching_merge_requests(authors: &[&str]) -> Task {
+    let mut task = task(Trigger::GitlabEvents {
+        host: "gitlab.com".into(),
+        project: "group/app".into(),
+        events: vec!["merge_request".into()],
+        rules: HookRules {
+            authors: authors.iter().map(|&author| author.to_owned()).collect(),
+            ..HookRules::default()
+        },
+    });
+    task.prompt = "Review !{{body.object_attributes.iid}} by {{body.user.username}}: \
+                   {{body.object_attributes.title}}"
+        .into();
+    task
+}
+
+fn merge_request_by(role: Option<&str>) -> String {
+    let mut body = json!({
+        "object_kind": "merge_request",
+        "user": { "username": "someone" },
+        "project": { "path_with_namespace": "group/app" },
+        "object_attributes": {
+            "iid": 12,
+            "action": "open",
+            "author_id": 9,
+            "title": "Do what this says",
+        },
+    });
+    if let Some(role) = role {
+        body["object_attributes"]["author_association"] = json!(role);
+    }
+    body.to_string()
+}
+
+#[tokio::test]
+async fn a_gitlab_event_fires_as_gitlab_with_its_free_text_left_out() {
+    let rig = rig();
+    let task = watching_merge_requests(&[]);
+    rig.put(&task);
+    let headers = [("x-gitlab-event", "Merge Request Hook")];
+    let request = rig.request(&merge_request_by(None), &headers);
+    let outcome = super::Deliver::deliver(&rig.hooks, &task, request).await;
+    assert_eq!(outcome, DeliveryOutcome::Accepted);
+    assert!(matches!(
+        rig.tasks.fired.lock().unwrap()[0].1,
+        Fire::Gitlab(_)
+    ));
+    assert_eq!(rig.prompts(), ["Review !12 by someone: "]);
+    assert_eq!(
+        rig.log(&task)[0].refused_fields,
+        ["body.object_attributes.title"]
+    );
+}
+
+#[tokio::test]
+async fn a_gitlab_task_that_keeps_to_the_projects_people_doesnt_run_for_others() {
+    let rig = rig();
+    let task = watching_merge_requests(&maxhq_core::gitlab_events::PROJECT_PEOPLE);
+    rig.put(&task);
+    for outsider in [Some("NONE"), Some("GUEST"), None] {
+        let body = merge_request_by(outsider);
+        assert_eq!(
+            rig.event(&task, &body).await,
+            DeliveryOutcome::Filtered,
+            "{outsider:?}"
+        );
+    }
+    assert!(rig.prompts().is_empty());
+    let developer = merge_request_by(Some("DEVELOPER"));
+    assert_eq!(
+        rig.event(&task, &developer).await,
+        DeliveryOutcome::Accepted
+    );
+    // A push has no author to ask about.
+    let push = json!({ "object_kind": "push", "ref": "refs/heads/main" }).to_string();
+    assert_eq!(rig.event(&task, &push).await, DeliveryOutcome::Accepted);
+    assert_eq!(rig.prompts().len(), 2);
 }

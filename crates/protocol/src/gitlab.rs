@@ -86,6 +86,16 @@ pub struct GitlabSettings {
     /// Requests of each minute the watcher leaves for you.
     #[serde(default = "default_reserve_minute")]
     pub reserve_minute: u16,
+    /// Minutes between checks of a project a GitLab events task watches,
+    /// while no webhook of this device's delivers there. Since
+    /// [`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.
+    #[serde(default = "default_events_minutes")]
+    pub events_minutes: u16,
+    /// Minutes between checks of such a project while its webhook
+    /// delivers, which only back the webhook up. Since
+    /// [`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.
+    #[serde(default = "default_backstop_minutes")]
+    pub backstop_minutes: u16,
 }
 
 /// The default minutes between reads of a project's open list.
@@ -99,6 +109,12 @@ pub const DEFAULT_QUIET_MINUTES: u16 = 10;
 pub const DEFAULT_RESERVE_HOUR: u16 = 1_000;
 /// The default requests of each minute left for you.
 pub const DEFAULT_RESERVE_MINUTE: u16 = 20;
+/// The default minutes between checks for a GitLab events task's events:
+/// twice GitHub's, since GitLab counts every request.
+pub const DEFAULT_EVENTS_MINUTES: u16 = 2;
+/// The default minutes between checks while a webhook delivers, as on
+/// GitHub.
+pub const DEFAULT_BACKSTOP_MINUTES: u16 = 15;
 /// The most minutes between reads.
 pub const MAX_MINUTES: u16 = 120;
 /// The most requests of an hour left for you: gitlab.com's whole hour.
@@ -126,6 +142,14 @@ fn default_reserve_minute() -> u16 {
     DEFAULT_RESERVE_MINUTE
 }
 
+fn default_events_minutes() -> u16 {
+    DEFAULT_EVENTS_MINUTES
+}
+
+fn default_backstop_minutes() -> u16 {
+    DEFAULT_BACKSTOP_MINUTES
+}
+
 impl Default for GitlabSettings {
     fn default() -> Self {
         Self {
@@ -134,6 +158,8 @@ impl Default for GitlabSettings {
             quiet_minutes: DEFAULT_QUIET_MINUTES,
             reserve_hour: DEFAULT_RESERVE_HOUR,
             reserve_minute: DEFAULT_RESERVE_MINUTE,
+            events_minutes: DEFAULT_EVENTS_MINUTES,
+            backstop_minutes: DEFAULT_BACKSTOP_MINUTES,
         }
     }
 }
@@ -155,6 +181,8 @@ impl GitlabSettings {
         self.quiet_minutes = self.quiet_minutes.clamp(1, MAX_MINUTES);
         self.reserve_hour = self.reserve_hour.min(MAX_RESERVE_HOUR);
         self.reserve_minute = self.reserve_minute.min(MAX_RESERVE_MINUTE);
+        self.events_minutes = self.events_minutes.clamp(1, MAX_MINUTES);
+        self.backstop_minutes = self.backstop_minutes.clamp(1, MAX_MINUTES);
         self
     }
 }
@@ -286,6 +314,7 @@ mod tests {
         assert!(read.is_default());
         assert_eq!(read.quiet_minutes, 10);
         assert_eq!((read.reserve_hour, read.reserve_minute), (1_000, 20));
+        assert_eq!((read.events_minutes, read.backstop_minutes), (2, 15));
     }
 
     #[test]
@@ -296,12 +325,18 @@ mod tests {
             quiet_minutes: 10,
             reserve_hour: 9_000,
             reserve_minute: 200,
+            events_minutes: 0,
+            backstop_minutes: 1_000,
         }
         .in_range();
         assert_eq!(wild.list_minutes, 1);
         assert_eq!(wild.active_minutes, MAX_MINUTES);
         assert_eq!(wild.reserve_hour, MAX_RESERVE_HOUR);
         assert_eq!(wild.reserve_minute, MAX_RESERVE_MINUTE);
+        assert_eq!(
+            (wild.events_minutes, wild.backstop_minutes),
+            (1, MAX_MINUTES)
+        );
     }
 
     #[test]

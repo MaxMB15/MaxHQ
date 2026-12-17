@@ -25,6 +25,7 @@ pub mod git;
 pub mod git_items;
 pub mod github_activity;
 pub mod github_events;
+pub mod gitlab_events;
 pub mod handoff;
 pub mod hooks;
 pub mod host_spec;

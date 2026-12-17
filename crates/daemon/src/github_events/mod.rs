@@ -30,7 +30,7 @@ pub mod doorbell;
 pub mod poll;
 pub mod pollers;
 pub mod repo_hooks;
-mod seen;
+pub(crate) mod seen;
 
 /// How each watched repository's webhook stands, by [`RepoRef::key`]. A
 /// repository has an entry while this device wants a webhook on it.
@@ -69,10 +69,16 @@ pub struct Wiring<'a> {
     pub device: DeviceId,
 }
 
-/// Starts the pollers, the webhooks' keeper and their doorbell, and shows
-/// how they stand with the tasks. Without a doorbell token, which only
-/// fails when the secrets folder does, GitHub tasks only poll.
-pub fn install(wiring: Wiring<'_>) {
+/// Starts the pollers, the webhooks' keeper and their doorbell, and gives
+/// what the tasks show: why a repository can't be polled, and how its
+/// webhook stands. Without a doorbell token, which only fails when the
+/// secrets folder does, GitHub tasks only poll.
+pub fn install(
+    wiring: Wiring<'_>,
+) -> (
+    watch::Receiver<pollers::Problems>,
+    watch::Receiver<HookStates>,
+) {
     let Wiring {
         sessions,
         webhooks,
@@ -92,7 +98,7 @@ pub fn install(wiring: Wiring<'_>) {
     );
     if let Some(token) = github.doorbell_token() {
         let path = repo_hooks::path(device);
-        webhooks.set_doorbell(Arc::new(doorbell::GithubDoorbell::new(
+        webhooks.add_doorbell(Arc::new(doorbell::GithubDoorbell::new(
             path.clone(),
             &token,
             pollers.clone(),
@@ -114,8 +120,7 @@ pub fn install(wiring: Wiring<'_>) {
         };
         tokio::spawn(keeper.run());
     }
-    sessions.follow_problems(pollers.problems());
-    sessions.follow_webhooks(states.subscribe());
+    (pollers.problems(), states.subscribe())
 }
 
 /// One read of a listing.

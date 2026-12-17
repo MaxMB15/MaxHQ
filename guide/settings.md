@@ -158,10 +158,10 @@ The Projects group lists your projects, each with its checkout's folder and the 
 <!-- id: settings/scheduled-tasks -->
 <!-- covers: settings/scheduled-tasks -->
 
-Scheduled tasks opens as a view of its own, from the left column. It lists a device's tasks: prompts a device sends to an agent on a timer, on a webhook or on GitHub events. New task makes one.
+Scheduled tasks opens as a view of its own, from the left column. It lists a device's tasks: prompts a device sends to an agent on a timer, on a webhook or on GitHub or GitLab events. New task makes one.
 
 - With more than one device, the row at the top picks the device whose tasks show.
-- New task opens the form: a Name, the Prompt, When it runs (Every some minutes, At a time on chosen days, Webhook or GitHub events), and Where it goes (Sends to and Lives on).
+- New task opens the form: a Name, the Prompt, When it runs (Every some minutes, At a time on chosen days, Webhook, GitHub events or GitLab events), and Where it goes (Sends to and Lives on).
 - A webhook task has a Webhook part: Take requests turns it on or off, and Requests it takes says which requests start a run. The URL shows once, after you save.
 - Each task shows when it runs next and how it last went, with History, Run now, Edit and a switch to turn it on or off.
 - Rotate URL gives a webhook task a new URL. The current URL stops working.
@@ -385,14 +385,16 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 <!-- id: settings/gitlab-reads -->
 <!-- covers: settings/device/gitlab-reads -->
 
-The GitLab card, on the tab of a device signed in to a GitLab, sets how often its maxd reads merge requests. gitlab.com counts every request against one limit for you, your browser, glab and git over HTTPS, so these read more slowly than GitHub's.
+The GitLab card, on the tab of a device signed in to a GitLab, sets how often its maxd reads merge requests and checks for GitLab events. gitlab.com counts every request against one limit for you, your browser, glab and git over HTTPS, so these read more slowly than GitHub's.
 
 - Read open merge requests every: for each project an agent there works in. 2 minutes by default.
 - Read an active merge request every: one whose agent worked in the last half hour. 2 minutes by default.
 - Read a quiet merge request every: 10 minutes by default.
 - Leave for you each hour: requests the device never spends, 1,000 by default. Leave for you each minute: 20 by default. gitlab.com allows 5,000 an hour and 100 a minute for each person.
+- Check for events every: how often a GitLab events task's project is checked while it has no webhook of this device's. 2 minutes by default.
+- Check behind a webhook every: how often it's checked while its webhook delivers, in case one is missed. 15 minutes by default.
 - Each picks from presets or Custom…, which takes a number you type.
-- Reset to default puts all five back.
+- Reset to default puts them all back.
 
 ## GitLab containers: tokens for a GitLab project's workspaces
 

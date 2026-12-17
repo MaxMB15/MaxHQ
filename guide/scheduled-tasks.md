@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Scheduled tasks
 
-How to send a prompt to an agent on a schedule, from a webhook or on GitHub events, and how to check what each task did.
+How to send a prompt to an agent on a schedule, from a webhook or on GitHub or GitLab events, and how to check what each task did.
 
 ## Make a scheduled task
 <!-- id: scheduled-tasks/new -->
@@ -103,6 +103,23 @@ Set Runs to GitHub events to start a task when something happens in a repo, such
 5. Click Make task.
 
 The row says whether events come instantly through a webhook or the device checks every minute. Requests it takes works here too.
+
+## Run a task on GitLab events
+<!-- id: scheduled-tasks/gitlab -->
+<!-- covers: settings/scheduled-tasks -->
+
+Set Runs to GitLab events to start a task when something happens in a GitLab project, such as a new merge request or a failed pipeline. The device the task lives on must be signed in to the project's GitLab, in Settings under Accounts.
+
+1. In the task's editor, set Runs to GitLab events.
+2. Pick the GitLab project and tick the Events: Pushes, Merge requests, Comments, Issues, Pipelines, Tags and Releases.
+3. Keep "Only for the project's Developers, Maintainers and Owners" on, so outsiders can't run it.
+4. Click Make task.
+
+- When the device's webhooks take requests from elsewhere and its sign-in there may do more than read, maxd makes a webhook on the project, and events come at once. GitLab lets a Maintainer manage a project's webhooks. maxd removes the webhook when the last task on the project goes.
+- GitLab 19.1 and later sign each delivery, and maxd checks the signature. An older GitLab sends a secret token instead, which maxd checks.
+- Otherwise the device checks GitLab every 2 minutes, as the GitLab card on its tab sets. A sign-in that only reads, or glab's login, can't make the webhook, and the editor says so.
+- A pipeline runs the task each time its status changes. Add a filter on body.object_attributes.status, such as equals failed, for the ones you want.
+- GitLab has no match for GitHub's forks, stars, collaborators or wiki edits. Reviews come as a merge request's approved action, and review comments as Comments.
 
 ## Choose where a task's agent runs
 <!-- id: scheduled-tasks/where -->

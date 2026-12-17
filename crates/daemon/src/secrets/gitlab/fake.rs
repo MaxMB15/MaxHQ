@@ -8,9 +8,10 @@
 //! `glpat-test-not-a-real-token-1`, takes a pasted token it knows, and
 //! answers the REST and GraphQL reads and writes a merge request's source
 //! makes, and those of the runs that wait on you, its manual jobs and its
-//! deployments held for approval, from what the test put in its state. It
-//! makes and revokes project access tokens for containers, whose bots
-//! reach that project alone. It keeps every request it got, and can answer
+//! deployments held for approval, and a project's webhooks, from what the
+//! test put in its state. It makes and revokes project access tokens for
+//! containers, whose bots reach that project alone. It keeps every request
+//! it got, and can answer
 //! every one with 429.
 
 use std::collections::{HashMap, VecDeque};
@@ -98,6 +99,11 @@ pub struct State {
     /// The tokens whose user is a project's bot, which belongs to that
     /// project alone.
     pub bots: Vec<String>,
+    /// The project's webhooks, as made, with their secrets.
+    pub hooks: Vec<Value>,
+    /// Whether this GitLab is older than signed webhooks, so it takes no
+    /// signing secret.
+    pub unsigned_hooks: bool,
 }
 
 /// The project every token reaches: its ID and its path.
@@ -247,6 +253,8 @@ impl Default for State {
             project_tokens: true,
             made: Vec::new(),
             bots: Vec::new(),
+            hooks: Vec::new(),
+            unsigned_hooks: false,
         }
     }
 }
@@ -630,6 +638,7 @@ impl State {
             }
             ("POST", "/api/graphql") => (200, self.graphql(body)),
             (_, path) if Gates::serves(path) => self.gates.answer(method, target, scopes, body),
+            (_, path) if path.contains("/hooks") => self.project_hooks(method, path, scopes, body),
             ("GET", path) if path.ends_with("/repository/branches") => {
                 (200, json!([{ "name": "main" }, { "name": "fix" }]))
             }
@@ -712,6 +721,70 @@ impl State {
                     }
                     "approve" => (201, json!({ "approved": true })),
                     _ => (404, json!({ "message": "404 Not found" })),
+                }
+            }
+            _ => (404, json!({ "message": "404 Not found" })),
+        }
+    }
+
+    /// What the API answers about the project's webhooks, each one as
+    /// GitLab shows it: with whether it has a secret token and a signing
+    /// secret, never the secrets.
+    fn project_hooks(
+        &mut self,
+        method: &str,
+        path: &str,
+        scopes: &[&str],
+        body: &Value,
+    ) -> (u16, Value) {
+        if !scopes.is_empty() && !scopes.contains(&"api") {
+            return (403, json!({ "message": "403 Forbidden" }));
+        }
+        let shown = |hook: &Value| {
+            let mut hook = hook.clone();
+            if let Some(fields) = hook.as_object_mut() {
+                fields.remove("token");
+                fields.remove("signing_token");
+            }
+            hook
+        };
+        let id = path
+            .rsplit('/')
+            .next()
+            .and_then(|id| id.parse::<u64>().ok());
+        let signed = !self.unsigned_hooks;
+        let take = |hook: &mut Value, body: &Value| {
+            if let (Some(hook), Some(body)) = (hook.as_object_mut(), body.as_object()) {
+                for (name, value) in body {
+                    hook.insert(name.clone(), value.clone());
+                }
+            }
+            hook["token_present"] = json!(hook["token"].is_string());
+            hook["signing_token_present"] = json!(signed && hook["signing_token"].is_string());
+        };
+        match (method, id) {
+            ("GET", None) => (200, Value::Array(self.hooks.iter().map(shown).collect())),
+            ("POST", None) => {
+                let id = 100 + self.hooks.len() as u64 + self.requests.len() as u64;
+                let mut hook = json!({ "id": id, "alert_status": "executable" });
+                take(&mut hook, body);
+                self.hooks.push(hook.clone());
+                (201, shown(&hook))
+            }
+            ("PUT", Some(id)) => match self.hooks.iter_mut().find(|hook| hook["id"] == json!(id)) {
+                Some(hook) => {
+                    take(hook, body);
+                    (200, shown(hook))
+                }
+                None => (404, json!({ "message": "404 Not found" })),
+            },
+            ("DELETE", Some(id)) => {
+                let before = self.hooks.len();
+                self.hooks.retain(|hook| hook["id"] != json!(id));
+                if self.hooks.len() < before {
+                    (204, Value::Null)
+                } else {
+                    (404, json!({ "message": "404 Not found" }))
                 }
             }
             _ => (404, json!({ "message": "404 Not found" })),

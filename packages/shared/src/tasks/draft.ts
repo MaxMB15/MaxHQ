@@ -6,9 +6,9 @@
 // form's rules and the webhook limits. The draft is the task
 // editor's form; it turns into a `Task` and back. MaxHQ saves the whole task,
 // so there is no "only send changed filters" step, the target is an agent
-// or a new agent's spec instead of a project and model, GitHub events join
-// the triggers and take the same rules, and the daily cap and the free text
-// a prompt may hold are new.
+// or a new agent's spec instead of a project and model, GitHub and GitLab
+// events join the triggers and take the same rules, and the daily cap and the
+// free text a prompt may hold are new.
 
 import { t } from "../i18n";
 
@@ -16,6 +16,7 @@ import {
 	type AgentId,
 	type Filter,
 	type FilterTest,
+	GITLAB_STRUCTURAL_KEYS,
 	type HookRules,
 	STRUCTURAL_KEYS,
 	STRUCTURAL_SUFFIXES,
@@ -45,6 +46,25 @@ export const MAX_WAIT_SECS = { default: 2 * 60 * 60, max: 24 * 60 * 60 } as cons
 export const DEFAULT_HOOK_PROMPT = "Handle this webhook:\n{{body}}";
 /** The prompt a new GitHub events task starts with. */
 export const DEFAULT_GITHUB_PROMPT = "Handle this GitHub event:\n{{body}}";
+/** The prompt a new GitLab events task starts with. */
+export const DEFAULT_GITLAB_PROMPT = "Handle this GitLab event:\n{{body}}";
+
+/**
+ * The GitLab event kinds a task can watch, by GitLab's `object_kind`, in the
+ * order the editor shows them.
+ */
+export const GITLAB_KINDS = [
+	"push",
+	"merge_request",
+	"note",
+	"issue",
+	"pipeline",
+	"tag_push",
+	"release",
+] as const;
+
+/** The roles a GitLab events task with the rule on runs for. */
+export const GITLAB_PROJECT_PEOPLE = ["OWNER", "MAINTAINER", "DEVELOPER"];
 
 /** GitHub's signature, which most senders copy. */
 export const SIGNATURE_DEFAULTS = {
@@ -260,34 +280,42 @@ const lastKey = (expression: string): string =>
 		.map((segment) => segment.replace(/(\[\])+$/, ""))
 		.find((segment) => !/^\d+$/.test(segment)) ?? "";
 
-const structuralKey = (key: string): boolean =>
-	(STRUCTURAL_KEYS as readonly string[]).includes(key) ||
-	STRUCTURAL_SUFFIXES.some((end) => key.endsWith(end));
+/** The forge a task's events come from, or null for a plain webhook. */
+export type EventSource = "github" | "gitlab" | null;
+
+/** The forge the events of a task of `kind` come from. */
+export const eventsOf = (kind: TriggerKind): EventSource =>
+	kind === "github_events" ? "github" : kind === "gitlab_events" ? "gitlab" : null;
+
+const structuralKey = (key: string, events: "github" | "gitlab"): boolean =>
+	(
+		(events === "github" ? STRUCTURAL_KEYS : GITLAB_STRUCTURAL_KEYS) as readonly string[]
+	).includes(key) || STRUCTURAL_SUFFIXES.some((end) => key.endsWith(end));
 
 /**
  * Whether `expression` names free text, as `maxd` decides: all of any
- * webhook's request but a GitHub event's, and of that the whole request,
+ * webhook's request but a forge's event's, and of that the whole request,
  * all its headers or query, and any of the body but its structural keys.
- * A GitHub event's whole body fills in its structural parts.
+ * A forge's event's whole body fills in its structural parts.
  */
-export const isFreeText = (expression: string, github: boolean): boolean => {
-	if (!github) return true;
+export const isFreeText = (expression: string, events: EventSource): boolean => {
+	if (!events) return true;
 	const dot = expression.indexOf(".");
 	if (dot < 0) return expression !== "body";
 	const head = expression.slice(0, dot);
 	if (head === "headers" || head === "query") return false;
-	if (head === "body") return !structuralKey(lastKey(expression));
+	if (head === "body") return !structuralKey(lastKey(expression), events);
 	return true;
 };
 
 /** The placeholders `prompt` uses, each once, in the order they come. */
-export const promptFields = (prompt: string, github: boolean): PromptField[] => {
+export const promptFields = (prompt: string, events: EventSource): PromptField[] => {
 	const seen = new Set<string>();
 	for (const match of prompt.matchAll(PLACEHOLDER)) {
 		const expression = (match[1] ?? "").trim();
 		if (expression) seen.add(expression);
 	}
-	return [...seen].map((expression) => ({ expression, free: isFreeText(expression, github) }));
+	return [...seen].map((expression) => ({ expression, free: isFreeText(expression, events) }));
 };
 
 /**
@@ -340,11 +368,17 @@ export const TRIGGER_KINDS: readonly { readonly kind: TriggerKind; readonly labe
 			return t("GitHub events");
 		},
 	},
+	{
+		kind: "gitlab_events",
+		get label() {
+			return t("GitLab events");
+		},
+	},
 ];
 
-/** Whether a task of `kind` takes requests, a webhook's or GitHub's events. */
+/** Whether a task of `kind` takes requests, a webhook's or a forge's events. */
 export const takesRequests = (kind: TriggerKind): boolean =>
-	kind === "hook" || kind === "github_events";
+	kind === "hook" || kind === "github_events" || kind === "gitlab_events";
 
 /** `set` with `item` in it, or without it when `on` is false, such as a day or an event. */
 export const toggled = <T>(set: ReadonlySet<T>, item: T, on: boolean): Set<T> => {
@@ -392,9 +426,14 @@ export type TaskDraft = {
 	 * GitHub events.
 	 */
 	readonly fields: readonly string[] | null;
-	/** Whether GitHub events run the task only for its repo's people. */
+	/**
+	 * Whether GitHub events run the task only for its repo's people, or
+	 * GitLab events only for its project's.
+	 */
 	readonly repoPeople: boolean;
 	readonly repo: string;
+	/** The GitLab project, as its host and path, such as `gitlab.com/group/app`. */
+	readonly project: string;
 	readonly events: ReadonlySet<string>;
 	readonly target: "agent" | "new";
 	/** The agent an "agent" target reaches. */
@@ -472,6 +511,7 @@ export const emptyDraft = (zone: string = localZone()): TaskDraft => ({
 	fields: [],
 	repoPeople: true,
 	repo: "",
+	project: "",
 	events: new Set(),
 	target: "new",
 	agent: null,
@@ -479,21 +519,38 @@ export const emptyDraft = (zone: string = localZone()): TaskDraft => ({
 	choices: emptyChoices(),
 });
 
+const DEFAULT_PROMPTS = [DEFAULT_HOOK_PROMPT, DEFAULT_GITHUB_PROMPT, DEFAULT_GITLAB_PROMPT];
+
 /**
  * The prompt to show when you switch triggers: the template default for a
- * webhook or GitHub events while the prompt is empty or still another
+ * webhook or a forge's events while the prompt is empty or still another
  * default.
  */
 export const promptFor = (kind: TriggerKind, prompt: string): string => {
-	if (prompt.trim() !== "" && prompt !== DEFAULT_HOOK_PROMPT && prompt !== DEFAULT_GITHUB_PROMPT)
-		return prompt;
+	if (prompt.trim() !== "" && !DEFAULT_PROMPTS.includes(prompt)) return prompt;
 	if (kind === "hook") return DEFAULT_HOOK_PROMPT;
 	if (kind === "github_events") return DEFAULT_GITHUB_PROMPT;
+	if (kind === "gitlab_events") return DEFAULT_GITLAB_PROMPT;
 	return "";
 };
 
 const rulesOf = (trigger: Trigger): HookRules | null =>
-	trigger.type === "hook" || trigger.type === "github_events" ? trigger.rules : null;
+	trigger.type === "hook" || trigger.type === "github_events" || trigger.type === "gitlab_events"
+		? trigger.rules
+		: null;
+
+/** A GitLab project's value in the draft: its host and path. */
+export const gitlabProjectValue = (host: string, path: string): string => `${host}/${path}`;
+
+/** The host and path a GitLab project's value names, or null for none. */
+export const gitlabProjectOf = (
+	value: string
+): { readonly host: string; readonly path: string } | null => {
+	const slash = value.indexOf("/");
+	if (slash <= 0) return null;
+	const path = value.slice(slash + 1);
+	return path.includes("/") ? { host: value.slice(0, slash), path } : null;
+};
 
 /** The draft for editing a saved task. */
 export const taskToDraft = (view: ViewState, task: Task, zone: string = localZone()): TaskDraft => {
@@ -539,11 +596,22 @@ export const taskToDraft = (view: ViewState, task: Task, zone: string = localZon
 		maxAge: rules?.max_age_minutes != null ? String(rules.max_age_minutes) : "",
 		dailyRuns: rules?.daily_runs != null ? String(rules.daily_runs) : "",
 		fields: rules?.fields ?? null,
-		// A saved GitHub task keeps what it has, so one from before the rule
+		// A saved forge task keeps what it has, so one from before the rule
 		// stays open to anyone. Any other task becoming one starts with it on.
-		repoPeople: trigger.type === "github_events" ? (rules?.authors ?? []).length > 0 : true,
+		repoPeople:
+			trigger.type === "github_events" || trigger.type === "gitlab_events"
+				? (rules?.authors ?? []).length > 0
+				: true,
 		repo: trigger.type === "github_events" ? trigger.repo : "",
-		events: new Set(trigger.type === "github_events" ? trigger.events : []),
+		project:
+			trigger.type === "gitlab_events"
+				? gitlabProjectValue(trigger.host, trigger.project)
+				: "",
+		events: new Set(
+			trigger.type === "github_events" || trigger.type === "gitlab_events"
+				? trigger.events
+				: []
+		),
 		target: target.type,
 		agent: target.type === "agent" ? target.agent : null,
 		fresh: target.type === "agent" && target.fresh === true,
@@ -562,9 +630,9 @@ export const taskToDraft = (view: ViewState, task: Task, zone: string = localZon
 	};
 };
 
-/** Why the webhook or GitHub events rules can't be saved, if they can't. */
+/** Why the webhook's or a forge's events rules can't be saved, if they can't. */
 export const rulesErrors = (draft: TaskDraft): string[] => {
-	if (draft.kind !== "hook" && draft.kind !== "github_events") return [];
+	if (!takesRequests(draft.kind)) return [];
 	const errors: string[] = [];
 	if (parseLimit(draft.maxAge, 1, MAX_AGE_MINUTES) === undefined)
 		errors.push(
@@ -618,7 +686,7 @@ const maxWait = (draft: TaskDraft): number | null | undefined =>
 const allowedFields = (draft: TaskDraft): string[] | null => {
 	const allowed = draft.fields;
 	if (allowed === null) return null;
-	return promptFields(draft.prompt, draft.kind === "github_events")
+	return promptFields(draft.prompt, eventsOf(draft.kind))
 		.filter((field) => field.free && allowed.includes(field.expression))
 		.map((field) => field.expression);
 };
@@ -644,6 +712,9 @@ const rulesFrom = (draft: TaskDraft): HookRules => {
 		// A task from before the list keeps having none.
 		...(fields === null ? {} : { fields }),
 		...(draft.kind === "github_events" && draft.repoPeople ? { authors: REPO_PEOPLE } : {}),
+		...(draft.kind === "gitlab_events" && draft.repoPeople
+			? { authors: GITLAB_PROJECT_PEOPLE }
+			: {}),
 	};
 };
 
@@ -692,6 +763,19 @@ const triggerFrom = (draft: TaskDraft): Trigger | string => {
 				events: [...draft.events].sort(),
 				rules: rulesFrom(draft),
 			};
+		case "gitlab_events": {
+			const project = gitlabProjectOf(draft.project);
+			if (!project) return t("Pick a project.");
+			const events = GITLAB_KINDS.filter((kind) => draft.events.has(kind));
+			if (events.length === 0) return t("Pick at least one event.");
+			return {
+				type: "gitlab_events",
+				host: project.host,
+				project: project.path,
+				events,
+				rules: rulesFrom(draft),
+			};
+		}
 	}
 };
 

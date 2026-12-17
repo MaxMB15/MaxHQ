@@ -9376,14 +9376,14 @@
           }
         },
         "tasks": {
-          "description": "Its tasks.",
+          "description": "Its tasks. One this build can't read, such as one on a forge from a\nnewer `maxd`, is left out.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Task"
           }
         },
         "webhooks": {
-          "description": "How each enabled GitHub events task hears of events. A `maxd` from\nbefore webhooks leaves this out.",
+          "description": "How each enabled GitHub or GitLab events task hears of events. A\n`maxd` from before webhooks leaves this out.",
           "type": "array",
           "default": [],
           "items": {
@@ -12145,6 +12145,22 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "backstop_minutes": {
+          "description": "Minutes between checks of such a project while its webhook\ndelivers, which only back the webhook up. Since\n[`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 15,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "events_minutes": {
+          "description": "Minutes between checks of a project a GitLab events task watches,\nwhile no webhook of this device's delivers there. Since\n[`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 2,
+          "maximum": 65535,
+          "minimum": 0
+        },
         "list_minutes": {
           "description": "Minutes between reads of a project's open merge requests.",
           "type": "integer",
@@ -12570,7 +12586,7 @@
       "type": "object",
       "properties": {
         "authors": {
-          "description": "The author associations, such as `OWNER`, that a GitHub event's author\nmust have for it to run the task. Empty lets anyone's events run it, as a\ntask from before the list does. An event with no author, such as a\npush or a star, runs either way.",
+          "description": "The author associations, such as `OWNER`, that a GitHub event's author\nmust have for it to run the task, or for a GitLab event the roles in\nthe project, such as `DEVELOPER`. Empty lets anyone's events run it,\nas a task from before the list does. An event with no author, such\nas a push or a star, runs either way.",
           "type": "array",
           "default": [],
           "items": {
@@ -20620,6 +20636,11 @@
           "description": "A GitHub event.",
           "type": "string",
           "const": "github"
+        },
+        {
+          "description": "A GitLab event. Since [`crate::message::GITLAB_EVENTS_SINCE`].",
+          "type": "string",
+          "const": "gitlab"
         }
       ]
     },
@@ -22533,7 +22554,7 @@
           "type": "string"
         },
         "next_run": {
-          "description": "When the timer fires next, set by `maxd`. None for a webhook, GitHub\nevents or a paused task.",
+          "description": "When the timer fires next, set by `maxd`. None for a webhook, a\nforge's events or a paused task.",
           "anyOf": [
             {
               "$ref": "#/$defs/Timestamp"
@@ -22548,7 +22569,7 @@
           "$ref": "#/$defs/PermissionId"
         },
         "prompt": {
-          "description": "What the run sends the agent. For a webhook or GitHub events, a\ntemplate that takes values from the request.",
+          "description": "What the run sends the agent. For a webhook or a forge's events, a\ntemplate that takes values from the request.",
           "type": "string"
         },
         "target": {
@@ -22572,7 +22593,7 @@
       ]
     },
     "TaskDelivery": {
-      "description": "One request to a webhook, or one GitHub event, and what came of it.",
+      "description": "One request to a webhook, or one event from a forge, and what came of\nit.",
       "type": "object",
       "properties": {
         "body_bytes": {
@@ -22596,7 +22617,7 @@
           ]
         },
         "id": {
-          "description": "The request, or the GitHub event's ID.",
+          "description": "The request, or the forge event's ID.",
           "type": "string"
         },
         "method": {
@@ -22733,7 +22754,7 @@
       ]
     },
     "TaskWebhook": {
-      "description": "How a GitHub events task hears of events: at once through a repository\nwebhook `maxd` made, or by polling every minute.",
+      "description": "How a GitHub or GitLab events task hears of events: at once through a\nwebhook `maxd` made on the repository or project, or by polling.",
       "type": "object",
       "properties": {
         "instant": {
@@ -25538,6 +25559,42 @@
           "required": [
             "type",
             "repo",
+            "events",
+            "rules"
+          ]
+        },
+        {
+          "description": "On events in a GitLab project, which `maxd` hears through a project\nwebhook it makes with your sign-in there, or else polls for. Since\n[`crate::message::GITLAB_EVENTS_SINCE`]; an older client never sees\none.",
+          "type": "object",
+          "properties": {
+            "events": {
+              "description": "The event kinds, as GitLab's webhooks name them in\n`object_kind`: `push`, `tag_push`, `merge_request`, `note`,\n`issue`, `pipeline` and `release`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "host": {
+              "description": "The GitLab's host, in lower case, such as `gitlab.com`.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's full path there, such as `group/sub/project`.",
+              "type": "string"
+            },
+            "rules": {
+              "description": "Which events run the task, the same way a webhook's do. Its\n`authors` are GitLab roles, such as `DEVELOPER`.",
+              "$ref": "#/$defs/HookRules"
+            },
+            "type": {
+              "type": "string",
+              "const": "gitlab_events"
+            }
+          },
+          "required": [
+            "type",
+            "host",
+            "project",
             "events",
             "rules"
           ]

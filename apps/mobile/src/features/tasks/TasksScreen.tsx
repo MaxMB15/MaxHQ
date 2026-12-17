@@ -24,6 +24,7 @@ import {
 	triggerLine,
 	webhookLine,
 } from "@maxhq/shared/tasks/format";
+import { gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
 import { deviceTasks } from "@maxhq/shared/tasks/place";
 import { deviceName } from "@maxhq/shared/view/select";
 
@@ -53,7 +54,7 @@ const TaskRow = ({
 	home: DeviceId;
 	/** Whether the device's webhooks can be reached, and where. */
 	funnel: FunnelState;
-	/** How the device's GitHub events tasks hear of events. */
+	/** How the device's GitHub and GitLab events tasks hear of events. */
 	webhooks: DeviceTasks["webhooks"];
 	/** Why the task can't run now, as its device says. */
 	problem: TaskProblem | null;
@@ -63,7 +64,8 @@ const TaskRow = ({
 	const { t } = useI18n();
 	const now = useNow(30_000);
 	const row = useTaskRow(task, home);
-	const heard = webhookLine(task, { webhooks }, now);
+	const every = useView((s) => gitlabSettingsOf(s.view, home).events_minutes);
+	const heard = webhookLine(task, { webhooks }, now, every);
 	return (
 		<View style={styles.task}>
 			<View style={styles.head}>

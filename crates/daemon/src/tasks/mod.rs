@@ -39,6 +39,8 @@ pub enum Fire {
     Hook(Delivered),
     /// New events from its GitHub repository that passed its checks.
     Github(Delivered),
+    /// New events from its GitLab project that passed its checks.
+    Gitlab(Delivered),
 }
 
 /// A webhook request or GitHub event that passed its task's checks, with

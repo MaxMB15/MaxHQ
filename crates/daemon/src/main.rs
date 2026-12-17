@@ -63,6 +63,7 @@ mod folder_trust;
 mod folders;
 mod forge;
 mod github_events;
+mod gitlab_events;
 mod guarded;
 mod guest;
 mod guestlink;
@@ -953,13 +954,23 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         let sessions = sessions.clone();
         local_models::on_run(move |account| sessions.local_run(account));
     }
-    github_events::install(github_events::Wiring {
+    let (github_problems, github_hooks) = github_events::install(github_events::Wiring {
         sessions: &sessions,
-        webhooks,
-        github: Arc::new(secrets),
+        webhooks: webhooks.clone(),
+        github: Arc::new(secrets.clone()),
         db: db.clone(),
         device: hub.device().id,
     });
+    let (gitlab_problems, gitlab_hooks) = gitlab_events::install(gitlab_events::Wiring {
+        tasks: &sessions,
+        webhooks,
+        reads: Arc::new(secrets.clone()),
+        hooks: Arc::new(secrets),
+        db: db.clone(),
+        device: hub.device().id,
+    });
+    sessions.follow_problems(gitlab_events::merged(github_problems, gitlab_problems));
+    sessions.follow_webhooks(gitlab_events::merged(github_hooks, gitlab_hooks));
 
     if let Some(agent_clis) = &agent_clis {
         let sessions = sessions.clone();

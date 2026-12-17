@@ -85,6 +85,26 @@ describe("the GitLab card on a device's tab", () => {
 		);
 	});
 
+	it("sets how often GitLab events tasks check, without a webhook and behind one", async () => {
+		const { source } = await renderMac();
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const gitlab = await card();
+		expect(
+			within(gitlab).getByRole("combobox", { name: "Check for events every, 2 minutes" })
+		).toBeInTheDocument();
+		await choose(
+			within(gitlab).getByRole("combobox", { name: /^Check behind a webhook every,/ }),
+			"30 minutes"
+		);
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(
+				expect.objectContaining({
+					gitlab: { ...DEFAULT_GITLAB_SETTINGS, backstop_minutes: 30 },
+				})
+			)
+		);
+	});
+
 	it("takes a value you type after Custom…, within what maxd keeps", async () => {
 		const { source } = await renderMac();
 		const save = vi.spyOn(source, "setDeviceSettings");

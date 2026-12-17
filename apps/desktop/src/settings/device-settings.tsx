@@ -124,7 +124,7 @@ import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
 import { deviceLive, placesOn } from "@maxhq/shared/test-hosts/place";
 import { deviceName } from "@maxhq/shared/view/select";
 import { filledContainerTokens } from "@maxhq/shared/forge/container-tokens";
-import { filledGitlabSettings } from "@maxhq/shared/forge/gitlab-settings";
+import { filledGitlabSettings, runsGitlabEvents } from "@maxhq/shared/forge/gitlab-settings";
 import { gitlabSignIns } from "@maxhq/shared/forge/sign-ins";
 import { wordingFor } from "@maxhq/shared/lib/os";
 import { TestMachines } from "@/test-hosts/device-test-hosts";
@@ -1370,6 +1370,7 @@ const Cards = ({
 					shown={filledGitlabSettings(shown.gitlab)}
 					why={why.gitlab}
 					note={noteFor("gitlab")}
+					events={runsGitlabEvents(view, device)}
 					onSave={(gitlab) => void save("gitlab", { gitlab })}
 				/>
 			) : null}

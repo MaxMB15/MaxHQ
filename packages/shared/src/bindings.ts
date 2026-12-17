@@ -24,7 +24,7 @@ export const CLI_LOGIN_SINCE = 35 as const;
 
 export const CLOUD_SERVERS_SINCE = 65 as const;
 
-export const CONTAINER_TOKENS_SINCE = 108 as const;
+export const CONTAINER_TOKENS_SINCE = 109 as const;
 
 export const CONTAINER_TOKEN_DEFAULTS = {"api":true,"rotate_hours":6,"token_days":1} as const;
 
@@ -64,9 +64,13 @@ export const FORGE_GATES_SINCE = 105 as const;
 
 export const FRESH_SESSIONS_SINCE = 64 as const;
 
-export const GITLAB_DEFAULTS = {"active_minutes":2,"list_minutes":2,"quiet_minutes":10,"reserve_hour":1000,"reserve_minute":20} as const;
+export const GITLAB_DEFAULTS = {"active_minutes":2,"backstop_minutes":15,"events_minutes":2,"list_minutes":2,"quiet_minutes":10,"reserve_hour":1000,"reserve_minute":20} as const;
+
+export const GITLAB_EVENTS_SINCE = 108 as const;
 
 export const GITLAB_SINCE = 91 as const;
+
+export const GITLAB_STRUCTURAL_KEYS = ["action","after","author_association","before","checkout_sha","confidential","detailed_merge_status","detailed_status","draft","duration","event_name","event_type","id","iid","merge_status","noteable_type","object_kind","oldrev","path_with_namespace","sha","state","status","system","total_commits_count","url","user_username","username","work_in_progress"] as const;
 
 export const INBOX_CLEAR_SINCE = 74 as const;
 
@@ -104,7 +108,7 @@ export const PIPELINE_DAYS_DEFAULT = 7 as const;
 
 export const PIPELINE_DAYS_MAX = 365 as const;
 
-export const PROTOCOL_VERSION = 108 as const;
+export const PROTOCOL_VERSION = 109 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -6833,7 +6837,10 @@ export type DeviceSettings = {
 export type DeviceTasks = {
 	/**  The device. */
 	device: DeviceId,
-	/**  Its tasks. */
+	/**
+	 *  Its tasks. One this build can't read, such as one on a forge from a
+	 *  newer `maxd`, is left out.
+	 */
 	tasks: Task[],
 	/**
 	 *  How its webhooks are reached. A `maxd` from before the choice
@@ -6853,8 +6860,8 @@ export type DeviceTasks = {
 	 */
 	problems: TaskProblem[],
 	/**
-	 *  How each enabled GitHub events task hears of events. A `maxd` from
-	 *  before webhooks leaves this out.
+	 *  How each enabled GitHub or GitLab events task hears of events. A
+	 *  `maxd` from before webhooks leaves this out.
 	 */
 	webhooks?: TaskWebhook[],
 };
@@ -7984,6 +7991,18 @@ export type GitlabSettings = {
 	reserve_hour?: number,
 	/**  Requests of each minute the watcher leaves for you. */
 	reserve_minute?: number,
+	/**
+	 *  Minutes between checks of a project a GitLab events task watches,
+	 *  while no webhook of this device's delivers there. Since
+	 *  [`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.
+	 */
+	events_minutes?: number,
+	/**
+	 *  Minutes between checks of such a project while its webhook
+	 *  delivers, which only back the webhook up. Since
+	 *  [`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.
+	 */
+	backstop_minutes?: number,
 };
 
 /**  One skill's copies that differ, for you to pick from. */
@@ -8210,9 +8229,10 @@ export type HookRules = {
 	fields?: string[] | null,
 	/**
 	 *  The author associations, such as `OWNER`, that a GitHub event's author
-	 *  must have for it to run the task. Empty lets anyone's events run it, as a
-	 *  task from before the list does. An event with no author, such as a
-	 *  push or a star, runs either way.
+	 *  must have for it to run the task, or for a GitLab event the roles in
+	 *  the project, such as `DEVELOPER`. Empty lets anyone's events run it,
+	 *  as a task from before the list does. An event with no author, such
+	 *  as a push or a star, runs either way.
 	 */
 	authors?: string[],
 };
@@ -13734,7 +13754,9 @@ export type RunCause =
 /**  A request to its webhook. */
 "hook" | 
 /**  A GitHub event. */
-"github";
+"github" | 
+/**  A GitLab event. Since [`crate::message::GITLAB_EVENTS_SINCE`]. */
+"gitlab";
 
 /**  One environment a run waits on for your review. */
 export type RunGate = {
@@ -15044,7 +15066,7 @@ export type Task = {
 	/**  The name you gave it. */
 	name: string,
 	/**
-	 *  What the run sends the agent. For a webhook or GitHub events, a
+	 *  What the run sends the agent. For a webhook or a forge's events, a
 	 *  template that takes values from the request.
 	 */
 	prompt: string,
@@ -15059,8 +15081,8 @@ export type Task = {
 	/**  Who made it. */
 	made_by: Maker,
 	/**
-	 *  When the timer fires next, set by `maxd`. None for a webhook, GitHub
-	 *  events or a paused task.
+	 *  When the timer fires next, set by `maxd`. None for a webhook, a
+	 *  forge's events or a paused task.
 	 */
 	next_run: Timestamp | null,
 	/**  How the last run went, set by `maxd`. */
@@ -15081,9 +15103,12 @@ export type Task = {
 	by_dispatcher?: boolean,
 };
 
-/**  One request to a webhook, or one GitHub event, and what came of it. */
+/**
+ *  One request to a webhook, or one event from a forge, and what came of
+ *  it.
+ */
 export type TaskDelivery = {
-	/**  The request, or the GitHub event's ID. */
+	/**  The request, or the forge event's ID. */
 	id: string,
 	/**  The task. */
 	task: TaskId,
@@ -15152,8 +15177,8 @@ device: DeviceId;
 spec: AgentSpec };
 
 /**
- *  How a GitHub events task hears of events: at once through a repository
- *  webhook `maxd` made, or by polling every minute.
+ *  How a GitHub or GitLab events task hears of events: at once through a
+ *  webhook `maxd` made on the repository or project, or by polling.
  */
 export type TaskWebhook = {
 	/**  The task. */
@@ -15850,7 +15875,7 @@ export type Trigger =
 /**  Every so many minutes. */
 ({ type: "every"; 
 /**  At least 1. */
-minutes: number }) & { days?: never; events?: never; repo?: never; rules?: never; time?: never; zone?: never } | 
+minutes: number }) & { days?: never; events?: never; host?: never; project?: never; repo?: never; rules?: never; time?: never; zone?: never } | 
 /**  At a time of day, on some days of the week. */
 ({ type: "at"; 
 /**  The time, in `zone`. */
@@ -15858,7 +15883,7 @@ time: TimeOfDay;
 /**  The days. None means every day. */
 days: Days; 
 /**  The time zone the time is in. */
-zone: Zone }) & { events?: never; minutes?: never; repo?: never; rules?: never } | 
+zone: Zone }) & { events?: never; host?: never; minutes?: never; project?: never; repo?: never; rules?: never } | 
 /**  On each request to the task's webhook. */
 {
 	type: "hook",
@@ -15873,7 +15898,29 @@ repo: string;
  */
 events: string[]; 
 /**  Which events run the task, the same way a webhook's do. */
-rules: HookRules }) & { days?: never; minutes?: never; time?: never; zone?: never };
+rules: HookRules }) & { days?: never; host?: never; minutes?: never; project?: never; time?: never; zone?: never } | 
+/**
+ *  On events in a GitLab project, which `maxd` hears through a project
+ *  webhook it makes with your sign-in there, or else polls for. Since
+ *  [`crate::message::GITLAB_EVENTS_SINCE`]; an older client never sees
+ *  one.
+ */
+({ type: "gitlab_events"; 
+/**  The GitLab's host, in lower case, such as `gitlab.com`. */
+host: string; 
+/**  The project's full path there, such as `group/sub/project`. */
+project: string; 
+/**
+ *  The event kinds, as GitLab's webhooks name them in
+ *  `object_kind`: `push`, `tag_push`, `merge_request`, `note`,
+ *  `issue`, `pipeline` and `release`.
+ */
+events: string[]; 
+/**
+ *  Which events run the task, the same way a webhook's do. Its
+ *  `authors` are GitLab roles, such as `DEVELOPER`.
+ */
+rules: HookRules }) & { days?: never; minutes?: never; repo?: never; time?: never; zone?: never };
 
 /**  How a tunnel stream ends. */
 export type TunnelEnd = 

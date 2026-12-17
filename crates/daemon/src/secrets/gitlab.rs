@@ -43,6 +43,7 @@ mod containers;
 pub(crate) mod fake;
 mod gates;
 mod glab;
+mod hooks;
 mod items;
 mod reads;
 mod sign_in;

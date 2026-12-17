@@ -302,6 +302,18 @@ pub fn migrations() -> Migrations<'static> {
              to_device TEXT NOT NULL, at INTEGER NOT NULL, \
              PRIMARY KEY (device, agent, to_device));",
         ),
+        // Each GitLab project's webhook this device made, with the SHA-256
+        // of the token in its URL and whether GitLab signs what it sends,
+        // until the webhook is removed; and where the polls of each project
+        // a GitLab events task watches got to, until no task watches it.
+        // A copy of a GitLab event waiting for its pair and a delivery let
+        // in go in the GitHub tables beside GitHub's, by the project's key,
+        // which has a host before it and so never meets a GitHub one.
+        M::up(
+            "CREATE TABLE gitlab_hooks (project TEXT PRIMARY KEY, hook INTEGER NOT NULL, \
+             door BLOB NOT NULL UNIQUE, signed INTEGER NOT NULL); \
+             CREATE TABLE gitlab_cursors (project TEXT PRIMARY KEY, record TEXT NOT NULL);",
+        ),
     ])
 }
 
@@ -2136,6 +2148,13 @@ mod tests {
     fn an_older_database_gains_move_and_install_tables_and_keeps_its_rows() {
         an_older_database_gains(18, "moves");
         an_older_database_gains(18, "acp_installs");
+    }
+
+    #[test]
+    fn an_older_database_gains_the_gitlab_event_tables_and_keeps_its_rows() {
+        for table in ["gitlab_hooks", "gitlab_cursors"] {
+            an_older_database_gains(42, table);
+        }
     }
 
     #[test]

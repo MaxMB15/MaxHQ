@@ -773,6 +773,8 @@
         "Read a quiet merge request every",
         "Leave for you each hour",
         "Leave for you each minute",
+        "Check for events every",
+        "Check behind a webhook every",
         "Reset to default"
       ],
       "title": "GitLab"

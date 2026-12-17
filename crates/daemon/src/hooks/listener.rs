@@ -76,12 +76,12 @@ pub fn port(data: &Path) -> io::Result<u16> {
     Ok(port)
 }
 
-/// Whether any of `tasks` has its hook on, or watches GitHub, whose
-/// repository webhooks ring the doorbell.
+/// Whether any of `tasks` has its hook on, or watches GitHub or GitLab,
+/// whose webhooks ring the doorbells.
 fn any_on(tasks: &[Task]) -> bool {
     tasks.iter().any(|task| match &task.trigger {
         Trigger::Hook(hook) => hook.on,
-        Trigger::GithubEvents { .. } => task.enabled,
+        Trigger::GithubEvents { .. } | Trigger::GitlabEvents { .. } => task.enabled,
         _ => false,
     })
 }
@@ -169,10 +169,10 @@ async fn handle(hooks: &Webhooks, request: hyper::Request<Incoming>) -> Response
     }) {
         return too_large();
     }
-    let path = request.uri().path();
-    let target = match hooks.doorbell().filter(|bell| bell.rings(path)) {
+    let path = request.uri().path().to_owned();
+    let target = match hooks.doorbell_for(&path) {
         Some(bell) => Target::Doorbell(bell),
-        None => match find(hooks, path) {
+        None => match find(hooks, &path) {
             Some(task) => Target::Task(Box::new(task)),
             None => return refuse(StatusCode::NOT_FOUND, "not_found"),
         },
@@ -190,7 +190,7 @@ async fn handle(hooks: &Webhooks, request: hyper::Request<Incoming>) -> Response
             .or_insert_with(|| value.to_owned());
     }
     if let Target::Doorbell(bell) = &target
-        && let Err((status, outcome)) = bell.admit(&headers)
+        && let Err((status, outcome)) = bell.admit(&path, &headers)
     {
         return refuse(status, outcome);
     }
@@ -209,7 +209,7 @@ async fn handle(hooks: &Webhooks, request: hyper::Request<Incoming>) -> Response
     let task = match target {
         Target::Task(task) => *task,
         Target::Doorbell(bell) => {
-            let (status, outcome) = bell.ring(headers, body).await;
+            let (status, outcome) = bell.ring(&path, headers, body).await;
             if status.is_success() {
                 return reply(status, serde_json::json!({}), outcome);
             }

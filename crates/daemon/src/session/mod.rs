@@ -497,8 +497,8 @@ impl Sessions {
         let _ = self.tx.send(Input::WatchPulls(source));
     }
 
-    /// Shows, with each GitHub events task, why its repository can't be
-    /// polled, as `problems` says.
+    /// Shows, with each GitHub or GitLab events task, why its repository
+    /// or project can't be polled, as `problems` says.
     pub fn follow_problems(
         &self,
         problems: tokio::sync::watch::Receiver<crate::github_events::pollers::Problems>,
@@ -506,8 +506,8 @@ impl Sessions {
         scheduled::forward(self.tx.clone(), problems, scheduled::Later::Problems);
     }
 
-    /// Shows, with each GitHub events task, how its repository's webhook
-    /// stands, as `webhooks` says.
+    /// Shows, with each GitHub or GitLab events task, how its repository's
+    /// or project's webhook stands, as `webhooks` says.
     pub fn follow_webhooks(
         &self,
         webhooks: tokio::sync::watch::Receiver<crate::github_events::HookStates>,

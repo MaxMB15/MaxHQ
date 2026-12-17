@@ -101,8 +101,8 @@ pub(super) struct Inner {
     /// its time.
     pub wake: Notify,
     pub links: watch::Receiver<BTreeSet<DeviceId>>,
-    /// What answers GitHub's repository webhooks, once `maxd` set it.
-    pub doorbell: OnceLock<Arc<dyn Doorbell>>,
+    /// What answers the forges' webhooks, once `maxd` added them.
+    pub doorbells: Mutex<Vec<Arc<dyn Doorbell>>>,
     /// Paths opened for something other than a task, such as the
     /// doorbell's, which move with the address too.
     pub paths: Mutex<BTreeSet<String>>,
@@ -174,7 +174,7 @@ impl Webhooks {
                 turn: tokio::sync::Mutex::new(()),
                 wake: Notify::new(),
                 links: parts.links,
-                doorbell: OnceLock::new(),
+                doorbells: Mutex::default(),
                 paths: Mutex::default(),
             }),
         }
@@ -232,14 +232,24 @@ impl Webhooks {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Sets what answers GitHub's repository webhooks. Only the first call
-    /// counts.
-    pub fn set_doorbell(&self, doorbell: Arc<dyn Doorbell>) {
-        let _ = self.inner.doorbell.set(doorbell);
+    /// Adds what answers a forge's webhooks at a path of its own.
+    pub fn add_doorbell(&self, doorbell: Arc<dyn Doorbell>) {
+        self.inner
+            .doorbells
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(doorbell);
     }
 
-    pub(super) fn doorbell(&self) -> Option<Arc<dyn Doorbell>> {
-        self.inner.doorbell.get().cloned()
+    /// The doorbell a request to `path` is for, if any.
+    pub(super) fn doorbell_for(&self, path: &str) -> Option<Arc<dyn Doorbell>> {
+        self.inner
+            .doorbells
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|bell| bell.rings(path))
+            .cloned()
     }
 
     /// How this device's hooks are reached, as it changes.

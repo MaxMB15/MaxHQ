@@ -52,7 +52,7 @@ use crate::skills::{
     SkillLock, SkillProposal, SkillSource, SourceKind, SourceTrust, TreeHash,
 };
 use crate::state::{Delta, Seq, Snapshot, ToolKind, ToolPlace};
-use crate::tasks::{HookAddress, Run, Task, TaskDelivery, TaskTarget};
+use crate::tasks::{HookAddress, Run, Task, TaskDelivery, TaskTarget, Trigger};
 use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
 use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate, TurnId};
@@ -2871,10 +2871,16 @@ impl ClientMessage {
             }
             Self::SendInput { input, .. } => input.since(),
             Self::StartAgent { spec, .. } => spec.since(),
-            Self::SaveTask { task, .. } => match &task.target {
-                TaskTarget::New { spec, .. } => spec.since(),
-                TaskTarget::Agent { .. } => OLDEST_PROTOCOL_VERSION,
-            },
+            Self::SaveTask { task, .. } => {
+                let target = match &task.target {
+                    TaskTarget::New { spec, .. } => spec.since(),
+                    TaskTarget::Agent { .. } => OLDEST_PROTOCOL_VERSION,
+                };
+                match task.trigger {
+                    Trigger::GitlabEvents { .. } => target.max(GITLAB_EVENTS_SINCE),
+                    _ => target,
+                }
+            }
             Self::DeleteAgent { worktree: true, .. } | Self::SetProjectWorktrees { .. } => {
                 WORKTREES_SINCE
             }
@@ -4039,13 +4045,23 @@ pub const REMEMBERED_ADDRESSES_SINCE: u32 = 106;
 /// setting to no older `maxd`. Since protocol 107.
 pub const TURN_ENDS_SINCE: u32 = 107;
 
+/// The first protocol whose `maxd` runs a task on events in a GitLab
+/// project, as [`crate::tasks::Trigger::GitlabEvents`], whose runs say
+/// [`crate::tasks::RunCause::Gitlab`], and keeps
+/// [`crate::gitlab::GitlabSettings::events_minutes`] and
+/// [`crate::gitlab::GitlabSettings::backstop_minutes`]. It reads
+/// [`crate::tasks::DeviceTasks::tasks`] one task at a time. An older client
+/// gets no GitLab events task, and the app saves none to an older `maxd`.
+/// Since protocol 108.
+pub const GITLAB_EVENTS_SINCE: u32 = 108;
+
 /// The first protocol whose `maxd` makes container workspaces for GitLab
 /// projects: it takes [`ClientMessage::SetForgeProjectToken`], publishes
 /// [`crate::model::CredentialKind::GitlabProject`] and keeps
 /// [`crate::model::DeviceSettings::gitlab_containers`]. An older client
 /// drops those credentials, and the app sends the message and the setting
-/// to no older `maxd`. Since protocol 108.
-pub const CONTAINER_TOKENS_SINCE: u32 = 108;
+/// to no older `maxd`. Since protocol 109.
+pub const CONTAINER_TOKENS_SINCE: u32 = 109;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5346,6 +5362,44 @@ mod tests {
         assert!(watching.action_key().is_none());
         assert_eq!(WATCHING_SINCE, 78);
         const { assert!(WATCHING_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
+    fn a_gitlab_events_task_is_saved_only_to_a_maxd_that_runs_it() {
+        use crate::ids::{PermissionId, TaskId};
+        use crate::tasks::{HookRules, Maker};
+        let save = |trigger| ClientMessage::SaveTask {
+            key: key(),
+            task: Box::new(Task {
+                id: TaskId::derive("t"),
+                name: "On MRs".into(),
+                prompt: "{{body}}".into(),
+                trigger,
+                target: TaskTarget::Agent {
+                    device: DeviceId::derive("d"),
+                    agent: agent(),
+                    fresh: false,
+                },
+                enabled: true,
+                permission: PermissionId::derive("p"),
+                made_by: Maker::User,
+                next_run: None,
+                last_run: None,
+                approval_asked: None,
+                by_dispatcher: false,
+            }),
+        };
+        let gitlab = save(Trigger::GitlabEvents {
+            host: "gitlab.com".into(),
+            project: "group/app".into(),
+            events: vec!["merge_request".into()],
+            rules: HookRules::default(),
+        });
+        assert_eq!(gitlab.since(), GITLAB_EVENTS_SINCE);
+        assert!(!gitlab.reaches(Some(GITLAB_EVENTS_SINCE - 1)));
+        let timer = save(Trigger::Every { minutes: 5 });
+        assert_eq!(timer.since(), OLDEST_PROTOCOL_VERSION);
+        const { assert!(GITLAB_EVENTS_SINCE <= crate::PROTOCOL_VERSION) };
     }
 
     #[test]
