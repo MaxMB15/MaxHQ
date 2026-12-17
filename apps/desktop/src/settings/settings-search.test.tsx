@@ -69,9 +69,9 @@ describe("the settings page", () => {
 	});
 });
 
-// Walking every page in one test took most of its time limit, so each kind
-// of page has a test of its own.
-describe("what selects in the settings", () => {
+// Each of these draws many whole pages, a few seconds' work that a busy
+// machine makes several times longer, so they get more time than most.
+describe("what selects in the settings", { timeout: 60_000 }, () => {
 	const CHROME = "h1, h2, h3, label, legend, button, summary, [role=option], [role=switch]";
 
 	// Values select, but never a heading, a label, a button or a hidden secret.

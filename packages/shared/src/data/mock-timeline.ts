@@ -1120,13 +1120,13 @@ const releaseChecklist = (now: Timestamp): TimelineItem[] => {
 			["pending", "Write the release notes"]
 		)
 	);
-	// A command the agent ran and a block of commands it names, which you
-	// can run yourself, though the block names no language. Of the paths it
-	// names, the two that are there open their file.
+	// A command the agent ran, and one it names in a block and one in a
+	// sentence, which you can run yourself, though the block names no
+	// language. Of the paths it names, the two that are there open their file.
 	s.add(run("git status --short", "", 0, MAXHQ_FOLDER), { took: 90 });
 	s.add(
 		say(
-			"Every manifest says 0.2.0, as `RELEASING.md` asks, and `src/main.rs:12` reads it from there. I'll add the notes as `docs/releases/0.3.0.md` on `release/0.3.0`. Next is the full test run:\n\n```\ncargo test --workspace\n```"
+			"Every manifest says 0.2.0, as `RELEASING.md` asks, and `src/main.rs:12` reads it from there. I'll add the notes as `docs/releases/0.3.0.md` on `release/0.3.0`. Run `cargo test -p maxd` if you want a quick check first. Next is the full test run:\n\n```\ncargo test --workspace\n```"
 		)
 	);
 	// It hands the notes and the bundle to agents of their own.
@@ -1786,6 +1786,8 @@ export type MockTimelines = {
 	) => boolean;
 	/** Looks for text across the agent's whole sample timeline, as `maxd` does. */
 	readonly find: (agent: AgentId, query: string, at: FindAt) => TimelineFind;
+	/** Every item of the agent's sample timeline, oldest first. */
+	readonly items: (agent: AgentId) => readonly TimelineItem[];
 	/**
 	 * Adds an item to the end of an agent's timeline, as the CLI would,
 	 * under `id` when given. An agent with no timeline yet starts an empty
@@ -2292,5 +2294,6 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 			}));
 			return selectFind(counts, at);
 		},
+		items: (agent) => liveOf(agent).items,
 	};
 };

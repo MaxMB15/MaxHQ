@@ -271,6 +271,133 @@ describe("Run ▾ on a code block", () => {
 	});
 });
 
+const INLINE = "Run `pnpm test` first, then `git push origin main`, on `main` with `pnpm`.";
+
+/** The commands a reply offers to run from its inline code. */
+const findInline = async (name: string) => screen.findByRole("button", { name });
+
+const openInline = async (name = "pnpm test") => {
+	fireEvent.click(await findInline(name));
+	return screen.findByRole("menu", { name: "Run this command" });
+};
+
+describe("a command in inline code", () => {
+	it("offers what a block does, and Copy", async () => {
+		renderItem(reply(INLINE));
+
+		const menu = await openInline();
+
+		expect(
+			within(menu)
+				.getAllByRole("menuitem")
+				.map((each) => each.textContent)
+		).toEqual([
+			"RunThe agent sees the output!",
+			"Run privatelyThe agent doesn't see it!!",
+			`Paste into terminal${keyHint(SHORTCUTS.terminal)}`,
+			"Copypnpm test",
+		]);
+		expect(document.querySelectorAll("[data-command]")).toHaveLength(2);
+	});
+
+	it.each([
+		["Run", /^RunThe agent sees/, "Command to run"],
+		["Run privately", /^Run privately/, "Command to run privately"],
+	])("fills the composer for %s, for you to run", async (_, item, name) => {
+		renderItem(reply(INLINE));
+
+		fireEvent.click(
+			within(await openInline("git push origin main")).getByRole("menuitem", { name: item })
+		);
+
+		const field = await screen.findByRole<HTMLTextAreaElement>("textbox", { name });
+		expect(field.value).toBe("git push origin main");
+		expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+	});
+
+	it("types it into the terminal panel, without its prompt", async () => {
+		renderItem(reply("Run `$ pnpm test`."));
+
+		fireEvent.click(
+			within(await openInline("$ pnpm test")).getByRole("menuitem", {
+				name: /^Paste into terminal/,
+			})
+		);
+
+		expect(seam.pasteIntoDrawer).toHaveBeenCalledExactlyOnceWith(AGENT, "pnpm test");
+	});
+
+	it("is one Tab stop for a reply, with the arrows between its commands", async () => {
+		renderItem(
+			reply(
+				"<details><summary>More</summary><code>git fetch</code></details>\n\n" +
+					`${INLINE}\n\nThen \`pnpm build\`.`
+			)
+		);
+		const [test, push, build] = [
+			await findInline("pnpm test"),
+			await findInline("git push origin main"),
+			await findInline("pnpm build"),
+		];
+
+		expect([test, push, build].map((command) => command.tabIndex)).toEqual([0, -1, -1]);
+		test.focus();
+		for (const to of [push, build, build]) {
+			fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+			expect(to).toHaveFocus();
+		}
+		fireEvent.keyDown(build, { key: "ArrowLeft" });
+		expect(push).toHaveFocus();
+		fireEvent.keyDown(push, { key: "Enter" });
+		expect(await screen.findByRole("menu", { name: "Run this command" })).toBeVisible();
+		expect(push).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("opens nothing for a click that ends a selection", async () => {
+		renderItem(reply(INLINE));
+		const command = await findInline("pnpm test");
+
+		window.getSelection()!.selectAllChildren(command);
+		fireEvent.click(command);
+
+		expect(screen.queryByRole("menu")).toBeNull();
+		window.getSelection()!.removeAllRanges();
+	});
+
+	it("waits until the reply is whole", async () => {
+		const { container } = renderItem(
+			timelineItem(
+				{ kind: "assistant_message", text: INLINE, streaming: true },
+				{ id: "m1", agent: AGENT, ordinal: 1 }
+			)
+		);
+		await findTextbox();
+		await waitFor(() => expect(container.querySelector("code")).not.toBeNull());
+
+		expect(document.querySelector("[data-command]")).toBeNull();
+	});
+
+	it.each<[string, Parameters<typeof renderItem>]>([
+		[
+			"a message you sent",
+			[
+				timelineItem(
+					{ kind: "user_message", text: INLINE, attachments: [], delivery: "sent" },
+					{ id: "u1", agent: AGENT, ordinal: 1 }
+				),
+			],
+		],
+		["an agent you only watch", [reply(INLINE), { agent: heldAgent({ control: "observed" }) }]],
+		["a device without terminals", [reply(INLINE), { links: [macLink({ protocol: 44 })] }]],
+	])("isn't on %s", async (_, [item, options]) => {
+		const { container } = renderItem(item, options);
+		await waitFor(() => expect(container.querySelector("code")).not.toBeNull());
+		if (options?.agent === undefined) await findTextbox();
+
+		expect(document.querySelector("[data-command]")).toBeNull();
+	});
+});
+
 const command = (status: "running" | "completed" | "failed" = "completed"): TimelineItem =>
 	timelineItem(
 		{

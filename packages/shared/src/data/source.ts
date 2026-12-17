@@ -24,6 +24,7 @@ import type {
 	AttentionId,
 	ChangesAsk,
 	ChangesRead,
+	ConversationSearch,
 	ChatAct,
 	CloneProgress,
 	CloneStage,
@@ -520,6 +521,16 @@ export type DataSource = HelperCalls & {
 	 * and makes the match `at` names active. Matches ignore case.
 	 */
 	readonly findInTimeline: (agent: AgentId, query: string, at: FindAt) => Promise<TimelineFind>;
+	/**
+	 * Searches what was said in every conversation of one device's agents,
+	 * settled ones too, for words in any order and phrases in quotes. A
+	 * newer search stops the one before on that device, and an empty one
+	 * only does that. Null when the device's maxd is too old to search.
+	 */
+	readonly searchConversations: (
+		device: DeviceId,
+		query: string
+	) => Promise<ConversationSearch | null>;
 	/**
 	 * Answers an approval or a question. `refs` are the pills in what you
 	 * typed, which go only to a maxd that takes them.

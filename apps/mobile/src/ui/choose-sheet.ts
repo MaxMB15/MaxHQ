@@ -29,6 +29,7 @@ export type SheetIcon =
 	| "effort"
 	| "export"
 	| "find"
+	| "fork"
 	| "link"
 	| "model"
 	| "move"

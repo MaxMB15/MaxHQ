@@ -82,7 +82,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 101 as const;
+export const PROTOCOL_VERSION = 102 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -635,6 +635,13 @@ excerpt: AgentExcerpt }) & { agent?: never; answer?: never; at?: never; attachme
 ({ status: "timeline_find"; 
 /**  The matches and the active one. */
 find: TimelineFind }) & { agent?: never; answer?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; files?: never; flavor?: never; forward?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; list?: never; listing?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; outcome?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; plan?: never; probe?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; search?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; state?: never; stored?: never; task?: never; terminal?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; workspace?: never; written?: never } | 
+/**
+ *  What a [`ClientMessage::SearchConversations`] found. Since
+ *  [`CONVERSATION_SEARCH_SINCE`].
+ */
+({ status: "conversations"; 
+/**  The messages that match, and what the search couldn't look at. */
+search: ConversationSearch }) & { agent?: never; answer?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; files?: never; find?: never; flavor?: never; forward?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; list?: never; listing?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; outcome?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; plan?: never; probe?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; state?: never; stored?: never; task?: never; terminal?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; workspace?: never; written?: never } | 
 /**  What a [`ClientMessage::ListIgnoredFiles`] found. */
 ({ status: "ignored_files"; 
 /**  The files, sorted by path, at most 200. */
@@ -3635,6 +3642,22 @@ query: string;
 /**  Which match to make active. */
 at: FindAt }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
+ *  Looks through the conversations of every agent on the device,
+ *  settled ones too, for what you wrote and what the agents answered.
+ *  The outcome is [`ActionOutcome::Conversations`]. A newer search from
+ *  the same connection stops this one, and one for nothing only does
+ *  that. A resend looks again. Since [`CONVERSATION_SEARCH_SINCE`].
+ */
+({ type: "search_conversations"; 
+/**  Matches the result. */
+key: IdempotencyKey; 
+/**
+ *  The words to look for, in any order and ignoring case and
+ *  accents, with a phrase in quotes taken as it is. At most
+ *  [`crate::conversations::MAX_QUERY`] characters.
+ */
+query: string }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
  *  Lists the files git ignores in a workspace's checkout, such as
  *  `.env`, for copying a project. Wholly ignored folders such as
  *  `node_modules` don't appear. The outcome is
@@ -5575,6 +5598,64 @@ export type ControlUntil =
 /**  When the holder's current reply ends, stopped or not. */
 "reply_ends";
 
+/**  A message that matches. */
+export type ConversationHit = {
+	/**  The agent whose conversation it's in. */
+	agent: AgentId,
+	/**  The message. */
+	item: ItemId,
+	/**  When it was written, if the CLI said. */
+	at: Timestamp | null,
+	/**  Who wrote it. */
+	by: Speaker,
+	/**  How well it matches. */
+	fit: Fit,
+	/**
+	 *  A short piece of the message around the match, in order, with
+	 *  secrets masked.
+	 */
+	excerpt: ExcerptSpan[],
+	/**  The first match as the message shows it, for going to it. */
+	text: string,
+	/**
+	 *  Where `text` starts in the message as the app shows it, in UTF-16
+	 *  units with each run of whitespace as one.
+	 */
+	position: number,
+};
+
+/**  What a search across a device's conversations found. */
+export type ConversationSearch = {
+	/**
+	 *  The messages that match, best first, and the newest first among
+	 *  equals. At most [`MAX_HITS`], and [`MAX_HITS_PER_AGENT`] of one
+	 *  agent.
+	 */
+	hits: ConversationHit[],
+	/**  Whether more messages match than `hits` holds. */
+	more: boolean,
+	/**
+	 *  How many conversations the device still has to read before it can
+	 *  search them. Asking again a little later finds what's in them.
+	 */
+	unread: number,
+	/**
+	 *  How many conversations can't be searched, such as one a container
+	 *  keeps that MaxHQ didn't start.
+	 */
+	left_out: number,
+	/**
+	 *  Whether the oldest messages were left out, since the index reached
+	 *  its size limit.
+	 */
+	older_left_out: boolean,
+	/**
+	 *  Whether a newer search from the same connection stopped this one,
+	 *  so it found nothing.
+	 */
+	replaced: boolean,
+};
+
 /**  What a copy of a project made. */
 export type CopiedProject = {
 	/**  The new workspace. */
@@ -7066,6 +7147,14 @@ export type ErrorCode =
 /**  A code from a newer `maxd`. The message says what went wrong. */
 "unknown";
 
+/**  A run of an excerpt's text. */
+export type ExcerptSpan = {
+	/**  The text. */
+	text: string,
+	/**  Whether it's part of a match. */
+	hit: boolean,
+};
+
 /**  The edit to one file. */
 export type FileEdit = {
 	/**  The file, as the agent named it. */
@@ -7181,6 +7270,15 @@ export type FindMatch = {
 	 */
 	occurrence: number,
 };
+
+/**  How well a message matches, worst first. */
+export type Fit = 
+/**  It has every word, one of them only inside another word. */
+"inside" | 
+/**  It has every word, each at the start of a word. */
+"words" | 
+/**  It has the words in a row, as you typed them. */
+"phrase";
 
 /**  One step of an update, for one device. */
 export type FleetProgress = {
@@ -12257,6 +12355,12 @@ export type Request =
  */
 { kind: "find_in_timeline"; agent: AgentId; query: string; at: FindAt } | 
 /**
+ *  Looks for `query` in what was said in every conversation of one
+ *  device's agents. A newer one stops the one before, and an empty one
+ *  only does that. Null when the device's `maxd` is too old to.
+ */
+{ kind: "search_conversations"; device: DeviceId; query: string } | 
+/**
  *  The processes running in an agent's holder tree, for the Running
  *  list, oldest first. A `maxd` too old to list them answers
  *  `too_old` rather than failing.
@@ -12984,7 +13088,7 @@ export type ResetNotice = {
  *  The answer to a [`Request`], of the same kind. A request that only
  *  does something answers with its kind alone.
  */
-export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
+export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,
@@ -14264,6 +14368,13 @@ export type SourceTrust =
  *  adds before it lands.
  */
 "third_party";
+
+/**  Who wrote a message. */
+export type Speaker = 
+/**  You, or an agent or a task that wrote in your place. */
+"user" | 
+/**  The agent. */
+"agent";
 
 /**
  *  What you picked in the spelling menu. Cut, copy and paste go straight

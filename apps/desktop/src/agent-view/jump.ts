@@ -15,6 +15,7 @@ import type { Timeline } from "@maxhq/shared/timeline/store";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 
 import { openAgent } from "@/app/open-agent";
+import type { OpenOptions } from "@/layout/panes";
 import type { Services } from "@/app/services";
 import { noticesOf } from "@/sidebar/notices";
 
@@ -59,14 +60,19 @@ export type JumpApp = {
 	readonly titleOf: (agent: AgentId) => string | null;
 	/** Says why the jump went nowhere. */
 	readonly fail: (text: string) => void;
+	/** What to say instead, for a jump to something other than a quote. */
+	readonly missed?: (title: string) => string;
 };
+
+/** What a jump goes to: a passage of an item, as a quote or a search names it. */
+export type Passage = Pick<QuoteRef, "agent" | "agent_title" | "item" | "text" | "position">;
 
 /** The jumps of one window. */
 export type QuoteJumps = {
 	/** Hands a jump the agent's mounted timeline. Returns the undo. */
 	readonly register: (agent: AgentId, target: JumpTarget) => () => void;
 	/** Goes to a quote, stopping any jump under way. */
-	readonly jump: (quote: QuoteRef, app: JumpApp) => void;
+	readonly jump: (quote: Passage, app: JumpApp) => void;
 };
 
 /** Whether the webview can light ranges with the CSS Custom Highlight API. */
@@ -179,7 +185,7 @@ export const seekItem = (
 };
 
 type Jump = {
-	readonly quote: QuoteRef;
+	readonly quote: Passage;
 	readonly app: JumpApp;
 	readonly title: string;
 	target: JumpTarget | null;
@@ -197,7 +203,7 @@ export const createQuoteJumps = (): QuoteJumps => {
 
 	const fail = (jump: Jump, text: string) => {
 		stop(jump);
-		jump.app.fail(text);
+		jump.app.fail(jump.app.missed?.(jump.title) ?? text);
 	};
 
 	const gone = (jump: Jump) =>
@@ -255,9 +261,10 @@ export const createQuoteJumps = (): QuoteJumps => {
 			const title = app.titleOf(quote.agent);
 			if (title === null) {
 				app.fail(
-					translate("{{agent_title}} is gone, so the quote can't be shown.", {
-						agent_title: quote.agent_title,
-					})
+					app.missed?.(quote.agent_title) ??
+						translate("{{agent_title}} is gone, so the quote can't be shown.", {
+							agent_title: quote.agent_title,
+						})
 				);
 				return;
 			}
@@ -297,9 +304,12 @@ export const provideJumpServices = (next: Services): (() => void) => {
 	};
 };
 
-const appOf = (services: Services): JumpApp => ({
-	open: (agent) => openAgent(services, agent),
-	titleOf: (agent) => services.view.getState().view.tables.agent.get(agent)?.title ?? null,
+const titleIn = (services: Services, agent: AgentId): string | null =>
+	services.view.getState().view.tables.agent.get(agent)?.title ?? null;
+
+const appOf = (services: Services, options?: OpenOptions): JumpApp => ({
+	open: (agent) => openAgent(services, agent, options),
+	titleOf: (agent) => titleIn(services, agent),
 	fail: (text) => showFailure(noticesOf(services), text),
 });
 
@@ -311,3 +321,20 @@ const appOf = (services: Services): JumpApp => ({
 export const jumpToQuote: (quote: QuoteRef) => void = (quote) => {
 	if (services !== null) jumps.jump(quote, appOf(services));
 };
+
+/**
+ * Opens the agent of a message a search found, as `options` say, scrolls to
+ * the words it matched and highlights them.
+ */
+export const jumpToMessage = (
+	from: Services,
+	message: Omit<Passage, "agent_title">,
+	options?: OpenOptions
+): void =>
+	jumps.jump(
+		{ ...message, agent_title: titleIn(from, message.agent) ?? "" },
+		{
+			...appOf(from, options),
+			missed: (title) => translate("Couldn't go to that message in {{title}}.", { title }),
+		}
+	);

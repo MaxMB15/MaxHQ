@@ -1705,6 +1705,13 @@
 	"Update maxd on {{devices}} to get their pushes on this phone._one": "Mets maxd à jour sur {{devices}} pour recevoir ses notifications sur ce téléphone.",
 	"Update maxd on {{devices}} to get their pushes on this phone._other": "Mets maxd à jour sur {{devices}} pour recevoir leurs notifications sur ce téléphone.",
 	"New session, for a scheduled task's run": "Nouvelle session, pour l'exécution d'une tâche planifiée",
+	"Fork from here": "Créer un fork à partir d'ici",
+	"Forking": "Création du fork",
+	"Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again.": "Démarre un nouvel agent avec la conversation jusqu'ici, dans le même dossier. Cela ne coûte rien tant que vous n'écrivez pas. Votre premier message lui fait alors relire toute la conversation.",
+	"Forked from {{title}}": "Fork de {{title}}",
+	"Only the conversation was copied. The files are as they are now.": "Seule la conversation a été copiée. Les fichiers sont dans leur état actuel.",
+	"Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way.": "Seule la conversation a été copiée. Les fichiers sont dans leur état actuel, et les deux agents travaillent dans le même dossier, ils peuvent donc se gêner.",
+	"Update maxd on {{device}} to fork an agent there.": "Mettez maxd à jour sur {{device}} pour y créer un fork d'un agent.",
 	"The dispatcher keeps its session, so it can't start a fresh one.": "Le dispatcher garde sa session, il ne peut donc pas en démarrer une nouvelle.",
 	"{{device}} runs an older maxd that can't start a fresh session. Update it to turn this on.": "{{device}} a une version plus ancienne de maxd qui ne peut pas démarrer de nouvelle session. Mets-la à jour pour activer cette option.",
 	"An admin key can create and delete keys on your OpenRouter account. MaxHQ keeps it on this device and uses it only to read your balance.": "Une clé d'administration peut créer et supprimer des clés sur votre compte OpenRouter. MaxHQ la conserve sur cet appareil et ne s'en sert que pour lire votre solde.",
@@ -2342,5 +2349,7 @@
 	"The agent is waiting on this": "L'agent attend la fin de cette commande",
 	"Replies": "Réponses",
 	"Tell new agents what you can click": "Dire aux nouveaux agents sur quoi vous pouvez cliquer",
-	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Un court texte demande aux agents de mettre une commande que vous devez exécuter dans son propre bloc, de nommer un fichier avec sa ligne et de montrer les données sous forme de visualisation. Il ajoute environ 100 jetons à chaque conversation. Les agents déjà démarrés peuvent garder ce qu'ils ont."
+	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Un court texte demande aux agents de mettre une commande que vous devez exécuter dans son propre bloc, de nommer un fichier avec sa ligne et de montrer les données sous forme de visualisation. Il ajoute environ 100 jetons à chaque conversation. Les agents déjà démarrés peuvent garder ce qu'ils ont.",
+	"Conversations": "Conversations",
+	"You:": "Toi :"
 }

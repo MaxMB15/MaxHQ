@@ -2796,6 +2796,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
             _ => Err(failed("Say which device's agent CLIs to update".to_owned())),
         },
         ClientMessage::ReadLoad { .. }
+        | ClientMessage::SearchConversations { .. }
         | ClientMessage::ReadDiagnostics { .. }
         | ClientMessage::InstallUpdate { .. }
         | ClientMessage::ReadNote { .. }
@@ -3083,6 +3084,7 @@ pub(crate) mod tests {
     use maxhq_protocol::admission::Admission;
     use maxhq_protocol::attention::{AttentionEvent, AttentionKind};
     use maxhq_protocol::changes::ChangesRead;
+    use maxhq_protocol::conversations::ConversationSearch;
     use maxhq_protocol::find::{AgentExcerpt, GitItemSearch};
     use maxhq_protocol::ids::ProjectId;
     use maxhq_protocol::ids::{AdmissionId, ClientId, NetworkId, WorkspaceId};
@@ -3409,6 +3411,12 @@ pub(crate) mod tests {
                             found: None,
                             near: Vec::new(),
                         },
+                    }),
+                    false,
+                ),
+                ClientMessage::SearchConversations { .. } => (
+                    Some(ActionOutcome::Conversations {
+                        search: ConversationSearch::default(),
                     }),
                     false,
                 ),

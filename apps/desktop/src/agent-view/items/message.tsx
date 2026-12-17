@@ -3,21 +3,24 @@
 
 // What you sent, on the right in a bubble, the files the agent sent you,
 // on the left in a frame, and the agent's reply as Markdown across the
-// column, with a button under it that copies the reply. A picture in
-// either opens whole on a click. A file you placed in your message's text
+// column, with a button under it that copies the reply and, on the last one
+// of a turn, one that forks the agent from there. A picture in either opens
+// whole on a click. A file you placed in your message's text
 // carries the number its pill shows, and an agent's excerpt goes to the
 // agent without showing as a file. An update the agent posts while it
 // keeps working shows as a card with a primary edge.
 
-import { File, FileText, Folder, Image } from "lucide-react";
+import { File, FileText, Folder, Image, Split } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { useStore } from "zustand";
 
-import type { AttachmentId, AttachmentRef } from "@maxhq/shared/bindings";
+import type { AttachmentId, AttachmentRef, TurnId } from "@maxhq/shared/bindings";
 import { sentMessage } from "@maxhq/shared/pills/sent";
-import { useView } from "@/app/services";
+import { forkAgent } from "@/app/fork-agent";
+import { useServices, useView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { ActivityDot } from "@/components/status/dots";
+import { Tooltip } from "@/components/ui/tooltip";
 import { renderedHtml } from "@/agent-view/copy-markdown";
 import { cn } from "@/lib/utils";
 import { formatClock } from "@maxhq/shared/status/format";
@@ -25,12 +28,21 @@ import { type VisualOrigin, VisualOriginContext } from "@maxhq/shared/visuals/or
 import { visualVersions } from "@maxhq/shared/visuals/versions";
 
 import { useRow } from "@maxhq/shared/agent-view/context";
+import {
+	FORK_WORDS,
+	forkableTurns,
+	useForkState,
+	useForkTurn,
+} from "@maxhq/shared/agent-view/fork";
 import { DownloadButton } from "../download";
 import { useFileDrag } from "../file-drag";
 import { attachmentMeta, formatBytes, sentFilesLine } from "@maxhq/shared/agent-view/format";
 import { Markdown } from "../markdown";
+import { CommandsFor } from "../inline-command";
 import { PictureSet } from "../picture-set";
 import { PictureThumb } from "../picture-viewer";
+import { Spinner } from "../icons";
+import { useRuns } from "../run-menu";
 import { SentText } from "./sent-text";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -220,12 +232,13 @@ const CARET =
 	"[&>:last-child]:after:ml-0.5 [&>:last-child]:after:text-muted-foreground [&>:last-child]:after:content-['▍'] motion-safe:[&>:last-child]:after:animate-pulse";
 
 // The row under a finished reply. It shows while the pointer is on the
-// reply or the button has focus, and always on a touch screen.
+// reply or a button has focus, always on a touch screen, and while a fork
+// from the reply is on its way.
 const REPLY_ACTIONS =
-	"flex h-[22px] items-center opacity-0 transition-opacity duration-150 select-none group-hover/reply:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100";
+	"-ml-[7px] flex h-[22px] items-center opacity-0 transition-opacity duration-150 select-none group-hover/reply:opacity-100 focus-within:opacity-100 has-aria-busy:opacity-100 pointer-coarse:opacity-100";
 
-const COPY_LOOK =
-	"-ml-[7px] inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-[7px] text-[11.5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+const ACTION_LOOK =
+	"inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-[7px] text-[11.5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-busy:cursor-default aria-busy:hover:bg-transparent aria-busy:hover:text-muted-foreground";
 
 /**
  * Where the reply's visuals came from, so Tell the agent can quote their
@@ -260,11 +273,51 @@ const writeReply = (text: string, shown: Element | null | undefined) => {
 	]);
 };
 
-/** The agent's reply, and once it has finished, a button that copies its Markdown. */
+// Copying a long conversation takes up to a minute, and the button says so
+// meanwhile. It keeps its focus, and a press then does nothing.
+const ForkButton = ({ turn }: { turn: TurnId }) => {
+	useI18n();
+	const services = useServices();
+	const { agent } = useRow();
+	const working = useForkState(services.source, agent, turn)?.state === "working";
+	return (
+		<Tooltip content={FORK_WORDS.about}>
+			<button
+				type="button"
+				aria-busy={working || undefined}
+				onClick={() => void forkAgent(services, agent, turn)}
+				className={ACTION_LOOK}
+			>
+				{working ? <Spinner size={10} /> : <Split size={12} aria-hidden />}
+				{working ? FORK_WORDS.working : FORK_WORDS.label}
+			</button>
+		</Tooltip>
+	);
+};
+
+const ForkRefusal = ({ turn }: { turn: TurnId }) => {
+	const { source } = useServices();
+	const { agent } = useRow();
+	const fork = useForkState(source, agent, turn);
+	return fork?.state === "failed" ? (
+		<p role="alert" className="text-[11.5px] text-status-error-text select-text">
+			{fork.reason}
+		</p>
+	) : null;
+};
+
+/**
+ * The agent's reply, and once it has finished, a button that copies its
+ * Markdown. The last reply of a turn that ended has one that forks the
+ * agent after that turn.
+ */
 export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }) => {
 	useI18n();
 	const origin = useOrigin(item);
-	const { timeline } = useRow();
+	const { agent, timeline } = useRow();
+	const forkable = useView((s) => forkableTurns(s.view, agent));
+	const turn = useForkTurn(timeline, item.id, forkable);
+	const runs = useRuns(origin?.agent.id ?? null);
 	const reply = useRef<HTMLDivElement>(null);
 	const write = (text: string) =>
 		writeReply(text, reply.current?.querySelector('[data-find="markdown"]'));
@@ -288,11 +341,13 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 	return (
 		<div ref={reply} className="group/reply flex flex-col gap-1">
 			<VisualOriginContext value={origin}>
-				<Markdown
-					text={item.text}
-					streaming={item.streaming}
-					className={item.streaming ? `mt-0.5 gap-2.5 ${CARET}` : "mt-0.5 gap-2.5"}
-				/>
+				<CommandsFor value={origin && runs && !item.streaming ? origin.agent.id : null}>
+					<Markdown
+						text={item.text}
+						streaming={item.streaming}
+						className={item.streaming ? `mt-0.5 gap-2.5 ${CARET}` : "mt-0.5 gap-2.5"}
+					/>
+				</CommandsFor>
 			</VisualOriginContext>
 			{!item.streaming && item.text.trim() !== "" ? (
 				<div className={REPLY_ACTIONS}>
@@ -300,10 +355,12 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 						text={item.text}
 						write={write}
 						title={translate("Copy the reply as Markdown")}
-						className={COPY_LOOK}
+						className={ACTION_LOOK}
 					/>
+					{turn !== null ? <ForkButton turn={turn} /> : null}
 				</div>
 			) : null}
+			{turn !== null ? <ForkRefusal turn={turn} /> : null}
 		</div>
 	);
 };

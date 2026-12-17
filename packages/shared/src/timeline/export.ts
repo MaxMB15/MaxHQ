@@ -3,7 +3,7 @@
 
 // A conversation as one Markdown document, for an export. It keeps what
 // you sent, the replies, each tool step as a line, each sub-agent's task
-// with its report, plans, files the agent sent and moves to another vendor.
+// with its report, plans, files the agent sent, moves to another vendor and where a fork starts.
 // Thinking, approvals, questions and the timeline's notices are left out.
 // A heading starts each change of speaker, and the agent's heading names
 // the vendor it ran on at that point. The file it's saved in is named
@@ -11,7 +11,7 @@
 
 import type { AttachmentId, TimelineItem } from "../bindings";
 import type { ToolNames } from "../agent-view/agent-tools";
-import { handoffKinds, handoffLine } from "../agent-view/format";
+import { forkLine, handoffKinds, handoffLine } from "../agent-view/format";
 import { inlineCode, toolLines } from "../agent-view/tool-line";
 import { fileNameText } from "../lib/file-name";
 import { excerptIds } from "../pills/draft";
@@ -159,6 +159,10 @@ export const conversationMarkdown = (
 			case "new_session":
 				flushSteps();
 				blocks.push("*New session, for a scheduled task's run*");
+				break;
+			case "fork":
+				flushSteps();
+				blocks.push(`*${forkLine(oneLine(item.title))}*`);
 				break;
 			default: {
 				const lines = toolLines(item, names);

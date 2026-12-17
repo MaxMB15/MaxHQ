@@ -138,6 +138,16 @@ describe("recentOutput", () => {
 		]);
 	});
 
+	it("says where a fork starts", () => {
+		const fork = timelineItem(
+			{ kind: "fork", from: "a0", title: "Fix the login" },
+			{ id: "f" }
+		);
+		expect(recentOutput(stateOf([fork]))).toEqual([
+			{ id: "f", speaker: "note", text: "Forked from Fix the login" },
+		]);
+	});
+
 	it("names both vendors where the agent moved", () => {
 		const moved = (status: TimelineItem["status"], to_model: string | null) =>
 			timelineItem(

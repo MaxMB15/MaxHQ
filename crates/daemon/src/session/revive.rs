@@ -278,7 +278,9 @@ impl Manager {
         {
             match seed {
                 Ok(items) => {
+                    let said = crate::search::lines(&items);
                     self.timeline_mut(lead).replace_history(items);
+                    self.index_history(lead, said);
                     self.reset_viewers(lead);
                 }
                 Err(err) => warn!(%err, agent = %lead, "couldn't read the agent's history"),

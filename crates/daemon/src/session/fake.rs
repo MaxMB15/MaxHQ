@@ -51,6 +51,7 @@ use crate::drive::{
 };
 use crate::power::{should_hold, Power};
 use crate::recipe;
+use crate::search::Stamp;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1055,6 +1056,14 @@ impl History for FakeHistory {
         let new = items.into_iter().skip(self.read).collect::<Vec<_>>();
         self.read += new.len();
         Ok(new)
+    }
+
+    fn stamp(&self) -> Option<Stamp> {
+        let items = lock(&self.state).histories.get(&self.session)?.len();
+        Some(Stamp {
+            bytes: items as u64,
+            changed: 0,
+        })
     }
 }
 

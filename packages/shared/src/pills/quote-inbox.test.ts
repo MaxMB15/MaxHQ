@@ -41,6 +41,12 @@ describe("createQuoteInbox", () => {
 		]);
 	});
 
+	it("keeps a focus for a composer that isn't there yet", () => {
+		const inbox = createQuoteInbox();
+		inbox.focus("a2");
+		expect(inbox.take("a2")).toEqual([{ focus: true }]);
+	});
+
 	it("tells a mounted composer as each quote arrives", () => {
 		const inbox = createQuoteInbox();
 		const heard = vi.fn();

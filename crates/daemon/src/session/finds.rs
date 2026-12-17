@@ -28,7 +28,7 @@ use super::{refused, Input, Manager};
 const EMPTY: &str = "Type something to find.";
 
 /// Why find won't look for a query.
-const TOO_LONG: &str = "Find looks for at most 200 characters.";
+pub(super) const TOO_LONG: &str = "Find looks for at most 200 characters.";
 
 /// How many agents' shown items are kept.
 const SHOWN_AGENTS: usize = 4;

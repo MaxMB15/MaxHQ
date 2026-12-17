@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Max Boksem */
+
+/* The mark on a command in inline code: a short bar at its start, which
+   turns into a play mark under the pointer, with keyboard focus and while
+   its menu is open, in the color of the shell mode Run puts it in. It's
+   drawn in the padding beside the text, so nothing moves, and it's no
+   element of its own, so there's nothing to copy, quote or find. */
+
+.inline-command::before {
+	position: absolute;
+	top: 3px;
+	left: 0;
+	width: 2px;
+	height: 10px;
+	background: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+	content: "";
+}
+
+.inline-command:is(:hover, :focus-visible, [aria-expanded="true"]) {
+	background: var(--accent);
+}
+
+.inline-command:is(:hover, :focus-visible, [aria-expanded="true"])::before {
+	top: 4px;
+	left: -1px;
+	width: 5px;
+	height: 8px;
+	background: var(--shell);
+	clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
