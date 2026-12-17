@@ -303,6 +303,7 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         }),
     }
 }

@@ -135,6 +135,7 @@ fn start(key: IdempotencyKey, mode: Option<PermissionMode>) -> Action {
         key,
         place: place(),
         spec: Box::new(AgentSpec {
+            worktree: None,
             effort: None,
             vendor: Vendor::Codex,
             account: account(),

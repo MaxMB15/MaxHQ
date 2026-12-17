@@ -671,7 +671,11 @@ async fn a_deleted_agent_leaves_every_pick_and_the_control_it_held() {
     );
 
     let deleted = h
-        .act(|key| ClientMessage::DeleteAgent { key, agent: other })
+        .act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent: other,
+            worktree: false,
+        })
         .await;
     assert_eq!(deleted, ActionOutcome::Done);
     eventually("the pick going", || {
@@ -683,7 +687,11 @@ async fn a_deleted_agent_leaves_every_pick_and_the_control_it_held() {
 
     // Control over a deleted agent ends with it.
     let deleted = h
-        .act(|key| ClientMessage::DeleteAgent { key, agent: lead })
+        .act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent: lead,
+            worktree: false,
+        })
         .await;
     assert_eq!(deleted, ActionOutcome::Done);
     eventually("the control going", || {

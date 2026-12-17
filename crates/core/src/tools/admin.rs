@@ -341,6 +341,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // It picks the program `!` commands and drawer shells run in.
         | S::WindowsShell { .. }
         | S::ReadOtherAgents { .. }
+        // It picks where checkouts go, and whether settling removes them.
+        | S::Worktrees { .. }
         | S::ClaudeArtifacts { .. }
         // Refuse turns off the cards that let agents ask for more access.
         | S::MissingAccess { .. }
@@ -1758,6 +1760,7 @@ mod tests {
         let agent = AgentId::derive("a");
         let spec = |permission| {
             Box::new(AgentSpec {
+                worktree: None,
                 effort: None,
                 vendor: Vendor::Claude,
                 account: AccountId::derive("claude"),

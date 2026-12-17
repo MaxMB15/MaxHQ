@@ -8,7 +8,12 @@
 use super::*;
 
 async fn delete(h: &mut Harness, agent: AgentId) -> ActionOutcome {
-    h.act(|key| ClientMessage::DeleteAgent { key, agent }).await
+    h.act(|key| ClientMessage::DeleteAgent {
+        key,
+        agent,
+        worktree: false,
+    })
+    .await
 }
 
 /// Gives the lead a sub-agent, and the lead's timeline a reply.
@@ -86,10 +91,18 @@ async fn a_deleted_agent_stays_gone_through_resends_and_a_restart() {
 
     // A stopped agent goes at once, with no second stop.
     let key = IdempotencyKey::generate();
-    h.phone.send(ClientMessage::DeleteAgent { key, agent });
+    h.phone.send(ClientMessage::DeleteAgent {
+        key,
+        agent,
+        worktree: false,
+    });
     assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
     assert!(h.hub.get(&EntityKey::Agent(agent)).is_none());
-    h.phone.send(ClientMessage::DeleteAgent { key, agent });
+    h.phone.send(ClientMessage::DeleteAgent {
+        key,
+        agent,
+        worktree: false,
+    });
     assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
     assert_eq!(delete(&mut h, agent).await, ActionOutcome::Done);
     assert_eq!(h.holders.stops(session), [STOP_GRACE]);

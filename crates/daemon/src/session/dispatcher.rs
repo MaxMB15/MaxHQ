@@ -422,6 +422,7 @@ impl Manager {
         self.dispatcher.starting = Some(key);
         self.publish_dispatcher();
         let spec = AgentSpec {
+            worktree: None,
             effort: None,
             vendor,
             account,
@@ -879,6 +880,7 @@ impl Manager {
             }
         }
         let spec = AgentSpec {
+            worktree: None,
             effort: None,
             vendor,
             account,

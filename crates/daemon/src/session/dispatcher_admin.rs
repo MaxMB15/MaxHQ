@@ -482,7 +482,11 @@ impl Manager {
             A::SetEffort { agent, effort } => ClientMessage::SetEffort { key, agent, effort },
             A::Interrupt { agent } => ClientMessage::Interrupt { key, agent },
             A::StopAgent { agent } => ClientMessage::StopAgent { key, agent },
-            A::DeleteAgent { agent } => ClientMessage::DeleteAgent { key, agent },
+            A::DeleteAgent { agent } => ClientMessage::DeleteAgent {
+                key,
+                agent,
+                worktree: false,
+            },
             A::HideProject { project, hidden } => ClientMessage::SetProjectHidden {
                 key,
                 device,

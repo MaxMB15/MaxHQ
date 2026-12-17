@@ -280,6 +280,7 @@ impl Manager {
                 ClientMessage::DeleteAgent {
                     key: delete,
                     agent: to,
+                    worktree: false,
                 },
             );
         } else {
@@ -375,7 +376,14 @@ impl Manager {
             self.edit_chat(chat, |row| row.moved = None);
             if stub {
                 let key = IdempotencyKey::derive(&format!("dispatcher-stub:{chat}"));
-                self.message(NO_CONN, ClientMessage::DeleteAgent { key, agent: chat });
+                self.message(
+                    NO_CONN,
+                    ClientMessage::DeleteAgent {
+                        key,
+                        agent: chat,
+                        worktree: false,
+                    },
+                );
             }
         }
     }

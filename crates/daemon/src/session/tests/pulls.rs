@@ -199,6 +199,7 @@ async fn a_merge_leaves_the_agent_when_its_project_says_so() {
         workflow_env: true,
         memory_soft: None,
         workflow_env_allowed: None,
+        worktrees: Default::default(),
     }));
     let outcome = h
         .act(|key| ClientMessage::LinkPull {

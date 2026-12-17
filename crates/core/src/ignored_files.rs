@@ -41,7 +41,14 @@ pub struct Ignored {
 /// Lists the ignored files in `checkout`. `git` runs git as whoever the
 /// caller picked, with the environment it set. This blocks for up to
 /// [`LIST_TIMEOUT`].
-pub fn list(mut git: Command, checkout: &Path) -> Ignored {
+pub fn list(git: Command, checkout: &Path) -> Ignored {
+    list_where(git, checkout, |_| true)
+}
+
+/// Lists the ignored files in `checkout` that `wanted` takes by their path,
+/// as [`list`] does. Only those count toward the limit, so a folder full of
+/// others hides none.
+pub fn list_where(mut git: Command, checkout: &Path, wanted: impl Fn(&str) -> bool) -> Ignored {
     git.args([
         "-c",
         "core.fsmonitor=false",
@@ -55,7 +62,7 @@ pub fn list(mut git: Command, checkout: &Path) -> Ignored {
     ])
     .current_dir(checkout);
     match run(git) {
-        Some(stdout) => from_output(&stdout, checkout),
+        Some(stdout) => from_output(&stdout, checkout, wanted),
         None => Ignored::default(),
     }
 }
@@ -68,11 +75,11 @@ fn run(git: Command) -> Option<Vec<u8>> {
 }
 
 /// Reads git's NUL-separated paths, and keeps the regular files.
-fn from_output(stdout: &[u8], checkout: &Path) -> Ignored {
+fn from_output(stdout: &[u8], checkout: &Path, wanted: impl Fn(&str) -> bool) -> Ignored {
     let mut paths: Vec<&str> = stdout
         .split(|&byte| byte == 0)
         .filter_map(|entry| std::str::from_utf8(entry).ok())
-        .filter(|entry| !entry.is_empty() && !entry.ends_with('/'))
+        .filter(|entry| !entry.is_empty() && !entry.ends_with('/') && wanted(entry))
         .collect();
     paths.sort_unstable();
     let files = paths
@@ -196,6 +203,25 @@ mod tests {
         assert_eq!(found.files.len(), IGNORED_FILES_LIMIT);
         assert_eq!(found.files[0].path, "logs/000.log");
         assert!(found.truncated);
+    }
+
+    #[test]
+    fn only_the_wanted_count_toward_the_limit() {
+        let Some(dir) = repo() else { return };
+        let root = &dir.0;
+        write(root, ".gitignore", b"*.log\n.env\n");
+        for n in 0..IGNORED_FILES_LIMIT + 5 {
+            write(root, &format!("logs/{n:03}.log"), b"x");
+        }
+        write(root, "logs/README", b"not ignored\n");
+        write(root, "web/index.ts", b"not ignored\n");
+        write(root, "web/.env", b"PORT=1\n");
+        track(root);
+
+        let found = list_where(git(), root, |path| path.ends_with(".env"));
+        assert_eq!(found.files.len(), 1);
+        assert_eq!(found.files[0].path, "web/.env");
+        assert!(!found.truncated);
     }
 
     #[test]

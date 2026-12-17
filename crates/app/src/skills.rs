@@ -451,6 +451,7 @@ mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            worktrees: Default::default(),
         }
     }
 

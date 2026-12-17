@@ -62,6 +62,8 @@ const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
 /// Something a forward sends on its link: a message, or bytes on a
 /// stream.
+// Few wait at once, and the bytes are on the heap either way.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     /// A message, sent as a kind 0 frame.

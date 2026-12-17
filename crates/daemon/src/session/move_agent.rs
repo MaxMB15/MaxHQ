@@ -467,6 +467,7 @@ impl Manager {
             ));
         }
         Ok(AgentSpec {
+            worktree: None,
             vendor: account.vendor,
             account: to.account,
             place: to.place.clone(),

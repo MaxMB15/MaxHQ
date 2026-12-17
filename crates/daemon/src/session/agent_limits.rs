@@ -285,27 +285,8 @@ impl Manager {
     /// Puts your message to `lead` in line for memory, shown as a queued
     /// message until it starts. `key` is the request it came under.
     pub(super) fn line_up(&mut self, key: IdempotencyKey, lead: AgentId, message: Message) {
-        let id = ItemId(format!("maxhq-memory-{}", Uuid::now_v7()));
-        let item = TimelineItem {
-            id: id.clone(),
-            agent: lead,
-            turn: None,
-            parent: None,
-            ordinal: 0,
-            status: ItemStatus::Pending,
-            started_at: Some(self.clock.wall()),
-            completed_at: None,
-            body: ItemBody::UserMessage {
-                text: message.text.clone(),
-                attachments: message
-                    .attachments
-                    .iter()
-                    .map(|staged| staged.attachment.clone())
-                    .collect(),
-                refs: message.refs.clone(),
-                delivery: Delivery::Queued,
-            },
-        };
+        let item = self.queued_item(lead, &message);
+        let id = item.id.clone();
         self.timeline_events(vec![(lead, TimelineEvent::Upsert { item })]);
         // Your words reach the agent with the message, under its own key.
         let later = internal_key();
@@ -323,6 +304,31 @@ impl Manager {
         self.show_usage();
     }
 
+    /// A message `maxd` keeps until its agent can take it, as the timeline
+    /// shows it: queued.
+    pub(super) fn queued_item(&self, lead: AgentId, message: &Message) -> TimelineItem {
+        TimelineItem {
+            id: ItemId(format!("maxhq-memory-{}", Uuid::now_v7())),
+            agent: lead,
+            turn: None,
+            parent: None,
+            ordinal: 0,
+            status: ItemStatus::Pending,
+            started_at: Some(self.clock.wall()),
+            completed_at: None,
+            body: ItemBody::UserMessage {
+                text: message.text.clone(),
+                attachments: message
+                    .attachments
+                    .iter()
+                    .map(|staged| staged.attachment.clone())
+                    .collect(),
+                refs: message.refs.clone(),
+                delivery: Delivery::Queued,
+            },
+        }
+    }
+
     /// Takes a message out of the line, as a cancel does.
     pub(super) fn cancel_waiting(&mut self, lead: AgentId, item: &ItemId) -> ActionOutcome {
         if let Some(waiting) = self
@@ -337,11 +343,16 @@ impl Manager {
         outcome
     }
 
-    /// Starts an agent's waiting turn now, ahead of the line.
+    /// Starts an agent's waiting turn now, ahead of the line, or ahead of
+    /// its worktree's setup command.
     pub(super) fn start_now(&mut self, agent: AgentId) -> ActionOutcome {
         let lead = self.lead_of(agent);
         if !self.held.contains_key(&lead) {
             return ActionOutcome::UnknownAgent;
+        }
+        if self.skip_setup(lead) {
+            info!(%lead, "an agent starts before its setup command ended, as you asked");
+            return ActionOutcome::Done;
         }
         let Some(waiting) = self.memory.line.take(lead) else {
             return refused(NOT_WAITING);

@@ -31,6 +31,7 @@ use super::reads::{read_history, Source};
 use super::requests::clip_title;
 use super::timeline::Stored;
 use super::vendors::Vendors;
+use super::worktrees::HeldWorktree;
 use super::{refused, Input, Manager};
 use crate::drive::{Action, Forked, FORK_RUNNING};
 
@@ -47,11 +48,17 @@ const NO_TURN: &str = "MaxHQ doesn't have that turn any more. Fork from a newer 
 const NO_THREAD: &str = "This agent hasn't said anything on Codex yet, so there's nothing to \
                          fork.";
 
+/// The refusal for an agent whose worktree went, or is being set up.
+const NO_TREE: &str = "This agent's worktree isn't there right now. Send the agent a message, \
+                       which makes it again, then fork.";
+
 /// What a forked agent shows of the one it came from.
 pub(super) struct Forking {
     from: AgentId,
     /// That agent's title.
     title: String,
+    /// The worktree they share, when `maxd` made the one it runs in.
+    worktree: Option<HeldWorktree>,
     /// Its items up to the turn.
     items: Vec<TimelineItem>,
 }
@@ -145,6 +152,7 @@ impl Manager {
             forking: Forking {
                 from: agent,
                 title,
+                worktree: self.shared_worktree(agent),
                 items: Vec::new(),
             },
         };
@@ -220,6 +228,10 @@ impl Manager {
         }
         if let Some(guest) = from.guest {
             self.check_container(guest).map_err(refused)?;
+        }
+        // The vendor copies the conversation from that folder.
+        if self.awaits_worktree(agent) || self.worktree_went(agent) {
+            return Err(refused(NO_TREE.to_owned()));
         }
         // One whose sign-in is gone couldn't answer you.
         self.login_of(&from)
@@ -314,6 +326,7 @@ impl Manager {
         let now = self.clock.wall();
         if let Some(held) = self.held.get_mut(&id) {
             held.fork = Some(key);
+            held.worktree = fork.worktree;
         }
         let mut items = fork.items;
         for item in &mut items {

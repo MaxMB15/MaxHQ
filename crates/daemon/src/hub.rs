@@ -26,11 +26,11 @@
 //! you settle or delete it. See [`Hub::replace_sessions`].
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use maxhq_core::forge::{Forge, RepoRef};
-use maxhq_core::git::find_checkout;
+use maxhq_core::git::{find_checkout, main_checkout, Checkout};
 use maxhq_core::names;
 use maxhq_core::store::Store;
 use maxhq_protocol::ids::{AccountId, AgentId, InstanceId, ProjectId, WorkspaceId};
@@ -126,6 +126,9 @@ struct State {
     reported: HashMap<AgentId, Activity>,
     /// The workspace for each folder already located.
     folders: HashMap<String, WorkspaceId>,
+    /// The worktrees made for agents here, each with the folder that stands
+    /// for its project.
+    worktrees: HashMap<PathBuf, String>,
     /// Agents the session manager holds.
     held: HashSet<AgentId>,
     /// Agents you deleted, which observers never bring back.
@@ -253,6 +256,7 @@ impl Hub {
                     seen,
                     reported: HashMap::new(),
                     folders: HashMap::new(),
+                    worktrees: HashMap::new(),
                     held: HashSet::new(),
                     deleted: HashSet::new(),
                     ended_subs: HashMap::new(),
@@ -707,9 +711,11 @@ impl Hub {
         // Read the checkout outside the lock. Two observers racing here
         // derive the same IDs, so the second upsert changes nothing.
         let checkout = find_checkout(folder);
+        // With no remote, a project is its folder, and a linked worktree
+        // belongs to the repository it was made from.
         let root = checkout
             .as_ref()
-            .map_or(key.clone(), |c| c.root.to_string_lossy().into_owned());
+            .map_or(key.clone(), |c| self.project_root(c));
         let remote = checkout.as_ref().and_then(|c| c.remote.as_deref());
         let project = names::project(device, &root, remote);
         self.apply([
@@ -742,6 +748,38 @@ impl Hub {
         ]);
         self.lock().folders.insert(key, workspace);
         workspace
+    }
+
+    /// The folder that stands for a checkout's project when it has no
+    /// remote: the main checkout, or the checkout itself.
+    fn project_root(&self, checkout: &Checkout) -> String {
+        if let Some(root) = self.lock().worktrees.get(&checkout.root) {
+            return root.clone();
+        }
+        let linked = checkout
+            .remote
+            .is_none()
+            .then(|| main_checkout(&checkout.root));
+        let root = linked.flatten().unwrap_or_else(|| checkout.root.clone());
+        root.to_string_lossy().into_owned()
+    }
+
+    /// Puts the worktree made at `path` in the project of the folder it was
+    /// made from, under the path you opened that by, since git knows it
+    /// only by its real one. Returns the project's folder, for
+    /// [`Self::known_worktree`] after a restart.
+    pub fn made_worktree(&self, path: &Path, from: &Path) -> String {
+        let root = match find_checkout(from) {
+            Some(checkout) => self.project_root(&checkout),
+            None => from.to_string_lossy().into_owned(),
+        };
+        self.known_worktree(path, root.clone());
+        root
+    }
+
+    /// Says which project's folder the worktree at `path` belongs to.
+    pub fn known_worktree(&self, path: &Path, root: String) {
+        self.lock().worktrees.insert(path.to_owned(), root);
     }
 
     /// The workspace for a folder of MaxHQ's own, such as the
@@ -796,6 +834,33 @@ impl Hub {
         let mut state = self.lock();
         if is_cloning(state.store.get(&key)) {
             state.folders.remove(folder.to_string_lossy().as_ref());
+            let delta = state.store.apply([Change::Remove { key }]);
+            self.publish(delta);
+        }
+    }
+
+    /// Stops showing a worktree that was removed for good, unless an agent
+    /// still shows in it.
+    pub fn forget_worktree(&self, path: &Path) {
+        let mut state = self.lock();
+        state.worktrees.remove(path);
+        let used: HashSet<WorkspaceId> = state
+            .store
+            .entities()
+            .filter_map(|entity| match entity {
+                Entity::Agent(agent) => Some(agent.workspace),
+                _ => None,
+            })
+            .collect();
+        let gone: Vec<(String, WorkspaceId)> = state
+            .folders
+            .iter()
+            .filter(|(folder, id)| Path::new(folder).starts_with(path) && !used.contains(id))
+            .map(|(folder, id)| (folder.clone(), *id))
+            .collect();
+        for (folder, id) in gone {
+            state.folders.remove(&folder);
+            let key = EntityKey::Workspace(id);
             let delta = state.store.apply([Change::Remove { key }]);
             self.publish(delta);
         }
@@ -1133,6 +1198,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         run_gates: Default::default(),
         gitlab: Default::default(),
         workflow_quiet_minutes: maxhq_protocol::model::DEFAULT_WORKFLOW_QUIET_MINUTES,
+        worktrees: Default::default(),
     }
 }
 
@@ -1556,6 +1622,7 @@ mod tests {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         })
     }
 

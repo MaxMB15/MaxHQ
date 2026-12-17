@@ -93,7 +93,7 @@ impl Unsaved for Manager {
 
 /// Runs the check in a folder on this device. A folder that isn't in a
 /// checkout is unknown without running git at all.
-async fn in_folder(dir: &Path) -> Option<bool> {
+pub(crate) async fn in_folder(dir: &Path) -> Option<bool> {
     maxhq_core::git::find_checkout(dir)?;
     let mut command = Command::new("sh");
     command

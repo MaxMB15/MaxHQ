@@ -1296,6 +1296,7 @@ mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            worktrees: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(
@@ -1667,6 +1668,7 @@ mod tests {
                     workflow_env: true,
                     memory_soft: None,
                     workflow_env_allowed: None,
+                    worktrees: Default::default(),
                 }),
             ),
             (

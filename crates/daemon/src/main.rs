@@ -121,6 +121,7 @@ mod turns;
 mod usage;
 mod workflow;
 mod workspace;
+mod worktrees;
 mod wsl;
 
 /// Set to anything to run `maxd` without its observers and usage checks,
@@ -767,6 +768,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     let workspaces = workspace::Manager::new(config);
     workspace::install(workspaces.clone());
     clone::install(hub.clone(), db.clone());
+    worktrees::show(&db, &hub);
     spawn_task(
         "the cloned folders' restore",
         clone::restore(hub.clone(), db.clone()),

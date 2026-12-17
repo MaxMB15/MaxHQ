@@ -296,7 +296,7 @@ fn make_at(home: Option<&Path>, path: &str) -> Result<(), String> {
 
 /// `path` with a leading `~` as the home folder. Only an absolute path, or
 /// one from home, names a folder.
-fn expand(path: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+pub(crate) fn expand(path: &str, home: Option<&Path>) -> Result<PathBuf, String> {
     // On Windows a full path starts with its drive, as in `C:\`; `/` alone
     // still lists, so it can say what a new folder there needs.
     if path.starts_with('/') || Path::new(path).is_absolute() {
