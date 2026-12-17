@@ -3,7 +3,8 @@
 
 // A device's tab in Settings: how it's reached, the mode new agents on it
 // start in with their usage limits, the notice before a banked reset
-// expires and placement, where the worktrees made for agents go, when its
+// expires and placement, where the worktrees made for agents go, what it
+// saves of their files around each turn, when its
 // idle agents settle, how long an alert that repeats an agent's last one
 // stays quiet, and when a workflow run that may go on without its agents
 // shows as quiet, the resources its
@@ -89,6 +90,7 @@ import { osDefaultNote } from "@maxhq/shared/settings/permission";
 import { filledPictures } from "@maxhq/shared/settings/pictures";
 import { knowsReadRights } from "@maxhq/shared/settings/read-rights";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
+import { filledSavedFiles } from "@maxhq/shared/settings/saved-files";
 import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/setup-tokens";
 import { knowsShellIntegration } from "@maxhq/shared/settings/shell-integration";
 import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
@@ -151,6 +153,7 @@ import { NoSandboxNote } from "./no-sandbox-note";
 import { PictureRows, pictureTerms } from "./picture-fit";
 import { failureOf, type Note } from "./result";
 import { deviceCardId } from "./store";
+import { SavedFilesCard, savedFilesTerms } from "./saved-files";
 import { Value } from "./value";
 import { WindowsShellRow, windowsShellTerms } from "./windows-shell";
 import { WorktreesCard, worktreeTerms } from "./worktree-settings";
@@ -188,6 +191,7 @@ type Part =
 	| "remembered"
 	| "moves"
 	| "repeat-alerts"
+	| "saved-files"
 	| AgentLimitsPart;
 
 /** Days typed after Custom… for how long phones keep an old address. */
@@ -332,6 +336,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 			],
 		},
 		{ id: "worktrees", terms: worktreeTerms() },
+		{ id: "saved-files", terms: savedFilesTerms() },
 		{
 			id: "inbox",
 			terms: [
@@ -792,6 +797,17 @@ const Cards = ({
 					why={why.worktrees}
 					note={noteFor("worktrees")}
 					onSave={(worktrees) => void save("worktrees", { worktrees })}
+				/>
+			) : null}
+			{shows("saved-files") ? (
+				<SavedFilesCard
+					device={device}
+					name={name}
+					os={os}
+					shown={filledSavedFiles(shown.saved_files)}
+					why={why.savedFiles}
+					note={noteFor("saved-files")}
+					onSave={(saved_files) => void save("saved-files", { saved_files })}
 				/>
 			) : null}
 			{shows("inbox") ? (

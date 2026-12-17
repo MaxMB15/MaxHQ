@@ -187,6 +187,19 @@ pub(crate) fn programs_of(git: &Git<'_>, writes: bool) -> Result<Option<Programs
     }))
 }
 
+/// What stands for the settings in a repository's own config that nobody has
+/// agreed to yet and that a read without its filters still goes by: an
+/// include, another work tree or a promisor remote. None when it has none,
+/// whatever filters it names. The token is the one [`read`] asks about, which
+/// covers the filters too. This blocks, as [`read`] does.
+pub(crate) fn waits_for_yes(git: &Git<'_>) -> Result<Option<String>, String> {
+    let settings = git.settings_that_run(false)?;
+    let only_filters = settings
+        .iter()
+        .all(|setting| setting.starts_with("filter."));
+    Ok((!only_filters).then(|| token(&settings)))
+}
+
 /// Where a new branch from the checkout around `cwd` starts when you name
 /// nothing: the branch a [`read`] compares with first, or the last commit
 /// when there's none. This blocks, as [`read`] does.

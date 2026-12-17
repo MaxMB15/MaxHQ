@@ -552,6 +552,16 @@ pub(crate) mod planted {
         pub(crate) fn ran(&self) -> bool {
             self.ran.exists()
         }
+
+        /// Has it say nothing back, for a place where git would go on
+        /// talking with a program that repeats what it hears.
+        pub(crate) fn mute(&self) {
+            fs::write(
+                &self.script,
+                format!("#!/bin/sh\ntouch '{}'\n", self.ran.display()),
+            )
+            .unwrap();
+        }
     }
 
     fn files_and_patch(repo: &Repo, trusted: Option<String>) {

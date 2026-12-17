@@ -44,8 +44,8 @@ use windows_sys::Win32::Foundation::{
     ERROR_INVALID_FUNCTION, ERROR_INVALID_NAME, ERROR_INVALID_PARAMETER,
     ERROR_INVALID_REPARSE_DATA, ERROR_NOT_A_REPARSE_POINT, ERROR_NOT_SUPPORTED,
     ERROR_NO_MORE_FILES, ERROR_PRIVILEGE_NOT_HELD, ERROR_REPARSE_POINT_ENCOUNTERED,
-    ERROR_STOPPED_ON_SYMLINK, HANDLE, NTSTATUS, OBJ_CASE_INSENSITIVE, STATUS_DELETE_PENDING,
-    UNICODE_STRING,
+    ERROR_STOPPED_ON_SYMLINK, FILETIME, HANDLE, NTSTATUS, OBJ_CASE_INSENSITIVE,
+    STATUS_DELETE_PENDING, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateSymbolicLinkW, FileAttributeTagInfo, FileFullDirectoryInfo, FileFullDirectoryRestartInfo,
@@ -59,7 +59,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 
-use super::FileType;
+use super::{FileType, Stamp};
 
 /// An open folder.
 pub type Handle = OwnedHandle;
@@ -252,6 +252,8 @@ pub struct Stat {
     size: u64,
     links: u32,
     id: (u64, u128),
+    modified: i64,
+    made: i64,
 }
 
 impl Stat {
@@ -280,6 +282,16 @@ impl Stat {
         false
     }
 
+    /// What changes when the file does.
+    pub fn stamp(&self) -> Stamp {
+        Stamp {
+            size: self.size,
+            modified: self.modified,
+            changed: self.made,
+            file: (self.id.1 >> 64) as u64 ^ self.id.1 as u64,
+        }
+    }
+
     /// Whether this and `other` are the same file, by volume and file id.
     pub fn same(&self, other: &Stat) -> bool {
         self.id == other.id
@@ -301,7 +313,17 @@ fn stat_of(handle: &impl AsHandle) -> io::Result<Stat> {
         size: (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow),
         links: info.nNumberOfLinks,
         id: win::file_id(handle)?,
+        modified: nanos(info.ftLastWriteTime),
+        made: nanos(info.ftCreationTime),
     })
+}
+
+/// A time as nanoseconds since 1970. Windows counts tenths of a microsecond
+/// since 1601.
+fn nanos(time: FILETIME) -> i64 {
+    const TO_1970: i64 = 116_444_736_000_000_000;
+    let ticks = (i64::from(time.dwHighDateTime) << 32) | i64::from(time.dwLowDateTime);
+    (ticks - TO_1970).saturating_mul(100)
 }
 
 /// Keeps `first`, opened as the name itself, unless it's a reparse point. A

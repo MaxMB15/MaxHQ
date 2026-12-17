@@ -20,6 +20,16 @@ tokio.workspace = true
 libc.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
+# The flag that keeps a folder out of backups.
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+objc2-core-foundation = { workspace = true, features = [
+    "std",
+    "CFError",
+    "CFNumber",
+    "CFString",
+    "CFURL",
+] }
+
 # ImageIO, which decodes HEIC pictures.
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true

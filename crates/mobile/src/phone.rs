@@ -124,8 +124,11 @@ impl Core {
     pub fn open(dir: &Path, cache: &Path, store: Arc<dyn KeyStore>) -> Result<Self, CommandError> {
         std::fs::create_dir_all(dir)
             .map_err(|error| failed(format!("Couldn't make the phone's data folder: {error}")))?;
+        // It holds the files the phone downloads from your devices and the
+        // registry, so a backup would carry copies of them off the phone. The
+        // media cache sits in the app's caches folder, which no backup takes.
         // A folder that stays in backups still works, so the phone opens anyway.
-        if let Err(error) = crate::backup::exclude(dir) {
+        if let Err(error) = maxhq_os::backup::exclude(dir) {
             tracing::warn!(%error, "couldn't keep the phone's data out of backups");
         }
         let media = cache.join("media");

@@ -458,19 +458,41 @@ impl<'a> Git<'a> {
         Ok(count.and_then(|n| n.parse().ok()).unwrap_or(0))
     }
 
-    /// The new files git doesn't track and doesn't ignore. A repository
-    /// told not to look for them, as one over a home folder often is, has
-    /// none, and neither has one over the whole home folder, where looking
-    /// would go through every app's data.
-    pub(super) fn untracked(&self, root: &Path) -> Result<Untracked, String> {
-        let none = Untracked {
-            paths: HashSet::new(),
-            left_out: 0,
-        };
+    /// Whether to look for new files. A repository told not to, as one over
+    /// a home folder often is, gets no look, and neither does one over the
+    /// whole home folder, where looking would go through every app's data.
+    fn looks_for_new(&self, root: &Path) -> Result<bool, String> {
         let look = self.maybe(["config", "--get", "status.showUntrackedFiles"])?;
         let home = std::env::home_dir().is_some_and(|home| home == root);
-        if home || matches!(look.as_deref(), Some("no" | "false")) {
-            return Ok(none);
+        Ok(!home && !matches!(look.as_deref(), Some("no" | "false")))
+    }
+
+    /// The files git tracks and the new ones it doesn't ignore, each ended
+    /// by a NUL, in no order and some twice. None when their names take more
+    /// than `limit` bytes.
+    pub(crate) fn present(&self, root: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
+        let mut command = self.command(["ls-files", "--cached", "-z"]);
+        if self.looks_for_new(root)? {
+            command.args(["--others", "--exclude-standard"]);
+        }
+        let ran = self.ran(command, None, limit)?;
+        if ran.over {
+            return Ok(None);
+        }
+        if !ran.ok {
+            return Err(words(&ran.stderr));
+        }
+        Ok(Some(ran.stdout))
+    }
+
+    /// The new files git doesn't track and doesn't ignore, when it looks for
+    /// them at all.
+    pub(super) fn untracked(&self, root: &Path) -> Result<Untracked, String> {
+        if !self.looks_for_new(root)? {
+            return Ok(Untracked {
+                paths: HashSet::new(),
+                left_out: 0,
+            });
         }
         let args = ["ls-files", "--others", "--exclude-standard", "-z"];
         let listed = self.must(self.command(args), None)?;
@@ -574,7 +596,7 @@ fn why_not(err: RunError) -> String {
 }
 
 /// Git's words for what went wrong, on one line.
-fn words(stderr: &str) -> String {
+pub(crate) fn words(stderr: &str) -> String {
     let said: String = stderr
         .lines()
         .next()

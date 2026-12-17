@@ -49,6 +49,7 @@ mod app_keys;
 mod agent_device;
 mod agents;
 mod changes;
+mod checkout;
 mod clone;
 mod codesign;
 mod db;
@@ -101,6 +102,7 @@ mod push;
 mod recipe;
 mod reset_notice;
 mod run_gates;
+mod saves;
 mod search;
 // XH's and XI's secret store. Nothing reads ChatGPT sign-ins from it
 // before XI's Codex broker.
@@ -869,6 +871,8 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         .terminals
         .as_ref()
         .map(terminals::Terminals::restoring);
+    let saves = saves::Saves::new(data.join(saves::DIR), db.clone());
+    spawn_task("the saved files' upkeep", saves.clone().watch(hub.clone()));
     let sessions = session::start(session::Config {
         hub: hub.clone(),
         db: db.clone(),
@@ -901,6 +905,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         terminals,
         checks: Arc::new(session::SystemChecker),
         gauge: Arc::new(session::SystemGauge),
+        saves,
     });
     // The terminals a previous maxd left come back once the manager runs,
     // so it hears of the runs that ended meanwhile.

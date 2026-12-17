@@ -19,7 +19,6 @@
 
 #[cfg(target_os = "android")]
 mod android;
-mod backup;
 mod keys;
 mod net;
 mod phone;

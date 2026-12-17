@@ -69,6 +69,7 @@ mod revive;
 mod rewind;
 mod running;
 mod runs;
+mod saves;
 mod scheduled;
 mod skills;
 mod switch;
@@ -221,6 +222,8 @@ pub struct Config {
     /// What reads this device's free memory, CPUs and disk, for an agent
     /// that moves here.
     pub gauge: Arc<dyn move_room::Gauge>,
+    /// The files saved around agents' turns.
+    pub saves: crate::saves::Saves,
 }
 
 pub use actions::SystemChecker;
@@ -263,6 +266,7 @@ pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
         }),
         hub.clone(),
     );
+    let saves = crate::saves::Saves::new(attachments.with_file_name(crate::saves::DIR), db.clone());
     start(Config {
         hub,
         db,
@@ -291,6 +295,7 @@ pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
         notes,
         checks: Arc::new(actions::SystemChecker),
         gauge: Arc::new(SystemGauge),
+        saves,
     })
 }
 
@@ -793,6 +798,8 @@ enum Input {
     Move(Box<move_agent::Later>),
     /// Work on an agent's worktree finished.
     Worktree(Box<worktrees::Later>),
+    /// Something came back for the files saved around turns.
+    Saves(Box<saves::Later>),
     /// `maxd` is stopping.
     Shutdown { done: oneshot::Sender<()> },
     /// Another device said which agents here its enabled tasks reach.
@@ -953,6 +960,9 @@ struct Manager {
     gauge: Arc<dyn move_room::Gauge>,
     /// The worktrees work runs on, and their setup commands.
     worktrees: worktrees::Worktrees,
+    /// The files saved around agents' turns, and the messages that wait for
+    /// a save.
+    files_saved: saves::TurnFiles,
     /// Each container workspace's guest link, as last heard.
     links: HashMap<WorkspaceId, Link>,
     /// The agent summaries each container workspace was last given.
@@ -1125,6 +1135,7 @@ impl Manager {
             moves: move_agent::Moves::new(works),
             gauge: config.gauge,
             worktrees: worktrees::Worktrees::default(),
+            files_saved: saves::TurnFiles::new(config.saves),
             links: HashMap::new(),
             summaries: HashMap::new(),
             limit_waits: HashMap::new(),
@@ -1201,6 +1212,7 @@ impl Manager {
         self.load_pulls();
         let mut changes = self.places.changes();
         self.restore().await;
+        self.load_turn_saves();
         self.load_actions();
         self.start_tasks();
         self.wakes_owed();
@@ -1237,6 +1249,11 @@ impl Manager {
             tokio::select! {
                 input = self.rx.recv() => match input {
                     Some(Input::Shutdown { done }) => {
+                        // Only this run knows of a message held back.
+                        self.send_all_on();
+                        while let Some((target, action)) = self.work.pop_front() {
+                            self.dispatch(target, action).await;
+                        }
                         self.flush();
                         let _ = done.send(());
                         return;
@@ -1283,6 +1300,7 @@ impl Manager {
             .chain(self.idle.deadline())
             .chain(self.pace.deadline())
             .chain(self.actions_deadline())
+            .chain(self.saves_deadline())
             .min()
     }
 
@@ -1338,6 +1356,7 @@ impl Manager {
         self.task_timers();
         self.send_due();
         self.actions_due();
+        self.saves_due();
 
         if self.next_poll.is_some_and(|at| at <= now) {
             self.poll_outside();
@@ -1432,6 +1451,7 @@ impl Manager {
             }
             Input::Place(change) => self.place_change(change),
             Input::Worktree(later) => self.worktree_later(*later),
+            Input::Saves(later) => self.saves_later(*later),
             Input::Prepared { key, start, result } => {
                 if let Some(outcome) = self.prepared(key, *start, result) {
                     self.finish(key, Outcome::Action(outcome));
@@ -1456,6 +1476,7 @@ impl Manager {
                 self.take_over_moved(&moved);
                 self.fresh_moved(&moved);
                 self.actions_moved(moved.agent, moved.from.as_ref(), &moved.to);
+                self.turn_moved(&moved);
                 self.inbox_moved(moved);
             }
             Input::TakenOver { agent, result } => self.taken_over(agent, result),
@@ -1922,6 +1943,7 @@ impl Manager {
                 hold.wake_at = Some(now);
             }
         }
+        self.keep_saves_to(settings.saved_files);
         let limits = timeline::Limits::of(settings);
         if limits == self.limits {
             return;

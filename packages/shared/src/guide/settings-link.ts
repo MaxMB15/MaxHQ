@@ -60,6 +60,7 @@ export const DEVICE_CARDS = [
 	"connection",
 	"new-agents",
 	"worktrees",
+	"saved-files",
 	"inbox",
 	"resources",
 	"pictures",

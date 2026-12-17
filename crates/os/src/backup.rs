@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Keeps the phone's data folder out of its backups. The folder holds the
-//! files the phone downloads from the user's devices and the registry, so a
-//! backup to iCloud or a computer would carry copies of them off the phone.
-//! The flag goes on the folder, which covers everything in it, and again at
-//! every open, since a restore to a new phone can drop it. The media cache
-//! sits in the app's caches folder, which no backup takes.
+//! Keeps a folder out of backups: a phone's to iCloud or a computer, and a
+//! Mac's to Time Machine. The flag goes on the folder, where it stays when
+//! the folder moves, and covers everything in it. A restore can drop it, so
+//! whoever keeps such a folder sets it again at every start.
 
 use std::path::Path;
 
-/// Leaves `dir` and all it holds out of the phone's backups. On a system
+/// Leaves `dir` and all it holds out of the system's backups. On a system
 /// with no such flag it does nothing.
 pub fn exclude(dir: &Path) -> Result<(), String> {
     system::exclude(dir)
@@ -75,10 +73,7 @@ mod system {
 
         #[test]
         fn leaves_the_folder_out_of_backups() {
-            let dir = std::env::temp_dir().join(format!(
-                "maxhq-backup-{}",
-                maxhq_protocol::ids::InstanceId::generate()
-            ));
+            let dir = std::env::temp_dir().join(format!("maxhq-backup-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let before = excluded(&dir);
             let result = exclude(&dir);
@@ -94,10 +89,8 @@ mod system {
 
         #[test]
         fn says_why_it_failed() {
-            let dir = std::env::temp_dir().join(format!(
-                "maxhq-backup-missing-{}",
-                maxhq_protocol::ids::InstanceId::generate()
-            ));
+            let dir =
+                std::env::temp_dir().join(format!("maxhq-backup-missing-{}", std::process::id()));
             assert!(exclude(&dir).is_err());
         }
     }

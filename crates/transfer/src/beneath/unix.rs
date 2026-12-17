@@ -14,7 +14,7 @@ use maxhq_protocol::message::ErrorCode;
 use rustix::fs::{AtFlags, Mode, OFlags};
 use rustix::io::Errno;
 
-use super::FileType;
+use super::{FileType, Stamp};
 
 /// An open folder.
 pub type Handle = OwnedFd;
@@ -63,10 +63,29 @@ impl Stat {
         Mode::from_raw_mode(self.0.st_mode).intersects(Mode::XUSR | Mode::XGRP | Mode::XOTH)
     }
 
+    /// What changes when the file does.
+    // The inode is a `u64` here and a `u32` on a 32-bit system.
+    #[allow(clippy::useless_conversion)]
+    pub fn stamp(&self) -> Stamp {
+        Stamp {
+            size: self.size().unwrap_or(0),
+            modified: nanos(self.0.st_mtime, self.0.st_mtime_nsec),
+            changed: nanos(self.0.st_ctime, self.0.st_ctime_nsec),
+            file: u64::from(self.0.st_ino),
+        }
+    }
+
     /// Whether this and `other` are the same file, by device and inode.
     pub fn same(&self, other: &Stat) -> bool {
         (self.0.st_dev, self.0.st_ino) == (other.0.st_dev, other.0.st_ino)
     }
+}
+
+/// A time as one number, which holds every date until 2262. Each system has
+/// its own types for the two.
+fn nanos(secs: impl Into<i128>, nanos: impl Into<i128>) -> i64 {
+    let all = secs.into() * 1_000_000_000 + nanos.into();
+    i64::try_from(all).unwrap_or(i64::MAX)
 }
 
 fn kind_of(kind: rustix::fs::FileType) -> FileType {

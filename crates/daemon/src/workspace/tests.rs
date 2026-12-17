@@ -1834,6 +1834,30 @@ async fn only_its_own_request_changes_what_a_projects_worktrees_get() {
 }
 
 #[tokio::test]
+async fn only_its_own_request_says_whether_a_large_project_is_saved() {
+    let rig = Rig::new();
+    let manager = rig.manager();
+    let large = || manager.project_settings(project_id()).save_large;
+    assert!(!large());
+    assert_eq!(
+        manager.set_project_saving(device_id(), project_id(), true),
+        ActionOutcome::Done
+    );
+    assert!(large() && rig.db.project_settings().unwrap()[0].save_large);
+    // An older app sends the rest without it.
+    let mut settings = manager.project_settings(project_id());
+    settings.save_large = false;
+    manager.set_project_settings(settings).await;
+    assert!(large());
+    let elsewhere = manager.set_project_saving(DeviceId::derive("mac"), project_id(), false);
+    assert_eq!(
+        refusal(elsewhere),
+        "These settings belong to another device."
+    );
+    assert!(large());
+}
+
+#[tokio::test]
 async fn project_settings_are_saved_shown_and_reach_running_containers() {
     let rig = Rig::new();
     rig.add("mhq-maxhq", "Running", &keys_for("mhq-maxhq", 2, true));
@@ -1859,6 +1883,7 @@ async fn project_settings_are_saved_shown_and_reach_running_containers() {
         memory_soft: None,
         workflow_env_allowed: None,
         worktrees: Default::default(),
+        save_large: false,
     };
     let elsewhere = ProjectSettings {
         device: DeviceId::derive("mac"),
@@ -2321,6 +2346,7 @@ async fn a_project_s_memory_replaces_the_default_in_either_scheme() {
         memory_soft: Some(memory),
         workflow_env_allowed: None,
         worktrees: Default::default(),
+        save_large: false,
     };
 
     // Under a parent.

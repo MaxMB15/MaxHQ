@@ -8,6 +8,7 @@
 //! Where Windows can't do something yet, the call returns an error of kind
 //! [`std::io::ErrorKind::Unsupported`] that says what's missing.
 
+pub mod backup;
 pub mod boot;
 pub mod computer;
 pub mod disk;

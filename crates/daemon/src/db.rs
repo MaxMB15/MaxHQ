@@ -341,6 +341,17 @@ pub fn migrations() -> Migrations<'static> {
              CREATE TABLE away_moves (device TEXT NOT NULL, agent TEXT NOT NULL, \
              record TEXT NOT NULL, PRIMARY KEY (device, agent));",
         ),
+        // Each agent's turns with the files saved before and after them,
+        // which `crate::saves` reads and writes. A row goes with its agent,
+        // once it's older than the device's settings keep, when the saved
+        // files outgrow their limit, or when you delete them all.
+        M::up(
+            "CREATE TABLE turn_saves (agent TEXT NOT NULL, turn TEXT NOT NULL, \
+             at INTEGER NOT NULL, store TEXT, before_save TEXT, after_save TEXT, \
+             record TEXT NOT NULL, PRIMARY KEY (agent, turn)); \
+             CREATE INDEX turn_saves_by_at ON turn_saves (at); \
+             CREATE INDEX turn_saves_by_store ON turn_saves (store);",
+        ),
     ])
 }
 
@@ -2643,6 +2654,7 @@ mod tests {
             memory_soft: None,
             workflow_env_allowed: None,
             worktrees: Default::default(),
+            save_large: false,
         };
         db.put_project_settings(&settings).unwrap();
         let mut changed = settings.clone();
@@ -2758,6 +2770,7 @@ mod tests {
             move_limits: Default::default(),
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
+            saved_files: Default::default(),
         }
     }
 

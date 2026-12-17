@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use maxhq_transfer::beneath::{self, Dir};
+use maxhq_transfer::beneath::{self, stat_file, Dir};
 
 use super::git::{Git, Scratch, Tree};
 
@@ -496,7 +496,7 @@ pub(crate) fn read_still(root: &Path, path: &str, limit: u64) -> io::Result<Vec<
     let folder = Dir::open(root)?.dir_by_parts(&folders)?;
     for _ in 0..TRIES {
         let mut file = folder.read_regular(&name)?;
-        let before = stamp(&file.metadata()?);
+        let before = stat_file(&file)?.stamp();
         let mut bytes = Vec::new();
         Read::by_ref(&mut file)
             .take(limit.saturating_add(1))
@@ -505,25 +505,13 @@ pub(crate) fn read_still(root: &Path, path: &str, limit: u64) -> io::Result<Vec<
             return Err(io::Error::other("it's too big"));
         }
         // It's the same file by that name still, and nobody wrote to it.
-        let after = stamp(&file.metadata()?);
-        let there = stamp(&folder.read_regular(&name)?.metadata()?);
+        let after = stat_file(&file)?.stamp();
+        let there = stat_file(&folder.read_regular(&name)?)?.stamp();
         if before == after && after == there {
             return Ok(bytes);
         }
     }
     Err(io::Error::other(BUSY))
-}
-
-/// What tells that a file was written to or replaced.
-fn stamp(meta: &std::fs::Metadata) -> impl PartialEq + use<> {
-    #[cfg(unix)]
-    let more = {
-        use std::os::unix::fs::MetadataExt;
-        (meta.ino(), meta.ctime(), meta.ctime_nsec())
-    };
-    #[cfg(not(unix))]
-    let more = meta.created().ok();
-    (meta.len(), meta.modified().ok(), more)
 }
 
 #[cfg(test)]
@@ -680,12 +668,12 @@ mod tests {
         assert!(read("../repo/a.txt", 100).is_err());
         // A write of the same length still tells.
         let at = repo.root.join("deep/.env");
-        let before = fs::metadata(&at).unwrap();
+        let stamp = || stat_file(&fs::File::open(&at).unwrap()).unwrap().stamp();
+        let (before, then) = (stamp(), fs::metadata(&at).unwrap().modified().unwrap());
         fs::write(&at, "KEY=2\n").unwrap();
         let file = fs::File::options().write(true).open(&at).unwrap();
-        file.set_modified(before.modified().unwrap() + Duration::from_secs(1))
-            .unwrap();
-        assert!(stamp(&before) != stamp(&fs::metadata(&at).unwrap()));
+        file.set_modified(then + Duration::from_secs(1)).unwrap();
+        assert_ne!(stamp(), before);
         let way = repo.root.join("way");
         if maxhq_core::fs_ext::symlink(repo.root.join("deep"), &way).is_ok() {
             assert!(read("way/.env", 100).is_err());
