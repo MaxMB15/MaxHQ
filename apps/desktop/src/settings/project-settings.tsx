@@ -6,7 +6,8 @@
 // own copy, so each gets its own form and its own Save, and its own
 // permissions: the "Always allow" command rules and the kinds of file
 // agents may change without asking. A device that has the project in a
-// folder also keeps what its worktrees get. Skills has the project's skills.
+// folder also keeps what its worktrees get, and whether its files are saved
+// around turns whatever its size. Skills has the project's skills.
 
 import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
@@ -47,6 +48,7 @@ import {
 } from "./project";
 import { PROJECT_WORKTREE_TERMS, ProjectWorktrees } from "./project-worktrees";
 import { failureOf, type Note } from "./result";
+import { ProjectSavedFiles } from "./saved-files";
 import type { ProjectTab } from "./store";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -577,6 +579,9 @@ export const ProjectSettingsPage = ({
 				)}
 				{worktreeDevices(view, project).map((device) => (
 					<ProjectWorktrees key={device} project={project} device={device} />
+				))}
+				{worktreeDevices(view, project).map((device) => (
+					<ProjectSavedFiles key={device} project={project} device={device} />
 				))}
 			</Tabs.Panel>
 			<Tabs.Panel value="skills">

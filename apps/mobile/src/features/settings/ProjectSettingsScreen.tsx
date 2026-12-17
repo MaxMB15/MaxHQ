@@ -3,8 +3,9 @@
 
 // A project's settings, as the desktop's General tab has them: what each
 // device keeps for it, each in its own card with its own Save, the commands
-// you allowed there, and what the project's new worktrees get. A row on top opens the project's skills, as
-// the desktop's Skills tab.
+// you allowed there, what the project's new worktrees get, and whether its
+// files are saved around turns whatever its size. A row on top opens the
+// project's skills, as the desktop's Skills tab.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
@@ -22,6 +23,7 @@ import { Card, CardRow } from "../../ui/Card";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Muted } from "../devices/section";
+import { ProjectSavedFiles } from "./device-saved-files";
 import { ProjectDevice } from "./project-device";
 import { ProjectWorktrees } from "./project-worktrees";
 
@@ -75,6 +77,15 @@ export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"Projec
 				)}
 				{worktreeDevices(view, id).map((device) => (
 					<ProjectWorktrees
+						key={device}
+						project={id}
+						device={device}
+						view={view}
+						now={now}
+					/>
+				))}
+				{worktreeDevices(view, id).map((device) => (
+					<ProjectSavedFiles
 						key={device}
 						project={id}
 						device={device}

@@ -671,6 +671,39 @@ pub enum ClientMessage {
         /// What they get from now on.
         worktrees: ProjectWorktrees,
     },
+    /// Says whether the device saves the files of a project whose checkouts
+    /// have more of them than its settings take, in
+    /// [`ProjectSettings::save_large`]. Only the app and a phone whose
+    /// switch is on may send it. Since [`SAVED_FILES_SINCE`].
+    SetProjectSaving {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that keeps it.
+        device: DeviceId,
+        /// The project.
+        project: ProjectId,
+        /// Whether it saves them however many files there are.
+        large: bool,
+    },
+    /// Asks how much the files a device saved around its agents' turns take.
+    /// The outcome is [`ActionOutcome::SavedFiles`]. A resend looks again.
+    /// Since [`SAVED_FILES_SINCE`].
+    ReadSavedFiles {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The device that saved them.
+        device: DeviceId,
+    },
+    /// Deletes every file a device saved around its agents' turns. Turns from
+    /// then on are saved again, unless
+    /// [`crate::saves::SavedFilesSettings::on`] is off. Only the app and a
+    /// phone whose switch is on may send it. Since [`SAVED_FILES_SINCE`].
+    DeleteSavedFiles {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that saved them.
+        device: DeviceId,
+    },
     /// Hides a project from the sidebar, or shows it again, in the list
     /// the device keeps. Only a device that publishes
     /// [`crate::state::Entity::HiddenProjects`] takes it.
@@ -2895,6 +2928,9 @@ impl ClientMessage {
             | Self::FindGitItems { host: Some(_), .. } => GITLAB_SINCE,
             Self::AnswerRunGate { .. } => RUN_GATE_ANSWERS_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
+            Self::SetProjectSaving { .. }
+            | Self::ReadSavedFiles { .. }
+            | Self::DeleteSavedFiles { .. } => SAVED_FILES_SINCE,
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
@@ -2952,6 +2988,9 @@ impl ClientMessage {
             | Self::DeleteWorkspace { key, .. }
             | Self::SetProjectSettings { key, .. }
             | Self::SetProjectWorktrees { key, .. }
+            | Self::SetProjectSaving { key, .. }
+            | Self::ReadSavedFiles { key, .. }
+            | Self::DeleteSavedFiles { key, .. }
             | Self::WindDown { key, .. }
             | Self::StoreClaudeToken { key, .. }
             | Self::StoreCursorKey { key, .. }
@@ -3954,6 +3993,14 @@ pub const CONVERSATION_SEARCH_SINCE: u32 = 101;
 /// not checked, and an agent that moves there waits for a message.
 pub const MOVE_SELF_SINCE: u32 = 103;
 
+/// The first protocol whose `maxd` saves the files of an agent's checkout
+/// before and after each turn, as
+/// [`crate::model::DeviceSettings::saved_files`] says, and takes
+/// [`ClientMessage::SetProjectSaving`], [`ClientMessage::ReadSavedFiles`]
+/// and [`ClientMessage::DeleteSavedFiles`]. An older one saves nothing, and
+/// the app then shows none of it.
+pub const SAVED_FILES_SINCE: u32 = 104;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4089,6 +4136,12 @@ pub enum ActionOutcome {
         path: String,
         /// Why it stayed, as a sentence.
         reason: String,
+    },
+    /// What a [`ClientMessage::ReadSavedFiles`] found. Since
+    /// [`SAVED_FILES_SINCE`].
+    SavedFiles {
+        /// What they take.
+        space: crate::saves::SavedSpace,
     },
     /// What a [`ClientMessage::FindGitItems`] found.
     GitItems {
@@ -5664,6 +5717,7 @@ mod tests {
                         worktrees: Default::default(),
                         agent_guidance: true,
                         move_limits: Default::default(),
+                        saved_files: Default::default(),
                     }),
                 },
             ),
@@ -5789,6 +5843,48 @@ mod tests {
         ] {
             assert_eq!(round_trip(&outcome)["status"], status);
         }
+    }
+
+    #[test]
+    fn saved_files_survive_a_round_trip_and_need_their_protocol() {
+        let device = DeviceId::derive("d");
+        for (message, kind) in [
+            (
+                ClientMessage::SetProjectSaving {
+                    key: key(),
+                    device,
+                    project: ProjectId::derive("p"),
+                    large: true,
+                },
+                "set_project_saving",
+            ),
+            (
+                ClientMessage::ReadSavedFiles { key: key(), device },
+                "read_saved_files",
+            ),
+            (
+                ClientMessage::DeleteSavedFiles { key: key(), device },
+                "delete_saved_files",
+            ),
+        ] {
+            assert_eq!(round_trip(&message)["type"], kind);
+            assert_eq!(message.since(), SAVED_FILES_SINCE);
+            assert_eq!(message.action_key(), Some(key()));
+            assert!(!message.reaches(Some(SAVED_FILES_SINCE - 1)));
+        }
+        let change = DeviceSettingChange::SavedFiles {
+            value: crate::saves::SavedFilesSettings::default(),
+        };
+        assert_eq!(change.since(), SAVED_FILES_SINCE);
+        let space = crate::saves::SavedSpace {
+            bytes: 5,
+            agents: 2,
+            turns: 9,
+        };
+        assert_eq!(
+            round_trip(&ActionOutcome::SavedFiles { space }),
+            json!({ "status": "saved_files", "space": { "bytes": 5, "agents": 2, "turns": 9 } })
+        );
     }
 
     #[test]
@@ -6374,6 +6470,7 @@ mod tests {
                         memory_soft: None,
                         workflow_env_allowed: None,
                         worktrees: Default::default(),
+                        save_large: false,
                     },
                 },
             ),
@@ -7292,6 +7389,7 @@ mod tests {
             worktrees: Default::default(),
             agent_guidance: true,
             move_limits: Default::default(),
+            saved_files: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

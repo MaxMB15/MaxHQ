@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use maxhq_os::fsmode;
 use maxhq_protocol::ids::AgentId;
+use maxhq_protocol::saves::SavedSpace;
 use maxhq_protocol::time::Timestamp;
 use tracing::{info, warn};
 
@@ -26,27 +27,15 @@ const TIDY_WITHIN: Duration = Duration::from_secs(10 * 60);
 /// in percent, so the next save doesn't start it over.
 const DOWN_TO: u64 = 90;
 
-/// What the saves on this device take.
-#[allow(dead_code)] // The settings read it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Space {
-    /// How many bytes, all stores together.
-    pub(crate) bytes: u64,
-    /// How many agents have some.
-    pub(crate) agents: usize,
-    /// How many turns.
-    pub(crate) turns: usize,
-}
-
 impl Saves {
     /// What the saves take now. This blocks.
-    #[allow(dead_code)] // The settings call it.
-    pub(crate) fn space(&self) -> Space {
+    pub(crate) fn space(&self) -> SavedSpace {
         let (turns, agents) = self.count();
-        Space {
+        let count = |count| u32::try_from(count).unwrap_or(u32::MAX);
+        SavedSpace {
             bytes: size_of(&self.0.dir),
-            agents,
-            turns,
+            agents: count(agents),
+            turns: count(turns),
         }
     }
 
@@ -145,7 +134,6 @@ impl Saves {
 
     /// Deletes everything saved on this device, and ends the saves that run.
     /// This blocks until it's gone.
-    #[allow(dead_code)] // The settings call it.
     pub(crate) fn delete_all(&self) -> Result<(), String> {
         self.0.deleted.fetch_add(1, Ordering::AcqRel);
         self.0

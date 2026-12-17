@@ -191,6 +191,14 @@ impl Manager {
                 self.read_changes(conn, *key, *agent, ask.clone());
                 return;
             }
+            ClientMessage::ReadSavedFiles { key, device } => {
+                self.read_saved(conn, *key, *device);
+                return;
+            }
+            ClientMessage::DeleteSavedFiles { key, device } => {
+                self.delete_saved(conn, *key, *device);
+                return;
+            }
             ClientMessage::ListProcesses { key, agent } => {
                 self.list_processes(conn, *key, *agent);
                 return;
@@ -308,6 +316,7 @@ impl Manager {
             | ClientMessage::DeleteWorkspace { .. }
             | ClientMessage::SetProjectSettings { .. }
             | ClientMessage::SetProjectWorktrees { .. }
+            | ClientMessage::SetProjectSaving { .. }
             | ClientMessage::CloneFolder { .. }
             | ClientMessage::CloneCancel { .. }
             | ClientMessage::CloneRetry { .. }

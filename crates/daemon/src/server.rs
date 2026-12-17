@@ -836,6 +836,8 @@ impl Connection {
                     | ClientMessage::InstallAcpAgent { .. }
                     // Its setup command runs as you.
                     | ClientMessage::SetProjectWorktrees { .. }
+                    | ClientMessage::SetProjectSaving { .. }
+                    | ClientMessage::DeleteSavedFiles { .. }
                     | ClientMessage::CreateWorkspace { .. }
                     | ClientMessage::DeleteWorkspace { .. }
                     | ClientMessage::CloneFolder { .. }
@@ -1613,6 +1615,8 @@ impl Connection {
             | ClientMessage::FindPaths { .. }
             | ClientMessage::CheckFiles { .. }
             | ClientMessage::ReadChanges { .. }
+            | ClientMessage::ReadSavedFiles { .. }
+            | ClientMessage::DeleteSavedFiles { .. }
             | ClientMessage::ListProcesses { .. }
             | ClientMessage::SignalProcess { .. }
             | ClientMessage::StopProcess { .. }
@@ -1771,6 +1775,16 @@ impl Connection {
                 worktrees,
             } => {
                 let set = workspace::set_project_worktrees(device, project, worktrees);
+                self.answer_when(key, tokio::spawn(set));
+                Ok(())
+            }
+            ClientMessage::SetProjectSaving {
+                key,
+                device,
+                project,
+                large,
+            } => {
+                let set = workspace::set_project_saving(device, project, large);
                 self.answer_when(key, tokio::spawn(set));
                 Ok(())
             }
@@ -4424,6 +4438,17 @@ pub(crate) mod tests {
                 device: DeviceId::derive("d"),
                 project: maxhq_protocol::ids::ProjectId::derive("p"),
                 worktrees: maxhq_protocol::worktrees::ProjectWorktrees::default(),
+            },
+            // What's saved of your files, and for how long, is yours to say.
+            ClientMessage::SetProjectSaving {
+                key: key("project-saving"),
+                device: DeviceId::derive("d"),
+                project: maxhq_protocol::ids::ProjectId::derive("p"),
+                large: true,
+            },
+            ClientMessage::DeleteSavedFiles {
+                key: key("delete-saved-files"),
+                device: DeviceId::derive("d"),
             },
             // Agreeing runs the programs a repository's config names.
             ClientMessage::ReadChanges {

@@ -57,6 +57,7 @@ import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
 import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
+import { sameSavedFiles, savedFilesOf, savesFiles } from "./saved-files";
 import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
 import { DEFAULT_UNMARKED_WORK, knowsUnmarkedWork } from "./unmarked-work";
@@ -118,6 +119,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		worktrees: filledWorktreeSettings(kept?.worktrees),
 		agent_guidance: kept?.agent_guidance ?? true,
 		move_limits: moveLimitsOf(view, device),
+		saved_files: savedFilesOf(view, device),
 	};
 };
 
@@ -159,6 +161,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.worktrees.remove_settled === b.worktrees.remove_settled &&
 	a.agent_guidance === b.agent_guidance &&
 	sameMoveLimits(a.move_limits, b.move_limits) &&
+	sameSavedFiles(a.saved_files, b.saved_files) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -333,6 +336,8 @@ export type SettingsWhy = {
 	readonly guidance: string | null;
 	/** The room an agent that moves there needs, which an older `maxd` never checks. */
 	readonly moves: string | null;
+	/** The files saved around agents' turns, which an older `maxd` saves none of. */
+	readonly savedFiles: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -383,5 +388,6 @@ export const settingsWhy = (
 		worktrees: tooOld(makesWorktrees(view, device), true),
 		guidance: tooOld(knowsGuidance(view, device), false),
 		moves: tooOld(checksMoves(view, device), true),
+		savedFiles: tooOld(savesFiles(view, device), true),
 	};
 };

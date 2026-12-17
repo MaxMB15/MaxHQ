@@ -8,11 +8,12 @@
 use std::fs;
 
 use maxhq_protocol::ids::AgentId;
+use maxhq_protocol::saves::SavedSpace;
 use maxhq_protocol::timeline::TurnId;
 
 use super::known::Known;
 use super::object::{ObjectKind, Pack};
-use super::store::{Missing, Store};
+use super::store::Store;
 use super::*;
 use crate::changes::tests::{git_in, Repo};
 use crate::checkout::{Kind, RelPath};
@@ -434,7 +435,7 @@ fn saves_stay_until_their_agent_goes_or_they_are_old() {
     assert_eq!(there(&device, &ids), [false, false, false, true]);
     device.saves.forget_agent(AgentId::derive("b"));
     assert!(device.saves.names().is_empty(), "an empty store goes");
-    assert_eq!(device.saves.space(), Space::default());
+    assert_eq!(device.saves.space(), SavedSpace::default());
     assert_eq!(device.text(&ids[3], "a.txt"), Err(Unreadable::Gone));
     // The next save reads everything again.
     let next = device.save(&repo);
@@ -466,7 +467,7 @@ fn past_the_limit_the_oldest_saves_go_first() {
     assert!((1..10).contains(&space.turns), "{} turns", space.turns);
     for (turn, save) in saves.iter().enumerate() {
         let there = device.text(save, "noise.txt").is_ok();
-        assert_eq!(there, turn >= 10 - space.turns, "turn {turn}");
+        assert_eq!(there, turn >= 10 - space.turns as usize, "turn {turn}");
     }
 }
 
@@ -544,7 +545,7 @@ fn deleting_everything_leaves_nothing() {
     let save = device.save(&repo);
     device.keep("a", 1, &save);
     device.saves.delete_all().unwrap();
-    assert_eq!(device.saves.space(), Space::default());
+    assert_eq!(device.saves.space(), SavedSpace::default());
     assert!(device.saves.names().is_empty());
     assert_eq!(device.text(&save, "a.txt"), Err(Unreadable::Gone));
     let again = device.save(&repo);
@@ -721,7 +722,7 @@ mod tampered {
         }
         assert!(device.text(&save, "a.txt").is_err());
         assert!(device.saves.gather(&device.saves.names()));
-        assert_eq!(device.saves.space(), Space::default());
+        assert_eq!(device.saves.space(), SavedSpace::default());
         let next = device.save(&repo);
         assert_eq!(device.text(&next, "gone.txt").as_deref(), Ok("bye\n"));
     }
@@ -796,6 +797,8 @@ mod tampered {
     #[cfg(unix)]
     #[test]
     fn git_in_a_store_asks_no_remote() {
+        use crate::saves::store::Missing;
+
         use crate::changes::tests::planted::Planted;
 
         let (device, repo) = (Device::new(), Repo::new());
@@ -933,7 +936,8 @@ mod unix {
     }
 }
 
-/// Says how long saves of a real checkout take. It only reads the checkout.
+/// Says how long saves of a checkout take. It adds ten files to it for one
+/// of them and takes them away again, so give it a copy.
 #[test]
 #[ignore = "measures the checkout MAXD_MEASURE names"]
 fn how_long_a_save_takes() {
@@ -961,6 +965,16 @@ fn how_long_a_save_takes() {
     }
     times.sort();
     println!("nothing changed, 10 times: {times:.2?}");
+    let added: Vec<_> = (0..10)
+        .map(|n| cwd.join(format!("maxd-measure-{n}.txt")))
+        .collect();
+    for (n, path) in added.iter().enumerate() {
+        fs::write(path, noise(8_000 + n)).unwrap();
+    }
+    time("ten new files");
+    for path in &added {
+        fs::remove_file(path).unwrap();
+    }
     let from = Instant::now();
     let same = device.saves.between(&first, &first).unwrap();
     println!("compared in {:.2?}: {}", from.elapsed(), same.len());

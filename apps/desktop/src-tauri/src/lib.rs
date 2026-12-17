@@ -276,6 +276,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         )
         .constant("DEFAULT_COPIED", maxhq_protocol::worktrees::DEFAULT_COPIED)
         .constant(
+            "SAVED_FILES_SINCE",
+            maxhq_protocol::message::SAVED_FILES_SINCE,
+        )
+        .constant(
+            "SAVED_FILES_DEFAULTS",
+            maxhq_protocol::saves::SavedFilesSettings::default(),
+        )
+        .constant(
             "RUN_GATE_ANSWERS_SINCE",
             maxhq_protocol::message::RUN_GATE_ANSWERS_SINCE,
         )

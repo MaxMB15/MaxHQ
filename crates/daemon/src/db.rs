@@ -2466,6 +2466,7 @@ mod tests {
             memory_soft: None,
             workflow_env_allowed: None,
             worktrees: Default::default(),
+            save_large: false,
         };
         db.put_project_settings(&settings).unwrap();
         let mut changed = settings.clone();
@@ -2578,6 +2579,7 @@ mod tests {
             worktrees: Default::default(),
             agent_guidance: true,
             move_limits: Default::default(),
+            saved_files: Default::default(),
         }
     }
 

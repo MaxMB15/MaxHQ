@@ -3,7 +3,7 @@
 
 // One device's settings, opened from its page, as the desktop's device
 // settings show them: the mode and effort new agents start at, where the
-// worktrees made for agents go, the inbox,
+// worktrees made for agents go, the files saved around turns, the inbox,
 // usage limits, banked resets, what happens when an agent needs access it
 // doesn't have or asks you to do something, placement, idle agents,
 // memory, pictures and setup-tokens, a Mac's sleep and Cursor usage, an
@@ -53,6 +53,7 @@ import {
 import { NetworkCard, OnTheMacCard } from "./device-network";
 import { PicturesCard } from "./device-pictures";
 import { type CardProps, useDeviceSave } from "./device-parts";
+import { SavedFilesCard } from "./device-saved-files";
 import { someCards } from "./device-settings";
 import { WorktreesCard } from "./device-worktrees";
 
@@ -69,6 +70,7 @@ const Cards = (section: SectionProps) => {
 			<NewAgentsCard {...props} />
 			<GuidanceCard {...props} />
 			<WorktreesCard {...props} />
+			<SavedFilesCard {...props} />
 			<InboxCard {...props} />
 			<AgentStatusCard {...props} />
 			<WorkflowQuietCard {...props} />

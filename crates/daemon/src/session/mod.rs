@@ -1861,6 +1861,7 @@ impl Manager {
                 hold.wake_at = Some(now);
             }
         }
+        self.keep_saves_to(settings.saved_files);
         let limits = timeline::Limits::of(settings);
         if limits == self.limits {
             return;

@@ -220,6 +220,15 @@ pub async fn set_project_worktrees(
     answer(|manager| async move { manager.set_project_worktrees(device, project, worktrees) }).await
 }
 
+/// Answers `SetProjectSaving`.
+pub async fn set_project_saving(
+    device: DeviceId,
+    project: ProjectId,
+    large: bool,
+) -> ActionOutcome {
+    answer(|manager| async move { manager.set_project_saving(device, project, large) }).await
+}
+
 /// Makes some changes to a project's settings on this device, for the
 /// dispatcher.
 pub async fn change_project_settings(

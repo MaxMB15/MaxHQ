@@ -643,6 +643,20 @@ export type DataSource = HelperCalls & {
 		project: ProjectId,
 		worktrees: ProjectWorktrees
 	) => Promise<ActionResult>;
+	/**
+	 * Whether a device saves the files around an agent's turns for a project
+	 * with more of them than its settings take. `setProjectSettings` leaves
+	 * it as it is. A phone needs its switch on.
+	 */
+	readonly setProjectSaving: (
+		device: DeviceId,
+		project: ProjectId,
+		large: boolean
+	) => Promise<ActionResult>;
+	/** What the files a device saved around its agents' turns take, as `saved_files`. */
+	readonly readSavedFiles: (device: DeviceId) => Promise<ActionResult>;
+	/** Deletes every file a device saved. A phone needs its switch on. */
+	readonly deleteSavedFiles: (device: DeviceId) => Promise<ActionResult>;
 	/** Hides a project from the sidebar on every device, or shows it again. */
 	readonly setProjectHidden: (project: ProjectId, hidden: boolean) => Promise<ActionResult>;
 	/** Takes one "Always allow" command rule off a project on the device that keeps it. */

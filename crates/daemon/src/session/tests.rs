@@ -2489,6 +2489,7 @@ async fn device_settings_are_stored_and_published() {
         worktrees: Default::default(),
         agent_guidance: true,
         move_limits: Default::default(),
+        saved_files: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

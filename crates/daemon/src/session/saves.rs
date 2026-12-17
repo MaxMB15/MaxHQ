@@ -25,8 +25,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use maxhq_protocol::ids::{AgentId, IdempotencyKey, WorkspaceId};
+use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, WorkspaceId};
+use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{Activity, Agent};
+use maxhq_protocol::saves::SavedFilesSettings;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{Delivery, ItemBody, TimelineEvent, TimelineItem, TurnId};
 use tracing::warn;
@@ -34,7 +36,7 @@ use tracing::warn;
 use super::held::{is_busy, Target};
 use super::holders::Checkout;
 use super::timeline::is_tool;
-use super::{Input, Manager};
+use super::{refused, Input, Manager};
 use crate::drive::{Action, ActionKey, PlaceHost};
 use crate::hub::Moved;
 use crate::saves::{self, Limits, NotSaved, Save, Saves, TurnSaves};
@@ -52,6 +54,9 @@ const STARTS_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a folder that isn't in a checkout isn't looked at again.
 const PLAIN_FOR: Duration = Duration::from_secs(10 * 60);
+
+/// What a request about another device's saved files hears.
+const ELSEWHERE: &str = "Those files are on another device.";
 
 /// How many ended turns of an agent are remembered, so a late word about
 /// one isn't taken for a new turn.
@@ -85,6 +90,8 @@ pub(super) struct TurnFiles {
     plain: HashMap<PathBuf, Instant>,
     /// Counts the saves asked for.
     asked: u64,
+    /// The settings it goes by, once they're read.
+    settings: Option<SavedFilesSettings>,
 }
 
 /// A message held back.
@@ -157,6 +164,7 @@ impl TurnFiles {
             slow: HashSet::new(),
             plain: HashMap::new(),
             asked: 0,
+            settings: None,
         }
     }
 
@@ -256,12 +264,87 @@ impl Manager {
     }
 
     /// How much to save of a checkout in `workspace`, or none for nothing.
-    #[allow(clippy::unnecessary_wraps)]
-    fn saves_limits(&self, _workspace: WorkspaceId) -> Option<Limits> {
+    fn saves_limits(&self, workspace: WorkspaceId) -> Option<Limits> {
+        let settings = self.device_settings().saved_files.in_range();
+        if !settings.on {
+            return None;
+        }
+        let project = self.workspace_settings(workspace);
+        let files = if project.is_some_and(|project| project.save_large) {
+            usize::MAX
+        } else {
+            settings.max_files as usize
+        };
         Some(Limits {
-            files: saves::MOST_FILES,
-            bytes: saves::MOST_BYTES,
+            files,
+            bytes: saves::most_bytes(&settings),
         })
+    }
+
+    /// Goes by `settings` from now on. What they no longer keep goes soon.
+    pub(super) fn keep_saves_to(&mut self, settings: SavedFilesSettings) {
+        let before = self.files_saved.settings.replace(settings);
+        let Some(before) = before.filter(|before| *before != settings) else {
+            return;
+        };
+        let saves = self.files_saved.saves.clone();
+        saves.try_again();
+        self.files_saved.slow.clear();
+        if settings.keep_days < before.keep_days || settings.max_mib < before.max_mib {
+            let now = self.clock.wall();
+            tokio::task::spawn_blocking(move || saves.keep_to(&settings, now));
+        }
+    }
+
+    /// Answers `ReadSavedFiles`.
+    pub(super) fn read_saved(&mut self, conn: u64, key: IdempotencyKey, device: DeviceId) {
+        if device != self.device {
+            return self.found(conn, key, refused(ELSEWHERE));
+        }
+        let saves = self.files_saved.saves.clone();
+        self.answer_off_the_loop(conn, key, move || ActionOutcome::SavedFiles {
+            space: saves.space(),
+        });
+    }
+
+    /// Answers `DeleteSavedFiles`. Turns under way end with no save before
+    /// them.
+    pub(super) fn delete_saved(&mut self, conn: u64, key: IdempotencyKey, device: DeviceId) {
+        if device != self.device {
+            return self.found(conn, key, refused(ELSEWHERE));
+        }
+        for turn in &mut self.files_saved.turns {
+            turn.first = First::In(Err(NotSaved::Stopped), self.clock.wall());
+            turn.saves.before = None;
+            turn.saves.problem = Some(NotSaved::Stopped);
+        }
+        for ready in self.files_saved.ready.values_mut() {
+            if matches!(ready.first, First::In(..)) {
+                ready.first = First::In(Err(NotSaved::Stopped), self.clock.wall());
+            }
+        }
+        let saves = self.files_saved.saves.clone();
+        self.answer_off_the_loop(conn, key, move || match saves.delete_all() {
+            Ok(()) => ActionOutcome::Done,
+            Err(reason) => refused(format!("Not everything was deleted: {reason}")),
+        });
+    }
+
+    /// Answers a connection with what `work` gives, which may take a while.
+    fn answer_off_the_loop(
+        &self,
+        conn: u64,
+        key: IdempotencyKey,
+        work: impl FnOnce() -> ActionOutcome + Send + 'static,
+    ) {
+        let tx = self.tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = tx.send(Input::Found {
+                conn,
+                key,
+                outcome: Box::new(work()),
+            });
+        });
     }
 
     /// Whether a message to `lead` starts a turn rather than joining one.

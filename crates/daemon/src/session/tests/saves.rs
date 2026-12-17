@@ -5,6 +5,8 @@
 //! which turn each save belongs to, and whose changes nobody can tell. The
 //! repository is a real one, in a temp folder.
 
+use maxhq_protocol::model::ProjectSettings;
+use maxhq_protocol::saves::SavedFilesSettings;
 use maxhq_protocol::timeline::TurnId;
 
 use super::*;
@@ -592,4 +594,137 @@ async fn saves_wait_for_your_yes_to_the_repositorys_git_settings() {
     h.begins(session, agent, "two").await;
     h.ends(session, agent).await;
     h.both(agent, "two").await;
+}
+
+#[tokio::test]
+async fn the_settings_say_whether_how_much_and_for_how_long() {
+    let mut h = Harness::saving();
+    let set = |saved_files| DeviceSettings {
+        saved_files,
+        ..hub::default_settings(&device())
+    };
+    let defaults = SavedFilesSettings::default();
+    let keep = |settings| {
+        move |key| ClientMessage::SetDeviceSettings {
+            key,
+            settings: Box::new(settings),
+        }
+    };
+    let off = SavedFilesSettings {
+        on: false,
+        ..defaults
+    };
+    assert_eq!(h.act(keep(set(off))).await, ActionOutcome::Done);
+    let (agent, session) = h.start_claude(Some("one")).await;
+    h.begins(session, agent, "one").await;
+    h.ends(session, agent).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.saves_of(agent, "one"), None);
+
+    // A checkout past the limit isn't saved until its project's switch is on.
+    let small = SavedFilesSettings {
+        max_files: 1_000,
+        ..defaults
+    };
+    assert_eq!(h.act(keep(set(small))).await, ActionOutcome::Done);
+    for n in 0..1_000 {
+        h.write(&format!("{n}.txt"), "");
+    }
+    assert_eq!(h.send(agent, "two").await, ActionOutcome::Done);
+    h.begins(session, agent, "two").await;
+    h.ends(session, agent).await;
+    let why = |h: &Harness| h.saves_of(agent, "two").and_then(|saves| saves.problem);
+    eventually("why it wasn't saved", || {
+        why(&h) == Some(NotSaved::TooMany { files: Some(1_001) })
+    })
+    .await;
+    let workspace = h.hub.locate_folder(&h.folder);
+    let Some(Entity::Workspace(workspace)) = h.hub.get(&EntityKey::Workspace(workspace)) else {
+        panic!("the folder has no workspace");
+    };
+    h.keep(Entity::ProjectSettings(ProjectSettings {
+        project: workspace.project.unwrap(),
+        device: h.host.id,
+        resume_on_restart: true,
+        ignored_ports: Vec::new(),
+        git_author: None,
+        auto_settle_days: None,
+        settle_on_merge: true,
+        workflow_env: true,
+        memory_soft: None,
+        workflow_env_allowed: None,
+        worktrees: Default::default(),
+        save_large: true,
+    }));
+    assert_eq!(h.send(agent, "three").await, ActionOutcome::Done);
+    h.begins(session, agent, "three").await;
+    h.ends(session, agent).await;
+    h.both(agent, "three").await;
+
+    // Keeping them for less time lets go of what's older at once.
+    h.clock.advance(Duration::from_secs(3 * 24 * 60 * 60));
+    let short = SavedFilesSettings {
+        keep_days: 2,
+        ..defaults
+    };
+    assert_eq!(h.act(keep(set(short))).await, ActionOutcome::Done);
+    eventually("the old saves gone", || {
+        h.saves_of(agent, "three").is_none() && h.fakes.saves.space().bytes == 0
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn everything_saved_can_be_counted_and_deleted() {
+    let mut h = Harness::saving();
+    let (agent, session) = h.start_claude(Some("one")).await;
+    h.begins(session, agent, "one").await;
+    h.ends(session, agent).await;
+    h.both(agent, "one").await;
+    let device = h.host.id;
+    let read = h
+        .act(|key| ClientMessage::ReadSavedFiles { key, device })
+        .await;
+    let ActionOutcome::SavedFiles { space } = read else {
+        panic!("it wasn't counted: {read:?}");
+    };
+    assert!(space.bytes > 0);
+    assert_eq!((space.agents, space.turns), (1, 1));
+
+    // Only for the device that's named.
+    let device = DeviceId::derive("another");
+    for outcome in [
+        h.act(|key| ClientMessage::ReadSavedFiles { key, device })
+            .await,
+        h.act(|key| ClientMessage::DeleteSavedFiles { key, device })
+            .await,
+    ] {
+        assert!(
+            matches!(outcome, ActionOutcome::Refused { .. }),
+            "{outcome:?}"
+        );
+    }
+    assert!(h.saves_of(agent, "one").is_some());
+    let device = h.host.id;
+
+    // A turn under way loses the save before it, and the next has both.
+    assert_eq!(h.send(agent, "two").await, ActionOutcome::Done);
+    h.begins(session, agent, "two").await;
+    let deleted = h
+        .act(|key| ClientMessage::DeleteSavedFiles { key, device })
+        .await;
+    assert_eq!(deleted, ActionOutcome::Done);
+    assert_eq!(h.fakes.saves.space().bytes, 0);
+    assert_eq!(h.saves_of(agent, "one"), None);
+    h.ends(session, agent).await;
+    let after = || {
+        h.saves_of(agent, "two")
+            .is_some_and(|saves| saves.after.is_some())
+    };
+    eventually("the save after", after).await;
+    assert!(!h.saves_of(agent, "two").unwrap().tells_whose());
+    assert_eq!(h.send(agent, "three").await, ActionOutcome::Done);
+    h.begins(session, agent, "three").await;
+    h.ends(session, agent).await;
+    assert!(h.both(agent, "three").await.0.tells_whose());
 }

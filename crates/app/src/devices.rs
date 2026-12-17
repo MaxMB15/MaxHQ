@@ -2761,7 +2761,10 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::RemoveAllowedEdit { device, .. } => device_targets(merge, *device),
         ClientMessage::SetDeviceSettings { settings, .. } => device_targets(merge, settings.device),
         ClientMessage::UpdateDeviceSettings { device, .. }
-        | ClientMessage::SetProjectWorktrees { device, .. } => device_targets(merge, *device),
+        | ClientMessage::SetProjectWorktrees { device, .. }
+        | ClientMessage::SetProjectSaving { device, .. }
+        | ClientMessage::ReadSavedFiles { device, .. }
+        | ClientMessage::DeleteSavedFiles { device, .. } => device_targets(merge, *device),
         ClientMessage::RevokePhoneSession { session, .. } => {
             match merge.store().get(&EntityKey::PhoneSession(*session)) {
                 Some(Entity::PhoneSession(found)) => device_targets(merge, found.device),
@@ -4605,6 +4608,7 @@ pub(crate) mod tests {
             worktrees: Default::default(),
             agent_guidance: true,
             move_limits: Default::default(),
+            saved_files: Default::default(),
         }
     }
 
@@ -4758,6 +4762,7 @@ pub(crate) mod tests {
                 worktrees: Default::default(),
                 agent_guidance: true,
                 move_limits: Default::default(),
+                saved_files: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();
@@ -4923,6 +4928,7 @@ pub(crate) mod tests {
                 memory_soft: None,
                 workflow_env_allowed: None,
                 worktrees: Default::default(),
+                save_large: false,
             },
         })
         .unwrap();

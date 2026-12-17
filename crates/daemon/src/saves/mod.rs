@@ -37,6 +37,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use maxhq_protocol::ids::ClientId;
+use maxhq_protocol::saves::SavedFilesSettings;
+use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tokio::sync::{oneshot, Semaphore};
@@ -45,11 +47,10 @@ use tracing::warn;
 use crate::changes::{git::Git, waits_for_yes, READ_WITHIN};
 use crate::checkout::Head;
 use crate::db::Db;
+use crate::hub::Hub;
 
 #[allow(unused_imports)] // Putting files back reads these.
 pub(crate) use compare::{Differs, SavedFile, Side, Unreadable};
-#[allow(unused_imports)] // The settings read it.
-pub(crate) use keep::Space;
 pub(crate) use object::Id;
 pub(crate) use rows::TurnSaves;
 
@@ -75,13 +76,6 @@ const SLOW: Duration = Duration::from_secs(30);
 /// When old saves are first looked for after a start, and how often then.
 const TIDY_FIRST: Duration = Duration::from_secs(10 * 60);
 const TIDY_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-
-/// How many days a turn's saves stay, and the most bytes all of them take.
-pub(crate) const KEEP_DAYS: u32 = 30;
-pub(crate) const MOST_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-
-/// The most files a checkout may have to be saved.
-pub(crate) const MOST_FILES: usize = 50_000;
 
 /// How much a device saves, from its settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -297,19 +291,29 @@ impl Saves {
     }
 
     /// Lets every checkout be tried again, as after the settings changed.
-    #[allow(dead_code)] // The settings call it.
     pub(crate) fn try_again(&self) {
         lock(&self.0.resting).clear();
     }
 
-    /// Lets go of old saves now and then, for as long as `maxd` runs.
-    pub(crate) async fn watch(self) {
+    /// Lets go of old saves now and then, as the device's settings in `hub`
+    /// say, for as long as `maxd` runs.
+    pub(crate) async fn watch(self, hub: Hub) {
         tokio::time::sleep(TIDY_FIRST).await;
         loop {
+            let settings = match hub.get(&EntityKey::DeviceSettings(hub.device().id)) {
+                Some(Entity::DeviceSettings(settings)) => settings.saved_files,
+                _ => SavedFilesSettings::default(),
+            };
             let saves = self.clone();
-            let _ = blocking(move || saves.tidy(Timestamp::now(), KEEP_DAYS, MOST_BYTES)).await;
+            let _ = blocking(move || saves.keep_to(&settings, Timestamp::now())).await;
             tokio::time::sleep(TIDY_EVERY).await;
         }
+    }
+
+    /// Lets go of what `settings` no longer keep as of `now`. This blocks.
+    pub(crate) fn keep_to(&self, settings: &SavedFilesSettings, now: Timestamp) {
+        let settings = settings.in_range();
+        self.tidy(now, settings.keep_days.into(), most_bytes(&settings));
     }
 
     /// Notes that `by` agreed to the git settings `token` stands for, in the
@@ -381,6 +385,11 @@ impl Saves {
     fn era(&self) -> u64 {
         self.0.deleted.load(Ordering::Acquire)
     }
+}
+
+/// The most bytes all stores together take under `settings`.
+pub(crate) fn most_bytes(settings: &SavedFilesSettings) -> u64 {
+    u64::from(settings.max_mib) * 1024 * 1024
 }
 
 /// Runs `work` off the async threads.

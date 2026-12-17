@@ -118,6 +118,7 @@ fn project(h: &Harness, agent: AgentId) -> ProjectId {
 fn settings(project: ProjectId, on: bool, allowed: Option<AllowedWorkflowEnv>) -> Entity {
     Entity::ProjectSettings(ProjectSettings {
         worktrees: Default::default(),
+        save_large: false,
         project,
         device: device().id,
         resume_on_restart: true,

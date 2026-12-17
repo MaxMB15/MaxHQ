@@ -434,6 +434,17 @@ pub enum Request {
         project: ProjectId,
         worktrees: ProjectWorktrees,
     },
+    /// Says whether a device saves the files of a project whose checkouts
+    /// have more of them than its settings take.
+    SetProjectSaving {
+        device: DeviceId,
+        project: ProjectId,
+        large: bool,
+    },
+    /// How much the files a device saved around its agents' turns take.
+    ReadSavedFiles { device: DeviceId },
+    /// Deletes every file a device saved around its agents' turns.
+    DeleteSavedFiles { device: DeviceId },
     /// Hides a project from the sidebar on every device, or shows it
     /// again.
     SetProjectHidden { project: ProjectId, hidden: bool },
@@ -1298,6 +1309,9 @@ pub enum Response {
     OpenInEditor,
     SetProjectSettings(ActionOutcome),
     SetProjectWorktrees(ActionOutcome),
+    SetProjectSaving(ActionOutcome),
+    ReadSavedFiles(ActionOutcome),
+    DeleteSavedFiles(ActionOutcome),
     SetProjectHidden(ActionOutcome),
     RemoveCommandRule(ActionOutcome),
     RemoveAllowedEdit(ActionOutcome),
@@ -1548,6 +1562,9 @@ impl Request {
             Self::OpenInEditor { .. } => "open_in_editor",
             Self::SetProjectSettings { .. } => "set_project_settings",
             Self::SetProjectWorktrees { .. } => "set_project_worktrees",
+            Self::SetProjectSaving { .. } => "set_project_saving",
+            Self::ReadSavedFiles { .. } => "read_saved_files",
+            Self::DeleteSavedFiles { .. } => "delete_saved_files",
             Self::SetProjectHidden { .. } => "set_project_hidden",
             Self::RemoveCommandRule { .. } => "remove_command_rule",
             Self::RemoveAllowedEdit { .. } => "remove_allowed_edit",
@@ -1798,6 +1815,9 @@ impl Response {
             Self::OpenInEditor => "open_in_editor",
             Self::SetProjectSettings(_) => "set_project_settings",
             Self::SetProjectWorktrees(_) => "set_project_worktrees",
+            Self::SetProjectSaving(_) => "set_project_saving",
+            Self::ReadSavedFiles(_) => "read_saved_files",
+            Self::DeleteSavedFiles(_) => "delete_saved_files",
             Self::SetProjectHidden(_) => "set_project_hidden",
             Self::RemoveCommandRule(_) => "remove_command_rule",
             Self::RemoveAllowedEdit(_) => "remove_allowed_edit",
@@ -2468,6 +2488,27 @@ impl<C: Connector> App<C> {
                     worktrees,
                 };
                 Response::SetProjectWorktrees(devices.act(action).await?)
+            }
+            Request::SetProjectSaving {
+                device,
+                project,
+                large,
+            } => {
+                let action = ClientMessage::SetProjectSaving {
+                    key,
+                    device,
+                    project,
+                    large,
+                };
+                Response::SetProjectSaving(devices.act(action).await?)
+            }
+            Request::ReadSavedFiles { device } => {
+                let action = ClientMessage::ReadSavedFiles { key, device };
+                Response::ReadSavedFiles(devices.act(action).await?)
+            }
+            Request::DeleteSavedFiles { device } => {
+                let action = ClientMessage::DeleteSavedFiles { key, device };
+                Response::DeleteSavedFiles(devices.act(action).await?)
             }
             Request::SetProjectHidden { project, hidden } => Response::SetProjectHidden(
                 crate::hidden::set_hidden(devices, &self.view, project, hidden).await?,
@@ -4357,6 +4398,10 @@ mod tests {
                 "project": project,
                 "worktrees": {"copy": [".env"], "setup": "pnpm install"},
             }),
+            json!({"kind": "set_project_saving", "device": mac, "project": project,
+                "large": true}),
+            json!({"kind": "read_saved_files", "device": mac}),
+            json!({"kind": "delete_saved_files", "device": mac}),
             json!({"kind": "set_project_settings", "settings": {
                 "project": project,
                 "device": mac,
@@ -5554,7 +5599,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 192);
+        assert_eq!(kinds.len() + mac_only.len(), 195);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

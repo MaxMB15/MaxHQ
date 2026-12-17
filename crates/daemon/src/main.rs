@@ -862,7 +862,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         .as_ref()
         .map(terminals::Terminals::restoring);
     let saves = saves::Saves::new(data.join(saves::DIR), db.clone());
-    spawn_task("the saved files' upkeep", saves.clone().watch());
+    spawn_task("the saved files' upkeep", saves.clone().watch(hub.clone()));
     let sessions = session::start(session::Config {
         hub: hub.clone(),
         db: db.clone(),

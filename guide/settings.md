@@ -142,7 +142,7 @@ The Devices and phones group has a tab for each linked device and one for Phones
 
 - Connection, at the top of a device's tab: how this computer reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
 - Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
-- Below Connection come the device's cards: New agents, Worktrees, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab and Test machines. See [Devices and links](devices.md).
+- Below Connection come the device's cards: New agents, Worktrees, Files saved for rewinding, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab and Test machines. See [Devices and links](devices.md).
 - A device's page has Settings, which opens its tab here. A link to one of its cards opens the tab at that card.
 - The Phones tab has Phones, Phone pushes and Android pushes.
 

@@ -64,6 +64,7 @@ impl Harness {
                 setup: Some(command.into()),
                 ..ProjectWorktrees::default()
             },
+            save_large: false,
         }));
     }
 

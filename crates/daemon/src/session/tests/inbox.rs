@@ -653,6 +653,7 @@ async fn a_projects_own_days_count_and_a_run_that_ends_is_looked_at_at_once() {
         memory_soft: None,
         workflow_env_allowed: None,
         worktrees: Default::default(),
+        save_large: false,
     }));
 
     h.clock.advance(DAY + SWEEP_EVERY);
@@ -753,6 +754,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         worktrees: Default::default(),
         agent_guidance: true,
         move_limits: Default::default(),
+        saved_files: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

@@ -454,6 +454,7 @@ mod tests {
             worktrees: Default::default(),
             agent_guidance: true,
             move_limits: Default::default(),
+            saved_files: Default::default(),
         }
     }
 

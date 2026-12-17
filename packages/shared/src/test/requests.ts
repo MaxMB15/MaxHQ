@@ -274,6 +274,21 @@ export const ACTIONS: Case[] = [
 		},
 	],
 	[
+		"setProjectSaving",
+		(s) => s.setProjectSaving("dev-1", "project-1", true),
+		{ kind: "set_project_saving", device: "dev-1", project: "project-1", large: true },
+	],
+	[
+		"readSavedFiles",
+		(s) => s.readSavedFiles("dev-1"),
+		{ kind: "read_saved_files", device: "dev-1" },
+	],
+	[
+		"deleteSavedFiles",
+		(s) => s.deleteSavedFiles("dev-1"),
+		{ kind: "delete_saved_files", device: "dev-1" },
+	],
+	[
 		"setProjectSettings",
 		(s) => s.setProjectSettings(PROJECT),
 		{ kind: "set_project_settings", settings: PROJECT },

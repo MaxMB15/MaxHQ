@@ -260,6 +260,26 @@ The Worktrees card on a device's tab is about the git worktrees MaxHQ makes for 
 
 A device whose maxd is too old for these says so on the card. Update it first.
 
+## Files saved for rewinding: what a device copies, where, and how to delete it
+
+<!-- id: devices/saved-files -->
+<!-- covers: settings/device/saved-files -->
+
+Before and after each turn of an agent, MaxHQ copies what changed in the checkout the agent works in, so that taking a conversation back can put its files back too. MaxHQ can't put them back yet. It makes the copies already, so they're there once it can. The Files saved for rewinding card on a device's tab is about them.
+
+The copies are in the folder saves in MaxHQ's own data folder on that device, which only your user can open. They never leave the device, nothing sends them to another device or to a vendor, and Time Machine leaves them out. Nothing is written in your repository.
+
+- Save files around each turn: on by default. A message that starts a turn waits for its copy, 2 seconds at most. Off, MaxHQ makes no more copies, and the ones it has stay until they're old.
+- What isn't saved: files git ignores, files that look like secrets, such as env files, private keys and credentials, also when git tracks them, files over 32 MB, the insides of submodules, and the files of agents in containers. An agent whose folder isn't in a git checkout has nothing saved.
+- Largest checkout: 50,000 files by default. A checkout with more isn't saved until you turn it on in its project's settings. See [Projects and workspaces](projects.md).
+- Keep them for: 30 days by default. They also go when you delete the agent.
+- Use at most: 2 GB by default, for all agents on the device together. Past it the oldest go first.
+- Saved now: what the copies take and how many agents have some. Delete everything saved asks first, then deletes all of them on that device. Your own files and your agents aren't touched, and the next turns are saved again unless you turn that off.
+
+A repository whose own git settings include another file, name another work tree, or fetch files from a remote as needed is saved only once you've agreed to those settings, which showing the agent's changes asks for.
+
+A device whose maxd is too old for this says so on the card. Update it first.
+
 ## Other agents: reading without a permission
 
 <!-- id: devices/other-agents -->

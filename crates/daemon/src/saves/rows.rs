@@ -173,7 +173,6 @@ impl Db {
     }
 
     /// Forgets every save.
-    #[allow(dead_code)] // The settings call it.
     pub(super) fn forget_all_saves(&self) -> rusqlite::Result<()> {
         self.lock().execute("DELETE FROM turn_saves", [])?;
         Ok(())
