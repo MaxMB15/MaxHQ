@@ -7,11 +7,17 @@ import type { AgentId, InlineRef, ItemId, TerminalId, TimelineItem } from "../bi
 import { deviceSettingsOf } from "../settings/device-settings";
 import { openedTerminal } from "../terminal/requests";
 import { sessionRanOf, type UserSessionItem } from "../terminal/session";
-import type { UserRunItem } from "../terminal/output";
+import { startedOutput, type UserRunItem } from "../terminal/output";
 import { NOW } from "../test/build";
 import { all, applySnapshot } from "../view/replica";
 
-import { CARD_SEALED, NO_SESSIONS, noSessions, SAMPLE_SESSION } from "./mock-sessions";
+import {
+	CARD_SEALED,
+	NO_SESSIONS,
+	noSessions,
+	RUN_NOT_SENT,
+	SAMPLE_SESSION,
+} from "./mock-sessions";
 import { mockSource } from "./mock-source";
 import { STILL_RUNNING } from "./mock-terminals";
 import { MAC } from "./mock-view";
@@ -160,7 +166,7 @@ describe("sample sessions", () => {
 		expect(JSON.stringify(card(item))).not.toContain("hunter2");
 	});
 
-	it("shares a block until a message closes its card", async () => {
+	it("shares a block, also once a message took its card along", async () => {
 		const { source, card, ran, send } = await setup();
 		const { item } = await ran("pwd");
 		expect(await source.sessionShare(AGENT, item, 1, true)).toEqual({
@@ -171,10 +177,8 @@ describe("sample sessions", () => {
 
 		await send([sessionPillOf(item)]);
 		expect(card(item)).toMatchObject({ sealed: true, sent: true });
-		expect(await source.sessionShare(AGENT, item, 1, false)).toEqual({
-			status: "ok",
-			data: { status: "refused", reason: CARD_SEALED },
-		});
+		await source.sessionShare(AGENT, item, 1, false);
+		expect(card(item).blocks[0]?.private).toBe(false);
 
 		// The next command starts a card of its own, counting on.
 		const next = await ran("pwd");
@@ -183,10 +187,36 @@ describe("sample sessions", () => {
 	});
 
 	it("says a card a message didn't take along wasn't sent", async () => {
-		const { card, ran, send } = await setup();
+		const { source, card, ran, send } = await setup();
 		const { item } = await ran("pwd");
 		await send();
 		expect(card(item)).toMatchObject({ sealed: true, sent: false });
+		expect(await source.sessionShare(AGENT, item, 1, true)).toEqual({
+			status: "ok",
+			data: { status: "refused", reason: CARD_SEALED },
+		});
+	});
+
+	it("switches a command that ran on its own once a message took it along", async () => {
+		const { source, run, runCard, send } = await setup();
+		const { opened } = await run("pnpm dev", { fresh: true });
+		const item = `run-${opened!}`;
+		expect(await source.sessionShare(AGENT, item, 0, true)).toEqual({
+			status: "ok",
+			data: { status: "refused", reason: RUN_NOT_SENT },
+		});
+		await send([
+			startedOutput({
+				command: "pnpm dev",
+				deviceName: "Mac",
+				cwd: FOLDER,
+				terminal: opened!,
+				at: NOW,
+			}),
+		]);
+		expect(runCard(opened!)).toMatchObject({ sent: true, private: false });
+		await source.sessionShare(AGENT, item, 0, true);
+		expect(runCard(opened!)?.private).toBe(true);
 	});
 
 	it("opens the session in a folder, or moves it there with a shared cd", async () => {

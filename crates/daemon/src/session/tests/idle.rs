@@ -13,7 +13,7 @@ use crate::session::holders::Credentials as _;
 
 /// Sets how long an agent stays idle before its CLI stops, with 0 for
 /// never.
-async fn release_after(h: &mut Harness, minutes: u16) {
+pub(super) async fn release_after(h: &mut Harness, minutes: u16) {
     let outcome = h
         .act(|key| ClientMessage::UpdateDeviceSettings {
             key,
@@ -36,7 +36,7 @@ fn said(agent: AgentId, id: &str, text: &str) -> TimelineItem {
 }
 
 /// An idle Claude agent with a conversation `--resume` can load.
-async fn idle_claude(h: &mut Harness) -> (AgentId, SessionId) {
+pub(super) async fn idle_claude(h: &mut Harness) -> (AgentId, SessionId) {
     let (agent, session) = h.start_claude(Some("hi")).await;
     let say = Say {
         agents: vec![h.reported(agent, Activity::Idle)],
@@ -60,7 +60,7 @@ async fn still_runs(h: &Harness, session: SessionId, minutes: u64, why: &str) {
 }
 
 /// Moves the clock on by `minutes` and waits for the CLI to stop.
-async fn stops(h: &Harness, session: SessionId, minutes: u64) {
+pub(super) async fn stops(h: &Harness, session: SessionId, minutes: u64) {
     wait(h, minutes);
     eventually("the stop", || h.holders.stops(session) == [STOP_GRACE]).await;
     eventually("the holder's files going", || h.holders.forgotten(session)).await;

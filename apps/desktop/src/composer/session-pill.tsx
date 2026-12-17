@@ -15,11 +15,10 @@ import { type RefObject, useCallback, useEffect, useSyncExternalStore } from "re
 
 import type { AgentId, ItemId, SessionBlock, Timestamp } from "@maxhq/shared/bindings";
 import type { SavedDrafts } from "@maxhq/shared/composer/saved-drafts";
-import { attempt, failureOf } from "@maxhq/shared/composer/send";
-import type { DataSource } from "@maxhq/shared/data/source";
 import { t, useI18n } from "@maxhq/shared/i18n";
 import type { SessionRef, Segment } from "@maxhq/shared/pills/draft";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
+import { shareCommand } from "@maxhq/shared/terminal/follow";
 import {
 	blockFailed,
 	blockRunning,
@@ -160,22 +159,6 @@ const blockState = (block: SessionBlock): string | null => {
 		: null;
 };
 
-/** Keeps a block from the agent, or shares it again. */
-export const shareBlock = async (
-	source: Pick<DataSource, "sessionShare">,
-	agent: AgentId,
-	card: Pick<UserSessionItem, "id">,
-	block: Pick<SessionBlock, "id" | "private">
-): Promise<string | null> => {
-	const reason = failureOf(
-		await attempt(() => source.sessionShare(agent, card.id, block.id, !block.private))
-	);
-	if (reason === null) return null;
-	return reason
-		? t("Couldn't change who sees the command. {{reason}}.", { reason })
-		: t("Couldn't change who sees the command.");
-};
-
 /** The pill's preview: the card's commands, each with a tick for whether the agent sees it. */
 export const SessionPreview = ({
 	card,
@@ -216,7 +199,7 @@ export const SessionPreview = ({
 								onMouseDown={keepFocus}
 								onClick={() => {
 									if (acts && services)
-										void shareBlock(services.source, agent, card, block);
+										void shareCommand(services.source, agent, card.id, block);
 								}}
 								className={cn(
 									"grid size-3.5 shrink-0 cursor-pointer place-items-center rounded-[3px] border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",

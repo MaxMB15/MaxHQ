@@ -33,7 +33,7 @@ enum State {
 }
 
 /// Watches output for [`Seen`] sequences.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Scanner {
     state: State,
     params: [u8; MAX_PARAMS],

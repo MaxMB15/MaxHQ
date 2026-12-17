@@ -6,7 +6,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
-import type { DeviceLink, Entity, SessionBlock, Terminal, Workspace } from "@maxhq/shared/bindings";
+import {
+	type DeviceLink,
+	type Entity,
+	READ_RUNS_SINCE,
+	type SessionBlock,
+	type Terminal,
+	type Workspace,
+} from "@maxhq/shared/bindings";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { OBJECT_MARK as MARK } from "@maxhq/shared/pills/draft";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
@@ -81,8 +88,8 @@ afterEach(() => {
 
 const WITH_TERMINALS = { transfers: true, tunnels: true, workspaces: true, terminals: true };
 
-const macLink = (): DeviceLink =>
-	link({ id: "mac", name: "Mac", device: DEVICE, protocol: 48, capabilities: WITH_TERMINALS });
+const macLink = (protocol = 48): DeviceLink =>
+	link({ id: "mac", name: "Mac", device: DEVICE, protocol, capabilities: WITH_TERMINALS });
 
 const FOLDER = "/Users/dev/code/example-app";
 
@@ -191,11 +198,12 @@ const renderCard = (
 	{
 		terminal = sessionTerminal(),
 		readOnly = false,
-	}: { terminal?: Entity | null; readOnly?: boolean } = {}
+		protocol,
+	}: { terminal?: Entity | null; readOnly?: boolean; protocol?: number } = {}
 ) => {
 	const fake = fakeSource({
 		agent: heldAgent(),
-		links: [macLink()],
+		links: [macLink(protocol)],
 		more: [...entities({ workspaces: [home()] }), ...(terminal ? [terminal] : [])],
 	});
 	const calls = {
@@ -628,7 +636,47 @@ describe("an open session card", () => {
 });
 
 describe("a sealed session card", () => {
-	it("says its commands went with your message, and drops the switches and buttons", async () => {
+	it("keeps the switches of the commands your message took, which the agent can read", async () => {
+		const item = card({ sealed: true, sent: true });
+		const { sessionShare } = renderCard(item, { protocol: READ_RUNS_SINCE });
+		const found = await findCard();
+
+		expect(found).toHaveTextContent("Sent with your message");
+		expect(within(found).queryByRole("button", { name: "Send now" })).toBeNull();
+		fireEvent.click(button(found, "Keep pnpm test private"));
+		await waitFor(() =>
+			expect(sessionShare).toHaveBeenCalledExactlyOnceWith(AGENT, item.id, 4, true)
+		);
+		expect(button(found, "Share printenv API_TOKEN with the agent")).toBeInTheDocument();
+	});
+
+	it("has no switches once a message went without it", async () => {
+		renderCard(card({ sealed: true, sent: false }), { protocol: READ_RUNS_SINCE });
+		expect((await findCard()).querySelector("[aria-pressed]")).toBeNull();
+	});
+
+	it("says which running command the agent waits on", async () => {
+		const waited = { process: { state: "running" }, duration_ms: null, awaited: true } as const;
+		renderCard(
+			card({
+				sealed: true,
+				sent: true,
+				blocks: [
+					block(1, { command: "pnpm build", awaited: true }),
+					block(2, { command: "pnpm test", ...waited }),
+					block(3, { command: "make watch", typed: true, ...waited }),
+				],
+			}),
+			{ protocol: READ_RUNS_SINCE }
+		);
+		const found = await findCard();
+
+		expect(blockOf(found, 1).querySelector("[data-awaited]")).toBeNull();
+		for (const id of [2, 3])
+			expect(blockOf(found, id)).toHaveTextContent("The agent is waiting on this");
+	});
+
+	it("drops the switches on a device whose maxd is from before the agent could read them", async () => {
 		renderCard(card({ sealed: true, sent: true }));
 		const found = await findCard();
 

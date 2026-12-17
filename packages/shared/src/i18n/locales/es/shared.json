@@ -2336,5 +2336,8 @@
 	"In the conversation": "En la conversación",
 	"Files a turn edited": "Archivos editados en un turno",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Muestra al final de un turno cuántos archivos ha editado el agente con sus herramientas de edición, con el diff de cada archivo.",
-	"the edited files setting": "el ajuste de archivos editados"
+	"the edited files setting": "el ajuste de archivos editados",
+	"Couldn't change who sees the command.": "No se pudo cambiar quién ve el comando.",
+	"Couldn't change who sees the command. {{reason}}.": "No se pudo cambiar quién ve el comando. {{reason}}.",
+	"The agent is waiting on this": "El agente está esperando esto"
 }

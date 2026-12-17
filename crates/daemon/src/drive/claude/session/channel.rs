@@ -11,7 +11,7 @@
 //! reconnect. A call still running is left to finish, and one that ended
 //! while no one held the pipe runs again and shows on the same item.
 
-use maxhq_core::tools::{self, agents, Call, Mcp, Tool};
+use maxhq_core::tools::{self, agents, commands, Call, Mcp, Tool};
 use serde_json::{json, Value};
 
 use super::{ClaudeSession, Ours};
@@ -82,12 +82,12 @@ impl ClaudeSession {
                 self.mcp_reply(id, line, fx);
             }
             // The driver sees the CLI's background tasks, so it answers a
-            // wait on one itself.
+            // wait on one itself. One on a command the user ran goes on.
             Mcp::Run {
                 id: rpc,
                 call,
                 tool_use_id: _,
-            } if matches!(*call, Call::WaitOn(_)) => {
+            } if matches!(&*call, Call::WaitOn(wait) if !commands::is_id(&wait.id)) => {
                 let Call::WaitOn(wait) = *call else {
                     return;
                 };

@@ -713,5 +713,7 @@
 	"Hold a line to comment on it.": "Mantén pulsada una línea para comentarla.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "O acéptalos en MaxHQ en el Mac y mira los cambios allí.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "O acéptalos en MaxHQ en el PC y mira los cambios allí.",
-	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "O acéptalos en MaxHQ en el equipo y mira los cambios allí."
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "O acéptalos en MaxHQ en el equipo y mira los cambios allí.",
+	"Keep private": "Mantener en privado",
+	"Share with the agent": "Compartir con el agente"
 }

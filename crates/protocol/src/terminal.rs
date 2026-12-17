@@ -124,6 +124,10 @@ pub struct SessionBlock {
     /// less. None until the shell marks the command's start.
     #[specta(type = Option<specta_typescript::Number>)]
     pub start: Option<u64>,
+    /// Whether the agent waits for it to end. False from a `maxd` before
+    /// [`crate::message::READ_RUNS_SINCE`], where no agent can.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaited: bool,
 }
 
 /// Whether a terminal's process still runs.
@@ -540,6 +544,8 @@ mod tests {
                 output_truncated: true,
                 moved: false,
                 fresh: Some(FreshReason::Busy),
+                sent: true,
+                awaited: false,
             },
         };
         // The process's status sits beside the item's own, under a name of
@@ -568,15 +574,24 @@ mod tests {
                 "output_truncated": true,
                 "moved": false,
                 "fresh": "busy",
+                "sent": true,
             })
         );
-        // A run from before sessions says nothing of a fresh shell.
+        // A run from before sessions says nothing of a fresh shell, and one
+        // from before agents could read it says neither went with a message
+        // nor is waited on.
         let mut wire = serde_json::to_value(&item).unwrap();
         wire.as_object_mut().unwrap().remove("fresh");
+        wire.as_object_mut().unwrap().remove("sent");
         assert!(matches!(
             serde_json::from_value(wire).unwrap(),
             TimelineItem {
-                body: ItemBody::UserRun { fresh: None, .. },
+                body: ItemBody::UserRun {
+                    fresh: None,
+                    sent: false,
+                    awaited: false,
+                    ..
+                },
                 ..
             }
         ));
@@ -691,6 +706,7 @@ mod tests {
             output_truncated: false,
             secret_prompts: 0,
             start: None,
+            awaited: false,
         };
         let item = TimelineItem {
             id: ItemId("session:1".into()),
@@ -722,6 +738,7 @@ mod tests {
                         output: "[sudo] password for max: 🔒 sent".into(),
                         secret_prompts: 1,
                         start: Some(2_048),
+                        awaited: true,
                         ..block(2, "sudo systemctl restart nginx")
                     },
                     SessionBlock {
@@ -779,6 +796,7 @@ mod tests {
                         "output_truncated": false,
                         "secret_prompts": 1,
                         "start": 2_048,
+                        "awaited": true,
                     },
                     {
                         "id": 3,

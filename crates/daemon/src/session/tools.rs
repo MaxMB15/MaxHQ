@@ -93,14 +93,12 @@ impl Manager {
                 };
                 self.request_action(reply, Some(call.agent), call.call_id, asked);
             }
-            // A driver that sees its CLI's background commands answers
-            // these itself.
-            Call::WaitOn(_) => {
-                let done = ToolDone {
+            Call::ReadCommand(_) | Call::WaitOn(_) => {
+                let reply = Reply::Driver {
+                    session,
                     key: call.key,
-                    result: Err(status::NO_BACKGROUND.to_owned()),
                 };
-                let _ = self.tx.send(Input::ToolDone { session, done });
+                self.command_call(reply, call.agent, call.call);
             }
             _ => self.agent_tool(session, call),
         }

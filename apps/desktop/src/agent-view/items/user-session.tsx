@@ -8,7 +8,8 @@
 // menu closes the shell and Send now sends the shared blocks on their own,
 // before your next message. Open in terminal shows the shell in the
 // terminal panel. A closed card says whether its commands went with that
-// message. A block that still runs shows the live terminal, a line to type
+// message. The agent may read the ones that went, so their switches stay,
+// and a command the agent waits on says so. A block that still runs shows the live terminal, a line to type
 // into it and, when it asks for a password, a secure field. It has Stop,
 // Force stop once the command ignored Stop, and Open in terminal. Force
 // stop ends only the command, so the session keeps its folder and
@@ -40,6 +41,7 @@ import type { SessionBlock } from "@maxhq/shared/bindings";
 import { attempt, failureOf } from "@maxhq/shared/composer/send";
 import { t, useI18n } from "@maxhq/shared/i18n";
 import { endedText } from "@maxhq/shared/terminal/ended";
+import { cardSwitches, shareCommand, supportsFollowing } from "@maxhq/shared/terminal/follow";
 import { handoffOf, takesKeys } from "@maxhq/shared/terminal/handoff";
 import { type TerminalEntity, terminalById } from "@maxhq/shared/terminal/select";
 import {
@@ -60,7 +62,7 @@ import { takeSessionBack, useSessionHeld } from "@/composer/held-pills";
 import { MENU_ITEM, MENU_POPUP } from "@/composer/pickers";
 import { askedHere, firstAskHere } from "@/composer/run-command";
 import { draftsOf } from "@/composer/saved-drafts";
-import { addSessionPill, markPlaced, shareBlock } from "@/composer/session-pill";
+import { addSessionPill, markPlaced } from "@/composer/session-pill";
 import { useTypingPrefs } from "@/composer/typing-prefs";
 import { withParts } from "@/lib/parts";
 import { cn } from "@/lib/utils";
@@ -78,6 +80,7 @@ import {
 	useStop,
 } from "./run-input";
 import {
+	AwaitedChip,
 	BOXED,
 	BUTTON,
 	EndedChip,
@@ -88,6 +91,7 @@ import {
 	LIVE_ROWS,
 	runClock,
 	sendAlone,
+	ShareSwitch,
 	StopButton,
 	useOpensPanel,
 	WaitingChip,
@@ -139,6 +143,7 @@ export const UserSessionCard = ({ item }: { item: UserSessionItem }) => {
 	const blockOpens =
 		acts && item.blocks.some((block) => blockRunning(block) && !blockTyped(block));
 	const open = !item.sealed;
+	const switches = acts && cardSwitches(item, supportsFollowing(view, item.device));
 
 	const end = async () => {
 		setError(null);
@@ -311,7 +316,7 @@ export const UserSessionCard = ({ item }: { item: UserSessionItem }) => {
 						blocks={shown.blocks}
 						terminal={terminal}
 						first={shown.index === 0}
-						acts={acts}
+						switches={switches}
 						onError={setError}
 					/>
 				) : blockTyped(shown.block) ? (
@@ -321,7 +326,7 @@ export const UserSessionCard = ({ item }: { item: UserSessionItem }) => {
 						block={shown.block}
 						terminal={terminal}
 						first={shown.index === 0}
-						acts={acts}
+						switches={switches}
 						onError={setError}
 					/>
 				) : (
@@ -333,6 +338,7 @@ export const UserSessionCard = ({ item }: { item: UserSessionItem }) => {
 						device={device}
 						first={shown.index === 0}
 						acts={acts}
+						switches={switches}
 						onError={setError}
 					/>
 				)
@@ -351,18 +357,19 @@ export const UserSessionCard = ({ item }: { item: UserSessionItem }) => {
 };
 
 /**
- * Whether a block goes to the agent: a toggle until a message closes the
- * card, and a quiet Private once it has.
+ * Whether a block goes to the agent: a switch while the card has them, and a
+ * quiet Private after that.
  */
 const ShareToggle = ({
 	item,
 	block,
-	acts,
+	switches,
 	onError,
 }: {
 	item: UserSessionItem;
 	block: SessionBlock;
-	acts: boolean;
+	/** Whether the card switches its commands between shared and private. */
+	switches: boolean;
 	onError: (error: string | null) => void;
 }) => {
 	useI18n();
@@ -370,10 +377,10 @@ const ShareToggle = ({
 	const services = useServices();
 	const toggle = async () => {
 		onError(null);
-		const reason = await shareBlock(services.source, row.agent, item, block);
+		const reason = await shareCommand(services.source, row.agent, item.id, block);
 		if (reason !== null) onError(failed("share", reason));
 	};
-	if (item.sealed || !acts)
+	if (!switches)
 		return block.private ? (
 			<span className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-subtle-foreground">
 				<LockKeyhole aria-hidden className="size-3" strokeWidth={2} />
@@ -381,29 +388,13 @@ const ShareToggle = ({
 			</span>
 		) : null;
 	return (
-		<button
-			type="button"
-			aria-pressed={!block.private}
-			aria-label={
-				block.private
-					? t("Share {{command}} with the agent", { command: block.command })
-					: t("Keep {{command}} private", { command: block.command })
-			}
-			onClick={() => void toggle()}
-			className={cn(
-				"ml-auto inline-flex h-[22px] cursor-pointer items-center gap-1 rounded-md border px-[7px] text-[11.5px] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
-				block.private
-					? "border-status-busy/45 bg-status-busy/10 text-status-busy-text"
-					: "border-[var(--pill-output-border)] bg-[var(--pill-output-bg)] text-[var(--pill-output-text)]"
-			)}
-		>
-			{block.private ? (
-				<LockKeyhole aria-hidden className="size-3" strokeWidth={2} />
-			) : (
-				<Eye aria-hidden className="size-3" strokeWidth={2} />
-			)}
-			{block.private ? t("Private") : t("Shared")}
-		</button>
+		<ShareSwitch
+			command={block.command}
+			hidden={block.private}
+			quiet={item.sealed && !blockRunning(block)}
+			onToggle={() => void toggle()}
+			className="ml-auto"
+		/>
 	);
 };
 
@@ -429,14 +420,14 @@ const TypedBlock = ({
 	block,
 	terminal,
 	first,
-	acts,
+	switches,
 	onError,
 }: {
 	item: UserSessionItem;
 	block: SessionBlock;
 	terminal: TerminalEntity | undefined;
 	first: boolean;
-	acts: boolean;
+	switches: boolean;
 	onError: (error: string | null) => void;
 }) => {
 	useI18n();
@@ -478,7 +469,8 @@ const TypedBlock = ({
 						<Spinner size={11} />
 					)
 				) : null}
-				<ShareToggle item={item} block={block} acts={acts} onError={onError} />
+				{running && block.awaited ? <AwaitedChip /> : null}
+				<ShareToggle item={item} block={block} switches={switches} onError={onError} />
 			</div>
 			{open && !running ? (
 				<div className={cn(block.private && "opacity-50")}>
@@ -500,14 +492,14 @@ const TypedRun = ({
 	blocks,
 	terminal,
 	first,
-	acts,
+	switches,
 	onError,
 }: {
 	item: UserSessionItem;
 	blocks: readonly SessionBlock[];
 	terminal: TerminalEntity | undefined;
 	first: boolean;
-	acts: boolean;
+	switches: boolean;
 	onError: (error: string | null) => void;
 }) => {
 	useI18n();
@@ -560,7 +552,7 @@ const TypedRun = ({
 							block={block}
 							terminal={terminal}
 							first={false}
-							acts={acts}
+							switches={switches}
 							onError={onError}
 						/>
 					))
@@ -577,6 +569,7 @@ const Block = ({
 	device,
 	first,
 	acts,
+	switches,
 	onError,
 }: {
 	item: UserSessionItem;
@@ -585,6 +578,7 @@ const Block = ({
 	device: string;
 	first: boolean;
 	acts: boolean;
+	switches: boolean;
 	onError: (error: string | null) => void;
 }) => {
 	useI18n();
@@ -671,10 +665,10 @@ const Block = ({
 		/>
 	) : null;
 
-	// It shows only while the card is open or the block is private.
+	// It shows only while the card switches its blocks, or the block is private.
 	const share =
-		(item.sealed || !acts) && !block.private ? null : (
-			<ShareToggle item={item} block={block} acts={acts} onError={onError} />
+		!switches && !block.private ? null : (
+			<ShareToggle item={item} block={block} switches={switches} onError={onError} />
 		);
 
 	const stopButtons = (
@@ -710,6 +704,7 @@ const Block = ({
 					{block.command}
 				</span>
 				{state}
+				{running && block.awaited ? <AwaitedChip /> : null}
 				{share}
 				{acts && running && !keys.held ? (
 					<span

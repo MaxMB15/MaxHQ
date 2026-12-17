@@ -6,7 +6,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
-import type { DeviceLink, Entity, Terminal, TimelineItem, Workspace } from "@maxhq/shared/bindings";
+import {
+	type DeviceLink,
+	type Entity,
+	READ_RUNS_SINCE,
+	type Terminal,
+	type TimelineItem,
+	type Workspace,
+} from "@maxhq/shared/bindings";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { OBJECT_MARK as MARK } from "@maxhq/shared/pills/draft";
 import { startedOutput } from "@maxhq/shared/terminal/output";
@@ -93,8 +100,8 @@ type UserRun = Extract<TimelineItem, { kind: "user_run" }>;
 
 const WITH_TERMINALS = { transfers: true, tunnels: true, workspaces: true, terminals: true };
 
-const macLink = (): DeviceLink =>
-	link({ id: "mac", name: "Mac", device: DEVICE, protocol: 45, capabilities: WITH_TERMINALS });
+const macLink = (protocol = 45): DeviceLink =>
+	link({ id: "mac", name: "Mac", device: DEVICE, protocol, capabilities: WITH_TERMINALS });
 
 const home = (): Workspace =>
 	workspace({ id: "w1", location: { type: "folder", path: "/Users/dev/code/example-app" } });
@@ -151,11 +158,15 @@ const OPENED: ActionResult = { status: "ok", data: { status: "terminal_opened", 
 /** The card in its agent's timeline, with the agent's composer below it. */
 const renderCard = (
 	item: UserRun,
-	{ terminal, readOnly = false }: { terminal?: Entity; readOnly?: boolean } = {}
+	{
+		terminal,
+		readOnly = false,
+		protocol,
+	}: { terminal?: Entity; readOnly?: boolean; protocol?: number } = {}
 ) => {
 	const fake = fakeSource({
 		agent: heldAgent(),
-		links: [macLink()],
+		links: [macLink(protocol)],
 		more: [...entities({ workspaces: [home()] }), ...(terminal ? [terminal] : [])],
 	});
 	const calls = {
@@ -163,6 +174,7 @@ const renderCard = (
 		interruptTerminal: vi.fn<DataSource["interruptTerminal"]>(async () => DONE),
 		closeTerminal: vi.fn<DataSource["closeTerminal"]>(async () => DONE),
 		moveTerminal: vi.fn<DataSource["moveTerminal"]>(async () => DONE),
+		sessionShare: vi.fn<DataSource["sessionShare"]>(async () => DONE),
 	};
 	Object.assign(fake.source, calls);
 	const timeline = createTimelineStore();
@@ -904,6 +916,68 @@ describe("a command moved to the terminal", () => {
 		const card = await findCard();
 
 		expect(card).toHaveTextContent("exit 1 · 4.2 s");
+	});
+});
+
+describe("a command your message took along", () => {
+	const keep = { name: "Keep pnpm test private" };
+
+	it("switches between Shared and Private, and says when the agent waits on it", async () => {
+		const { sessionShare } = renderCard(running({ sent: true, awaited: true }), {
+			terminal: terminalOf(),
+			protocol: READ_RUNS_SINCE,
+		});
+		const card = await findCard();
+
+		expect(card).toHaveTextContent("The agent is waiting on this");
+		fireEvent.click(within(card).getByRole("button", keep));
+		await waitFor(() =>
+			expect(sessionShare).toHaveBeenCalledExactlyOnceWith(AGENT, "r1", 0, true)
+		);
+	});
+
+	it("keeps its switch in the terminal panel", async () => {
+		const { sessionShare } = renderCard(running({ sent: true, awaited: true, moved: true }), {
+			terminal: terminalOf({ moved: true }),
+			protocol: READ_RUNS_SINCE,
+		});
+		sessionShare.mockResolvedValueOnce({
+			status: "ok",
+			data: { status: "refused", reason: "It's gone" },
+		});
+		fireEvent.click(await screen.findByRole("button", keep));
+
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Couldn't change who sees the command. It's gone."
+		);
+		expect(document.querySelector("[data-user-run='moved']")).toHaveTextContent(
+			"The agent is waiting on this"
+		);
+	});
+
+	it("shares one you made private again", async () => {
+		const { sessionShare } = renderCard(ran({ sent: true, private: true }), {
+			protocol: READ_RUNS_SINCE,
+		});
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Share pnpm test with the agent" })
+		);
+		await waitFor(() =>
+			expect(sessionShare).toHaveBeenCalledExactlyOnceWith(AGENT, "r1", 0, false)
+		);
+	});
+
+	it("has no switch before it went, in a read-only timeline, or with an older maxd", async () => {
+		const cases = [
+			[{}, { protocol: READ_RUNS_SINCE }],
+			[{ sent: true }, { protocol: READ_RUNS_SINCE, readOnly: true }],
+			[{ sent: true }, { protocol: READ_RUNS_SINCE - 1 }],
+		] as const;
+		for (const [over, options] of cases) {
+			renderCard(ran(over), options);
+			expect((await findCard()).querySelector("[aria-pressed]")).toBeNull();
+			cleanup();
+		}
 	});
 });
 

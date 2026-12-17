@@ -481,7 +481,7 @@ pub enum ItemBody {
         /// The device it ran on.
         device: DeviceId,
         /// Whether you ran it with `!!`, so its output only goes to the
-        /// agent when you attach it to a message.
+        /// agent when you attach it to a message, or made it private since.
         private: bool,
         /// Whether its process still runs, and how it ended. It isn't
         /// called `status`, which is the item's own: running while the
@@ -506,6 +506,15 @@ pub enum ItemBody {
         /// None from a `maxd` before protocol 48, which had no sessions.
         #[serde(default)]
         fresh: Option<FreshReason>,
+        /// Whether a message you sent took its output along, so the agent
+        /// may read it while it isn't private. False from a `maxd` before
+        /// [`crate::message::READ_RUNS_SINCE`], where no agent can.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sent: bool,
+        /// Whether the agent waits for it to end. False from a `maxd`
+        /// before [`crate::message::READ_RUNS_SINCE`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        awaited: bool,
     },
     /// The commands you ran with `!` in the agent's session between two of
     /// your messages, as one card with a block for each. The item runs
@@ -517,9 +526,10 @@ pub enum ItemBody {
         device: DeviceId,
         /// The commands, in the order they ran.
         blocks: Vec<SessionBlock>,
-        /// Whether a message you sent closed the card, so its blocks can't
-        /// change between shared and private and the next command starts
-        /// a new card.
+        /// Whether a message you sent closed the card, so the next command
+        /// starts a new one. Its blocks then change between shared and
+        /// private only when the message took the card along, and since
+        /// [`crate::message::READ_RUNS_SINCE`].
         sealed: bool,
         /// Whether the message that sealed the card took its session pill
         /// along. False while the card is open.
