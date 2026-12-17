@@ -19,13 +19,14 @@ const start = async () => {
 	const ui = createUiStore();
 	const source = mockSource({ now: () => NOW, tick: false });
 	const setInbox = vi.spyOn(source, "setInbox");
+	const search = vi.spyOn(source, "searchConversations");
 	render(
 		<FixedNow value={NOW}>
 			<App source={source} ui={ui} />
 		</FixedNow>
 	);
 	await screen.findByRole("option", { name: /Sidebar sort order/ });
-	return { ui, setInbox };
+	return { ui, setInbox, search };
 };
 
 const commandK = (target: Element = document.body) =>
@@ -117,10 +118,51 @@ describe("the command palette", () => {
 		await open();
 		type("zzzz");
 		expect(list().queryAllByRole("option")).toHaveLength(0);
-		expect(list().getByRole("status")).toHaveTextContent("Nothing matches");
 		expect(field()).toHaveAttribute("aria-expanded", "false");
+		// The devices look through the conversations before it's nothing.
+		expect(list().getByRole("status")).toHaveTextContent("Searching conversations…");
+		await waitFor(() =>
+			expect(list().getByRole("status")).toHaveTextContent("Nothing matches")
+		);
 		press("Enter");
 		expect(field()).toHaveFocus();
+	});
+
+	it("lists the messages the devices find last, and opens the agent at the one you pick", async () => {
+		const { ui } = await start();
+		await open();
+		type("thumbnails");
+		expect(lines("Agents")).toHaveLength(1);
+		const messages = await list().findByRole("group", { name: "Conversations" });
+		expect(list().getAllByRole("group").at(-1)).toBe(messages);
+		// A late answer leaves the line you're on alone.
+		expect(active()).toHaveTextContent("Seek bar thumbnails");
+		expect(active()?.closest("[role=group]")).not.toBe(messages);
+		const hit = within(messages).getAllByRole("option")[0]!;
+		expect(hit).toHaveTextContent(/You: Show a strip of thumbnails above the seek bar/);
+		// In the agent's title and in the message.
+		expect(within(hit).getAllByText("thumbnails", { selector: "mark" })).toHaveLength(2);
+		fireEvent.click(hit);
+		await gone();
+		await waitFor(() => expect(ui.getState().selectedAgent).toBe("agent-cursor-seek"));
+	});
+
+	it("searches no conversation for a command or a word that's too short", async () => {
+		const { search } = await start();
+		await open();
+		type("th");
+		type("> thumbnails");
+		await act(() => new Promise((done) => setTimeout(done, 300)));
+		expect(search).not.toHaveBeenCalled();
+	});
+
+	it("says which devices couldn't search", async () => {
+		const { search } = await start();
+		search.mockRejectedValue(new Error("no"));
+		await open();
+		type("thumbnails");
+		expect(await list().findByText(/Couldn't search conversations: /)).toBeInTheDocument();
+		expect(lines("Agents")).toHaveLength(1);
 	});
 
 	it("names the agent a command acts on, and leaves its commands out with none in view", async () => {
@@ -150,6 +192,28 @@ describe("the command palette", () => {
 		expect(active()).toHaveTextContent("Seek bar thumbnails");
 		press("Enter");
 		expect(await screen.findByRole("tab", { name: /Changes, Seek bar/ })).toBeInTheDocument();
+	});
+
+	it("forks the agent you're looking at from its last reply, and leaves it out for Cursor", async () => {
+		const { ui } = await start();
+		act(() => ui.getState().selectAgent("agent-launch", false));
+		await open();
+		type("> fork from");
+		await waitFor(() => expect(active()).toHaveTextContent("Fork from here"));
+		press("Enter");
+		expect(await screen.findByRole("tab", { name: /^Fork of/ })).toBeInTheDocument();
+		// Ready to type in, in its own pane.
+		await waitFor(() =>
+			expect(document.activeElement?.closest("[data-agent-pane]")).toHaveAttribute(
+				"aria-label",
+				"Fork of Prepare the launch"
+			)
+		);
+
+		act(() => ui.getState().selectAgent("agent-cursor-seek", false));
+		await open();
+		type("> fork from");
+		expect(list().queryAllByRole("option")).toHaveLength(0);
 	});
 
 	it("offers nothing that stops or deletes", async () => {

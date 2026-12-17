@@ -103,6 +103,11 @@ impl History {
         self
     }
 
+    /// Leaves out the pictures in tool results.
+    pub fn leave_pictures(&mut self) {
+        self.convo.pictures = None;
+    }
+
     /// The transcript at `path`, read as `agent`'s.
     pub fn open(path: PathBuf, agent: AgentId) -> Self {
         Self {

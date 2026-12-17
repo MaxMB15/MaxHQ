@@ -267,13 +267,13 @@ export const Composer = ({
 		const taken = quoteInbox.take(agent.id);
 		const quotes = taken.flatMap(({ quote }) => (quote ? [quote] : []));
 		const texts = taken.flatMap(({ text }) => text ?? []);
-		if (quotes.length === 0 && texts.length === 0) return;
-		field.insert(
-			quotes.flatMap((quote, index): Segment[] => [
-				...(index > 0 ? [{ type: "text", text: " " } as const] : []),
-				{ type: "pill", pill: quote },
-			])
-		);
+		if (quotes.length > 0)
+			field.insert(
+				quotes.flatMap((quote, index): Segment[] => [
+					...(index > 0 ? [{ type: "text", text: " " } as const] : []),
+					{ type: "pill", pill: quote },
+				])
+			);
 		if (texts.length > 0) field.append(texts.join("\n\n"));
 		if (taken.some(({ focus }) => focus)) inputRef.current?.focus();
 	});

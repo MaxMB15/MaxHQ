@@ -33,7 +33,7 @@ General keys work in any view. The raw text keys hold Control on every system. T
 | Cut as raw text | `⌃⇧X` |
 | Paste as raw text | `⌃⇧V` |
 
-Off a Mac, a terminal keeps Ctrl+K for its shell, so there the palette opens with `Ctrl+Shift+K`. In the palette, `↑` and `↓` move through the list, `⏎` opens a line, `⌘⏎` opens an agent or a note in a split, and `Esc` closes it. See [Getting started](getting-started.md).
+Off a Mac, a terminal keeps Ctrl+K for its shell, so there the palette opens with `Ctrl+Shift+K`. In the palette, `↑` and `↓` move through the list, `⏎` opens a line, `⌘⏎` opens an agent, a message or a note in a split, and `Esc` closes it. See [Getting started](getting-started.md).
 
 ## Agents
 <!-- id: shortcuts/agents -->

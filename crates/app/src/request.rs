@@ -17,6 +17,7 @@ use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission, TimedR
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::context::InlineRef;
+use maxhq_protocol::conversations::ConversationSearch;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
 use maxhq_protocol::dispatch::ChatAct;
 use maxhq_protocol::find::{AgentExcerpt, GitItemSearch, PathMatch};
@@ -247,6 +248,10 @@ pub enum Request {
         query: String,
         at: FindAt,
     },
+    /// Looks for `query` in what was said in every conversation of one
+    /// device's agents. A newer one stops the one before, and an empty one
+    /// only does that. Null when the device's `maxd` is too old to.
+    SearchConversations { device: DeviceId, query: String },
     /// The processes running in an agent's holder tree, for the Running
     /// list, oldest first. A `maxd` too old to list them answers
     /// `too_old` rather than failing.
@@ -1243,6 +1248,7 @@ pub enum Response {
     FindGitItems(GitItemSearch),
     ExcerptAgent(AgentExcerpt),
     FindInTimeline(TimelineFind),
+    SearchConversations(Option<ConversationSearch>),
     ListProcesses(ProcessList),
     SignalProcess(ActionOutcome),
     StopProcess(ActionOutcome),
@@ -1495,6 +1501,7 @@ impl Request {
             Self::FindGitItems { .. } => "find_git_items",
             Self::ExcerptAgent { .. } => "excerpt_agent",
             Self::FindInTimeline { .. } => "find_in_timeline",
+            Self::SearchConversations { .. } => "search_conversations",
             Self::ListProcesses { .. } => "list_processes",
             Self::SignalProcess { .. } => "signal_process",
             Self::StopProcess { .. } => "stop_process",
@@ -1743,6 +1750,7 @@ impl Response {
             Self::FindGitItems(_) => "find_git_items",
             Self::ExcerptAgent(_) => "excerpt_agent",
             Self::FindInTimeline(_) => "find_in_timeline",
+            Self::SearchConversations(_) => "search_conversations",
             Self::ListProcesses(_) => "list_processes",
             Self::SignalProcess(_) => "signal_process",
             Self::StopProcess(_) => "stop_process",
@@ -2178,6 +2186,16 @@ impl<C: Connector> App<C> {
                 match devices.act(action).await? {
                     ActionOutcome::TimelineFind { find } => Response::FindInTimeline(find),
                     other => return Err(lookup_failed(other)),
+                }
+            }
+            Request::SearchConversations { device, query } => {
+                let action = ClientMessage::SearchConversations { key, query };
+                match devices.act_on_unless_old(device, action).await? {
+                    None => Response::SearchConversations(None),
+                    Some(ActionOutcome::Conversations { search }) => {
+                        Response::SearchConversations(Some(search))
+                    }
+                    Some(other) => return Err(lookup_failed(other)),
                 }
             }
             Request::ListProcesses { agent } => {
@@ -4271,6 +4289,7 @@ mod tests {
                 "query": "flaky test",
                 "at": {"type": "from", "from": {"item": "claude:msg_01", "occurrence": 0}, "offset": 1},
             }),
+            json!({"kind": "search_conversations", "device": mac, "query": "login"}),
             json!({
                 "kind": "answer",
                 "event": AttentionId::derive("q"),
@@ -5520,7 +5539,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 190);
+        assert_eq!(kinds.len() + mac_only.len(), 191);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting
