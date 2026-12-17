@@ -133,7 +133,8 @@ pub enum RewindFiles {
     /// These aren't as they were before the message. None of the lists has
     /// any when they all are.
     Changed {
-        /// Names these lists, for as long as `maxd` keeps them.
+        /// Names these lists in a [`RewindPick`], for as long as `maxd`
+        /// keeps them. A list it no longer has is read again.
         list: String,
         /// The ones that go back at first: only the agent's own turns
         /// changed them.
@@ -243,8 +244,8 @@ pub struct RewindFileList {
 /// A file that isn't as it was before the message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RewindFile {
-    /// Its number in the lists. Two names that aren't Unicode can look the
-    /// same.
+    /// Its number in the lists, which a [`RewindPick`] goes by. Two names
+    /// that aren't Unicode can look the same.
     pub id: u32,
     /// Its path from the checkout's top folder, with `/` between the parts.
     pub path: String,
@@ -322,6 +323,105 @@ pub enum RewindUnsavedWhy {
     Unreadable,
     /// It kept changing while it was read.
     Changing,
+}
+
+/// Which files go back with the conversation, from the lists of a
+/// [`RewindFiles::Changed`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RewindPick {
+    /// The lists' name.
+    pub list: String,
+    /// Whether the files in `back` go, those it has no room to name
+    /// included.
+    pub back: bool,
+    /// The ones in `back` that stay after all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<u32>,
+    /// Any others that go back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<u32>,
+}
+
+/// How files went back with a conversation, or came back when that was
+/// undone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RewoundFiles {
+    /// How far they are.
+    pub state: RewoundState,
+    /// How many are as they should be.
+    pub put: u32,
+    /// How many still wait, once `maxd` stopped halfway.
+    pub waiting: u32,
+    /// The ones that were to go and stayed as they were.
+    pub left: RewindLeftList,
+}
+
+/// How far files that go back are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RewoundState {
+    /// They're being written.
+    Writing,
+    /// It's over.
+    Done,
+    /// `maxd` stopped halfway. While the line offers Undo,
+    /// [`crate::ClientMessage::FinishRewind`] carries on.
+    CutShort,
+}
+
+/// Files that stayed as they were: how many, and the first [`MAX_LISTED`]
+/// by path.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RewindLeftList {
+    /// How many there are.
+    pub count: u32,
+    /// Each.
+    pub files: Vec<RewindLeft>,
+}
+
+/// A file that was to go back and stayed as it was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RewindLeft {
+    /// Its path from the checkout's top folder, with `/` between the parts.
+    pub path: String,
+    /// Why it stayed.
+    pub why: RewindLeftWhy,
+}
+
+/// Why a file stayed as it was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RewindLeftWhy {
+    /// It isn't what the list showed any more, or something else has its
+    /// name.
+    Changed,
+    /// Something stands in its way: a folder at its name, or a link or a
+    /// file where one of its folders was.
+    Blocked,
+    /// It's in another repository now, or leads to git's own files.
+    Repository,
+    /// It has a second name, a hard link, which would keep the other
+    /// contents.
+    Linked,
+    /// The disk is full.
+    NoRoom,
+    /// The disk wouldn't let it be written, or it belongs to another user.
+    Denied,
+    /// What was saved of it is missing or isn't what was saved.
+    Damaged,
+    /// Another agent started to work in the checkout.
+    Working,
+    /// It was written at the last moment, twice. The first version is
+    /// beside it under another name.
+    Kept {
+        /// That name.
+        name: String,
+    },
+    /// Something else went wrong.
+    Failed {
+        /// What.
+        reason: String,
+    },
 }
 
 /// How many of each thing stayed when an agent went back, as

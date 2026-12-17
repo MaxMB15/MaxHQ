@@ -259,12 +259,23 @@
       ]
     },
     {
-      "description": "Takes an agent back to just before one of your messages. It stays\nthe same agent, and carries on from what came before. What came\nafter leaves its timeline, which marks the place with\n[`crate::timeline::ItemBody::Rewind`], and what the agent did to\nfiles, commits and other services stays. Nothing runs until you\nwrite to it. The outcome is [`ActionOutcome::Done`], and a refusal\nchanged nothing. Since [`REWIND_SINCE`].",
+      "description": "Takes an agent back to just before one of your messages. It stays\nthe same agent, and carries on from what came before. What came\nafter leaves its timeline, which marks the place with\n[`crate::timeline::ItemBody::Rewind`], and what the agent did to\ncommits and other services stays. So do its files, but for those\nyou say go back. Nothing runs until you write to it.\n\nThe outcome is [`ActionOutcome::WentBack`] with files, and\n[`ActionOutcome::Done`] without. A file that couldn't go back is\nnamed there, and the conversation goes back all the same. A refusal\nchanged nothing, as when none of the files can. Since\n[`REWIND_SINCE`].",
       "type": "object",
       "properties": {
         "agent": {
           "description": "The agent to take back.",
           "$ref": "#/$defs/AgentId"
+        },
+        "files": {
+          "description": "The files that go back with it, from what\n[`ClientMessage::ReadRewind`] listed, or none for every file to\nstay. Since [`REWIND_FILES_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RewindPick"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
@@ -284,6 +295,29 @@
         "key",
         "agent",
         "turn"
+      ]
+    },
+    {
+      "description": "Carries on with the files that went back with an agent's conversation\nwhen a stop of `maxd` cut that short, which the marker's\n[`crate::timeline::ItemBody::Rewind::files`] says. It works while no\nmessage went to the agent since. The outcome is\n[`ActionOutcome::WentBack`], and a refusal changed nothing. Since\n[`REWIND_FILES_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent you took back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "finish_rewind"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent"
       ]
     },
     {
@@ -6990,6 +7024,24 @@
           "required": [
             "status",
             "plan"
+          ]
+        },
+        {
+          "description": "The agent went back with files, or they went on. Since\n[`REWIND_FILES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "files": {
+              "description": "What became of them.",
+              "$ref": "#/$defs/RewoundFiles"
+            },
+            "status": {
+              "type": "string",
+              "const": "went_back"
+            }
+          },
+          "required": [
+            "status",
+            "files"
           ]
         },
         {
@@ -17383,7 +17435,7 @@
           "type": "boolean"
         },
         "id": {
-          "description": "Its number in the lists. Two names that aren't Unicode can look the\nsame.",
+          "description": "Its number in the lists, which a [`RewindPick`] goes by. Two names\nthat aren't Unicode can look the same.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
@@ -17462,7 +17514,7 @@
               "const": "changed"
             },
             "list": {
-              "description": "Names these lists, for as long as `maxd` keeps them.",
+              "description": "Names these lists in a [`RewindPick`], for as long as `maxd`\nkeeps them. A list it no longer has is read again.",
               "type": "string"
             },
             "unsaved": {
@@ -17744,6 +17796,192 @@
         "text"
       ]
     },
+    "RewindLeft": {
+      "description": "A file that was to go back and stayed as it was.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its path from the checkout's top folder, with `/` between the parts.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Why it stayed.",
+          "$ref": "#/$defs/RewindLeftWhy"
+        }
+      },
+      "required": [
+        "path",
+        "why"
+      ]
+    },
+    "RewindLeftList": {
+      "description": "Files that stayed as they were: how many, and the first [`MAX_LISTED`]\nby path.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many there are.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "files": {
+          "description": "Each.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RewindLeft"
+          }
+        }
+      },
+      "required": [
+        "count",
+        "files"
+      ]
+    },
+    "RewindLeftWhy": {
+      "description": "Why a file stayed as it was.",
+      "oneOf": [
+        {
+          "description": "It isn't what the list showed any more, or something else has its\nname.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "changed"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Something stands in its way: a folder at its name, or a link or a\nfile where one of its folders was.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "blocked"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It's in another repository now, or leads to git's own files.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "repository"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It has a second name, a hard link, which would keep the other\ncontents.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "linked"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The disk is full.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "no_room"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The disk wouldn't let it be written, or it belongs to another user.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "denied"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "What was saved of it is missing or isn't what was saved.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "damaged"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Another agent started to work in the checkout.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "working"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It was written at the last moment, twice. The first version is\nbeside it under another name.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "kept"
+            },
+            "name": {
+              "description": "That name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "Something else went wrong.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "failed"
+            },
+            "reason": {
+              "description": "What.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        }
+      ]
+    },
     "RewindList": {
       "description": "One kind of thing an agent did: how many, and the first\n[`MAX_LISTED`], oldest first. What stayed the last time you took it back\ncounts too, but isn't named, since its items went then.",
       "type": "object",
@@ -17765,6 +18003,42 @@
       "required": [
         "count",
         "items"
+      ]
+    },
+    "RewindPick": {
+      "description": "Which files go back with the conversation, from the lists of a\n[`RewindFiles::Changed`].",
+      "type": "object",
+      "properties": {
+        "also": {
+          "description": "Any others that go back.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "back": {
+          "description": "Whether the files in `back` go, those it has no room to name\nincluded.",
+          "type": "boolean"
+        },
+        "except": {
+          "description": "The ones in `back` that stay after all.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "list": {
+          "description": "The lists' name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "list",
+        "back"
       ]
     },
     "RewindPlan": {
@@ -18028,6 +18302,58 @@
           "description": "It kept changing while it was read.",
           "type": "string",
           "const": "changing"
+        }
+      ]
+    },
+    "RewoundFiles": {
+      "description": "How files went back with a conversation, or came back when that was\nundone.",
+      "type": "object",
+      "properties": {
+        "left": {
+          "description": "The ones that were to go and stayed as they were.",
+          "$ref": "#/$defs/RewindLeftList"
+        },
+        "put": {
+          "description": "How many are as they should be.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "state": {
+          "description": "How far they are.",
+          "$ref": "#/$defs/RewoundState"
+        },
+        "waiting": {
+          "description": "How many still wait, once `maxd` stopped halfway.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "state",
+        "put",
+        "waiting",
+        "left"
+      ]
+    },
+    "RewoundState": {
+      "description": "How far files that go back are.",
+      "oneOf": [
+        {
+          "description": "They're being written.",
+          "type": "string",
+          "const": "writing"
+        },
+        {
+          "description": "It's over.",
+          "type": "string",
+          "const": "done"
+        },
+        {
+          "description": "`maxd` stopped halfway. While the line offers Undo,\n[`crate::ClientMessage::FinishRewind`] carries on.",
+          "type": "string",
+          "const": "cut_short"
         }
       ]
     },

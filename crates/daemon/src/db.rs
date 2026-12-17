@@ -42,6 +42,8 @@ use rusqlite_migration::{Migrations, M};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::saves::FilesRow;
+
 /// The database's file name in the data dir.
 pub const FILE: &str = "maxd.db";
 
@@ -1011,14 +1013,15 @@ impl Db {
     /// halfway leaves the old one or the new one. `record` is the agent
     /// with the new one, and `earlier` the items its timeline keeps. `left`
     /// names the conversation it leaves, with the items to keep until the
-    /// agent goes, or with none for one it takes up again. `holders` are the
-    /// holders whose records name the agent from now on, or no longer do.
+    /// agent goes, or with none for one it takes up again, and what becomes
+    /// of the row of files that go back there. `holders` are the holders
+    /// whose records name the agent from now on, or no longer do.
     pub fn swap_conversation<T: Serialize>(
         &self,
         agent: AgentId,
         record: &impl Serialize,
         earlier: &[T],
-        left: (&str, Option<&[T]>),
+        left: (&str, Option<&[T]>, &FilesRow<'_>),
         holders: &[(SessionId, impl Serialize)],
     ) -> Result<(), RecordError> {
         let id = agent.to_string();
@@ -1047,6 +1050,7 @@ impl Db {
                 params![session.to_string(), record],
             )?;
         }
+        left.2.store(&tx, agent, left.0)?;
         tx.commit()?;
         Ok(())
     }
@@ -2708,7 +2712,8 @@ mod tests {
         let before = state(&db);
         let leave = |db: &Db| {
             let holders = [(holder, "left")];
-            db.swap_conversation(agent, &"new", &["a"], ("here", Some(&["b"])), &holders)
+            let left = ("here", Some(&["b"][..]), &FilesRow::Stays);
+            db.swap_conversation(agent, &"new", &["a"], left, &holders)
         };
 
         // The last of its writes fails, so none of the others stay.
@@ -2734,7 +2739,8 @@ mod tests {
 
         // Taking it up again forgets what was kept aside.
         let holders = [(holder, "runs the agent")];
-        db.swap_conversation(agent, &"old", &["a", "b"], ("here", None), &holders)
+        let left = ("here", None, &FilesRow::Stays);
+        db.swap_conversation(agent, &"old", &["a", "b"], left, &holders)
             .unwrap();
         assert_eq!(state(&db), want("old", &["a", "b"], None, "runs the agent"));
     }

@@ -17,7 +17,7 @@ use crate::attention::{AttentionAnswer, AttentionOption};
 use crate::context::InlineRef;
 use crate::ids::{AccountId, AgentId, AttachmentId, AttentionId, ClientId, DeviceId, TerminalId};
 use crate::model::{EditKind, PermissionMode, Vendor};
-use crate::rewind::{RewindCounts, RewindSession};
+use crate::rewind::{RewindCounts, RewindSession, RewoundFiles};
 use crate::state::Seq;
 use crate::terminal::{FreshReason, SessionBlock, TerminalStatus};
 use crate::time::Timestamp;
@@ -408,6 +408,10 @@ pub enum ItemBody {
         session: RewindSession,
         /// How much of what it did since then stayed.
         stays: RewindCounts,
+        /// What became of the files that were to go back with it, or none
+        /// when none were. Since [`crate::message::REWIND_FILES_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<Box<RewoundFiles>>,
         /// Whether [`crate::ClientMessage::UndoRewind`] still brings back
         /// what was here. Your next message to the agent ends that.
         undo: bool,
@@ -1246,6 +1250,7 @@ pub enum AttachmentKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rewind::{RewindLeft, RewindLeftList, RewindLeftWhy, RewoundState};
     use serde_json::json;
 
     fn item(body: ItemBody) -> TimelineItem {
@@ -1471,6 +1476,20 @@ mod tests {
                     commits: 2,
                     ..RewindCounts::default()
                 },
+                files: Some(Box::new(RewoundFiles {
+                    state: RewoundState::CutShort,
+                    put: 3,
+                    waiting: 2,
+                    left: RewindLeftList {
+                        count: 1,
+                        files: vec![RewindLeft {
+                            path: "src/main.rs".into(),
+                            why: RewindLeftWhy::Kept {
+                                name: ".maxhq-1a2b.old".into(),
+                            },
+                        }],
+                    },
+                })),
                 undo: true,
                 open: false,
             },

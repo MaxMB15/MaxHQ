@@ -62,6 +62,25 @@ describe("readRewind", () => {
 	});
 });
 
+describe("rewindAgent", () => {
+	it("sends the files you picked, or none, and gives what became of them", async () => {
+		const files = { list: "list-1", back: true, except: [3], also: [] };
+		for (const picked of [files, undefined]) {
+			const data = { files: null };
+			const ask = vi.fn().mockResolvedValue({ status: "ok", data });
+			await expect(requestCalls(ask).rewindAgent("agent-1", "turn-1", picked)).resolves.toBe(
+				data
+			);
+			expect(ask).toHaveBeenCalledExactlyOnceWith({
+				kind: "rewind_agent",
+				agent: "agent-1",
+				turn: "turn-1",
+				files: picked ?? null,
+			});
+		}
+	});
+});
+
 describe("forkAgent", () => {
 	it("gives the new agent, or null from an old maxd, and throws a refusal", async () => {
 		for (const data of ["agent-2", null]) {

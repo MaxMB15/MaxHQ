@@ -169,7 +169,12 @@ async fn only_an_agent_maxhq_runs_goes_back() {
 
 pub(super) fn rewind(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
     let turn = TurnId(turn.to_owned());
-    move |key| ClientMessage::RewindAgent { key, agent, turn }
+    move |key| ClientMessage::RewindAgent {
+        key,
+        agent,
+        turn,
+        files: None,
+    }
 }
 
 /// The name a rewind's line goes by in [`Harness::reads`].

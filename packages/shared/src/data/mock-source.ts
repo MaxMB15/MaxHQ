@@ -1007,7 +1007,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		timelines.post(id, marker);
 		const line = timelines.items(id).at(-1)!.id;
 		left.set(id, [...(left.get(id) ?? []), { marker: line, gone, undo: true }]);
-		return true;
+		return { files: null };
 	};
 
 	// The conversation an agent left at `marker`, whole.
@@ -1761,6 +1761,9 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		readRewind: async (agent, turn) =>
 			mockRewind(toRewind(agent), timelines.items(agent), turn),
 		rewindAgent,
+		finishRewind: async () => {
+			throw new Error("There's nothing to carry on with. The files aren't waiting.");
+		},
 		undoRewind,
 		openRewound,
 		findGitItems: async (agent, query, repo) =>

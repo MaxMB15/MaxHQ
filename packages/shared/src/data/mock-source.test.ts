@@ -813,7 +813,7 @@ describe("going back to a message", () => {
 
 		const last = asked.at(-1)!;
 		const before = items.slice(0, items.indexOf(last)).map((item) => item.id);
-		expect(await mock.rewindAgent(id, last.turn!)).toBe(true);
+		expect(await mock.rewindAgent(id, last.turn!)).toEqual({ files: null });
 		const left = await shown(mock, id);
 		expect(left.slice(0, -1).map((item) => item.id)).toEqual(before);
 		expect(left.at(-1)).toMatchObject({ kind: "rewind", messages: 1, undo: true });

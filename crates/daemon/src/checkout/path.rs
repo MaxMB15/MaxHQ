@@ -9,6 +9,7 @@ use std::ffi::OsStr;
 use std::fmt;
 
 use maxhq_transfer::name::{folded, MAX_PATH};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The most folders a path goes down. Each one is held open while a file in
 /// it is read, and real projects stay under 20.
@@ -46,6 +47,11 @@ impl RelPath {
         (parts, name)
     }
 
+    /// Its parts.
+    pub(crate) fn parts(&self) -> Vec<&[u8]> {
+        self.0.split(|&byte| byte == b'/').collect()
+    }
+
     /// The folders it's in, the outermost first.
     pub(crate) fn above(&self) -> impl Iterator<Item = Self> {
         let ends = self.0.iter().enumerate();
@@ -62,6 +68,34 @@ impl RelPath {
 impl fmt::Debug for RelPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:?}", self.shown())
+    }
+}
+
+/// A path in the database: text, or its bytes when it isn't UTF-8.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Stored<'a> {
+    Text(Cow<'a, str>),
+    Bytes(Cow<'a, [u8]>),
+}
+
+impl Serialize for RelPath {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match std::str::from_utf8(&self.0) {
+            Ok(text) => Stored::Text(text.into()),
+            Err(_) => Stored::Bytes((&self.0[..]).into()),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for RelPath {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let path = match Stored::deserialize(deserializer)? {
+            Stored::Text(text) => Self::new(text.as_bytes()),
+            Stored::Bytes(bytes) => Self::new(&bytes),
+        };
+        path.ok_or_else(|| serde::de::Error::custom("not a path inside a checkout"))
     }
 }
 
@@ -93,7 +127,7 @@ fn is_git_dir(part: &str) -> bool {
 
 /// One part of a path as this system names it.
 #[cfg(unix)]
-pub(super) fn os(part: &[u8]) -> Cow<'_, OsStr> {
+pub(crate) fn os(part: &[u8]) -> Cow<'_, OsStr> {
     use std::os::unix::ffi::OsStrExt;
 
     Cow::Borrowed(OsStr::from_bytes(part))
@@ -101,7 +135,7 @@ pub(super) fn os(part: &[u8]) -> Cow<'_, OsStr> {
 
 /// [`RelPath::new`] takes no other names on Windows.
 #[cfg(not(unix))]
-pub(super) fn os(part: &[u8]) -> Cow<'_, OsStr> {
+pub(crate) fn os(part: &[u8]) -> Cow<'_, OsStr> {
     match String::from_utf8_lossy(part) {
         Cow::Borrowed(part) => Cow::Borrowed(OsStr::new(part)),
         Cow::Owned(part) => Cow::Owned(part.into()),
@@ -140,6 +174,22 @@ mod tests {
         // Linux takes any bytes, and Windows only Unicode and one plain name.
         for named in [&b"caf\xe9"[..], b"a\\b", b"a:b"] {
             assert_eq!(RelPath::new(named).is_some(), cfg!(unix));
+        }
+    }
+
+    #[test]
+    fn a_path_comes_back_from_the_database_unless_it_leads_out() {
+        let path = RelPath::new("src/caf\u{e9}.rs".as_bytes()).unwrap();
+        let stored = serde_json::to_string(&path).unwrap();
+        assert_eq!(stored, "\"src/caf\u{e9}.rs\"");
+        assert_eq!(serde_json::from_str::<RelPath>(&stored).unwrap(), path);
+        if let Some(path) = RelPath::new(b"caf\xe9") {
+            let stored = serde_json::to_string(&path).unwrap();
+            assert_eq!(stored, "[99,97,102,233]");
+            assert_eq!(serde_json::from_str::<RelPath>(&stored).unwrap(), path);
+        }
+        for bad in ["\"../a\"", "\".git/config\"", "[46,46]", "7"] {
+            assert!(serde_json::from_str::<RelPath>(bad).is_err(), "{bad}");
         }
     }
 

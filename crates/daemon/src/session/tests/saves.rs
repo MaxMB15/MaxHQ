@@ -104,7 +104,7 @@ impl Harness {
     }
 
     /// Sends a message without waiting for its outcome.
-    fn post(&mut self, agent: AgentId, text: &str) -> IdempotencyKey {
+    pub(super) fn post(&mut self, agent: AgentId, text: &str) -> IdempotencyKey {
         let key = IdempotencyKey::generate();
         self.phone.send(ClientMessage::SendInput {
             key,

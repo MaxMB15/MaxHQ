@@ -11,14 +11,24 @@
 
 use std::collections::{HashMap, HashSet};
 
-use maxhq_protocol::rewind::{RewindList, RewindSession, RewindStays};
+use maxhq_protocol::rewind::{
+    RewindFilesStay, RewindList, RewindSession, RewindStays, RewindUnderWay,
+};
 use maxhq_protocol::timeline::{
     Delivery, FileOp, ItemBody, ItemId, ItemStatus, TimelineItem, TurnId,
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::excerpt::one_line;
 use crate::tools::{Tool, SERVER};
 use crate::{handoff, pulls};
+
+/// How the ID of the line where an agent went back starts.
+pub const MARKER: &str = "maxhq-rewind-";
+
+/// The most files the line that the agent reads names.
+const MAX_NAMED: usize = 20;
 
 /// The longest line that says what one thing was.
 const MAX_LINE: usize = 200;
@@ -248,19 +258,167 @@ pub fn closed(mut item: TimelineItem) -> TimelineItem {
     item
 }
 
+/// Some files by name: the first few, and how many more.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    names: Vec<String>,
+    more: usize,
+}
+
+impl Named {
+    /// Adds a file.
+    pub fn add(&mut self, path: &str) {
+        if self.names.len() < MAX_NAMED {
+            self.names.push(one_line(path, MAX_LINE));
+        } else {
+            self.more += 1;
+        }
+    }
+
+    /// Adds those of `other` after these.
+    pub fn join(&mut self, other: &Self) {
+        other.names.iter().for_each(|name| self.add(name));
+        self.more += other.more;
+    }
+
+    fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+}
+
+impl std::fmt::Display for Named {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.names.join(", "))?;
+        match self.more {
+            0 => Ok(()),
+            more => write!(f, " and {more} more"),
+        }
+    }
+}
+
+/// What became of the files when an agent went back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilesNote {
+    /// None went back.
+    Stay,
+    /// This many are as they were then, and these have what changed since.
+    Back(u32, Named),
+    /// `maxd` stopped while they went back.
+    CutShort,
+}
+
 /// What the agent reads with your next message after it went back, with how
 /// many commits it made since that message that are still there.
-pub fn note(commits: u32) -> String {
-    let commits = match commits {
-        0 => String::new(),
-        1 => ", and the commit you made after it is still there".to_owned(),
-        count => format!(", and the {count} commits you made after it are still there"),
+pub fn note(commits: u32, files: &FilesNote) -> String {
+    let there = match commits {
+        0 => None,
+        1 => Some("the commit you made after it is still there".to_owned()),
+        count => Some(format!(
+            "the {count} commits you made after it are still there"
+        )),
+    };
+    let and = |said: &str| {
+        let there = there.as_ref().map(|there| format!(", and {there}"));
+        format!("{said}{}.", there.unwrap_or_default())
+    };
+    let files = match files {
+        FilesNote::Stay => and(", but the files weren't put back"),
+        FilesNote::CutShort => and(
+            ". MaxHQ stopped while it put the files back, so some are as they were then and \
+             others aren't",
+        ),
+        FilesNote::Back(0, left) if left.is_empty() => and(". The files are as they were then"),
+        FilesNote::Back(0, left) => and(&format!(
+            ", but the files weren't put back. These have what changed since: {left}"
+        )),
+        FilesNote::Back(put, left) => {
+            let put = match put {
+                1 => "The file that changed since is as it was then".to_owned(),
+                put => format!("The {put} files that changed since are as they were then"),
+            };
+            // Git compares them with the last commit.
+            let shown = there.as_ref().map_or_else(String::new, |there| {
+                format!(", and {there}, so git shows them as changed")
+            });
+            let left = if left.is_empty() {
+                String::new()
+            } else {
+                format!(" These still have what changed since: {left}.")
+            };
+            format!(". {put}{shown}.{left}")
+        }
     };
     format!(
         "The user took this conversation back to this point. What came after it isn't in the \
-         conversation any more, but the files weren't put back{commits}. Check how things are \
-         now before you rely on what the conversation says."
+         conversation any more{files} Check how things are now before you rely on what the \
+         conversation says."
     )
+}
+
+/// Why none of an agent's files can go back, in a sentence.
+pub fn files_stay(why: &RewindFilesStay) -> String {
+    match why {
+        RewindFilesStay::Container => {
+            "The agent works in a container, whose files MaxHQ doesn't save yet.".to_owned()
+        }
+        RewindFilesStay::NoCheckout => "The agent's folder isn't in a git checkout.".to_owned(),
+        RewindFilesStay::Off => "Saving files is off on this device.".to_owned(),
+        RewindFilesStay::NeedsYes => {
+            "The repository's git settings wait for your yes. Open the agent's changes to answer."
+                .to_owned()
+        }
+        RewindFilesStay::NoSave => {
+            "MaxHQ has no save of the files from just before that message.".to_owned()
+        }
+        RewindFilesStay::Saving => "MaxHQ is still saving the files.".to_owned(),
+        RewindFilesStay::TooMany { .. } => {
+            "The checkout has more files than MaxHQ saves.".to_owned()
+        }
+        RewindFilesStay::NoRoom => {
+            "The checkout's files take more room than MaxHQ may use.".to_owned()
+        }
+        RewindFilesStay::DiskFull => {
+            "The disk is almost full, so MaxHQ can't save the files as they are now first."
+                .to_owned()
+        }
+        RewindFilesStay::Damaged => "Part of the saved files is missing or was changed.".to_owned(),
+        RewindFilesStay::Working { agents } => match &agents[..] {
+            [one] => {
+                let title = one.title.as_deref().unwrap_or("Another agent");
+                format!("{title} works in the same checkout. Wait for it or stop it first.")
+            }
+            [] => "Another agent is about to work in the same checkout.".to_owned(),
+            many => format!(
+                "{} other agents work in the same checkout. Wait for them or stop them first.",
+                many.len()
+            ),
+        },
+        RewindFilesStay::UnderWay { what } => {
+            let what = match what {
+                RewindUnderWay::Merge => "A merge",
+                RewindUnderWay::Rebase => "A rebase",
+                RewindUnderWay::CherryPick => "A cherry-pick",
+                RewindUnderWay::Revert => "A revert",
+                RewindUnderWay::Conflict => {
+                    return "Files in the checkout are in conflict. Resolve them first.".to_owned();
+                }
+            };
+            format!("{what} is under way in the checkout. Finish or abort it first.")
+        }
+        RewindFilesStay::Branch { then, now } => {
+            let name = |branch: &Option<String>| match branch {
+                Some(branch) => format!("on {branch}"),
+                None => "on no branch".to_owned(),
+            };
+            format!("The checkout was {} and is {} now.", name(then), name(now))
+        }
+        RewindFilesStay::Elsewhere { folder } => {
+            format!("The agent worked in another checkout then, {folder}.")
+        }
+        RewindFilesStay::Failed { reason } => {
+            format!("MaxHQ couldn't look at the files: {reason}.")
+        }
+    }
 }
 
 /// How many of the agent's replies are in `gone`, the items that go, one
@@ -643,6 +801,7 @@ mod tests {
             messages: 1,
             session: RewindSession::Summary,
             stays: RewindCounts::default(),
+            files: None,
             undo: false,
             open: false,
         };
@@ -730,9 +889,59 @@ mod tests {
 
     #[test]
     fn the_note_counts_the_commits_that_stayed() {
-        assert!(!note(0).contains("commit"));
-        assert!(note(1).contains("the commit you made"));
-        assert!(note(2).contains("the 2 commits you made"));
+        let stay = |commits| note(commits, &FilesNote::Stay);
+        assert!(!stay(0).contains("commit"));
+        assert!(stay(1).contains("the commit you made"));
+        assert!(stay(2).contains("the 2 commits you made"));
+        assert!(stay(1).contains("weren't put back, and"), "{}", stay(1));
+    }
+
+    #[test]
+    fn the_note_says_which_files_went_back() {
+        let left = |names: &[&str]| {
+            let mut left = Named::default();
+            names.iter().for_each(|name| left.add(name));
+            left
+        };
+        let said = |put, names: &[&str]| note(1, &FilesNote::Back(put, left(names)));
+        let all = said(6, &[]);
+        assert!(all.contains("The 6 files that changed since are as they were then"));
+        assert!(all.contains("so git shows them as changed"));
+        assert!(!all.contains("These"));
+        let some = said(1, &["a.rs", "b\nc.rs"]);
+        assert!(some.contains("The file that changed since is as it was then"));
+        assert!(some.contains("still have what changed since: a.rs, b c.rs."));
+        let none = said(0, &["a.rs"]);
+        assert!(none.contains("weren't put back. These have what changed since: a.rs, and the"));
+        assert!(said(0, &[]).contains("The files are as they were then, and the commit"));
+        assert!(note(0, &FilesNote::CutShort).contains("stopped while it put the files back"));
+
+        let many: Vec<String> = (0..25).map(|n| format!("{n}.rs")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(said(0, &many).contains("19.rs and 5 more"));
+    }
+
+    #[test]
+    fn the_reason_files_stay_names_who_works_there() {
+        use maxhq_protocol::rewind::RewindAgentName;
+
+        let name = |title: Option<&str>| RewindAgentName {
+            agent: AgentId::derive("a"),
+            title: title.map(str::to_owned),
+        };
+        let working = |agents| files_stay(&RewindFilesStay::Working { agents });
+        assert!(working(vec![name(Some("Docs"))]).starts_with("Docs works"));
+        assert!(working(vec![name(None)]).starts_with("Another agent works"));
+        assert!(working(vec![name(None), name(None)]).starts_with("2 other agents"));
+        assert!(working(Vec::new()).contains("about to work"));
+        let branch = RewindFilesStay::Branch {
+            then: Some("main".into()),
+            now: None,
+        };
+        assert_eq!(
+            files_stay(&branch),
+            "The checkout was on main and is on no branch now."
+        );
     }
 
     #[test]

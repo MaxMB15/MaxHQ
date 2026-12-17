@@ -941,6 +941,8 @@ struct Manager {
     /// The files saved around agents' turns, and the messages that wait for
     /// a save.
     files_saved: saves::TurnFiles,
+    /// The files that go back with a conversation.
+    files_back: rewind_files::FilesBack,
     /// Each container workspace's guest link, as last heard.
     links: HashMap<WorkspaceId, Link>,
     /// The agent summaries each container workspace was last given.
@@ -1107,6 +1109,7 @@ impl Manager {
             gauge: config.gauge,
             worktrees: worktrees::Worktrees::default(),
             files_saved: saves::TurnFiles::new(config.saves),
+            files_back: rewind_files::FilesBack::default(),
             links: HashMap::new(),
             summaries: HashMap::new(),
             limit_waits: HashMap::new(),
@@ -1218,6 +1221,7 @@ impl Manager {
             tokio::select! {
                 input = self.rx.recv() => match input {
                     Some(Input::Shutdown { done }) => {
+                        self.stop_files();
                         // Only this run knows of a message held back.
                         self.send_all_on();
                         while let Some((target, action)) = self.work.pop_front() {

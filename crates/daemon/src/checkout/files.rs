@@ -4,6 +4,7 @@
 //! Looking at a checkout's files and reading them, each from the checkout's
 //! top folder down with no link followed on the way.
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
@@ -70,56 +71,15 @@ impl Files {
     /// that looks like a secret, is larger than `most` bytes, can't be read
     /// or keeps changing says which.
     pub(crate) fn read(&mut self, path: &RelPath, most: u64) -> Result<Option<Contents>, Why> {
-        for _ in 0..TRIES {
-            match self.read_once(path, most) {
-                Ok(Read1::Whole(contents)) => {
-                    return if secret_names::is_private_key(&contents.bytes) {
-                        Err(Why::Secret)
-                    } else {
-                        Ok(Some(contents))
-                    };
-                }
-                Ok(Read1::Gone) => return Ok(None),
-                Ok(Read1::TooLarge) => return Err(Why::TooLarge),
-                Ok(Read1::Changed) => {}
-                Err(_) => return Err(Why::Unreadable),
-            }
-        }
-        Err(Why::Changing)
-    }
-
-    fn read_once(&mut self, path: &RelPath, most: u64) -> io::Result<Read1> {
         let (folders, name) = path.split();
-        let name = os(name);
-        let Some(dir) = self.folder(folders)? else {
-            return Ok(Read1::Gone);
+        let contents = match self.folder(folders) {
+            Ok(Some(dir)) => read_at(dir, &os(name), most)?,
+            Ok(None) => None,
+            Err(_) => return Err(Why::Unreadable),
         };
-        let Some(found) = dir.found(&name)? else {
-            return Ok(Read1::Gone);
-        };
-        match found.kind() {
-            FileType::Symlink => {
-                let target = dir.read_link(&name)?.into_encoded_bytes();
-                let after = dir.found(&name)?;
-                Ok(if after.map(|after| after.stamp()) == Some(found.stamp()) {
-                    Read1::Whole(Contents {
-                        kind: Kind::Link,
-                        stamp: found.stamp(),
-                        bytes: target,
-                    })
-                } else {
-                    Read1::Changed
-                })
-            }
-            FileType::RegularFile => match dir.read_regular(&name) {
-                Ok(file) => read_file(&file, most),
-                // Something else took its place since the look above.
-                Err(_) if dir.found(&name)?.map(|now| now.stamp()) != Some(found.stamp()) => {
-                    Ok(Read1::Changed)
-                }
-                Err(err) => Err(err),
-            },
-            _ => Ok(Read1::Gone),
+        match contents {
+            Some(contents) if secret_names::is_private_key(&contents.bytes) => Err(Why::Secret),
+            contents => Ok(contents),
         }
     }
 
@@ -148,6 +108,52 @@ impl Files {
         }
         self.open.truncate(depth);
         Ok(Some(self.open.last().map_or(&self.root, |(_, dir)| dir)))
+    }
+}
+
+/// The file or link `name` in `dir` whole, or none when there's no such one.
+/// One that's larger than `most` bytes, can't be read or keeps changing says
+/// which.
+pub(crate) fn read_at(dir: &Dir, name: &OsStr, most: u64) -> Result<Option<Contents>, Why> {
+    for _ in 0..TRIES {
+        match read_once(dir, name, most) {
+            Ok(Read1::Whole(contents)) => return Ok(Some(contents)),
+            Ok(Read1::Gone) => return Ok(None),
+            Ok(Read1::TooLarge) => return Err(Why::TooLarge),
+            Ok(Read1::Changed) => {}
+            Err(_) => return Err(Why::Unreadable),
+        }
+    }
+    Err(Why::Changing)
+}
+
+fn read_once(dir: &Dir, name: &OsStr, most: u64) -> io::Result<Read1> {
+    let Some(found) = dir.found(name)? else {
+        return Ok(Read1::Gone);
+    };
+    match found.kind() {
+        FileType::Symlink => {
+            let target = dir.read_link(name)?.into_encoded_bytes();
+            let after = dir.found(name)?;
+            Ok(if after.map(|after| after.stamp()) == Some(found.stamp()) {
+                Read1::Whole(Contents {
+                    kind: Kind::Link,
+                    stamp: found.stamp(),
+                    bytes: target,
+                })
+            } else {
+                Read1::Changed
+            })
+        }
+        FileType::RegularFile => match dir.read_regular(name) {
+            Ok(file) => read_file(&file, most),
+            // Something else took its place since the look above.
+            Err(_) if dir.found(name)?.map(|now| now.stamp()) != Some(found.stamp()) => {
+                Ok(Read1::Changed)
+            }
+            Err(err) => Err(err),
+        },
+        _ => Ok(Read1::Gone),
     }
 }
 

@@ -20,7 +20,10 @@
 //! runs share the next one. Saves of other checkouts run beside them, a few
 //! at once, and tidying a store waits for the saves in it.
 
+mod back;
 mod compare;
+#[cfg(test)]
+pub(crate) mod hook;
 mod keep;
 mod known;
 mod object;
@@ -31,11 +34,12 @@ mod take;
 #[cfg(test)]
 mod tests;
 mod whose;
+mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use maxhq_protocol::ids::ClientId;
@@ -49,13 +53,16 @@ use crate::checkout::Head;
 use crate::db::Db;
 
 pub(crate) use crate::changes::READ_WITHIN;
+pub(crate) use back::{
+    Aim, EditPlace, FileStep, Halt, Holds, Journal, PutBack, Ready, Stage, Stop, Went,
+};
 #[allow(unused_imports)] // The settings and tests read these.
 pub(crate) use compare::{Differs, SavedFile, Side, Unreadable};
 #[allow(unused_imports)] // The settings read it.
 pub(crate) use keep::Space;
 pub(crate) use object::Id;
 pub(crate) use refuse::may_change;
-pub(crate) use rows::TurnSaves;
+pub(crate) use rows::{FilesRow, TurnSaves};
 pub(crate) use whose::{Past, Whose};
 
 /// The folder in the data folder that holds the stores.
@@ -169,7 +176,7 @@ struct Inner {
     /// Each store's lock. A save holds it with others, and tidying alone.
     stores: Mutex<HashMap<String, Arc<RwLock<()>>>>,
     /// Each checkout's lock, which its saves take in turn.
-    checkouts: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
+    checkouts: Mutex<HashMap<PathBuf, Arc<Turn>>>,
     /// Who waits for the next save of each folder.
     wanted: Mutex<HashMap<Wanted, Vec<Waiting>>>,
     /// The saves handed out, whose [`Save::hold`] says whether anyone still
@@ -190,6 +197,27 @@ struct Inner {
     /// How much of the disk saves leave free, in bytes.
     leave_free: AtomicU64,
     room: Semaphore,
+    /// What a test does as a file changes.
+    #[cfg(test)]
+    hook: Mutex<hook::Hook>,
+}
+
+/// A checkout's lock. Unlike a mutex's guard, what holds it can move between
+/// threads, as files that go back with a conversation need.
+#[derive(Default)]
+struct Turn {
+    taken: Mutex<bool>,
+    free: Condvar,
+}
+
+/// The only one at work on a checkout's files, until this is dropped.
+pub(crate) struct Alone(Arc<Turn>);
+
+impl Drop for Alone {
+    fn drop(&mut self) {
+        *lock(&self.0.taken) = false;
+        self.0.free.notify_one();
+    }
 }
 
 impl Saves {
@@ -209,6 +237,8 @@ impl Saves {
             over: AtomicBool::new(false),
             leave_free: AtomicU64::new(LEAVE_FREE),
             room: Semaphore::new(AT_ONCE),
+            #[cfg(test)]
+            hook: Mutex::default(),
         }))
     }
 
@@ -349,6 +379,12 @@ impl Saves {
         self.0.leave_free.store(bytes, Ordering::Release);
     }
 
+    /// Does what `hook` says as files change, for a test.
+    #[cfg(test)]
+    pub(crate) fn disturb(&self, hook: hook::Hook) {
+        *lock(&self.0.hook) = hook;
+    }
+
     /// Whether writing `bytes` more leaves enough of the disk free.
     fn has_room(&self, bytes: u64) -> bool {
         let free = maxhq_os::disk::free_space(&self.0.dir).unwrap_or(u64::MAX);
@@ -370,10 +406,23 @@ impl Saves {
         stores.entry(store.to_owned()).or_default().clone()
     }
 
-    /// The lock on the checkout at `root`.
-    fn checkout_lock(&self, root: &Path) -> Arc<Mutex<()>> {
-        let mut checkouts = lock(&self.0.checkouts);
-        checkouts.entry(root.to_owned()).or_default().clone()
+    /// Waits until nobody else works on the files of the checkout at `root`.
+    /// This blocks.
+    fn alone(&self, root: &Path) -> Alone {
+        let turn = {
+            let mut checkouts = lock(&self.0.checkouts);
+            checkouts.entry(root.to_owned()).or_default().clone()
+        };
+        let mut taken = lock(&turn.taken);
+        while *taken {
+            taken = turn
+                .free
+                .wait(taken)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        *taken = true;
+        drop(taken);
+        Alone(turn)
     }
 
     /// The folder of the store named `store`.

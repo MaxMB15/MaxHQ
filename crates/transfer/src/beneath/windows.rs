@@ -417,6 +417,12 @@ pub fn open_file(dir: &Handle, name: &OsStr, create: bool) -> io::Result<File> {
     open_checked(dir, name, access, disposition, FILE_NON_DIRECTORY_FILE).map(File::from)
 }
 
+/// Windows has no mode bits, so a program is a file like any other.
+pub fn new_file(dir: &Handle, name: &OsStr, _program: bool) -> io::Result<File> {
+    let access = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
+    open_checked(dir, name, access, FILE_CREATE, FILE_NON_DIRECTORY_FILE).map(File::from)
+}
+
 pub fn read_file(dir: &Handle, name: &OsStr) -> io::Result<File> {
     open_checked(dir, name, FILE_GENERIC_READ, FILE_OPEN, 0).map(File::from)
 }
@@ -567,6 +573,24 @@ pub fn rename(
     }
 }
 
+/// Renames `from` to `to` in `dir` unless `to` is taken.
+pub fn rename_new(dir: &Handle, from: &OsStr, to: &OsStr) -> io::Result<()> {
+    rename(dir, from, dir, to, false)
+}
+
+/// Windows can't have two files change places in one step.
+pub fn exchange(_dir: &Handle, _one: &OsStr, _other: &OsStr) -> io::Result<bool> {
+    Ok(false)
+}
+
+pub fn made(dir: &Handle, name: &OsStr) -> io::Result<Option<i64>> {
+    Ok(Some(stat(dir, name)?.made))
+}
+
+pub fn flush(file: &File) -> io::Result<()> {
+    file.sync_data()
+}
+
 /// `FILE_RENAME_INFO` for `name` in `root`, whose first field is the flags
 /// or, for the older class, the replace byte.
 fn set_rename(
@@ -665,11 +689,14 @@ pub fn unlink(dir: &Handle, name: &OsStr, folder: bool) -> io::Result<()> {
 /// Windows makes links by path, so the link lands under a fresh name, is
 /// checked through `dir`'s handle to be a link, and then renamed to `name`
 /// relative to the handle.
-pub fn symlink(target: &str, dir: &Handle, name: &OsStr) -> io::Result<()> {
+pub fn symlink(target: &OsStr, dir: &Handle, name: &OsStr) -> io::Result<()> {
     wide_name(name)?;
-    if target.is_empty() || target.starts_with('/') || target.contains(['\\', ':', '\0']) {
+    let plain = |target: &&str| {
+        !target.is_empty() && !target.starts_with('/') && !target.contains(['\\', ':', '\0'])
+    };
+    let Some(target) = target.to_str().filter(plain) else {
         return Err(os_error(ERROR_INVALID_REPARSE_DATA));
-    }
+    };
     let folder = final_path(dir)?;
     let temp = format!(
         ".maxhq-link-{:016x}",

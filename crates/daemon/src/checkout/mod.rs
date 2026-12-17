@@ -31,8 +31,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::changes::{self, git::Git};
 
-pub(crate) use files::Files;
-pub(crate) use path::RelPath;
+pub(crate) use files::{read_at, Contents, Files};
+pub(crate) use path::{os, RelPath};
 
 /// The most bytes of names one listing reads. At that size it's a checkout
 /// of a million files or more.
@@ -48,7 +48,8 @@ pub(crate) struct Limits {
 }
 
 /// What a file in a checkout is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
     /// A plain file.
     File,

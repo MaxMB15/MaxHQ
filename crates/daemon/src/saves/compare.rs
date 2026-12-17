@@ -220,6 +220,16 @@ impl Saves {
         save: &Save,
         with: impl FnOnce(&Look<'_>) -> Result<T, Unreadable>,
     ) -> Result<T, Unreadable> {
+        self.look_for(LOOK_WITHIN, save, with)
+    }
+
+    /// [`Saves::look`], for as long as `within`.
+    pub(super) fn look_for<T>(
+        &self,
+        within: Duration,
+        save: &Save,
+        with: impl FnOnce(&Look<'_>) -> Result<T, Unreadable>,
+    ) -> Result<T, Unreadable> {
         let lock = self.store_lock(&save.store);
         let _in_store = lock.read().unwrap_or_else(|err| err.into_inner());
         let store = Store::find(&self.store_dir(&save.store))
@@ -227,7 +237,7 @@ impl Saves {
             .ok_or(Unreadable::Gone)?;
         with(&Look {
             store: &store,
-            until: Instant::now() + LOOK_WITHIN,
+            until: Instant::now() + within,
         })
     }
 }
@@ -239,7 +249,7 @@ struct Top {
 }
 
 /// A look into a store.
-struct Look<'a> {
+pub(super) struct Look<'a> {
     store: &'a Store,
     until: Instant,
 }
@@ -283,6 +293,32 @@ impl Look<'_> {
         } else {
             Err(Unreadable::Damaged)
         }
+    }
+
+    /// Whether the store still has `save`.
+    pub(super) fn has(&self, save: &Save) -> Result<(), Unreadable> {
+        self.top(save.id).map(drop)
+    }
+
+    /// How large the contents `ids` name are.
+    pub(super) fn sizes(&self, ids: &[Id]) -> Result<HashMap<Id, usize>, Unreadable> {
+        (self.store.sizes(ids, self.until)).map_err(Unreadable::Failed)
+    }
+
+    /// The contents `ids` name, as far as they're there as they were saved.
+    /// `size` is what they take together.
+    pub(super) fn contents(
+        &self,
+        ids: &[Id],
+        size: usize,
+    ) -> Result<HashMap<Id, Vec<u8>>, Unreadable> {
+        // What git prints around each.
+        let limit = size + ids.len() * 128;
+        let found = (self.store.objects(ids, limit, self.until)).map_err(Unreadable::Failed)?;
+        Ok((found.into_iter())
+            .filter(|(_, (kind, _))| *kind == ObjectKind::Blob)
+            .map(|(id, (_, bytes))| (id, bytes))
+            .collect())
     }
 
     fn left_out(&self, id: Id) -> Result<Vec<LeftOut>, Unreadable> {

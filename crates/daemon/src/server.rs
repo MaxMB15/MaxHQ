@@ -831,6 +831,7 @@ impl Connection {
                     | ClientMessage::ForkAgent { .. }
                     | ClientMessage::RewindAgent { .. }
                     | ClientMessage::UndoRewind { .. }
+                    | ClientMessage::FinishRewind { .. }
                     | ClientMessage::OpenRewound { .. }
                     | ClientMessage::MoveAgent { .. }
                     | ClientMessage::GrantControl { .. }
@@ -1595,6 +1596,7 @@ impl Connection {
             message @ (ClientMessage::ReadRewind { .. }
             | ClientMessage::RewindAgent { .. }
             | ClientMessage::UndoRewind { .. }
+            | ClientMessage::FinishRewind { .. }
             | ClientMessage::OpenRewound { .. })
                 if self.terminal_caller().is_none() =>
             {
@@ -1610,6 +1612,7 @@ impl Connection {
             | ClientMessage::ReadRewind { .. }
             | ClientMessage::RewindAgent { .. }
             | ClientMessage::UndoRewind { .. }
+            | ClientMessage::FinishRewind { .. }
             | ClientMessage::OpenRewound { .. }
             | ClientMessage::SendInput { .. }
             | ClientMessage::CancelQueued { .. }
@@ -3757,6 +3760,11 @@ pub(crate) mod tests {
                 key: key("rewind"),
                 agent,
                 turn,
+                files: None,
+            },
+            ClientMessage::FinishRewind {
+                key: key("finish"),
+                agent,
             },
             ClientMessage::UndoRewind {
                 key: key("undo"),
@@ -4033,6 +4041,11 @@ pub(crate) mod tests {
                 key: key("rewind"),
                 agent: AgentId::derive("a"),
                 turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
+                files: None,
+            },
+            ClientMessage::FinishRewind {
+                key: key("finish"),
+                agent: AgentId::derive("a"),
             },
             ClientMessage::UndoRewind {
                 key: key("undo"),
