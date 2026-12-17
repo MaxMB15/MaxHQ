@@ -27,6 +27,7 @@ import {
 	type Inbox,
 	type IgnoredFile,
 	type ItemId,
+	type RewindPick,
 	type TimelineItem,
 	type InboxChange,
 	type LinkId,
@@ -108,7 +109,15 @@ import { mockNotices } from "./mock-notices";
 import { mockCursorRules } from "./mock-cursor-rules";
 import { mockUsageDays } from "./mock-usage-days";
 import { mockResetCredits } from "./mock-reset-credits";
-import { mockRewind, mockWentBack } from "./mock-rewind";
+import { mockRewind, mockWentBack, rewindPoint } from "./mock-rewind";
+import {
+	mockEditsLeft,
+	mockFinished,
+	mockRewindFiles,
+	mockRewound,
+	type MockRewound,
+	mockUndone,
+} from "./mock-rewind-files";
 import { mockLinks } from "./mock-links";
 import { mockNetworkAccess, mockPhone, mockPhones } from "./mock-phones";
 import { type FleetContext, mockFleet, mockTools } from "./mock-fleet";
@@ -987,7 +996,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	};
 
 	// What each agent left when you took it back, the last one at the end.
-	const left = new Map<AgentId, { marker: ItemId; gone: TimelineItem[]; undo: boolean }[]>();
+	const left = new Map<
+		AgentId,
+		{ marker: ItemId; gone: TimelineItem[]; undo: boolean; files: MockRewound | null }[]
+	>();
 
 	// An agent whose timeline changed under it goes to sleep.
 	const settle = (id: AgentId, items: readonly TimelineItem[]) => {
@@ -999,15 +1011,51 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		);
 	};
 
-	const rewindAgent = async (id: AgentId, turn: TurnId) => {
+	// What going back does, with the files that can go back too.
+	const readRewind = async (id: AgentId, turn: TurnId) => {
 		const agent = toRewind(id);
 		const items = timelines.items(id);
+		const plan = mockRewind(agent, items, turn);
+		const gone = items.slice(rewindPoint(items, turn));
+		const files = mockRewindFiles(agent, gone, (key) => current.get(key));
+		return { ...plan, stays: mockEditsLeft(plan.stays, files), files };
+	};
+
+	const rewindAgent = async (id: AgentId, turn: TurnId, pick?: RewindPick) => {
+		const agent = toRewind(id);
+		const items = timelines.items(id);
+		const files = pick ? mockRewound(id, (await readRewind(id, turn)).files, pick) : null;
 		const { kept, gone, marker } = mockWentBack(items, turn, mockRewind(agent, items, turn));
 		settle(id, kept);
 		timelines.post(id, marker);
 		const line = timelines.items(id).at(-1)!.id;
-		left.set(id, [...(left.get(id) ?? []), { marker: line, gone, undo: true }]);
-		return { files: null };
+		if (files) {
+			timelines.amend(id, line, (item) =>
+				item.kind === "rewind"
+					? {
+							...item,
+							stays: { ...item.stays, files: files.edits },
+							files: files.files,
+						}
+					: item
+			);
+		}
+		left.set(id, [...(left.get(id) ?? []), { marker: line, gone, undo: true, files }]);
+		return { files: files?.files ?? null };
+	};
+
+	const finishRewind = async (id: AgentId) => {
+		toRewind(id);
+		const last = left.get(id)?.at(-1);
+		if (!last?.files || !last.undo) {
+			throw new Error("There's nothing to carry on with. The files aren't waiting.");
+		}
+		const files = mockFinished(last.files.files);
+		last.files = { ...last.files, files };
+		timelines.amend(id, last.marker, (item) =>
+			item.kind === "rewind" ? { ...item, files } : item
+		);
+		return { files };
 	};
 
 	// The conversation an agent left at `marker`, whole.
@@ -1023,7 +1071,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		return items;
 	};
 
-	const undoRewind = async (id: AgentId) => {
+	const undoRewind = async (id: AgentId, files = true) => {
 		toRewind(id);
 		const last = left.get(id)?.at(-1);
 		if (!last) throw new Error("There's nothing to undo. The agent wasn't taken back.");
@@ -1032,7 +1080,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		}
 		settle(id, whole(id, last.marker) ?? []);
 		left.get(id)?.pop();
-		return { files: null };
+		const back = files ? last.files : null;
+		return { files: back && mockUndone(back.files, back.first) };
 	};
 
 	const openRewound = async (id: AgentId, marker: ItemId) => {
@@ -1758,12 +1807,9 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		readChanges: async (agent, ask) =>
 			readMockChanges(ask, agent, leftAfterRuns(current.values(), agent)),
 		forkAgent,
-		readRewind: async (agent, turn) =>
-			mockRewind(toRewind(agent), timelines.items(agent), turn),
+		readRewind,
 		rewindAgent,
-		finishRewind: async () => {
-			throw new Error("There's nothing to carry on with. The files aren't waiting.");
-		},
+		finishRewind,
 		undoRewind,
 		openRewound,
 		findGitItems: async (agent, query, repo) =>

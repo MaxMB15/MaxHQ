@@ -10,6 +10,7 @@ import { all, applyDelta, applySnapshot, idOf, type ViewState } from "../view/re
 import { DEFAULT_INBOX, inboxOf } from "../view/inbox";
 import { agentLinkContext, deviceGroups } from "../view/select";
 import { NOW } from "../test/build";
+import { CUT_SHORT_AGENT } from "./mock-rewind-files";
 import { mockSource } from "./mock-source";
 import {
 	CLAUDE,
@@ -831,5 +832,45 @@ describe("going back to a message", () => {
 		await expect(mock.undoRewind(id)).rejects.toThrow("went to the agent since");
 		const opened = await mock.openRewound(id, line.id);
 		expect((await ids(opened!)).slice(0, -1)).toEqual(whole);
+	});
+
+	it("takes the files you pick along, and brings them back", async () => {
+		const mock = source();
+		const id = "agent-usage-popover";
+		const asked = (await shown(mock, id)).filter(
+			(item) => item.kind === "user_message" && item.delivery === "sent" && item.turn !== null
+		);
+		const turn = asked[0]!.turn!;
+		const plan = await mock.readRewind(id, turn);
+		const files = plan?.files;
+		if (files?.kind !== "changed") throw new Error("no file can go back");
+		const back = new Set(files.back.files.map((file) => file.path));
+		expect(plan!.stays.files.items.some((item) => back.has(item.text))).toBe(false);
+
+		const went = await mock.rewindAgent(id, turn, { list: files.list, back: true });
+		expect(went?.files).toMatchObject({ state: "done", put: files.back.count });
+		const line = (await shown(mock, id)).at(-1);
+		expect(line).toMatchObject({ kind: "rewind", files: went!.files });
+		await expect(mock.finishRewind(id)).rejects.toThrow("nothing to carry on");
+		const undone = await mock.undoRewind(id);
+		expect(undone?.files?.left.count).toBe(1);
+	});
+
+	it("carries on with files that stopped halfway, or takes them back", async () => {
+		const mock = source();
+		const asked = (await shown(mock, CUT_SHORT_AGENT)).find(
+			(item) => item.kind === "user_message" && item.delivery === "sent" && item.turn !== null
+		);
+		const turn = asked!.turn!;
+		const files = (await mock.readRewind(CUT_SHORT_AGENT, turn))?.files;
+		if (files?.kind !== "changed") throw new Error("no file can go back");
+		const pick = { list: files.list, back: true };
+		const cut = await mock.rewindAgent(CUT_SHORT_AGENT, turn, pick);
+		expect(cut?.files?.state).toBe("cut_short");
+		const done = await mock.finishRewind(CUT_SHORT_AGENT);
+		expect(done?.files).toMatchObject({ state: "done", put: files.back.count, waiting: 0 });
+		const line = (await shown(mock, CUT_SHORT_AGENT)).find((item) => item.kind === "rewind");
+		expect(line).toMatchObject({ undo: true, files: done!.files });
+		expect((await mock.undoRewind(CUT_SHORT_AGENT, false))?.files).toBeNull();
 	});
 });
