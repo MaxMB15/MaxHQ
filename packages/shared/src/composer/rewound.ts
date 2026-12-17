@@ -19,30 +19,33 @@ export const putBefore = (
 		? message
 		: normalize([...message, { type: "text", text: "\n\n" }, ...typed]);
 
-/** What a message a rewind put back left in the box, and what the box held before. */
-export type Rewound = {
-	readonly left: readonly Segment[];
-	readonly before: readonly Segment[];
+/**
+ * What a message a rewind put back left in the box, and what the box held
+ * before. `Box` is what a box holds, plain data: its text with its pills,
+ * and on the phone the files in its strip too.
+ */
+export type Rewound<Box = readonly Segment[]> = {
+	readonly left: Box;
+	readonly before: Box;
 	/** The rewind before it, while the box was still as that one left it. */
-	readonly earlier: Rewound | null;
+	readonly earlier: Rewound<Box> | null;
 };
 
-const untouched = (rewound: Rewound | null, now: readonly Segment[]): rewound is Rewound =>
+/** Whether the box is still just as the rewind left it. */
+export const untouched = <Box>(rewound: Rewound<Box> | null, now: Box): rewound is Rewound<Box> =>
 	rewound !== null && JSON.stringify(now) === JSON.stringify(rewound.left);
 
 /** What you typed yourself, without the message the last rewind put back. */
-export const typedUnder = (last: Rewound | null, now: readonly Segment[]): readonly Segment[] =>
+export const typedUnder = <Box>(last: Rewound<Box> | null, now: Box): Box =>
 	untouched(last, now) ? last.before : now;
 
 /** What to keep for an undo, once the box that held `before` holds `left`. */
-export const rewoundTo = (
-	last: Rewound | null,
-	before: readonly Segment[],
-	left: readonly Segment[]
-): Rewound => ({ left, before, earlier: untouched(last, before) ? last : null });
+export const rewoundTo = <Box>(
+	last: Rewound<Box> | null,
+	before: Box,
+	left: Box
+): Rewound<Box> => ({ left, before, earlier: untouched(last, before) ? last : null });
 
 /** What an undo puts in the box, or null once it isn't as the rewind left it. */
-export const takenBack = (
-	rewound: Rewound | null,
-	now: readonly Segment[]
-): readonly Segment[] | null => (untouched(rewound, now) ? rewound.before : null);
+export const takenBack = <Box>(rewound: Rewound<Box> | null, now: Box): Box | null =>
+	untouched(rewound, now) ? rewound.before : null;

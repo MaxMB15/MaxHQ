@@ -50,8 +50,11 @@ export type QuoteInbox = {
 	readonly sendVisual: (agent: AgentId, visual: VisualTransfer, focus: boolean) => void;
 	/** Queues Markdown for the end of an agent's draft, and tells its composer. */
 	readonly sendText: (agent: AgentId, text: string, focus: boolean) => void;
-	/** Puts the message you took an agent back to in its composer, or takes it out with null. */
-	readonly sendRewound: (agent: AgentId, message: SentInput | null) => void;
+	/**
+	 * Puts the message you took an agent back to in its composer, or takes
+	 * it out with null. The composer takes the focus unless `focus` is off.
+	 */
+	readonly sendRewound: (agent: AgentId, message: SentInput | null, focus?: boolean) => void;
 	/** Has an agent's composer take the focus, such as one whose agent was just made. */
 	readonly focus: (agent: AgentId) => void;
 	/** Takes the quotes waiting for an agent, oldest first. */
@@ -75,7 +78,7 @@ export const createQuoteInbox = (): QuoteInbox => {
 		send: (agent, quote, focus) => queue(agent, { quote, focus }),
 		sendVisual: (agent, visual, focus) => queue(agent, { visual, focus }),
 		sendText: (agent, text, focus) => queue(agent, { text, focus }),
-		sendRewound: (agent, rewound) => queue(agent, { rewound, focus: true }),
+		sendRewound: (agent, rewound, focus = true) => queue(agent, { rewound, focus }),
 		focus: (agent) => queue(agent, { focus: true }),
 		take: (agent) => {
 			const queue = waiting.get(agent) ?? [];

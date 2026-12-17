@@ -101,6 +101,7 @@ import { ForwardChips, PortOffers } from "./PortOffers";
 import { PromptsSheet } from "./PromptsSheet";
 import { useShownTitle } from "./renames";
 import { ResumeBanner } from "./ResumeBanner";
+import { useRewindSheet } from "./RewindSheet";
 import { RunawayCard } from "./RunawayCard";
 import { WorktreeSetup } from "./WorktreeSetup";
 
@@ -267,6 +268,7 @@ const AgentBody = ({
 	const found = useFeedFind(agent.id, timeline, rows, list, follow.stop);
 	// Your prompts, open with the row at the top of the feed as it opened.
 	const [prompts, setPrompts] = useState<{ row: string | undefined } | null>(null);
+	const rewind = useRewindSheet(agent.id);
 	const exporting = useConversationExport(agent);
 	const allows = canAllow(agent);
 	useEffect(() => {
@@ -360,7 +362,12 @@ const AgentBody = ({
 			<PortOffers agent={agent} />
 			<View style={styles.feed}>
 				<FindProvider store={found.find.store}>
-					<FeedProvider agent={agent} device={device} store={timeline.store}>
+					<FeedProvider
+						agent={agent}
+						device={device}
+						store={timeline.store}
+						onRewind={rewind.ask}
+					>
 						<FlatList
 							ref={list}
 							data={rows}
@@ -481,6 +488,7 @@ const AgentBody = ({
 					<OutsideBanner agent={agent} device={device} />
 				)}
 			</View>
+			{rewind.sheet}
 			<PromptsSheet
 				timeline={timeline}
 				rows={rows}

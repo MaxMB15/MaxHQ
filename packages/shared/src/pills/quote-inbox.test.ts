@@ -45,10 +45,10 @@ describe("createQuoteInbox", () => {
 		const inbox = createQuoteInbox();
 		const message = { text: "Fix it", attachments: [] };
 		inbox.sendRewound("a2", message);
-		inbox.sendRewound("a2", null);
+		inbox.sendRewound("a2", null, false);
 		expect(inbox.take("a2")).toEqual([
 			{ rewound: message, focus: true },
-			{ rewound: null, focus: true },
+			{ rewound: null, focus: false },
 		]);
 	});
 

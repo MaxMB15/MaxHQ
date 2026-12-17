@@ -1877,7 +1877,7 @@
 	"{{what}} still run, and go on._one": "{{what}} sigue en marcha, y continúa.",
 	"{{what}} still run, and go on._other": "{{what}} siguen en marcha, y continúan.",
 	"{{what}} still run, and go on._many": "{{what}} siguen en marcha, y continúan.",
-	"{{name}} can't go back, so a new session gets the parts of the conversation that fit.": "{{name}} no puede volver atrás, así que una sesión nueva recibe las partes de la conversación que caben.",
+	"{{name}} can't go back to this point, so a new session gets the parts of the conversation that fit.": "{{name}} no puede volver hasta este punto, así que una sesión nueva recibe las partes de la conversación que caben.",
 	"The agent asks again for what you allowed for its session only.": "El agente vuelve a pedir lo que permitiste solo para su sesión.",
 	"{{what}} left the conversation. The files stayed as they were._one": "{{what}} salió de la conversación. Los archivos se quedaron como estaban.",
 	"{{what}} left the conversation. The files stayed as they were._other": "{{what}} salieron de la conversación. Los archivos se quedaron como estaban.",

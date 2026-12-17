@@ -47,6 +47,7 @@ export { default as GitBranch } from "lucide-react-native/icons/git-branch";
 export { default as GitFork } from "lucide-react-native/icons/git-fork";
 export { default as GitPullRequest } from "lucide-react-native/icons/git-pull-request";
 export { default as Globe } from "lucide-react-native/icons/globe";
+export { default as History } from "lucide-react-native/icons/rotate-ccw-clock";
 export { default as Hourglass } from "lucide-react-native/icons/hourglass";
 export { default as ImageIcon } from "lucide-react-native/icons/image";
 export { default as Info } from "lucide-react-native/icons/info";
@@ -60,6 +61,7 @@ export { default as MessageSquare } from "lucide-react-native/icons/message-squa
 export { default as MessageSquareText } from "lucide-react-native/icons/message-square-text";
 export { default as Paperclip } from "lucide-react-native/icons/paperclip";
 export { default as Pencil } from "lucide-react-native/icons/pencil";
+export { default as PencilLine } from "lucide-react-native/icons/pencil-line";
 export { default as Plug } from "lucide-react-native/icons/plug";
 export { default as RefreshCw } from "lucide-react-native/icons/refresh-cw";
 export { default as RotateCcw } from "lucide-react-native/icons/rotate-ccw";

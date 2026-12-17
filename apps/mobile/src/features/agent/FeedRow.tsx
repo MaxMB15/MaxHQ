@@ -37,6 +37,7 @@ import {
 	InterruptedRow,
 	NewSessionRow,
 	NoticeRow,
+	RewindRow,
 	UnknownRow,
 } from "./Notices";
 import { PlanCard, TodosCard } from "./Plans";
@@ -138,6 +139,8 @@ const Body = ({ item }: { item: TimelineItem }) => {
 			return <NewSessionRow />;
 		case "fork":
 			return <ForkRow item={item} />;
+		case "rewind":
+			return <RewindRow item={item} />;
 		case "agent_attachments":
 			return <AgentAttachments item={item} />;
 		case "agent_update":

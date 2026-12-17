@@ -108,7 +108,7 @@ export const rewindNotes = (
 	...(plan.session === "summary"
 		? [
 				t(
-					"{{name}} can't go back, so a new session gets the parts of the conversation that fit.",
+					"{{name}} can't go back to this point, so a new session gets the parts of the conversation that fit.",
 					{ name }
 				),
 			]

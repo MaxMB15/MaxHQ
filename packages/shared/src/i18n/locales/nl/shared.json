@@ -1814,7 +1814,7 @@
 	"{{what}} still run. Going back stops them._other": "{{what}} draaien nog. Teruggaan stopt ze.",
 	"{{what}} still run, and go on._one": "{{what}} draait nog, en gaat door.",
 	"{{what}} still run, and go on._other": "{{what}} draaien nog, en gaan door.",
-	"{{name}} can't go back, so a new session gets the parts of the conversation that fit.": "{{name}} kan niet terug, dus een nieuwe sessie krijgt de delen van het gesprek die passen.",
+	"{{name}} can't go back to this point, so a new session gets the parts of the conversation that fit.": "{{name}} kan niet terug naar dit punt, dus een nieuwe sessie krijgt de delen van het gesprek die passen.",
 	"The agent asks again for what you allowed for its session only.": "De agent vraagt opnieuw om wat je alleen voor zijn sessie hebt toegestaan.",
 	"{{what}} left the conversation. The files stayed as they were._one": "{{what}} verdween uit het gesprek. De bestanden bleven zoals ze waren.",
 	"{{what}} left the conversation. The files stayed as they were._other": "{{what}} verdwenen uit het gesprek. De bestanden bleven zoals ze waren.",
