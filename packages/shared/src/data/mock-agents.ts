@@ -7,6 +7,7 @@
 // that name it, the way `maxd` keeps them.
 
 import type {
+	AgentAt,
 	AgentControls,
 	AgentId,
 	ControlGrant,
@@ -114,6 +115,8 @@ const names = (permission: Permission, device: DeviceId) =>
 export type MockControls = {
 	readonly grants: () => readonly ControlGrant[];
 	readonly set: (controls: readonly AgentControls[]) => void;
+	/** Takes back that an agent may move to a device without asking. */
+	readonly dropMove: (agent: AgentAt, to: DeviceId) => void;
 };
 
 /** The grants in lists by the device that keeps them. */
@@ -144,7 +147,7 @@ const other = (holder: AgentId, target: AgentId) => (grant: ControlGrant) =>
 /** The agent tools calls over sample permissions and keys. */
 export const mockAgents = (
 	now: () => Timestamp,
-	controls: MockControls = { grants: () => [], set: () => {} }
+	controls: MockControls = { grants: () => [], set: () => {}, dropMove: () => {} }
 ): Pick<
 	DataSource,
 	| "listPermissions"
@@ -152,6 +155,7 @@ export const mockAgents = (
 	| "revokePermission"
 	| "grantControl"
 	| "takeBackControl"
+	| "takeBackMove"
 	| "mintKey"
 	| "listKeys"
 	| "agentDefaults"
@@ -253,6 +257,10 @@ export const mockAgents = (
 			const held = heldBy(holder);
 			if (held) permissions.set(held.id, withoutPill(held, target));
 			publish(controls.grants().filter(other(holder, target)));
+			return DONE;
+		},
+		takeBackMove: async (_home, agent, to) => {
+			controls.dropMove(agent, to);
 			return DONE;
 		},
 		mintKey: async (device, name, permission) => {

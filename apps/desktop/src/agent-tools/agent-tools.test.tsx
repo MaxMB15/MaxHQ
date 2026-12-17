@@ -73,6 +73,24 @@ const addPick = async (sheet: Scope, title: string) => {
 };
 
 describe("the Agent access sheet", () => {
+	it("shows where the agent may move without asking and takes it back", async () => {
+		const source = renderApp();
+		const takeBackMove = vi.spyOn(source, "takeBackMove");
+		await openAgent(/Release checklist/);
+		const sheet = await openAccess();
+		const moves = within(await sheet.findByRole("region", { name: "Moves without asking" }));
+		expect(moves.getByText("devbox")).toBeInTheDocument();
+		fireEvent.click(moves.getByRole("button", { name: /^Take back moving Release checklist/ }));
+		await waitFor(() =>
+			expect(sheet.queryByRole("region", { name: "Moves without asking" })).toBeNull()
+		);
+		expect(takeBackMove).toHaveBeenCalledWith(
+			"dev-mac",
+			{ device: "dev-mac", agent: "agent-release" },
+			"dev-devbox"
+		);
+	});
+
 	it("gives a new grant its own agents, within the start rules picked", async () => {
 		const source = renderApp();
 		await openAgent(/Write the release notes/);

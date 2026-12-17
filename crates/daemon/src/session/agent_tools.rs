@@ -342,6 +342,9 @@ pub(super) enum Then {
     Done(&'static str),
     /// A move: the new agent, on the device it moved to.
     Moved { device: DeviceId },
+    /// An agent's move of itself: that it goes to the device named once its
+    /// turn ends.
+    Leaving { to: String },
 }
 
 /// A call waiting for agents to finish their turn, need input or stop.
@@ -404,6 +407,7 @@ impl Manager {
             | ClientMessage::GrantPermission { key, .. }
             | ClientMessage::GrantControl { key, .. }
             | ClientMessage::TakeBackControl { key, .. }
+            | ClientMessage::TakeBackMove { key, .. }
             | ClientMessage::RevokePermission { key, .. }
             | ClientMessage::ListPermissions { key }
             | ClientMessage::MintKey { key, .. }
@@ -448,6 +452,7 @@ impl Manager {
             ClientMessage::TakeBackControl { holder, target, .. } => {
                 self.take_back_control(conn, holder, target)
             }
+            ClientMessage::TakeBackMove { agent, to, .. } => self.take_back_move(conn, agent, to),
             ClientMessage::RevokePermission { permission, .. } => self.revoke(permission),
             ClientMessage::ListPermissions { .. } => {
                 let mut permissions: Vec<Permission> =
@@ -855,6 +860,14 @@ impl Manager {
         if caller.mode == Some(PermissionMode::Plan) && self.plan_holds(&call) {
             return self.reply_now(reply, Err(IN_PLAN.into()));
         }
+        // An agent needs no grant to ask to move itself: you answer, or
+        // said yes before.
+        if let Call::MoveAgent(asked) = &call
+            && !here
+            && self.moves_itself(caller, asked)
+        {
+            return self.move_self(reply, caller, asked.clone());
+        }
         // The notes tools act on the caller's own project and need no
         // permission. An agent in a container asks you first, since the
         // notes are shared outside it.
@@ -1258,7 +1271,7 @@ impl Manager {
             .devices
             .iter()
             .map(|device| {
-                let name = (*device == self.device).then(|| self.hub.device().name.clone());
+                let name = self.booked_name(*device);
                 json!({"device": device, "name": name, "here": *device == self.device})
             })
             .collect();
@@ -1795,6 +1808,11 @@ impl Manager {
             (Then::Moved { device }, ActionOutcome::Started { agent }) => {
                 Ok(json!({"agent": agent, "device": device}).to_string())
             }
+            (Then::Leaving { to }, ActionOutcome::Done) => Ok(format!(
+                "Approved. You move to {to} once this turn ends, and carry on there from a \
+                 summary of this conversation. Files and uncommitted changes stay here, and \
+                 commands you left running stop. Finish what you're saying and end your turn."
+            )),
             (_, outcome) => Err(failure(outcome)),
         };
         self.reply_now(job.reply, result);
@@ -2363,6 +2381,21 @@ pub(super) fn workspace_card(workspace: &maxhq_protocol::model::Workspace) -> Va
         "device": workspace.device,
         "location": workspace.location,
     })
+}
+
+/// The same, saying when it's one of `trees`, the worktrees made for agents
+/// on this device.
+pub(super) fn checkout_card(
+    workspace: &maxhq_protocol::model::Workspace,
+    trees: &[PathBuf],
+) -> Value {
+    let mut card = workspace_card(workspace);
+    if let maxhq_protocol::model::WorkspaceLocation::Folder { path } = &workspace.location
+        && trees.iter().any(|tree| Path::new(path).starts_with(tree))
+    {
+        card["made_for_agent"] = json!(true);
+    }
+    card
 }
 
 /// Why an action didn't go.

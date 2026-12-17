@@ -252,7 +252,8 @@
         "Starts agents",
         "Reaches",
         "Test devices",
-        "Expires"
+        "Expires",
+        "Moves without asking"
       ],
       "title": "Grants"
     },
@@ -644,7 +645,11 @@
         "Banked resets",
         "Notice before one expires",
         "Placement",
-        "New agents you don't place"
+        "New agents you don't place",
+        "Agents that move here",
+        "Memory for a moved agent",
+        "Disk for a moved agent",
+        "CPU for a moved agent"
       ],
       "title": "New agents"
     },
@@ -1266,7 +1271,7 @@
     },
     {
       "agents": true,
-      "description": "Moves a MaxHQ agent to another device, once the user approves it in MaxHQ.",
+      "description": "Moves you or another MaxHQ agent to another device, once the user approves it in MaxHQ.",
       "dispatcher": true,
       "id": "tool/move_agent",
       "link": "maxhq://settings/permissions",

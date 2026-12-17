@@ -74,6 +74,8 @@ export const MAX_NOTE_TITLE = 200 as const;
 
 export const MOVE_AGENT_SINCE = 44 as const;
 
+export const MOVE_SELF_SINCE = 101 as const;
+
 export const NOTE_PILLS_SINCE = 28 as const;
 
 export const OLDEST_PROTOCOL_VERSION = 20 as const;
@@ -82,7 +84,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 100 as const;
+export const PROTOCOL_VERSION = 101 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -1450,6 +1452,12 @@ export type AgentControls = {
 	 *  again. Since [`crate::message::ACCESS_ASK_SINCE`].
 	 */
 	changed_at?: Timestamp | null,
+	/**
+	 *  The agents you let move to a device without asking, which only the
+	 *  device that runs the MaxHQ app keeps. An older peer leaves it out,
+	 *  which reads as none. Since [`crate::message::MOVE_SELF_SINCE`].
+	 */
+	moves?: MoveRight[],
 };
 
 /**  What a new permission starts with. */
@@ -1533,7 +1541,14 @@ export type AgentMoveStep =
  */
 { step: "check"; 
 /**  Where the agent goes. */
-to: MoveTo } | 
+to: MoveTo; 
+/**
+ *  The project the agent works in, so the device says whether it's
+ *  in that folder. A device from before
+ *  [`crate::message::MOVE_SELF_SINCE`] leaves it out, which reads
+ *  as none.
+ */
+project?: ProjectId | null } | 
 /**
  *  Says whether the agent could leave now and what it would take
  *  along, without stopping it or summing anything up. The outcome is
@@ -1570,7 +1585,20 @@ agent: AgentId;
 /**  The agent it became. */
 to: AgentAt; 
 /**  The task permissions to take back. */
-revoke?: PermissionId[] };
+revoke?: PermissionId[] } | 
+/**
+ *  Has an agent that moved here because it asked to carry on with its
+ *  task, once the one it was settled, so the two never work at once. An
+ *  agent you wrote to first is left be. The outcome is
+ *  [`crate::message::ActionOutcome::Done`]. Since
+ *  [`crate::message::MOVE_SELF_SINCE`]; a device from before refuses
+ *  it, and the agent waits there for a message.
+ */
+{ step: "carry_on"; 
+/**  The agent that arrived. */
+agent: AgentId; 
+/**  The name of the device it left. */
+from: string };
 
 /**
  *  Who started an agent, kept with it so it nests under its caller and a
@@ -1974,6 +2002,13 @@ export type Arrival = {
 	 *  keeps.
 	 */
 	grants?: Permission[],
+	/**
+	 *  Names the move when the asking device may ask for it again after a
+	 *  restart, so one agent starts for it. A device from before
+	 *  [`crate::message::MOVE_SELF_SINCE`] leaves it out, and an older one
+	 *  starts another each time.
+	 */
+	key?: IdempotencyKey | null,
 };
 
 /**  What one of Claude Code's artifact tools did with a claude.ai page. */
@@ -3866,6 +3901,21 @@ holder: AgentId;
 /**  The agent it may control. */
 target: AgentId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
+ *  Takes back a standing yes, so the agent asks again before it moves
+ *  to that device. Send it to the device that runs the MaxHQ app, which
+ *  keeps them. Only your own app may, and any phone can, since it only
+ *  narrows. The card of a move is the one place to give one. The
+ *  outcome is [`ActionOutcome::Done`], also for one that's gone. Since
+ *  [`MOVE_SELF_SINCE`].
+ */
+({ type: "take_back_move"; 
+/**  Makes a resend after a dropped connection safe. */
+key: IdempotencyKey; 
+/**  The agent, where it is now. */
+agent: AgentAt; 
+/**  The device it may move to. */
+to: DeviceId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
  *  Removes a permission. The agents it started keep running, but
  *  nothing can drive them through it.
  */
@@ -5478,6 +5528,13 @@ export type Consent = {
 	 *  Since [`crate::message::ACCESS_ASK_SINCE`].
 	 */
 	access?: AccessAsk | null,
+	/**
+	 *  The move an agent asks for, when that's what the card asks, so a
+	 *  client can word the card in your language. An older peer leaving it
+	 *  out, or one this build can't read, reads as none, and the card shows
+	 *  the text above. Since [`crate::message::MOVE_SELF_SINCE`].
+	 */
+	moving?: MoveAsk | null,
 };
 
 /**  One labeled detail on a consent card, such as `Container: web`. */
@@ -5850,6 +5907,12 @@ export type Departure = {
 	 *  before this field leaves it out. Since protocol 56.
 	 */
 	container?: string | null,
+	/**
+	 *  Whether its folder has changes that aren't committed or commits that
+	 *  aren't pushed, which stay behind, when the device looked and could
+	 *  tell. Since [`crate::message::MOVE_SELF_SINCE`].
+	 */
+	unsaved?: boolean | null,
 };
 
 /**  One list in a node's detail, such as the files it touched. */
@@ -6220,7 +6283,11 @@ value: number } |
 /**  See [`DeviceSettings::worktrees`]. */
 { field: "worktrees"; 
 /**  What it becomes. */
-value: WorktreeSettings };
+value: WorktreeSettings } | 
+/**  See [`DeviceSettings::move_limits`]. */
+{ field: "move_limits"; 
+/**  What it becomes. */
+value: MoveLimits };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -6459,6 +6526,13 @@ export type DeviceSettings = {
 	 *  [`crate::message::WORKTREES_SINCE`] leaves it out and makes none.
 	 */
 	worktrees?: WorktreeSettings,
+	/**
+	 *  How much memory, disk and idle CPU this device wants left before an
+	 *  agent moves to it. Below one of them the move's card warns. A
+	 *  `maxd` from before [`crate::message::MOVE_SELF_SINCE`] leaves it
+	 *  out and checks none of it.
+	 */
+	move_limits?: MoveLimits,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -9776,6 +9850,57 @@ export type Move = {
 	checklist?: string[],
 };
 
+/**  An agent asking to move itself or another agent to another device. */
+export type MoveAsk = {
+	/**  The agent that moves, as it's shown. */
+	agent: string,
+	/**
+	 *  Whether it asked to move itself. Then it moves once its turn ends,
+	 *  and carries on there by itself.
+	 */
+	itself: boolean,
+	/**  The device it leaves, as it's shown. */
+	from: string,
+	/**  The device it goes to, as it's shown. */
+	to: string,
+	/**  What it runs as there, and the account, the model and the folder. */
+	vendor: Vendor,
+	/**  The account's name. */
+	account: string,
+	/**  The model, or the words for the account's default. */
+	model: string,
+	/**  The folder, or what's made for it. */
+	place: string,
+	/**  The mode Approve starts it in. */
+	mode: PermissionMode,
+	/**  The higher mode a second Approve starts it in, when there's one. */
+	higher?: PermissionMode | null,
+	/**  How many automations follow it. */
+	follow: number,
+	/**
+	 *  Whether its folder has changes that aren't committed or commits that
+	 *  aren't pushed, which stay on the device it leaves. None when that
+	 *  can't be told.
+	 */
+	unsaved?: boolean | null,
+	/**  The container the asking agent runs in, by name, if it's in one. */
+	asked_from?: string | null,
+	/**  The container the agent leaves, by name, if it's in one. */
+	leaves?: string | null,
+	/**  The container it goes into, by name, if it goes into one. */
+	enters?: string | null,
+	/**
+	 *  What the device it goes to found out about itself, or none when its
+	 *  `maxd` is too old to say, which the card shows as not checked.
+	 */
+	room?: MoveRoom | null,
+	/**
+	 *  The answer that also lets the agent move to that device without
+	 *  asking from then on, by its label, when the card offers it.
+	 */
+	always?: string | null,
+};
+
 /**  What the device an agent moves to says it will run as there. */
 export type MoveCheck = {
 	/**  The device's name. */
@@ -9801,10 +9926,34 @@ export type MoveCheck = {
 	 *  device from before this field leaves it out. Since protocol 56.
 	 */
 	container?: string | null,
+	/**
+	 *  How much room the device has for it and whether it finds its tools
+	 *  there. A device from before this field leaves it out, which reads
+	 *  as not checked, never as fine. Since
+	 *  [`crate::message::MOVE_SELF_SINCE`].
+	 */
+	room?: MoveRoom | null,
 };
 
 /**  One move of a workspace the old scripts made into MaxHQ. */
 export type MoveId = string;
+
+/**
+ *  How much room a device wants left before an agent moves to it. Below
+ *  one of them the card warns, and a move you let go without asking asks.
+ *  Each is off at 0.
+ */
+export type MoveLimits = {
+	/**  Free memory, in GiB, up to [`MoveLimits::MAX_GB`]. */
+	memory_gb?: number,
+	/**
+	 *  Free disk where the agent would run, in GiB, up to
+	 *  [`MoveLimits::MAX_GB`].
+	 */
+	disk_gb?: number,
+	/**  How busy its CPUs may be, in percent of them all, up to 100. */
+	cpu_percent?: number,
+};
 
 /**  What the look step found in the original. */
 export type MoveLook = {
@@ -9835,6 +9984,78 @@ export type MovePlan = {
 	/**  Each later step and what it changes, in order. */
 	steps: PlannedStep[],
 };
+
+/**
+ *  A standing yes: an agent you let move itself to a device without
+ *  asking. It covers a move whose check finds nothing wrong, in no higher
+ *  mode than the agent's, and never one that crosses a container's wall or
+ *  has to make something. You give it on the card of a move the agent asks
+ *  for. It isn't a [`Permission`], since the agents it starts don't get
+ *  it and no other device has a copy, and it stays with the agent as it
+ *  moves. Since [`crate::message::MOVE_SELF_SINCE`].
+ */
+export type MoveRight = {
+	/**  The agent, where it is now. */
+	agent: AgentAt,
+	/**  The device it may move to. */
+	to: DeviceId,
+	/**  When you gave it. */
+	at: Timestamp,
+};
+
+/**
+ *  What a device found out about itself for an agent that moves there.
+ *  What it couldn't tell is none, which isn't fine either.
+ */
+export type MoveRoom = {
+	/**  Bytes of memory free for new work. */
+	mem_available: number,
+	/**  Bytes of memory in all. */
+	mem_total: number,
+	/**  How busy its CPUs are, in percent of them all. */
+	cpu_percent: number | null,
+	/**  How many CPUs it has. */
+	cpu_count: number,
+	/**
+	 *  Bytes free on the disk of the folder the agent runs in. None for a
+	 *  folder in a container, too.
+	 */
+	disk_free: number | null,
+	/**  Its system, as [`crate::model::Device::os`] names it. */
+	os: string,
+	/**  Its CPU type, as Rust's `std::env::consts::ARCH` names it. */
+	arch: string,
+	/**
+	 *  Whether the vendor's CLI is there. One that isn't refuses the move,
+	 *  so this is never false on a card.
+	 */
+	cli: boolean | null,
+	/**  Whether the account is signed in. One that isn't refuses the move. */
+	signed_in: boolean | null,
+	/**
+	 *  Whether the agent's project is checked out in that folder. None
+	 *  when the agent is in no project.
+	 */
+	project: boolean | null,
+	/**
+	 *  What it's short of by its own limits, which you may pass. One this
+	 *  build can't read is left out.
+	 */
+	short?: MoveShort[],
+	/**  The limits it went by. */
+	limits: MoveLimits,
+};
+
+/**  Something a device has too little of for an agent that moves there. */
+export type MoveShort = 
+/**  Free memory. */
+"memory" | 
+/**  Idle CPU. */
+"cpu" | 
+/**  Free disk. */
+"disk" | 
+/**  The agent's project, which isn't in the folder it goes to. */
+"project";
 
 /**  How the current step of a [`Move`] stands. */
 export type MoveState = 
@@ -12635,6 +12856,11 @@ host?: string | null; number: number } |
 { kind: "grant_control"; holder: AgentId; holder_device: DeviceId; target: AgentId; target_device: DeviceId; until?: ControlUntil; message?: IdempotencyKey | null } | 
 /**  Takes back the control a pill gave an agent of another. */
 { kind: "take_back_control"; holder: AgentId; holder_device: DeviceId; target: AgentId; target_device: DeviceId } | 
+/**
+ *  Takes back that `agent` may move itself to `to` without asking, at
+ *  `device`, the one the app runs with, which keeps it.
+ */
+{ kind: "take_back_move"; device: DeviceId; agent: AgentAt; to: DeviceId } | 
 /**  Makes an access key on a device, which holds `permission`. */
 { kind: "mint_key"; device: DeviceId; name: string; permission: Permission } | 
 /**
@@ -12975,7 +13201,7 @@ export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snap
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,
-} } | { kind: "list_ignored_files"; value: IgnoredFiles } | { kind: "clone_cancel"; value: ActionOutcome } | { kind: "clone_retry"; value: ActionOutcome } | { kind: "clone_remove"; value: ActionOutcome } | { kind: "list_editors"; value: Editors } | { kind: "open_in_editor" } | { kind: "set_project_settings"; value: ActionOutcome } | { kind: "set_project_worktrees"; value: ActionOutcome } | { kind: "set_project_hidden"; value: ActionOutcome } | { kind: "remove_command_rule"; value: ActionOutcome } | { kind: "remove_allowed_edit"; value: ActionOutcome } | { kind: "git_identity"; value: GitIdentity } | { kind: "wind_down"; value: ActionOutcome } | { kind: "store_claude_token"; value: ActionReply[] } | { kind: "store_cursor_key"; value: ActionReply[] } | { kind: "sign_in_chatgpt"; value: ActionOutcome } | { kind: "sign_in_openrouter"; value: ActionOutcome } | { kind: "cancel_sign_in" } | { kind: "set_github_app"; value: ActionReply[] } | { kind: "check_github_app"; value: ActionOutcome } | { kind: "set_apns_key"; value: ActionReply[] } | { kind: "set_fcm_key"; value: ActionReply[] } | { kind: "forget_credential"; value: ActionOutcome } | { kind: "set_acp_agent"; value: ActionOutcome } | { kind: "delete_acp_agent"; value: ActionOutcome } | { kind: "list_pulls"; value: ActionOutcome } | { kind: "list_branches"; value: ActionOutcome } | { kind: "get_pull"; value: ActionOutcome } | { kind: "pull_files"; value: ActionOutcome } | { kind: "pull_comments"; value: ActionOutcome } | { kind: "pull_checks"; value: ActionOutcome } | { kind: "pull_action"; value: ActionOutcome } | { kind: "open_pull"; value?: OpenedPull | null } | { kind: "answer_run_gate"; value: ActionOutcome } | { kind: "pulls_due"; value: ActionOutcome } | { kind: "link_pull"; value: ActionOutcome } | { kind: "unlink_pull"; value: ActionOutcome } | { kind: "begin_github_sign_in"; value: ActionOutcome } | { kind: "cancel_github_sign_in"; value: ActionOutcome } | { kind: "check_github_sign_in"; value: ActionOutcome } | { kind: "begin_forge_sign_in"; value: ActionOutcome } | { kind: "cancel_forge_sign_in"; value: ActionOutcome } | { kind: "check_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_token"; value: ActionOutcome } | { kind: "forget_forge_sign_in"; value: ActionOutcome } | { kind: "begin_cli_login"; value: ActionOutcome } | { kind: "finish_cli_login"; value: ActionOutcome } | { kind: "check_cli_login"; value: ActionOutcome } | { kind: "cancel_cli_login"; value: ActionOutcome } | { kind: "read_load"; value: DeviceLoad[] } | { kind: "read_diagnostics"; value: ActionOutcome } | { kind: "update_tools"; value: ActionOutcome } | { kind: "confirm_host_key" } | { kind: "set_routes" } | { kind: "answer_link_claim" } | { kind: "ask_link_claim_again" } | { kind: "forget_link_identity" } | { kind: "link_claim_details"; value: LinkClaimDetails } | { kind: "list_setup_hosts"; value: SetupHost[] } | { kind: "list_permissions"; value: Permission[] } | { kind: "grant_permission"; value: ActionOutcome } | { kind: "revoke_permission"; value: ActionOutcome } | { kind: "grant_control"; value: ActionOutcome } | { kind: "take_back_control"; value: ActionOutcome } | { kind: "mint_key"; value: ActionOutcome } | { kind: "list_keys"; value: AccessKey[] } | { kind: "list_device_links"; value: PeerLink[] } | { kind: "set_device_link" } | { kind: "list_phone_devices"; value: PhoneDevice[] } | { kind: "begin_phone_pair"; value: PhonePairing } | { kind: "remove_phone" } | 
+} } | { kind: "list_ignored_files"; value: IgnoredFiles } | { kind: "clone_cancel"; value: ActionOutcome } | { kind: "clone_retry"; value: ActionOutcome } | { kind: "clone_remove"; value: ActionOutcome } | { kind: "list_editors"; value: Editors } | { kind: "open_in_editor" } | { kind: "set_project_settings"; value: ActionOutcome } | { kind: "set_project_worktrees"; value: ActionOutcome } | { kind: "set_project_hidden"; value: ActionOutcome } | { kind: "remove_command_rule"; value: ActionOutcome } | { kind: "remove_allowed_edit"; value: ActionOutcome } | { kind: "git_identity"; value: GitIdentity } | { kind: "wind_down"; value: ActionOutcome } | { kind: "store_claude_token"; value: ActionReply[] } | { kind: "store_cursor_key"; value: ActionReply[] } | { kind: "sign_in_chatgpt"; value: ActionOutcome } | { kind: "sign_in_openrouter"; value: ActionOutcome } | { kind: "cancel_sign_in" } | { kind: "set_github_app"; value: ActionReply[] } | { kind: "check_github_app"; value: ActionOutcome } | { kind: "set_apns_key"; value: ActionReply[] } | { kind: "set_fcm_key"; value: ActionReply[] } | { kind: "forget_credential"; value: ActionOutcome } | { kind: "set_acp_agent"; value: ActionOutcome } | { kind: "delete_acp_agent"; value: ActionOutcome } | { kind: "list_pulls"; value: ActionOutcome } | { kind: "list_branches"; value: ActionOutcome } | { kind: "get_pull"; value: ActionOutcome } | { kind: "pull_files"; value: ActionOutcome } | { kind: "pull_comments"; value: ActionOutcome } | { kind: "pull_checks"; value: ActionOutcome } | { kind: "pull_action"; value: ActionOutcome } | { kind: "open_pull"; value?: OpenedPull | null } | { kind: "answer_run_gate"; value: ActionOutcome } | { kind: "pulls_due"; value: ActionOutcome } | { kind: "link_pull"; value: ActionOutcome } | { kind: "unlink_pull"; value: ActionOutcome } | { kind: "begin_github_sign_in"; value: ActionOutcome } | { kind: "cancel_github_sign_in"; value: ActionOutcome } | { kind: "check_github_sign_in"; value: ActionOutcome } | { kind: "begin_forge_sign_in"; value: ActionOutcome } | { kind: "cancel_forge_sign_in"; value: ActionOutcome } | { kind: "check_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_token"; value: ActionOutcome } | { kind: "forget_forge_sign_in"; value: ActionOutcome } | { kind: "begin_cli_login"; value: ActionOutcome } | { kind: "finish_cli_login"; value: ActionOutcome } | { kind: "check_cli_login"; value: ActionOutcome } | { kind: "cancel_cli_login"; value: ActionOutcome } | { kind: "read_load"; value: DeviceLoad[] } | { kind: "read_diagnostics"; value: ActionOutcome } | { kind: "update_tools"; value: ActionOutcome } | { kind: "confirm_host_key" } | { kind: "set_routes" } | { kind: "answer_link_claim" } | { kind: "ask_link_claim_again" } | { kind: "forget_link_identity" } | { kind: "link_claim_details"; value: LinkClaimDetails } | { kind: "list_setup_hosts"; value: SetupHost[] } | { kind: "list_permissions"; value: Permission[] } | { kind: "grant_permission"; value: ActionOutcome } | { kind: "revoke_permission"; value: ActionOutcome } | { kind: "grant_control"; value: ActionOutcome } | { kind: "take_back_control"; value: ActionOutcome } | { kind: "take_back_move"; value: ActionOutcome } | { kind: "mint_key"; value: ActionOutcome } | { kind: "list_keys"; value: AccessKey[] } | { kind: "list_device_links"; value: PeerLink[] } | { kind: "set_device_link" } | { kind: "list_phone_devices"; value: PhoneDevice[] } | { kind: "begin_phone_pair"; value: PhonePairing } | { kind: "remove_phone" } | 
 /**  The devices that didn't take the switch, by name. */
 { kind: "set_phone_everything"; value: string[] } | 
 /**  The devices that didn't get a new code, by name. */

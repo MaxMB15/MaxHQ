@@ -97,7 +97,7 @@ impl Harness {
     /// Runs `command` in the Agent shell as block `block` and sends it to
     /// the agent while it runs. Gives its card and what the agent reads it
     /// by.
-    async fn sent_block(
+    pub(super) async fn sent_block(
         &mut self,
         agent: AgentId,
         terminal: TerminalId,

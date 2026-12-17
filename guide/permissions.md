@@ -183,6 +183,24 @@ An agent waits for one answer at a time. An agent asks through its own feed, and
 
 When an agent needs access it doesn't have, in Settings › Permissions, sets this for each device. Ask me, the default, shows these cards. Refuse refuses the call without asking. An agent with Agent access still asks before it reaches an agent its access doesn't cover. Off, under a grant's Test devices, refuses leases either way.
 
+## Let an agent move itself
+
+<!-- id: permissions/move-itself -->
+
+Ask an agent to move by the name you gave the device, such as "move over to devbox". It looks at that device first, then asks you on a card in its conversation, such as "Site search wants to move to devbox". It needs no Agent access for this. Agents on the computer that runs the MaxHQ app can ask. One on another device says so, and you move it with Move to… in its ⋯ menu.
+
+The card names the Folder, the account and the Permission mode it would get there, and what the device found out about itself: Memory, CPU, Disk, System, whether the vendor's CLI is there and signed in, and whether the project is in that folder. A device whose maxd is older says Not checked.
+
+- A warning says when something is short there, or when the folder has changes that aren't committed or commits that aren't pushed, which stay behind. You may approve all the same.
+- A CLI that isn't installed or a login that's signed out stops the move before any card, and the agent tells you what to do.
+- Approve lets this one move go. The agent finishes its turn first, with any message you queued and whatever it waits on, and then a new agent carries on there by itself. It never runs in a higher mode than before.
+- Always allow this agent to move to devbox approves it too, and later moves there go without a card while the check finds nothing wrong and no work stays behind. A line in its conversation says when it goes. It covers that agent and that device only, never a higher mode, and never a move into or out of a container. The agents it starts don't get it. It stays with the agent when it moves.
+- Decline leaves the agent where it is, and so does no answer within 10 minutes.
+
+Stop the agent before its turn ends to call the move off. When a move fails, say because the device went offline, the agent stays where it is, hears why, and carries on.
+
+To take an Always back, open the agent's ⋯ menu, then Agent access, and click Take back under Moves without asking. The Grants card in Settings › Permissions lists every agent's. On the phone, it's under More, Agent access. A phone without Let this phone do everything can approve a move and take an Always back, but not give one.
+
 ## Set the default limits for agents that run agents
 <!-- id: permissions/defaults -->
 <!-- covers: settings/new-permissions -->

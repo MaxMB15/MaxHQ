@@ -4595,6 +4595,7 @@ pub(crate) mod tests {
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
+            move_limits: Default::default(),
         }
     }
 
@@ -4746,6 +4747,7 @@ pub(crate) mod tests {
                 gitlab: Default::default(),
                 workflow_quiet_minutes: 60,
                 worktrees: Default::default(),
+                move_limits: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

@@ -61,6 +61,10 @@ const SUB_AGENT: &str = "this is a sub-agent. Delete the agent that started it";
 /// What a client is told when it sends to an agent whose CLI is stopping.
 pub(super) const STOPPING: &str = "the agent is still stopping. Send again once it has stopped";
 
+/// What a message to an agent in the middle of its own move reads.
+const MOVING: &str =
+    "The agent is moving to another device right now. Send again in a moment, to it there.";
+
 /// What a client is told when a session is still running elsewhere.
 pub(super) const ELSEWHERE: &str =
     "the session is still running in another terminal. Close it there first";
@@ -242,6 +246,7 @@ impl Manager {
             | ClientMessage::ListPermissions { .. }
             | ClientMessage::GrantControl { .. }
             | ClientMessage::TakeBackControl { .. }
+            | ClientMessage::TakeBackMove { .. }
             | ClientMessage::MintKey { .. }
             | ClientMessage::ListKeys { .. } => return self.agent_message(conn, message),
             ClientMessage::SaveTask { .. }
@@ -1388,6 +1393,7 @@ impl Manager {
                 self.children_stopped(lead);
                 self.drop_waits(lead);
                 self.interrupt_actions(lead);
+                self.call_off_move(lead);
                 Action::Interrupt { key, agent: lead }
             }
             Ask::Cancel(item) if parked => return Some(self.cancel_parked(lead, &item)),
@@ -1404,6 +1410,10 @@ impl Manager {
             } => {
                 if paused && self.is_stopping(lead) {
                     return Some(refused(STOPPING));
+                }
+                // A message would bring it back beside the agent it becomes.
+                if self.has_left(lead) {
+                    return Some(refused(MOVING));
                 }
                 // Only the file delivery knows an upload that went straight
                 // into the container, so it looks every ID up itself.

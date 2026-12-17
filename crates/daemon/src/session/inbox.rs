@@ -425,6 +425,7 @@ impl Manager {
         }
         self.withdraw_actions(lead, "the agent stopped");
         self.drop_waits(lead);
+        self.call_off_move(lead);
         let Some(held) = self.held.get(&lead) else {
             return false;
         };
@@ -807,7 +808,7 @@ impl Manager {
 
     /// The checkout to check for the agent's unsaved work, or none when
     /// there's none to check, which counts as unsaved.
-    fn checkout(&self, agent: &Agent) -> Option<Checkout> {
+    pub(super) fn checkout(&self, agent: &Agent) -> Option<Checkout> {
         if let Some(held) = self.held.get(&agent.id) {
             return Some(match held.guest {
                 Some(workspace) => Checkout::Container {

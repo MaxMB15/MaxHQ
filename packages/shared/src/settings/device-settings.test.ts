@@ -230,6 +230,7 @@ describe("settingsWhy", () => {
 			actions: offline,
 			gitlab: offline,
 			workflowQuiet: offline,
+			moves: offline,
 		});
 	});
 
@@ -255,6 +256,7 @@ describe("settingsWhy", () => {
 			actions: null,
 			gitlab: null,
 			workflowQuiet: null,
+			moves: null,
 		});
 	});
 
@@ -263,6 +265,7 @@ describe("settingsWhy", () => {
 		expect(why.offline).toBeNull();
 		expect(why.inbox).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.memory).toBe("oldbox's maxd is too old for these. Update it first.");
+		expect(why.moves).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.limits).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.workflowQuiet).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.resetNotice).toBe("oldbox's maxd is too old for this. Update it first.");

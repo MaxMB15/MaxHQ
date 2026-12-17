@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use maxhq_protocol::acp::{AcpAgent, AcpEnvValue};
 use maxhq_protocol::actions::ActionChange;
-use maxhq_protocol::agents::{AccessKey, ControlUntil, MoveTo, Permission, TimedRight};
+use maxhq_protocol::agents::{AccessKey, AgentAt, ControlUntil, MoveTo, Permission, TimedRight};
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::context::InlineRef;
@@ -770,6 +770,13 @@ pub enum Request {
         target: AgentId,
         target_device: DeviceId,
     },
+    /// Takes back that `agent` may move itself to `to` without asking, at
+    /// `device`, the one the app runs with, which keeps it.
+    TakeBackMove {
+        device: DeviceId,
+        agent: AgentAt,
+        to: DeviceId,
+    },
     /// Makes an access key on a device, which holds `permission`.
     MintKey {
         device: DeviceId,
@@ -1348,6 +1355,7 @@ pub enum Response {
     RevokePermission(ActionOutcome),
     GrantControl(ActionOutcome),
     TakeBackControl(ActionOutcome),
+    TakeBackMove(ActionOutcome),
     MintKey(ActionOutcome),
     ListKeys(Vec<AccessKey>),
     ListDeviceLinks(Vec<PeerLink>),
@@ -1596,6 +1604,7 @@ impl Request {
             Self::RevokePermission { .. } => "revoke_permission",
             Self::GrantControl { .. } => "grant_control",
             Self::TakeBackControl { .. } => "take_back_control",
+            Self::TakeBackMove { .. } => "take_back_move",
             Self::MintKey { .. } => "mint_key",
             Self::ListKeys { .. } => "list_keys",
             Self::ListDeviceLinks { .. } => "list_device_links",
@@ -1844,6 +1853,7 @@ impl Response {
             Self::RevokePermission(_) => "revoke_permission",
             Self::GrantControl(_) => "grant_control",
             Self::TakeBackControl(_) => "take_back_control",
+            Self::TakeBackMove(_) => "take_back_move",
             Self::MintKey(_) => "mint_key",
             Self::ListKeys(_) => "list_keys",
             Self::ListDeviceLinks(_) => "list_device_links",
@@ -2902,6 +2912,10 @@ impl<C: Connector> App<C> {
                 self.take_back_control((holder, holder_device), (target, target_device))
                     .await?,
             ),
+            Request::TakeBackMove { device, agent, to } => {
+                let action = ClientMessage::TakeBackMove { key, agent, to };
+                Response::TakeBackMove(devices.act_on(device, action).await?)
+            }
             Request::MintKey {
                 device,
                 name,
@@ -4454,6 +4468,7 @@ mod tests {
             ]}),
             json!({"kind": "revoke_permission", "permission": permission["id"]}),
             json!({"kind": "grant_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac, "until": "reply_ends"}),
+            json!({"kind": "take_back_move", "device": mac, "agent": {"device": mac, "agent": a}, "to": DeviceId::derive("devbox")}),
             json!({"kind": "take_back_control", "holder": a, "holder_device": mac, "target": AgentId::derive("b"), "target_device": mac}),
             json!({"kind": "mint_key", "device": mac, "name": "ci-bot", "permission": permission}),
             json!({"kind": "list_keys", "device": mac}),
@@ -5520,7 +5535,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 190);
+        assert_eq!(kinds.len() + mac_only.len(), 191);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

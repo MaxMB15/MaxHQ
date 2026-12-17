@@ -283,6 +283,8 @@
 	"Kept on": "Gespeichert auf",
 	"Make key": "Schlüssel erstellen",
 	"New permissions": "Neue Berechtigungen",
+	"Room for agents that move to {{name}}": "Platz für Agenten, die zu {{name}} umziehen",
+	"Room an agent needs": "Platz, den ein Agent braucht",
 	"Depth": "Tiefe",
 	"Agents started": "Gestartete Agents",
 	"Agents at once": "Gleichzeitige Agents",

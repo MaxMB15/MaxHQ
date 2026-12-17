@@ -51,7 +51,8 @@ pub const CODEX_PREFIX: &str = "maxhq_";
 /// What a Codex thread reads about the [`SERVER`] namespace, which is
 /// all it has to go on before it searches for a deferred tool. Codex
 /// takes at most 1024 characters here.
-const CODEX_NAMESPACE: &str = "MaxHQ's tools: agents on this and other devices, notes, \
+const CODEX_NAMESPACE: &str = "MaxHQ's tools: agents on this and other devices, moving \
+    yourself to another device, notes, \
     scheduled tasks, pull requests, leased test machines, sending and opening files, \
     showing a chart, diagram or mockup as a visual, reading a command the user ran, and \
     asking the user to do something \
@@ -87,7 +88,8 @@ pub const INSTRUCTIONS: &str = "Drive a test machine you lease with the lease to
     mark it with wait_on, but not a dev server or watcher left running for the user. To \
     tell the user something while you \
     keep working, use post_update. When the user has to do something outside the chat, such \
-    as plug in a phone or give you an address or a password, ask with request_action.";
+    as plug in a phone or give you an address or a password, ask with request_action. When \
+    the user asks you to move to another device, use move_agent.";
 
 /// The MCP protocol version `maxd` speaks when the CLI names none.
 const MCP_VERSION: &str = "2025-06-18";
@@ -123,7 +125,8 @@ pub enum Tool {
     WaitAgent,
     /// Stops an agent's turn, or the agent.
     InterruptAgent,
-    /// Moves an agent to another device, once the user approves.
+    /// Moves an agent, the caller itself too, to another device, once the
+    /// user approves.
     MoveAgent,
     /// Makes or changes a scheduled task.
     ScheduleTask,
@@ -420,11 +423,11 @@ impl Tool {
 
     /// Whether an agent MaxHQ runs that calls with its session key, as a
     /// Cursor agent's own `maxd mcp` does, gets the tool: what an outside
-    /// key gets, an action for the user, whose card goes on the agent's
-    /// timeline, and the commands the user sent the agent, to read or wait
-    /// on.
+    /// key gets, an action for the user and a move, whose cards go on the
+    /// agent's timeline, and the commands the user sent the agent, to read
+    /// or wait on.
     pub fn for_session_key(self) -> bool {
-        self.for_key() || self.is_for_the_caller() || self == Tool::WaitOn
+        self.for_key() || self.is_for_the_caller() || matches!(self, Tool::WaitOn | Tool::MoveAgent)
     }
 
     /// Whether the tool is between the user and the agent that calls it, so
@@ -1825,7 +1828,7 @@ mod tests {
                 .contains("Only works once the user allows you");
             let writes = matches!(
                 tool,
-                Tool::StartAgent | Tool::SendAgent | Tool::InterruptAgent | Tool::MoveAgent
+                Tool::StartAgent | Tool::SendAgent | Tool::InterruptAgent
             );
             assert_eq!(asks, writes, "{}", tool.name());
             if tool.only_reads() {
@@ -1833,6 +1836,10 @@ mod tests {
             }
         }
         assert!(Tool::ReadAgent.description().contains("list_agents names"));
+        // An agent may ask to move itself with no grant, but not another.
+        assert!(Tool::MoveAgent
+            .description()
+            .contains("It only moves once the user allows you to run other agents."));
     }
 
     #[test]

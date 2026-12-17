@@ -344,6 +344,9 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // It picks where checkouts go, and whether settling removes them.
         | S::Worktrees { .. }
         | S::ClaudeArtifacts { .. }
+        // Lower ones let an agent you let move on its own go when a card
+        // would have warned you.
+        | S::MoveLimits { .. }
         // Refuse turns off the cards that let agents ask for more access.
         | S::MissingAccess { .. }
         // Its linked devices switch lets other devices use this one's models.
@@ -399,8 +402,8 @@ pub fn wants(call: Call) -> Result<Wants, String> {
         }),
         Call::MoveAgent(moved) => Wants::Step(Step::Move {
             device: moved.device,
-            agent: moved.agent,
-            to: moved.to,
+            agent: moved.agent.ok_or("Give an `agent`.")?,
+            to: moved.to.full()?,
         }),
         Call::ScheduleTask(schedule) => {
             if schedule.task.is_some() {

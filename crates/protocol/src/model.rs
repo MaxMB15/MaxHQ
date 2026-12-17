@@ -1616,6 +1616,12 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::worktrees::WorktreeSettings::is_default"
     )]
     pub worktrees: crate::worktrees::WorktreeSettings,
+    /// How much memory, disk and idle CPU this device wants left before an
+    /// agent moves to it. Below one of them the move's card warns. A
+    /// `maxd` from before [`crate::message::MOVE_SELF_SINCE`] leaves it
+    /// out and checks none of it.
+    #[serde(default, skip_serializing_if = "crate::agents::MoveLimits::is_default")]
+    pub move_limits: crate::agents::MoveLimits,
 }
 
 impl DeviceSettings {
@@ -1666,6 +1672,7 @@ impl DeviceSettings {
             gitlab,
             workflow_quiet_minutes,
             worktrees,
+            move_limits,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1858,6 +1865,11 @@ impl DeviceSettings {
                 value: worktrees.clone(),
             });
         }
+        if differs(&|old| old.move_limits == *move_limits) {
+            changes.push(Change::MoveLimits {
+                value: *move_limits,
+            });
+        }
         changes
     }
 
@@ -1909,6 +1921,7 @@ impl DeviceSettings {
                 self.workflow_quiet_minutes = value;
             }
             DeviceSettingChange::Worktrees { value } => self.worktrees = value,
+            DeviceSettingChange::MoveLimits { value } => self.move_limits = value,
         }
     }
 
@@ -1922,6 +1935,7 @@ impl DeviceSettings {
         self.run_gates = self.run_gates.in_range();
         self.gitlab = self.gitlab.in_range();
         self.worktrees = self.worktrees.in_range();
+        self.move_limits = self.move_limits.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self
     }
@@ -2025,6 +2039,7 @@ impl DeviceSettingChange {
             Self::Gitlab { .. } => crate::message::GITLAB_SINCE,
             Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
             Self::Worktrees { .. } => crate::message::WORKTREES_SINCE,
+            Self::MoveLimits { .. } => crate::message::MOVE_SELF_SINCE,
             _ => 26,
         }
     }
@@ -2242,6 +2257,11 @@ pub enum DeviceSettingChange {
     Worktrees {
         /// What it becomes.
         value: crate::worktrees::WorktreeSettings,
+    },
+    /// See [`DeviceSettings::move_limits`].
+    MoveLimits {
+        /// What it becomes.
+        value: crate::agents::MoveLimits,
     },
 }
 

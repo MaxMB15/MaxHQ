@@ -142,7 +142,7 @@ impl Manager {
     /// Whether the agent's turn isn't over: it or a sub-agent works, needs
     /// you or waits for a limit, a message to it is on its way or queued,
     /// or its Codex thread is being adopted.
-    fn turn_runs(&self, lead: AgentId) -> bool {
+    pub(super) fn turn_runs(&self, lead: AgentId) -> bool {
         let Some(held) = self.held.get(&lead) else {
             return false;
         };

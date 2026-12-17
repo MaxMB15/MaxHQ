@@ -30,6 +30,7 @@ import {
 } from "@maxhq/shared/agent-view/answer";
 import { DISMISS, dismissSent, SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
 import { accessOf } from "@maxhq/shared/agent-access/access-card";
+import { moveOf } from "@maxhq/shared/agent-access/move-card";
 import { reachOf } from "@maxhq/shared/agent-access/reach-card";
 import { nameOf } from "@maxhq/shared/folders/path";
 import type { AttentionAnswer, FileEdit, Question, Vendor } from "@maxhq/shared/bindings";
@@ -47,6 +48,7 @@ import { AccessBlock } from "./AccessBlock";
 import { ConsentBlock } from "./ConsentBlock";
 import { DETAIL_LINES, moreBelow, type Prompt } from "./prompt";
 import { usePromptTones } from "./prompt-prefs";
+import { MoveBlock } from "./MoveBlock";
 import { ReachBlock } from "./ReachBlock";
 
 // How much of a row each button takes, as the desktop's: the yes, the
@@ -118,6 +120,7 @@ export const AttentionCard = ({
 	const consent = first?.consent ?? null;
 	const reach = first ? reachOf(first) : null;
 	const access = first ? accessOf(first) : null;
+	const move = first ? moveOf(first) : null;
 	const inbox = title !== undefined;
 	const ago = prompt.since !== null ? formatAgoShort(prompt.since, now) : null;
 	const waiting =
@@ -214,6 +217,14 @@ export const AttentionCard = ({
 				/>
 			) : open && access ? (
 				<AccessBlock ask={access} mayChangeAccess={lasting} busy={busy} onSubmit={submit} />
+			) : open && first && move ? (
+				<MoveBlock
+					question={first}
+					ask={move}
+					mayChangeAccess={lasting}
+					busy={busy}
+					onSubmit={submit}
+				/>
 			) : open && first && consent ? (
 				<ConsentBlock question={first} consent={consent} busy={busy} onSubmit={submit} />
 			) : open ? (

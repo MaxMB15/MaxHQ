@@ -11,8 +11,8 @@ use specta::Type;
 
 use crate::acp::{AcpAgent, AcpEnvValue};
 use crate::agents::{
-    AccessKey, AgentOrigin, ClientRole, ControlUntil, Departure, McpCommand, MoveCheck, MoveTo,
-    PeerBook, PeerRequest, Permission, ToolAnswer, ToolCall, ToolImage,
+    AccessKey, AgentAt, AgentOrigin, ClientRole, ControlUntil, Departure, McpCommand, MoveCheck,
+    MoveTo, PeerBook, PeerRequest, Permission, ToolAnswer, ToolCall, ToolImage,
 };
 use crate::attention::{AnswerOutcome, AttentionAnswer};
 use crate::changes::{ChangesAsk, ChangesRead};
@@ -1363,6 +1363,20 @@ pub enum ClientMessage {
         holder: AgentId,
         /// The agent it may control.
         target: AgentId,
+    },
+    /// Takes back a standing yes, so the agent asks again before it moves
+    /// to that device. Send it to the device that runs the MaxHQ app, which
+    /// keeps them. Only your own app may, and any phone can, since it only
+    /// narrows. The card of a move is the one place to give one. The
+    /// outcome is [`ActionOutcome::Done`], also for one that's gone. Since
+    /// [`MOVE_SELF_SINCE`].
+    TakeBackMove {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent, where it is now.
+        agent: AgentAt,
+        /// The device it may move to.
+        to: DeviceId,
     },
     /// Removes a permission. The agents it started keep running, but
     /// nothing can drive them through it.
@@ -2873,6 +2887,7 @@ impl ClientMessage {
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
             Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
+            Self::TakeBackMove { .. } => MOVE_SELF_SINCE,
             // An older `maxd` would drop the reach and reach every agent.
             Self::GrantPermission { permission, .. } | Self::MintKey { permission, .. }
                 if permission.uses_reach() =>
@@ -2970,6 +2985,7 @@ impl ClientMessage {
             | Self::GrantPermission { key, .. }
             | Self::GrantControl { key, .. }
             | Self::TakeBackControl { key, .. }
+            | Self::TakeBackMove { key, .. }
             | Self::RevokePermission { key, .. }
             | Self::ListPermissions { key }
             | Self::MintKey { key, .. }
@@ -3901,6 +3917,16 @@ pub const MAC_SERVICE_SINCE: u32 = 99;
 /// own, so you can stop the agent reading one. The app offers neither on an
 /// older `maxd`, which refuses both.
 pub const READ_RUNS_SINCE: u32 = 100;
+
+/// The first protocol whose `maxd` lets an agent ask to move itself, and
+/// says in [`crate::agents::MoveCheck::room`] how much room it has for one
+/// that comes. It keeps the standing yes you give on such a card, which
+/// [`crate::agents::AgentControls::moves`] lists and
+/// [`ClientMessage::TakeBackMove`] takes back, has an agent that came carry
+/// on with [`crate::agents::AgentMoveStep::CarryOn`], and adds
+/// [`DeviceSettingChange::MoveLimits`]. From an older one a move reads as
+/// not checked, and an agent that moves there waits for a message.
+pub const MOVE_SELF_SINCE: u32 = 101;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5604,6 +5630,7 @@ mod tests {
                         gitlab: Default::default(),
                         workflow_quiet_minutes: 60,
                         worktrees: Default::default(),
+                        move_limits: Default::default(),
                     }),
                 },
             ),
@@ -5706,6 +5733,10 @@ mod tests {
             value: crate::worktrees::WorktreeSettings::default(),
         };
         assert_eq!(change.since(), WORKTREES_SINCE);
+        let change = DeviceSettingChange::MoveLimits {
+            value: crate::agents::MoveLimits::default(),
+        };
+        assert_eq!(change.since(), MOVE_SELF_SINCE);
 
         for (status, outcome) in [
             (
@@ -7181,6 +7212,7 @@ mod tests {
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
+            move_limits: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -8206,6 +8238,18 @@ mod tests {
             assert_eq!(message.action_key(), Some(key()));
         }
         assert_eq!(AGENT_ACCESS_SINCE, 82);
+        let moves = ClientMessage::TakeBackMove {
+            key: key(),
+            agent: AgentAt {
+                device: DeviceId::derive("mac"),
+                agent: agent(),
+            },
+            to: DeviceId::derive("devbox"),
+        };
+        assert_eq!(round_trip(&moves)["type"], "take_back_move");
+        assert_eq!(moves.since(), MOVE_SELF_SINCE);
+        assert!(!moves.reaches(Some(MOVE_SELF_SINCE - 1)));
+        assert_eq!(moves.action_key(), Some(key()));
         // A bare one, as an app might send, ends when you take it back.
         let bare: ClientMessage = serde_json::from_value(json!({
             "type": "grant_control",

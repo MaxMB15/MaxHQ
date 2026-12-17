@@ -452,6 +452,7 @@ mod tests {
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
+            move_limits: Default::default(),
         }
     }
 

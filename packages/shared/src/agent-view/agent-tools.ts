@@ -10,7 +10,7 @@
 import { t } from "../i18n";
 
 import { plural } from "../status/format";
-import { deviceName } from "../view/select";
+import { deviceName, linkForDevice } from "../view/select";
 import type { ViewState } from "../view/replica";
 
 /** The agent tools, by the name the daemon gives them. */
@@ -49,10 +49,15 @@ export type ToolNames = {
 	readonly device: (id: string) => string;
 };
 
-/** Names from the view. */
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Names from the view. A call that names a device as you did keeps that name. */
 export const viewNames = (view: ViewState): ToolNames => ({
 	agent: (id) => view.tables.agent.get(id)?.title || undefined,
-	device: (id) => deviceName(view, id),
+	device: (id) =>
+		ID.test(id) || view.tables.device.has(id) || linkForDevice(view, id)
+			? deviceName(view, id)
+			: id,
 });
 
 /** What an agent tool row says. */
@@ -164,6 +169,10 @@ export const agentToolLine = (call: ToolCallText, names: ToolNames): AgentToolLi
 		case "move_agent": {
 			const to = str(output.device) ?? str(input.to_device);
 			const there = to ? t(" to {{value1}}", { value1: names.device(to) }) : "";
+			// With no agent named, it asks to move itself.
+			if (str(input.agent) === undefined) {
+				return line(t("Asking to move"), t("Asked to move"), there.trimStart());
+			}
 			return line(t("Moving"), t("Moved"), `${agentName(input.agent)}${there}`);
 		}
 	}

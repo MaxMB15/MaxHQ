@@ -34,9 +34,9 @@ import {
 	agentHolder,
 	grantHolder,
 	LevelChoice,
-	ReachRow,
 } from "./access-sheet";
 import { useAgentDefaults, useKeys, usePermissionList, useRefreshAgentTools } from "./queries";
+import { ReachRow } from "./reach-row";
 
 /** The agents, keys and tasks that reach `agent`, for its menu's count. */
 export const useReachers = (agent: Agent): Reacher[] => {

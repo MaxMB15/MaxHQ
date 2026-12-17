@@ -284,6 +284,8 @@
 	"Kept on": "Guardada en",
 	"Make key": "Crear clave",
 	"New permissions": "Nuevos permisos",
+	"Room for agents that move to {{name}}": "Espacio para los agentes que se trasladan a {{name}}",
+	"Room an agent needs": "Espacio que necesita un agente",
 	"Depth": "Profundidad",
 	"Agents started": "Agentes iniciados",
 	"Agents at once": "Agentes simultáneos",

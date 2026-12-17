@@ -31,6 +31,7 @@ pub mod ignored_files;
 pub mod inbox;
 pub mod leases;
 pub mod mask;
+pub mod moving;
 pub mod names;
 pub mod notes;
 pub mod notify;

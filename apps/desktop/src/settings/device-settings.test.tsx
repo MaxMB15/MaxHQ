@@ -18,6 +18,7 @@ import {
 	STATUSES_SINCE,
 	WINDOWS_SHELL_SINCE,
 } from "@maxhq/shared/bindings";
+import { DEFAULT_MOVE_LIMITS } from "@maxhq/shared/settings/move-limits";
 import { DEFAULT_ACTION_SETTINGS } from "@maxhq/shared/actions/settings";
 import { DEFAULT_GITLAB_SETTINGS } from "@maxhq/shared/forge/gitlab-settings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
@@ -185,6 +186,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			move_limits: DEFAULT_MOVE_LIMITS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -231,6 +233,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			move_limits: DEFAULT_MOVE_LIMITS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -301,6 +304,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			move_limits: DEFAULT_MOVE_LIMITS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -376,10 +380,10 @@ describe("device settings", () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
 		// The default mode, both Compact at defaults, both usage limits, the
-		// reset notice and the placement each say it.
+		// reset notice, the placement and the room for moves each say it.
 		expect(
 			within(await section("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(7);
+		).toHaveLength(8);
 	});
 
 	it("shows the network and pool new workspaces get", async () => {
@@ -433,6 +437,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			move_limits: DEFAULT_MOVE_LIMITS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -484,6 +489,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			move_limits: DEFAULT_MOVE_LIMITS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -549,6 +555,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			move_limits: DEFAULT_MOVE_LIMITS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -621,6 +628,25 @@ describe("device settings", () => {
 		);
 	});
 
+	it("saves the room an agent that moves here needs", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const room = within(
+			await screen.findByRole("region", { name: "Room for agents that move to Mac" })
+		);
+		await choose(
+			room.getByRole("combobox", { name: /^Memory for a moved agent,/ }),
+			"At least 8 GB free"
+		);
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(
+				expect.objectContaining({
+					move_limits: { ...DEFAULT_MOVE_LIMITS, memory_gb: 8 },
+				})
+			)
+		);
+	});
+
 	it("saves snoozing at the limit", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
@@ -661,6 +687,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			move_limits: DEFAULT_MOVE_LIMITS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
