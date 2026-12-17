@@ -2708,6 +2708,8 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::ForkAgent { agent, .. }
         | ClientMessage::ReadRewind { agent, .. }
         | ClientMessage::RewindAgent { agent, .. }
+        | ClientMessage::UndoRewind { agent, .. }
+        | ClientMessage::OpenRewound { agent, .. }
         | ClientMessage::ListProcesses { agent, .. }
         | ClientMessage::SignalProcess { agent, .. }
         | ClientMessage::StopProcess { agent, .. }
@@ -3387,8 +3389,10 @@ pub(crate) mod tests {
                     }),
                     false,
                 ),
-                ClientMessage::RewindAgent { .. } => (Some(ActionOutcome::Done), false),
-                ClientMessage::ForkAgent { .. } => (
+                ClientMessage::RewindAgent { .. } | ClientMessage::UndoRewind { .. } => {
+                    (Some(ActionOutcome::Done), false)
+                }
+                ClientMessage::ForkAgent { .. } | ClientMessage::OpenRewound { .. } => (
                     Some(ActionOutcome::Started {
                         agent: AgentId::derive("fork"),
                     }),

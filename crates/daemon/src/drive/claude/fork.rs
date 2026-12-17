@@ -70,6 +70,9 @@ const WENT_BACK: &str = "<system-reminder>\nThe user took this conversation back
 const NO_MESSAGE: &str = "Claude Code's record of this conversation doesn't have that message \
                           any more. Go back to another one.";
 
+/// The refusal for a transcript with nothing said in it.
+const EMPTY: &str = "Claude Code's record of this conversation is empty.";
+
 /// The refusal for going back to the first message of a transcript, which
 /// leaves nothing to copy.
 const FIRST: &str = "Claude Code's record of this conversation starts with that message, so \
@@ -113,6 +116,7 @@ fn copy(fork: &SessionFork, host: &Host, user: Option<&RunAs>) -> Result<(), Str
     let end = match fork.end {
         ForkEnd::After => lines.end_of(&fork.turn, fork.busy)?,
         ForkEnd::Before => lines.before(&fork.turn)?,
+        ForkEnd::Whole => lines.newest.clone().ok_or(EMPTY)?,
     };
     if fork.look {
         return Ok(());
@@ -189,7 +193,7 @@ fn run(
         .env("CLAUDE_CODE_MAX_RETRIES", "0")
         .env("DISABLE_AUTOUPDATER", "1");
     let text = match fork.end {
-        ForkEnd::After => NOTE,
+        ForkEnd::After | ForkEnd::Whole => NOTE,
         ForkEnd::Before => WENT_BACK,
     };
     let line = json!({
@@ -614,6 +618,13 @@ mod tests {
             fork.look = false;
             assert_eq!(copy(&fork, &host, None), Ok(()));
             assert!(made(&dir));
+
+            // The whole session ends where it does, whatever the turn.
+            fork.end = ForkEnd::Whole;
+            let host = cli(&dir, &format!("cp \"$FROM\" \"$TO\"; END=a4\n{WRITE_NOTE}"));
+            assert_eq!(copy(&fork, &host, None), Ok(()));
+
+            fork.end = ForkEnd::Before;
             fork.turn = "p1".to_owned();
             assert_eq!(copy(&fork, &host, None).unwrap_err(), FIRST);
         }

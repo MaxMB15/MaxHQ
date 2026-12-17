@@ -209,6 +209,8 @@ impl Manager {
     /// handoff its next message carries.
     fn arrive(&mut self, lead: AgentId, to: &Account, config_dir: PathBuf, model: String) {
         let now = self.clock.wall();
+        // What you took it back from stays with the vendor it leaves.
+        self.past_undo(lead);
         // A move starts a new run, which asks again before it uses notes
         // from a container.
         self.agent_tools.notes.remove(&lead);
@@ -319,6 +321,7 @@ impl Manager {
         if *agent != lead {
             return Ok(());
         }
+        self.past_undo(lead);
         let Some(pending) = self.held.get(&lead).and_then(|held| held.handoff.clone()) else {
             if let Some(note) = self.take_rewind_note(lead) {
                 *text = handoff::add(&note, text);

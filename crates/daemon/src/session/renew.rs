@@ -175,6 +175,7 @@ impl Manager {
     /// that no handoff reaches past.
     fn renew(&mut self, lead: AgentId) {
         let now = self.clock.wall();
+        self.past_undo(lead);
         // A new run asks again before it uses notes from a container.
         self.agent_tools.notes.remove(&lead);
         for sub in self.subs_of(lead) {

@@ -408,6 +408,12 @@ pub enum ItemBody {
         session: RewindSession,
         /// How much of what it did since then stayed.
         stays: RewindCounts,
+        /// Whether [`crate::ClientMessage::UndoRewind`] still brings back
+        /// what was here. Your next message to the agent ends that.
+        undo: bool,
+        /// Whether [`crate::ClientMessage::OpenRewound`] opens what was here
+        /// as a new agent, once it can't be undone any more.
+        open: bool,
     },
     /// Files the agent sent you with MaxHQ's send tool, from copies MaxHQ
     /// keeps in its attachments folder.
@@ -1465,6 +1471,8 @@ mod tests {
                     commits: 2,
                     ..RewindCounts::default()
                 },
+                undo: true,
+                open: false,
             },
             ItemBody::AgentAttachments {
                 text: "Here's the plot".into(),

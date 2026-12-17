@@ -17,30 +17,36 @@
 //! write to the database puts all of it in place, so a stop of `maxd`
 //! halfway leaves the old conversation or the new one. Until it's over,
 //! what else needs the agent waits.
+//!
+//! Undo puts the old session and timeline back the same way, as long as no
+//! message went to the agent since. After one, what it left opens as a new
+//! agent instead, so nothing said since is lost.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use maxhq_core::rewind::{self, Edited, Point};
 use maxhq_core::{fs_ext, skills};
 use maxhq_protocol::guest::{ForkEnd, SessionFork};
-use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey};
+use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::model::{Activity, ContextUsage, LoginKind, Vendor};
+use maxhq_protocol::model::{Activity, ContextUsage, LoginKind, PermissionMode, Vendor};
 use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::rewind::{RewindPlan, RewindSession};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineItem, TurnId};
+use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem, TurnId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 use uuid::Uuid;
 
 use super::fork::{blocking, load, Items};
-use super::held::{Handoff, Held, Native, Target};
+use super::held::{Handoff, Held, HoldRecord, Native, Target};
 use super::idem::Outcome;
 use super::timeline::{Stored, Timeline};
 use super::{refused, Input, Manager};
+use crate::db::Db;
 use crate::drive::{Action, Effects, Forked, Place, PlaceHost};
 use crate::posix_path;
 
@@ -76,6 +82,12 @@ const STARTING: &str = "This agent is starting. Try again in a moment.";
 /// copied.
 const CHANGED: &str = "Something new came in while MaxHQ took this agent back, so it left \
                        everything as it was. Try again.";
+
+/// The refusal for a line where the agent left no conversation.
+const NOT_LEFT: &str = "This agent left no conversation there.";
+
+/// The refusal when what an agent left can't be read.
+const LOST: &str = "MaxHQ couldn't read what was here before. Its log says why.";
 
 /// The refusal for an agent whose sub-agents work.
 const SUBS_WORKING: &str = "A sub-agent of this agent is working. Wait for it or stop the agent \
@@ -160,6 +172,11 @@ pub struct Left {
     pub natives: Vec<Native>,
     /// The conversation its next message would have carried.
     pub handoff: Option<Handoff>,
+    /// Whether undoing still brings it back: no message went since.
+    pub undo: bool,
+    /// The holder that ran it, while that stops.
+    #[serde(skip)]
+    pub holder: Option<SessionId>,
 }
 
 impl Left {
@@ -180,6 +197,8 @@ impl Left {
             context: held.agent.context,
             natives: held.natives.clone(),
             handoff: held.handoff.clone(),
+            undo: true,
+            holder: held.session,
         }
     }
 }
@@ -205,6 +224,19 @@ pub(super) struct Going {
     commits: u32,
 }
 
+/// An agent whose last rewind is being undone, with nothing changed yet.
+pub(super) struct Undoing {
+    agent: AgentId,
+    /// The session it ran when you asked.
+    from: String,
+    /// The newest item on its timeline then.
+    newest: Option<ItemId>,
+    /// The marker that goes.
+    marker: ItemId,
+    /// Its old timeline, with what came after the marker at the end.
+    items: Vec<TimelineItem>,
+}
+
 /// What came back for a rewind from off the loop.
 pub(super) enum Later {
     /// What going back would do was read, or why the agent can't.
@@ -218,6 +250,12 @@ pub(super) enum Later {
         key: IdempotencyKey,
         agent: AgentId,
         result: Result<Box<Going>, String>,
+    },
+    /// What an agent left was read, or why it can't have it back.
+    Undo {
+        key: IdempotencyKey,
+        agent: AgentId,
+        result: Result<Box<Undoing>, String>,
     },
 }
 
@@ -243,6 +281,13 @@ impl Manager {
                 }
                 Err(reason) => self.went_back(key, agent, refused(reason)),
             },
+            Later::Undo { key, agent, result } => {
+                let outcome = match result {
+                    Ok(undoing) => self.take_up_again(key, *undoing),
+                    Err(reason) => refused(reason),
+                };
+                self.went_back(key, agent, outcome);
+            }
         }
     }
 
@@ -485,33 +530,189 @@ impl Manager {
         next.rewinds.remember(key);
         next.rewinds.note = Some(rewind::note(going.commits));
         go_on_from(&mut next, &going, &marker, copy);
-        let holder = held.session.and_then(|session| {
-            let mut record = self.holds.get(&session)?.record.clone();
-            record.agent = None;
-            Some((session, record))
+        self.swap_conversation(lead, next, going.kept, &marker, Some(&going.gone))
+    }
+
+    /// Undoes the last time you took `agent` back, while no message went to
+    /// it since: it has its old session and timeline again.
+    pub(super) fn undo_rewind(
+        &mut self,
+        key: IdempotencyKey,
+        agent: AgentId,
+    ) -> Option<ActionOutcome> {
+        if (self.held.get(&agent)).is_some_and(|held| held.rewinds.done.contains(&key)) {
+            return Some(ActionOutcome::Done);
+        }
+        let held = match self.can_go_back(agent) {
+            Ok(held) => held,
+            Err(outcome) => return Some(*outcome),
+        };
+        let left = match held.rewinds.left.last() {
+            Some(left) if left.undo => left,
+            Some(_) => return Some(refused(rewind::WROTE_SINCE)),
+            None => return Some(refused(rewind::NOTHING_TO_UNDO)),
+        };
+        let marker = left.marker.clone();
+        let from = held.vendor_session.clone();
+        let newest = self.timelines.get(&agent).and_then(Timeline::last_id);
+        let items = self.stored_items(agent);
+        let db = self.db.clone();
+        let tx = self.tx.clone();
+        self.loading.hold(agent);
+        tokio::spawn(async move {
+            let result = blocking(move || {
+                let now = load_held(items)?;
+                let after = rewind::since(&now, &marker)?;
+                let mut items = joined(&db, agent, now, &marker)?;
+                items.extend(after);
+                Ok(Box::new(Undoing {
+                    agent,
+                    from,
+                    newest,
+                    marker,
+                    items,
+                }))
+            })
+            .await;
+            let _ = tx.send(Input::Rewind(Box::new(Later::Undo { key, agent, result })));
         });
-        let stored = self.db.leave_conversation(
-            lead,
-            &next,
-            &going.kept,
-            (&marker.0, &going.gone),
-            holder.as_ref().map(|(session, record)| (*session, record)),
-        );
+        None
+    }
+
+    /// Gives an agent the conversation it left back, in one step as
+    /// [`Manager::go_back`] takes it away.
+    fn take_up_again(&mut self, key: IdempotencyKey, undoing: Undoing) -> ActionOutcome {
+        let lead = undoing.agent;
+        let held = match self.can_go_back(lead) {
+            Ok(held) => held,
+            Err(outcome) => return *outcome,
+        };
+        let newest = self.timelines.get(&lead).and_then(Timeline::last_id);
+        let mut next = held.clone();
+        let left = (next.rewinds.left.pop()).filter(|left| left.marker == undoing.marker);
+        let Some(left) = left else {
+            return refused(CHANGED);
+        };
+        if held.vendor_session != undoing.from || newest != undoing.newest {
+            return refused(CHANGED);
+        }
+        next.rewinds.remember(key);
+        next.rewinds.note = None;
+        // While the old CLI still stops it counts as one let go for being
+        // idle, and starts again once it has for what comes meanwhile.
+        let stopping = left.holder.filter(|session| {
+            (self.holds.get(session))
+                .is_some_and(|hold| hold.record.agent.is_none() && hold.stranded.is_none())
+        });
+        take_back(&mut next, left, stopping);
+        self.swap_conversation(lead, next, undoing.items, &undoing.marker, None)
+    }
+
+    /// Opens what `agent` left at `marker` when you took it back, as a new
+    /// agent, as a fork makes one.
+    pub(super) fn open_rewound(
+        &mut self,
+        key: IdempotencyKey,
+        agent: AgentId,
+        marker: &ItemId,
+    ) -> Option<ActionOutcome> {
+        if let Some(made) = self.forked_by(key) {
+            return Some(made);
+        }
+        let Some(held) = self.held.get(&agent) else {
+            return Some(ActionOutcome::UnknownAgent);
+        };
+        let left = &held.rewinds.left;
+        let Some(at) = left.iter().position(|left| left.marker == *marker) else {
+            return Some(refused(NOT_LEFT));
+        };
+        // Each later one went from the timeline this one was cut from.
+        let markers: Vec<ItemId> = (left[at..].iter().rev())
+            .map(|left| left.marker.clone())
+            .collect();
+        let mut from = held.clone();
+        let left = left[at].clone();
+        if left.account != held.account {
+            // It moved to another vendor since, whose models aren't these.
+            from.model.clone_from(&left.model);
+            from.effort.clone_from(&left.effort);
+            from.agent.model.clone_from(&left.model);
+            if left.vendor == Vendor::Codex && from.mode == PermissionMode::Plan {
+                from.mode = PermissionMode::Ask;
+            }
+        }
+        take_back(&mut from, left, None);
+        let items = Items::Left {
+            now: self.stored_items(agent),
+            markers,
+            db: self.db.clone(),
+        };
+        self.fork_from(key, agent, from, items, None)
+    }
+
+    /// Ends the undo of the last time you took an agent back, as a message
+    /// goes to it or its session is left behind. What it left can be opened
+    /// as a new agent from then on, when its CLI copies sessions.
+    pub(super) fn past_undo(&mut self, lead: AgentId) {
+        let Some(left) = (self.held.get_mut(&lead))
+            .and_then(|held| held.rewinds.left.last_mut())
+            .filter(|left| left.undo)
+        else {
+            return;
+        };
+        left.undo = false;
+        let (marker, opens) = (left.marker.clone(), can_copy(left.vendor));
+        self.save(lead);
+        let item = (self.timelines.get(&lead))
+            .and_then(|timeline| timeline.get(&marker))
+            .map(Cow::into_owned);
+        if let Some(mut item) = item {
+            if let ItemBody::Rewind { undo, open, .. } = &mut item.body {
+                *undo = false;
+                *open = opens;
+            }
+            self.timeline_events(vec![(lead, TimelineEvent::Upsert { item })]);
+            self.keep_earlier(lead);
+        }
+    }
+
+    /// Has an agent go on as `next`, with `items` as its timeline. `left`
+    /// are the items of the conversation it leaves at `marker`, or none for
+    /// one it takes up again. The database takes all of it at once, before
+    /// anything here changes. Its old CLI stops and no longer speaks for it.
+    fn swap_conversation(
+        &mut self,
+        lead: AgentId,
+        next: Held,
+        items: Vec<TimelineItem>,
+        marker: &ItemId,
+        left: Option<&[TimelineItem]>,
+    ) -> ActionOutcome {
+        let named = |session: Option<SessionId>, agent: Option<AgentId>| {
+            let mut record = self.holds.get(&session?)?.record.clone();
+            record.agent = agent;
+            Some((session?, record))
+        };
+        let leaves = self.held.get(&lead).and_then(|held| held.session);
+        let holders: Vec<(SessionId, HoldRecord)> = named(leaves, None)
+            .into_iter()
+            .chain(named(next.session, Some(lead)))
+            .collect();
+        let stored = (self.db).swap_conversation(lead, &next, &items, (&marker.0, left), &holders);
         if let Err(err) = stored {
-            warn!(%err, agent = %lead, "couldn't store that the agent went back");
+            warn!(%err, agent = %lead, "couldn't store the agent's other conversation");
             return refused(format!(
                 "MaxHQ couldn't store the change, so it left everything as it was: {err}"
             ));
         }
-        self.swap_conversation(lead, next, going.kept);
-        ActionOutcome::Done
-    }
-
-    /// Has an agent go on as `next`, with `items` as its timeline, once the
-    /// database has both. Its old CLI stops and no longer speaks for it.
-    fn swap_conversation(&mut self, lead: AgentId, next: Held, items: Vec<TimelineItem>) {
+        if let Some(hold) = next
+            .session
+            .and_then(|session| self.holds.get_mut(&session))
+        {
+            hold.record.agent = Some(lead);
+        }
         let Some(old) = self.held.insert(lead, next) else {
-            return;
+            return ActionOutcome::UnknownAgent;
         };
         if let Some(session) = old.session {
             if let Some(hold) = self.holds.get_mut(&session) {
@@ -542,6 +743,7 @@ impl Manager {
         self.seal_gone_cards(lead);
         self.save(lead);
         self.publish(lead);
+        ActionOutcome::Done
     }
 
     /// What an agent still has to hear since you took it back, for its next
@@ -605,7 +807,7 @@ impl Manager {
     }
 
     /// Every item of an agent's timeline, to read off the loop.
-    fn stored_items(&self, agent: AgentId) -> Vec<Stored<'static>> {
+    pub(super) fn stored_items(&self, agent: AgentId) -> Vec<Stored<'static>> {
         (self.timelines.get(&agent).into_iter())
             .flat_map(|timeline| timeline.stored())
             .map(Stored::into_owned)
@@ -715,8 +917,62 @@ fn marker(agent: AgentId, plan: &RewindPlan, at: Timestamp) -> TimelineItem {
             messages: plan.messages.saturating_add(1),
             session: plan.session,
             stays: plan.stays.counts(),
+            undo: true,
+            open: false,
         },
     }
+}
+
+/// Has what MaxHQ holds for an agent take up the conversation it `left`.
+/// `stopping` is the holder that ran it, while that stops.
+fn take_back(held: &mut Held, left: Left, stopping: Option<SessionId>) {
+    let copy = std::mem::take(&mut held.vendor_session);
+    held.left = Some(copy).filter(|copy| !copy.is_empty());
+    held.start_anew();
+    held.paused = None;
+    held.notice = None;
+    held.released = stopping.is_none();
+    held.session = stopping;
+    held.agent.vendor = left.vendor;
+    held.agent.context = left.context;
+    held.account = left.account;
+    held.config_dir = left.config_dir;
+    held.login = left.login;
+    held.vendor_session = left.vendor_session;
+    held.epoch = left.epoch;
+    held.unstarted = left.unstarted;
+    held.natives = left.natives;
+    held.handoff = left.handoff;
+    // Its thread is loaded again for its next message.
+    held.adopt = left.vendor == Vendor::Codex;
+}
+
+/// The conversation an agent left at `marker`, whole, from `now`, its
+/// timeline since. Your own commands in it show as they ended.
+pub(super) fn joined(
+    db: &Db,
+    agent: AgentId,
+    now: Vec<TimelineItem>,
+    marker: &ItemId,
+) -> Result<Vec<TimelineItem>, String> {
+    let mut gone: Vec<TimelineItem> = db.left_conversation(agent, &marker.0).ok_or(LOST)?;
+    for item in &mut gone {
+        if matches!(
+            item.body,
+            ItemBody::UserRun { .. } | ItemBody::UserSession { .. }
+        ) && let Some(row) = db.user_run::<TimelineItem>(agent, &item.id.0)
+        {
+            *item = row.record;
+        }
+    }
+    Ok(rewind::joined(now, marker, gone))
+}
+
+/// Every item of a held agent's timeline, read back from disk.
+pub(super) fn load_held(items: Vec<Stored<'static>>) -> Result<Vec<TimelineItem>, String> {
+    (items.into_iter().map(Stored::load))
+        .collect::<Result<_, _>>()
+        .map_err(|err| format!("couldn't read this agent's conversation: {err}"))
 }
 
 /// What going back to `point` does, but for what still runs.

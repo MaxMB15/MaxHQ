@@ -733,3 +733,279 @@ async fn an_old_cli_that_outlived_maxd_ends_at_the_next_start() {
     assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
     assert!(h.agent(agent).asleep);
 }
+
+fn undo(agent: AgentId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+    move |key| ClientMessage::UndoRewind { key, agent }
+}
+
+fn open(agent: AgentId, marker: &ItemId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+    let marker = marker.clone();
+    move |key| ClientMessage::OpenRewound { key, agent, marker }
+}
+
+/// The line where the agent went back last, and whether it offers Undo and
+/// to open what was there.
+fn line(items: &[TimelineItem]) -> (ItemId, bool, bool) {
+    items
+        .iter()
+        .rev()
+        .find_map(|item| match item.body {
+            ItemBody::Rewind { undo, open, .. } => Some((item.id.clone(), undo, open)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no line in {items:?}"))
+}
+
+impl Harness {
+    /// A Claude agent taken back to its second message, with the holder it
+    /// left and what it was.
+    async fn taken_back(&mut self) -> (AgentId, SessionId, Vec<TimelineItem>) {
+        let (agent, session) = self.start_claude(None).await;
+        self.lived(agent, session, two_turns(agent), Activity::Idle)
+            .await;
+        let before = self.items(agent).await;
+        let outcome = self.act(rewind(agent, "claude:u2")).await;
+        assert_eq!(outcome, ActionOutcome::Done);
+        (agent, session, before)
+    }
+}
+
+/// Items without their ordinals, which a new timeline gives anew.
+fn unplaced(items: &[TimelineItem]) -> Vec<TimelineItem> {
+    let mut items = items.to_vec();
+    items.iter_mut().for_each(|item| item.ordinal = 0);
+    items
+}
+
+#[tokio::test]
+async fn an_undo_brings_the_old_session_and_timeline_back() {
+    let mut h = Harness::new();
+    let (agent, session, before) = h.taken_back().await;
+    let old = h.stored(agent).rewinds.left[0].vendor_session.clone();
+    assert!(line(&h.items(agent).await).1, "it offers Undo");
+    eventually("the old CLI ending", || h.holders.exited(session)).await;
+
+    assert_eq!(h.act(undo(agent)).await, ActionOutcome::Done);
+    let after = h.items(agent).await;
+    assert_eq!(unplaced(&after), unplaced(&before));
+    assert_eq!(h.searches("docs").await, ["claude:u2"]);
+    let stored = h.stored(agent);
+    assert_eq!(stored.vendor_session, old);
+    assert!(stored.rewinds.left.is_empty());
+
+    // The old session goes on as if nothing had happened.
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    let uuid: Uuid = old.parse().unwrap();
+    assert_eq!(h.vendors.launches().last(), Some(&(uuid, true)));
+    assert_eq!(h.sent(h.holders.last()), ["Go on"]);
+
+    let refusal = h.act(undo(agent)).await;
+    assert!(reason(&refusal).contains("nothing to undo"));
+}
+
+#[tokio::test]
+async fn an_undo_works_after_a_restart_and_a_resend_undoes_once() {
+    let mut h = Harness::new();
+    let (agent, _, before) = h.taken_back().await;
+    let old = h.stored(agent).rewinds.left[0].vendor_session.clone();
+    let outcome = h.act(rewind(agent, "claude:u1")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    h.restart().await;
+    assert_eq!(h.reads(agent).await, [BACK]);
+
+    let key = IdempotencyKey::generate();
+    h.phone.send(undo(agent)(key));
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+    h.restart().await;
+    h.phone.send(undo(agent)(key));
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+    assert_eq!(h.reads(agent).await, ["claude:u1", "r1", BACK]);
+
+    // Each undo takes one step.
+    assert_eq!(h.act(undo(agent)).await, ActionOutcome::Done);
+    assert_eq!(unplaced(&h.items(agent).await), unplaced(&before));
+    assert_eq!(h.stored(agent).vendor_session, old);
+    h.vendors.set_history(&old, two_turns(agent));
+    h.restart().await;
+    let all = ["claude:u1", "r1", "claude:u2", "r2"];
+    assert_eq!(h.reads(agent).await, all);
+}
+
+#[tokio::test]
+async fn an_undo_while_the_old_cli_stops_takes_it_up_again() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    h.holders.linger_on_stop();
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.act(undo(agent)).await, ActionOutcome::Done);
+    let key = IdempotencyKey::generate();
+    h.phone.send(ClientMessage::SendInput {
+        key,
+        agent,
+        input: UserInput {
+            text: "Go on".into(),
+            attachments: Vec::new(),
+            refs: Vec::new(),
+        },
+        mode: SendMode::Queue,
+    });
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.holders.sessions().len(), 1, "two CLIs on one session");
+    h.holders.exit(session, Some(0), None);
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done);
+    assert_eq!(h.holders.sessions().len(), 2);
+    assert_eq!(h.sent(h.holders.last()), ["Go on"]);
+}
+
+#[tokio::test]
+async fn after_a_message_what_was_left_opens_as_a_new_agent() {
+    let mut h = Harness::new();
+    let (agent, _, before) = h.taken_back().await;
+    let old = h.stored(agent).rewinds.left[0].vendor_session.clone();
+    assert_eq!(h.send(agent, "Another way").await, ActionOutcome::Done);
+    let holder = h.holders.last();
+    let items = turn(agent, "claude:u3", "Another way", "Sure.");
+    h.lived(agent, holder, items, Activity::Idle).await;
+    let refusal = h.act(undo(agent)).await;
+    assert!(reason(&refusal).contains("Open what was here before"));
+    let (marker, undoes, opens) = line(&h.items(agent).await);
+    assert_eq!((undoes, opens), (false, true));
+    h.restart().await;
+    assert_eq!(line(&h.items(agent).await), (marker.clone(), false, true));
+
+    let shown = h.reads(agent).await;
+    let key = IdempotencyKey::generate();
+    h.phone.send(open(agent, &marker)(key));
+    let new = started(h.phone.result(key).await);
+    assert_ne!(new, agent);
+    let asked = h.vendors.forks().pop().unwrap();
+    assert_eq!(asked.session, old);
+    assert_eq!(asked.end, maxhq_protocol::guest::ForkEnd::Whole);
+    let copied = h.items(new).await;
+    let want: Vec<&str> = ids(&before);
+    assert_eq!(ids(&copied)[..want.len()], want);
+    assert!(matches!(copied.last().unwrap().body, ItemBody::Fork { from, .. } if from == agent));
+
+    // The agent stays as it is, and a resend opens no second one.
+    assert_eq!(h.reads(agent).await, shown);
+    h.restart().await;
+    h.phone.send(open(agent, &marker)(key));
+    assert_eq!(started(h.phone.result(key).await), new);
+
+    // Going back further leaves a chain, which still opens whole.
+    let outcome = h.act(rewind(agent, "claude:u1")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let again = started(h.act(open(agent, &marker)).await);
+    assert_eq!(ids(&h.items(again).await)[..want.len()], want);
+    let refusal = h.act(open(agent, &ItemId("elsewhere".into()))).await;
+    assert!(reason(&refusal).contains("left no conversation there"));
+}
+
+#[tokio::test]
+async fn a_fork_of_an_agent_that_went_back_offers_neither() {
+    let mut h = Harness::new();
+    let (agent, ..) = h.taken_back().await;
+    assert_eq!(h.send(agent, "Another way").await, ActionOutcome::Done);
+    let holder = h.holders.last();
+    let items = turn(agent, "claude:u3", "Another way", "Sure.");
+    h.lived(agent, holder, items, Activity::Idle).await;
+    let new = started(h.act(super::fork::fork(agent, "claude:u3")).await);
+    let (_, undoes, opens) = line(&h.items(new).await);
+    assert!(!undoes && !opens);
+    let refusal = h.act(undo(new)).await;
+    assert!(reason(&refusal).contains("nothing to undo"));
+}
+
+#[tokio::test]
+async fn a_move_to_another_vendor_ends_the_undo_but_not_the_opening() {
+    let mut h = Harness::new();
+    let (agent, _, before) = h.taken_back().await;
+    let codex = h.codex;
+    let moved = h.act(|key| ClientMessage::SetModel {
+        key,
+        agent,
+        model: "gpt-5.6".into(),
+        account: Some(codex),
+    });
+    assert_eq!(moved.await, ActionOutcome::Done);
+    let refusal = h.act(undo(agent)).await;
+    assert!(reason(&refusal).contains("can't be undone"), "{refusal:?}");
+    let (marker, undoes, opens) = line(&h.items(agent).await);
+    assert_eq!((undoes, opens), (false, true));
+    let new = started(h.act(open(agent, &marker)).await);
+    let shown = h.agent(new);
+    assert_eq!(
+        (shown.vendor, shown.account),
+        (Vendor::Claude, Some(h.claude))
+    );
+    assert_eq!(shown.model, None);
+    assert_eq!(h.items(new).await.len(), before.len() + 1);
+}
+
+#[tokio::test]
+async fn a_codex_agent_takes_its_old_thread_up_again() {
+    let mut h = Harness::new();
+    let (agent, server) = h.start_codex("thread-1").await;
+    let mut items = turn(agent, "t1", "Ship it", "Shipped.");
+    items.extend(turn(agent, "t2", "And the docs", "Written."));
+    h.lived(agent, server, items, Activity::Idle).await;
+    h.codex_goes_back(agent, server, "t2", "t1").await;
+    assert_eq!(h.act(undo(agent)).await, ActionOutcome::Done);
+    assert_eq!(h.reads(agent).await, ["t1", "r-t1", "t2", "r-t2"]);
+    let stored = h.stored(agent);
+    assert_eq!(
+        (stored.vendor_session.as_str(), stored.adopt),
+        ("thread-1", true)
+    );
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    h.logged("adopt thread-1").await;
+    assert_eq!(h.sent(server).last().unwrap(), "Go on");
+}
+
+#[tokio::test]
+async fn a_change_the_database_refuses_leaves_the_agent_alone() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    h.lived(agent, session, two_turns(agent), Activity::Idle)
+        .await;
+    let before = (h.agent(agent), h.items(agent).await);
+    h.db.execute("ALTER TABLE earlier RENAME TO aside").unwrap();
+    let refusal = h.act(rewind(agent, "claude:u2")).await;
+    assert!(reason(&refusal).contains("left everything as it was"));
+    assert_eq!((h.agent(agent), h.items(agent).await), before);
+    assert!(h.holders.stops(session).is_empty());
+    h.db.execute("ALTER TABLE aside RENAME TO earlier").unwrap();
+    let outcome = h.act(rewind(agent, "claude:u2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let left = h.reads(agent).await;
+
+    // What went in before the write failed comes out again.
+    h.db.execute("ALTER TABLE held RENAME TO aside").unwrap();
+    let refusal = h.act(undo(agent)).await;
+    assert!(reason(&refusal).contains("left everything as it was"));
+    assert_eq!(h.reads(agent).await, left);
+    h.db.execute("ALTER TABLE aside RENAME TO held").unwrap();
+    h.restart().await;
+    assert_eq!(h.reads(agent).await, left);
+    assert_eq!(h.act(undo(agent)).await, ActionOutcome::Done);
+}
+
+#[tokio::test]
+async fn what_an_agent_left_goes_with_it() {
+    let mut h = Harness::new();
+    let (agent, ..) = h.taken_back().await;
+    let (marker, ..) = line(&h.items(agent).await);
+    let kept = |h: &Harness| h.db.left_conversation::<TimelineItem>(agent, &marker.0);
+    assert_eq!(kept(&h).map(|items| items.len()), Some(2));
+    let deleted = h.act(|key| ClientMessage::DeleteAgent {
+        key,
+        agent,
+        worktree: false,
+    });
+    assert_eq!(deleted.await, ActionOutcome::Done);
+    assert_eq!(kept(&h), None);
+}

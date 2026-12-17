@@ -146,6 +146,8 @@ export const mockWentBack = (
 			messages: plan.messages + 1,
 			session: plan.session,
 			stays: countsOf(plan.stays),
+			undo: true,
+			open: false,
 		},
 	};
 };

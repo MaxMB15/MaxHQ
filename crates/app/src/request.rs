@@ -238,6 +238,15 @@ pub enum Request {
     /// whether it did: false when the device's `maxd` is too old to. Fails
     /// with the reason when it couldn't, with nothing changed.
     RewindAgent { agent: AgentId, turn: TurnId },
+    /// Undoes the last time `agent` was taken back, while no message went
+    /// to it since. Gives whether it did: false when the device's `maxd` is
+    /// too old to. Fails with the reason when it couldn't, with nothing
+    /// changed.
+    UndoRewind { agent: AgentId },
+    /// Opens what `agent` left at the line `marker` when it was taken back,
+    /// as a new agent on the same device, and gives its ID. Null when the
+    /// device's `maxd` is too old to.
+    OpenRewound { agent: AgentId, marker: ItemId },
     /// Looks up pull requests and issues in the repo of an agent's folder
     /// for the `#` menu, or in `repo`, "owner/name" or a GitLab project's
     /// path on `host`, such as one a pasted link names. A query of digits
@@ -1267,6 +1276,8 @@ pub enum Response {
     ForkAgent(Option<AgentId>),
     ReadRewind(Option<Box<RewindPlan>>),
     RewindAgent(bool),
+    UndoRewind(bool),
+    OpenRewound(Option<AgentId>),
     FindGitItems(GitItemSearch),
     ExcerptAgent(AgentExcerpt),
     FindInTimeline(TimelineFind),
@@ -1523,6 +1534,8 @@ impl Request {
             Self::ForkAgent { .. } => "fork_agent",
             Self::ReadRewind { .. } => "read_rewind",
             Self::RewindAgent { .. } => "rewind_agent",
+            Self::UndoRewind { .. } => "undo_rewind",
+            Self::OpenRewound { .. } => "open_rewound",
             Self::FindGitItems { .. } => "find_git_items",
             Self::ExcerptAgent { .. } => "excerpt_agent",
             Self::FindInTimeline { .. } => "find_in_timeline",
@@ -1775,6 +1788,8 @@ impl Response {
             Self::ForkAgent(_) => "fork_agent",
             Self::ReadRewind(_) => "read_rewind",
             Self::RewindAgent(_) => "rewind_agent",
+            Self::UndoRewind(_) => "undo_rewind",
+            Self::OpenRewound(_) => "open_rewound",
             Self::FindGitItems(_) => "find_git_items",
             Self::ExcerptAgent(_) => "excerpt_agent",
             Self::FindInTimeline(_) => "find_in_timeline",
@@ -2173,6 +2188,18 @@ impl<C: Connector> App<C> {
             Request::RewindAgent { agent, turn } => {
                 let action = ClientMessage::RewindAgent { key, agent, turn };
                 Response::RewindAgent(done_unless_old(devices.act_unless_old(action).await?)?)
+            }
+            Request::UndoRewind { agent } => {
+                let action = ClientMessage::UndoRewind { key, agent };
+                Response::UndoRewind(done_unless_old(devices.act_unless_old(action).await?)?)
+            }
+            Request::OpenRewound { agent, marker } => {
+                let action = ClientMessage::OpenRewound { key, agent, marker };
+                match devices.act_unless_old(action).await? {
+                    None => Response::OpenRewound(None),
+                    Some(ActionOutcome::Started { agent }) => Response::OpenRewound(Some(agent)),
+                    Some(other) => return Err(lookup_failed(other)),
+                }
             }
             Request::CheckFiles { agent, paths } => {
                 let action = ClientMessage::CheckFiles { key, agent, paths };
@@ -4313,6 +4340,8 @@ mod tests {
             json!({"kind": "fork_agent", "agent": a, "turn": "claude:0199a7c2"}),
             json!({"kind": "read_rewind", "agent": a, "turn": "claude:0199a7c2"}),
             json!({"kind": "rewind_agent", "agent": a, "turn": "claude:0199a7c2"}),
+            json!({"kind": "undo_rewind", "agent": a}),
+            json!({"kind": "open_rewound", "agent": a, "marker": "maxhq-rewind-1"}),
             json!({
                 "kind": "open_pull",
                 "agent": a,
@@ -5597,7 +5626,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 194);
+        assert_eq!(kinds.len() + mac_only.len(), 196);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

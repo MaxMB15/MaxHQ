@@ -830,6 +830,8 @@ impl Connection {
                 ClientMessage::StartAgent { .. }
                     | ClientMessage::ForkAgent { .. }
                     | ClientMessage::RewindAgent { .. }
+                    | ClientMessage::UndoRewind { .. }
+                    | ClientMessage::OpenRewound { .. }
                     | ClientMessage::MoveAgent { .. }
                     | ClientMessage::GrantControl { .. }
                     | ClientMessage::SetPermission {
@@ -1590,7 +1592,10 @@ impl Connection {
             }
             // Nor do they take an agent back to a message, or look what that
             // would do.
-            message @ (ClientMessage::ReadRewind { .. } | ClientMessage::RewindAgent { .. })
+            message @ (ClientMessage::ReadRewind { .. }
+            | ClientMessage::RewindAgent { .. }
+            | ClientMessage::UndoRewind { .. }
+            | ClientMessage::OpenRewound { .. })
                 if self.terminal_caller().is_none() =>
             {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_REWINDS)
@@ -1604,6 +1609,8 @@ impl Connection {
             | ClientMessage::ForkAgent { .. }
             | ClientMessage::ReadRewind { .. }
             | ClientMessage::RewindAgent { .. }
+            | ClientMessage::UndoRewind { .. }
+            | ClientMessage::OpenRewound { .. }
             | ClientMessage::SendInput { .. }
             | ClientMessage::CancelQueued { .. }
             | ClientMessage::Interrupt { .. }
@@ -3751,6 +3758,15 @@ pub(crate) mod tests {
                 agent,
                 turn,
             },
+            ClientMessage::UndoRewind {
+                key: key("undo"),
+                agent,
+            },
+            ClientMessage::OpenRewound {
+                key: key("open"),
+                agent,
+                marker: maxhq_protocol::timeline::ItemId("maxhq-rewind-1".into()),
+            },
         ];
 
         let mut tools = TestClient::connect(&served.socket).await;
@@ -4017,6 +4033,15 @@ pub(crate) mod tests {
                 key: key("rewind"),
                 agent: AgentId::derive("a"),
                 turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
+            },
+            ClientMessage::UndoRewind {
+                key: key("undo"),
+                agent: AgentId::derive("a"),
+            },
+            ClientMessage::OpenRewound {
+                key: key("open"),
+                agent: AgentId::derive("a"),
+                marker: maxhq_protocol::timeline::ItemId("maxhq-rewind-1".into()),
             },
             ClientMessage::GrantControl {
                 key: key("control"),

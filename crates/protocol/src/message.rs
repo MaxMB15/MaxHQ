@@ -442,6 +442,31 @@ pub enum ClientMessage {
         /// The turn the message started.
         turn: TurnId,
     },
+    /// Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old
+    /// session and timeline again, as they were. It works while no message
+    /// went to the agent since, which the marker's
+    /// [`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is
+    /// [`ActionOutcome::Done`], and a refusal changed nothing. Since
+    /// [`REWIND_SINCE`].
+    UndoRewind {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent you took back.
+        agent: AgentId,
+    },
+    /// Opens the conversation an agent left when you took it back, as a new
+    /// agent, the way [`ClientMessage::ForkAgent`] makes one. The agent
+    /// itself stays as it is, and so does the conversation, so this works
+    /// for as long as the agent exists. The outcome is
+    /// [`ActionOutcome::Started`]. Since [`REWIND_SINCE`].
+    OpenRewound {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent you took back.
+        agent: AgentId,
+        /// The line in its timeline where it went back.
+        marker: ItemId,
+    },
     /// Sends a message to an agent.
     SendInput {
         /// Makes a resend after a dropped connection safe.
@@ -2926,7 +2951,10 @@ impl ClientMessage {
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
-            Self::ReadRewind { .. } | Self::RewindAgent { .. } => REWIND_SINCE,
+            Self::ReadRewind { .. }
+            | Self::RewindAgent { .. }
+            | Self::UndoRewind { .. }
+            | Self::OpenRewound { .. } => REWIND_SINCE,
             Self::SearchConversations { .. } => CONVERSATION_SEARCH_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
@@ -2959,6 +2987,8 @@ impl ClientMessage {
             | Self::ForkAgent { key, .. }
             | Self::ReadRewind { key, .. }
             | Self::RewindAgent { key, .. }
+            | Self::UndoRewind { key, .. }
+            | Self::OpenRewound { key, .. }
             | Self::SendInput { key, .. }
             | Self::CancelQueued { key, .. }
             | Self::Interrupt { key, .. }
@@ -5936,6 +5966,21 @@ mod tests {
         };
         assert_eq!((go.since(), go.action_key()), (REWIND_SINCE, Some(key())));
         assert_eq!(round_trip(&go)["type"], "rewind_agent");
+        let undo = ClientMessage::UndoRewind {
+            key: key(),
+            agent: agent(),
+        };
+        assert_eq!(round_trip(&undo)["type"], "undo_rewind");
+        let open = ClientMessage::OpenRewound {
+            key: key(),
+            agent: agent(),
+            marker: ItemId("maxhq-rewind-1".into()),
+        };
+        assert_eq!(round_trip(&open)["marker"], "maxhq-rewind-1");
+        for message in [undo, open] {
+            assert_eq!(message.since(), REWIND_SINCE);
+            assert_eq!(message.action_key(), Some(key()));
+        }
 
         let mut stays = RewindStays::default();
         (stays.commits).add(&ItemId("claude:toolu_1".into()), "1a2b3c4 Fix it".into());

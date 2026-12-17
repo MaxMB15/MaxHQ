@@ -270,6 +270,8 @@ impl Manager {
             | ClientMessage::ForkAgent { key, .. }
             | ClientMessage::ReadRewind { key, .. }
             | ClientMessage::RewindAgent { key, .. }
+            | ClientMessage::UndoRewind { key, .. }
+            | ClientMessage::OpenRewound { key, .. }
             | ClientMessage::SendInput { key, .. }
             | ClientMessage::CancelQueued { key, .. }
             | ClientMessage::Interrupt { key, .. }
@@ -507,6 +509,10 @@ impl Manager {
             ClientMessage::ForkAgent { agent, turn, .. } => self.fork_agent(key, agent, turn),
             ClientMessage::ReadRewind { agent, turn, .. } => self.read_rewind(key, agent, turn),
             ClientMessage::RewindAgent { agent, turn, .. } => self.rewind_agent(key, agent, turn),
+            ClientMessage::UndoRewind { agent, .. } => self.undo_rewind(key, agent),
+            ClientMessage::OpenRewound { agent, marker, .. } => {
+                self.open_rewound(key, agent, &marker)
+            }
             ClientMessage::TerminalOpen {
                 agent,
                 kind,

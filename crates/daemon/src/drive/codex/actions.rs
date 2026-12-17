@@ -239,6 +239,15 @@ impl CodexServer {
                 agent,
                 thread,
             } => {
+                // Undoing a rewind gives the agent a thread it left, and
+                // takes the copy away.
+                let left = (self.agents.get(&agent))
+                    .filter(|had| **had != thread)
+                    .cloned();
+                if let Some(left) = left {
+                    self.retire(&left, fx);
+                }
+                self.retired.remove(&thread);
                 let new = !self.threads.contains_key(&thread);
                 let known = self.register(&thread, agent, Timestamp::now());
                 known.stopped = false;

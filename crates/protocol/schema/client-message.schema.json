@@ -287,6 +287,57 @@
       ]
     },
     {
+      "description": "Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old\nsession and timeline again, as they were. It works while no message\nwent to the agent since, which the marker's\n[`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is\n[`ActionOutcome::Done`], and a refusal changed nothing. Since\n[`REWIND_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent you took back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "undo_rewind"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent"
+      ]
+    },
+    {
+      "description": "Opens the conversation an agent left when you took it back, as a new\nagent, the way [`ClientMessage::ForkAgent`] makes one. The agent\nitself stays as it is, and so does the conversation, so this works\nfor as long as the agent exists. The outcome is\n[`ActionOutcome::Started`]. Since [`REWIND_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent you took back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "marker": {
+          "description": "The line in its timeline where it went back.",
+          "$ref": "#/$defs/ItemId"
+        },
+        "type": {
+          "type": "string",
+          "const": "open_rewound"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "marker"
+      ]
+    },
+    {
       "description": "Sends a message to an agent.",
       "type": "object",
       "properties": {

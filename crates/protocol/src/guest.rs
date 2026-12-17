@@ -1027,6 +1027,8 @@ pub enum ForkEnd {
     After,
     /// Just before the turn's prompt, for an agent you take back to it.
     Before,
+    /// At the session's own end, whatever the turn.
+    Whole,
 }
 
 impl ForkEnd {
@@ -1093,7 +1095,7 @@ pub const FORK_SESSION_SINCE: u32 = 15;
 pub const CHECK_FILES_SINCE: u32 = 16;
 
 /// The first guest protocol that copies a Claude session up to just before
-/// a turn, and that only looks whether it can.
+/// a turn or whole, and that only looks whether it can.
 pub const FORK_END_SINCE: u32 = 17;
 
 impl GuestToHost {

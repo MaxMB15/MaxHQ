@@ -24341,6 +24341,10 @@
               "format": "uint32",
               "minimum": 0
             },
+            "open": {
+              "description": "Whether [`crate::ClientMessage::OpenRewound`] opens what was here\nas a new agent, once it can't be undone any more.",
+              "type": "boolean"
+            },
             "replies": {
               "description": "How many of the agent's replies went.",
               "type": "integer",
@@ -24354,6 +24358,10 @@
             "stays": {
               "description": "How much of what it did since then stayed.",
               "$ref": "#/$defs/RewindCounts"
+            },
+            "undo": {
+              "description": "Whether [`crate::ClientMessage::UndoRewind`] still brings back\nwhat was here. Your next message to the agent ends that.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -24361,7 +24369,9 @@
             "replies",
             "messages",
             "session",
-            "stays"
+            "stays",
+            "undo",
+            "open"
           ]
         },
         {

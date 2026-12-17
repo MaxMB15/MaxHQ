@@ -996,35 +996,39 @@ impl Db {
 
     /// Has an agent go on with another conversation, all at once, so a stop
     /// halfway leaves the old one or the new one. `record` is the agent
-    /// with the new one, `earlier` the items its timeline keeps, and `left`
-    /// the name and the items of the conversation it leaves, kept until the
-    /// agent goes. `holder` is the holder that ran the old one, whose record
-    /// no longer names the agent.
-    pub fn leave_conversation<T: Serialize>(
+    /// with the new one, and `earlier` the items its timeline keeps. `left`
+    /// names the conversation it leaves, with the items to keep until the
+    /// agent goes, or with none for one it takes up again. `holders` are the
+    /// holders whose records name the agent from now on, or no longer do.
+    pub fn swap_conversation<T: Serialize>(
         &self,
         agent: AgentId,
         record: &impl Serialize,
         earlier: &[T],
-        left: (&str, &[T]),
-        holder: Option<(SessionId, &impl Serialize)>,
+        left: (&str, Option<&[T]>),
+        holders: &[(SessionId, impl Serialize)],
     ) -> Result<(), RecordError> {
         let id = agent.to_string();
         let record = serde_json::to_string(record)?;
         let earlier = serde_json::to_string(earlier)?;
-        let (name, items) = (left_row(&id, left.0), serde_json::to_string(left.1)?);
-        let holder = holder
-            .map(|(session, record)| Ok((session, serde_json::to_string(record)?)))
-            .transpose()
-            .map_err(|err: serde_json::Error| err)?;
+        let name = left_row(&id, left.0);
+        let items = left.1.map(serde_json::to_string).transpose()?;
+        let holders: Vec<(SessionId, String)> = holders
+            .iter()
+            .map(|(session, record)| Ok((*session, serde_json::to_string(record)?)))
+            .collect::<Result<_, serde_json::Error>>()?;
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        put_items(&tx, &name, &items)?;
+        match items {
+            Some(items) => put_items(&tx, &name, &items)?,
+            None => tx.execute("DELETE FROM earlier WHERE agent = ?1", params![name])?,
+        };
         put_items(&tx, &id, &earlier)?;
         tx.execute(
             "UPDATE held SET record = ?2 WHERE agent = ?1",
             params![id, record],
         )?;
-        if let Some((session, record)) = holder {
+        for (session, record) in holders {
             tx.execute(
                 "UPDATE holders SET record = ?2 WHERE session = ?1",
                 params![session.to_string(), record],
@@ -1032,6 +1036,16 @@ impl Db {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// The items of a conversation an agent left, by its name, or none when
+    /// it has no such one or they don't parse.
+    pub fn left_conversation<T: DeserializeOwned>(
+        &self,
+        agent: AgentId,
+        name: &str,
+    ) -> Option<Vec<T>> {
+        self.items(&left_row(&agent.to_string(), name))
     }
 
     /// Every holder's record, the last seq read from it and its

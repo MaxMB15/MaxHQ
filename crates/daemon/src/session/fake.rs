@@ -863,6 +863,7 @@ impl FakeVendors {
         let last = match fork.end {
             ForkEnd::After => (items.iter().rposition(of_turn)).map_or(0, |last| last + 1),
             ForkEnd::Before => items.iter().position(of_turn).unwrap_or(0),
+            ForkEnd::Whole => items.len(),
         };
         items.truncate(last);
         state.histories.insert(fork.copy.clone(), items);

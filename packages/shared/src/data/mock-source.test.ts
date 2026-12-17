@@ -816,6 +816,20 @@ describe("going back to a message", () => {
 		expect(await mock.rewindAgent(id, last.turn!)).toBe(true);
 		const left = await shown(mock, id);
 		expect(left.slice(0, -1).map((item) => item.id)).toEqual(before);
-		expect(left.at(-1)).toMatchObject({ kind: "rewind", messages: 1 });
+		expect(left.at(-1)).toMatchObject({ kind: "rewind", messages: 1, undo: true });
+
+		const whole = items.map((item) => item.id);
+		const ids = async (agent: string) => (await shown(mock, agent)).map((item) => item.id);
+		expect(await mock.undoRewind(id)).toBe(true);
+		expect(await ids(id)).toEqual(whole);
+		await expect(mock.undoRewind(id)).rejects.toThrow("nothing to undo");
+
+		await mock.rewindAgent(id, last.turn!);
+		await mock.sendInput(id, { text: "Another way", attachments: [], refs: [] }, "queue");
+		const line = (await shown(mock, id)).find((item) => item.kind === "rewind")!;
+		expect(line).toMatchObject({ undo: false, open: true });
+		await expect(mock.undoRewind(id)).rejects.toThrow("went to the agent since");
+		const opened = await mock.openRewound(id, line.id);
+		expect((await ids(opened!)).slice(0, -1)).toEqual(whole);
 	});
 });

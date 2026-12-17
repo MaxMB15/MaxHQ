@@ -9,10 +9,10 @@
 //! that made it and what git printed, so one a script made is missed, and
 //! what a command did to another service can't be told at all.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use maxhq_protocol::rewind::{RewindList, RewindSession, RewindStays};
-use maxhq_protocol::timeline::{Delivery, ItemBody, ItemStatus, TimelineItem, TurnId};
+use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, TimelineItem, TurnId};
 
 use crate::excerpt::one_line;
 use crate::tools::{Tool, SERVER};
@@ -43,6 +43,13 @@ const BEFORE_MOVE: &str = "The agent moved to another vendor after that message,
 /// The refusal for a message from before a fresh session.
 const BEFORE_FRESH: &str = "A task started a fresh session after that message, so the agent \
                             can't go back there. Go back to a newer message.";
+
+/// The refusal for undoing a rewind that's undone, or never was.
+pub const NOTHING_TO_UNDO: &str = "There's nothing to undo. The agent wasn't taken back.";
+
+/// The refusal for undoing a rewind after the agent went on from it.
+pub const WROTE_SINCE: &str = "A message went to the agent since, so this can't be undone any \
+                               more. Open what was here before as a new agent instead.";
 
 /// A message an agent can go back to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +148,49 @@ pub fn split(
     let late: Vec<TimelineItem> = gone.iter().filter(stays).cloned().collect();
     let kept = items.into_iter().chain(late).map(closed).collect();
     (kept, gone)
+}
+
+/// The conversation an agent left at `marker`, from `now`, its timeline
+/// since, and `gone`, the items that went. An item it kept from after that
+/// point goes back to its own place, as it is now.
+pub fn joined(
+    mut now: Vec<TimelineItem>,
+    marker: &ItemId,
+    gone: Vec<TimelineItem>,
+) -> Vec<TimelineItem> {
+    let at = now.iter().position(|item| item.id == *marker);
+    now.truncate(at.unwrap_or(0));
+    let went: HashSet<ItemId> = gone.iter().map(|item| item.id.clone()).collect();
+    let (moved, mut whole): (Vec<_>, Vec<_>) =
+        now.into_iter().partition(|item| went.contains(&item.id));
+    let mut moved: HashMap<ItemId, TimelineItem> = moved
+        .into_iter()
+        .map(|item| (item.id.clone(), item))
+        .collect();
+    whole.extend(
+        gone.into_iter()
+            .map(|item| moved.remove(&item.id).unwrap_or(item)),
+    );
+    whole
+}
+
+/// What's on the timeline after `marker`, or why going back can't be undone
+/// any more: a message went since, or a turn ran.
+pub fn since(now: &[TimelineItem], marker: &ItemId) -> Result<Vec<TimelineItem>, &'static str> {
+    let at = now
+        .iter()
+        .position(|item| item.id == *marker)
+        .ok_or(NOTHING_TO_UNDO)?;
+    let after = &now[at + 1..];
+    let went = |item: &TimelineItem| {
+        item.turn.is_some()
+            || (matches!(item.body, ItemBody::UserMessage { .. })
+                && item.status != ItemStatus::Canceled)
+    };
+    if after.iter().any(went) {
+        return Err(WROTE_SINCE);
+    }
+    Ok(after.to_vec())
 }
 
 /// Whether an item runs or waits.
@@ -377,7 +427,7 @@ fn said(input: Option<&str>) -> Option<String> {
 mod tests {
     use maxhq_protocol::ids::AgentId;
     use maxhq_protocol::model::Vendor;
-    use maxhq_protocol::timeline::{FileEdit, FileOp, ItemId};
+    use maxhq_protocol::timeline::{FileEdit, FileOp};
 
     use super::*;
 
@@ -571,6 +621,25 @@ mod tests {
         assert_eq!(kept[1].status, ItemStatus::Interrupted);
         assert_eq!(kept[3].status, ItemStatus::Running);
         assert_eq!(gone, items[2..]);
+
+        // Joined again, each is where it was, as it is now.
+        let mut now = kept;
+        now[3].status = ItemStatus::Completed;
+        now.push(item("marker", None, ItemBody::Interrupted));
+        let marker = ItemId("marker".into());
+        assert_eq!(since(&now, &marker), Ok(Vec::new()));
+        let whole = joined(now.clone(), &marker, gone);
+        assert_eq!(
+            ids(&whole),
+            ["m-1", "server", "m-2", "late", "r-2", "ended", "runs"]
+        );
+        assert_eq!(whole[6].status, ItemStatus::Completed);
+
+        now.push(run("later", ItemStatus::Running));
+        assert_eq!(since(&now, &marker).unwrap().len(), 1);
+        now.push(message("3", Delivery::Sent));
+        assert_eq!(since(&now, &marker), Err(WROTE_SINCE));
+        assert_eq!(since(&now, &ItemId("no".into())), Err(NOTHING_TO_UNDO));
     }
 
     #[test]

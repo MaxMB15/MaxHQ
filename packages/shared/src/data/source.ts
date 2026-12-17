@@ -519,6 +519,19 @@ export type DataSource = HelperCalls & {
 	 */
 	readonly rewindAgent: (agent: AgentId, turn: TurnId) => Promise<boolean>;
 	/**
+	 * Undoes the last time an agent was taken back: it has its old session and
+	 * timeline again. Works while the line where it went back says `undo`.
+	 * Throws the reason when it couldn't, with nothing changed. False when the
+	 * device's maxd is too old to.
+	 */
+	readonly undoRewind: (agent: AgentId) => Promise<boolean>;
+	/**
+	 * Opens what an agent left at the line `marker` when it was taken back, as
+	 * a new agent, and gives its ID. Works while that line says `open`. Null
+	 * when the device's maxd is too old to.
+	 */
+	readonly openRewound: (agent: AgentId, marker: ItemId) => Promise<AgentId | null>;
+	/**
 	 * Pull requests and issues in the repo of an agent's folder, on GitHub
 	 * or a GitLab its device reads, for the `#` menu. A query of digits
 	 * looks that number up first. `repo`, "owner/name" or a GitLab

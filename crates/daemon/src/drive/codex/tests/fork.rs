@@ -164,4 +164,18 @@ fn an_agent_that_goes_back_is_on_the_copy_and_the_old_thread_is_let_go() {
     });
     let turn = sent(&run.take(), "turn/start").remove(0);
     assert_eq!(turn["params"]["threadId"], COPY);
+
+    // An undo gives it the old thread back, whose lines count again.
+    run.act(Action::Adopt {
+        key: super::key(11),
+        place: super::place(),
+        agent,
+        thread: THREAD.into(),
+    });
+    let fx = run.take();
+    let left = sent(&fx, "thread/unsubscribe").remove(0);
+    assert_eq!(left["params"]["threadId"], COPY);
+    assert_eq!(run.server.agents[&agent], THREAD);
+    assert!(!run.server.retired.contains(THREAD));
+    assert!(run.server.retired.contains(COPY));
 }

@@ -389,6 +389,8 @@ fn acts_on(message: &ClientMessage) -> Option<AgentId> {
         | ClientMessage::ForkAgent { agent, .. }
         | ClientMessage::ReadRewind { agent, .. }
         | ClientMessage::RewindAgent { agent, .. }
+        | ClientMessage::UndoRewind { agent, .. }
+        | ClientMessage::OpenRewound { agent, .. }
         | ClientMessage::CancelQueued { agent, .. }
         | ClientMessage::Interrupt { agent, .. }
         | ClientMessage::SetPermission { agent, .. }

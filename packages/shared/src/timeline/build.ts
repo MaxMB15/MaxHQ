@@ -85,4 +85,6 @@ export const wentBack = (session: RewindSession): ItemBody => ({
 		files: 0,
 		outside: 0,
 	},
+	undo: true,
+	open: false,
 });
