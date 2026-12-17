@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::ids::{AgentId, DeviceId};
+use crate::model::DeviceRestart;
 use crate::time::Timestamp;
 
 /// The most notices a device keeps. A new one past it drops the oldest.
@@ -57,6 +58,13 @@ pub enum NoticeKind {
     /// Since [`crate::message::RUN_GATES_SINCE`]; an older client gets none
     /// from the log.
     RunGate,
+    /// A restart of the device cut agents off: the ones that were working,
+    /// or waiting on you, when it went down. It's about no agent: the title
+    /// names the device, the summary says what became of them, and
+    /// [`Notice::restart`] lists them. Since
+    /// [`crate::message::RESTART_NOTICES_SINCE`]; an older client gets none
+    /// from the log.
+    Restart,
 }
 
 /// One alert a device raised.
@@ -82,6 +90,11 @@ pub struct Notice {
     pub at: Timestamp,
     /// When you read it, or none while it's unread.
     pub read_at: Option<Timestamp>,
+    /// The agents a restart cut off, for a [`NoticeKind::Restart`], so its
+    /// row opens the list of them. None for any other notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub restart: Option<DeviceRestart>,
 }
 
 /// What [`crate::ClientMessage::Notices`] asks of a device's log.
@@ -179,6 +192,7 @@ mod tests {
                     summary: Some("Which branch?".into()),
                     at: Timestamp(1_000),
                     read_at: None,
+                    restart: None,
                 }],
                 total: 3,
                 unread: 1,
@@ -221,10 +235,38 @@ mod tests {
             summary: None,
             at: Timestamp(2_000),
             read_at: None,
+            restart: None,
         };
         let wire = serde_json::to_value(&notice).unwrap();
         assert_eq!(wire["agent"], json!(null));
         assert_eq!(wire["kind"], json!("reset_expiring"));
+        assert!(wire.get("restart").is_none());
+        assert_eq!(serde_json::from_value::<Notice>(wire).unwrap(), notice);
+    }
+
+    #[test]
+    fn a_restart_notice_lists_the_agents_it_cut_off() {
+        let restart = DeviceRestart {
+            boot_id: crate::ids::BootId("b2".into()),
+            at: Timestamp(3_000),
+            resumed: vec![AGENT.parse().unwrap()],
+            stopped: Vec::new(),
+        };
+        let notice = Notice {
+            id: 9,
+            device: DEVICE.parse().unwrap(),
+            agent: None,
+            kind: NoticeKind::Restart,
+            title: "studio-mac".into(),
+            project: None,
+            summary: Some("Restarted while an agent was busy. It carries on.".into()),
+            at: Timestamp(3_000),
+            read_at: None,
+            restart: Some(restart),
+        };
+        let wire = serde_json::to_value(&notice).unwrap();
+        assert_eq!(wire["kind"], json!("restart"));
+        assert_eq!(wire["restart"]["resumed"], json!([AGENT]));
         assert_eq!(serde_json::from_value::<Notice>(wire).unwrap(), notice);
     }
 }

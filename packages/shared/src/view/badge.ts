@@ -3,8 +3,9 @@
 
 // The number on the app's icon: the agents that need you, as you choose
 // what counts, and those with an update you haven't opened. An agent that
-// waits on its own work never counts. An agent counts once, for the first
-// reason that fits it,
+// waits on its own work never counts, but one that works on while an action
+// it asked of you waits does, as Needs you shows it, until you put the
+// action off. An agent counts once, for the first reason that fits it,
 // while it's in the inbox: not settled, not snoozed, not cleared from the
 // bell since it began to count and not in a hidden project. Only lead
 // agents count, as only they alert, since a sub-agent's prompt shows on its
@@ -15,9 +16,10 @@
 
 import type { StoreApi } from "zustand/vanilla";
 
+import { isPutOff, openActions } from "../actions/actions";
 import { openRunaways } from "../agent-limits/usage";
 import { openRunGates } from "../run-gates/gates";
-import type { Agent, Timestamp } from "../bindings";
+import type { Agent, AttentionEvent, Timestamp } from "../bindings";
 import { t } from "../i18n";
 
 import { inboxOf, isCleared, isSnoozed } from "./inbox";
@@ -122,10 +124,31 @@ export const switchReason = (
 ): BadgeReason[] => BADGE_REASONS.filter((each) => (each === reason ? on : counts.includes(each)));
 
 /**
- * Why the agent would count, before the settings and its inbox have a say.
- * An update counts only when nothing else does, until you open the agent.
+ * The actions an agent asked of you that you haven't put off, the oldest
+ * first: what Needs you shows for it, whether or not it works meanwhile.
  */
-export const badgeReason = (view: ViewState, agent: Agent): BadgeReason | null => {
+export const toDoOf = (view: ViewState, agent: Agent, now: Timestamp): AttentionEvent[] =>
+	openActions(view, agent.id).filter((event) => !isPutOff(event, now));
+
+/**
+ * Whether an agent needs you now: it waits on your answer, or an action it
+ * asked of you waits, though it may work on meanwhile. Every count of what
+ * needs you reads this, so the badge, the bell and the phone agree.
+ */
+export const needsYouNow = (view: ViewState, agent: Agent, now: Timestamp): boolean =>
+	agent.activity.state === "needs_input" || toDoOf(view, agent, now).length > 0;
+
+/**
+ * Why the agent would count, before the settings and its inbox have a say.
+ * An agent at work counts as waiting while an action it asked of you waits,
+ * as an optional one's agent goes on meanwhile. An update counts only when
+ * nothing else does, until you open the agent.
+ */
+export const badgeReason = (
+	view: ViewState,
+	agent: Agent,
+	now: Timestamp = Date.now()
+): BadgeReason | null => {
 	const { activity } = agent;
 	switch (activity.state) {
 		case "needs_input":
@@ -137,22 +160,30 @@ export const badgeReason = (view: ViewState, agent: Agent): BadgeReason | null =
 		case "error":
 			return "failed";
 		default:
+			if (toDoOf(view, agent, now).length > 0) return "waiting";
 			return agent.update ? "update" : null;
 	}
 };
 
 /**
- * When the agent began to count: its prompt's time, its update's, or its
- * last activity. All are on its device's clock, which a clear compares
- * with.
+ * When the agent began to count: its prompt's time, its oldest action's
+ * while it works on, its update's, or its last activity. All are on its
+ * device's clock, which a clear compares with.
  */
-const badgeSince = (view: ViewState, agent: Agent, reason: BadgeReason): Timestamp => {
+const badgeSince = (
+	view: ViewState,
+	agent: Agent,
+	reason: BadgeReason,
+	toDo: readonly AttentionEvent[]
+): Timestamp => {
 	const { activity } = agent;
 	if (reason === "update" && agent.update) return agent.update.at;
 	const asked =
 		activity.state === "needs_input"
 			? view.tables.attention.get(activity.attention)?.created_at
-			: undefined;
+			: reason === "waiting"
+				? toDo[0]?.created_at
+				: undefined;
 	return asked ?? agent.last_activity_at;
 };
 
@@ -166,6 +197,8 @@ export type BadgeItem = {
 	readonly since: Timestamp;
 	/** Whether you cleared it from the bell since, so it no longer counts. */
 	readonly cleared: boolean;
+	/** The actions it asked of you that you haven't put off, the oldest first. */
+	readonly toDo: readonly AttentionEvent[];
 };
 
 /**
@@ -182,14 +215,15 @@ export const wantingItems = (
 	const items: BadgeItem[] = [];
 	for (const agent of all(view, "agent")) {
 		if (agent.parent !== null) continue;
-		const reason = badgeReason(view, agent);
+		const reason = badgeReason(view, agent, now);
 		if (reason === null || !counts.includes(reason)) continue;
 		const inbox = inboxOf(agent);
 		if (inbox.settled !== null || isSnoozed(inbox, now)) continue;
 		const project = view.tables.workspace.get(agent.workspace)?.project;
 		if (project && hidden.has(project)) continue;
-		const since = badgeSince(view, agent, reason);
-		items.push({ agent, reason, since, cleared: isCleared(inbox, since) });
+		const toDo = toDoOf(view, agent, now);
+		const since = badgeSince(view, agent, reason, toDo);
+		items.push({ agent, reason, since, cleared: isCleared(inbox, since), toDo });
 	}
 	return items.sort((a, b) => b.since - a.since || a.agent.id.localeCompare(b.agent.id));
 };

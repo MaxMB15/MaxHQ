@@ -1318,6 +1318,13 @@ impl Manager {
             return;
         }
         self.give_agent_key(lead);
+        // A session nobody sent a message has nothing to resume, and
+        // `--resume` of it would exit at once, so it starts fresh.
+        let unprompted = self
+            .held
+            .get(&lead)
+            .is_some_and(|held| held.vendor() == Vendor::Claude)
+            && self.ready_unprompted(lead);
         let Some(held) = self.held.get(&lead) else {
             return;
         };
@@ -1334,7 +1341,8 @@ impl Manager {
                     .as_ref()
                     .is_some_and(|handoff| handoff.since.is_none())
                     || self.trust_fresh.contains(&lead)
-                    || held.unstarted;
+                    || held.unstarted
+                    || unprompted;
                 Cli::Claude {
                     uuid,
                     resume: !fresh,

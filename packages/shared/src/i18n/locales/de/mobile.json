@@ -691,5 +691,6 @@
 	"Hold a line to comment on it.": "Halte eine Zeile gedrückt, um sie zu kommentieren.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Oder stimme ihnen in MaxHQ auf dem Mac zu und sieh dir die Änderungen dort an.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Oder stimme ihnen in MaxHQ auf dem PC zu und sieh dir die Änderungen dort an.",
-	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Oder stimme ihnen in MaxHQ auf dem Computer zu und sieh dir die Änderungen dort an."
+	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Oder stimme ihnen in MaxHQ auf dem Computer zu und sieh dir die Änderungen dort an.",
+	"Tells the agent you did it after all. It decides whether to switch.": "Sagt dem Agent, dass du es doch erledigt hast. Er entscheidet, ob er wechselt."
 }

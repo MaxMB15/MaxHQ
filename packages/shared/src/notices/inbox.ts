@@ -20,12 +20,15 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import {
 	type AgentId,
 	type DeviceId,
+	type DeviceRestart,
 	INBOX_CLEAR_SINCE,
 	type Notice,
 	type NoticeKind,
 	type NoticePage,
 	type Timestamp,
 } from "../bindings";
+import { ACTION_WORDS } from "../actions/actions";
+import { endedTitle } from "../actions/card";
 import { attempt } from "../agent-view/limit-wait";
 import { describe } from "../data/request-source";
 import type { CommandResult, DataSource } from "../data/source";
@@ -40,6 +43,7 @@ import type { ViewState } from "../view/replica";
 import { attentionOf, deviceName, linkForDevice } from "../view/select";
 
 import type { NoticeCalls } from "./requests";
+import { restartText } from "./restart";
 
 /** How many more notices Show more brings. */
 export const NOTICE_PAGE = 20;
@@ -77,9 +81,13 @@ export type InboxRow = {
 	/**
 	 * What the notice under Earlier was about, so a row about no agent
 	 * opens the right place: Accounts for a reset, the run's card for a
-	 * run that waits for your review.
+	 * run that waits for your review, the list of agents for a restart.
 	 */
 	readonly kind?: NoticeKind;
+	/** The device that logged it, for a row under Earlier. */
+	readonly device?: DeviceId;
+	/** The agents a restart cut off, for a restart's row. */
+	readonly restart?: DeviceRestart | null;
 };
 
 /** What each kind of notice says happened. */
@@ -97,16 +105,48 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	action_expired: () => t("An action closed after nobody did it"),
 	action_fell_back: () => t("Went with the fallback"),
 	run_gate: () => t("A run waits for your review"),
+	restart: () => t("Restarted while agents were busy"),
+};
+
+/**
+ * What a row about actions says, such as "To do: Plug your iPhone into
+ * this Mac", with how many more there are.
+ */
+export const toDoRowText = (title: string, more = 0): string =>
+	more > 0
+		? t("To do: {{title}}, and {{count, number}} more", { title, count: more })
+		: t("To do: {{title}}", { title });
+
+/** What a notice in Earlier says happened, in the words of its kind. */
+const noticeText = (notice: Notice): string => {
+	const title = notice.summary?.trim();
+	switch (notice.kind) {
+		case "action":
+			return title ? toDoRowText(title) : NOTICE_TEXT.action();
+		case "action_expired":
+			return title ? endedTitle("expired", title) : NOTICE_TEXT.action_expired();
+		case "action_fell_back":
+			return title ? endedTitle("fell_back", title) : NOTICE_TEXT.action_fell_back();
+		case "restart":
+			return notice.restart
+				? restartText(notice.restart.resumed.length, notice.restart.stopped.length)
+				: title || NOTICE_TEXT.restart();
+		default:
+			return title || NOTICE_TEXT[notice.kind]();
+	}
 };
 
 /**
  * The kind of notice the device logged when the agent began to count, or
  * null when it logged none, as for a CLI that exited.
  */
-const noticeKindOf = (view: ViewState, { agent, reason }: BadgeItem): NoticeKind | null => {
+const noticeKindOf = (view: ViewState, item: BadgeItem): NoticeKind | null => {
+	const { agent, reason } = item;
 	if (reason === "finished") return "finished";
 	if (reason === "update") return "update";
 	if (agent.activity.state === "error") return null;
+	// One at work counts for an action it asked of you.
+	if (agent.activity.state !== "needs_input" && item.toDo.length > 0) return "action";
 	const kind = attentionOf(view, agent)?.kind;
 	return kind === "permission" || kind === "question" || kind === "error" || kind === "action"
 		? kind
@@ -119,6 +159,13 @@ const nowText = (view: ViewState, item: BadgeItem): string => {
 	if (item.reason === "update" && item.agent.update)
 		return t("Update: {{message}}", { message: item.agent.update.message });
 	const kind = noticeKindOf(view, item);
+	if (kind === "action") {
+		// The action it waits on, else the oldest it asked of you, by its title.
+		const waiting = attentionOf(view, item.agent);
+		const first = waiting?.kind === "action" ? waiting : item.toDo[0];
+		const more = Math.max(0, item.toDo.length - 1);
+		return first?.summary.trim() ? toDoRowText(first.summary.trim(), more) : ACTION_WORDS.bell;
+	}
 	return kind ? NOTICE_TEXT[kind]() : t("Stopped with an error");
 };
 
@@ -172,7 +219,11 @@ export const nowRows = (
 			unread: true,
 			reason: item.reason,
 			dismissible,
-			stays: dismissible ? undefined : STAYS[item.reason]?.(),
+			stays: dismissible
+				? undefined
+				: noticeKindOf(view, item) === "action"
+					? ACTION_WORDS.stays
+					: STAYS[item.reason]?.(),
 			gone: false,
 		};
 	});
@@ -228,14 +279,17 @@ export const earlierRows = (
 			key: `${notice.device}-${notice.id}`,
 			agent: notice.agent,
 			title: notice.title,
-			place: placeOf(view, notice.project, notice.device),
-			what: notice.summary || NOTICE_TEXT[notice.kind](),
+			// A restart names its device in its title already.
+			place: notice.kind === "restart" ? "" : placeOf(view, notice.project, notice.device),
+			what: noticeText(notice),
 			at: notice.at,
 			unread: notice.read_at === null,
 			dismissible: false,
 			stays: waits(notice) ? t("Still waiting on you in the agent") : undefined,
 			gone: notice.agent !== null && !view.tables.agent.has(notice.agent),
 			kind: notice.kind,
+			device: notice.device,
+			restart: notice.restart ?? null,
 		}));
 };
 

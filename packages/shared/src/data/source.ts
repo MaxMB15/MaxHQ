@@ -522,12 +522,16 @@ export type DataSource = HelperCalls & {
 	readonly findInTimeline: (agent: AgentId, query: string, at: FindAt) => Promise<TimelineFind>;
 	/**
 	 * Answers an approval or a question. `refs` are the pills in what you
-	 * typed, which go only to a maxd that takes them.
+	 * typed, which go only to a maxd that takes them. `agent` is the one
+	 * whose card it is, so an answer to a request that's no longer open,
+	 * as Done anyway on an action that went with its fallback, still finds
+	 * its device.
 	 */
 	readonly answer: (
 		event: AttentionId,
 		answer: AttentionAnswer,
-		refs?: readonly InlineRef[]
+		refs?: readonly InlineRef[],
+		agent?: AgentId
 	) => Promise<ActionResult>;
 	/**
 	 * Puts an open action off until a time, brings it back, or makes an

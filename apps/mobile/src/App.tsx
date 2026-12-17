@@ -30,6 +30,7 @@ import { ChangedFileScreen, ChangesScreen } from "./features/changes";
 import { DeviceScreen } from "./features/devices/DeviceScreen";
 import { DevicesScreen } from "./features/devices/DevicesScreen";
 import { LicensesScreen } from "./features/devices/LicensesScreen";
+import { RestartScreen } from "./features/inbox/RestartScreen";
 import { DiagramRenderer } from "./features/diagrams/DiagramRenderer";
 import { InboxScreen } from "./features/inbox/InboxScreen";
 import { KeepComputerWording } from "./features/macs/useMacs";
@@ -132,6 +133,7 @@ const linking: LinkingOptions<Screens> = {
 			File: { path: "file/:agent", parse: { line: Number } },
 			Device: "device/:link",
 			Licenses: "licenses/:device",
+			Restart: "restart/:device",
 			NewWorkspace: "new-workspace/:device",
 			Lease: "lease/:device/:lease",
 			Pulls: "pulls",
@@ -258,6 +260,11 @@ export const App = () => {
 						<Stack.Screen
 							name="Licenses"
 							component={LicensesScreen}
+							options={{ presentation: "modal" }}
+						/>
+						<Stack.Screen
+							name="Restart"
+							component={RestartScreen}
 							options={{ presentation: "modal" }}
 						/>
 						<Stack.Screen

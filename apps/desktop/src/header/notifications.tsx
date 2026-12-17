@@ -44,6 +44,8 @@ import { openRunGates } from "@maxhq/shared/run-gates/gates";
 import { runGateOfRow, runGateRows } from "@maxhq/shared/run-gates/rows";
 import { formatAgoShort } from "@maxhq/shared/status/format";
 import { showRunGate } from "@/sidebar/run-gate-store";
+import { restartOf, restartOfNotice } from "@maxhq/shared/notices/restart";
+import { showRestart } from "./restart-list";
 
 /** What the bell's screen reader label says, with no count while the badge is off. */
 export const bellLabel = (count: number | null): string => {
@@ -106,7 +108,7 @@ const Row = ({
 				{formatAgoShort(row.at, now)}
 			</span>
 			<span className="col-start-2 col-end-4 truncate text-[11.5px] text-secondary-foreground">
-				{row.place} · {row.what}
+				{row.place ? `${row.place} · ${row.what}` : row.what}
 			</span>
 			{row.stays || row.gone ? (
 				<span className="col-start-2 col-end-4 text-[11px] text-muted-foreground">
@@ -201,6 +203,15 @@ export const NotificationBell = () => {
 		const gate = runGateOfRow(row);
 		if (gate !== null) {
 			showRunGate(services, gate);
+			return;
+		}
+		if (row.kind === "restart" && row.device) {
+			// A restart's notice opens the list of the agents it cut off, as
+			// its notification does.
+			const shown =
+				restartOfNotice({ device: row.device, kind: row.kind, restart: row.restart }) ??
+				restartOf(view, row.device);
+			if (shown) showRestart(services, shown);
 			return;
 		}
 		if (row.kind === "run_gate") {

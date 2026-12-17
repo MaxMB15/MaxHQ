@@ -894,6 +894,7 @@ fn client_hello(role: ClientRole) -> ClientMessage {
         },
         client_id: raw_client(),
         role,
+        device_name: None,
     })
 }
 

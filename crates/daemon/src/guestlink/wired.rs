@@ -257,6 +257,7 @@ impl Client {
                 },
                 client_id,
                 role: ClientRole::App,
+                device_name: None,
             }))
             .await;
         let ServerMessage::Hello(hello) = client.message().await else {

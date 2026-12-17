@@ -311,8 +311,8 @@ impl Manager {
     }
 
     /// Whether an agent's CLI has something to do: a turn, a message on
-    /// its way, a question for you, a session with nothing to resume yet,
-    /// or work only the CLI holds.
+    /// its way, a question for you, a session in a container that may
+    /// have nothing to resume, or work only the CLI holds.
     pub(super) fn in_use(&self, lead: AgentId, session: SessionId) -> bool {
         let (Some(held), Some(hold)) = (self.held.get(&lead), self.holds.get(&session)) else {
             return true;
@@ -326,7 +326,11 @@ impl Manager {
         // An app-server's other threads have their own actions in flight,
         // which its driver tells apart.
         let in_flight = held.own_process() && self.routed.values().any(|routed| *routed == session);
-        let resumable = held.vendor() != Vendor::Claude || self.has_transcript(lead);
+        // A Claude session nobody sent a message starts fresh next time, so
+        // it can go too. Only one whose file can't be read stays, since its
+        // CLI would resume a session that may hold nothing.
+        let resumable = held.vendor() != Vendor::Claude
+            || self.claude_session(lead) != super::unprompted::ClaudeSession::Unknown;
         self.mid_turn(lead)
             || held
                 .queued

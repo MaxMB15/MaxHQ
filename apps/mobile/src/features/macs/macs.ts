@@ -185,7 +185,10 @@ export const macSegments = (
 	const count = (mac: PairedMac | undefined) => {
 		if (mac) counts.set(mac.keeper, (counts.get(mac.keeper) ?? 0) + 1);
 	};
-	for (const { agent } of needsYou(view)) count(macOfAgent(view, places, agent));
+	// Each agent counts once, though a question and an action of its both
+	// wait, as the badge counts it.
+	const waiting = new Map(needsYou(view).map(({ agent }) => [agent.id, agent]));
+	for (const agent of waiting.values()) count(macOfAgent(view, places, agent));
 	for (const card of openAdmissions(view)) count(macOfDevice(view, places, card.device));
 	const short = shortNames(macs);
 	return switchGroups(macs).map((mac) => ({

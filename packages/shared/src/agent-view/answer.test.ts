@@ -11,6 +11,8 @@ import {
 	failureOf,
 	isDeny,
 	isLate,
+	lateOf,
+	lateText,
 	mainAnswer,
 	plainChoices,
 	questionsAnswer,
@@ -23,6 +25,27 @@ describe("isLate", () => {
 	it("knows an answer another one beat", () => {
 		expect(isLate(refused("Someone else answered first"))).toBe(true);
 		expect(isLate(refused("The device no longer has this request"))).toBe(true);
+	});
+
+	it("knows one the app says got answered elsewhere, and says where and when", () => {
+		const elsewhere = {
+			status: "ok",
+			data: { status: "answered_elsewhere", at: 1_000, on: "iPhone" },
+		} as const;
+		expect(isLate(elsewhere)).toBe(true);
+		const late = lateOf(elsewhere);
+		expect(late).toEqual({ state: "late", at: 1_000, on: "iPhone" });
+		expect(lateText(late, 1_000 + 2 * 60_000)).toBe("Answered on iPhone, 2 min ago");
+		// A device that couldn't name it still says when.
+		const unnamed = lateOf({
+			status: "ok",
+			data: { status: "answered_elsewhere", at: 1_000 },
+		});
+		expect(lateText(unnamed, 1_000 + 2 * 60_000)).toBe("Answered on another device, 2 min ago");
+		// An older refusal says neither.
+		expect(lateText(lateOf(refused("Someone else answered first")), 1_000)).toBe(
+			"Already answered."
+		);
 	});
 
 	it("leaves other refusals and successes as they are", () => {

@@ -727,6 +727,10 @@ struct Script {
     fork_fails: Option<String>,
     /// Sessions some other terminal still runs.
     elsewhere: HashSet<String>,
+    /// What the CLI's files say of each Claude session a test named. One
+    /// it didn't can't be read, as in a container, so it resumes and its
+    /// CLI stays, as every agent in a test did before files were read.
+    claude_files: HashMap<String, super::unprompted::ClaudeSession>,
     /// Each agent a driver was handed as stored: its ID, start and last
     /// activity.
     met: Vec<(AgentId, Timestamp, Timestamp)>,
@@ -850,6 +854,14 @@ impl FakeVendors {
         items.truncate(last);
         state.histories.insert(fork.copy.clone(), items);
         Ok(())
+    }
+
+    /// Says what the CLI's own files hold of a Claude session: no file
+    /// for one nobody sent a message, or one with no conversation.
+    pub fn claude_files(&self, session: &str, holds: super::unprompted::ClaudeSession) {
+        lock(&self.state)
+            .claude_files
+            .insert(session.to_owned(), holds);
     }
 
     /// Marks a session as running in another terminal, or not.
@@ -979,6 +991,12 @@ impl Vendors for FakeVendors {
 
     fn can_continue(&self, _vendor: Vendor, _config_dir: &Path, session: &str) -> bool {
         !lock(&self.state).elsewhere.contains(session)
+    }
+
+    fn claude_file(&self, _config_dir: &Path, session: &str) -> super::unprompted::ClaudeSession {
+        let state = lock(&self.state);
+        (state.claude_files.get(session).copied())
+            .unwrap_or(super::unprompted::ClaudeSession::Unknown)
     }
 
     /// Tests stand in a `sleep` they start for the terminal's CLI.

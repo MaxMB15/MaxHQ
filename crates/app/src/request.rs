@@ -324,6 +324,11 @@ pub enum Request {
         answer: AttentionAnswer,
         #[serde(default)]
         refs: Vec<InlineRef>,
+        /// The agent whose card it is, so an answer to a request that's no
+        /// longer open, as Done anyway on an action, still finds its
+        /// device.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<AgentId>,
     },
     /// Puts an open action off until a time, brings it back, or makes an
     /// optional one required, on the device of the agent that asked. None
@@ -2301,7 +2306,8 @@ impl<C: Connector> App<C> {
                 event,
                 answer,
                 refs,
-            } => Response::Answer(devices.answer(event, answer, refs).await?),
+                agent,
+            } => Response::Answer(devices.answer(event, answer, refs, agent).await?),
             Request::ActionLater { event, change } => {
                 let action = ClientMessage::ActionLater {
                     key: IdempotencyKey::generate(),

@@ -19,6 +19,13 @@ describe("pushOpens", () => {
 		expect(pushOpens(target("run-gate:gate-1"))).toEqual({ screen: "Inbox", gate: "gate-1" });
 	});
 
+	it("opens the list of the agents a device's restart cut off", () => {
+		expect(pushOpens(target("restart:device-1"))).toEqual({
+			screen: "Restart",
+			device: "device-1",
+		});
+	});
+
 	it("opens Usage for an account, and the agent at its prompt otherwise", () => {
 		expect(pushOpens(target("account:acct-1"))).toEqual({ screen: "Usage" });
 		expect(pushOpens(target("agent-1", "e-1"))).toEqual({

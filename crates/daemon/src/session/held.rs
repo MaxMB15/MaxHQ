@@ -679,6 +679,9 @@ pub struct Viewer {
     pub person: bool,
     /// The phone it comes from, if one.
     pub phone: Option<PhoneId>,
+    /// What the app's computer is called, as its hello said. A phone's
+    /// name comes from its pairing instead.
+    pub name: Option<String>,
     /// Its messages. The line holds only so many, so a client that stops
     /// reading falls behind.
     pub tx: mpsc::Sender<ServerMessage>,
@@ -713,6 +716,7 @@ impl Viewer {
             by,
             person,
             phone,
+            name: None,
             tx,
             open: HashMap::new(),
             watching: None,

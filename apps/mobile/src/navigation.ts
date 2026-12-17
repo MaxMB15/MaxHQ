@@ -40,6 +40,8 @@ export type Screens = {
 	Device: { readonly link: LinkId };
 	/** The licenses a device waits on, to read and accept. */
 	Licenses: { readonly device: DeviceId };
+	/** The agents a restart of a device cut off, which its push opens. */
+	Restart: { readonly device: DeviceId };
 	/** The form that makes a workspace on a device. */
 	NewWorkspace: { readonly device: DeviceId };
 	/** A test machine an agent leases: what it is, its screen, and End lease. */

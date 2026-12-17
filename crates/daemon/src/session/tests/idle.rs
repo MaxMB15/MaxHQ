@@ -10,6 +10,7 @@ use tokio::sync::broadcast;
 
 use super::*;
 use crate::session::holders::Credentials as _;
+use crate::session::unprompted::ClaudeSession;
 
 /// Sets how long an agent stays idle before its CLI stops, with 0 for
 /// never.
@@ -419,11 +420,73 @@ async fn a_timeline_nobody_opens_for_two_looks_forgets_its_events() {
 }
 
 #[tokio::test]
-async fn a_session_with_nothing_to_resume_keeps_its_cli() {
+async fn a_session_nobody_sent_a_message_lets_its_cli_go_and_starts_fresh() {
     let mut h = Harness::new();
     release_after(&mut h, 15).await;
+    let (agent, session) = h.start_claude(None).await;
+    let (uuid, _) = h.vendors.launches()[0];
+    // The CLI wrote no file, since nobody sent it a message.
+    h.vendors
+        .claude_files(&uuid.to_string(), ClaudeSession::Unstarted);
+    stops(&h, session, 16).await;
+
+    // The next message starts the same session fresh, as `--resume` of it
+    // would exit at once.
+    assert_eq!(h.send(agent, "hello").await, ActionOutcome::Done);
+    let next = h.holders.last();
+    assert_ne!(next, session);
+    assert_eq!(h.vendors.launches().last().copied(), Some((uuid, false)));
+    eventually("the message", || h.sent(next) == ["hello"]).await;
+    assert!(!matches!(h.agent(agent).activity, Activity::Error { .. }));
+}
+
+#[tokio::test]
+async fn a_session_whose_file_holds_no_conversation_starts_under_a_new_id() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    let (agent, session) = h.start_claude(None).await;
+    let (uuid, _) = h.vendors.launches()[0];
+    h.vendors
+        .claude_files(&uuid.to_string(), ClaudeSession::Empty);
+    stops(&h, session, 16).await;
+
+    assert_eq!(h.send(agent, "hello").await, ActionOutcome::Done);
+    let (fresh, resume) = h.vendors.launches().last().copied().unwrap();
+    assert!(!resume);
+    assert_ne!(
+        fresh, uuid,
+        "the CLI won't start a session whose file is there"
+    );
+    assert_eq!(h.stored(agent).vendor_session, fresh.to_string());
+}
+
+#[tokio::test]
+async fn a_session_whose_file_cant_be_read_keeps_its_cli() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    // As in a container: no message in the timeline, and no file to read,
+    // so `--resume` might find nothing and the CLI stays.
     let (_, session) = h.start_claude(None).await;
-    still_runs(&h, session, 60, "--resume would find nothing").await;
+    let (uuid, _) = h.vendors.launches()[0];
+    h.vendors
+        .claude_files(&uuid.to_string(), ClaudeSession::Unknown);
+    still_runs(&h, session, 60, "--resume might find nothing").await;
+}
+
+#[tokio::test]
+async fn a_conversation_only_the_clis_own_file_holds_resumes() {
+    let mut h = Harness::new();
+    release_after(&mut h, 15).await;
+    // The timeline shows no message, as one this run didn't load, but the
+    // CLI's file holds the conversation.
+    let (agent, session) = h.start_claude(None).await;
+    let (uuid, _) = h.vendors.launches()[0];
+    h.vendors
+        .claude_files(&uuid.to_string(), ClaudeSession::Started);
+    stops(&h, session, 16).await;
+
+    assert_eq!(h.send(agent, "go on").await, ActionOutcome::Done);
+    assert_eq!(h.vendors.launches().last().copied(), Some((uuid, true)));
 }
 
 #[tokio::test]

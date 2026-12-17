@@ -15,8 +15,10 @@ use maxhq_core::store::Store;
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
 use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::message::{
-    ActionOutcome, ACTIONS_SINCE, RESET_NOTICE_SINCE, RUN_GATES_SINCE, STATUSES_SINCE,
+    ActionOutcome, ACTIONS_SINCE, RESET_NOTICE_SINCE, RESTART_NOTICES_SINCE, RUN_GATES_SINCE,
+    STATUSES_SINCE,
 };
+use maxhq_protocol::model::DeviceRestart;
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
@@ -44,6 +46,9 @@ struct Record {
     title: String,
     project: Option<String>,
     summary: Option<String>,
+    /// The agents a restart cut off, for a restart's notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restart: Option<DeviceRestart>,
 }
 
 /// A notice before it has a row.
@@ -73,6 +78,7 @@ impl Raised {
                 title: show_hidden(&maxhq_core::notify::title(agent)),
                 project: project.map(|name| show_hidden(&name)),
                 summary: summary.map(|summary| show_hidden(summary.trim())),
+                restart: None,
             },
         }
     }
@@ -88,6 +94,7 @@ impl Raised {
                 title: show_hidden(&title),
                 project: None,
                 summary: Some(show_hidden(&summary)),
+                restart: None,
             },
         }
     }
@@ -103,9 +110,40 @@ impl Raised {
                 title,
                 project: None,
                 summary: None,
+                restart: None,
             },
         }
     }
+
+    /// The notice for the agents a restart of the device called `title`
+    /// cut off, which `restart` lists and `summary` sums up.
+    pub fn restart(title: &str, summary: String, restart: DeviceRestart) -> Self {
+        Self {
+            agent: None,
+            at: restart.at,
+            record: Record {
+                kind: NoticeKind::Restart,
+                title: show_hidden(title),
+                project: None,
+                summary: Some(show_hidden(&summary)),
+                restart: Some(restart),
+            },
+        }
+    }
+}
+
+/// Keeps a restart's notice in place of any earlier one for the same boot,
+/// as agents slow to come back make a later report that names the earlier
+/// ones too, so the log holds one notice for each restart.
+pub(crate) fn record_restart(conn: &Connection, raised: &Raised) -> rusqlite::Result<()> {
+    if let Some(restart) = &raised.record.restart {
+        conn.execute(
+            "DELETE FROM notices WHERE json_extract(record, '$.kind') = 'restart' \
+             AND json_extract(record, '$.restart.boot_id') = ?1",
+            params![restart.boot_id.0],
+        )?;
+    }
+    record(conn, raised)
 }
 
 /// Keeps a notice, then drops the oldest past [`NOTICES_KEPT`]. One about
@@ -154,6 +192,9 @@ fn page(
     if protocol < RUN_GATES_SINCE {
         hidden.push("json_extract(record, '$.kind') IS NOT 'run_gate'");
     }
+    if protocol < RESTART_NOTICES_SINCE {
+        hidden.push("json_extract(record, '$.kind') IS NOT 'restart'");
+    }
     let only = match hidden.is_empty() {
         true => String::new(),
         false => format!(" WHERE {}", hidden.join(" AND ")),
@@ -196,6 +237,7 @@ fn page(
             summary: record.summary,
             at: time(at),
             read_at: read_at.map(time),
+            restart: record.restart,
         });
     }
     Ok(NoticePage {
@@ -402,6 +444,7 @@ impl Log {
                         title: show_hidden(&maxhq_core::notify::title(agent)),
                         project: project_name(agent, &self.store).map(|name| show_hidden(&name)),
                         summary,
+                        restart: None,
                     },
                 })
             })

@@ -130,6 +130,14 @@ pub struct ClientHello {
     /// What kind of client connects. Left out, it's the app.
     #[serde(default)]
     pub role: ClientRole,
+    /// What the computer the client runs on is called, as its system names
+    /// it, such as "studio-mac", so a card on another screen can say an
+    /// answer came from there. A phone leaves it out, since the device
+    /// knows its name from its pairing, and so does a client from before
+    /// [`ANSWERED_ON_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub device_name: Option<String>,
 }
 
 /// The first message `maxd` sends.
@@ -3889,6 +3897,22 @@ pub const WORKTREES_SINCE: u32 = 98;
 /// the app then shows nothing about it.
 pub const MAC_SERVICE_SINCE: u32 = 99;
 
+/// The protocol version whose `maxd` names where an answer that got there
+/// first came from, in [`crate::attention::AnswerOutcome::AlreadyAnswered`]
+/// and [`crate::actions::ActionEnd::on`], from the phone it knows or the
+/// [`ClientHello::device_name`] the app gives. An older `maxd` leaves both
+/// out, and a card says only that another device answered. Since protocol
+/// 100.
+pub const ANSWERED_ON_SINCE: u32 = 100;
+
+/// The protocol version whose `maxd` logs the one notice a restart of its
+/// device makes for the agents it cut off, as
+/// [`crate::notices::NoticeKind::Restart`] with its
+/// [`crate::notices::Notice::restart`], and names the device in that push's
+/// target, so a tap opens the list of them. An older client gets no such
+/// notice from the log. Since protocol 100.
+pub const RESTART_NOTICES_SINCE: u32 = 100;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -3964,6 +3988,18 @@ pub enum ActionOutcome {
     Refused {
         /// Why, for a person to read.
         reason: String,
+    },
+    /// Another answer to the same request got there first. The app tells
+    /// its views this for [`crate::attention::AnswerOutcome::AlreadyAnswered`],
+    /// so a card can say where and when; `maxd` never sends it. Since
+    /// [`ANSWERED_ON_SINCE`].
+    AnsweredElsewhere {
+        /// When the first answer arrived.
+        at: Timestamp,
+        /// What it came from, such as "iPhone", when `maxd` could name it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        on: Option<String>,
     },
     /// `maxd` has no agent with that ID.
     UnknownAgent,
@@ -8223,6 +8259,7 @@ mod tests {
             outcome: AnswerOutcome::AlreadyAnswered {
                 answered_at: crate::time::Timestamp(1_761_350_400_000),
                 answered_by: "0199a7c2-0000-7000-8000-00000000000b".parse().unwrap(),
+                answered_on: None,
             },
         };
         assert_eq!(
@@ -8237,5 +8274,64 @@ mod tests {
                 },
             })
         );
+    }
+
+    #[test]
+    fn a_losing_answer_names_where_the_first_came_from_and_an_older_one_reads() {
+        let named = AnswerOutcome::AlreadyAnswered {
+            answered_at: crate::time::Timestamp(5),
+            answered_by: "0199a7c2-0000-7000-8000-00000000000b".parse().unwrap(),
+            answered_on: Some("iPhone".into()),
+        };
+        let wire = json!({
+            "status": "already_answered",
+            "answered_at": 5,
+            "answered_by": "0199a7c2-0000-7000-8000-00000000000b",
+            "answered_on": "iPhone",
+        });
+        assert_eq!(serde_json::to_value(&named).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<AnswerOutcome>(wire).unwrap(),
+            named
+        );
+        // An older `maxd` leaves the name out.
+        let older: AnswerOutcome = serde_json::from_value(json!({
+            "status": "already_answered",
+            "answered_at": 5,
+            "answered_by": "0199a7c2-0000-7000-8000-00000000000b",
+        }))
+        .unwrap();
+        assert!(matches!(
+            older,
+            AnswerOutcome::AlreadyAnswered {
+                answered_on: None,
+                ..
+            }
+        ));
+        let late = ActionOutcome::AnsweredElsewhere {
+            at: crate::time::Timestamp(5),
+            on: Some("iPhone".into()),
+        };
+        let wire = json!({"status": "answered_elsewhere", "at": 5, "on": "iPhone"});
+        assert_eq!(serde_json::to_value(&late).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<ActionOutcome>(wire).unwrap(), late);
+    }
+
+    #[test]
+    fn a_hello_names_the_computer_and_an_older_one_reads_without() {
+        let older: ClientHello = serde_json::from_value(json!({
+            "protocol": {"current": 94, "oldest": 20},
+            "client": {"name": "maxhq-desktop", "version": "0.1.12"},
+            "client_id": "0199a7c2-0000-7000-8000-00000000000b",
+        }))
+        .unwrap();
+        assert_eq!(older.device_name, None);
+        let named = ClientHello {
+            device_name: Some("studio-mac".into()),
+            ..older
+        };
+        let wire = serde_json::to_value(&named).unwrap();
+        assert_eq!(wire["device_name"], json!("studio-mac"));
+        assert_eq!(serde_json::from_value::<ClientHello>(wire).unwrap(), named);
     }
 }

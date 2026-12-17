@@ -1209,6 +1209,13 @@
             "null"
           ]
         },
+        "on": {
+          "description": "What that client runs on, as you named it: a phone's name, or the\ncomputer the app runs on, so a card can say \"Done on iPhone\". None\nwhen no answer ended it, `maxd` couldn't name the client, or a\n`maxd` from before [`crate::message::ANSWERED_ON_SINCE`] ended it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reason": {
           "description": "Why it was withdrawn, such as \"the agent stopped\".",
           "type": [
@@ -1361,6 +1368,31 @@
           "required": [
             "status",
             "reason"
+          ]
+        },
+        {
+          "description": "Another answer to the same request got there first. The app tells\nits views this for [`crate::attention::AnswerOutcome::AlreadyAnswered`],\nso a card can say where and when; `maxd` never sends it. Since\n[`ANSWERED_ON_SINCE`].",
+          "type": "object",
+          "properties": {
+            "at": {
+              "description": "When the first answer arrived.",
+              "$ref": "#/$defs/Timestamp"
+            },
+            "on": {
+              "description": "What it came from, such as \"iPhone\", when `maxd` could name it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "const": "answered_elsewhere"
+            }
+          },
+          "required": [
+            "status",
+            "at"
           ]
         },
         {
@@ -4917,6 +4949,13 @@
             "answered_by": {
               "description": "The client that sent it.",
               "$ref": "#/$defs/ClientId"
+            },
+            "answered_on": {
+              "description": "What that client runs on, as you named it: a phone's name, or\nthe computer the app runs on, so a card can say \"Done on\niPhone\". None for an answer from the agent's own terminal, or\nfrom a client `maxd` couldn't name, and from a `maxd` before\n[`crate::message::ANSWERED_ON_SINCE`].",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "status": {
               "type": "string",
@@ -16053,6 +16092,17 @@
             }
           ]
         },
+        "restart": {
+          "description": "The agents a restart cut off, for a [`NoticeKind::Restart`], so its\nrow opens the list of them. None for any other notice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceRestart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "summary": {
           "description": "What the prompt said, for a prompt that said something.",
           "type": [
@@ -16140,6 +16190,11 @@
           "description": "A forge's run waits on your review. It's about no agent: the title\nnames the repository and the summary the run and its environment.\nSince [`crate::message::RUN_GATES_SINCE`]; an older client gets none\nfrom the log.",
           "type": "string",
           "const": "run_gate"
+        },
+        {
+          "description": "A restart of the device cut agents off: the ones that were working,\nor waiting on you, when it went down. It's about no agent: the title\nnames the device, the summary says what became of them, and\n[`Notice::restart`] lists them. Since\n[`crate::message::RESTART_NOTICES_SINCE`]; an older client gets none\nfrom the log.",
+          "type": "string",
+          "const": "restart"
         }
       ]
     },

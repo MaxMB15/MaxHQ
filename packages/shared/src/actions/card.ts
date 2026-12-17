@@ -111,8 +111,9 @@ export const endedDetail = (end: ActionEnd): string | null => {
 
 /**
  * What a card says when your answer came after another's, such as "Done
- * on another device, 2 min ago", from how the action ended. Null before
- * its end arrives.
+ * on iPhone, 2 min ago", from how the action ended, naming what the
+ * first answer came from when its device said. Null before its end
+ * arrives.
  */
 export const answeredElsewhereText = (
 	end: ActionEnd | null | undefined,
@@ -120,6 +121,11 @@ export const answeredElsewhereText = (
 ): string | null => {
 	if (!end) return null;
 	const ago = formatAgo(end.at, now);
+	const device = end.on?.trim();
+	if (device)
+		return end.state === "done"
+			? t("Done on {{device}}, {{ago}}", { device, ago })
+			: t("Answered on {{device}}, {{ago}}", { device, ago });
 	return end.state === "done"
 		? t("Done on another device, {{ago}}", { ago })
 		: t("Answered on another device, {{ago}}", { ago });

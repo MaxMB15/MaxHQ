@@ -23,7 +23,9 @@
 //! account's banked resets expires, and the app shows that notice too.
 //!
 //! A device names the agents its restart cut off, the ones that were working
-//! or waiting on you, and they get one notification between them.
+//! or waiting on you, and they get one notification between them, whose
+//! click opens the list of them. It shows once, even when the app itself
+//! starts again soon after: the app remembers the reports it showed.
 //!
 //! An action an agent asked you to do alerts by its own clock, which its
 //! device keeps: once when it's asked and once for each reminder, while
@@ -206,6 +208,16 @@ impl Panes {
     }
 }
 
+/// Remembers which restart reports the app put on screen, across its own
+/// runs, so one it showed isn't shown again when the app starts again
+/// while the report is still fresh.
+pub trait RestartsShown: Send {
+    /// Whether the report whose notification has this ID showed before.
+    fn shown(&self, id: &str) -> bool;
+    /// Notes that it showed.
+    fn note(&self, id: &str);
+}
+
 /// Decides which notifications to show and clear as the view changes.
 pub struct Notifier {
     sender: Box<dyn NotificationSender>,
@@ -220,6 +232,9 @@ pub struct Notifier {
     resets: HashMap<AccountId, Option<ResetNotice>>,
     /// The last restart report each device the app could see had.
     restarts: HashMap<DeviceId, Option<DeviceRestart>>,
+    /// The restart reports earlier runs of the app showed, when it keeps
+    /// them.
+    restarts_shown: Option<Box<dyn RestartsShown>>,
     /// When each agent's newest update the app could see came, if it has
     /// one, and when the last one that alerted came.
     updates: HashMap<AgentId, (Option<Timestamp>, Option<Timestamp>)>,
@@ -250,6 +265,7 @@ impl Notifier {
             shown: BTreeMap::new(),
             resets: HashMap::new(),
             restarts: HashMap::new(),
+            restarts_shown: None,
             updates: HashMap::new(),
             limited: HashSet::new(),
             actions: HashMap::new(),
@@ -257,6 +273,13 @@ impl Notifier {
             gates: HashSet::new(),
             gate_devices: HashSet::new(),
         }
+    }
+
+    /// Keeps the restart reports it shows in `shown`, and shows none that
+    /// an earlier run showed, so starting the app again soon after a
+    /// device restarted doesn't show its report twice.
+    pub fn remember_restarts(&mut self, shown: Box<dyn RestartsShown>) {
+        self.restarts_shown = Some(shown);
     }
 
     /// Shows and clears notifications for a change to the view. `store` is
@@ -515,21 +538,33 @@ impl Notifier {
 
     /// Shows the one notification for the agents a device's restart cut
     /// off, when the device names them anew. A report the device already
-    /// had when the app first saw it shows only while it's fresh: the app
-    /// starts with the Mac, often just before the Mac's `maxd` makes one,
-    /// but one from long ago went while the app wasn't looking.
+    /// had when the app first saw it shows only while it's fresh, and only
+    /// if no earlier run of the app showed it: the app starts with the
+    /// Mac, often just before the Mac's `maxd` makes one, but one from long
+    /// ago went while the app wasn't looking, and one the app showed before
+    /// you quit and opened it again went already.
     fn device(&mut self, device: &Device) {
         let now = device.restart.clone();
         let was = self.restarts.insert(device.id, now.clone());
         let Some(restart) = now else {
             return;
         };
+        let Some(notification) = restart_notice(device, &restart) else {
+            return;
+        };
         let new = match was {
             Some(was) => was.as_ref() != Some(&restart),
-            None => Timestamp::now().0.saturating_sub(restart.at.0) <= RESTART_FRESH,
+            None => {
+                Timestamp::now().0.saturating_sub(restart.at.0) <= RESTART_FRESH
+                    && !(self.restarts_shown.as_ref())
+                        .is_some_and(|shown| shown.shown(&notification.id))
+            }
         };
-        if new && let Some(notification) = restart_notice(device, &restart) {
+        if new {
             self.sender.notice(&notification, PushKind::Error);
+            if let Some(shown) = &self.restarts_shown {
+                shown.note(&notification.id);
+            }
         }
     }
 
@@ -768,14 +803,29 @@ pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
     }
 }
 
+/// What stands for a device's restart where a notification names an agent:
+/// an ID no agent has, the device's own, so a click can tell it's about the
+/// restart and open the list of the agents it cut off.
+pub fn restart_agent(device: DeviceId) -> AgentId {
+    AgentId(device.0)
+}
+
+/// What a push about a device's restart names where an agent's ID would
+/// be, so a tap on the phone opens the list of the agents it cut off.
+pub fn restart_target(device: DeviceId) -> String {
+    format!("restart:{device}")
+}
+
 /// The one notification for the agents `restart` names, which were
 /// working or waiting on you when `device` restarted, or none when it names
-/// none. A click opens one that waits for you, else one that carries on.
+/// none. A click opens the list of them, which [`restart_agent`] names.
 pub fn restart_notice(device: &Device, restart: &DeviceRestart) -> Option<Notification> {
-    let agent = *restart.stopped.first().or(restart.resumed.first())?;
+    if restart.stopped.is_empty() && restart.resumed.is_empty() {
+        return None;
+    }
     Some(Notification {
         id: format!("restart:{}:{}", device.id, restart.boot_id.0),
-        agent,
+        agent: restart_agent(device.id),
         title: show_hidden(&device.name),
         subtitle: None,
         body: restart_body(restart.resumed.len(), restart.stopped.len()),
@@ -1827,7 +1877,7 @@ mod tests {
             shown,
             [Sent::Deliver(Notification {
                 id: format!("restart:{}:b2", DeviceId::derive("nl")),
-                agent: AgentId::derive("a"),
+                agent: restart_agent(DeviceId::derive("nl")),
                 title: "devbox".into(),
                 subtitle: None,
                 body: "Restarted while 2 agents were busy. 1 waits for you.".into(),
@@ -1865,6 +1915,66 @@ mod tests {
         let mut h = harness();
         h.apply(vec![restarted(Some(report(&["a"], &[])))]);
         assert_eq!(h.sender.delivered().len(), 1);
+    }
+
+    /// A memory of shown restart reports that lasts across harnesses, as
+    /// the app's file lasts across its runs.
+    #[derive(Clone, Default)]
+    struct Shown(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl RestartsShown for Shown {
+        fn shown(&self, id: &str) -> bool {
+            self.0.lock().unwrap().iter().any(|kept| kept == id)
+        }
+
+        fn note(&self, id: &str) {
+            self.0.lock().unwrap().push(id.to_owned());
+        }
+    }
+
+    #[test]
+    fn an_app_started_again_soon_after_a_restart_doesnt_show_its_report_twice() {
+        let shown = Shown::default();
+        let mut h = harness();
+        h.notifier.remember_restarts(Box::new(shown.clone()));
+        h.apply(vec![restarted(Some(report(&["a"], &["b"])))]);
+        assert_eq!(h.sender.delivered().len(), 1);
+        assert_eq!(
+            *shown.0.lock().unwrap(),
+            [format!("restart:{}:b2", DeviceId::derive("nl"))]
+        );
+
+        // You quit the app and open it again a minute later: the same
+        // fresh report shows nothing.
+        let mut h = harness();
+        h.notifier.remember_restarts(Box::new(shown.clone()));
+        h.apply(vec![restarted(Some(report(&["a"], &["b"])))]);
+        assert!(h.sender.delivered().is_empty());
+
+        // A later restart of the device is a new report, which shows.
+        let next = DeviceRestart {
+            boot_id: BootId("b3".into()),
+            ..report(&["a"], &[])
+        };
+        h.apply(vec![restarted(Some(next))]);
+        assert_eq!(
+            h.sender.delivered(),
+            [format!("restart:{}:b3", DeviceId::derive("nl"))]
+        );
+    }
+
+    #[test]
+    fn a_restart_notice_names_the_device_for_its_click_and_push() {
+        let Change::Upsert {
+            value: Entity::Device(device),
+        } = restarted(None)
+        else {
+            unreachable!("the device is an upsert");
+        };
+        let notice = restart_notice(&device, &report(&["a"], &[])).unwrap();
+        assert_eq!(notice.agent, restart_agent(device.id));
+        assert_eq!(notice.agent.0, device.id.0);
+        assert_eq!(restart_target(device.id), format!("restart:{}", device.id));
     }
 
     #[test]
