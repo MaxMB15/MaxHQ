@@ -11,6 +11,13 @@
 /** The network the phone is on, as the phone's core takes it. */
 export type PhoneNetwork = "wifi" | "cellular" | "none";
 
+/**
+ * Whether iOS lets MaxHQ reach addresses on the phone's local network, as
+ * the app's network module finds it. Unknown where nothing can tell, such
+ * as on Android or a build from before the module.
+ */
+export type LocalNetworkAccess = "allowed" | "denied" | "unknown";
+
 /** The parts of NetInfo's state read here. */
 export type NetState = { readonly type: string; readonly isConnected: boolean | null };
 

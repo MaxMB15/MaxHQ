@@ -1624,6 +1624,13 @@ pub struct DeviceSettings {
     /// and gives only Claude Code and Cursor the part on visuals.
     #[serde(default = "yes")]
     pub agent_guidance: bool,
+    /// How long and how many of the addresses this device's network
+    /// access stopped listing the phones' books keep. The Mac that writes
+    /// the books reads it. A `maxd` from before
+    /// [`crate::message::REMEMBERED_ADDRESSES_SINCE`] leaves it out, which
+    /// reads as the defaults: 30 days and 8 addresses.
+    #[serde(default)]
+    pub remembered_addresses: crate::netaccess::RememberedAddresses,
 }
 
 impl DeviceSettings {
@@ -1675,6 +1682,7 @@ impl DeviceSettings {
             workflow_quiet_minutes,
             worktrees,
             agent_guidance,
+            remembered_addresses,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1872,6 +1880,11 @@ impl DeviceSettings {
                 value: *agent_guidance,
             });
         }
+        if differs(&|old| old.remembered_addresses == *remembered_addresses) {
+            changes.push(Change::RememberedAddresses {
+                value: *remembered_addresses,
+            });
+        }
         changes
     }
 
@@ -1924,6 +1937,9 @@ impl DeviceSettings {
             }
             DeviceSettingChange::Worktrees { value } => self.worktrees = value,
             DeviceSettingChange::AgentGuidance { value } => self.agent_guidance = value,
+            DeviceSettingChange::RememberedAddresses { value } => {
+                self.remembered_addresses = value;
+            }
         }
     }
 
@@ -1938,6 +1954,7 @@ impl DeviceSettings {
         self.gitlab = self.gitlab.in_range();
         self.worktrees = self.worktrees.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
+        self.remembered_addresses = self.remembered_addresses.in_range();
         self
     }
 
@@ -2041,6 +2058,7 @@ impl DeviceSettingChange {
             Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
             Self::Worktrees { .. } => crate::message::WORKTREES_SINCE,
             Self::AgentGuidance { .. } => crate::message::GUIDANCE_SINCE,
+            Self::RememberedAddresses { .. } => crate::message::REMEMBERED_ADDRESSES_SINCE,
             _ => 26,
         }
     }
@@ -2263,6 +2281,11 @@ pub enum DeviceSettingChange {
     AgentGuidance {
         /// What it becomes.
         value: bool,
+    },
+    /// See [`DeviceSettings::remembered_addresses`].
+    RememberedAddresses {
+        /// What it becomes.
+        value: crate::netaccess::RememberedAddresses,
     },
 }
 

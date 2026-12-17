@@ -1006,6 +1006,7 @@ pub(crate) mod tests {
                     LinkState::Connecting {
                         step: maxhq_protocol::link::ConnectStep::Dialing,
                         attempt: 1,
+                        last_failure: None,
                     },
                 ),
             )

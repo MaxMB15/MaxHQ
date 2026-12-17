@@ -31,7 +31,7 @@ use maxhq_client::LinkSpec;
 use maxhq_protocol::ids::{DeviceId, IdempotencyKey, LinkId, PairId, PhoneId};
 use maxhq_protocol::link::LinkState;
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::netaccess::PhoneNetwork;
+use maxhq_protocol::netaccess::{PhoneNetwork, RememberedAddresses};
 use maxhq_protocol::phones::{Phone, PhoneBook, PhoneBookEntry, PhoneMac, PhoneRoute};
 use maxhq_protocol::secret::Secret;
 use maxhq_protocol::state::{Entity, EntityKey};
@@ -831,6 +831,16 @@ fn network_now(merge: &Merge, device: DeviceId) -> Option<PhoneNetwork> {
     }
 }
 
+/// How long and how many of `device`'s old addresses the books keep, as
+/// its settings say. A `maxd` from before the setting reports none, which
+/// reads as the defaults.
+fn remembered_of(merge: &Merge, device: DeviceId) -> RememberedAddresses {
+    match merge.store().get(&EntityKey::DeviceSettings(device)) {
+        Some(Entity::DeviceSettings(settings)) => settings.remembered_addresses,
+        _ => RememberedAddresses::default(),
+    }
+}
+
 /// Whether `device` has network access, with its switch off.
 fn network_off(merge: &Merge, device: DeviceId) -> bool {
     matches!(
@@ -1010,8 +1020,9 @@ fn books_due(
                 if super::device_connected(merge, entry.device) {
                     // An address the device stopped listing stays a while,
                     // since the phone may be away and need it to come back.
+                    let keep = remembered_of(merge, entry.device);
                     let now = network_now(merge, entry.device).and_then(|now| {
-                        with_remembered(seen, entry.device, now, entry.network.as_ref(), at)
+                        with_remembered(seen, entry.device, now, entry.network.as_ref(), at, keep)
                     });
                     if now.is_some() || !entry.routes.is_empty() {
                         entry.network = now;

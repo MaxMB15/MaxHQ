@@ -21,7 +21,7 @@ import { formatClock } from "@maxhq/shared/status/format";
 export const CUSTOM = "custom";
 
 /** What a typed value counts. */
-export type Unit = "minutes" | "hours" | "seconds" | "count";
+export type Unit = "minutes" | "hours" | "days" | "seconds" | "count";
 
 /** The whole numbers a typed value may be, in its unit. */
 export type Range = { readonly unit: Unit; readonly low: number; readonly high: number };
@@ -70,6 +70,8 @@ export const unitLabel = (unit: Unit, count: string): string => {
 			return t("Minutes");
 		case "hours":
 			return t("Hours");
+		case "days":
+			return t("Days");
 		case "seconds":
 			return t("Seconds");
 		case "count":

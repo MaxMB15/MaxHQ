@@ -2447,6 +2447,7 @@ mod tests {
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
             agent_guidance: true,
+            remembered_addresses: Default::default(),
         }
     }
 

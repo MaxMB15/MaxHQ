@@ -750,7 +750,10 @@
       "link": "maxhq://device/{device}/network",
       "terms": [
         "Port",
-        "Addresses for phones"
+        "Addresses for phones",
+        "Remembered addresses",
+        "Keep old addresses for",
+        "Keep at most"
       ],
       "title": "Network access"
     },

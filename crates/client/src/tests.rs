@@ -391,7 +391,20 @@ fn mark_seen() -> ClientMessage {
 }
 
 fn connecting(step: ConnectStep, attempt: u32) -> LinkState {
-    LinkState::Connecting { step, attempt }
+    LinkState::Connecting {
+        step,
+        attempt,
+        last_failure: None,
+    }
+}
+
+/// An attempt after one that failed for `reason`.
+fn retrying(step: ConnectStep, attempt: u32, reason: &str) -> LinkState {
+    LinkState::Connecting {
+        step,
+        attempt,
+        last_failure: Some(reason.into()),
+    }
 }
 
 fn unreachable(reason: &str, last_seen: Option<Timestamp>) -> LinkState {
@@ -701,12 +714,12 @@ async fn requests_go_out_only_while_connected() {
     handle.refresh();
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Dialing, 2)
+        retrying(ConnectStep::Dialing, 2, "maxd isn't running")
     );
     let mut maxd = rig.next_maxd().await;
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Handshake, 2)
+        retrying(ConnectStep::Handshake, 2, "maxd isn't running")
     );
     assert_eq!(maxd.accept(InstanceId::generate(), "boot-1").await, None);
     assert!(is_connected(&next_state(&mut events).await));
@@ -800,12 +813,12 @@ async fn an_offline_peer_isnt_dialed_until_it_comes_online() {
     assert_eq!(link.peer.as_ref().map(|peer| peer.online), Some(true));
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Dialing, 2)
+        retrying(ConnectStep::Dialing, 2, "offline")
     );
     let mut maxd = rig.next_maxd().await;
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Handshake, 2)
+        retrying(ConnectStep::Handshake, 2, "offline")
     );
     assert_eq!(maxd.accept(InstanceId::generate(), "boot-1").await, None);
     assert!(is_connected(&next_state(&mut events).await));
@@ -843,12 +856,12 @@ async fn tailscale_being_off_is_the_reason() {
     );
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Dialing, 2)
+        retrying(ConnectStep::Dialing, 2, "Tailscale is off")
     );
     let mut maxd = rig.next_maxd().await;
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Handshake, 2)
+        retrying(ConnectStep::Handshake, 2, "Tailscale is off")
     );
     assert_eq!(maxd.accept(InstanceId::generate(), "boot-1").await, None);
     assert!(is_connected(&next_state(&mut events).await));
@@ -879,12 +892,12 @@ async fn a_plain_name_is_dialed_once_tailscale_is_off() {
     assert!(link.network.is_some(), "it keeps the network it had");
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Dialing, 2)
+        retrying(ConnectStep::Dialing, 2, "offline")
     );
     let mut maxd = rig.next_maxd().await;
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Handshake, 2)
+        retrying(ConnectStep::Handshake, 2, "offline")
     );
     assert_eq!(maxd.accept(InstanceId::generate(), "boot-1").await, None);
     assert!(is_connected(&next_state(&mut events).await));
@@ -943,7 +956,7 @@ async fn a_hop_that_goes_offline_is_the_reason() {
         .send_replace(Arc::new(tailnet(vec![devbox(true)])));
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Dialing, 2)
+        retrying(ConnectStep::Dialing, 2, "dev@devbox is offline")
     );
 }
 
@@ -1095,7 +1108,11 @@ async fn a_maxd_that_refuses_the_protocol_names_its_range_until_a_hello_agrees()
     let mut maxd = rig.next_maxd().await;
     assert_eq!(
         next_state(&mut events).await,
-        connecting(ConnectStep::Handshake, 2)
+        retrying(
+            ConnectStep::Handshake,
+            2,
+            "maxd speaks a different protocol version"
+        )
     );
     maxd.accept(InstanceId::generate(), "boot-1").await;
     let link = next_link(&mut events).await;

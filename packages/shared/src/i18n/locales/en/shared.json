@@ -742,7 +742,6 @@
 	"Not checked yet": "Not checked yet",
 	"Online": "Online",
 	"Reachable": "Reachable",
-	"Answers": "Answers",
 	"Connected": "Connected",
 	"Answered": "Answered",
 	"Net": "Net",
@@ -756,7 +755,6 @@
 	"Offline. Tailscale says the peer is gone, so the checks below can't run": "Offline. Tailscale says the peer is gone, so the checks below can't run",
 	"Peer": "Peer",
 	"{{name}} on the tailnet": "{{name}} on the tailnet",
-	"Ping": "Ping",
 	"Connected as {{host}}": "Connected as {{host}}",
 	"Answered, maxd {{device_maxd_version}}": "Answered, maxd {{device_maxd_version}}",
 	"First try": "First try",
@@ -2383,5 +2381,12 @@
 	"Start a deployment once approved": "Start a deployment once approved",
 	"GitLab leaves an approved deployment's job waiting for someone to run it. With this on, MaxHQ runs it as you once GitLab has every approval it needs.": "GitLab leaves an approved deployment's job waiting for someone to run it. With this on, MaxHQ runs it as you once GitLab has every approval it needs.",
 	"More than one device watches {{hosts}}, so each pushes the same runs. Pick one device to watch, or sign out of it on the others.": "More than one device watches {{hosts}}, so each pushes the same runs. Pick one device to watch, or sign out of it on the others.",
-	"{{host}} said: {{problem}}": "{{host}} said: {{problem}}"
+	"{{host}} said: {{problem}}": "{{host}} said: {{problem}}",
+	"Last try: {{reason}}.": "Last try: {{reason}}.",
+	"Offline. Connect this Mac to a network": "Offline. Connect this Mac to a network",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.": "MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.": "MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.",
+	"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.": "{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.",
+	"{{count, number}} address_one": "{{count, number}} address",
+	"{{count, number}} address_other": "{{count, number}} addresses"
 }

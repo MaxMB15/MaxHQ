@@ -700,5 +700,7 @@
 	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._windows": "De opdracht vraagt iets wat de telefoon nog niet kan beantwoorden. Beantwoord het in het gesprek van deze agent op de pc, of stop de opdracht.",
 	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._linux": "De opdracht vraagt iets wat de telefoon nog niet kan beantwoorden. Beantwoord het in het gesprek van deze agent op de computer, of stop de opdracht.",
 	"Keep private": "Privé houden",
-	"Share with the agent": "Delen met de agent"
+	"Share with the agent": "Delen met de agent",
+	"MaxHQ can't use this phone's local network": "MaxHQ kan het lokale netwerk van deze telefoon niet gebruiken",
+	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS houdt MaxHQ van het lokale netwerk, dus deze telefoon kan {{name}} niet bereiken op {{address}}. Open Instellingen en zet Lokaal netwerk aan."
 }

@@ -10881,6 +10881,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::remembered_addresses`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "remembered_addresses"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/RememberedAddresses"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -11053,6 +11071,14 @@
           "description": "Whether agents on this device may list and read other agents, here\nand on linked devices, without a permission. Starting, messaging,\nstopping and moving agents still need one. Off, an agent reads only\nagents you attached or quoted, unless its permission reaches them.\nA `maxd` from before [`crate::message::READ_RIGHTS_SINCE`] leaves\nit out and lets agents read only what they're allowed.",
           "type": "boolean",
           "default": true
+        },
+        "remembered_addresses": {
+          "description": "How long and how many of the addresses this device's network\naccess stopped listing the phones' books keep. The Mac that writes\nthe books reads it. A `maxd` from before\n[`crate::message::REMEMBERED_ADDRESSES_SINCE`] leaves it out, which\nreads as the defaults: 30 days and 8 addresses.",
+          "$ref": "#/$defs/RememberedAddresses",
+          "default": {
+            "count": 8,
+            "days": 30
+          }
         },
         "reset_notice_hours": {
           "description": "How many hours before a banked Codex reset expires this device's\n`maxd` sends a notice, or 0 for none. A `maxd` from before\n[`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.",
@@ -16816,6 +16842,28 @@
           "const": "all"
         }
       ]
+    },
+    "RememberedAddresses": {
+      "description": "How long the phones' books keep an address a device's network access\nstopped listing, and how many. A phone hears of a new book only over a\nconnection, so a book that dropped the tailnet address while Tailscale\nwas off could leave it no way back. The Mac that writes the books reads\nthese from the device's settings. They sit apart from\n[`NetworkAccessSettings`] so an app from before them, which sends that\nwhole, can't reset them.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "The most such addresses a book keeps for the device, the latest\nfirst, from 1 to [`REMEMBERED_ADDRESSES_MAX`]. They come after every\naddress the device lists now, which a book always keeps.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 8,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "days": {
+          "description": "Days a book keeps an address after the device stopped listing it,\nup to [`REMEMBER_DAYS_MAX`], or 0 to keep none.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 30,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
     },
     "ResetCreditOutcome": {
       "description": "What Codex answered when asked to spend a banked reset, from\n[`ActionOutcome::ResetCredit`]. Since protocol 58.",

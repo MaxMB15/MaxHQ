@@ -2434,6 +2434,8 @@ async fn forward<L: LinkControl>(id: LinkId, mut events: Receiver<LinkEvent>, co
                         | EntityKey::PhoneBook(_)
                         | EntityKey::NetworkAccess(_)
                         | EntityKey::PhoneSession(_)
+                        // How long the books keep a device's old addresses.
+                        | EntityKey::DeviceSettings(_)
                 )
             });
         match event {
@@ -4625,6 +4627,7 @@ pub(crate) mod tests {
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
             agent_guidance: true,
+            remembered_addresses: Default::default(),
         }
     }
 
@@ -4777,6 +4780,7 @@ pub(crate) mod tests {
                 workflow_quiet_minutes: 60,
                 worktrees: Default::default(),
                 agent_guidance: true,
+                remembered_addresses: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

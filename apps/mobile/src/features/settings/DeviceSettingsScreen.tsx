@@ -49,7 +49,7 @@ import {
 	WorkflowQuietCard,
 	WorkspacesCard,
 } from "./device-cards";
-import { NetworkCard, OnTheMacCard } from "./device-network";
+import { NetworkCard, OnTheMacCard, RememberedCard } from "./device-network";
 import { PicturesCard } from "./device-pictures";
 import { type CardProps, useDeviceSave } from "./device-parts";
 import { someCards } from "./device-settings";
@@ -85,6 +85,7 @@ const Cards = (section: SectionProps) => {
 			{some.workspaces ? <WorkspacesCard {...props} /> : null}
 			{some.library ? <LibraryCard {...props} /> : null}
 			{some.network ? <NetworkCard {...props} /> : null}
+			{some.network ? <RememberedCard {...props} /> : null}
 			<AcpAgents {...section} />
 			<OnTheMacCard appKeys={some.appKeys} />
 		</>

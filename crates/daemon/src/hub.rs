@@ -1200,6 +1200,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         workflow_quiet_minutes: maxhq_protocol::model::DEFAULT_WORKFLOW_QUIET_MINUTES,
         worktrees: Default::default(),
         agent_guidance: true,
+        remembered_addresses: Default::default(),
     }
 }
 

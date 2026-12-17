@@ -41,6 +41,7 @@ const NEW_SETTINGS = {
 	unmarked_work: "left_running",
 	workflow_quiet_minutes: 60,
 	agent_guidance: true,
+	remembered_addresses: { days: 30, count: 8 },
 	claude_compact_at: 200_000,
 	codex_compact_at: 200_000,
 } as Entity;
@@ -233,6 +234,7 @@ describe("settingsWhy", () => {
 			workflowQuiet: offline,
 			worktrees: offline,
 			guidance: offline,
+			remembered: offline,
 		});
 	});
 
@@ -260,6 +262,7 @@ describe("settingsWhy", () => {
 			workflowQuiet: null,
 			worktrees: null,
 			guidance: null,
+			remembered: null,
 		});
 	});
 
@@ -271,6 +274,7 @@ describe("settingsWhy", () => {
 		expect(why.limits).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.workflowQuiet).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.guidance).toBe("oldbox's maxd is too old for this. Update it first.");
+		expect(why.remembered).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.resetNotice).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.idle).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.effort).toBe("oldbox's maxd is too old for this. Update it first.");

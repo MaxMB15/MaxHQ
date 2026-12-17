@@ -704,6 +704,55 @@ fn a_book_keeps_an_address_its_device_stops_listing() {
     assert!(seen.contains_key(&DeviceId::derive("ws-alpha")));
 }
 
+/// `device`'s settings, with its books keeping old addresses as `keep`
+/// says and the rest as a `maxd` from before them reports.
+fn remembering(device: &str, keep: RememberedAddresses) -> Entity {
+    let settings = serde_json::json!({
+        "device": DeviceId::derive(device),
+        "default_permission": "auto",
+        "workspace_network": null,
+        "workspace_pool": null,
+        "remembered_addresses": keep,
+    });
+    Entity::DeviceSettings(serde_json::from_value(settings).expect("settings"))
+}
+
+#[test]
+fn a_book_keeps_old_addresses_as_the_devices_setting_says() {
+    let names = ["devbox", "ws-alpha"];
+    let (h, specs) = devices(&names);
+    publish(
+        &h,
+        &specs[0],
+        vec![phone_on("devbox"), book_on("devbox", &names)],
+    );
+    let tailnet = ["100.101.1.5", "192.168.1.20"];
+    publish(
+        &h,
+        &specs[1],
+        vec![
+            phone_on("ws-alpha"),
+            session_on("ws-alpha"),
+            access_on("ws-alpha", &tailnet),
+        ],
+    );
+    link_quietly(&h);
+    block_on(h.devices.core.phone_pass());
+    publish(
+        &h,
+        &specs[1],
+        vec![access_on("ws-alpha", &["192.168.1.20"])],
+    );
+    block_on(h.devices.core.phone_pass());
+    assert_eq!(hosts_sent(&h, &specs), ["192.168.1.20", "100.101.1.5"]);
+
+    // Turned off on ws-alpha, the books keep only what it lists now.
+    let off = RememberedAddresses { days: 0, count: 8 };
+    publish(&h, &specs[1], vec![remembering("ws-alpha", off)]);
+    block_on(h.devices.core.phone_pass());
+    assert_eq!(hosts_sent(&h, &specs), ["192.168.1.20"]);
+}
+
 #[test]
 fn a_new_code_goes_to_each_device_the_phone_isnt_signed_in_to() {
     let names = ["devbox", "ws-alpha", "ws-bravo", "ws-charlie"];

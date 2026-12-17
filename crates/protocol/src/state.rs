@@ -1298,6 +1298,7 @@ mod tests {
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
             agent_guidance: true,
+            remembered_addresses: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(
@@ -1339,6 +1340,7 @@ mod tests {
                 "claude_artifacts": true,
                 "workflow_quiet_minutes": 60,
                 "agent_guidance": true,
+                "remembered_addresses": { "days": 30, "count": 8 },
                 "local_models": {
                     "idle_unload_minutes": 15,
                     "kv_type": "f16",
@@ -1361,6 +1363,7 @@ mod tests {
             .unwrap()
             .remove("workflow_quiet_minutes");
         old.as_object_mut().unwrap().remove("agent_guidance");
+        old.as_object_mut().unwrap().remove("remembered_addresses");
         assert_eq!(serde_json::from_value::<Entity>(old).unwrap(), settings);
     }
 

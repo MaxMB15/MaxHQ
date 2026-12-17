@@ -3,7 +3,8 @@
 
 // One device's page, opened from the Devices list, as the desktop's main
 // area shows it: how the phone reaches it, the chain of checks to its
-// agents with the one that stopped marked, its load, setup, workspaces,
+// agents with the one that stopped marked, a note with a way to Settings
+// when iOS keeps MaxHQ off the local network, its load, setup, workspaces,
 // CLIs, tools and test hosts, which device it is, winding it down for a
 // restart, and the agents it runs or last ran, the settled ones last. The
 // page acts through the device's own link. What only the Mac can do, such
@@ -13,7 +14,7 @@ import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
 import { useNetInfo } from "@react-native-community/netinfo";
 import { memo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
 import type { Agent, DeviceId, Timestamp } from "@maxhq/shared/bindings";
@@ -30,6 +31,7 @@ import {
 } from "@maxhq/shared/status/device-page";
 import { formatDuration, formatWhen } from "@maxhq/shared/status/format";
 import { phoneNetworkOf } from "@maxhq/shared/status/phone-network";
+import { localNetworkTarget } from "@maxhq/shared/status/routes";
 import { versionNote } from "@maxhq/shared/status/reach";
 import { wslCommand } from "@maxhq/shared/status/wsl";
 import { accountName, VENDOR_NAME } from "@maxhq/shared/status/usage";
@@ -40,6 +42,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceNode } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
+import { useLocalNetwork } from "../../platform/use-local-network";
 import { useServices, useView } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -141,7 +144,9 @@ const CheckIcon = ({ state }: { state: CheckState }) => {
 
 const CheckRow = memo(function CheckRow({ check, first }: { check: Check; first: boolean }) {
 	const failed = check.state === "failed";
-	const [main, sub] = failed ? splitDetail(check.detail) : [check.detail, undefined];
+	const [main, split] = failed ? splitDetail(check.detail) : [check.detail, undefined];
+	// What to check while a try runs after one that failed.
+	const sub = split ?? check.hint;
 	return (
 		<View style={[styles.check, !first && styles.divider, failed && styles.failedCheck]}>
 			<CheckIcon state={check.state} />
@@ -163,6 +168,35 @@ const CheckRow = memo(function CheckRow({ check, first }: { check: Check; first:
 		</View>
 	);
 });
+
+/**
+ * The note while iOS keeps MaxHQ off the phone's local network, so a
+ * device's local address can't answer, with the way to turn it on: the
+ * app's page in Settings has the Local Network switch.
+ */
+const LocalNetworkOff = ({ name, address }: { name: string; address: string }) => {
+	const { t } = useI18n();
+	return (
+		<View accessibilityRole="summary" style={styles.localOff}>
+			<Text style={styles.localOffTitle}>
+				{t("MaxHQ can't use this phone's local network")}
+			</Text>
+			<Text style={styles.localOffBody}>
+				{t(
+					"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.",
+					{ name: name, address: address }
+				)}
+			</Text>
+			<Buttons>
+				<Button
+					label={t("Open Settings")}
+					small
+					onPress={() => void Linking.openSettings()}
+				/>
+			</Buttons>
+		</View>
+	);
+};
 
 /** The banner while a device winds down for a restart, and after. */
 const WindingDown = ({ name, until }: { name: string; until: Timestamp }) => {
@@ -444,6 +478,7 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 	const now = useNow(5000);
 	const phoneNetwork = phoneNetworkOf(useNetInfo());
 	const link = view.tables.device_link.get(route.params.link);
+	const localNetwork = useLocalNetwork(link, phoneNetwork);
 	const back = { label: t("Back"), onPress: () => navigation.goBack() };
 	if (!link) {
 		return (
@@ -457,8 +492,10 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 	}
 	const node = deviceNode(view, link, now);
 	const connection = deviceConnection(node.ctx, now);
-	// The chain starts at the phone's own network, which only the page reads.
-	const checks = linkChecks({ ...node.ctx, phoneNetwork }, now);
+	// The chain starts at the phone's own network, which only the page reads,
+	// and whether iOS lets MaxHQ on the local network says what to check.
+	const checks = linkChecks({ ...node.ctx, phoneNetwork, localNetwork }, now);
+	const localOff = localNetwork === "denied" ? localNetworkTarget(link) : null;
 	const ssh = sshCommand(link.route);
 	const live = connection.look === "live";
 	const until = node.ctx.device?.winding_down_until ?? null;
@@ -513,6 +550,9 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 				</View>
 
 				{until !== null ? <WindingDown name={link.name} until={until} /> : null}
+				{localOff && !live ? (
+					<LocalNetworkOff name={link.name} address={localOff.host} />
+				) : null}
 
 				<LinkClaimCard link={link} view={view} now={now} />
 				{admissions.map((admission) => (
@@ -642,6 +682,17 @@ const styles = StyleSheet.create({
 		paddingVertical: 12,
 	},
 	windingDot: { marginTop: 3 },
+	localOff: {
+		gap: 6,
+		borderRadius: radius.lg,
+		borderWidth: 1,
+		borderColor: tint(color.error, 0.4),
+		backgroundColor: tint(color.error, 0.08),
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+	},
+	localOffTitle: { color: color.errorText, fontSize: size.small, fontWeight: "700" },
+	localOffBody: { color: color.secondaryForeground, fontSize: size.meta, lineHeight: 17 },
 	windingText: { flex: 1, gap: 3 },
 	windingTitle: { color: color.connectingText, fontSize: size.small, fontWeight: "700" },
 	windingBody: { color: color.secondaryForeground, fontSize: size.meta, lineHeight: 17 },

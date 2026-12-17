@@ -55,6 +55,7 @@ import { knowsMissingAccess } from "./missing-access";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
+import { filledRemembered, keepsRemembered, sameRemembered } from "./remembered-addresses";
 import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
@@ -116,6 +117,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
 		worktrees: filledWorktreeSettings(kept?.worktrees),
 		agent_guidance: kept?.agent_guidance ?? true,
+		remembered_addresses: filledRemembered(kept?.remembered_addresses),
 	};
 };
 
@@ -156,6 +158,10 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.worktrees.folder === b.worktrees.folder &&
 	a.worktrees.remove_settled === b.worktrees.remove_settled &&
 	a.agent_guidance === b.agent_guidance &&
+	sameRemembered(
+		filledRemembered(a.remembered_addresses),
+		filledRemembered(b.remembered_addresses)
+	) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -328,6 +334,8 @@ export type SettingsWhy = {
 	readonly worktrees: string | null;
 	/** Whether new agents get the guidance on replies, which needs a `maxd` that has it. */
 	readonly guidance: string | null;
+	/** How long and how many old addresses the phones keep, which needs a `maxd` that keeps it. */
+	readonly remembered: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -377,5 +385,6 @@ export const settingsWhy = (
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
 		worktrees: tooOld(makesWorktrees(view, device), true),
 		guidance: tooOld(knowsGuidance(view, device), false),
+		remembered: tooOld(keepsRemembered(view, device), true),
 	};
 };

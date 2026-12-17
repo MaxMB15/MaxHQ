@@ -194,6 +194,7 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -249,6 +250,7 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -328,6 +330,7 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -469,6 +472,7 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -529,6 +533,7 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -603,6 +608,7 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -724,6 +730,7 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -2032,6 +2039,85 @@ describe("network access", () => {
 		const section = await region("Mac");
 		expect(within(section).getByText("192.168.1.20")).toBeInTheDocument();
 		expect(within(section).queryByText(/Tailscale/)).toBeNull();
+	});
+
+	it("saves how long and how many old addresses phones keep, typed too, and resets them", async () => {
+		const { source } = await renderDevice("link-devbox");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const section = await region("devbox");
+		const part = within(section).getByRole("region", {
+			name: "Remembered addresses for devbox",
+		});
+		expect(within(part).getByText("30 days, up to 8, by default")).toBeInTheDocument();
+		const keepFor = () =>
+			within(part).getByRole("combobox", { name: /^Keep old addresses for,/ });
+		const keepAtMost = () => within(part).getByRole("combobox", { name: /^Keep at most,/ });
+		expect(within(part).getByRole("button", { name: "Reset to default" })).toBeDisabled();
+
+		await choose(keepFor(), "90 days");
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 90, count: 8 } })
+			)
+		);
+		await choose(keepFor(), "Custom…");
+		const typed = within(part).getByRole("textbox", { name: "Keep old addresses for" });
+		fireEvent.change(typed, { target: { value: "45" } });
+		fireEvent.keyDown(typed, { key: "Enter" });
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 45, count: 8 } })
+			)
+		);
+		await choose(keepAtMost(), "4 addresses");
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 45, count: 4 } })
+			)
+		);
+
+		// Off keeps only the addresses listed now, so the count has nothing to do.
+		await choose(keepFor(), "Off");
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 0, count: 4 } })
+			)
+		);
+		await waitFor(() => expect(keepAtMost()).toBeDisabled());
+
+		fireEvent.click(within(part).getByRole("button", { name: "Reset to default" }));
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 30, count: 8 } })
+			)
+		);
+	});
+
+	it("asks to update a maxd from before remembered addresses", async () => {
+		const old = (source: DataSource): DataSource => ({
+			...source,
+			snapshot: async () => {
+				const snapshot = await source.snapshot();
+				const entities = snapshot.entities.map((e): Entity => {
+					if (e.entity !== "device_settings" || e.device !== DEVBOX) return e;
+					const rest = { ...e };
+					delete rest.remembered_addresses;
+					return rest;
+				});
+				return { ...snapshot, entities };
+			},
+		});
+		await renderDevice("link-devbox", "connected", old);
+		const section = await region("devbox");
+		const part = within(section).getByRole("region", {
+			name: "Remembered addresses for devbox",
+		});
+		expect(
+			within(part).getAllByText("devbox's maxd is too old for these. Update it first.")
+		).toHaveLength(2);
+		expect(
+			within(part).getByRole("combobox", { name: /^Keep old addresses for,/ })
+		).toBeDisabled();
 	});
 });
 

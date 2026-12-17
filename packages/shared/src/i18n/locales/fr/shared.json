@@ -1168,7 +1168,6 @@
 	"Not checked yet": "Pas encore vérifié",
 	"Online": "En ligne",
 	"Reachable": "Joignable",
-	"Answers": "Répond",
 	"Connected": "Connecté",
 	"Answered": "A répondu",
 	"Net": "Réseau",
@@ -1182,7 +1181,6 @@
 	"Offline. Tailscale says the peer is gone, so the checks below can't run": "Hors ligne. Tailscale signale que le pair est absent, les vérifications ci-dessous ne peuvent donc pas s'exécuter.",
 	"Peer": "Pair",
 	"{{name}} on the tailnet": "{{name}} sur le tailnet",
-	"Ping": "Ping",
 	"Connected as {{host}}": "Connecté en tant que {{host}}",
 	"Answered, maxd {{device_maxd_version}}": "A répondu, maxd {{device_maxd_version}}",
 	"First try": "Première tentative",
@@ -2453,5 +2451,13 @@
 	"Start a deployment once approved": "Lancer un déploiement une fois approuvé",
 	"GitLab leaves an approved deployment's job waiting for someone to run it. With this on, MaxHQ runs it as you once GitLab has every approval it needs.": "GitLab laisse la tâche d'un déploiement approuvé en attente jusqu'à ce que quelqu'un la lance. Avec ceci activé, MaxHQ la lance en ton nom dès que GitLab a toutes les approbations nécessaires.",
 	"More than one device watches {{hosts}}, so each pushes the same runs. Pick one device to watch, or sign out of it on the others.": "Plus d'un appareil surveille {{hosts}}, donc chacun envoie les mêmes exécutions. Choisis un appareil pour surveiller, ou déconnecte-toi sur les autres.",
-	"{{host}} said: {{problem}}": "{{host}} a dit : {{problem}}"
+	"{{host}} said: {{problem}}": "{{host}} a dit : {{problem}}",
+	"Last try: {{reason}}.": "Dernière tentative : {{reason}}.",
+	"Offline. Connect this Mac to a network": "Hors ligne. Connecte ce Mac à un réseau",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on {{name}} and on this phone.": "MaxHQ n'a pas accès au réseau local de ce téléphone et ne peut donc pas joindre l'adresse réseau local de {{name}}. Active Réseau local pour MaxHQ dans Réglages, ou vérifie que Tailscale est connecté sur {{name}} et sur ce téléphone.",
+	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.": "MaxHQ n'a pas accès au réseau local de ce téléphone et ne peut donc pas joindre l'adresse réseau local de {{name}}. Active Réseau local pour MaxHQ dans Réglages.",
+	"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.": "{{name}} a répondu, mais rien n'y attend les téléphones. Vérifie que l'Accès réseau est activé dans les réglages de {{name}} et que maxd y tourne.",
+	"{{count, number}} address_one": "{{count, number}} adresse",
+	"{{count, number}} address_other": "{{count, number}} adresses",
+	"{{count, number}} address_many": "{{count, number}} adresses"
 }

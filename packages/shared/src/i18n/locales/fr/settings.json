@@ -1548,5 +1548,13 @@
 	"GitLab settings for {{name}}": "Réglages GitLab pour {{name}}",
 	"Every 2 to 10 minutes by default": "Toutes les 2 à 10 minutes par défaut",
 	"Workflow runs on {{name}}": "Exécutions de flux de travail sur {{name}}",
-	"Replies on {{name}}": "Réponses sur {{name}}"
+	"Replies on {{name}}": "Réponses sur {{name}}",
+	"Remembered addresses": "Adresses mémorisées",
+	"Remembered addresses for {{name}}": "Adresses mémorisées pour {{name}}",
+	"30 days, up to 8, by default": "30 jours, 8 au plus, par défaut",
+	"Keep old addresses for": "Garder les anciennes adresses",
+	"Phones keep an address {{name}} stopped listing for a while, so a phone away from home still has a way back once the address works again. Off keeps only the addresses it lists now.": "Les téléphones gardent un temps une adresse que {{name}} n'indique plus, pour qu'un téléphone loin de chez vous retrouve son chemin dès que l'adresse remarche. Désactivé ne garde que les adresses indiquées maintenant.",
+	"Keep at most": "En garder au plus",
+	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Les téléphones essaient d'abord les adresses que {{name}} indique maintenant, puis celles-ci, les plus récentes d'abord. Chaque adresse qui ne répond pas ajoute un instant à la connexion.",
+	"addresses": "adresses"
 }
