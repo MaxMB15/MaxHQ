@@ -520,7 +520,7 @@
 	"App {{app_id}}{{value2}}. Key SHA-256 {{value3}}…": "App {{app_id}}{{value2}}. Schlüssel-SHA-256 {{value3}}…",
 	", which is offline": ", das offline ist",
 	"Signed in as @{{login}} on {{name}}{{value3}}": "Angemeldet als @{{login}} auf {{name}}{{value3}}",
-	"Merges and approvals go through ": "Zusammenführungen und Genehmigungen laufen über ",
+	"Merges, approvals and the pull requests you open go through ": "Zusammenführungen, Genehmigungen und die Pull Requests, die du öffnest, laufen über ",
 	" as you. Sign out deletes the sign-in there. To revoke it on GitHub too, use": " in deinem Namen. Abmelden löscht dort die Anmeldung. Zum Widerrufen auch bei GitHub nutze",
 	"Authorized GitHub Apps": "Autorisierte GitHub Apps",
 	"of GitHub on {{name}}": "bei GitHub auf {{name}}",

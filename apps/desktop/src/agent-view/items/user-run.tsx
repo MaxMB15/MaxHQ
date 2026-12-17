@@ -336,14 +336,21 @@ export const sendAlone = async (
 };
 
 /** The card for a command you ran with `!`. */
-export const UserRunCard = ({ item }: { item: UserRunItem }) => {
+export const UserRunCard = ({
+	item,
+	opened = false,
+}: {
+	item: UserRunItem;
+	/** Whether a private one starts with its output shown, as outside the conversation. */
+	opened?: boolean;
+}) => {
 	const view = useSteadyView();
 	const terminal = terminalById(view, item.terminal);
 	const status = runStatus(terminal, item) ?? item.process;
 	const moved = item.moved || terminal?.moved === true;
 	if (moved && status.state === "running")
 		return <MovedStub item={item} full={inTerminal(true, terminal)} />;
-	return <RunCard item={item} terminal={terminal} status={status} />;
+	return <RunCard item={item} terminal={terminal} status={status} opened={opened} />;
 };
 
 /**
@@ -399,10 +406,12 @@ const RunCard = ({
 	item,
 	terminal,
 	status,
+	opened,
 }: {
 	item: UserRunItem;
 	terminal: TerminalEntity | undefined;
 	status: TerminalStatus;
+	opened: boolean;
 }) => {
 	useI18n();
 	const row = useRow();
@@ -413,7 +422,9 @@ const RunCard = ({
 	const card = useRef<HTMLElement>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [open, setOpen] = useFold(`run-open:${item.id}`, item.id);
+	// Each place keeps its own fold.
+	const place = opened ? "run-shown" : "run-open";
+	const [open, setOpen] = useFold(`${place}:${item.id}`, item.id, opened);
 	const [all, setAll] = useFold(`run-all:${item.id}`, item.id);
 	const held = useOutputHeld(row.agent, item.terminal);
 	const device = deviceName(view, item.device);

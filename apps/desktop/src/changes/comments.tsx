@@ -11,8 +11,6 @@ import { useStore } from "zustand";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
-import { keyHint } from "@/layout/shortcuts";
-import { onMac } from "@/native/platform";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import type { AgentId } from "@maxhq/shared/bindings";
@@ -26,11 +24,13 @@ import {
 import { t, formatNumber, useI18n } from "@maxhq/shared/i18n";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 
+import { commandReturnHint } from "./keys";
 import { commentsIn } from "./state";
 
 const LINK =
 	"cursor-pointer rounded-[4px] text-[11.5px] text-muted-foreground hover:text-foreground hover:underline";
-const SMALL = "h-[26px] px-2.5 text-[12px]";
+/** The small size of a button in the pane. */
+export const SMALL = "h-[26px] px-2.5 text-[12px]";
 const CARD = "my-1.5 mr-3 ml-2 max-w-[640px] rounded-[9px] border bg-card px-3 py-2 font-sans";
 
 /** The box a comment is written in. ⌘↩ keeps it and Esc drops it. */
@@ -90,7 +90,7 @@ export const CommentBox = ({
 				<button
 					type="button"
 					className={cn(PRIMARY, SMALL)}
-					title={keyHint({ label: onMac() ? "↩" : "Enter", code: "Enter" })}
+					title={commandReturnHint()}
 					disabled={draft.text.trim() === ""}
 					onClick={() => comments.keep(agent)}
 				>

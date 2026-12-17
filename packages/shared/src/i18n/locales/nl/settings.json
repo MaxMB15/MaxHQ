@@ -520,7 +520,7 @@
 	"App {{app_id}}{{value2}}. Key SHA-256 {{value3}}…": "App {{app_id}}{{value2}}. Sleutel-SHA-256 {{value3}}…",
 	", which is offline": ", dat offline is",
 	"Signed in as @{{login}} on {{name}}{{value3}}": "Aangemeld als @{{login}} op {{name}}{{value3}}",
-	"Merges and approvals go through ": "Samenvoegingen en goedkeuringen gaan via ",
+	"Merges, approvals and the pull requests you open go through ": "Samenvoegingen, goedkeuringen en de pull requests die je opent gaan via ",
 	" as you. Sign out deletes the sign-in there. To revoke it on GitHub too, use": " namens jou. Afmelden verwijdert daar de aanmelding. Gebruik voor intrekken bij GitHub ook",
 	"Authorized GitHub Apps": "Geautoriseerde GitHub Apps",
 	"of GitHub on {{name}}": "bij GitHub op {{name}}",

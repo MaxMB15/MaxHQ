@@ -24,6 +24,7 @@ import { useStore } from "zustand";
 import { type DiffComments, DiffView } from "@/agent-view/diff-view";
 import { OpenFileButtons, ROW_BUTTON } from "@/agent-view/open-in";
 import { CopyIcon } from "@/components/copy-field";
+import { Checkbox } from "@/components/ui/checkbox";
 import { onReattach } from "@/layout/reattach";
 import { cn } from "@/lib/utils";
 import { FileLine } from "@/pulls/file-line";
@@ -37,10 +38,16 @@ import {
 	quotedLines,
 	sitsIn,
 } from "@maxhq/shared/changes/comments";
-import { changeStatus, LONG_PATCH, noPatchText, patchLength } from "@maxhq/shared/changes/look";
+import {
+	changeStatus,
+	emptyPatchText,
+	LONG_PATCH,
+	noPatchText,
+	patchLength,
+} from "@maxhq/shared/changes/look";
 import type { ChangesReader, HeldPatch } from "@maxhq/shared/changes/reader";
 import { joinPath, separatorOf } from "@maxhq/shared/folders/path";
-import { t, useI18n } from "@maxhq/shared/i18n";
+import { useI18n } from "@maxhq/shared/i18n";
 
 const HEADER_PX = 34;
 const LINE_PX = 19;
@@ -61,12 +68,6 @@ const estimate = (file: ChangedFile, folded: boolean): number => {
 const Quiet = ({ children }: { children: string }) => (
 	<p className="px-3 py-2 text-[12px] text-muted-foreground">{children}</p>
 );
-
-/** Why a patch with no lines in it has none. */
-const emptyText = (file: ChangedFile): string => {
-	if (file.status === "added") return t("This file is empty.");
-	return file.from ? t("Moved without other changes.") : t("Its contents are the same.");
-};
 
 // What's under a file's header.
 const FileBody = ({
@@ -94,7 +95,7 @@ const FileBody = ({
 			</Quiet>
 		);
 	if (held.missing) return <Quiet>{noPatchText(held.missing)}</Quiet>;
-	if (patch === null || lines === 0) return <Quiet>{emptyText(file)}</Quiet>;
+	if (patch === null || lines === 0) return <Quiet>{emptyPatchText(file)}</Quiet>;
 	if (lines > LONG_PATCH && !long)
 		return (
 			<div className="px-3 py-2">
@@ -117,6 +118,9 @@ type RowProps = {
 	readonly notes: readonly LineComment[];
 	readonly draft: CommentDraft | null;
 	readonly comments: ChangesComments;
+	/** Whether it goes in the commit being written, or null while none is. */
+	readonly ticked: boolean | null;
+	readonly onTick: (path: string, on: boolean) => void;
 	readonly onFold: (path: string, folded: boolean) => void;
 	readonly renderBox: (draft: CommentDraft) => React.ReactNode;
 	readonly renderNote: (comment: LineComment) => React.ReactNode;
@@ -137,6 +141,8 @@ const FileSection = memo(
 		notes,
 		draft,
 		comments,
+		ticked,
+		onTick,
 		onFold,
 		renderBox,
 		renderNote,
@@ -176,6 +182,16 @@ const FileSection = memo(
 		return (
 			<section aria-label={path}>
 				<div className="sticky top-0 z-[3] flex h-[34px] items-center gap-1.5 border-b border-border bg-background pr-2 text-[12px]">
+					{ticked === null ? null : (
+						<Checkbox
+							aria-label={t("Commit {{path}}", { path })}
+							title={file.conflict ? t("Resolve its conflict first") : undefined}
+							checked={ticked}
+							disabled={file.conflict}
+							onCheckedChange={(on) => onTick(path, on)}
+							className="ml-2.5"
+						/>
+					)}
 					<button
 						type="button"
 						data-file-header={path}
@@ -240,6 +256,8 @@ export const FileList = ({
 	changes,
 	reader,
 	comments,
+	left,
+	onTick,
 	renderBox,
 	renderNote,
 	onTop,
@@ -249,6 +267,9 @@ export const FileList = ({
 	changes: Changes;
 	reader: ChangesReader;
 	comments: ChangesComments;
+	/** The files left out of the commit being written, or null while none is. */
+	left: ReadonlySet<string> | null;
+	onTick: (path: string, on: boolean) => void;
 	renderBox: (draft: CommentDraft) => React.ReactNode;
 	renderNote: (comment: LineComment) => React.ReactNode;
 	/** Hears which file is at the top of the view. */
@@ -450,6 +471,8 @@ export const FileList = ({
 								notes={byFile.get(file.path) ?? NO_NOTES}
 								draft={draft?.path === file.path ? draft : null}
 								comments={comments}
+								ticked={left && !file.conflict && !left.has(file.path)}
+								onTick={onTick}
 								onFold={onFold}
 								renderBox={renderBox}
 								renderNote={renderNote}
