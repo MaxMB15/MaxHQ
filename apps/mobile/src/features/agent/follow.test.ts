@@ -128,6 +128,32 @@ describe("moves without a finger", () => {
 	});
 });
 
+describe("a feed that loses its last rows, as when the agent is taken back", () => {
+	it("stays where you read above them", () => {
+		const follow = atBottom();
+		followEvent(follow, { type: "drag" });
+		followEvent(follow, { type: "rest", ...place(300) });
+		expect(followEvent(follow, { type: "content", height: 1400 })).toBeNull();
+		expect(follow.following).toBe(false);
+		// An undo brings them back, and still nothing moves.
+		expect(followEvent(follow, { type: "content", height: 2000 })).toBeNull();
+	});
+
+	it("ends at the new end when you were reading what went", () => {
+		const follow = atBottom();
+		followEvent(follow, { type: "drag" });
+		followEvent(follow, { type: "rest", ...place(1000) });
+		expect(followEvent(follow, { type: "content", height: 1400 })).toBeNull();
+		// The scroll view itself goes no further down than its content.
+		followEvent(follow, { type: "scroll", ...place(600, 1400) });
+		expect(followEvent(follow, { type: "content", height: 1500 })).toBe(700);
+	});
+
+	it("keeps to the end while it follows", () => {
+		expect(followEvent(atBottom(), { type: "content", height: 1400 })).toBe(600);
+	});
+});
+
 describe("jumps", () => {
 	it("goes to the end and follows from there", () => {
 		const follow = atBottom();

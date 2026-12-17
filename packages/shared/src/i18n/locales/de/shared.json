@@ -1814,7 +1814,7 @@
 	"{{what}} still run. Going back stops them._other": "{{what}} laufen noch. Zurückgehen beendet sie.",
 	"{{what}} still run, and go on._one": "{{what}} läuft noch und läuft weiter.",
 	"{{what}} still run, and go on._other": "{{what}} laufen noch und laufen weiter.",
-	"{{name}} can't go back, so a new session gets the parts of the conversation that fit.": "{{name}} kann nicht zurückgehen, daher bekommt eine neue Sitzung die Teile des Gesprächs, die passen.",
+	"{{name}} can't go back to this point, so a new session gets the parts of the conversation that fit.": "{{name}} kann nicht bis hierher zurückgehen, daher bekommt eine neue Sitzung die Teile des Gesprächs, die passen.",
 	"The agent asks again for what you allowed for its session only.": "Der Agent fragt erneut nach dem, was du nur für seine Sitzung erlaubt hast.",
 	"{{what}} left the conversation. The files stayed as they were._one": "{{what}} hat das Gespräch verlassen. Die Dateien blieben, wie sie waren.",
 	"{{what}} left the conversation. The files stayed as they were._other": "{{what}} haben das Gespräch verlassen. Die Dateien blieben, wie sie waren.",

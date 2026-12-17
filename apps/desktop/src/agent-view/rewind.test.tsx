@@ -168,7 +168,9 @@ describe("Edit from here", () => {
 		fireEvent.click(asked.getByRole("button", { name: "1 push" }));
 		expect(asked.getByRole("list")).toHaveTextContent("git push");
 		expect(asked.getByText("pnpm dev still runs. Going back stops it.")).toBeVisible();
-		expect(asked.getByText(/^Cursor can't go back, so a new session/)).toBeVisible();
+		expect(
+			asked.getByText(/^Cursor can't go back to this point, so a new session/)
+		).toBeVisible();
 		expect(asked.getByText(/asks again for what you allowed/)).toBeVisible();
 		expect(asked.getByText("MaxHQ can't undo what commands did elsewhere.")).toBeVisible();
 	});

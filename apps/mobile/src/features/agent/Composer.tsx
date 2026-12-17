@@ -28,7 +28,7 @@ import {
 	sentLevels,
 	toggled,
 } from "@maxhq/shared/agent-access/pill-level";
-import { keptValue, useKept } from "@maxhq/shared/agent-view/kept";
+import { keep, keptValue, useKept } from "@maxhq/shared/agent-view/kept";
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type {
 	Agent,
@@ -42,6 +42,7 @@ import type {
 } from "@maxhq/shared/bindings";
 import { agentCommands } from "@maxhq/shared/composer/commands";
 import { imageNote } from "@maxhq/shared/composer/images";
+import { type Rewound, takenBack, untouched } from "@maxhq/shared/composer/rewound";
 import {
 	attempt,
 	type ComposerAction,
@@ -58,6 +59,7 @@ import { agentPillOf } from "@maxhq/shared/pills/agent-pill";
 import { fileNumbers, markedText, type Segment } from "@maxhq/shared/pills/draft";
 import { shownItems } from "@maxhq/shared/pills/git-pills";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
+import type { SentInput } from "@maxhq/shared/pills/sent";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
 import { notePillBlocked } from "@maxhq/shared/view/notes";
@@ -90,6 +92,7 @@ import { controlPills, readOnlyLines } from "../composer/levels";
 import { openBox, sendFromBox } from "../composer/open-boxes";
 import { usePillField } from "../composer/PillField";
 import { PillLevels } from "../composer/PillLevels";
+import { heldFiles, withRewound } from "../composer/rewound";
 import { sendDraft } from "../composer/send";
 import { useLetsPhone } from "../phone/everything";
 import { askAutoDefault, autoConsent } from "./auto-consent";
@@ -99,6 +102,7 @@ import {
 	composeActivity,
 	draftKey,
 	otherSend,
+	rewoundKey,
 	sendLabel,
 	sendMode,
 	stopsTurn,
@@ -136,7 +140,8 @@ const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
  * and `/permissions` open the pages More opens, and `/clear` or `/new`
  * opens New agent. What
  * you write stays with the agent until it goes, pills and files too, and
- * the phone saves it, so it comes back after a restart.
+ * the phone saves it, so it comes back after a restart. The message you took
+ * the agent back to comes back here, before what you were typing.
  */
 export const Composer = ({
 	agent,
@@ -182,12 +187,26 @@ export const Composer = ({
 		readonly mode: SendMode;
 	} | null>(null);
 	const [until, setUntil] = useState<ControlUntil>("revoked");
+	/** What undoing the last rewind takes out of the box, while there's something. */
+	const rewoundNow = useCallback(
+		() => keptValue<Rewound<PhoneDraft> | null>(rewoundKey(agent.id), null),
+		[agent.id]
+	);
+	const hold = useCallback(
+		(next: PhoneDraft) => {
+			latest.current = next;
+			keepDraft(next);
+			// Once you change the box, what a rewind put there is yours.
+			const rewound = rewoundNow();
+			if (rewound && !untouched(rewound, next)) keep(rewoundKey(agent.id), null);
+			staging.getState().keepOnly(heldFiles(next, rewound));
+		},
+		[agent.id, keepDraft, rewoundNow, staging]
+	);
 	const setDraft = (next: PhoneDraft) => {
 		// A change to the message asks again at the next send.
 		setAsking(null);
-		latest.current = next;
-		keepDraft(next);
-		staging.getState().keepOnly(draftKeys(next));
+		hold(next);
 	};
 
 	// The phone saves the draft as it changes, with each file once it's ready.
@@ -261,10 +280,51 @@ export const Composer = ({
 		onCommand,
 	});
 
+	/**
+	 * A message that went to the agent as a draft again. Its files are still
+	 * in the agent's folder.
+	 */
+	const draftOfSent = (message: SentInput): PhoneDraft => {
+		const keyOf = new Map(
+			queuedFiles(message).map((ref) => [
+				ref.id,
+				staging.getState().addReady(ref, { agent: agent.id, device: on, path: ref.path }),
+			])
+		);
+		const restored = queuedDraft(message, (id) => keyOf.get(id) ?? id);
+		gitPills.getState().seed(restored.gitItems);
+		return restored.draft;
+	};
+
+	/** Puts a draft in the box in place of what's there. The word at its end opens no menu. */
+	const show = (next: PhoneDraft) => {
+		setDraft(next);
+		field.shutAt(next.segments);
+	};
+
+	/**
+	 * Puts the message you took the agent back to in the box, or takes it out
+	 * again with null, once that's undone and unless you changed it.
+	 */
+	const takeRewound = (message: SentInput | null) => {
+		const last = rewoundNow();
+		if (message === null) {
+			const before = takenBack(last, latest.current);
+			keep(rewoundKey(agent.id), before ? (last?.earlier ?? null) : null);
+			if (before) show(before);
+			return;
+		}
+		const { draft, rewound } = withRewound(draftOfSent(message), latest.current, last);
+		keep(rewoundKey(agent.id), rewound);
+		show(draft);
+	};
+
 	// Quotes sent here from a message, now and later, go in at the caret.
-	// Text, such as comments on the agent's changes, goes after the draft.
+	// Text, such as comments on the agent's changes, goes after the draft,
+	// and the message you took the agent back to before it.
 	const takeQuotes = useEffectEvent(() => {
 		const taken = quoteInbox.take(agent.id);
+		for (const { rewound } of taken) if (rewound !== undefined) takeRewound(rewound);
 		const quotes = taken.flatMap(({ quote }) => (quote ? [quote] : []));
 		const texts = taken.flatMap(({ text }) => text ?? []);
 		if (quotes.length > 0)
@@ -424,12 +484,9 @@ export const Composer = ({
 	const removeFile = useCallback(
 		(key: string) => {
 			const now = latest.current;
-			const next = { ...now, loose: now.loose.filter((each) => each !== key) };
-			latest.current = next;
-			keepDraft(next);
-			staging.getState().keepOnly(draftKeys(next));
+			hold({ ...now, loose: now.loose.filter((each) => each !== key) });
 		},
-		[keepDraft, staging]
+		[hold]
 	);
 
 	const mark = (id: string, on: boolean, set: typeof setPending) =>
@@ -448,16 +505,8 @@ export const Composer = ({
 	};
 
 	/** Puts a message the queue gave back in the box, before anything already there. */
-	const restore = (message: QueuedMessage) => {
-		const keyOf = new Map(
-			queuedFiles(message).map((ref) => [ref.id, staging.getState().addReady(ref)])
-		);
-		const restored = queuedDraft(message, (id) => keyOf.get(id) ?? id);
-		gitPills.getState().seed(restored.gitItems);
-		const next = withRestored(restored.draft, latest.current);
-		setDraft(next);
-		field.shutAt(next.segments);
-	};
+	const restore = (message: QueuedMessage) =>
+		show(withRestored(draftOfSent(message), latest.current));
 
 	const edit = async (message: QueuedMessage) => {
 		mark(message.id, true, setHidden);
@@ -489,7 +538,10 @@ export const Composer = ({
 		return file ? [file] : [];
 	});
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
-	const note = files.some((file) => (file.ref?.kind ?? file.kind) === "image")
+	const mine = draftKeys(draft);
+	const note = files.some(
+		(file) => mine.has(file.key) && (file.ref?.kind ?? file.kind) === "image"
+	)
 		? imageNote(account, agent.model, modelsOf(view, account))
 		: null;
 	const busy = !open || sending;

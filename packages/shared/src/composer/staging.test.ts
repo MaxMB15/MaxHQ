@@ -443,6 +443,16 @@ describe("clipboardFileOf", () => {
 			found: null,
 		});
 	});
+
+	it("keeps where the agent has a file of a message that comes back", () => {
+		const { source } = fakeSource();
+		const staging = createStaging(source, DEVICE, AGENT, keys);
+		const found = { agent: AGENT, device: DEVICE, path: "/staged/one.txt" };
+		staging.getState().addReady(ref("r1", "one.txt"), found);
+		const [file] = staging.getState().files;
+		expect(file).toMatchObject({ state: "ready", found });
+		expect(clipboardFileOf(file!, DEVICE)).toMatchObject({ ref: { id: "r1" }, found });
+	});
 });
 
 describe("takesFiles", () => {

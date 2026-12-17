@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The quieter items: errors, compaction, a stopped turn, a fresh session,
-// notices from the CLI, a move to another vendor, where a fork starts, and
-// anything MaxHQ doesn't know how to show yet.
+// notices from the CLI, a move to another vendor, where a fork starts, where
+// you took the agent back, and anything MaxHQ doesn't know how to show yet.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -20,24 +20,38 @@ import {
 	isOpen,
 	newSessionLine,
 } from "@maxhq/shared/agent-view/format";
+import {
+	openRewound,
+	REWIND_WORDS,
+	undoRewind,
+	useRewindLine,
+} from "@maxhq/shared/agent-view/rewind";
+import { rewindNote, rewindTitle } from "@maxhq/shared/agent-view/rewind-words";
 import type { TimelineItem, Vendor } from "@maxhq/shared/bindings";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { formatTokens } from "@maxhq/shared/status/format";
 import { modelName } from "@maxhq/shared/view/select";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
+import { useServices, useView } from "../../services";
 import { color, font, radius, size, tint, TOUCH } from "../../theme";
+import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Dot";
 import {
 	ArrowRightLeft,
 	CircleAlert,
 	CircleStop,
+	History,
 	Info,
 	RotateCcw,
 	Shrink,
 	Split,
 	TriangleAlert,
 } from "../../ui/glyphs";
+import { useAgentDevice } from "../changes/use-changes";
+import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { useFeed } from "./feed-context";
+import { useOpenMade } from "./open-made";
 import { SignInAgain } from "./SignInAgain";
 
 type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
@@ -204,6 +218,56 @@ export const ForkRow = ({ item }: { item: ItemOf<"fork"> }) => {
 	);
 };
 
+/**
+ * Where you took the agent back to one of your messages, and how much it
+ * left. Until your next message it has Undo, which takes the message out of
+ * the box again too. After that it opens what was there as a new agent,
+ * when the CLI can copy that. Both need the phone's switch.
+ */
+export const RewindRow = ({ item }: { item: ItemOf<"rewind"> }) => {
+	useI18n();
+	const { source, view } = useServices();
+	const { agent, readOnly } = useFeed();
+	const openMade = useOpenMade();
+	const lets = useLetsPhone(useAgentDevice(agent));
+	const last = useRewindLine(source, agent, item.id);
+	const working = last?.state === "working";
+	const undo = async () => {
+		if (await undoRewind(source, view.getState().view, agent, item.id))
+			quoteInbox.sendRewound(agent, null, false);
+	};
+	const open = async () =>
+		openMade(await openRewound(source, view.getState().view, agent, item.id));
+	return (
+		<View style={styles.fork}>
+			<Divider icon={<History {...SMALL} />}>{rewindTitle(item)}</Divider>
+			<Text style={styles.forkNote}>{rewindNote(item)}</Text>
+			{!readOnly && (item.undo || item.open) ? (
+				<View style={styles.rewindActs}>
+					<Button
+						label={item.undo ? REWIND_WORDS.undo : REWIND_WORDS.open}
+						tone="link"
+						small
+						icon={working ? <Spinner size={10} /> : undefined}
+						disabled={working || !lets}
+						onPress={() => void (item.undo ? undo() : open())}
+					/>
+					{lets ? null : <NeedsSwitch />}
+				</View>
+			) : null}
+			{last?.state === "failed" ? (
+				<Text
+					accessibilityRole="alert"
+					selectable
+					style={[styles.forkNote, styles.refusal]}
+				>
+					{last.reason}
+				</Text>
+			) : null}
+		</View>
+	);
+};
+
 /** Something the driver can't show yet. */
 export const UnknownRow = ({ item }: { item: ItemOf<"unknown"> }) => {
 	const { t } = useI18n();
@@ -272,6 +336,8 @@ const styles = StyleSheet.create({
 		lineHeight: 16,
 		textAlign: "center",
 	},
+	rewindActs: { alignItems: "center", paddingHorizontal: 24 },
+	refusal: { color: color.errorText },
 	pressed: { opacity: 0.6 },
 	unknown: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 6 },
 	nativeKind: {

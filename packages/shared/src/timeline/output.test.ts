@@ -8,6 +8,7 @@ import { timelineItem } from "./build";
 import {
 	cardChanges,
 	type FeedCard,
+	awayAfter,
 	feedAway,
 	feedIndexOf,
 	feedRowFor,
@@ -327,5 +328,15 @@ describe("feedAway", () => {
 		expect(rowsSince(away, more)).toBe(true);
 		expect(rowsSince(null, more)).toBe(false);
 		expect(rowsSince(feedAway(null, [], false), rows)).toBe(true);
+	});
+
+	it("counts nothing as new when the last row you saw went, as after a rewind", () => {
+		const away = feedAway(null, more, false);
+		const cut = awayAfter(away, rows);
+		expect(rowsSince(cut, rows)).toBe(false);
+		// What comes after that is.
+		expect(rowsSince(awayAfter(cut, more), more)).toBe(true);
+		expect(awayAfter(away, more)).toBe(away);
+		expect(awayAfter(null, rows)).toBeNull();
 	});
 });

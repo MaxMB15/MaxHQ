@@ -4,11 +4,12 @@
 // What you sent, on the right in a bubble, the files the agent sent you, on
 // the left in a frame, and the agent's reply as Markdown across the column,
 // with a button under it that copies the reply and, on the last one of a
-// turn, More, which forks the agent from there. A picture in either opens
-// whole on a tap. A file you placed in your message's text carries the number
-// its pill shows. A pill in what you sent opens its agent, note, pull
-// request, visual or picture on a tap, and words you select in a reply go
-// in the box below as a quote.
+// turn, More, which forks the agent from there. More under a message of
+// yours that started a turn takes the agent back to it. A picture in either
+// opens whole on a tap. A file you placed in your message's text carries
+// the number its pill shows. A pill in what you sent opens its agent, note,
+// pull request, visual or picture on a tap, and words you select in a reply
+// go in the box below as a quote.
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -34,12 +35,14 @@ import {
 	useForkTurn,
 } from "@maxhq/shared/agent-view/fork";
 import { attachmentMeta, formatBytes, sentFilesLine } from "@maxhq/shared/agent-view/format";
+import { canRewind } from "@maxhq/shared/agent-view/rewind";
 import type { AttachmentId, AttachmentRef, TimelineItem, TurnId } from "@maxhq/shared/bindings";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { makeQuote } from "@maxhq/shared/pills/quote";
 import { sentMessage } from "@maxhq/shared/pills/sent";
 import { formatClock } from "@maxhq/shared/status/format";
+import { startedTurn } from "@maxhq/shared/timeline/rewind-turn";
 import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
 
 import type { Screens } from "../../navigation";
@@ -60,7 +63,9 @@ import { useLetsPhone } from "../phone/everything";
 import { useFeedOrigin } from "../visuals/feed-origin";
 import { openVisual, visualOfItem } from "../visuals/visual";
 import { useFeed } from "./feed-context";
-import { replySheet } from "./reply-sheet";
+import { useOpenMade } from "./open-made";
+import { messageSheet, replySheet } from "./reply-sheet";
+import { blockedNow } from "./rewind";
 
 type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
 
@@ -124,10 +129,43 @@ const Attachments = ({
 	);
 };
 
-/** A message you sent. */
+/** The dots under a message or a reply, which open its own sheet. */
+const MoreDots = ({ onPress }: { onPress: () => void }) => {
+	const { t } = useI18n();
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={t("More")}
+			hitSlop={11}
+			onPress={onPress}
+			style={styles.action}
+		>
+			<More size={16} />
+		</Pressable>
+	);
+};
+
+// Your message's own sheet, which takes the agent back to just before it.
+const MessageMore = ({ turn, onRewind }: { turn: TurnId; onRewind: (turn: TurnId) => void }) => {
+	const { view } = useServices();
+	const { agent } = useFeed();
+	const lets = useLetsPhone(useAgentDevice(agent));
+	const more = () => {
+		const blocked = blockedNow(view.getState().view, agent);
+		showSheet(messageSheet(blocked, lets, () => onRewind(turn)));
+	};
+	return <MoreDots onPress={more} />;
+};
+
+/**
+ * A message you sent. One that started a turn has More, unless nothing in
+ * this feed takes the agent back.
+ */
 export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 	const { t } = useI18n();
-	const { agent } = useFeed();
+	const { agent, onRewind } = useFeed();
+	const goes = useView((s) => onRewind !== null && canRewind(s.view, agent));
+	const turn = goes ? startedTurn(item) : null;
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const agents = useView((state) => state.view.tables.agent);
 
@@ -166,13 +204,16 @@ export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 				<Attachments files={sent.shown} numbers={sent.numbers} />
 				{text ? <MarkdownText text={text} mine onPill={onPill} /> : null}
 			</View>
-			{at !== null ? (
-				<Text style={[styles.time, styles.timeMine]}>
-					{item.delivery === "steer"
-						? t("{{time}}, sent while it worked", { time: formatClock(at) })
-						: formatClock(at)}
-				</Text>
-			) : null}
+			<View style={styles.mineFoot}>
+				{turn !== null && onRewind ? <MessageMore turn={turn} onRewind={onRewind} /> : null}
+				{at !== null ? (
+					<Text style={styles.time}>
+						{item.delivery === "steer"
+							? t("{{time}}, sent while it worked", { time: formatClock(at) })
+							: formatClock(at)}
+					</Text>
+				) : null}
+			</View>
 		</View>
 	);
 };
@@ -258,11 +299,8 @@ const CopyReply = ({ text }: { text: string }) => {
 
 // The reply's own sheet, which forks the agent after the turn. Copying a
 // long conversation takes up to a minute, and Forking shows here meanwhile.
-// The new agent opens ready to type in, unless you went elsewhere by then:
-// it's in the list of agents too.
 const ReplyMore = ({ turn }: { turn: TurnId }) => {
-	const { t } = useI18n();
-	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	const openMade = useOpenMade();
 	const { source, view } = useServices();
 	const { agent } = useFeed();
 	const lets = useLetsPhone(useAgentDevice(agent));
@@ -273,23 +311,8 @@ const ReplyMore = ({ turn }: { turn: TurnId }) => {
 				<Text style={styles.actionText}>{FORK_WORDS.working}</Text>
 			</View>
 		);
-	const fork = async () => {
-		const made = await forkAfter(source, view.getState().view, agent, turn);
-		if (made === null || !navigation.isFocused()) return;
-		quoteInbox.focus(made);
-		navigation.push("Agent", { agent: made });
-	};
-	return (
-		<Pressable
-			accessibilityRole="button"
-			accessibilityLabel={t("More")}
-			hitSlop={11}
-			onPress={() => showSheet(replySheet(lets, () => void fork()))}
-			style={styles.action}
-		>
-			<More size={16} />
-		</Pressable>
-	);
+	const fork = () => void forkAfter(source, view.getState().view, agent, turn).then(openMade);
+	return <MoreDots onPress={() => showSheet(replySheet(lets, fork))} />;
 };
 
 const ForkRefusal = ({ turn }: { turn: TurnId }) => {
@@ -361,7 +384,7 @@ const styles = StyleSheet.create({
 	bubbleMine: { backgroundColor: color.secondary },
 	bubbleTheirs: { backgroundColor: color.card },
 	time: { color: color.mutedForeground, fontSize: size.pill, fontVariant: ["tabular-nums"] },
-	timeMine: { paddingRight: 4 },
+	mineFoot: { flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 4 },
 	timeTheirs: { paddingLeft: 4 },
 	chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 	update: {

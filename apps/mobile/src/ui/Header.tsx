@@ -50,7 +50,12 @@ export const Header = ({
 	/** A line under the title, such as an agent's state. */
 	subtitle?: ReactNode;
 	/** The button on the left, and what it's for. */
-	back?: { readonly label: string; readonly onPress: () => void; readonly close?: boolean };
+	back?: {
+		readonly label: string;
+		readonly onPress: () => void;
+		readonly close?: boolean;
+		readonly disabled?: boolean;
+	};
 	right?: ReactNode;
 	/** Set on a sheet or a modal screen, which starts below the status bar on iOS. */
 	sheet?: boolean;
@@ -65,7 +70,7 @@ export const Header = ({
 		>
 			<View style={[styles.row, !back && styles.first]}>
 				{back ? (
-					<IconButton label={back.label} onPress={back.onPress}>
+					<IconButton label={back.label} disabled={back.disabled} onPress={back.onPress}>
 						{back.close ? (
 							<Close />
 						) : (

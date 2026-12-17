@@ -12,7 +12,7 @@ import type {
 	NativeSyntheticEvent,
 } from "react-native";
 
-import { type FeedAway, feedAway, type FeedRow } from "@maxhq/shared/timeline/output";
+import { awayAfter, type FeedAway, feedAway, type FeedRow } from "@maxhq/shared/timeline/output";
 
 import {
 	atEnd,
@@ -44,6 +44,11 @@ export const useFeedFollow = (
 	const state = useRef<Follow | null>(null);
 	if (state.current === null) state.current = startFollow(following);
 	const [away, setAway] = useState<FeedAway>(null);
+	const [rowsThen, setRowsThen] = useState(rows);
+	if (rows !== rowsThen) {
+		setRowsThen(rows);
+		setAway(awayAfter(away, rows));
+	}
 
 	const apply = useCallback(
 		(event: FollowEvent) => {
@@ -80,7 +85,10 @@ export const useFeedFollow = (
 		const there =
 			atEnd(place.offset, place.viewport, place.content) ||
 			(follow !== null && follow.following && !follow.touching);
-		setAway((was) => feedAway(was, rows, there));
+		// Only a change is set. React keeps one that changes nothing for a later
+		// render, where it would undo what the change of rows above did.
+		const now = feedAway(away, rows, there);
+		if (now !== away) setAway(now);
 	};
 
 	return {

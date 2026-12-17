@@ -105,7 +105,7 @@ describe("what stays", () => {
 			"The agent asks again for what you allowed for its session only.",
 		]);
 		expect(rewindNotes({ session: "summary", asks_again: false }, "Cursor")).toEqual([
-			"Cursor can't go back, so a new session gets the parts of the conversation that fit.",
+			"Cursor can't go back to this point, so a new session gets the parts of the conversation that fit.",
 		]);
 	});
 });

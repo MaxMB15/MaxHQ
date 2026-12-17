@@ -103,8 +103,12 @@ export type StagingState = {
 	) => { key: string } | { refused: string };
 	/** Stages a file or folder the `@` menu found in an agent's folder. Returns its key. */
 	readonly addFound: (agent: AgentId, device: DeviceId, path: string) => string;
-	/** Adds a ready file, such as one a queued message already carries. */
-	readonly addReady: (ref: AttachmentRef) => string;
+	/**
+	 * Adds a ready file, such as one a queued message already carries. One
+	 * the agent has in its folder names where, in `found`, so a saved draft
+	 * can stage it again from there once maxd let its staged copy go.
+	 */
+	readonly addReady: (ref: AttachmentRef, found?: ClipboardFound) => string;
 	/** Brings back a saved draft's files, staging a found one again when its copy has gone. */
 	readonly restore: (files: readonly ClipboardFile[]) => void;
 	/** Takes a file out, and stops its upload if it's still on its way. */
@@ -364,7 +368,7 @@ export const createStaging = (
 				void stageFound(target, found);
 				return target;
 			},
-			addReady: (ref) => {
+			addReady: (ref, found) => {
 				const target = key();
 				add({
 					key: target,
@@ -375,7 +379,7 @@ export const createStaging = (
 					state: "ready",
 					ref,
 					error: null,
-					found: null,
+					found: found ?? null,
 					upload: null,
 				});
 				return target;
