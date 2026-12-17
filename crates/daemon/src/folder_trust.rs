@@ -1102,6 +1102,7 @@ pub fn card(
         created_at: now,
         expires_at: None,
         action: None,
+        away: None,
     };
     let item = TimelineItem {
         id: ItemId(format!("maxhq-folder-trust-{id}")),

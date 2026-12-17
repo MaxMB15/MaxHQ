@@ -63,6 +63,7 @@ mod actions;
 mod agent_limits;
 mod agents;
 mod automated;
+mod away_moves;
 mod children;
 mod commands;
 mod compact;
@@ -999,6 +1000,7 @@ impl Harness {
             created_at: self.epoch,
             expires_at: None,
             action: None,
+            away: None,
         }
     }
 

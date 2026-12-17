@@ -70,8 +70,9 @@ import { notifyError } from "../../ui/notice";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { ActionEventCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
-import { promptOfEvent } from "../attention/prompt";
+import { promptWithoutCard } from "../attention/prompt";
 import { useBoxSending } from "../composer/open-boxes";
+import { useLetsPhone } from "../phone/everything";
 import { PullChips } from "../pulls";
 import { useLingerMs } from "../settings/linger-pref";
 import { Automations } from "../tasks";
@@ -300,6 +301,8 @@ const AgentBody = ({
 
 	// The prompt the agent waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
+	// The device that takes the answer says what this phone may answer.
+	const lasting = useLetsPhone(pending?.away?.home ?? workspace?.device ?? null);
 	const { goal } = found;
 	const renderItem = useCallback(
 		({ item }: { item: FeedRow }) => <FeedItem id={item.id} gap={item.gap} goal={goal} />,
@@ -410,9 +413,11 @@ const AgentBody = ({
 												/>
 											) : (
 												<AttentionCard
-													prompt={promptOfEvent(pending)}
+													key={pending.id}
+													prompt={promptWithoutCard(pending)}
 													vendor={agent.vendor}
 													place={device}
+													lasting={lasting}
 												/>
 											)}
 										</View>

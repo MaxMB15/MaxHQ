@@ -747,6 +747,7 @@ impl<C: Connector> Devices<C> {
         }));
         if let Ok(books) = registry.phone_books() {
             connector.trust_books(&books);
+            view.update(|merge| merge.set_homes(crate::phone::homes(&books)));
         }
         let connector = Arc::new(connector);
         let dialer = Arc::clone(&connector);
@@ -1073,7 +1074,12 @@ impl<C: Connector> Devices<C> {
         let targets =
             self.core.view.read(
                 |merge| match merge.store().get(&EntityKey::Attention(event)) {
-                    Some(Entity::Attention(found)) => agent_targets(merge, found.agent),
+                    // The device that runs the app takes the answer to what
+                    // it asks about an agent elsewhere.
+                    Some(Entity::Attention(found)) => match &found.away {
+                        Some(away) => device_targets(merge, away.home),
+                        None => agent_targets(merge, found.agent),
+                    },
                     _ => Err(gone("This request")),
                 },
             )?;
@@ -1730,6 +1736,8 @@ impl<L: LinkControl> Core<L> {
             (before, registry.list()?, books, left)
         };
         (self.trust)(&books);
+        self.view
+            .update(|merge| merge.set_homes(crate::phone::homes(&books)));
         let gone: Vec<LinkId> = before
             .iter()
             .filter(|old| {
@@ -4496,6 +4504,7 @@ pub(crate) mod tests {
             created_at: Timestamp(1),
             expires_at: None,
             action: None,
+            away: None,
         })
     }
 
@@ -5124,6 +5133,43 @@ pub(crate) mod tests {
             ),
             Err(gone("This request"))
         );
+    }
+
+    #[test]
+    fn an_answer_about_an_agent_elsewhere_goes_to_the_device_that_asks() {
+        let (h, local, _) = two_devices();
+        let Entity::Attention(event) = question("may it move", "b") else {
+            unreachable!()
+        };
+        let away = maxhq_protocol::attention::AwayAsk {
+            home: DeviceId::derive("mac"),
+            device: DeviceId::derive("nl"),
+            question: maxhq_protocol::timeline::Question {
+                id: "agent-move".into(),
+                header: None,
+                text: "Move it?".into(),
+                options: Vec::new(),
+                multi: false,
+                other: false,
+                secret: false,
+                consent: None,
+            },
+        };
+        let asked = event.id;
+        let event = Entity::Attention(AttentionEvent {
+            away: Some(Box::new(away)),
+            ..event
+        });
+        h.report(
+            local.id,
+            LinkEvent::Changed(vec![Change::Upsert { value: event }]),
+        );
+        let yes = AttentionAnswer::Text { text: "yes".into() };
+        assert_eq!(
+            block_on(h.devices.answer(asked, yes, Vec::new())),
+            Ok(ActionOutcome::Done)
+        );
+        assert_eq!(went_through(&h), [local.id], "never to the agent's own");
     }
 
     #[test]

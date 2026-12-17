@@ -201,6 +201,7 @@ impl ClaudeSession {
                     created_at: at,
                     expires_at: None,
                     action: None,
+                    away: None,
                 };
                 (Kind::Questions, item, event)
             }
@@ -273,6 +274,7 @@ impl ClaudeSession {
                     created_at: at,
                     expires_at: None,
                     action: None,
+                    away: None,
                 };
                 (if plan { Kind::Plan } else { Kind::Tool }, item_id, event)
             }

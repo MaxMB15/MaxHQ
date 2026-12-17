@@ -7,7 +7,7 @@ import type { Entity } from "../bindings";
 import type { DataSource } from "../data/source";
 import { applySnapshot } from "../view/replica";
 
-import { allMovesAllowed, movesAllowed, takeBackMove } from "./moves";
+import { allMovesAllowed, moveAllowedWhere, movesAllowed, takeBackMove } from "./moves";
 
 const right = (agent: string, to: string) => ({
 	agent: { device: "mac", agent },
@@ -36,6 +36,28 @@ describe("where an agent may move without asking", () => {
 		]);
 		expect(movesAllowed(view, "other")).toEqual([]);
 		expect(allMovesAllowed(view)).toHaveLength(2);
+	});
+
+	it("says where each one counts", () => {
+		const bounds = { on: "devbox", account: "a", workspace: "w", mode: "ask" } as const;
+		const where = (device: string, held: typeof bounds | undefined) =>
+			moveAllowedWhere({
+				home: "mac",
+				device: "cloud",
+				right: {
+					...right("search", "cloud"),
+					agent: { device, agent: "search" },
+					...(held ? { bounds: held } : {}),
+				},
+			});
+		expect(where("mac", undefined)).toBe("It may move itself there");
+		expect(where("devbox", bounds)).toBe(
+			"From where it runs now, to the folder and account you saw"
+		);
+		const back = "Counts again once it's back where you allowed it";
+		expect(where("devbox", undefined)).toBe(back);
+		expect(where("cloud", bounds)).toBe(back);
+		expect(where("mac", bounds)).toBe(back);
 	});
 
 	it("takes one back at the device that keeps it, and says why it didn't go", async () => {

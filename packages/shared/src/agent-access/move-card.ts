@@ -7,6 +7,8 @@
 // answers with the English labels maxd sent, which it matches on. The card
 // names what the device the agent goes to found out about itself, warns for
 // each thing it's short of, and says Not checked for what nobody looked at.
+// When another device asks for an agent it runs, the card says first what is
+// only that device's word and what could go wrong with it.
 
 import { formatGb } from "../agent-limits/usage";
 import { followLine } from "../dispatch/plan";
@@ -47,6 +49,11 @@ export type MoveCard = {
 	readonly title: string;
 	/** What the move does, and what stays behind. */
 	readonly what: string;
+	/**
+	 * What's only the word of the device that asks, and what that could do, or
+	 * null when the agent runs on the device that asks you.
+	 */
+	readonly trust: string | null;
 	/** The risk of crossing a container's wall, or null when it crosses none. */
 	readonly wall: string | null;
 	/** What's short there or stays behind, one line each. You may pass them. */
@@ -63,11 +70,21 @@ export type MoveCard = {
 export const moveOf = (question: Question): MoveAsk | null =>
 	question.id === MOVE_QUESTION ? (question.consent?.moving ?? null) : null;
 
-/** The card's title, such as "Site search wants to move to devbox". */
+/**
+ * The card's title, such as "Site search wants to move to devbox". A name
+ * another device gives its agent is quoted, with the device, so it can't
+ * read as MaxHQ's own words.
+ */
 export const moveTitle = (ask: MoveAsk): string =>
-	ask.itself
-		? t("{{agent}} wants to move to {{device}}", { agent: ask.agent, device: ask.to })
-		: t("Move {{agent}} to {{device}}?", { agent: ask.agent, device: ask.to });
+	ask.unproven
+		? t('"{{agent}}" on {{from}} wants to move to {{device}}', {
+				agent: ask.agent,
+				from: ask.from,
+				device: ask.to,
+			})
+		: ask.itself
+			? t("{{agent}} wants to move to {{device}}", { agent: ask.agent, device: ask.to })
+			: t("Move {{agent}} to {{device}}?", { agent: ask.agent, device: ask.to });
 
 const what = (ask: MoveAsk): string =>
 	ask.itself
@@ -79,6 +96,21 @@ const what = (ask: MoveAsk): string =>
 				"{{agent}} stops on {{from}}, and a new agent starts on {{to}} under the same name, from a summary of the conversation. Files in its folder stay on {{from}}.",
 				{ agent: ask.agent, from: ask.from, to: ask.to }
 			);
+
+const trust = (ask: MoveAsk): string | null => {
+	if (!ask.unproven) return null;
+	const names = { from: ask.from, to: ask.to, mode: MODE_LABEL[ask.mode] };
+	const risk = t(
+		"{{from}} asks for this. The agent's name, its mode and the summary the new agent starts from are its word, which MaxHQ can't check. If somebody broke into {{from}}, that summary can tell the new agent to do anything it may do on {{to}} in {{mode}}, and it starts by itself.",
+		names
+	);
+	return ask.comes_home
+		? `${risk} ${t(
+				"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.",
+				names
+			)}`
+		: risk;
+};
 
 const MISLED = (): string =>
 	t(
@@ -240,7 +272,8 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 						mode: MODE_LABEL[ask.mode],
 					})
 				: t("It starts there in {{mode}}.", { mode: MODE_LABEL[ask.mode] }),
-			gated: false,
+			// Only the other device says it runs in this mode already.
+			gated: Boolean(ask.unproven) && needsSwitch(ask.mode),
 			answer,
 		};
 	}
@@ -257,9 +290,14 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 		return {
 			kind: "always",
 			label: t("Always allow this agent to move to {{device}}", { device: ask.to }),
-			description: t(
-				"Approves this move too. Later ones go without a card when the check finds nothing wrong and no work stays behind. It never raises its mode, crosses a container's wall or makes something. Take it back in its Agent access."
-			),
+			description: ask.unproven
+				? t(
+						"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.",
+						{ from: ask.from }
+					)
+				: t(
+						"Approves this move too. Later ones go without a card when the check finds nothing wrong and no work stays behind. It never raises its mode, crosses a container's wall or makes something. Take it back in its Agent access."
+					),
 			gated: true,
 			answer,
 		};
@@ -274,10 +312,18 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 	};
 };
 
+/**
+ * How long the card shows before it takes an answer, in milliseconds.
+ * Another device can call its ask off and make a new one at any moment, so
+ * a card that takes another's place mustn't catch the click meant for it.
+ */
+export const movePause = (ask: MoveAsk): number => (ask.unproven ? 1_000 : 0);
+
 /** The card for `ask`, with the answers `question` offers. */
 export const moveCard = (ask: MoveAsk, question: Question): MoveCard => ({
 	title: moveTitle(ask),
 	what: what(ask),
+	trust: trust(ask),
 	wall: wall(ask),
 	warnings: warnings(ask),
 	notes: notes(ask),

@@ -42,10 +42,12 @@ mod limits;
 mod loading;
 mod lookups;
 mod move_agent;
+mod move_away;
 mod move_rights;
 mod move_room;
 mod move_self;
 mod move_tool;
+mod move_via_home;
 mod moved;
 mod note_tools;
 mod owner_words;
@@ -229,6 +231,7 @@ pub fn start(config: Config) -> Sessions {
     // client syncs.
     manager.publish_tasks();
     manager.load_move_rights();
+    manager.restore_away_moves();
     manager.publish_controls();
     manager.load_hidden();
     manager.load_command_rules();
@@ -1186,6 +1189,7 @@ impl Manager {
             let queued = self.work.len();
             self.restart_for_trust();
             self.own_moves_due();
+            self.away_moves_due();
             self.sync();
             // A Codex thread let go to load its files goes before any wait.
             if self.work.len() > queued {
@@ -1239,6 +1243,7 @@ impl Manager {
             .chain(self.reading_deadline())
             .chain(self.moves.deadline())
             .chain(self.carry_deadline())
+            .chain(self.poll_deadline())
             .chain(self.task_deadline())
             .chain(self.idle.deadline())
             .chain(self.pace.deadline())

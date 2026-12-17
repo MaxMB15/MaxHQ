@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use maxhq_core::db::{self, OpenError};
-use maxhq_protocol::agents::{AgentAt, MoveRight};
+use maxhq_protocol::agents::{AgentAt, MoveBounds, MoveRight};
 use maxhq_protocol::guest::ScannedFile;
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, LeaseId,
@@ -301,6 +301,16 @@ pub fn migrations() -> Migrations<'static> {
             "CREATE TABLE move_rights (device TEXT NOT NULL, agent TEXT NOT NULL, \
              to_device TEXT NOT NULL, at INTEGER NOT NULL, \
              PRIMARY KEY (device, agent, to_device));",
+        ),
+        // What such a yes is held to when the agent ran on another device
+        // when you gave it, as JSON, or none for one given while it ran
+        // here. And the moves you let agents on other devices make, from
+        // your yes until they ended, by where the agent was. Only the
+        // device that runs the MaxHQ app has any.
+        M::up(
+            "ALTER TABLE move_rights ADD COLUMN bounds TEXT; \
+             CREATE TABLE away_moves (device TEXT NOT NULL, agent TEXT NOT NULL, \
+             record TEXT NOT NULL, PRIMARY KEY (device, agent));",
         ),
     ])
 }
@@ -1368,7 +1378,8 @@ impl Db {
     pub fn move_rights(&self) -> rusqlite::Result<Vec<MoveRight>> {
         let conn = self.lock();
         let mut query = conn.prepare(
-            "SELECT device, agent, to_device, at FROM move_rights ORDER BY at, agent, to_device",
+            "SELECT device, agent, to_device, at, bounds FROM move_rights \
+             ORDER BY at, agent, to_device",
         )?;
         let rows = query.query_map([], |row| {
             Ok((
@@ -1376,34 +1387,45 @@ impl Db {
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, i64>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         })?;
         let mut rights = Vec::new();
         for row in rows {
-            let (device, agent, to, at) = row?;
-            match (device.parse(), agent.parse(), to.parse()) {
-                (Ok(device), Ok(agent), Ok(to)) => rights.push(MoveRight {
+            let (device, agent, to, at, bounds) = row?;
+            // Bounds that don't read leave the yes out: without them it
+            // would count as one given while the agent ran here.
+            let bounds = bounds
+                .map(|bounds| serde_json::from_str::<MoveBounds>(&bounds))
+                .transpose();
+            match (device.parse(), agent.parse(), to.parse(), bounds) {
+                (Ok(device), Ok(agent), Ok(to), Ok(bounds)) => rights.push(MoveRight {
                     agent: AgentAt { device, agent },
                     to,
                     at: Timestamp(u64::try_from(at).unwrap_or(0)),
+                    bounds,
                 }),
-                _ => tracing::warn!(agent, "skipping a move's row without IDs"),
+                _ => tracing::warn!(agent, "skipping a move's row that doesn't read"),
             }
         }
         Ok(rights)
     }
 
     /// Keeps that an agent may move to a device without asking.
-    pub fn put_move_right(&self, right: &MoveRight) -> rusqlite::Result<()> {
+    pub fn put_move_right(&self, right: &MoveRight) -> Result<(), RecordError> {
         let at = i64::try_from(right.at.0).unwrap_or(i64::MAX);
+        let bounds = right.bounds.as_ref().map(serde_json::to_string);
         self.lock().execute(
-            "INSERT INTO move_rights (device, agent, to_device, at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (device, agent, to_device) DO UPDATE SET at = excluded.at",
+            "INSERT INTO move_rights (device, agent, to_device, at, bounds)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (device, agent, to_device)
+             DO UPDATE SET at = excluded.at, bounds = excluded.bounds",
             params![
                 right.agent.device.to_string(),
                 right.agent.agent.to_string(),
                 right.to.to_string(),
                 at,
+                bounds.transpose()?,
             ],
         )?;
         Ok(())
@@ -1436,6 +1458,45 @@ impl Db {
                 to.device.to_string(),
                 to.agent.to_string(),
             ],
+        )?;
+        Ok(())
+    }
+
+    /// The moves you let agents on other devices make. A row that doesn't
+    /// read is skipped.
+    pub fn away_moves<T: DeserializeOwned>(&self) -> rusqlite::Result<Vec<T>> {
+        let conn = self.lock();
+        let mut query = conn.prepare("SELECT agent, record FROM away_moves")?;
+        let rows = query.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut moves = Vec::new();
+        for row in rows {
+            let (agent, record) = row?;
+            match serde_json::from_str(&record) {
+                Ok(kept) => moves.push(kept),
+                Err(err) => tracing::warn!(%err, agent, "skipping a move that doesn't read"),
+            }
+        }
+        Ok(moves)
+    }
+
+    /// Keeps the move you let `at`, an agent on another device, make.
+    pub fn put_away_move(&self, at: AgentAt, kept: &impl Serialize) -> Result<(), RecordError> {
+        let record = serde_json::to_string(kept)?;
+        self.lock().execute(
+            "INSERT INTO away_moves (device, agent, record) VALUES (?1, ?2, ?3)
+             ON CONFLICT (device, agent) DO UPDATE SET record = excluded.record",
+            params![at.device.to_string(), at.agent.to_string(), record],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets the move you let `at` make, which ended.
+    pub fn remove_away_move(&self, at: AgentAt) -> rusqlite::Result<()> {
+        self.lock().execute(
+            "DELETE FROM away_moves WHERE device = ?1 AND agent = ?2",
+            params![at.device.to_string(), at.agent.to_string()],
         )?;
         Ok(())
     }
@@ -2051,6 +2112,7 @@ mod tests {
     #[test]
     fn the_moves_you_allow_follow_their_agent_and_survive_a_reopen() {
         an_older_database_gains(41, "move_rights");
+        an_older_database_gains(42, "away_moves");
         let dir = TempDir::new();
         let path = dir.path().join(FILE);
         let (mac, devbox) = (DeviceId::derive("mac"), DeviceId::derive("devbox"));
@@ -2062,6 +2124,7 @@ mod tests {
             agent,
             to,
             at: Timestamp(when),
+            bounds: None,
         };
         let (first, other) = (at(mac, "first"), at(mac, "other"));
         let db = Db::open(&path).unwrap();
@@ -2079,6 +2142,39 @@ mod tests {
         );
         reopened.remove_move_rights(other, None).unwrap();
         assert_eq!(reopened.move_rights().unwrap(), [right(became, mac, 2)]);
+
+        // One given for an agent elsewhere keeps what it's held to, and one
+        // whose bounds don't read is gone rather than free of them.
+        let bounds = MoveBounds {
+            on: devbox,
+            account: AccountId::derive("work"),
+            workspace: WorkspaceId::derive("app"),
+            mode: maxhq_protocol::model::PermissionMode::Ask,
+        };
+        let held = MoveRight {
+            bounds: Some(bounds),
+            ..right(became, mac, 4)
+        };
+        reopened.put_move_right(&held).unwrap();
+        assert_eq!(reopened.move_rights().unwrap(), [held]);
+        let broken = "UPDATE move_rights SET bounds = '{}'";
+        reopened.lock().execute(broken, []).unwrap();
+        assert_eq!(reopened.move_rights().unwrap(), []);
+    }
+
+    #[test]
+    fn a_move_you_let_an_agent_elsewhere_make_is_kept_until_it_ended() {
+        let db = Db::open_in_memory().unwrap();
+        let at = |agent: &str| AgentAt {
+            device: DeviceId::derive("devbox"),
+            agent: AgentId::derive(agent),
+        };
+        db.put_away_move(at("a"), &"waits").unwrap();
+        db.put_away_move(at("a"), &"goes").unwrap();
+        db.put_away_move(at("b"), &"waits").unwrap();
+        db.remove_away_move(at("b")).unwrap();
+        assert_eq!(db.away_moves::<String>().unwrap(), ["goes"]);
+        assert_eq!(db.away_moves::<u32>().unwrap(), Vec::<u32>::new());
     }
 
     /// Opens a database at schema version `before`, the one just before

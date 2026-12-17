@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The card of a move an agent asks for, its own or another agent's: what
-// the move does, what's short on the device it goes to or stays behind,
+// the move does, what's only another device's word, what's short on the device it goes to or stays behind,
 // what that device has for it, and Approve, Always allow and Decline, each
 // with what it does.
 
@@ -12,9 +12,10 @@ import { MoveRight, TriangleAlert } from "lucide-react";
 import { Fragment, useCallback } from "react";
 
 import type { AttentionAnswer, MoveAsk, Question } from "@maxhq/shared/bindings";
-import { moveCard } from "@maxhq/shared/agent-access/move-card";
+import { moveCard, movePause } from "@maxhq/shared/agent-access/move-card";
 import { useSend } from "@maxhq/shared/agent-view/answer";
 import { rowName, useRow } from "@maxhq/shared/agent-view/context";
+import { useShownFor } from "@maxhq/shared/lib/shown-for";
 import { ConsentFacts } from "@/components/consent-facts";
 
 import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
@@ -42,6 +43,7 @@ export const MoveCard = ({
 	);
 	const [state, submit] = useSend(send);
 	const busy = state.state === "sending";
+	const open = useShownFor(movePause(ask));
 
 	return (
 		<WaitingCard
@@ -55,6 +57,17 @@ export const MoveCard = ({
 				<p className="text-[12.5px] leading-normal text-foreground select-text">
 					{card.what}
 				</p>
+				{card.trust ? (
+					<p className="flex items-start gap-1.5 text-[12.5px] leading-normal text-status-busy-text select-text">
+						<TriangleAlert
+							size={13}
+							strokeWidth={2}
+							aria-hidden
+							className="mt-1 shrink-0"
+						/>
+						{card.trust}
+					</p>
+				) : null}
 				{card.wall ? (
 					<p className="text-[12.5px] leading-normal text-foreground select-text">
 						{card.wall}
@@ -94,7 +107,7 @@ export const MoveCard = ({
 								<Button
 									hint={false}
 									busy={busy && index === 0}
-									disabled={busy}
+									disabled={busy || !open}
 									title={option.description}
 									onClick={() => submit(option.answer)}
 								>

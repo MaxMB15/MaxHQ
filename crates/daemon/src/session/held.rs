@@ -167,6 +167,11 @@ pub struct Held {
     /// it's let go until it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaving: Option<super::move_self::Leaving>,
+    /// Set when the agent left to move and went on here after all, since
+    /// nothing was heard of the move. A late word that it moved is refused
+    /// then, until it leaves again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub went_on: bool,
     /// The move that started the agent here, when the device that ran it
     /// may ask for it again, so it starts no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,6 +264,7 @@ impl Held {
             unstarted: false,
             awaits: Vec::new(),
             leaving: None,
+            went_on: false,
             arrived: None,
         }
     }

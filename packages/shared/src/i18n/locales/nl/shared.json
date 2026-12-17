@@ -2349,5 +2349,12 @@
 	"Tell new agents what you can click": "Nieuwe agents vertellen waar je op kunt klikken",
 	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Een korte tekst vraagt agents om een opdracht die jij moet uitvoeren in een eigen blok te zetten, een bestand met zijn regel te noemen en gegevens als visualisatie te tonen. Dat kost ongeveer 100 tokens per gesprek. Agents die al gestart zijn, houden soms wat ze hebben.",
 	"Conversations": "Gesprekken",
-	"You:": "Jij:"
+	"You:": "Jij:",
+	"It may move itself there": "Hij mag daar zelf heen verhuizen",
+	"\"{{agent}}\" on {{from}} wants to move to {{device}}": "\"{{agent}}\" op {{from}} wil naar {{device}} verhuizen",
+	"{{from}} asks for this. The agent's name, its mode and the summary the new agent starts from are its word, which MaxHQ can't check. If somebody broke into {{from}}, that summary can tell the new agent to do anything it may do on {{to}} in {{mode}}, and it starts by itself.": "{{from}} vraagt dit. De naam van de agent, zijn modus en de samenvatting waarmee de nieuwe agent begint, komen van dat apparaat, en MaxHQ kan ze niet controleren. Als iemand in {{from}} heeft ingebroken, kan die samenvatting de nieuwe agent alles laten doen wat hij op {{to}} mag in {{mode}}, en hij begint vanzelf.",
+	"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.": "{{to}} draait MaxHQ voor al je apparaten, dus dat reikt tot je bestanden en aanmeldingen daar.",
+	"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.": "Keurt ook deze verhuizing goed. Latere vanaf {{from}} gaan zonder kaart als de controle niets vindt en er geen werk achterblijft: alleen naar deze map, met dit account en in geen hogere modus. Neem het terug in zijn agenttoegang.",
+	"Counts again once it's back where you allowed it": "Telt weer zodra hij terug is waar je het toestond",
+	"From where it runs now, to the folder and account you saw": "Vanaf waar hij nu draait, naar de map en het account die je zag"
 }

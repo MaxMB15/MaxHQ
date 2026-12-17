@@ -2416,5 +2416,12 @@
 	"Tell new agents what you can click": "Dire aux nouveaux agents sur quoi vous pouvez cliquer",
 	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Un court texte demande aux agents de mettre une commande que vous devez exécuter dans son propre bloc, de nommer un fichier avec sa ligne et de montrer les données sous forme de visualisation. Il ajoute environ 100 jetons à chaque conversation. Les agents déjà démarrés peuvent garder ce qu'ils ont.",
 	"Conversations": "Conversations",
-	"You:": "Toi :"
+	"You:": "Toi :",
+	"It may move itself there": "Il peut s'y déplacer lui-même",
+	"\"{{agent}}\" on {{from}} wants to move to {{device}}": "\"{{agent}}\" sur {{from}} veut passer sur {{device}}",
+	"{{from}} asks for this. The agent's name, its mode and the summary the new agent starts from are its word, which MaxHQ can't check. If somebody broke into {{from}}, that summary can tell the new agent to do anything it may do on {{to}} in {{mode}}, and it starts by itself.": "{{from}} demande ceci. Le nom de l'agent, son mode et le résumé dont part le nouvel agent viennent de cet appareil, et MaxHQ ne peut pas les vérifier. Si quelqu'un s'est introduit dans {{from}}, ce résumé peut faire faire au nouvel agent tout ce qu'il peut faire sur {{to}} en {{mode}}, et il commence de lui-même.",
+	"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.": "{{to}} fait tourner MaxHQ pour tous tes appareils, donc cela atteint tes fichiers et tes connexions là-bas.",
+	"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.": "Approuve aussi ce déplacement. Les suivants depuis {{from}} se font sans carte si la vérification ne trouve rien d'anormal et qu'aucun travail ne reste en arrière : seulement vers ce dossier, sous ce compte et jamais dans un mode plus élevé. Tu peux reprendre l'autorisation dans son accès d'agent.",
+	"Counts again once it's back where you allowed it": "Compte de nouveau une fois qu'il est revenu là où tu l'as autorisé",
+	"From where it runs now, to the folder and account you saw": "Depuis là où il tourne maintenant, vers le dossier et le compte que tu as vus"
 }

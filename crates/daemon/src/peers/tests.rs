@@ -58,6 +58,7 @@ struct Served {
     calls: AtomicUsize,
     wakes: Mutex<Vec<(DeviceId, PeerWake)>>,
     moves: Mutex<Vec<(DeviceId, AgentMoveStep)>>,
+    own_moves: Mutex<Vec<(DeviceId, AgentId, OwnMove)>>,
     gate: Mutex<Option<Arc<Notify>>>,
     targets: Mutex<Vec<(DeviceId, Vec<AgentId>)>>,
     cut: Mutex<Vec<DeviceId>>,
@@ -91,6 +92,16 @@ impl Serve for Served {
 
     fn move_step(&self, from: DeviceId, step: AgentMoveStep) -> BoxFuture<'_, ActionOutcome> {
         self.moves.lock().unwrap().push((from, step));
+        Box::pin(async { ActionOutcome::Done })
+    }
+
+    fn own_move(
+        &self,
+        from: DeviceId,
+        agent: AgentId,
+        ask: OwnMove,
+    ) -> BoxFuture<'_, ActionOutcome> {
+        self.own_moves.lock().unwrap().push((from, agent, ask));
         Box::pin(async { ActionOutcome::Done })
     }
 
@@ -594,6 +605,93 @@ async fn a_device_that_takes_no_ssh_holds_a_link_to_its_permissions_home() {
     assert_eq!(laptop.outgoing(), 1);
 }
 
+/// An ask of an agent on one device to move to the other, as its device
+/// passes it on.
+fn own_ask(to: DeviceId) -> OwnMove {
+    OwnMove::Ask {
+        ask: Box::new(maxhq_protocol::agents::OwnMoveAsk {
+            key: IdempotencyKey::derive("ask"),
+            to,
+            account: None,
+            model: None,
+            place: None,
+            departure: maxhq_protocol::agents::Departure {
+                device: "devbox".into(),
+                title: "Fix the tests".into(),
+                mode: maxhq_protocol::model::PermissionMode::Ask,
+                effort: None,
+                brief: None,
+                container: None,
+                unsaved: Some(false),
+            },
+            vendor: Vendor::Claude,
+            label: "Work".into(),
+            project: None,
+            project_name: String::new(),
+        }),
+    }
+}
+
+#[tokio::test]
+async fn an_agents_ask_to_move_reaches_a_mac_that_takes_no_ssh() {
+    let net = Net::default();
+    let mac = Device::new(&net, "mac");
+    let devbox = Device::new(&net, "devbox");
+    mac.knows(false, &[(&devbox, true)]);
+    devbox.knows(true, &[(&mac, false)]);
+    devbox.homed_at(&mac);
+    let agent = AgentId::derive("lead");
+    let ask = own_ask(mac.id);
+
+    // The Mac runs the app, so it holds a link with no permission that
+    // says so, and no idle time closes it.
+    mac.peers.sweep();
+    mac.clock.advance(IDLE * 3);
+    mac.peers.sweep();
+    assert_eq!(mac.outgoing(), 1);
+    within("the held link", async {
+        while !devbox.peers.lock().incoming.contains_key(&mac.id) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    let heard = within("the ask", devbox.peers.own_move(mac.id, agent, ask.clone())).await;
+    assert_eq!(heard, Ok(ActionOutcome::Done));
+    // The link says who asks, not the ask.
+    assert_eq!(
+        *mac.served.own_moves.lock().unwrap(),
+        [(devbox.id, agent, ask)]
+    );
+
+    // A device that doesn't run the app holds none of its own accord.
+    let laptop = Device::new(&net, "laptop");
+    laptop.knows(false, &[(&devbox, true), (&mac, false)]);
+    laptop.homed_at(&mac);
+    laptop.peers.sweep();
+    assert_eq!(laptop.outgoing(), 0);
+}
+
+#[tokio::test]
+async fn an_older_device_refuses_an_ask_to_move_in_words_this_one_knows() {
+    let net = Net::default();
+    let mac = Device::new(&net, "mac");
+    let heard = mac
+        .peers
+        .answer(
+            DeviceId::derive("devbox"),
+            IdempotencyKey::generate(),
+            PeerRequest::Unknown,
+        )
+        .await;
+    let reason = crate::agents::TOO_OLD.to_owned();
+    assert_eq!(heard, ActionOutcome::Refused { reason });
+    // Released builds answer these words, so they can't change.
+    assert_eq!(
+        crate::agents::TOO_OLD,
+        "This maxd is too old for that; update it."
+    );
+}
+
 #[tokio::test]
 async fn a_wake_reaches_the_callers_device() {
     let net = Net::default();
@@ -965,6 +1063,23 @@ async fn a_peer_link_carries_only_calls_wakes_and_answers() {
         ClientMessage::UseResetCredit {
             key: IdempotencyKey::generate(),
             account: maxhq_protocol::ids::AccountId::derive("codex"),
+        },
+        // Its own yes to a card, and its own word on a standing one.
+        ClientMessage::Answer {
+            idempotency_key: IdempotencyKey::generate(),
+            event: maxhq_protocol::ids::AttentionId::derive("a move's card"),
+            answer: maxhq_protocol::attention::AttentionAnswer::Option {
+                id: "always".into(),
+            },
+            refs: Vec::new(),
+        },
+        ClientMessage::TakeBackMove {
+            key: IdempotencyKey::generate(),
+            agent: maxhq_protocol::agents::AgentAt {
+                device: a.id,
+                agent: AgentId::derive("lead"),
+            },
+            to: b.id,
         },
     ]
     .into_iter()

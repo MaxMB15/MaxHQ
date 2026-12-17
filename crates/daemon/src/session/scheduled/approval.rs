@@ -274,6 +274,7 @@ impl Manager {
             created_at: asked,
             expires_at: None,
             action: None,
+            away: None,
         };
         let item = TimelineItem {
             id: ItemId(format!("maxhq-task-approval-{event}")),

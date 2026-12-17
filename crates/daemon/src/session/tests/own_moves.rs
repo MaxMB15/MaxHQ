@@ -32,7 +32,7 @@ const GOES: &str = "Approved. You move to devbox once this turn ends, and carry 
 impl Harness {
     /// Puts the project both devices work on in this one's folder, and has
     /// its Claude CLI installed and signed in.
-    fn ready(&mut self) {
+    pub(super) fn ready(&mut self) {
         let git = self.folder.join(".git");
         fs::create_dir_all(&git).unwrap();
         fs::write(
@@ -48,13 +48,13 @@ impl Harness {
     }
 
     /// Says whether this device's folder has work that isn't pushed.
-    fn unsaved(&self, unsaved: Option<bool>) {
+    pub(super) fn unsaved(&self, unsaved: Option<bool>) {
         let checkout = Checkout::Folder(self.folder.clone());
         self.fakes.unsaved.answer(checkout, unsaved);
     }
 
     /// Lists Claude's CLI as installed at `version`, or as not installed.
-    fn cli(&mut self, version: Option<&str>) {
+    pub(super) fn cli(&mut self, version: Option<&str>) {
         let found = version.map(|version| ToolInfo {
             kind: ToolKind::Agent { tool: Tool::Claude },
             place: ToolPlace::Host,
@@ -83,7 +83,7 @@ impl Harness {
     }
 
     /// Starts an agent in the middle of a turn. Returns it and its holder.
-    async fn working(&mut self) -> (AgentId, SessionId) {
+    pub(super) async fn working(&mut self) -> (AgentId, SessionId) {
         let (agent, session) = self.start_claude(Some("Build it")).await;
         let say = Say {
             agents: vec![self.reported(agent, Activity::Busy)],
@@ -102,7 +102,7 @@ impl Harness {
 
     /// Reports the agent's activity, without waiting to see it, since an
     /// agent let go may leave as soon as it's idle.
-    async fn now_is(&self, session: SessionId, agent: AgentId, activity: Activity) {
+    pub(super) async fn now_is(&self, session: SessionId, agent: AgentId, activity: Activity) {
         let say = Say {
             agents: vec![self.reported(agent, activity)],
             ..Say::default()
@@ -111,7 +111,7 @@ impl Harness {
     }
 
     /// Has an agent ask to move itself to devbox, by name.
-    async fn asks(&self, session: SessionId, agent: AgentId, key: &str, more: Value) {
+    pub(super) async fn asks(&self, session: SessionId, agent: AgentId, key: &str, more: Value) {
         let mut arguments = json!({"request_id": key, "to_device": "Devbox"});
         if let (Some(arguments), Value::Object(more)) = (arguments.as_object_mut(), more) {
             arguments.extend(more);
@@ -143,7 +143,7 @@ impl Harness {
     }
 
     /// The lines MaxHQ put in an agent's timeline.
-    async fn lines(&mut self, agent: AgentId) -> Vec<(NoticeLevel, String)> {
+    pub(super) async fn lines(&mut self, agent: AgentId) -> Vec<(NoticeLevel, String)> {
         let items = match self.open(agent, None, 200).await {
             TimelineUpdate::Reset { items, .. } => items,
             other => panic!("expected a reset, got {other:?}"),
@@ -158,7 +158,7 @@ impl Harness {
     }
 
     /// Where agents may move without asking, as the app sees it.
-    fn rights(&self) -> Vec<(AgentAt, DeviceId)> {
+    pub(super) fn rights(&self) -> Vec<(AgentAt, DeviceId)> {
         match self.hub.get(&EntityKey::AgentControls(self.host.id)) {
             Some(Entity::AgentControls(controls)) => controls
                 .moves
@@ -170,13 +170,13 @@ impl Harness {
     }
 
     /// What the last message to `session`'s CLI said.
-    fn last_sent(&self, session: SessionId) -> String {
+    pub(super) fn last_sent(&self, session: SessionId) -> String {
         self.sent(session).last().cloned().unwrap_or_default()
     }
 }
 
 /// The Mac and devbox, both ready to run the project's agents.
-fn ready_pair() -> (Harness, Harness) {
+pub(super) fn ready_pair() -> (Harness, Harness) {
     let (mut mac, mut devbox) = pair();
     mac.ready();
     devbox.ready();
@@ -186,20 +186,29 @@ fn ready_pair() -> (Harness, Harness) {
 
 /// Puts devbox in the Mac's link book under its name.
 fn link(mac: &Harness, devbox: &Harness) {
+    book(mac, &[(devbox, "devbox")]);
+}
+
+/// Puts each of `others` in `device`'s link book under the name beside it.
+pub(super) fn book(device: &Harness, others: &[(&Harness, &str)]) {
+    let entry = |(other, name): &(&Harness, &str)| maxhq_protocol::agents::PeerEntry {
+        device: other.host.id,
+        name: (*name).into(),
+        routes: Vec::new(),
+        host_key: String::new(),
+        test_kinds: Vec::new(),
+        home: false,
+        model_server: None,
+        models_from: Vec::new(),
+    };
     let book = maxhq_protocol::agents::PeerBook {
         ssh: true,
-        peers: vec![maxhq_protocol::agents::PeerEntry {
-            device: devbox.host.id,
-            name: "devbox".into(),
-            routes: Vec::new(),
-            host_key: String::new(),
-            test_kinds: Vec::new(),
-            home: false,
-            model_server: None,
-            models_from: Vec::new(),
-        }],
+        peers: others.iter().map(entry).collect(),
     };
-    mac.db.set_peer_book(&book).expect("the book is kept");
+    device.db.set_peer_book(&book).expect("the book is kept");
+    for (other, name) in others {
+        device.fakes.peers.name(other.host.id, name);
+    }
 }
 
 /// Restarts the Mac's `maxd`, with its line to devbox and what the CLI of
@@ -216,13 +225,13 @@ async fn restart(mac: &mut Harness, devbox: &Harness, agent: AgentId) {
 }
 
 /// What a move's card asks, as an app draws it.
-fn ask_of(question: &Question) -> MoveAsk {
+pub(super) fn ask_of(question: &Question) -> MoveAsk {
     let consent = question.consent.as_ref().expect("a consent card");
     *consent.moving.clone().expect("it says which move")
 }
 
 /// Waits for a moment in which nothing should happen.
-async fn a_while() {
+pub(super) async fn a_while() {
     tokio::time::sleep(Duration::from_millis(150)).await;
 }
 
@@ -1066,8 +1075,8 @@ async fn deleting_an_agent_forgets_its_standing_yes() {
 }
 
 #[tokio::test]
-async fn asking_is_off_where_you_turned_it_off_or_it_cant_be_run() {
-    let (mut mac, devbox) = ready_pair();
+async fn asking_is_off_where_you_turned_it_off() {
+    let (mut mac, _devbox) = ready_pair();
     let (old, session) = mac.working().await;
     // Refuse turns off the cards that ask for more.
     let refuse = DeviceSettings {
@@ -1084,15 +1093,6 @@ async fn asking_is_off_where_you_turned_it_off_or_it_cant_be_run() {
     mac.asks(session, old, "m1", json!({})).await;
     let refused = mac.answer("m1").await.expect_err("asking is off");
     assert!(refused.contains("refuse what you have no access for"));
-    // Only the device that runs the app moves agents, so one elsewhere
-    // hears how you can move it.
-    let mut devbox = devbox;
-    devbox.fakes.peers.set_home(mac.host.id);
-    let (there, session) = devbox.working().await;
-    let home = json!({"request_id": "m1", "to_device": mac.host.id});
-    let refused = devbox.call(session, there, "m1", "move_agent", home).await;
-    let refused = refused.expect_err("devbox doesn't run the app");
-    assert!(refused.contains("The user can move you"), "{refused}");
 }
 
 #[tokio::test]

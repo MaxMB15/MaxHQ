@@ -412,6 +412,7 @@ fn attention(
         created_at: at,
         expires_at: None,
         action: None,
+        away: None,
     }
 }
 

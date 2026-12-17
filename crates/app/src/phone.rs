@@ -16,7 +16,7 @@
 //! A device that asks has each connection prove it holds the phone's key,
 //! with [`PhoneProver`], as the app proves its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use futures::future::BoxFuture;
@@ -319,6 +319,13 @@ fn answered(code: &PairCode, entry: &PhoneBookEntry) -> bool {
             .is_some_and(|known| known.pin == network.pin),
         None => !code.host_key.is_empty() && entry.host_key == code.host_key,
     }
+}
+
+/// The Macs that made `books`, which run the MaxHQ app. One from an older
+/// Mac names only its keeper, which may be any device, so it gives none.
+pub fn homes(books: &[PhoneBook]) -> BTreeSet<DeviceId> {
+    let macs = books.iter().filter_map(|book| book.mac.as_ref());
+    macs.map(|mac| mac.device).collect()
 }
 
 /// The name of the Mac that made `book`: the one it gave, or for a book
