@@ -1005,6 +1005,7 @@
 	"Show more files": "Show more files",
 	"Show or hide the sidebar": "Show or hide the sidebar",
 	"Show output": "Show output",
+	"The agent starts without waiting. The setup command keeps running.": "The agent starts without waiting. The setup command keeps running.",
 	"Show port {{port}}": "Show port {{port}}",
 	"Show or hide the terminal panel": "Show or hide the terminal panel",
 	"Show possible loops": "Show possible loops",

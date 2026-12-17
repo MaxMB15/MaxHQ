@@ -230,6 +230,7 @@ describe("settingsWhy", () => {
 			actions: offline,
 			gitlab: offline,
 			workflowQuiet: offline,
+			worktrees: offline,
 		});
 	});
 
@@ -255,6 +256,7 @@ describe("settingsWhy", () => {
 			actions: null,
 			gitlab: null,
 			workflowQuiet: null,
+			worktrees: null,
 		});
 	});
 

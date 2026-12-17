@@ -67,7 +67,7 @@ import { NOTIFICATIONS_TERMS, NotificationsSettingsPage } from "../notifications
 import { PHONES_TERMS } from "../phones-settings";
 import { PORT_PROMPTS_TERMS, PortPromptsSection } from "../port-prompts-settings";
 import { PROMPTS_TERMS, PromptsSettings } from "../prompts-settings";
-import { PROJECT_TERMS } from "../project-settings";
+import { projectTerms } from "../project-settings";
 import { SCHEDULED_TASKS_TERMS } from "../scheduled-tasks-settings";
 import { SIDEBAR_TERMS, SidebarSettingsPage } from "../sidebar-settings";
 import { UPDATES_TERMS, UpdatesSettingsPage } from "../updates-settings";
@@ -411,7 +411,10 @@ export const buildIndex = (view: ViewState): SearchIndex => {
 				group: "projects" as const,
 				place: { kind: "project" as const, project: project.id },
 				title: project.name,
-				terms: [...(project.repo ? [project.repo] : []), ...translated(PROJECT_TERMS)],
+				terms: [
+					...(project.repo ? [project.repo] : []),
+					...translated(projectTerms(view, project.id)),
+				],
 			},
 			{
 				key: project.id,

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Entity, PermissionMode } from "../bindings";
+import { type Entity, type PermissionMode, WORKTREES_SINCE } from "../bindings";
 import { deviceDefault } from "../settings/permission";
 import { account, agent, device, entities, link, NOW, project, workspace } from "../test/build";
 import { applySnapshot, type ViewState } from "../view/replica";
@@ -462,5 +462,102 @@ describe("a local ACP agent in the form", () => {
 			).permission;
 		expect(picked(false)).toBe("accept_edits");
 		expect(picked(true)).toBe("plan");
+	});
+});
+
+describe("a worktree of its own", () => {
+	// The same fleet, with a maxd that makes worktrees on the Mac only.
+	const treeView = (extra: Entity[] = []) =>
+		viewOf([
+			{
+				entity: "device_link",
+				...link({
+					id: "mac",
+					name: "Mac",
+					device: "dev-mac",
+					route: { type: "local" },
+					protocol: WORKTREES_SINCE,
+				}),
+			},
+			...extra,
+		]);
+	const asked = (over: Partial<Choices> = {}) =>
+		choose({ workspace: "ws-mac", account: "a-claude", worktree: true, ...over });
+
+	it("sends the branch and what it starts from, and leaves the rest to maxd", () => {
+		expect(specOf(treeView(), asked()).worktree).toEqual({
+			branch: null,
+			base: null,
+			trusted: null,
+		});
+		const spec = specOf(treeView(), asked({ branch: " fix/login ", base: "origin/dev~2" }));
+		expect(spec.worktree).toEqual({ branch: "fix/login", base: "origin/dev~2", trusted: null });
+		// A container's branch is another field.
+		expect(spec.branch).toBeNull();
+	});
+
+	it("sends none until you ask, in a container, and to a maxd too old to make one", () => {
+		expect(specOf(treeView(), asked({ worktree: false })).worktree).toBeUndefined();
+		expect(specOf(viewOf(), asked()).worktree).toBeUndefined();
+		const box = asked({ workspace: "ws-node", account: "a-node", branch: "fix" });
+		const spec = specOf(treeView(), box);
+		expect(spec.worktree).toBeUndefined();
+		expect(spec.branch).toBe("fix");
+	});
+
+	it("makes one of a folder you typed", () => {
+		const spec = specOf(
+			treeView(),
+			asked({ place: "folder", device: "dev-mac", path: "/work/other" })
+		);
+		expect(spec.place).toEqual({ type: "folder", path: "/work/other" });
+		expect(spec.worktree).toBeDefined();
+	});
+
+	it("refuses a branch or a start git can't have", () => {
+		expect(planStart(treeView(), asked({ branch: "a b" }))).toEqual({
+			ok: false,
+			reason: "A branch can't have spaces.",
+		});
+		expect(planStart(treeView(), asked({ base: "-x" }))).toEqual({
+			ok: false,
+			reason: "-x can't be a branch, a tag or a commit.",
+		});
+	});
+
+	it("drops the branch and the start once nothing uses them", () => {
+		const typed = asked({ branch: "fix", base: "dev" });
+		expect(pickChoices(treeView(), typed, { title: "T" })).toMatchObject({
+			branch: "fix",
+			base: "dev",
+		});
+		expect(pickChoices(treeView(), typed, { worktree: false })).toMatchObject({
+			branch: "",
+			base: "",
+		});
+		expect(pickChoices(treeView(), typed, { workspace: "ws-node" })).toMatchObject({
+			branch: "fix",
+			base: "",
+		});
+	});
+
+	it("never puts a new agent in another agent's worktree by default, and tags it", () => {
+		const tree = "/Users/me/.maxhq/worktrees/MaxHQ/fix";
+		const view = treeView([
+			{
+				entity: "workspace",
+				// Sorts before the checkout by its ID.
+				...workspace({
+					id: "a-tree",
+					project: "p1",
+					location: { type: "folder", path: tree },
+				}),
+			},
+		]);
+		expect(resolve(view, choose({})).workspace?.id).toBe("ws-mac");
+		const options = workspaceOptions(view, "p1");
+		expect(options.at(-1)).toMatchObject({ value: "a-tree", detail: tree, tag: "Worktree" });
+		expect(options[0]?.tag).toBeUndefined();
+		expect(resolve(view, choose({ workspace: "a-tree" })).workspace?.id).toBe("a-tree");
 	});
 });

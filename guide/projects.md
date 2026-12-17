@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Projects and workspaces
 
-How MaxHQ groups agents by project, how to add a project and change its settings, how workspaces run agents in containers on a Linux device, and where a project's pull requests show.
+How MaxHQ groups agents by project, how to add a project and change its settings, how to give an agent a git worktree of its own, how workspaces run agents in containers on a Linux device, and where a project's pull requests show.
 
 ## Add a project
 
@@ -69,6 +69,7 @@ A project's settings open from its menu in the sidebar: click ⋯ on the project
 
 - General holds Workspaces, the project's containers on devices with Incus, with New workspace and Copy to another device….
 - Below that, each device that hosts workspaces for the project gets an "On {device}" part, kept on the device. Change a field, then click Save.
+- Each device that has the project in a folder gets a "Worktrees on {device}" part, with a Save of its own.
 - Skills holds the project's own skills.
 
 A device keeps a project's settings once it hosts workspaces. A device whose maxd is too old says to update it first.
@@ -87,6 +88,43 @@ Each "On {device}" part of a project's General tab changes how that device treat
 - Give agents the workflow's variables: Claude agents can get the variables the project's workflow names, once you allow it on the card the agent shows.
 - Memory per container: a soft limit in GiB. Empty uses the host's.
 - Commit author: the Name and Email on commits agents make in the project's containers. GitHub still shows the App as the pusher.
+
+## Give an agent a git worktree of its own
+
+<!-- id: projects/worktrees -->
+
+Two agents in the same folder trip over each other's changes. An agent in its own worktree gets another folder of the same repository, on a branch of its own. It shows in the same project.
+
+1. Open New agent and pick a project's folder under Runs on, or Use a local folder. A container has no switch, since each agent there works on its own branch already.
+2. Turn on In its own worktree. It shows for a folder in a git checkout. It's grayed out while the device's maxd is too old.
+3. In Branch, type a name for a new branch or pick one the repository has. Left empty, MaxHQ names a new maxhq/ branch. Git allows a branch in one folder at a time.
+4. In Starts from, type a branch, a tag or a commit for the new branch to start from. Left empty, it starts from the branch the checkout left, which the field shows once MaxHQ knows it. A branch that's there already is used as it is. MaxHQ doesn't fetch, so fetch a branch the checkout doesn't have yet first, or a new one starts under its name.
+5. Click Start agent.
+
+The form says where the worktree goes and which files come along. Files git ignores stay behind, except env files, until you change that in the project's settings.
+
+When the repository's own git settings name programs that git would run, MaxHQ asks first with "Making the worktree can run programs" and lists those settings. They'd run as you, outside the agent's sandbox, and an agent can write them. Start anyway goes on, and it asks again only when one of them changes. Cancel starts nothing.
+
+The agent's header shows the worktree's folder and branch. Point at the folder to see its full path and the checkout it was made from. A fork of the agent works in the same worktree, and Runs on lists it last, marked Worktree, to start another agent there.
+
+Deleting the agent leaves its worktree. Tick Delete its worktree too to take it along. It goes only when everything in it is committed and pushed and nothing else uses it, and its branch stays. When it can't go, the sidebar says why and where it is.
+
+A scheduled task can't start an agent in a worktree.
+
+## Set up a project's new worktrees
+
+<!-- id: projects/worktree-settings -->
+<!-- covers: settings/project -->
+
+Worktrees on {device}, on the General tab of a project's settings, says what each new worktree of the project gets on that device. It shows for a device that has the project in a folder in a git checkout.
+
+- Ignored files that come along: the kinds of file git ignores that are copied in, one on each line. The default is .env, .env.*, .envrc and .dev.vars. * stands for anything in a name, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.
+- Setup command: runs once at the top of each new worktree before its agent starts, such as `pnpm install`. It runs as you, outside the agent's sandbox.
+- Reset to default puts both back. Click Save to keep a change.
+
+While the setup command runs, the line above the composer names it, and messages you send wait. Show output goes to its output in the conversation. Start now lets the agent go ahead, and the command keeps running. When the command fails, the agent starts anyway and the line says so until you dismiss it.
+
+Where a device keeps its worktrees, and whether settling an agent removes its own, is in the device's settings. See [Devices and links](devices.md).
 
 ## Review the commands agents may run
 

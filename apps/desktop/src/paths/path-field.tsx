@@ -79,6 +79,7 @@ export const PathField = ({
 	wants = "folder",
 	placeholder,
 	disabled = false,
+	keepsHome = false,
 	className,
 }: {
 	device: DeviceId | null;
@@ -90,6 +91,8 @@ export const PathField = ({
 	wants?: PathWants;
 	placeholder?: string;
 	disabled?: boolean;
+	/** Hands on a `~` as typed, for a path the device keeps and reads itself. */
+	keepsHome?: boolean;
 	/** The text box's look. */
 	className: string;
 }) => {
@@ -99,7 +102,15 @@ export const PathField = ({
 	const id = useId();
 	const list = `${id}-suggestions`;
 	const lists = device !== null && supportsFolders(view, device);
-	const field = usePathField({ calls: services.source, device, lists, value, onChange, wants });
+	const field = usePathField({
+		calls: services.source,
+		device,
+		lists,
+		value,
+		onChange,
+		wants,
+		keepsHome,
+	});
 	const [focused, setFocused] = useState(false);
 	const [closed, setClosed] = useState(false);
 	/** The suggestion you moved to with the arrows or the pointer. */

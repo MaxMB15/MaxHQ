@@ -59,6 +59,7 @@ export type PageCard = (typeof PAGE_CARDS)[number];
 export const DEVICE_CARDS = [
 	"connection",
 	"new-agents",
+	"worktrees",
 	"inbox",
 	"resources",
 	"pictures",

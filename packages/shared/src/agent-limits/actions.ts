@@ -197,12 +197,28 @@ export const loadStop = (
 	};
 };
 
-/** The id prefix `maxd` gives a message it holds back until memory frees up. */
-const MEMORY_MESSAGE = "maxhq-memory-";
+/**
+ * The id prefix `maxd` gives a message it holds back itself: until memory
+ * frees up, or until the agent's worktree is ready.
+ */
+const HELD_MESSAGE = "maxhq-memory-";
 
 /** Whether a queued message waits for memory rather than for the turn to end. */
 export const waitsForMemory = (message: { readonly id: string }): boolean =>
-	message.id.startsWith(MEMORY_MESSAGE);
+	message.id.startsWith(HELD_MESSAGE);
+
+/**
+ * Whether a queued message waits for the agent's worktree instead: while
+ * its setup command runs, or while `maxd` makes one again that went. An
+ * agent in the line for memory says its place there.
+ */
+export const waitsForWorktree = (
+	message: { readonly id: string },
+	agent: Pick<Agent, "worktree" | "usage">
+): boolean =>
+	waitsForMemory(message) &&
+	agent.worktree != null &&
+	(agent.worktree.setup === "running" || agent.usage?.waiting == null);
 
 /** What a queued message says it waits for: memory, or the turn to end. */
 export const queuedText = (message: { readonly id: string }): string =>

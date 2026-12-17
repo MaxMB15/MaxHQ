@@ -4,7 +4,9 @@
 // The messages waiting for the turn to end, as dashed bubbles above the
 // composer. Each can still go into the turn now, or past the prompts that
 // wait on you, come back for editing, or be taken back. One that waits for
-// memory says its place in line, and the first of them can start now.
+// memory says its place in line, and the first of them can start now. One
+// that waits for the agent's worktree says so, and the line above says what
+// it's waiting on.
 //
 // However many wait, they never push the conversation or the box out of the
 // pane: a bubble shows six lines until Show more opens it, and the list
@@ -18,10 +20,11 @@ import { plural } from "@maxhq/shared/status/format";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { waitsForMemory } from "@maxhq/shared/agent-limits/actions";
+import { waitsForMemory, waitsForWorktree } from "@maxhq/shared/agent-limits/actions";
 import { waitingText } from "@maxhq/shared/agent-limits/usage";
 import { SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
-import type { MemoryWait } from "@maxhq/shared/bindings";
+import { worktreeWaitText } from "@maxhq/shared/agent-view/worktree-setup";
+import type { Agent } from "@maxhq/shared/bindings";
 import {
 	QUEUED_SHARE,
 	type QueuedMessage,
@@ -85,6 +88,7 @@ const QueuedBubble = ({
 	now,
 	busy,
 	memory,
+	worktree,
 	onSteer,
 	onStart,
 	onEdit,
@@ -95,6 +99,8 @@ const QueuedBubble = ({
 	busy: boolean;
 	/** Its place in the memory line, when it waits for memory. */
 	memory: MemoryLine | null;
+	/** What it says when it waits for the agent's worktree. */
+	worktree: string | null;
 	onSteer: () => void;
 	onStart: () => void;
 	onEdit: () => void;
@@ -135,13 +141,13 @@ const QueuedBubble = ({
 					</>
 				) : (
 					<>
-						<Clock aria-hidden className="size-[11px]" strokeWidth={2.2} />
+						<Clock aria-hidden className="size-[11px] shrink-0" strokeWidth={2.2} />
 						<span className="mr-1.5">
-							{translate("Queued, sends when this turn ends")}
+							{worktree ?? translate("Queued, sends when this turn ends")}
 						</span>
 					</>
 				)}
-				{now !== null && !memory && (
+				{now !== null && !memory && !worktree && (
 					<Tooltip content={now === "interrupt" ? SKIP_WORDS.sendNowTip : null}>
 						<button
 							type="button"
@@ -169,7 +175,7 @@ export const QueuedList = ({
 	messages,
 	now,
 	pending,
-	wait,
+	agent,
 	onSteer,
 	onStart,
 	onEdit,
@@ -180,8 +186,8 @@ export const QueuedList = ({
 	now: Now;
 	/** The messages an action is under way for. */
 	pending: ReadonlySet<string>;
-	/** The agent's place in the memory line, as its device last said. */
-	wait: MemoryWait | null;
+	/** The agent they're for, with its place in the memory line and its worktree. */
+	agent: Pick<Agent, "usage" | "worktree">;
 	onSteer: (message: QueuedMessage) => void;
 	/** Starts the agent's messages that wait for memory now. */
 	onStart: (message: QueuedMessage) => void;
@@ -190,8 +196,10 @@ export const QueuedList = ({
 }) => {
 	useI18n();
 	// Before the device's reading catches up, a message in the line is next.
-	const text = waitingText(wait ?? { place: 1 });
-	const first = messages.find(waitsForMemory);
+	const text = waitingText(agent.usage?.waiting ?? { place: 1 });
+	const forMemory = (message: QueuedMessage) =>
+		waitsForMemory(message) && !waitsForWorktree(message, agent);
+	const first = messages.find(forMemory);
 	const list = useRef<HTMLUListElement>(null);
 	// Whether the list sits at its newest message, where a new one keeps it.
 	const atEnd = useRef(true);
@@ -217,7 +225,8 @@ export const QueuedList = ({
 					message={message}
 					now={now}
 					busy={pending.has(message.id)}
-					memory={waitsForMemory(message) ? { text, start: message === first } : null}
+					memory={forMemory(message) ? { text, start: message === first } : null}
+					worktree={waitsForWorktree(message, agent) ? worktreeWaitText(agent) : null}
 					onSteer={() => onSteer(message)}
 					onStart={() => onStart(message)}
 					onEdit={() => onEdit(message)}
