@@ -67,85 +67,103 @@ describe("the settings page", () => {
 		expect(within(dialog).getByRole("heading", { level: 2, name: "General" })).toBeVisible();
 		expect(within(dialog).getByRole("region", { name: "Appearance" })).toBeInTheDocument();
 	});
+});
 
-	it("let values select, but never a heading, a label, a button or a hidden secret", async () => {
-		const { nav, dialog } = await openSettings();
-		const chrome = "h1, h2, h3, label, legend, button, summary, [role=option], [role=switch]";
-		const sweep = (name: string) => {
-			// One class marks a value, so selection looks the same everywhere.
-			const other = dialog.querySelectorAll(".select-text, .select-all");
-			expect(
-				Array.from(other, (element) => element.textContent),
-				name
-			).toEqual([]);
-			const values = Array.from(dialog.querySelectorAll(".selectable"));
-			const inChrome = values.filter((value) => value.closest(chrome) !== null);
-			expect(
-				inChrome.map((value) => value.textContent),
-				name
-			).toEqual([]);
-			// Dots stand in for a secret, and stay out of a selection.
-			const masked = Array.from(dialog.querySelectorAll("*")).filter(
-				(element) =>
-					element.children.length === 0 &&
-					element.textContent?.includes("•") &&
-					element.closest(".selectable, .select-none")?.classList.contains("selectable")
-			);
-			expect(
-				masked.map((element) => element.textContent),
-				name
-			).toEqual([]);
-		};
-		const back = async () => {
-			fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
-			await within(dialog).findByRole("region", { name: "Logins" });
-		};
+// Walking every page in one test took most of its time limit, so each kind
+// of page has a test of its own.
+describe("what selects in the settings", () => {
+	const CHROME = "h1, h2, h3, label, legend, button, summary, [role=option], [role=switch]";
 
-		// The page, with each device's tab and the Phones tab.
-		sweep("page");
+	// Values select, but never a heading, a label, a button or a hidden secret.
+	const sweep = (dialog: HTMLElement, name: string) => {
+		// One class marks a value, so selection looks the same everywhere.
+		const other = dialog.querySelectorAll(".select-text, .select-all");
+		expect(
+			Array.from(other, (element) => element.textContent),
+			name
+		).toEqual([]);
+		const values = Array.from(dialog.querySelectorAll(".selectable"));
+		const inChrome = values.filter((value) => value.closest(CHROME) !== null);
+		expect(
+			inChrome.map((value) => value.textContent),
+			name
+		).toEqual([]);
+		// Dots stand in for a secret, and stay out of a selection.
+		const masked = Array.from(dialog.querySelectorAll("*")).filter(
+			(element) =>
+				element.children.length === 0 &&
+				element.textContent?.includes("•") &&
+				element.closest(".selectable, .select-none")?.classList.contains("selectable")
+		);
+		expect(
+			masked.map((element) => element.textContent),
+			name
+		).toEqual([]);
+	};
+
+	/** Opens a page of its own, sweeps it and what `inside` opens there, and goes back. */
+	const visit = async (
+		dialog: HTMLElement,
+		open: HTMLElement,
+		name: string,
+		inside: () => void = () => {}
+	) => {
+		fireEvent.click(open);
+		await within(dialog).findByRole("button", { name: "Back" });
+		sweep(dialog, name);
+		inside();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+		await within(dialog).findByRole("region", { name: "Logins" });
+	};
+
+	it("holds on the page, with each device's tab and the Phones tab", async () => {
+		const { dialog } = await openSettings();
+		sweep(dialog, "page");
 		const tabs = within(dialog).getByRole("tablist", { name: "Device" });
 		for (const tab of within(tabs).getAllByRole("tab")) {
 			fireEvent.click(tab);
-			sweep(tab.textContent ?? "");
+			sweep(dialog, tab.textContent ?? "");
 		}
+	});
 
-		// Each login.
-		const logins = within(dialog).getByRole("region", { name: "Logins" });
-		const rows = within(logins).getAllByRole("rowheader").length;
-		for (let at = 0; at < rows; at++) {
-			const row = within(within(dialog).getByRole("region", { name: "Logins" }))
-				.getAllByRole("rowheader")
-				[at]!.closest("tr")!;
+	it("holds on each login's page", async () => {
+		const { dialog } = await openSettings();
+		const rows = () =>
+			within(within(dialog).getByRole("region", { name: "Logins" })).getAllByRole(
+				"rowheader"
+			);
+		const count = rows().length;
+		for (let at = 0; at < count; at++) {
+			const row = rows()[at]!.closest("tr")!;
 			const name = row.querySelector("th")?.textContent ?? "";
-			fireEvent.click(within(row).getAllByRole("button")[0]!);
-			await within(dialog).findByRole("button", { name: "Back" });
-			sweep(name);
-			await back();
+			await visit(dialog, within(row).getAllByRole("button")[0]!, name);
 		}
+	});
 
-		// Each project.
+	it("holds on each project's page and its tabs", async () => {
+		const { dialog } = await openSettings();
 		const projects = within(dialog)
 			.getAllByRole("button", { name: /^Open / })
 			.map((button) => button.getAttribute("aria-label")!);
 		expect(projects.length).toBeGreaterThan(0);
 		for (const project of projects) {
-			fireEvent.click(within(dialog).getByRole("button", { name: project }));
-			await within(dialog).findByRole("button", { name: "Back" });
-			sweep(project);
-			for (const tab of within(dialog).queryAllByRole("tab")) {
-				fireEvent.click(tab);
-				sweep(`${project}, ${tab.textContent}`);
-			}
-			await back();
+			const open = within(dialog).getByRole("button", { name: project });
+			await visit(dialog, open, project, () => {
+				for (const tab of within(dialog).queryAllByRole("tab")) {
+					fireEvent.click(tab);
+					sweep(dialog, `${project}, ${tab.textContent}`);
+				}
+			});
 		}
+	});
 
-		// The views of their own, but the keyboard shortcuts, which show over any view.
+	// The keyboard shortcuts show over any view, so they have no page.
+	it("holds on the views of their own", async () => {
+		const { nav, dialog } = await openSettings();
 		const views = within(nav).getByRole("group", { name: "Their own views" });
 		for (const name of ["Skills", "Scheduled tasks", "Local models"]) {
-			fireEvent.click(within(views).getByRole("button", { name: new RegExp(`^${name}`) }));
-			await within(dialog).findByRole("button", { name: "Back" });
-			sweep(name);
-			await back();
+			const open = within(views).getByRole("button", { name: new RegExp(`^${name}`) });
+			await visit(dialog, open, name);
 		}
 	});
 });

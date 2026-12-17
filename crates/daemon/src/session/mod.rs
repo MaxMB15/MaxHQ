@@ -21,6 +21,7 @@ mod children;
 pub mod clock;
 mod command_rules;
 mod consent;
+mod conversations;
 pub mod dispatcher;
 mod dispatcher_admin;
 mod dispatcher_chats;
@@ -161,6 +162,8 @@ pub struct Config {
     pub attachments: PathBuf,
     /// The folder for the timeline items not kept in memory.
     pub timelines: PathBuf,
+    /// The index a search across conversations reads.
+    pub search: crate::search::Index,
     /// XC's workspaces: container facts and writes to `user.maxhq.agents`.
     pub workspaces: Arc<dyn Workspaces>,
     /// XH's and XI's store: which secret a token account uses.
@@ -249,6 +252,7 @@ pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
         clock: Arc::new(clock::SystemClock),
         resume: attachments.with_file_name("resume"),
         timelines: attachments.with_file_name("timelines"),
+        search: crate::search::Index::open(attachments.with_file_name(crate::search::FILE)),
         keys: attachments.with_file_name(crate::agents::KEYS_DIR),
         peers: Arc::new(crate::agents::NoPeers),
         leases: Arc::new(crate::leases::NoLeases),
@@ -924,6 +928,8 @@ struct Manager {
     retired: HashMap<AgentId, u64>,
     /// What find keeps of the timelines it looked through.
     finds: Finds,
+    /// The searches across conversations, and the index they read.
+    searches: conversations::Searches,
 
     /// Open attention events for held agents.
     attention: HashMap<AttentionId, Open>,
@@ -1063,6 +1069,7 @@ impl Manager {
             next_read: 0,
             retired: HashMap::new(),
             finds: Finds::default(),
+            searches: conversations::Searches::new(config.search),
             attention: HashMap::new(),
             answers: HashMap::new(),
             pending: HashMap::new(),

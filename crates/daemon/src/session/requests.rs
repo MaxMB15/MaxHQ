@@ -228,6 +228,10 @@ impl Manager {
                 self.find_in_timeline(conn, *key, *agent, query, at.clone());
                 return;
             }
+            ClientMessage::SearchConversations { key, query } => {
+                self.search_conversations(conn, *key, query);
+                return;
+            }
             ClientMessage::AuthKey { .. }
             | ClientMessage::CallTool { .. }
             | ClientMessage::GrantPermission { .. }
@@ -1998,6 +2002,7 @@ impl Manager {
 
     /// A client's connection ended.
     pub(super) fn gone_client(&mut self, conn: u64) {
+        self.searches.stop(conn);
         if let Some(viewer) = self.clients.remove(&conn) {
             self.drop_unwatched(viewer.open.into_keys());
         }

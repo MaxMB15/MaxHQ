@@ -1607,6 +1607,7 @@ impl Connection {
             | ClientMessage::FindGitItems { .. }
             | ClientMessage::ExcerptAgent { .. }
             | ClientMessage::FindInTimeline { .. }
+            | ClientMessage::SearchConversations { .. }
             | ClientMessage::WindDown { .. }
             | ClientMessage::PullsDue { .. }
             | ClientMessage::LinkPull { .. }
@@ -3580,6 +3581,42 @@ pub(crate) mod tests {
             outcome,
             ActionOutcome::Refused {
                 reason: "maxd doesn't know that account.".into()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_app_searches_conversations() {
+        let served = serve();
+        let search = || ClientMessage::SearchConversations {
+            key: IdempotencyKey::generate(),
+            query: "login".into(),
+        };
+        // Agents' tools read other agents by their own rules.
+        let mut tools = TestClient::connect(&served.socket).await;
+        let ClientMessage::Hello(mut hello) = hello(ProtocolRange::OURS) else {
+            unreachable!()
+        };
+        hello.role = ClientRole::Mcp;
+        tools.send(&ClientMessage::Hello(hello)).await;
+        assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
+        tools.send(&search()).await;
+        assert!(matches!(
+            tools.recv().await,
+            ServerMessage::Error {
+                code: ErrorCode::NotAllowed,
+                ..
+            }
+        ));
+        // Nor does a program that proves no key get to.
+        let (mut unproven, _) = TestClient::unproven(&served.socket).await;
+        let message = search();
+        unproven.send(&message).await;
+        let outcome = unproven.outcome(message.action_key().unwrap()).await;
+        assert_eq!(
+            outcome,
+            ActionOutcome::Refused {
+                reason: proof::unproven(&served.hub.device().name)
             }
         );
     }

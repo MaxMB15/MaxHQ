@@ -84,6 +84,7 @@ import type {
 } from "./source";
 
 import { readMockChanges } from "./mock-changes";
+import { searchMockConversations } from "./mock-conversations";
 import { findMockGitItems, findMockPaths } from "./mock-find";
 import { mockAgents } from "./mock-agents";
 import { mockAppKeyEntities, mockAppKeys } from "./mock-app-keys";
@@ -1560,6 +1561,17 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			return { name: "agent.md", text: `# Agent: ${title}\n`, messages: 0, omitted: 0 };
 		},
 		findInTimeline: async (agent, query, at) => timelines.find(agent, query, at),
+		searchConversations: async (device, query) =>
+			searchMockConversations(
+				[...current.values()].flatMap((found) => {
+					if (found.entity !== "agent" || found.parent !== null) return [];
+					const place = current.get(`workspace:${found.workspace}`);
+					return place?.entity === "workspace" && place.device === device
+						? [{ agent: found.id, items: timelines.items(found.id) }]
+						: [];
+				}),
+				query
+			),
 		answer: async (event, value) => dispatcher.answer(event, value) ?? DONE,
 		// Later and Wait for me change the action's clock, as its device does.
 		actionLater: async (event, change) => {

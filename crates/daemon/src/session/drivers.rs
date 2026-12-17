@@ -322,7 +322,9 @@ impl Manager {
             }
             // What the driver read is newer than a read still on its way.
             self.reads.remove(&agent);
+            let said = crate::search::lines(&items);
             self.timeline_mut(agent).replace_history(items);
+            self.index_history(agent, said);
             self.reset_viewers(agent);
         }
         // A new sub-agent comes with its first items, which need it known
@@ -504,6 +506,9 @@ impl Manager {
             if queue && self.held.contains_key(&lead) {
                 self.mark_dirty(lead);
             }
+            if agent == lead && self.held.contains_key(&lead) {
+                self.searches.event(lead, &event);
+            }
             let command = match &event {
                 TimelineEvent::Upsert { item } if matches!(item.body, ItemBody::Command { .. }) => {
                     Some(item.id.clone())
@@ -678,6 +683,7 @@ impl Manager {
                 key: EntityKey::Agent(agent),
             }));
         self.forget_chat(lead);
+        self.searches.forget(lead);
     }
 
     /// Forgets lead agents with their sub-agents, as

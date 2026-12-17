@@ -65,6 +65,7 @@ mod automated;
 mod children;
 mod compact;
 mod container_reach;
+mod conversations;
 mod deletes;
 mod dispatcher;
 mod dispatcher_chats;
@@ -188,6 +189,7 @@ fn manager(dir: &Path, hub: &Hub, db: &Db, fakes: &Fakes, clock: &Arc<FakeClock>
         files: Arc::new(fakes.files.clone()),
         resume: dir.join("resume"),
         timelines: dir.join("timelines"),
+        search: crate::search::Index::open(dir.join(crate::search::FILE)),
         power: Arc::new(fakes.power.clone()),
         owners: Owners::default(),
         unsaved: Arc::new(fakes.unsaved.clone()),

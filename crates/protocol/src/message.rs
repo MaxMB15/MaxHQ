@@ -17,6 +17,7 @@ use crate::agents::{
 use crate::attention::{AnswerOutcome, AttentionAnswer};
 use crate::changes::{ChangesAsk, ChangesRead};
 use crate::context::InlineRef;
+use crate::conversations::ConversationSearch;
 use crate::cursor_rules::{CursorRuleCall, CursorRules};
 use crate::dispatch::{ChatAct, PlanOutcome};
 use crate::find::{AgentExcerpt, GitItemSearch, PathMatch};
@@ -1093,6 +1094,19 @@ pub enum ClientMessage {
         query: String,
         /// Which match to make active.
         at: FindAt,
+    },
+    /// Looks through the conversations of every agent on the device,
+    /// settled ones too, for what you wrote and what the agents answered.
+    /// The outcome is [`ActionOutcome::Conversations`]. A newer search from
+    /// the same connection stops this one, and one for nothing only does
+    /// that. A resend looks again. Since [`CONVERSATION_SEARCH_SINCE`].
+    SearchConversations {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The words to look for, in any order and ignoring case and
+        /// accents, with a phrase in quotes taken as it is. At most
+        /// [`crate::conversations::MAX_QUERY`] characters.
+        query: String,
     },
     /// Lists the files git ignores in a workspace's checkout, such as
     /// `.env`, for copying a project. Wholly ignored folders such as
@@ -2808,6 +2822,7 @@ impl ClientMessage {
             Self::AnswerRunGate { .. } => RUN_GATE_ANSWERS_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
+            Self::SearchConversations { .. } => CONVERSATION_SEARCH_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
             Self::GrantControl { .. } | Self::TakeBackControl { .. } => AGENT_ACCESS_SINCE,
@@ -2888,6 +2903,7 @@ impl ClientMessage {
             | Self::PutNoteVersions { key, .. }
             | Self::ExcerptAgent { key, .. }
             | Self::FindInTimeline { key, .. }
+            | Self::SearchConversations { key, .. }
             | Self::ListIgnoredFiles { key, .. }
             | Self::FetchFiles { key, .. }
             | Self::FetchSkillTree { key, .. }
@@ -3781,6 +3797,11 @@ pub const CHANGES_SINCE: u32 = 94;
 /// the device needs an update.
 pub const OPEN_PULL_SINCE: u32 = 95;
 
+/// The first protocol whose `maxd` searches its agents' conversations with
+/// [`ClientMessage::SearchConversations`]. The app asks an older one
+/// nothing and says the device needs an update.
+pub const CONVERSATION_SEARCH_SINCE: u32 = 97;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -3947,6 +3968,12 @@ pub enum ActionOutcome {
     TimelineFind {
         /// The matches and the active one.
         find: TimelineFind,
+    },
+    /// What a [`ClientMessage::SearchConversations`] found. Since
+    /// [`CONVERSATION_SEARCH_SINCE`].
+    Conversations {
+        /// The messages that match, and what the search couldn't look at.
+        search: ConversationSearch,
     },
     /// What a [`ClientMessage::ListIgnoredFiles`] found.
     IgnoredFiles {
@@ -5818,6 +5845,51 @@ mod tests {
         assert_eq!(find["status"], "timeline_find");
         assert_eq!(find["find"]["found"]["occurrence"], 1);
         assert_eq!(find["find"]["near"][0]["count"], 4);
+    }
+
+    #[test]
+    fn searching_conversations_survives_a_round_trip_and_needs_its_protocol() {
+        use crate::conversations::{ConversationHit, ExcerptSpan, Fit, Speaker};
+
+        let ask = ClientMessage::SearchConversations {
+            key: key(),
+            query: "login \"fix the\"".into(),
+        };
+        assert_eq!(ask.since(), CONVERSATION_SEARCH_SINCE);
+        assert_eq!(ask.action_key(), Some(key()));
+        let sent = round_trip(&ask);
+        assert_eq!(sent["type"], "search_conversations");
+        assert_eq!(sent["query"], "login \"fix the\"");
+
+        let found = round_trip(&ActionOutcome::Conversations {
+            search: ConversationSearch {
+                hits: vec![ConversationHit {
+                    agent: agent(),
+                    item: ItemId("claude:msg_01".into()),
+                    at: Some(Timestamp(1_800_000_000_000)),
+                    by: Speaker::Agent,
+                    fit: Fit::Words,
+                    excerpt: vec![
+                        ExcerptSpan {
+                            text: "Fixed the ".into(),
+                            hit: false,
+                        },
+                        ExcerptSpan {
+                            text: "login".into(),
+                            hit: true,
+                        },
+                    ],
+                    text: "login".into(),
+                    position: 10,
+                }],
+                unread: 2,
+                ..ConversationSearch::default()
+            },
+        });
+        assert_eq!(found["status"], "conversations");
+        assert_eq!(found["search"]["hits"][0]["by"], "agent");
+        assert_eq!(found["search"]["hits"][0]["fit"], "words");
+        assert_eq!(found["search"]["unread"], 2);
     }
 
     #[test]

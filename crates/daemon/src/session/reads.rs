@@ -112,7 +112,7 @@ fn settled(mut items: Vec<TimelineItem>) -> Vec<TimelineItem> {
 /// for a session held in a container. The guest's reader takes at most
 /// `bytes` of the newest history in its first read, since the guest
 /// starts reading as it opens.
-fn open_history(
+pub(super) fn open_history(
     vendors: &dyn Vendors,
     places: &dyn HolderPlaces,
     source: &Source,
@@ -226,7 +226,9 @@ impl Manager {
         match kind {
             ReadKind::Seed => match items {
                 Some(Ok(items)) => {
+                    let said = crate::search::lines(&items);
                     self.timeline_mut(agent).replace_history(items);
+                    self.index_history(agent, said);
                     self.reset_viewers(agent);
                 }
                 Some(Err(err)) => warn!(%err, %agent, "couldn't read the agent's history"),

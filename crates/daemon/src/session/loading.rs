@@ -24,6 +24,7 @@ use super::reads::read_history;
 use super::timeline::Timeline;
 use super::{Input, Manager};
 use crate::drive::Action;
+use crate::search;
 
 /// The timelines still to read after a restart, and what waits for them.
 #[derive(Default)]
@@ -149,10 +150,12 @@ impl Manager {
             let (vendors, places, db) =
                 (self.vendors.clone(), self.places.clone(), self.db.clone());
             let bytes = self.limits.disk;
+            let index = self.searches.index();
             let tx = self.tx.clone();
             tokio::spawn(async move {
                 let read = tokio::task::spawn_blocking(move || {
                     if let Some(items) = db.earlier::<TimelineItem>(agent) {
+                        index.put(agent, search::lines(&items));
                         timeline.thaw(items);
                     }
                     // The vendor's history doesn't have the `!` runs, so
@@ -166,7 +169,12 @@ impl Manager {
                         Err(err) => warn!(%err, %agent, "couldn't read the agent's runs"),
                     }
                     match read_history(&*vendors, &*places, &source, agent, bytes) {
-                        Some(Ok(items)) => timeline.replace_history(items),
+                        Some(Ok(items)) => {
+                            index.put(agent, search::lines(&items));
+                            timeline.replace_history(items);
+                            let ids = timeline.ids().into_values().cloned().collect();
+                            index.whole(agent, Some(ids));
+                        }
                         Some(Err(err)) => warn!(%err, %agent, "couldn't read the agent's history"),
                         None => {}
                     }
@@ -203,9 +211,12 @@ impl Manager {
             if let Some(got) = self.timelines.remove(&agent) {
                 for item in got.items() {
                     if !timeline.contains(&item.id) {
-                        timeline.apply(TimelineEvent::Upsert {
+                        let event = TimelineEvent::Upsert {
                             item: item.into_owned(),
-                        });
+                        };
+                        // The index dropped what the history doesn't have.
+                        self.searches.event(agent, &event);
+                        timeline.apply(event);
                     }
                 }
             }
@@ -217,6 +228,9 @@ impl Manager {
             }
             self.timelines.insert(agent, timeline);
             self.reset_viewers(agent);
+        } else {
+            // It was deleted during the read, which put it in the index.
+            self.searches.forget(agent);
         }
         self.release_holders();
         self.next_loads();

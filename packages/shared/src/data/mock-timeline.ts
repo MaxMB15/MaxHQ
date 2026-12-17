@@ -1784,6 +1784,8 @@ export type MockTimelines = {
 	) => boolean;
 	/** Looks for text across the agent's whole sample timeline, as `maxd` does. */
 	readonly find: (agent: AgentId, query: string, at: FindAt) => TimelineFind;
+	/** Every item of the agent's sample timeline, oldest first. */
+	readonly items: (agent: AgentId) => readonly TimelineItem[];
 	/**
 	 * Adds an item to the end of an agent's timeline, as the CLI would,
 	 * under `id` when given. An agent with no timeline yet starts an empty
@@ -2267,5 +2269,6 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 			}));
 			return selectFind(counts, at);
 		},
+		items: (agent) => liveOf(agent).items,
 	};
 };
