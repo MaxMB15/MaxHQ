@@ -2704,6 +2704,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::TakeOver { agent, .. }
         | ClientMessage::FindPaths { agent, .. }
         | ClientMessage::ReadChanges { agent, .. }
+        | ClientMessage::ForkAgent { agent, .. }
         | ClientMessage::ListProcesses { agent, .. }
         | ClientMessage::SignalProcess { agent, .. }
         | ClientMessage::StopProcess { agent, .. }
@@ -3357,6 +3358,12 @@ pub(crate) mod tests {
                 ClientMessage::ReadChanges { .. } => (
                     Some(ActionOutcome::Changes {
                         read: ChangesRead::NoCheckout,
+                    }),
+                    false,
+                ),
+                ClientMessage::ForkAgent { .. } => (
+                    Some(ActionOutcome::Started {
+                        agent: AgentId::derive("fork"),
                     }),
                     false,
                 ),

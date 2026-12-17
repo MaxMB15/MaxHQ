@@ -23161,6 +23161,29 @@
           ]
         },
         {
+          "description": "The agent is a fork: what comes before this is a copy of another\nagent's conversation, and the files are as they were when you\nforked it, not as they were at that point. An older app shows\nnothing for it. Since [`crate::message::FORK_SINCE`].",
+          "type": "object",
+          "properties": {
+            "from": {
+              "description": "The agent it was forked from, which may be gone since.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "fork"
+            },
+            "title": {
+              "description": "That agent's title when you forked it.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "title"
+          ]
+        },
+        {
           "description": "Files the agent sent you with MaxHQ's send tool, from copies MaxHQ\nkeeps in its attachments folder.",
           "type": "object",
           "properties": {

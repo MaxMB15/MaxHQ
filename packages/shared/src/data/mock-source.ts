@@ -37,6 +37,7 @@ import {
 	type WorkspaceId,
 	type WorkspaceSpec,
 	type WorkspaceState,
+	TurnId,
 } from "../bindings";
 import type { Entity } from "../fleet/wire";
 import { apply, inboxOf, isSnoozed } from "../view/inbox";
@@ -857,6 +858,54 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		return result;
 	};
 
+	// A copy of a lead agent's conversation up to one of its turns, asleep
+	// until you write to it.
+	const forkAgent = async (agent: AgentId, turn: TurnId) => {
+		const from = current.get(`agent:${agent}`);
+		if (from?.entity !== "agent") throw new Error("This agent isn't there any more.");
+		if (from.parent)
+			throw new Error("A sub-agent can't be forked. Fork the agent that started it.");
+		if (from.vendor !== "claude" && from.vendor !== "codex") {
+			throw new Error(
+				"This agent's CLI can't copy a conversation, so it can't be forked yet."
+			);
+		}
+		started += 1;
+		const id = `agent-new-${started}`;
+		if (!timelines.fork(agent, turn, id, from.title)) {
+			throw new Error("MaxHQ doesn't have that turn any more. Fork from a newer reply.");
+		}
+		const at = now();
+		base = [
+			...base,
+			{
+				entity: "agent",
+				id,
+				workspace: from.workspace,
+				branch: from.branch ?? null,
+				parent: null,
+				vendor: from.vendor,
+				account: from.account,
+				model: from.model,
+				effort: from.effort ?? null,
+				permission: from.permission,
+				session: null,
+				vendor_session_id: `session-${id}`,
+				control: "held",
+				pid: null,
+				link: { state: "live" },
+				title: `Fork of ${from.title}`,
+				activity: { state: "idle" },
+				asleep: true,
+				context: null,
+				started_at: at,
+				last_activity_at: at,
+			},
+		];
+		commit();
+		return id;
+	};
+
 	// Moves a held lead agent to another device the way maxd does, through
 	// the Mac: a new agent starts there under the same name, the old one
 	// stops and settles, and the tasks the Mac keeps that send to it follow.
@@ -1539,6 +1588,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		},
 		findPaths: async (_agent, query) => findMockPaths(query),
 		readChanges: async (_agent, ask) => readMockChanges(ask),
+		forkAgent,
 		findGitItems: async (agent, query, repo) =>
 			findMockGitItems(repo ?? repoOf(agent), query, now()),
 		cancelQueued: done,

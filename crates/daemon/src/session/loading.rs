@@ -331,6 +331,7 @@ impl Manager {
 fn acts_on(message: &ClientMessage) -> Option<AgentId> {
     match message {
         ClientMessage::SendInput { agent, .. }
+        | ClientMessage::ForkAgent { agent, .. }
         | ClientMessage::CancelQueued { agent, .. }
         | ClientMessage::Interrupt { agent, .. }
         | ClientMessage::SetPermission { agent, .. }

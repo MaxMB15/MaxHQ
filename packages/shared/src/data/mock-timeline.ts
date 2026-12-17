@@ -28,6 +28,7 @@ import type {
 	TimelineUpdate,
 	Timestamp,
 	Todo,
+	TurnId,
 } from "../bindings";
 import { collapseSpace, countOccurrences, findQueryOf, selectFind } from "../find/search";
 import { OBJECT_MARK } from "../pills/draft";
@@ -1790,6 +1791,11 @@ export type MockTimelines = {
 	 * one, not a sample story.
 	 */
 	readonly post: (agent: AgentId, body: ItemBody, status?: ItemStatus, id?: ItemId) => void;
+	/**
+	 * Gives the new agent `to` what `from` said up to the end of `turn`, and
+	 * the line that says it's a fork. False when `from` has no such turn.
+	 */
+	readonly fork: (from: AgentId, turn: TurnId, to: AgentId, title: string) => boolean;
 	/** Changes an item already in an agent's timeline, if it's there. */
 	readonly amend: (
 		agent: AgentId,
@@ -2142,6 +2148,23 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 		emit(live, [{ type: "upsert", item }]);
 	};
 
+	const fork = (from: AgentId, turn: TurnId, to: AgentId, title: string) => {
+		const { items } = liveOf(from);
+		const last = items.map((item) => item.turn).lastIndexOf(turn);
+		if (last < 0) return false;
+		const copy = items.slice(0, last + 1).map((item): TimelineItem => ({ ...item, agent: to }));
+		lives.set(to, {
+			agent: to,
+			items: copy,
+			index: new Map(copy.map((item, i) => [item.id, i])),
+			seq: 1,
+			next: copy.length,
+			listeners: new Set(),
+		});
+		post(to, { kind: "fork", from, title });
+		return true;
+	};
+
 	const amend = (agent: AgentId, id: ItemId, change: (item: TimelineItem) => TimelineItem) => {
 		const live = lives.get(agent);
 		const item = live && current(live, id);
@@ -2255,6 +2278,7 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 			return false;
 		},
 		post,
+		fork,
 		amend,
 		find: (agent, query, at) => {
 			const needle = findQueryOf(query);

@@ -119,6 +119,7 @@ import type {
 	WorkflowUpdate,
 	WorkspaceId,
 	WorkspaceSpec,
+	TurnId,
 } from "../bindings";
 import type {
 	AppInfo,
@@ -479,6 +480,13 @@ export type DataSource = HelperCalls & {
 	 * again with its token reads on.
 	 */
 	readonly readChanges: (agent: AgentId, ask: ChangesAsk) => Promise<ChangesRead | null>;
+	/**
+	 * Starts a new agent that has another's conversation up to the end of a
+	 * turn, in the same folder, and gives its ID. The other agent stays as it
+	 * is. Throws the reason when the turn can't be forked after, such as one
+	 * that still runs. Null when the device's maxd is too old to fork.
+	 */
+	readonly forkAgent: (agent: AgentId, turn: TurnId) => Promise<AgentId | null>;
 	/**
 	 * Pull requests and issues in the repo of an agent's folder, on GitHub
 	 * or a GitLab its device reads, for the `#` menu. A query of digits

@@ -97,6 +97,10 @@ const NOT_FOR_USAGE_DAYS: &str = "Only the MaxHQ app and phones that proved thei
 const NOT_FOR_RUN_GATES: &str = "Only the MaxHQ app and phones that proved their keys may \
                                  approve or reject a run on this device.";
 
+/// The refusal for forking an agent from anything but the app or a phone.
+const NOT_FOR_FORKS: &str = "Only the MaxHQ app and phones that proved their keys may fork an \
+                             agent on this device.";
+
 /// The refusal for opening a PR from anything but the app or a phone.
 const NOT_FOR_OPENING: &str = "Only the MaxHQ app and phones that proved their keys may open a \
                                pull request from this device.";
@@ -819,6 +823,7 @@ impl Connection {
             && matches!(
                 message,
                 ClientMessage::StartAgent { .. }
+                    | ClientMessage::ForkAgent { .. }
                     | ClientMessage::MoveAgent { .. }
                     | ClientMessage::GrantControl { .. }
                     | ClientMessage::SetPermission {
@@ -1568,11 +1573,19 @@ impl Connection {
                 self.answer_when(key, tokio::spawn(crate::fleet::handle(message)));
                 Ok(())
             }
+            // A fork hands a whole conversation to a new agent, so agents'
+            // tools, access keys and links from other devices never make
+            // one. A phone needs its switch on, as the gate above says.
+            message @ ClientMessage::ForkAgent { .. } if self.terminal_caller().is_none() => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FORKS)
+                    .await
+            }
             // Answers, actions, timelines and lookups belong to the session
             // manager. Its replies arrive through `run`.
             message @ (ClientMessage::Answer { .. }
             | ClientMessage::ActionLater { .. }
             | ClientMessage::StartAgent { .. }
+            | ClientMessage::ForkAgent { .. }
             | ClientMessage::SendInput { .. }
             | ClientMessage::CancelQueued { .. }
             | ClientMessage::Interrupt { .. }
@@ -3647,6 +3660,45 @@ pub(crate) mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn only_the_app_and_proven_phones_may_fork_an_agent() {
+        let served = serve();
+        let fork = ClientMessage::ForkAgent {
+            key: IdempotencyKey::derive("fork"),
+            agent: AgentId::derive("nobody"),
+            turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
+        };
+
+        let mut tools = TestClient::connect(&served.socket).await;
+        let ClientMessage::Hello(mut hello) = hello(ProtocolRange::OURS) else {
+            unreachable!()
+        };
+        hello.role = ClientRole::Mcp;
+        tools.send(&ClientMessage::Hello(hello)).await;
+        assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
+        tools.send(&fork).await;
+        assert!(matches!(
+            tools.recv().await,
+            ServerMessage::Error {
+                code: ErrorCode::NotAllowed,
+                ..
+            }
+        ));
+
+        let (mut unproven, _) = TestClient::unproven(&served.socket).await;
+        unproven.send(&fork).await;
+        let outcome = unproven.outcome(fork.action_key().unwrap()).await;
+        assert!(matches!(outcome, ActionOutcome::Refused { .. }));
+
+        let (mut app, _) = TestClient::greeted(&served.socket).await;
+        app.send(&fork).await;
+        let outcome = app.outcome(fork.action_key().unwrap()).await;
+        assert!(
+            !matches!(&outcome, ActionOutcome::Refused { reason } if reason == NOT_FOR_FORKS),
+            "{outcome:?}"
+        );
+    }
+
     /// Opens a PR in a repository that isn't anyone's.
     fn open_pull(key: IdempotencyKey) -> ClientMessage {
         ClientMessage::OpenPull {
@@ -3867,6 +3919,12 @@ pub(crate) mod tests {
             ClientMessage::StartAgent {
                 key: key("start"),
                 spec: spec(),
+            },
+            // A fork is a new agent too.
+            ClientMessage::ForkAgent {
+                key: key("fork"),
+                agent: AgentId::derive("a"),
+                turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
             },
             ClientMessage::GrantControl {
                 key: key("control"),

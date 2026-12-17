@@ -22,7 +22,9 @@ use super::{
     Timer, RETRY_MS,
 };
 use crate::drive::pictures::Pictures;
-use crate::drive::{slash, Action, Effects, Message, Place, PlaceHost, Write};
+use crate::drive::{
+    slash, Action, Effects, Forked, Message, Place, PlaceHost, Write, FORK_RUNNING,
+};
 use crate::usage::codex::{limits, models};
 
 /// What a request the driver sent was for.
@@ -51,6 +53,28 @@ pub enum Call {
         /// The agent the thread is, if not a new one.
         agent: Option<AgentId>,
     },
+    /// A copy of a thread for `Action::Fork`.
+    ThreadFork {
+        /// The action's key.
+        key: IdempotencyKey,
+        /// Where the copy runs.
+        place: Place,
+        /// What was asked for.
+        fork: Box<Forked>,
+    },
+    /// The copy's last turn, read to check that it ends where asked.
+    ForkEnd {
+        /// The action's key.
+        key: IdempotencyKey,
+        /// Where the copy runs.
+        place: Place,
+        /// What was asked for.
+        fork: Box<Forked>,
+        /// What `thread/fork` answered.
+        copy: Value,
+    },
+    /// Deleting a copy that came out wrong.
+    ForkDelete,
     /// A thread taken back up.
     Resume {
         /// The thread.
@@ -146,7 +170,10 @@ impl Call {
     /// The key of the action waiting on this request.
     pub fn key(&self) -> Option<IdempotencyKey> {
         match self {
-            Call::ThreadStart { key, .. } | Call::Unsubscribe { key, .. } => Some(*key),
+            Call::ThreadStart { key, .. }
+            | Call::ThreadFork { key, .. }
+            | Call::ForkEnd { key, .. }
+            | Call::Unsubscribe { key, .. } => Some(*key),
             Call::Resume { key, .. } | Call::Turns { key, .. } | Call::Settings { key, .. } => *key,
             _ => None,
         }
@@ -170,6 +197,9 @@ impl Call {
             | Call::Models
             | Call::RateLimits
             | Call::ThreadStart { .. }
+            | Call::ThreadFork { .. }
+            | Call::ForkEnd { .. }
+            | Call::ForkDelete
             | Call::Skills => None,
         }
     }
@@ -201,6 +231,7 @@ impl CodexServer {
                 known.compact_at = place.compact_at;
                 self.resume(&thread, Some(key), Some(place), new, true, fx);
             }
+            Action::Fork { key, place, fork } => self.fork(key, place, fork, fx),
             Action::Send {
                 key,
                 agent,
@@ -362,6 +393,114 @@ impl CodexServer {
         };
         self.rpc
             .send("thread/start", Value::Object(params), call, fx);
+    }
+
+    /// Copies a thread up to one of its turns. Codex brings MaxHQ's own
+    /// tools along with it, and answers you gave for one session stay with
+    /// the thread you gave them in.
+    fn fork(&mut self, key: IdempotencyKey, place: Place, fork: Box<Forked>, fx: &mut Effects) {
+        let Some(policy) = policy_in(Some(&place), Some(fork.mode)) else {
+            refused(fx, key, "Codex has no plan mode.");
+            return;
+        };
+        let mut params = Map::new();
+        params.insert("threadId".into(), fork.thread.clone().into());
+        params.insert("lastTurnId".into(), fork.turn.clone().into());
+        params.insert("excludeTurns".into(), true.into());
+        params.insert(
+            "cwd".into(),
+            place.cwd.to_string_lossy().into_owned().into(),
+        );
+        if let Some(model) = &fork.model {
+            params.insert("model".into(), model.clone().into());
+        }
+        policy.add_to_thread(&mut params);
+        add_config(Some(&place), place.compact_at, &mut params);
+        let call = Call::ThreadFork { key, place, fork };
+        self.rpc
+            .send("thread/fork", Value::Object(params), call, fx);
+    }
+
+    /// The reply to `thread/fork`. The copy's last turn is read before any
+    /// agent has it.
+    fn thread_forked(
+        &mut self,
+        outcome: Result<Value, RpcError>,
+        key: IdempotencyKey,
+        place: Place,
+        fork: Box<Forked>,
+        fx: &mut Effects,
+    ) {
+        let copy = match outcome {
+            Ok(copy) => copy,
+            Err(error) => {
+                let lower = error.message.to_ascii_lowercase();
+                let reason = if lower.contains("in-progress turn") {
+                    FORK_RUNNING.to_owned()
+                } else if lower.contains("turn not found") {
+                    "Codex's record of this conversation doesn't have that turn. Fork from \
+                     another reply."
+                        .to_owned()
+                } else {
+                    format!("Codex couldn't copy the conversation: {}", error.message)
+                };
+                refused(fx, key, &reason);
+                return;
+            }
+        };
+        let Some(id) = copy.pointer("/thread/id").and_then(Value::as_str) else {
+            refused(fx, key, "Codex copied the conversation without an ID.");
+            return;
+        };
+        let params = json!({
+            "threadId": id,
+            "sortDirection": "desc",
+            "itemsView": "notLoaded",
+            "limit": 1,
+        });
+        let call = Call::ForkEnd {
+            key,
+            place,
+            fork,
+            copy,
+        };
+        self.rpc.send("thread/turns/list", params, call, fx);
+    }
+
+    /// The copy's last turn is known. It's a new agent's when it's the one
+    /// asked for, and is deleted otherwise.
+    #[allow(clippy::too_many_arguments)]
+    fn fork_checked(
+        &mut self,
+        outcome: Result<Value, RpcError>,
+        key: IdempotencyKey,
+        place: Place,
+        fork: Forked,
+        copy: Value,
+        seen: Seen,
+        fx: &mut Effects,
+    ) {
+        let ends_there = outcome.is_ok_and(|turns| {
+            turns.pointer("/data/0/id").and_then(Value::as_str) == Some(fork.turn.as_str())
+        });
+        if ends_there {
+            let named = (Some(fork.title), None, fork.effort);
+            self.thread_started(copy, key, place, fork.mode, named, None, seen, fx);
+            return;
+        }
+        if let Some(id) = copy.pointer("/thread/id").and_then(Value::as_str) {
+            if let Some(known) = self.threads.remove(id) {
+                self.agents.remove(&known.agent);
+            }
+            let params = json!({ "threadId": id });
+            self.rpc.send("thread/delete", params, Call::ForkDelete, fx);
+        }
+        refused(
+            fx,
+            key,
+            "Codex's copy didn't end at that turn, so MaxHQ deleted it. This version of Codex \
+             may not support forks.",
+        );
     }
 
     /// Sends a message the way `mode` says, holding it when the thread
@@ -782,6 +921,20 @@ impl CodexServer {
                 }
                 Err(error) => refused(fx, key, &error.message),
             },
+            Call::ThreadFork { key, place, fork } => {
+                self.thread_forked(outcome, key, place, fork, fx)
+            }
+            Call::ForkEnd {
+                key,
+                place,
+                fork,
+                copy,
+            } => self.fork_checked(outcome, key, place, *fork, copy, seen, fx),
+            Call::ForkDelete => {
+                if let Err(error) = outcome {
+                    tracing::warn!(error = error.message, "codex thread/delete failed");
+                }
+            }
             Call::Resume {
                 thread,
                 key,

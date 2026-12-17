@@ -203,6 +203,34 @@
       ]
     },
     {
+      "description": "Starts a new agent that has another's conversation up to the end of\none of its turns, under the same account, model, effort, mode and\nfolder. The other agent stays as it is, running or not. Nothing\nruns until you write to the new one. The outcome is\n[`ActionOutcome::Started`]. Since protocol 96, [`FORK_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent whose conversation to copy.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "turn": {
+          "description": "The last turn the copy keeps. It has to have ended, and a\nmessage has to have started it.",
+          "$ref": "#/$defs/TurnId"
+        },
+        "type": {
+          "type": "string",
+          "const": "fork_agent"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "turn"
+      ]
+    },
+    {
       "description": "Sends a message to an agent.",
       "type": "object",
       "properties": {
@@ -18180,6 +18208,10 @@
           "const": "reset"
         }
       ]
+    },
+    "TurnId": {
+      "description": "One turn, as the CLI numbers it.",
+      "type": "string"
     },
     "UnmarkedWork": {
       "description": "What a background command or monitor an agent didn't mark with\n`wait_on` counts as once its turn ends.",

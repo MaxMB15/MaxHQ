@@ -48,7 +48,7 @@ use crate::timeline::TimelineItem;
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 14;
+pub const GUEST_PROTOCOL_VERSION: u32 = 15;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -216,6 +216,14 @@ pub enum HostToGuest {
         cwd: String,
         /// What to read.
         ask: ChangesAsk,
+    },
+    /// Copies a Claude session up to one of its turns, as user `agent`. New
+    /// in guest protocol 15, [`FORK_SESSION_SINCE`].
+    ForkSession {
+        /// Matches the [`GuestToHost::SessionForked`].
+        req: u64,
+        /// What to copy, with its folders inside the container.
+        fork: SessionFork,
     },
     /// Lists the processes in the tree under a holder, the way the guest
     /// looks for its ports. New in guest protocol 10.
@@ -710,6 +718,13 @@ pub enum GuestToHost {
         /// What it found, or why it couldn't read.
         result: Result<ChangesRead, String>,
     },
+    /// What came of a [`HostToGuest::ForkSession`].
+    SessionForked {
+        /// The request's `req`.
+        req: u64,
+        /// Why there's no copy, if there isn't one.
+        result: Result<(), String>,
+    },
     /// What came of a [`HostToGuest::ListProcesses`].
     Processes {
         /// The request's `req`.
@@ -963,6 +978,24 @@ pub struct GuestUnsaved {
 /// left out.
 pub const MAX_PROPOSAL_BYTES: u64 = 2 * 1024 * 1024;
 
+/// A copy of a Claude session to make, up to the end of one of its turns.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionFork {
+    /// The account's `CLAUDE_CONFIG_DIR`.
+    pub config_dir: String,
+    /// The folder the session runs in.
+    pub cwd: String,
+    /// The session to copy.
+    pub session: String,
+    /// The UUID of the prompt that started the last turn to keep.
+    pub turn: String,
+    /// The copy's session UUID.
+    pub copy: String,
+    /// Whether the agent is in the middle of a turn, which is then the
+    /// session's newest.
+    pub busy: bool,
+}
+
 /// One proposal folder in a container's checkout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuestProposal {
@@ -994,6 +1027,7 @@ impl HostToGuest {
             Self::LeaseKeys { .. } | Self::LeaseRotate { .. } => LEASE_KEYS_SINCE,
             Self::LeasePair { .. } => LEASE_PAIR_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
+            Self::ForkSession { .. } => FORK_SESSION_SINCE,
             _ => 0,
         }
     }
@@ -1008,6 +1042,9 @@ pub const LEASE_PAIR_SINCE: u32 = 13;
 
 /// The first guest protocol that reads what changed in a checkout.
 pub const CHANGES_SINCE: u32 = 14;
+
+/// The first guest protocol that copies a Claude session for a fork.
+pub const FORK_SESSION_SINCE: u32 = 15;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -1589,6 +1626,27 @@ mod tests {
         const { assert!(CHANGES_SINCE <= GUEST_PROTOCOL_VERSION) };
     }
 
+    fn session_fork() -> SessionFork {
+        SessionFork {
+            config_dir: "/home/agent/.claude".into(),
+            cwd: "/home/agent/work".into(),
+            session: "fa807b40-8646-4b65-902e-8b0f6f54f532".into(),
+            turn: "0199a7c2-0000-7000-8000-000000000001".into(),
+            copy: "0199a7c2-0000-7000-8000-000000000002".into(),
+            busy: true,
+        }
+    }
+
+    #[test]
+    fn copying_a_session_needs_guest_protocol_15() {
+        let fork = HostToGuest::ForkSession {
+            req: 1,
+            fork: session_fork(),
+        };
+        assert_eq!(fork.since(), 15);
+        const { assert!(FORK_SESSION_SINCE <= GUEST_PROTOCOL_VERSION) };
+    }
+
     #[test]
     fn host_messages_survive_a_round_trip() {
         let messages = [
@@ -1691,6 +1749,13 @@ mod tests {
                         part: crate::changes::ChangesPart::Files,
                         trusted: None,
                     },
+                },
+            ),
+            (
+                "fork_session",
+                HostToGuest::ForkSession {
+                    req: 9,
+                    fork: session_fork(),
                 },
             ),
             (
@@ -2176,6 +2241,13 @@ mod tests {
                 GuestToHost::ChangesRead {
                     req: 9,
                     result: Ok(ChangesRead::NoCheckout),
+                },
+            ),
+            (
+                "session_forked",
+                GuestToHost::SessionForked {
+                    req: 9,
+                    result: Err("that turn hasn't ended".into()),
                 },
             ),
             (

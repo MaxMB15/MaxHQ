@@ -8,6 +8,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maxhq_protocol::guest::SessionFork;
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId};
 use maxhq_protocol::model::{PermissionMode, Vendor};
 use maxhq_protocol::timeline::TimelineItem;
@@ -56,6 +57,9 @@ pub trait Vendors: Send + Sync + 'static {
         agent: AgentId,
         mode: PermissionMode,
     ) -> Box<dyn Driver>;
+    /// Copies a Claude session on this device up to one of its turns. This
+    /// runs the CLI, so it blocks.
+    fn claude_fork(&self, fork: &SessionFork) -> Result<(), String>;
     /// The command line for one agent of an ACP `vendor`: Cursor's
     /// `agent acp`, or a local agent's own program.
     fn acp_launch(
@@ -137,6 +141,10 @@ impl Vendors for Wired {
             agent,
             mode,
         ))
+    }
+
+    fn claude_fork(&self, fork: &SessionFork) -> Result<(), String> {
+        claude::fork::copy_here(fork)
     }
 
     fn acp_launch(
@@ -307,6 +315,7 @@ mod unwired {
     use std::path::Path;
     use std::time::Instant;
 
+    use maxhq_protocol::guest::SessionFork;
     use maxhq_protocol::ids::{AgentId, DeviceId};
     use maxhq_protocol::message::ActionOutcome;
     use maxhq_protocol::model::{PermissionMode, Vendor};
@@ -344,6 +353,10 @@ mod unwired {
             _mode: PermissionMode,
         ) -> Box<dyn Driver> {
             Box::new(Refusing)
+        }
+
+        fn claude_fork(&self, _fork: &SessionFork) -> Result<(), String> {
+            Err(NOT_WIRED.to_owned())
         }
 
         fn acp_launch(

@@ -476,6 +476,14 @@ pub fn transcript(config_dir: &Path, session: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// Hands `each` every record of the transcript at `path`, oldest first.
+pub(super) fn each_record(path: &Path, mut each: impl FnMut(&Value)) -> io::Result<()> {
+    let mut whole = Tail::new(path.to_owned());
+    whole.cap = u64::MAX;
+    let (file, _) = whole.open()?;
+    whole.stream(file, |record, _| each(record))
+}
+
 /// The IDs of the sub-agents of `session` in `config_dir` that wrote a
 /// transcript, running or not.
 pub fn subagent_ids(config_dir: &Path, session: &str) -> Vec<String> {

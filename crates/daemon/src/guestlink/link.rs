@@ -51,6 +51,10 @@ pub(crate) const FIND_WAIT: Duration = Duration::from_secs(10);
 /// which gives up on its own before this.
 pub(crate) const CHANGES_WAIT: Duration = Duration::from_secs(30);
 
+/// How long the host waits for a guest to copy a Claude session, which
+/// gives up on its own before this.
+pub(crate) const FORK_WAIT: Duration = Duration::from_secs(90);
+
 /// How long the guest has to list or signal an agent's processes.
 pub(crate) const PROCESS_WAIT: Duration = Duration::from_secs(10);
 
@@ -459,6 +463,7 @@ impl Link {
             | GuestToHost::WorktreeReady { req, .. }
             | GuestToHost::FoundPaths { req, .. }
             | GuestToHost::ChangesRead { req, .. }
+            | GuestToHost::SessionForked { req, .. }
             | GuestToHost::Ignored { req, .. }
             | GuestToHost::Placed { req, .. }
             | GuestToHost::LeaseRan { req, .. }
