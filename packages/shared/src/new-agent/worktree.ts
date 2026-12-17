@@ -21,8 +21,14 @@ import { all, type ViewState } from "../view/replica";
 import { deviceName } from "../view/select";
 import { makesWorktrees, type WorktreeKit } from "../workspaces/worktrees";
 
-import { type BranchSuggestion, branchSuggestions, type RepoBranches } from "./branch";
-import { inContainer, type Resolved } from "./spec";
+import {
+	baseProblem,
+	branchProblem,
+	type BranchSuggestion,
+	branchSuggestions,
+	type RepoBranches,
+} from "./branch";
+import { type Choices, inContainer, type Resolved } from "./spec";
 
 /** The folder a new agent would run in, or null for a container or before there is one. */
 export const folderOf = (r: Resolved): FolderAt | null => {
@@ -134,6 +140,43 @@ export const worktreeBranches = (
 		bases: [...starts].map((name) => ({ name, pull: null, current: false })),
 		there: (name) => names.has(name),
 		taken: (name) => used.has(name),
+	};
+};
+
+/** How the form's Branch and Starts from fields show. */
+export type WorktreeFieldsLook = {
+	/** Whether the branch is there already, so nothing starts from anything. */
+	readonly there: boolean;
+	/** Whether git would refuse each as it is, which the form says why. */
+	readonly badBranch: boolean;
+	readonly badBase: boolean;
+	/** The line under the branch, or null. */
+	readonly note: string | null;
+	/** What an empty Starts from says. */
+	readonly from: string;
+};
+
+/** How the fields show for what's typed. `bases` are the checkout's own, the likeliest first. */
+export const worktreeFieldsLook = (
+	known: Pick<WorktreeBranches, "there" | "taken">,
+	choices: Pick<Choices, "branch" | "base">,
+	bases: readonly string[]
+): WorktreeFieldsLook => {
+	const branch = choices.branch.trim();
+	const base = choices.base.trim();
+	const there = branch !== "" && known.there(branch);
+	return {
+		there,
+		badBranch: branch !== "" && branchProblem(branch) !== null,
+		badBase: base !== "" && baseProblem(base) !== null,
+		note: known.taken(branch)
+			? t(
+					"Another agent has this branch checked out, and git allows that in one folder at a time."
+				)
+			: there
+				? t("If this checkout hasn't fetched it yet, a new branch starts under its name.")
+				: null,
+		from: there ? t("That branch, as it is") : (bases[0] ?? t("The branch this checkout left")),
 	};
 };
 

@@ -99,6 +99,16 @@ export type SheetPage = {
 /** What a confirm card's buttons answer; null when it was closed another way. */
 export type Answer = "action" | "other" | null;
 
+/** Lines a card is about, each shown in full, with a line under them. */
+export type CardLines = {
+	readonly label: string;
+	readonly items: readonly string[];
+	readonly note: string;
+};
+
+/** A box on a card to tick, off until you do, and what ticking it means. */
+export type CardBox = { readonly label: string; readonly detail: string };
+
 /** A card from the bottom that asks before something. */
 export type ConfirmCard = {
 	readonly icon: SheetIcon;
@@ -108,13 +118,21 @@ export type ConfirmCard = {
 	readonly action: string;
 	/** The second answer's label, or undefined for Cancel, which answers null. */
 	readonly other?: string;
-	/** Runs once the card has closed, with what was tapped. */
-	readonly answered: (pressed: Answer) => void;
+	readonly lines?: CardLines;
+	readonly box?: CardBox;
+	/** Runs once the card has closed, with what was tapped and whether the box was ticked. */
+	readonly answered: (pressed: Answer, ticked: boolean) => void;
 };
 
 export type Showing =
 	| { readonly kind: "sheet"; readonly id: number; readonly pages: readonly SheetPage[] }
-	| { readonly kind: "confirm"; readonly id: number; readonly card: ConfirmCard };
+	| {
+			readonly kind: "confirm";
+			readonly id: number;
+			readonly card: ConfirmCard;
+			/** Whether the card's box is ticked. */
+			readonly ticked: boolean;
+	  };
 
 type SheetState = {
 	/** The sheet or card on screen, or null. It stays while it slides out. */
@@ -183,7 +201,7 @@ export const ask = (title: string, choices: readonly Choice[], message?: string)
 /** Shows `card`, in place of any sheet or card showing. */
 export const askCard = (card: ConfirmCard): void => {
 	shown += 1;
-	show({ kind: "confirm", id: shown, card });
+	show({ kind: "confirm", id: shown, card, ticked: false });
 };
 
 /** The page on top of the sheet, or null. */
@@ -203,7 +221,7 @@ const leave = (after: (() => void) | null): void => {
  */
 export const dismiss = (): void => {
 	const { showing } = sheetState.getState();
-	leave(showing?.kind === "confirm" ? () => showing.card.answered(null) : null);
+	leave(showing?.kind === "confirm" ? () => showing.card.answered(null, showing.ticked) : null);
 };
 
 /** Goes back a page, or closes the sheet from its first page, as Android's back does. */
@@ -238,13 +256,21 @@ export const pickAt = (index: number): void => {
 	if (choice) pick(choice);
 };
 
+/** Ticks the box of the card showing, or unticks it. */
+export const tick = (): void => {
+	const { showing, open } = sheetState.getState();
+	if (!open || showing?.kind !== "confirm") return;
+	sheetState.setState({ showing: { ...showing, ticked: !showing.ticked } });
+};
+
 /** Answers the card showing: its red action, or its other answer. */
 export const press = (pressed: "action" | "other"): void => {
 	const { showing } = sheetState.getState();
 	if (showing?.kind !== "confirm") return;
 	leave(() =>
 		showing.card.answered(
-			showing.card.other === undefined && pressed === "other" ? null : pressed
+			showing.card.other === undefined && pressed === "other" ? null : pressed,
+			showing.ticked
 		)
 	);
 };

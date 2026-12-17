@@ -9,7 +9,7 @@ import { findLabel, TYPE_MS } from "@maxhq/shared/find/store";
 import { timelineItem } from "@maxhq/shared/timeline/build";
 import { fakeTimeline, reply } from "@maxhq/shared/test/timeline";
 
-import { createFeedFind, type FeedFind } from "./find";
+import { createFeedFind, type FeedFind, foundAt, MARK_MS, NEAR_TOP } from "./find";
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
@@ -168,5 +168,58 @@ describe("find in the feed", () => {
 		await search("fix");
 		expect(made.loads()).toBe(1);
 		expect(goal()).toEqual({ row: null, turn: 0 });
+	});
+
+	describe("a message a search found", () => {
+		const missed = vi.fn();
+
+		beforeEach(() => missed.mockClear());
+
+		it("loads older pages, then goes to it and marks it for a moment", async () => {
+			const made = setup(ITEMS, 2);
+			feed = made.feed;
+			feed.goTo({ item: "a", position: 4 }, missed);
+			await settle();
+			expect(made.loads()).toBe(2);
+			expect(goal()).toEqual({ row: "a", turn: 1, at: NEAR_TOP });
+			expect(state().open).toBe(false);
+			await vi.advanceTimersByTimeAsync(MARK_MS);
+			expect(goal().row).toBeNull();
+			expect(missed).not.toHaveBeenCalled();
+		});
+
+		it("goes to the same one again", async () => {
+			({ feed } = setup(ITEMS));
+			feed.goTo({ item: "c", position: 0 }, missed);
+			await vi.advanceTimersByTimeAsync(MARK_MS - 1);
+			feed.goTo({ item: "c", position: 0 }, missed);
+			await vi.advanceTimersByTimeAsync(MARK_MS - 1);
+			expect(goal()).toMatchObject({ row: "c", turn: 2 });
+		});
+
+		it("says so when the conversation doesn't have it any more", async () => {
+			({ feed } = setup(ITEMS));
+			feed.goTo({ item: "gone", position: 0 }, missed);
+			await settle();
+			expect(missed).toHaveBeenCalledOnce();
+			expect(goal()).toEqual({ row: null, turn: 0 });
+		});
+
+		it("gives its mark up to find", async () => {
+			({ feed } = setup(ITEMS));
+			feed.goTo({ item: "d", position: 0 }, missed);
+			await search("build");
+			await vi.advanceTimersByTimeAsync(MARK_MS);
+			expect(goal().row).toBe("a");
+			expect(goal().at).toBeUndefined();
+		});
+
+		it("lines a long one up by how far down its words are", () => {
+			expect(foundAt(700, 800)).toBe(NEAR_TOP);
+			expect(foundAt(0, 4_000)).toBe(0);
+			expect(foundAt(3_000, 4_000)).toBe(0.75);
+			// The text as shown can be longer than its Markdown says.
+			expect(foundAt(5_000, 4_000)).toBe(1);
+		});
 	});
 });

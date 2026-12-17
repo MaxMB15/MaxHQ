@@ -14,6 +14,7 @@ import {
 	hasRemote,
 	workspaceAt,
 	worktreeBranches,
+	worktreeFieldsLook,
 	worktreeNote,
 	worktreeSwitch,
 } from "./worktree";
@@ -143,5 +144,44 @@ describe("the line about it", () => {
 		expect(worktreeNote("~/trees", { copy, setup: null })).toContain(
 			"but for the 9 kinds in the project's settings."
 		);
+	});
+});
+
+describe("the branch fields", () => {
+	const known = {
+		there: (name: string) => name === "dev" || name === "fix-login",
+		taken: (name: string) => name === "fix-login",
+	};
+	const look = (branch: string, base = "", bases: string[] = ["origin/main"]) =>
+		worktreeFieldsLook(known, { branch, base }, bases);
+
+	it("say what a new branch starts from until you pick something", () => {
+		expect(look("")).toEqual({
+			there: false,
+			badBranch: false,
+			badBase: false,
+			note: null,
+			from: "origin/main",
+		});
+		expect(look("fix/cache", "", []).from).toBe("The branch this checkout left");
+	});
+
+	it("have nothing to start from for a branch that's there", () => {
+		expect(look(" dev ")).toMatchObject({
+			there: true,
+			note: "If this checkout hasn't fetched it yet, a new branch starts under its name.",
+			from: "That branch, as it is",
+		});
+	});
+
+	it("say when another agent has the branch checked out", () => {
+		expect(look("fix-login").note).toBe(
+			"Another agent has this branch checked out, and git allows that in one folder at a time."
+		);
+	});
+
+	it("mark what git would refuse", () => {
+		expect(look("a b", "x y")).toMatchObject({ badBranch: true, badBase: true });
+		expect(look("a", "main~2")).toMatchObject({ badBranch: false, badBase: false });
 	});
 });

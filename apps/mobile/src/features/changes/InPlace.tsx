@@ -18,8 +18,9 @@ import type { ChangesReader } from "@maxhq/shared/changes/reader";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import { useView } from "../../services";
-import { color, font, radius, size } from "../../theme";
+import { color, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { LineList } from "../../ui/LineList";
 import { tc } from "../macs/wording";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { useAgentDevice } from "./use-changes";
@@ -59,13 +60,7 @@ const TrustCard = ({
 					{ device: where }
 				)}
 			</Text>
-			<View accessibilityLabel={t("Git settings")} style={styles.settings}>
-				{settings.map((setting) => (
-					<Text key={setting} selectable style={styles.setting}>
-						{setting}
-					</Text>
-				))}
-			</View>
+			<LineList label={t("Git settings")} items={settings} />
 			<Button
 				label={t("Show the changes")}
 				tone="primary"
@@ -137,16 +132,6 @@ const styles = StyleSheet.create({
 	},
 	title: { color: color.foregroundStrong, fontSize: size.heading, fontWeight: "600" },
 	risk: { color: color.foreground, fontSize: size.small, lineHeight: 19 },
-	settings: {
-		gap: 6,
-		paddingHorizontal: 10,
-		paddingVertical: 8,
-		borderRadius: radius.sm,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.track,
-		backgroundColor: color.subpanel,
-	},
-	setting: { color: color.foreground, fontFamily: font.mono, fontSize: size.meta },
 	small: { color: color.mutedForeground, fontSize: size.small, marginTop: 6 },
 	error: {
 		flexDirection: "row",

@@ -109,7 +109,7 @@ The agent's header shows the worktree's folder and branch. Point at the folder t
 
 Deleting the agent leaves its worktree. Tick Delete its worktree too to take it along. It goes only when everything in it is committed and pushed and nothing else uses it, and its branch stays. When it can't go, the sidebar says why and where it is.
 
-A scheduled task can't start an agent in a worktree.
+A scheduled task can't start an agent in a worktree. The phone can, see [Phones](phones.md).
 
 ## Set up a project's new worktrees
 

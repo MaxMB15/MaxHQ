@@ -5,6 +5,9 @@
 // agent, such as the header's count and the Changes pane. One stays for a
 // minute after its last view goes, with its folds and patches.
 
+import { useEffect } from "react";
+import { useStore } from "zustand";
+
 import type { AgentId } from "../bindings";
 import { sharedOpens } from "../data/shared-opens";
 import type { DataSource } from "../data/source";
@@ -22,3 +25,18 @@ const changesOpens = sharedOpens<ChangesKey, ChangesReader>(
 /** The agent's changes, open while the calling view is mounted. `key` keeps its identity. */
 export const useChanges = (source: DataSource, key: ChangesKey): ChangesReader =>
 	useSharedOpen(changesOpens, source, key);
+
+const NO_BASES: readonly string[] = [];
+
+/**
+ * The branches the agent's checkout can compare with, the likeliest first.
+ * The changes are read for them only when nothing has read them yet.
+ */
+export const useBases = (reader: ChangesReader): readonly string[] => {
+	useEffect(() => {
+		if (reader.store.getState().shown === null) reader.refresh();
+	}, [reader]);
+	return useStore(reader.store, ({ shown }) =>
+		shown?.kind === "files" ? shown.changes.bases : NO_BASES
+	);
+};
