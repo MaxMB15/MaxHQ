@@ -124,6 +124,8 @@ export const RESET_CREDITS_SINCE = 58 as const;
 
 export const RESTART_CLI_SINCE = 79 as const;
 
+export const REWIND_SINCE = 111 as const;
+
 export const RUN_GATES_SINCE = 90 as const;
 
 export const RUN_GATE_ANSWERS_SINCE = 92 as const;

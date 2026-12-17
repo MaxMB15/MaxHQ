@@ -70,12 +70,23 @@ export const loadUntil = (
 
 /**
  * Waits for the timeline to open, then loads older pages until it has the
- * item and calls `loaded`. Returns the call that stops it.
+ * item and calls `loaded`. Returns the call that stops it. No page has an
+ * item that left when you took the agent back, so it asks for none.
  */
 export const loadItem = (
 	timeline: Timeline,
 	item: ItemId,
 	loaded: () => void,
 	failed: (why: LoadFailure) => void
-): (() => void) =>
-	loadUntil(timeline, (state) => (state.rows.includes(item) ? item : null), loaded, failed);
+): (() => void) => {
+	if (timeline.store.getState().went.has(item)) {
+		failed("gone");
+		return () => {};
+	}
+	return loadUntil(
+		timeline,
+		(state) => (state.rows.includes(item) ? item : null),
+		loaded,
+		failed
+	);
+};

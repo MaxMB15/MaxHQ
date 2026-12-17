@@ -274,6 +274,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::run_gates::RUN_GATE_EVERY.1,
         )
         .constant("WORKTREES_SINCE", maxhq_protocol::message::WORKTREES_SINCE)
+        .constant("REWIND_SINCE", maxhq_protocol::message::REWIND_SINCE)
         .constant(
             "DEFAULT_WORKTREES_FOLDER",
             maxhq_protocol::worktrees::DEFAULT_WORKTREES_FOLDER,

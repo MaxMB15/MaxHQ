@@ -50,15 +50,20 @@ export const startedOutput = (run: StartedRun): OutputRef => ({
 	lines: null,
 });
 
-/** The item for the command in this terminal, if the timeline holds it. */
+/**
+ * The item for the command in this terminal, if the timeline holds it, or
+ * did until you took the agent back, so a pill keeps its output.
+ */
 export const userRunOf = (
-	state: Pick<TimelineState, "items" | "order">,
+	state: Pick<TimelineState, "items" | "order"> & Partial<Pick<TimelineState, "went">>,
 	terminal: TerminalId
 ): UserRunItem | undefined => {
 	for (let index = state.order.length - 1; index >= 0; index -= 1) {
 		const item = state.items.get(state.order[index]!);
 		if (item?.kind === "user_run" && item.terminal === terminal) return item;
 	}
+	for (const item of state.went?.values() ?? [])
+		if (item.kind === "user_run" && item.terminal === terminal) return item;
 	return undefined;
 };
 

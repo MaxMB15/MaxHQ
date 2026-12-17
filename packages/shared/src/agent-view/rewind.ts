@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+// "Edit from here", the same on the desktop and the phone: which agents go
+// back to one of your messages and why one can't now, what maxd says going
+// back would do, going back, undoing it, and opening what was left. The
+// words for what a plan says are in rewind-words.ts.
+
+import { type AgentId, type ItemId, REWIND_SINCE, type RewindPlan, type TurnId } from "../bindings";
+import type { DataSource } from "../data/source";
+import { t } from "../i18n";
+import { reasonOf } from "../lib/outcome";
+import type { ViewState } from "../view/replica";
+import { agentDeviceName, dispatcherHomes, isDispatcher, linkForDevice } from "../view/select";
+import { type Attempt, createAttempts } from "./attempts";
+
+/**
+ * Whether an agent can be taken back to a message at all: a lead agent
+ * MaxHQ runs, whatever its vendor, that didn't move away. The dispatcher's
+ * plans ran already, so it can't.
+ */
+export const canRewind = (view: ViewState, id: AgentId): boolean => {
+	const agent = view.tables.agent.get(id);
+	return (
+		agent !== undefined &&
+		agent.parent === null &&
+		agent.control === "held" &&
+		!agent.moved?.to &&
+		!isDispatcher(dispatcherHomes(view), agent)
+	);
+};
+
+const needsUpdate = (view: ViewState, id: AgentId): string =>
+	t("Update maxd on {{device}} to edit from here.", { device: agentDeviceName(view, id) });
+
+/**
+ * Why an agent can't go back right now, or null when it can as far as the
+ * view tells. maxd has the last word, and its refusal shows in the dialog.
+ */
+export const rewindBlocked = (view: ViewState, id: AgentId): string | null => {
+	const agent = view.tables.agent.get(id);
+	const device = agent && view.tables.workspace.get(agent.workspace)?.device;
+	const protocol = device ? (linkForDevice(view, device)?.protocol ?? null) : null;
+	if (protocol !== null && protocol < REWIND_SINCE) return needsUpdate(view, id);
+	switch (agent?.activity.state) {
+		case "busy":
+		case "busy_in_subagents":
+		case "starting":
+			return t("This agent is working. Wait for its turn to end, or stop it first.");
+		case "needs_input":
+			return t("This agent waits for you. Answer it, or stop the turn first.");
+		default:
+			return null;
+	}
+};
+
+/** What going back would do, or why the agent can't. */
+export type RewindRead =
+	| { readonly plan: RewindPlan; readonly refused?: undefined }
+	| { readonly refused: string; readonly plan?: undefined };
+
+/** Asks maxd what taking an agent back to just before a message would do. */
+export const readRewind = async (
+	source: DataSource,
+	view: ViewState,
+	agent: AgentId,
+	turn: TurnId
+): Promise<RewindRead> => {
+	try {
+		const plan = await source.readRewind(agent, turn);
+		return plan === null ? { refused: needsUpdate(view, agent) } : { plan };
+	} catch (error) {
+		return { refused: reasonOf(error) };
+	}
+};
+
+/** Takes an agent back to just before a message. Gives why it couldn't, or null when it did. */
+export const goBack = async (
+	source: DataSource,
+	view: ViewState,
+	agent: AgentId,
+	turn: TurnId
+): Promise<string | null> => {
+	try {
+		return (await source.rewindAgent(agent, turn)) ? null : needsUpdate(view, agent);
+	} catch (error) {
+		return reasonOf(error);
+	}
+};
+
+// One at a time for each line, whether it undoes or opens.
+const lines = createAttempts();
+
+const keyOf = (agent: AgentId, marker: ItemId): string => `${agent} ${marker}`;
+
+/**
+ * Undoes the last time an agent was taken back, at its line `marker`. Says
+ * whether it did. A refusal is kept for the line to show.
+ */
+export const undoRewind = async (
+	source: DataSource,
+	view: ViewState,
+	agent: AgentId,
+	marker: ItemId
+): Promise<boolean> => {
+	const undone = await lines.run(source, keyOf(agent, marker), async () => {
+		if (await source.undoRewind(agent)) return true;
+		throw new Error(needsUpdate(view, agent));
+	});
+	return undone === true;
+};
+
+/**
+ * Opens what an agent left at the line `marker` as a new agent, and gives
+ * its ID. Null when it couldn't, with the refusal kept for the line.
+ */
+export const openRewound = (
+	source: DataSource,
+	view: ViewState,
+	agent: AgentId,
+	marker: ItemId
+): Promise<AgentId | null> =>
+	lines.run(source, keyOf(agent, marker), async () => {
+		const made = await source.openRewound(agent, marker);
+		if (made !== null) return made;
+		throw new Error(needsUpdate(view, agent));
+	});
+
+/** How undoing or opening at a line stands, or null when there's nothing to say. */
+export const useRewindLine = (source: DataSource, agent: AgentId, marker: ItemId): Attempt | null =>
+	lines.useAttempt(source, keyOf(agent, marker));
+
+/** The words for going back, in the interface's language. */
+export const REWIND_WORDS = {
+	get label() {
+		return t("Edit from here");
+	},
+	/** The same for your last message, away from the message itself. */
+	get lastMessage() {
+		return t("Edit from your last message");
+	},
+	/** What it does, next to what a fork does. */
+	get about() {
+		return t(
+			"Takes this agent back to before this message and puts the message in the composer to change. What came after leaves the conversation, and you can undo that until you send."
+		);
+	},
+	get undo() {
+		return t("Undo");
+	},
+	get open() {
+		return t("Open what was here before");
+	},
+};

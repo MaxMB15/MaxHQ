@@ -3,22 +3,19 @@
 
 // "Fork from here", the same on the desktop and the phone: which agents can
 // be forked, the fork on its way or why there was none, and the words for
-// it. A long conversation takes up to a minute to copy, so the state is
-// kept per turn outside the row that shows it, and a second press while one
-// runs does nothing.
+// it. A long conversation takes up to a minute to copy.
 
 import { useCallback } from "react";
 import { useStore } from "zustand";
-import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { Activity, AgentId, ItemId, TurnId } from "../bindings";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
-import { reasonOf } from "../lib/outcome";
 import { type Forkable, forkTurnAt } from "../timeline/fork-turn";
 import type { TimelineStore } from "../timeline/store";
 import type { ViewState } from "../view/replica";
-import { deviceName, dispatcherHomes, isDispatcher } from "../view/select";
+import { agentDeviceName, dispatcherHomes, isDispatcher } from "../view/select";
+import { type Attempt, createAttempts } from "./attempts";
 
 // The states in which the newest turn isn't over. One that waits on its
 // sub-agents or a wakeup has ended its turn.
@@ -40,22 +37,7 @@ export const forkableTurns = (view: ViewState, id: AgentId): Forkable => {
 	return RUNNING.has(agent.activity.state) ? "earlier" : "any";
 };
 
-/** A fork on its way, or why the last try made none. */
-export type ForkState =
-	{ readonly state: "working" } | { readonly state: "failed"; readonly reason: string };
-
-type Forks = ReadonlyMap<string, ForkState>;
-
-const stores = new WeakMap<DataSource, StoreApi<Forks>>();
-
-const storeOf = (source: DataSource): StoreApi<Forks> => {
-	let store = stores.get(source);
-	if (!store) {
-		store = createStore<Forks>(() => new Map());
-		stores.set(source, store);
-	}
-	return store;
-};
+const forks = createAttempts();
 
 const keyOf = (agent: AgentId, turn: TurnId): string => `${agent} ${turn}`;
 
@@ -64,43 +46,22 @@ const keyOf = (agent: AgentId, turn: TurnId): string => `${agent} ${turn}`;
  * didn't, with the reason kept for the row to show, and when a fork after
  * that turn is on its way already.
  */
-export const forkAfter = async (
+export const forkAfter = (
 	source: DataSource,
 	view: ViewState,
 	agent: AgentId,
 	turn: TurnId
-): Promise<AgentId | null> => {
-	const store = storeOf(source);
-	const key = keyOf(agent, turn);
-	if (store.getState().get(key)?.state === "working") return null;
-	const put = (state: ForkState | null) => {
-		const forks = new Map(store.getState());
-		if (state) forks.set(key, state);
-		else forks.delete(key);
-		store.setState(forks, true);
-	};
-	put({ state: "working" });
-	try {
+): Promise<AgentId | null> =>
+	forks.run(source, keyOf(agent, turn), async () => {
 		const made = await source.forkAgent(agent, turn);
-		put(made === null ? { state: "failed", reason: needsUpdate(view, agent) } : null);
-		return made;
-	} catch (error) {
-		put({ state: "failed", reason: reasonOf(error) });
-		return null;
-	}
-};
-
-const needsUpdate = (view: ViewState, agent: AgentId): string => {
-	const workspace = view.tables.agent.get(agent)?.workspace;
-	const device = workspace && view.tables.workspace.get(workspace)?.device;
-	return t("Update maxd on {{device}} to fork an agent there.", {
-		device: device ? deviceName(view, device) : t("the device"),
+		if (made !== null) return made;
+		const device = agentDeviceName(view, agent);
+		throw new Error(t("Update maxd on {{device}} to fork an agent there.", { device }));
 	});
-};
 
 /** How the fork after a turn stands, or null when there's nothing to say. */
-export const useForkState = (source: DataSource, agent: AgentId, turn: TurnId): ForkState | null =>
-	useStore(storeOf(source), (forks) => forks.get(keyOf(agent, turn)) ?? null);
+export const useForkState = (source: DataSource, agent: AgentId, turn: TurnId): Attempt | null =>
+	forks.useAttempt(source, keyOf(agent, turn));
 
 /** The turn to fork after from the reply in row `id`, or null when its button doesn't show. */
 export const useForkTurn = (store: TimelineStore, id: ItemId, forkable: Forkable): TurnId | null =>
@@ -120,7 +81,7 @@ export const FORK_WORDS = {
 	/** What it makes and what it costs. */
 	get about() {
 		return t(
-			"Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again."
+			"Starts a new agent with the conversation up to here, in the same folder. This one stays as it is. It costs nothing until you write. Your first message then makes it read the whole conversation again."
 		);
 	},
 };

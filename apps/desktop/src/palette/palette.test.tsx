@@ -216,6 +216,23 @@ describe("the command palette", () => {
 		expect(list().queryAllByRole("option")).toHaveLength(0);
 	});
 
+	it("asks about editing from your last message, and leaves it out while the agent works", async () => {
+		const { ui } = await start();
+		act(() => ui.getState().selectAgent("agent-launch", false));
+		await open();
+		type("> edit from here");
+		await waitFor(() => expect(active()).toHaveTextContent("Edit from your last message"));
+		press("Enter");
+		const dialog = await screen.findByRole("dialog", { name: "Edit from here?" });
+		expect(await within(dialog).findByText(/1 reply leaves the conversation/)).toBeVisible();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+		act(() => ui.getState().selectAgent("agent-signed-bundle", false));
+		await open();
+		type("> edit from here");
+		expect(list().queryAllByRole("option")).toHaveLength(0);
+	});
+
 	it("offers nothing that stops or deletes", async () => {
 		const { ui } = await start();
 		act(() => ui.getState().selectAgent("agent-cursor-seek", false));

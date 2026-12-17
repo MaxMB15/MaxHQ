@@ -443,6 +443,27 @@ You can fork agents on Claude Code and Codex, local models included. A sub-agent
 
 On the phone, it's behind **More** under the reply. See [Phones](phones.md).
 
+## Edit from one of your messages
+<!-- id: agents-composer/rewind -->
+
+Take an agent back to just before one of your messages, change the message and send it again. What came after it leaves the conversation, and the agent no longer knows about it.
+
+1. Point at your message and click **Edit from here** under it. For your last message, you can also press ⌘K and pick **Edit from your last message**.
+2. Read what the dialog says. It counts the replies and later messages that go, and lists what already happened and stays, such as commits, pushes, pull requests and commands. Click one, such as **14 commands**, to see each.
+3. Click **Edit from here**. The message is back in the composer, with its pills and files, and nothing is sent. What you were typing stays, under the message.
+4. Change it and send it.
+
+Where it went back, a line says when, and how many replies and messages left the conversation. Click **Undo** there to bring it all back. That takes the message out of the composer again too, unless you changed the text. Once you send a message, the line has **Open what was here before** instead, which opens the old conversation as a new agent.
+
+- The files stay as they are, and so do commits and anything a command did elsewhere. The agent is told so with your next message.
+- The dialog names what still runs. On Claude Code and Cursor, going back stops what the agent left running, and on Codex it goes on.
+- What you allowed for the agent's session only is asked again.
+- Cursor, and other CLIs you add, can't go back. A new session gets the parts of the conversation that fit, and there's no **Open what was here before**.
+
+The button is on the messages that started a turn, not on one you steered in or one that waits in the queue. It's grayed out while the agent works, waits for you, or runs on a device whose maxd needs an update, and says which. A sub-agent, the dispatcher and an agent you only watch in a terminal have none. When an agent can't go back to a message, the dialog says why.
+
+**Edit from here or Fork from here?** Edit from here when the agent took a wrong turn and you don't need what came after: the same agent carries on. Fork from a reply when you want to keep both: a new agent starts with a copy, and this one stays as it is.
+
 ## Download a remote agent's files
 <!-- id: agents-composer/download -->
 

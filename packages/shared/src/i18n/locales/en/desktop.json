@@ -1120,6 +1120,7 @@
 	"The most an agent may ask for.": "The most an agent may ask for.",
 	"The note closed.": "The note closed.",
 	"The page is gone": "The page is gone",
+	"This isn't in the conversation anymore": "This isn't in the conversation anymore",
 	"The page is {{size}}, more than the {{most}} a visual can be.": "The page is {{size}}, more than the {{most}} a visual can be.",
 	"The program": "The program",
 	"The prompt uses no placeholders.": "The prompt uses no placeholders.",

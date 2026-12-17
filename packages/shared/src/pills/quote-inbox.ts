@@ -3,26 +3,36 @@
 
 // Quotes, command output, visuals and text on their way to an agent's
 // composer, from Add to chat, the timeline's menu, a command you ran with
-// `!`, a drop on the agent in the sidebar or comments on its changes. A draft
-// lives in its composer, so each waits here until that composer takes it:
-// right away when it's mounted, or when it mounts.
+// `!`, a drop on the agent in the sidebar or comments on its changes, and
+// the message you took the agent back to. A draft lives in its composer,
+// so each waits here until that composer takes it: right away when it's
+// mounted, or when it mounts.
 
 import type { AgentId } from "../bindings";
 import type { OutputRef, QuoteRef, SessionRef } from "./draft";
+import type { SentInput } from "./sent";
 import type { VisualTransfer } from "../visuals/transfer";
 
-/** One quote, output, visual or text for a composer. */
-export type InboundQuote = (
-	| {
-			readonly quote: QuoteRef | OutputRef | SessionRef;
-			readonly visual?: undefined;
-			readonly text?: undefined;
-	  }
-	| { readonly visual: VisualTransfer; readonly quote?: undefined; readonly text?: undefined }
+/** What an inbound quote holds, one at most. */
+type Inbound = {
+	readonly quote: QuoteRef | OutputRef | SessionRef;
+	readonly visual: VisualTransfer;
 	/** Markdown that goes after the draft, as if you typed it there. */
-	| { readonly text: string; readonly quote?: undefined; readonly visual?: undefined }
-	/** Nothing to add, only the focus to take. */
-	| { readonly text?: undefined; readonly quote?: undefined; readonly visual?: undefined }
+	readonly text: string;
+	/**
+	 * The message you took the agent back to, which goes before the draft,
+	 * or null to take it out again after an undo.
+	 */
+	readonly rewound: SentInput | null;
+};
+
+type Only<K extends keyof Inbound> = Pick<Inbound, K> & {
+	readonly [Other in Exclude<keyof Inbound, K>]?: undefined;
+};
+
+/** One quote, output, visual, text or message for a composer, or only the focus to take. */
+export type InboundQuote = (
+	Only<"quote"> | Only<"visual"> | Only<"text"> | Only<"rewound"> | Only<never>
 ) & {
 	/** Whether the composer takes the focus as it adds the pill. */
 	readonly focus: boolean;
@@ -40,6 +50,8 @@ export type QuoteInbox = {
 	readonly sendVisual: (agent: AgentId, visual: VisualTransfer, focus: boolean) => void;
 	/** Queues Markdown for the end of an agent's draft, and tells its composer. */
 	readonly sendText: (agent: AgentId, text: string, focus: boolean) => void;
+	/** Puts the message you took an agent back to in its composer, or takes it out with null. */
+	readonly sendRewound: (agent: AgentId, message: SentInput | null) => void;
 	/** Has an agent's composer take the focus, such as one whose agent was just made. */
 	readonly focus: (agent: AgentId) => void;
 	/** Takes the quotes waiting for an agent, oldest first. */
@@ -63,6 +75,7 @@ export const createQuoteInbox = (): QuoteInbox => {
 		send: (agent, quote, focus) => queue(agent, { quote, focus }),
 		sendVisual: (agent, visual, focus) => queue(agent, { visual, focus }),
 		sendText: (agent, text, focus) => queue(agent, { text, focus }),
+		sendRewound: (agent, rewound) => queue(agent, { rewound, focus: true }),
 		focus: (agent) => queue(agent, { focus: true }),
 		take: (agent) => {
 			const queue = waiting.get(agent) ?? [];

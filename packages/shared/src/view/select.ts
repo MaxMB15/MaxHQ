@@ -12,6 +12,7 @@ import type {
 	Account,
 	Actor,
 	Agent,
+	AgentId,
 	AttentionEvent,
 	DeviceLink,
 	ModelChoice,
@@ -134,6 +135,13 @@ export const deviceName = (view: ViewState, device: string): string =>
 	linkForDevice(view, device)?.name ??
 	view.tables.device.get(device)?.name ??
 	t("Unknown device");
+
+/** The name of the device an agent runs on, or "the device" when the view lost track of it. */
+export const agentDeviceName = (view: ViewState, agent: AgentId): string => {
+	const workspace = view.tables.agent.get(agent)?.workspace;
+	const device = workspace && view.tables.workspace.get(workspace)?.device;
+	return device ? deviceName(view, device) : t("the device");
+};
 
 /** Everything the connection helpers need for one link. */
 export const linkContext = (view: ViewState, link: DeviceLink): LinkContext => {
