@@ -5,11 +5,14 @@
 //! device that published the gate: it watches with your sign-in on the
 //! gate's forge, so it holds what approves as you, and only it knows the
 //! gate. A device whose `maxd` can't answer, or that has lost the sign-in
-//! since, gets nothing, and the refusal says why.
+//! since, gets nothing, and the refusal says why. On GitLab the sign-in is
+//! the one to the gate's host, and one that only reads can't answer.
 
+use maxhq_protocol::forge::Forge;
 use maxhq_protocol::ids::{IdempotencyKey, RunGateId};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::run_gates::GateAnswer;
+use maxhq_protocol::model::CredentialKind;
+use maxhq_protocol::run_gates::{GateAnswer, RunGate};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::ClientMessage;
 
@@ -18,6 +21,28 @@ use crate::fleet::{check_can, Needs};
 use crate::pulls::signs_in;
 use crate::request::CommandError;
 use crate::App;
+
+/// Whether a credential `kind` answers `gate` as you: your sign-in on its
+/// forge, and on GitLab at its host.
+fn answers_as_you(kind: &CredentialKind, gate: &RunGate) -> bool {
+    match kind {
+        CredentialKind::GitlabUser { host, .. } if gate.forge == Forge::Gitlab => {
+            host.eq_ignore_ascii_case(&gate.host) && signs_in(kind, gate.forge)
+        }
+        kind => signs_in(kind, gate.forge),
+    }
+}
+
+/// What to do when the device that watches can't answer `gate` as you.
+fn sign_in_first(gate: &RunGate) -> String {
+    match gate.forge {
+        Forge::Github => "Sign in to GitHub in Settings on the device that watches to approve or reject here.".to_owned(),
+        Forge::Gitlab => format!(
+            "Sign in to {} in Settings on the device that watches, without Read only, to approve or reject here.",
+            gate.host
+        ),
+    }
+}
 
 impl<C: Connector> App<C> {
     /// Approves or rejects gate `gate` as you, with `comment`, on the
@@ -37,12 +62,11 @@ impl<C: Connector> App<C> {
             check_can(merge, found.device, Needs::RunGateAnswers)?;
             let signed_in = merge.store().entities().any(|entity| {
                 matches!(entity, Entity::Credential(credential)
-                    if credential.device == found.device
-                        && signs_in(&credential.kind, found.forge))
+                    if credential.device == found.device && answers_as_you(&credential.kind, found))
             });
             if !signed_in {
                 return Err(CommandError::Failed {
-                    message: "Sign in to GitHub in Settings on the device that watches to approve or reject here.".to_owned(),
+                    message: sign_in_first(found),
                 });
             }
             Ok(found.device)
@@ -102,6 +126,7 @@ mod tests {
             you_may_review: true,
             reviewers: vec!["octo".into()],
             url: "https://github.com/octo/app/actions/runs/42".into(),
+            held_back: None,
         }
     }
 
@@ -212,6 +237,40 @@ mod tests {
         };
         assert!(message.contains("too old"), "{message}");
         assert!(!sent_any(&fake));
+    }
+
+    #[test]
+    fn a_gitlab_gate_needs_a_sign_in_to_its_host_that_may_answer() {
+        let gitlab = |host: &str, read_only: bool| CredentialKind::GitlabUser {
+            host: host.into(),
+            url: format!("https://{host}"),
+            login: "octo".into(),
+            method: maxhq_protocol::gitlab::ForgeSignInMethod::Token,
+            read_only,
+            client_id: None,
+            custom_ca: false,
+            version: None,
+            expires_at: None,
+        };
+        let mut found = gate();
+        found.forge = Forge::Gitlab;
+        found.host = "gitlab.com".into();
+        assert!(answers_as_you(&gitlab("gitlab.com", false), &found));
+        assert!(
+            !answers_as_you(&gitlab("gitlab.com", true), &found),
+            "it only reads"
+        );
+        assert!(
+            !answers_as_you(&gitlab("gitlab.example.test", false), &found),
+            "another host"
+        );
+        assert!(!answers_as_you(
+            &CredentialKind::GithubUser {
+                login: "octo".into()
+            },
+            &found
+        ));
+        assert!(sign_in_first(&found).contains("Sign in to gitlab.com"));
     }
 
     #[test]

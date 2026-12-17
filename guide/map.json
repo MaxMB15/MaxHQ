@@ -201,6 +201,11 @@
         "Confirm before answering",
         "Phones may approve",
         "Keep a finished run's card",
+        "GitLab",
+        "Hosts",
+        "Manual jobs",
+        "Leave out pipelines older than",
+        "Start a deployment once approved",
         "Custom…",
         "Reset to default"
       ],

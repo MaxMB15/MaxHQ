@@ -14,6 +14,14 @@
 //! list's ETag, so a look that finds nothing new costs nothing against the
 //! rate limit. A low rate limit stretches the wait, as for the PR watcher.
 //!
+//! GitLab is watched the same way, one host at a time, by each device
+//! signed in to it there in a way that may approve, or by the device you
+//! picked, which watches with a sign-in that only reads too and leaves its
+//! gates to be answered on GitLab. It keeps the GitLab projects MaxHQ knows
+//! there that you may run jobs in, and reads their deployments held for
+//! approval and the manual jobs their pipelines wait on. GitLab counts
+//! every request, so its own rate limit paces those reads.
+//!
 //! A run that waits, or changed while it waits, is read as you: which
 //! environments hold it, whether you may review each, and the jobs that
 //! wait. Each environment that waits on you is a [`RunGate`], which goes
@@ -38,6 +46,11 @@
 //! [`RunGateSettings::finished_minutes`] after. The gate stays off until
 //! the repository is read again, so a list GitHub hasn't caught up on
 //! doesn't bring it back; a later job that asks again is a new gate.
+//!
+//! GitLab can't turn down a manual job, so turning one down leaves it
+//! waiting there, where anyone may still run it. The watch remembers it in
+//! `maxd.db` and shows it no more, and publishes no review, since nothing
+//! moved.
 
 pub mod source;
 #[cfg(test)]
@@ -47,15 +60,16 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use maxhq_core::forge::RepoRef;
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::notify::run_gate_notice;
 use maxhq_core::pulls::cadence;
 use maxhq_protocol::ids::{DeviceId, PhoneId, RunGateId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::run_gates::{
-    GateAnswer, GateOutcome, GateRun, JobProgress, RunGate, RunGateSettings, RunGateWatch,
-    RunProgress, RunReview, RunState, WatchState, WatchedRepo, MAX_GATE_COMMENT, MAX_GATE_JOBS,
+    GateAnswer, GateKind, GateOutcome, GateRun, HostWatch, JobProgress, RunGate, RunGateSettings,
+    RunGateWatch, RunProgress, RunReview, RunState, WatchState, WatchedRepo, MAX_GATE_COMMENT,
+    MAX_GATE_JOBS,
 };
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
@@ -64,7 +78,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
-use self::source::{GateSource, Held, Reach, Refusal, RunStanding};
+use self::source::{Found, GateSource, Held, Reach, Refusal, RunStanding};
 use crate::db::Db;
 use crate::forge::ForgeError;
 use crate::hub::{default_settings, Hub};
@@ -107,12 +121,17 @@ pub const PUSH_ABOUT: &str = "run-gate:";
 /// How long a gate that went while `maxd` was down is remembered: past
 /// the 35 days GitHub lets a run live, waiting included.
 const REMEMBER_MS: u64 = 40 * 24 * 60 * 60 * 1000;
+/// What a manual job you turned down is kept as in `run_gates`, before the
+/// gate's ID: a row of its own, so it lasts as long as the job waits.
+const LEFT: &str = "left:";
 
-/// A repository kept because an environment of it names you.
+/// A repository kept because something of it may wait on you.
 struct Watched {
     repo: RepoRef,
     /// Its environments that name you.
     environments: Vec<String>,
+    /// Whether its manual jobs are watched too.
+    manual_jobs: bool,
     /// The ETag of the last list of runs that wait.
     etag: Option<String>,
     /// When its runs are read next.
@@ -132,10 +151,10 @@ struct Run {
     gates: Vec<RunGate>,
 }
 
-/// The environments as last read.
+/// What one host's hourly look last found.
 struct Swept {
     login: String,
-    /// The repositories the App reached then, by key.
+    /// The repositories it reached then, by ID.
     repos: Vec<String>,
     /// When they're read next.
     next: Timestamp,
@@ -182,9 +201,12 @@ enum News {
 /// What the watch and the answers share.
 #[derive(Default)]
 struct Shared {
-    /// The gates answered, with their repository's key. The watch leaves
+    /// The gates answered, with their repository's ID. The watch leaves
     /// them unpublished until it reads the repository again.
     answered: HashMap<RunGateId, String>,
+    /// The manual jobs you turned down, with their repository's ID, which
+    /// stay unpublished for as long as they wait.
+    left: HashMap<RunGateId, String>,
     news: Vec<News>,
 }
 
@@ -193,7 +215,8 @@ struct Shared {
 #[derive(Clone)]
 pub struct Answers {
     hub: Hub,
-    source: Arc<dyn GateSource>,
+    db: Db,
+    sources: Vec<Arc<dyn GateSource>>,
     shared: Arc<Mutex<Shared>>,
     wake: Arc<Notify>,
 }
@@ -247,6 +270,25 @@ fn repo_of(gate: &RunGate) -> Option<RepoRef> {
     RepoRef::at(host, &gate.repo)
 }
 
+/// The ID a gate's repository is kept by, as [`RepoRef::id`] gives it:
+/// its path on github.com, and its host and path anywhere else, in lower
+/// case.
+fn repo_id_of(gate: &RunGate) -> String {
+    if gate.host.eq_ignore_ascii_case("github.com") {
+        gate.repo.to_ascii_lowercase()
+    } else {
+        format!("{}/{}", gate.host, gate.repo).to_ascii_lowercase()
+    }
+}
+
+/// The source of the forge `forge` among `sources`.
+fn source_for(sources: &[Arc<dyn GateSource>], forge: Forge) -> Option<Arc<dyn GateSource>> {
+    sources
+        .iter()
+        .find(|source| source.forge() == forge)
+        .cloned()
+}
+
 impl Answers {
     /// Answers gate `id` as you, for `asker`, with `comment`, at `now`.
     /// Only a gate this device published and still holds takes it. A
@@ -289,18 +331,25 @@ impl Answers {
                 return refused(PHONES_DONT_APPROVE);
             }
         }
-        let Some(repo) = repo_of(&gate) else {
+        let (Some(repo), Some(source)) = (repo_of(&gate), source_for(&self.sources, gate.forge))
+        else {
             return refused(&crate::forge::not_a_repo().to_string());
         };
-        let said = self
-            .source
-            .answer(&repo, &gate.run, &gate.environment, answer, comment)
+        let said = source
+            .answer(
+                &repo,
+                &gate.run,
+                gate.kind,
+                &gate.environment,
+                answer,
+                comment,
+            )
             .await;
         let by = match said {
             Ok(by) => by,
             Err(refusal) => {
                 if matches!(refusal, Refusal::AlreadyAnswered | Refusal::Gone) {
-                    lock(&self.shared).news.push(News::Recheck(repo.key()));
+                    lock(&self.shared).news.push(News::Recheck(repo.id()));
                     self.wake.notify_one();
                 }
                 return match refusal {
@@ -308,10 +357,14 @@ impl Answers {
                     Refusal::NotReviewer => answered(GateOutcome::NotReviewer),
                     Refusal::AlreadyAnswered => answered(GateOutcome::AlreadyAnswered),
                     Refusal::Gone => answered(GateOutcome::Gone),
+                    Refusal::NotOnPlan => answered(GateOutcome::NotOnPlan),
                     Refusal::Failed(err) => refused(&err.to_string()),
                 };
             }
         };
+        if gate.kind == GateKind::ManualJob && answer == GateAnswer::Reject {
+            return self.leave(&gate, now);
+        }
         info!(
             repo = %gate.repo,
             run = gate.run.id,
@@ -334,7 +387,7 @@ impl Answers {
         };
         {
             let mut shared = lock(&self.shared);
-            shared.answered.insert(id, repo.key());
+            shared.answered.insert(id, repo.id());
             shared
                 .news
                 .push(News::Answered(Box::new(review.clone()), repo));
@@ -353,15 +406,43 @@ impl Answers {
             GateAnswer::Reject => GateOutcome::Rejected,
         })
     }
+
+    /// Leaves the manual job `gate` waiting on GitLab, which can't turn one
+    /// down, and shows it no more: it's remembered in `maxd.db` for as long
+    /// as the job waits, and no review follows it, since nothing moved.
+    fn leave(&self, gate: &RunGate, now: Timestamp) -> ActionOutcome {
+        info!(
+            repo = %gate.repo,
+            run = gate.run.id,
+            job = %gate.environment,
+            "left a manual job waiting"
+        );
+        let conn = self.db.lock();
+        if let Err(err) = conn.execute(
+            "INSERT OR REPLACE INTO run_gates (id, repo, at) VALUES (?1, ?2, ?3)",
+            params![format!("{LEFT}{}", gate.id), repo_id_of(gate), now.0 as i64],
+        ) {
+            warn!(%err, "couldn't remember a manual job you left");
+        }
+        drop(conn);
+        lock(&self.shared).left.insert(gate.id, repo_id_of(gate));
+        self.hub.apply([Change::Remove {
+            key: EntityKey::RunGate(gate.id),
+        }]);
+        self.wake.notify_one();
+        answered(GateOutcome::Left)
+    }
 }
 
 /// What the watch keeps between looks.
 pub struct Watcher {
     hub: Hub,
     db: Db,
-    source: Arc<dyn GateSource>,
+    sources: Vec<Arc<dyn GateSource>>,
     me: DeviceId,
-    swept: Option<Swept>,
+    /// What each host's hourly look last found, by forge and host.
+    swept: HashMap<(Forge, String), Swept>,
+    /// The repositories watched, by [`RepoRef::id`].
     repos: BTreeMap<String, Watched>,
     /// The gates as published, by ID.
     published: HashMap<RunGateId, RunGate>,
@@ -372,22 +453,55 @@ pub struct Watcher {
     answers: Answers,
 }
 
+/// One host a source reads, as it stands at this look.
+struct Lane {
+    source: Arc<dyn GateSource>,
+    reach: Reach,
+    state: WatchState,
+}
+
+impl Lane {
+    fn key(&self) -> (Forge, String) {
+        (self.source.forge(), self.reach.host.clone())
+    }
+
+    /// Your login there, while the watch on it runs.
+    fn watching(&self) -> Option<&str> {
+        self.reach
+            .login
+            .as_deref()
+            .filter(|_| self.state == WatchState::Watching)
+    }
+}
+
 impl Watcher {
-    /// A watch that hasn't looked yet.
+    /// A watch that hasn't looked yet, on one forge.
+    #[cfg(test)]
     pub fn new(hub: Hub, db: Db, source: Arc<dyn GateSource>) -> Self {
+        Self::with_sources(hub, db, vec![source])
+    }
+
+    /// A watch that hasn't looked yet, on every forge of `sources`. It
+    /// remembers the manual jobs you left from before a restart.
+    pub fn with_sources(hub: Hub, db: Db, sources: Vec<Arc<dyn GateSource>>) -> Self {
         let me = hub.device().id;
+        let shared = Shared {
+            left: left_in(&db),
+            ..Shared::default()
+        };
         let answers = Answers {
             hub: hub.clone(),
-            source: source.clone(),
-            shared: Arc::default(),
+            db: db.clone(),
+            sources: sources.clone(),
+            shared: Arc::new(Mutex::new(shared)),
             wake: Arc::default(),
         };
         Self {
             hub,
             db,
-            source,
+            sources,
             me,
-            swept: None,
+            swept: HashMap::new(),
             repos: BTreeMap::new(),
             published: HashMap::new(),
             shown: None,
@@ -414,7 +528,7 @@ impl Watcher {
         for news in news {
             let key = match news {
                 News::Answered(review, repo) => {
-                    let key = repo.key();
+                    let key = repo.id();
                     self.published.remove(&review.id);
                     // A later job of the same attempt that asks again, even
                     // before the next read, is a new gate and pushes again.
@@ -449,6 +563,26 @@ impl Watcher {
                 }
             }
         }
+        // A manual job left since the last look is no longer published.
+        let left = lock(&self.answers.shared).left.clone();
+        self.published.retain(|id, _| !left.contains_key(id));
+    }
+
+    /// Each host every source reads, and how the watch on it stands with
+    /// `settings`.
+    async fn lanes(&self, settings: &RunGateSettings) -> Vec<Lane> {
+        let mut lanes = Vec::new();
+        for source in &self.sources {
+            for reach in source.reach().await {
+                let state = state_of(settings, &reach);
+                lanes.push(Lane {
+                    source: source.clone(),
+                    reach,
+                    state,
+                });
+            }
+        }
+        lanes
     }
 
     /// Looks for runs that wait, and follows the runs you answered, as far
@@ -457,30 +591,34 @@ impl Watcher {
     pub async fn look(&mut self, now: Timestamp) -> Duration {
         self.take_news(now);
         let settings = self.settings();
-        let reach = self.source.reach().await;
-        let state = state_of(&settings, &reach);
-        let Some(login) = reach
-            .login
-            .clone()
-            .filter(|_| state == WatchState::Watching)
-        else {
-            if !self.repos.is_empty() || self.swept.is_some() {
-                info!(?state, "stopped watching for runs that wait on you");
+        let lanes = self.lanes(&settings).await;
+        let watched: HashSet<(Forge, String)> = lanes
+            .iter()
+            .filter(|lane| lane.watching().is_some())
+            .map(Lane::key)
+            .collect();
+        let before = self.repos.len();
+        self.repos
+            .retain(|_, repo| watched.contains(&(repo.repo.forge(), repo.repo.host().to_owned())));
+        self.swept.retain(|key, _| watched.contains(key));
+        if self.repos.len() < before {
+            info!(
+                left = before - self.repos.len(),
+                "stopped watching some repos for runs that wait on you"
+            );
+        }
+        {
+            let repos = &self.repos;
+            lock(&self.answers.shared)
+                .answered
+                .retain(|_, key| repos.contains_key(key));
+        }
+        for lane in &lanes {
+            if let Some(login) = lane.watching() {
+                self.sweep(lane, login, now).await;
             }
-            self.repos.clear();
-            self.swept = None;
-            lock(&self.answers.shared).answered.clear();
-            self.publish_gates(now, &[]);
-            self.publish_watch(state, &reach, &settings);
-            let followed = self.follow(now, &settings).await;
-            return followed.map_or(LOOK_AGAIN, |at| {
-                Duration::from_millis(at.0.saturating_sub(now.0))
-                    .clamp(Duration::from_secs(1), LOOK_AGAIN)
-            });
-        };
-        self.sweep(&reach, &login, now).await;
+        }
         let every = Duration::from_secs(u64::from(settings.every_seconds));
-        let source = self.source.clone();
         let mut fresh = Vec::new();
         for (key, watched) in &mut self.repos {
             if settings.mutes(watched.repo.host(), watched.repo.path()) {
@@ -493,10 +631,16 @@ impl Watcher {
             if watched.next > now {
                 continue;
             }
-            if read(&*source, watched, &login, self.me, now).await {
+            let lane = lanes
+                .iter()
+                .find(|lane| lane.key() == (watched.repo.forge(), watched.repo.host().to_owned()));
+            let Some((lane, login)) = lane.and_then(|lane| Some((lane, lane.watching()?))) else {
+                continue;
+            };
+            if read(&*lane.source, watched, login, self.me, now).await {
                 fresh.push(key.clone());
             }
-            let wait = cadence::stretch(every, source.pacing(&watched.repo));
+            let wait = cadence::stretch(every, lane.source.pacing(&watched.repo));
             watched.next = now.after(wait);
         }
         // What a fresh read says of an answered gate holds from now on: a
@@ -505,20 +649,24 @@ impl Watcher {
             .answered
             .retain(|_, key| !fresh.contains(key));
         self.publish_gates(now, &fresh);
-        self.publish_watch(WatchState::Watching, &reach, &settings);
+        self.publish_watch(&lanes, &settings);
         let followed = self.follow(now, &settings).await;
-        let soonest = self
-            .repos
+        let longest = if watched.is_empty() {
+            LOOK_AGAIN
+        } else {
+            every
+        };
+        self.repos
             .values()
             .filter(|watched| !settings.mutes(watched.repo.host(), watched.repo.path()))
             .map(|watched| watched.next)
-            .chain(self.swept.as_ref().map(|swept| swept.next))
+            .chain(self.swept.values().map(|swept| swept.next))
             .chain(followed)
             .min()
-            .map_or(every, |at| {
+            .map_or(longest, |at| {
                 Duration::from_millis(at.0.saturating_sub(now.0))
-            });
-        soonest.clamp(Duration::from_secs(1), every)
+            })
+            .clamp(Duration::from_secs(1), longest)
     }
 
     /// Reads how each run you answered stands, where that's due, publishes
@@ -527,7 +675,7 @@ impl Watcher {
     async fn follow(&mut self, now: Timestamp, settings: &RunGateSettings) -> Option<Timestamp> {
         let every = Duration::from_secs(u64::from(settings.every_seconds));
         let keep = Duration::from_secs(u64::from(settings.finished_minutes) * 60);
-        let source = self.source.clone();
+        let sources = self.sources.clone();
         let mut changes = Vec::new();
         let mut gone = Vec::new();
         for (id, followed) in &mut self.following {
@@ -547,6 +695,10 @@ impl Watcher {
             if followed.next > now {
                 continue;
             }
+            let Some(source) = source_for(&sources, followed.repo.forge()) else {
+                gone.push(*id);
+                continue;
+            };
             let run = followed.review.gate.run.clone();
             let etag = followed
                 .standing
@@ -603,91 +755,132 @@ impl Watcher {
         self.following.values().map(|followed| followed.next).min()
     }
 
-    /// Reads the environments of every repository the App reaches, when
-    /// that's due, and keeps those that name you.
-    async fn sweep(&mut self, reach: &Reach, login: &str, now: Timestamp) {
-        let mut keys: Vec<String> = reach.repos.iter().map(RepoRef::key).collect();
+    /// Looks again, when that's due, at every repository `lane` reaches:
+    /// what of each may wait on `login`. Those with nothing are left out.
+    async fn sweep(&mut self, lane: &Lane, login: &str, now: Timestamp) {
+        let reach = &lane.reach;
+        let mut keys: Vec<String> = reach.repos.iter().map(RepoRef::id).collect();
         keys.sort();
         let due = self
             .swept
-            .as_ref()
+            .get(&lane.key())
             .is_none_or(|swept| swept.login != login || swept.repos != keys || swept.next <= now);
         if !due {
             return;
         }
+        let forge = lane.source.forge();
+        let mut before: BTreeMap<String, Watched> = BTreeMap::new();
+        let ids: Vec<String> = self
+            .repos
+            .iter()
+            .filter(|(_, watched)| {
+                watched.repo.forge() == forge && watched.repo.host() == reach.host
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            if let Some(watched) = self.repos.remove(&id) {
+                before.insert(id, watched);
+            }
+        }
         let mut problem = None;
-        let mut kept = BTreeMap::new();
         for repo in &reach.repos {
-            let key = repo.key();
-            let before = self.repos.remove(&key);
-            match self.source.environments(repo, login).await {
-                Ok(environments) if environments.is_empty() => {}
-                Ok(environments) => {
-                    let watched = before.unwrap_or_else(|| Watched {
+            let key = repo.id();
+            let was = before.remove(&key);
+            match lane.source.sweep(repo, login).await {
+                Ok(None) => {}
+                Ok(Some(Found {
+                    environments,
+                    manual_jobs,
+                })) => {
+                    let watched = was.unwrap_or_else(|| Watched {
                         repo: repo.clone(),
                         environments: Vec::new(),
+                        manual_jobs: false,
                         etag: None,
                         next: now,
                         runs: BTreeMap::new(),
                         problem: None,
                     });
-                    kept.insert(
+                    self.repos.insert(
                         key,
                         Watched {
                             environments,
+                            manual_jobs,
                             ..watched
                         },
                     );
                 }
                 Err(err) => {
-                    debug!(%repo, "couldn't read the repo's environments: {err}");
+                    debug!(%repo, "couldn't look at the repo: {err}");
                     if !matches!(err, ForgeError::NoReader(_)) {
                         problem = Some(err.to_string());
                     }
-                    if let Some(before) = before {
-                        kept.insert(key, before);
+                    if let Some(was) = was {
+                        self.repos.insert(key, was);
                     }
                 }
             }
         }
-        self.repos = kept;
         let wait = if problem.is_some() {
             ENVIRONMENTS_RETRY
         } else {
             ENVIRONMENTS_EVERY
         };
         info!(
-            repos = self.repos.len(),
+            host = %reach.host,
+            repos = self
+                .repos
+                .values()
+                .filter(|watched| watched.repo.host() == reach.host)
+                .count(),
             of = reach.repos.len(),
-            "looked for repos whose environments name you"
+            "looked for repos with runs that may wait on you"
         );
-        self.swept = Some(Swept {
-            login: login.to_owned(),
-            repos: keys,
-            next: now.after(wait),
-            at: now,
-            problem,
-        });
+        self.swept.insert(
+            lane.key(),
+            Swept {
+                login: login.to_owned(),
+                repos: keys,
+                next: now.after(wait),
+                at: now,
+                problem,
+            },
+        );
     }
 
-    /// Publishes the gates every repository holds now, the muted ones
-    /// left out, removes those that went, and announces each new one. The
-    /// rows of gates that went in the repositories in `fresh`, read just
-    /// now, are forgotten.
+    /// Publishes the gates every repository holds now, the muted ones and
+    /// the manual jobs you left out, removes those that went, and
+    /// announces each new one. The rows of gates that went in the
+    /// repositories in `fresh`, read just now, are forgotten, and so are
+    /// the manual jobs you left that no longer wait.
     fn publish_gates(&mut self, now: Timestamp, fresh: &[String]) {
         let settings = self.settings();
-        let answered: HashSet<RunGateId> = lock(&self.answers.shared)
-            .answered
-            .keys()
-            .copied()
-            .collect();
+        let (answered, left) = {
+            let mut shared = lock(&self.answers.shared);
+            // A manual job you left that a fresh read no longer finds is
+            // forgotten: it ran, or its pipeline ended.
+            let read: HashSet<RunGateId> = self
+                .repos
+                .iter()
+                .filter(|(key, _)| fresh.contains(key))
+                .flat_map(|(_, watched)| watched.runs.values())
+                .flat_map(|run| run.gates.iter().map(|gate| gate.id))
+                .collect();
+            shared
+                .left
+                .retain(|id, key| read.contains(id) || !fresh.contains(key));
+            let answered: HashSet<RunGateId> = shared.answered.keys().copied().collect();
+            let left: HashSet<RunGateId> = shared.left.keys().copied().collect();
+            (answered, left)
+        };
         let gates: HashMap<RunGateId, RunGate> = self
             .repos
             .values()
             .filter(|watched| !settings.mutes(watched.repo.host(), watched.repo.path()))
             .flat_map(|watched| watched.runs.values())
             .flat_map(|run| run.gates.iter().cloned())
-            .filter(|gate| !answered.contains(&gate.id))
+            .filter(|gate| !answered.contains(&gate.id) && !left.contains(&gate.id))
             .map(|gate| (gate.id, gate))
             .collect();
         let mut changes = Vec::new();
@@ -722,7 +915,21 @@ impl Watcher {
             self.announce(gate, now);
         }
         if !fresh.is_empty() {
-            let kept: HashSet<String> = self.published.keys().map(ToString::to_string).collect();
+            // A gate left or muted still waits, so its row stays and it
+            // isn't pushed again.
+            let kept: HashSet<String> = self
+                .repos
+                .iter()
+                .filter(|(key, _)| fresh.contains(key))
+                .flat_map(|(_, watched)| watched.runs.values())
+                .flat_map(|run| run.gates.iter())
+                .flat_map(|gate| {
+                    let id = gate.id.to_string();
+                    let left = left.contains(&gate.id).then(|| format!("{LEFT}{id}"));
+                    std::iter::once(id).chain(left)
+                })
+                .chain(self.published.keys().map(ToString::to_string))
+                .collect();
             let conn = self.db.lock();
             for key in fresh {
                 if let Err(err) = forget(&conn, key, &kept) {
@@ -773,8 +980,14 @@ impl Watcher {
         }
     }
 
-    /// Publishes how the watch stands, when that changed.
-    fn publish_watch(&mut self, state: WatchState, reach: &Reach, settings: &RunGateSettings) {
+    /// Publishes how the watch stands, when that changed: GitHub's in the
+    /// watch's own fields, as before other forges, and each other host's
+    /// in its hosts.
+    fn publish_watch(&mut self, lanes: &[Lane], settings: &RunGateSettings) {
+        let github = lanes
+            .iter()
+            .find(|lane| lane.source.forge() == Forge::Github);
+        let state = github.map_or(WatchState::NoApp, |lane| lane.state);
         let watching = state == WatchState::Watching;
         let repos = self
             .repos
@@ -785,28 +998,57 @@ impl Watcher {
                 repo: watched.repo.path().to_owned(),
                 environments: watched.environments.clone(),
                 muted: settings.mutes(watched.repo.host(), watched.repo.path()),
+                manual_jobs: watched.manual_jobs,
             })
             .collect();
-        let problem = self
-            .swept
-            .as_ref()
-            .and_then(|swept| swept.problem.clone())
-            .or_else(|| {
-                self.repos
-                    .values()
-                    .find_map(|watched| watched.problem.clone())
-            });
-        let mut not_granted = reach.not_granted.clone();
+        let problem_of = |forge: Forge, host: &str| {
+            self.swept
+                .get(&(forge, host.to_owned()))
+                .and_then(|swept| swept.problem.clone())
+                .or_else(|| {
+                    self.repos
+                        .values()
+                        .filter(|watched| {
+                            watched.repo.forge() == forge && watched.repo.host() == host
+                        })
+                        .find_map(|watched| watched.problem.clone())
+                })
+        };
+        let checked_at = |forge: Forge, host: &str| {
+            self.swept
+                .get(&(forge, host.to_owned()))
+                .map(|swept| swept.at)
+        };
+        let mut not_granted = github.map_or_else(Vec::new, |lane| lane.reach.not_granted.clone());
         not_granted.sort_by_key(|account| account.to_ascii_lowercase());
         not_granted.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        let github_host = Forge::Github.host();
+        let hosts = lanes
+            .iter()
+            .filter(|lane| lane.source.forge() != Forge::Github)
+            .map(|lane| {
+                let (forge, host) = lane.key();
+                let on = lane.state == WatchState::Watching;
+                HostWatch {
+                    forge,
+                    state: lane.state,
+                    login: lane.reach.login.clone(),
+                    read_only: lane.reach.read_only,
+                    checked_at: checked_at(forge, &host),
+                    problem: problem_of(forge, &host).filter(|_| on),
+                    host,
+                }
+            })
+            .collect();
         let watch = RunGateWatch {
             device: self.me,
             state,
-            login: reach.login.clone(),
+            login: github.and_then(|lane| lane.reach.login.clone()),
             repos,
             not_granted: if watching { not_granted } else { Vec::new() },
-            checked_at: self.swept.as_ref().map(|swept| swept.at),
-            problem: problem.filter(|_| watching),
+            checked_at: checked_at(Forge::Github, github_host),
+            problem: problem_of(Forge::Github, github_host).filter(|_| watching),
+            hosts,
         };
         if self.shown.as_ref() == Some(&watch) {
             return;
@@ -831,6 +1073,31 @@ impl Watcher {
                 key: EntityKey::Credential(_),
             } => true,
             _ => false,
+        }
+    }
+}
+
+/// The manual jobs you left, with their repository's ID, as `maxd.db`
+/// remembers them.
+fn left_in(db: &Db) -> HashMap<RunGateId, String> {
+    let conn = db.lock();
+    let read = conn
+        .prepare("SELECT id, repo FROM run_gates WHERE id LIKE 'left:%'")
+        .and_then(|mut query| {
+            query
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<(String, String)>>>()
+        });
+    match read {
+        Ok(rows) => rows
+            .into_iter()
+            .filter_map(|(id, repo)| Some((id.strip_prefix(LEFT)?.parse().ok()?, repo)))
+            .collect(),
+        Err(err) => {
+            warn!(%err, "couldn't read the manual jobs you left");
+            HashMap::new()
         }
     }
 }
@@ -866,9 +1133,14 @@ fn progress_of(followed: &Followed, now: Timestamp) -> Option<RunProgress> {
     })
 }
 
-/// How a device's watch stands with these settings and this reach.
+/// How a device's watch on one host stands with these settings and this
+/// reach. Left to the default, it watches with a sign-in that may answer;
+/// picked, with one that only reads too.
 fn state_of(settings: &RunGateSettings, reach: &Reach) -> WatchState {
-    if !settings.watch.unwrap_or(reach.login.is_some()) {
+    if !settings
+        .watch
+        .unwrap_or(reach.login.is_some() && !reach.read_only)
+    {
         WatchState::Off
     } else if !reach.reader {
         WatchState::NoApp
@@ -968,14 +1240,13 @@ fn gate(
     since_before: &dyn Fn(RunGateId) -> Option<Timestamp>,
     now: Timestamp,
 ) -> RunGate {
-    let id = RunGate::id_for(
-        me,
-        repo.host(),
-        repo.path(),
-        run.id,
-        run.attempt,
-        &held.environment,
-    );
+    // A manual job's name may be an environment's too, so its gate's ID
+    // says which it is.
+    let part = match held.kind {
+        GateKind::ManualJob => format!("job:{}", held.environment),
+        _ => held.environment.clone(),
+    };
+    let id = RunGate::id_for(me, repo.host(), repo.path(), run.id, run.attempt, &part);
     RunGate {
         id,
         device: me,
@@ -991,6 +1262,7 @@ fn gate(
         you_may_review: held.you_may_review,
         reviewers: held.reviewers,
         url: held.url,
+        held_back: held.held_back,
     }
 }
 
@@ -1003,18 +1275,15 @@ fn claim(conn: &Connection, gate: &RunGate, now: Timestamp) -> rusqlite::Result<
     )?;
     let added = conn.execute(
         "INSERT OR IGNORE INTO run_gates (id, repo, at) VALUES (?1, ?2, ?3)",
-        // The repository's key, as the watch keeps it.
-        params![
-            gate.id.to_string(),
-            gate.repo.to_ascii_lowercase(),
-            now.0 as i64
-        ],
+        // The repository's ID, as the watch keeps it.
+        params![gate.id.to_string(), repo_id_of(gate), now.0 as i64],
     )?;
     Ok(added == 1)
 }
 
 /// Forgets the gates of the repository `key` that aren't in `kept`, since
-/// they went, so asking again pushes again.
+/// they went, so asking again pushes again, and the manual jobs left there
+/// that no longer wait.
 fn forget(conn: &Connection, key: &str, kept: &HashSet<String>) -> rusqlite::Result<()> {
     let mut query = conn.prepare("SELECT id FROM run_gates WHERE repo = ?1")?;
     let ids: Vec<String> = query
@@ -1029,9 +1298,9 @@ fn forget(conn: &Connection, key: &str, kept: &HashSet<String>) -> rusqlite::Res
 /// Watches for runs that wait on you, for as long as `maxd` runs, and
 /// takes the answers [`answer`] sends. A change to this device's settings
 /// or to a credential here, or an answer, looks again at once.
-pub async fn watch(hub: Hub, db: Db, source: Arc<dyn GateSource>) {
+pub async fn watch(hub: Hub, db: Db, sources: Vec<Arc<dyn GateSource>>) {
     let mut deltas = hub.subscribe(None).deltas;
-    let mut watcher = Watcher::new(hub, db, source);
+    let mut watcher = Watcher::with_sources(hub, db, sources);
     let answers = watcher.answers();
     let wake = answers.wake.clone();
     if ANSWERS.set(answers).is_err() {

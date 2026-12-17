@@ -643,7 +643,10 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             run_gates::watch(
                 hub.clone(),
                 db.clone(),
-                Arc::new(secrets::GithubGates(secrets.clone())),
+                vec![
+                    Arc::new(secrets::GithubGates(secrets.clone())),
+                    Arc::new(secrets::GitlabGates::new(secrets.clone())),
+                ],
             ),
         );
     }

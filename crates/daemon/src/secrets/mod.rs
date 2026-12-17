@@ -62,7 +62,7 @@ pub use fcm::FcmKey;
 pub use github::{Fetched, GithubError, GithubGates, GithubToken, UserToken, NOT_GITHUB};
 #[cfg(test)]
 pub(crate) use gitlab::fake as fake_gitlab;
-pub use gitlab::GitlabError;
+pub use gitlab::{GitlabError, GitlabGates};
 
 /// The store's folder under `maxd`'s data folder.
 pub const DIR: &str = "secrets";

@@ -4,10 +4,11 @@
 // A run that waits for your review, as a card at the top of the inbox: a
 // release held at its signing step, say. It lays out what the Mac's card
 // does, the run, its tag or branch and commit, the environment, the jobs
-// that wait and how long, a link that opens the run on GitHub, and Approve
-// and Reject where the watching device answers as you. Each opens a sheet
-// that names what it does and takes an optional comment. Reject works from
-// any paired phone; Approve only where the Mac lets this phone do
+// that wait and how long, a link that opens the run on its forge, and
+// Approve and Reject where the watching device answers as you; on GitLab a
+// manual job is run or left instead. Each opens a sheet that names what it
+// does and takes an optional comment where the forge keeps one. Reject
+// works from any paired phone; Approve only where the Mac lets this phone do
 // everything on the watching device and that device's settings let phones
 // approve, and a line says which is missing. A push about it opens the
 // inbox here and marks this card for a moment.
@@ -21,12 +22,12 @@ import type { GateAnswer, RunGate } from "@maxhq/shared/bindings";
 import {
 	answerable,
 	answerResult,
+	answerWords,
 	commentToSend,
-	GATE_ANSWER_WORDS as WORDS,
 	phonesBarredNote,
 	unanswerableNote,
 } from "@maxhq/shared/run-gates/answer";
-import { reviewOnForgeLabel, runGateCard } from "@maxhq/shared/run-gates/gates";
+import { runGateCard } from "@maxhq/shared/run-gates/gates";
 import { formatSpanShort } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -57,6 +58,7 @@ export const RunGateCard = ({
 	const [sending, setSending] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
 	const card = runGateCard(view, gate, now);
+	const WORDS = answerWords(card);
 	const facts = gateFacts(card);
 	const canAnswer = answerable(view, gate);
 	const why = unanswerableNote(view, gate);
@@ -67,10 +69,11 @@ export const RunGateCard = ({
 		setSending(true);
 		setFailure(null);
 		const said = answerResult(
-			await source.answerRunGate(gate.id, answer, commentToSend(comment))
+			await source.answerRunGate(gate.id, answer, commentToSend(comment)),
+			gate
 		);
 		setSending(false);
-		// Once GitHub takes it, the gate leaves and its review takes its
+		// Once the forge takes it, the gate leaves and its review takes its
 		// place; a refusal stays on the sheet to be read.
 		if (said.ok) setAsking(null);
 		else setFailure(said.text);
@@ -135,7 +138,7 @@ export const RunGateCard = ({
 			) : null}
 			<View style={styles.buttons}>
 				<Button
-					label={reviewOnForgeLabel()}
+					label={card.forgeLink}
 					small
 					tone={canAnswer ? "link" : "secondary"}
 					icon={
@@ -145,7 +148,7 @@ export const RunGateCard = ({
 							color={canAnswer ? color.primary : color.foreground}
 						/>
 					}
-					hint={t("Opens the run on GitHub, where you approve or reject it")}
+					hint={card.forgeLinkHint}
 					onPress={() => {
 						Linking.openURL(card.url).catch(() => {});
 					}}

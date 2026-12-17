@@ -24,14 +24,13 @@ export const jobsLine = (card: RunGateCard): string => {
 /** The facts under a card's title, in order, leaving out what the forge didn't say. */
 export const gateFacts = (card: RunGateCard): GateFact[] => {
 	const facts: GateFact[] = [];
-	const workflow = [card.workflow, card.file].filter(Boolean).join(" · ");
-	facts.push({ label: t("Workflow"), value: `${workflow}, ${card.run}` });
+	facts.push({ label: card.runLabel, value: card.runLine });
 	if (card.ref) facts.push({ label: t("Tag or branch"), value: card.ref });
 	facts.push({
 		label: t("Commit"),
 		value: card.commitTitle ? `${card.sha} ${card.commitTitle}` : card.sha,
 	});
-	facts.push({ label: t("Environment"), value: card.environment });
+	facts.push({ label: card.gateLabel, value: card.environment });
 	if (card.reviewers) facts.push({ label: t("Reviewers"), value: card.reviewers });
 	facts.push({ label: t("Jobs"), value: jobsLine(card) });
 	facts.push({ label: t("Waiting for"), value: card.waited });

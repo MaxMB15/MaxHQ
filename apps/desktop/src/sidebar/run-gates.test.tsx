@@ -222,6 +222,63 @@ describe("approving and rejecting a run from its card", () => {
 		expect(within(card).queryByRole("form")).toBeNull();
 	});
 
+	it("runs or leaves a GitLab manual job, with no comment, in GitLab's words", async () => {
+		const title = "app main waits for you to run deploy-staging";
+		const manual: Entity = {
+			entity: "run_gate",
+			...gate({
+				forge: "gitlab",
+				host: "gitlab.com",
+				repo: "group/app",
+				kind: "manual_job",
+				environment: "deploy-staging",
+				run: { ...gate().run, workflow: "", path: null, number: 12, ref_name: "main" },
+				jobs: ["deploy-staging"],
+				job_count: 1,
+				reviewers: [],
+				url: "https://gitlab.com/group/app/-/jobs/88",
+			}),
+		};
+		const signedIn: Entity = {
+			entity: "credential",
+			id: "c-gitlab",
+			device: "dev-devbox",
+			kind: {
+				type: "gitlab_user",
+				host: "gitlab.com",
+				url: "https://gitlab.com",
+				login: "octo",
+				method: "token",
+				read_only: false,
+				client_id: null,
+				custom_ca: false,
+				version: null,
+				expires_at: null,
+			},
+			stored_at: NOW,
+			problem: null,
+		};
+		const answers = renderAnswering([manual, signedIn], {
+			status: "run_gate_answered",
+			outcome: "left",
+		});
+		fireEvent.click(await screen.findByRole("button", { name: new RegExp(title) }));
+		const card = screen.getByRole("region", { name: title });
+		expect(card).toHaveTextContent("Pipeline #12");
+		expect(within(card).getByRole("link", { name: /Open on GitLab/ })).toHaveAttribute(
+			"href",
+			"https://gitlab.com/group/app/-/jobs/88"
+		);
+		fireEvent.click(within(card).getByRole("button", { name: "Leave" }));
+		const step = within(card).getByRole("form", {
+			name: "Leave deploy-staging for app main waiting?",
+		});
+		expect(step).toHaveTextContent("GitLab can't turn down a manual job");
+		expect(within(step).queryByRole("textbox")).toBeNull();
+		fireEvent.click(within(step).getByRole("button", { name: "Leave it waiting" }));
+		await waitFor(() => expect(answers).toEqual([[gate().id, "reject", ""]]));
+	});
+
 	it("offers no buttons where the watching device can't answer as you", async () => {
 		renderAnswering([GATE]);
 		const card = await openCard();

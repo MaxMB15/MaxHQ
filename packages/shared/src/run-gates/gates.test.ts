@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Entity, RunGate, RunGateWatch } from "../bindings";
+import { type Entity, FORGE_GATES_SINCE, type RunGate, type RunGateWatch } from "../bindings";
 import { pushTarget, runGateOf } from "../push/push";
 import { device, entities, link, MIN, NOW, project } from "../test/build";
 import { badgeCount, DEFAULT_BADGE_PREFS } from "../view/badge";
@@ -16,12 +16,21 @@ import {
 	everyInRange,
 	everyOptions,
 	filledRunGateSettings,
+	gitlabTargets,
+	hostsWatchedTwice,
+	hostWatches,
+	hostWatchText,
 	missingAccessText,
 	mutedKey,
+	pipelineDayOptions,
+	pipelineDaysInRange,
 	runGateWire,
 	watchChanges,
+	watchedRepoRows,
+	watchedRepoText,
 	watchingDevices,
 	watchPick,
+	withGitlabDefaults,
 	withMuted,
 } from "./settings";
 
@@ -85,6 +94,56 @@ const viewOf = (extra: Entity[], protocol = 90) =>
 
 const gates = (list: RunGate[]): Entity[] =>
 	list.map((each): Entity => ({ entity: "run_gate", ...each }));
+
+describe("a GitLab gate's card", () => {
+	const gitlab = (over: Partial<RunGate> & { id: string }) =>
+		gate({
+			forge: "gitlab",
+			host: "gitlab.com",
+			repo: "group/app",
+			run: { ...gate({ id: "x" }).run, workflow: "", path: null, number: 12 },
+			url: "https://gitlab.com/group/app/-/environments/4",
+			...over,
+		});
+
+	it("speaks of a pipeline and opens on GitLab", () => {
+		const card = runGateCard(viewOf([]), gitlab({ id: "g-1", environment: "production" }), NOW);
+		expect(card.title).toBe("app v0.1.12 waits for production");
+		expect(card.runLabel).toBe("Pipeline");
+		expect(card.runLine).toBe("Pipeline #12");
+		expect(card.gateLabel).toBe("Environment");
+		expect(card.forgeLink).toBe("Open on GitLab");
+		expect(card.startsOnApprove).toBe(true);
+	});
+
+	it("names a manual job as one to run", () => {
+		const card = runGateCard(
+			viewOf([]),
+			gitlab({ id: "g-2", kind: "manual_job", environment: "deploy-staging" }),
+			NOW
+		);
+		expect(card.title).toBe("app v0.1.12 waits for you to run deploy-staging");
+		expect(card.gateLabel).toBe("Job");
+		const [row] = runGateRows(
+			viewOf(gates([gitlab({ id: "g-2", kind: "manual_job", environment: "deploy" })])),
+			NOW
+		);
+		expect(row?.what).toBe("Waits for you to run it");
+	});
+
+	it("says why it can't be answered here", () => {
+		const view = viewOf([]);
+		expect(runGateCard(view, gitlab({ id: "g", held_back: "no_plan" }), NOW).note).toMatch(
+			/plan for this project has no deployment approvals/
+		);
+		expect(runGateCard(view, gitlab({ id: "g", held_back: "own_pipeline" }), NOW).note).toMatch(
+			/^You started this pipeline/
+		);
+		expect(runGateCard(view, gitlab({ id: "g", you_may_review: false }), NOW).note).toBe(
+			"GitLab doesn't let you approve this deployment, so someone else has to: octo."
+		);
+	});
+});
 
 describe("openRunGates", () => {
 	it("lists the gates oldest first, once even when two devices watch", () => {
@@ -194,7 +253,20 @@ describe("the settings", () => {
 			muted: [],
 			phones_approve: true,
 			finished_minutes: 60,
+			manual_jobs: "blocking",
+			pipeline_days: 7,
+			start_approved: true,
 		});
+		// A maxd from before GitLab's gates sends none of GitLab's; they read
+		// as the defaults, and a choice this build doesn't know as the default.
+		expect(
+			filledRunGateSettings({
+				every_seconds: 60,
+				manual_jobs: "protected" as never,
+				pipeline_days: 0,
+				start_approved: false,
+			})
+		).toMatchObject({ manual_jobs: "blocking", pipeline_days: 0, start_approved: false });
 		// A maxd from before answers sends neither; they read as the defaults.
 		expect(filledRunGateSettings({ every_seconds: 60 })).toEqual(DEFAULT_RUN_GATE_SETTINGS);
 		expect(
@@ -231,6 +303,112 @@ describe("the settings", () => {
 		const after = viewOf([settingsOf("dev-srv", true), settingsOf("dev-mac", false)]);
 		expect(watchPick(after)).toBe("dev-srv");
 		expect(watchChanges(after, "auto").map(({ fields }) => fields.watch)).toEqual([null, null]);
+	});
+
+	it("offer pipeline ages with Never last and keep a custom one in range", () => {
+		expect(pipelineDayOptions(7).map((option) => option.label)).toEqual([
+			"1 day",
+			"3 days",
+			"7 days",
+			"30 days",
+			"Never",
+		]);
+		expect(pipelineDayOptions(14).map((option) => option.value)).toContain("14");
+		expect(pipelineDaysInRange(-3)).toBe(0);
+		expect(pipelineDaysInRange(9_999)).toBe(365);
+		expect(
+			withGitlabDefaults({
+				...DEFAULT_RUN_GATE_SETTINGS,
+				manual_jobs: "all",
+				every_seconds: 30,
+			})
+		).toEqual({ ...DEFAULT_RUN_GATE_SETTINGS, every_seconds: 30 });
+	});
+
+	it("say how each device watches each GitLab, and when two watch one", () => {
+		const host = (over: object) => ({
+			forge: "gitlab" as const,
+			host: "gitlab.com",
+			state: "watching" as const,
+			login: "octo",
+			read_only: false,
+			checked_at: NOW,
+			problem: null,
+			...over,
+		});
+		const view = viewOf(
+			[
+				{
+					entity: "run_gate_watch",
+					...watch({ device: "dev-srv", state: "no_app", hosts: [host({})] }),
+				},
+				{
+					entity: "run_gate_watch",
+					...watch({
+						device: "dev-mac",
+						state: "no_app",
+						hosts: [
+							host({}),
+							host({ host: "gitlab.example.test", state: "off", read_only: true }),
+						],
+					}),
+				},
+			],
+			FORGE_GATES_SINCE
+		);
+		const rows = hostWatches(view);
+		expect(rows.map((row) => row.host.host)).toEqual([
+			"gitlab.com",
+			"gitlab.com",
+			"gitlab.example.test",
+		]);
+		expect(hostsWatchedTwice(view)).toEqual(["gitlab.com"]);
+		expect(hostWatchText(view, rows[2]!)).toMatch(
+			/^Not watched on mac: its sign-in only reads/
+		);
+		expect(hostWatchText(view, rows[0]!)).toMatch(/^Watched on .* as octo$/);
+		expect(gitlabTargets(view, null).sort()).toEqual(["dev-mac", "dev-srv"]);
+		// A maxd from before GitLab's gates keeps none of its settings.
+		expect(gitlabTargets(viewOf([], FORGE_GATES_SINCE - 1), "dev-srv")).toEqual([]);
+		expect(gitlabTargets(viewOf([], FORGE_GATES_SINCE), "dev-srv")).toEqual(["dev-srv"]);
+	});
+
+	it("list each watched repository once, with what of it is watched", () => {
+		const gitlab = {
+			forge: "gitlab" as const,
+			host: "gitlab.com",
+			repo: "group/app",
+			environments: [],
+			muted: false,
+			manual_jobs: true,
+		};
+		const github = {
+			forge: "github" as const,
+			host: "github.com",
+			repo: "octo/app",
+			environments: ["macos-signing"],
+			muted: false,
+		};
+		const view = viewOf([
+			{ entity: "run_gate_watch", ...watch({ device: "dev-srv", repos: [github] }) },
+			{
+				entity: "run_gate_watch",
+				...watch({ device: "dev-mac", state: "no_app", repos: [gitlab, github] }),
+			},
+		]);
+		const rows = watchedRepoRows(view);
+		expect(rows.map((row) => [row.device, row.repo.repo])).toEqual([
+			["dev-srv", "octo/app"],
+			["dev-mac", "group/app"],
+		]);
+		expect(watchedRepoText(github)).toBe("Environments: macos-signing");
+		expect(watchedRepoText(gitlab)).toBe("Deployments held for approval, and manual jobs");
+		expect(watchedRepoText({ ...gitlab, environments: ["production"] })).toBe(
+			"Environments: production, and manual jobs"
+		);
+		expect(watchedRepoText({ ...gitlab, manual_jobs: false })).toBe(
+			"Deployments held for approval"
+		);
 	});
 
 	it("leave out a device whose maxd can't watch", () => {

@@ -773,14 +773,18 @@ fn gate_notice_id(gate: RunGateId) -> String {
 
 /// The notification that a run waits on your review at `gate`'s
 /// environment, from `device`, the one that watches. Its click opens the
-/// gate's card, which [`gate_agent`] names.
+/// gate's card, which [`gate_agent`] names. A GitLab run is a pipeline,
+/// and a manual job waits for you to run it.
 pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
+    use maxhq_protocol::forge::Forge;
+    use maxhq_protocol::run_gates::GateKind;
     let name = gate.repo.rsplit('/').next().unwrap_or(&gate.repo);
     let what = match gate.run.ref_name.as_deref().map(str::trim) {
         Some(reference) if !reference.is_empty() => format!("{name} {reference}"),
         _ => name.to_owned(),
     };
     let jobs = match gate.job_count {
+        _ if gate.kind == GateKind::ManualJob => String::new(),
         0 => String::new(),
         1 => "1 job · ".to_owned(),
         count => format!("{count} jobs · "),
@@ -789,16 +793,21 @@ pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
         Some(actor) if !actor.trim().is_empty() => format!(" · started by {}", actor.trim()),
         _ => String::new(),
     };
+    let run = match gate.run.workflow.trim() {
+        "" if gate.forge == Forge::Gitlab => "Pipeline",
+        "" => "Run",
+        workflow => workflow,
+    };
+    let title = match gate.kind {
+        GateKind::ManualJob => format!("{what} waits for you to run {}", gate.environment),
+        _ => format!("{what} waits for {}", gate.environment),
+    };
     Notification {
         id: gate_notice_id(gate.id),
         agent: gate_agent(gate.id),
-        title: show_hidden(&format!("{what} waits for {}", gate.environment)),
+        title: show_hidden(&title),
         subtitle: device.map(show_hidden),
-        body: show_hidden(&format!(
-            "{jobs}{} #{}{by}",
-            gate.run.workflow.trim(),
-            gate.run.number
-        )),
+        body: show_hidden(&format!("{jobs}{run} #{}{by}", gate.run.number)),
         sound: true,
     }
 }
@@ -2205,7 +2214,32 @@ mod tests {
             you_may_review: true,
             reviewers: vec!["octo".into()],
             url: "https://github.com/octo/app/actions/runs/42".into(),
+            held_back: None,
         }
+    }
+
+    #[test]
+    fn a_gitlab_pipeline_and_its_manual_job_are_named_in_gitlab_s_words() {
+        use maxhq_protocol::forge::Forge;
+        use maxhq_protocol::run_gates::GateKind;
+        let mut gate = run_gate("deploy-staging", Timestamp(1));
+        gate.forge = Forge::Gitlab;
+        gate.host = "gitlab.com".into();
+        gate.kind = GateKind::ManualJob;
+        gate.run.workflow = String::new();
+        gate.run.number = 12;
+        gate.job_count = 1;
+        let note = run_gate_notice(&gate, None);
+        assert_eq!(
+            note.title,
+            "app v0.1.12 waits for you to run deploy-staging"
+        );
+        assert_eq!(note.body, "Pipeline #12 · started by octo");
+        gate.kind = GateKind::EnvironmentReview;
+        gate.environment = "production".into();
+        let note = run_gate_notice(&gate, None);
+        assert_eq!(note.title, "app v0.1.12 waits for production");
+        assert_eq!(note.body, "1 job · Pipeline #12 · started by octo");
     }
 
     fn gate_change(gate: &RunGate) -> Change {

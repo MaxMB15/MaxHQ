@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // The sheet Approve and Reject open on a run's card: what answering does,
-// named first, an optional comment for GitHub, the line that says a public
-// repository's review is public, and Cancel beside the button that sends
-// it. A refusal stays on the sheet to be read. Back or a tap above it
-// cancels, unless the answer is on its way.
+// named first, an optional comment for the forge where it keeps one, the
+// line that says a public repository's review is public, and Cancel beside
+// the button that sends it. A refusal stays on the sheet to be read. Back
+// or a tap above it cancels, unless the answer is on its way.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -14,11 +14,7 @@ import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, View } from "
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { GateAnswer } from "@maxhq/shared/bindings";
-import {
-	answerHeading,
-	answerRisk,
-	GATE_ANSWER_WORDS as WORDS,
-} from "@maxhq/shared/run-gates/answer";
+import { answerHeading, answerRisk, answerWords } from "@maxhq/shared/run-gates/answer";
 import type { RunGateCard } from "@maxhq/shared/run-gates/gates";
 
 import { color, radius, size } from "../../theme";
@@ -44,6 +40,7 @@ const Form = ({
 	const insets = useSafeAreaInsets();
 	const [comment, setComment] = useState("");
 	const approve = answer === "approve";
+	const WORDS = answerWords(card);
 	return (
 		<View
 			accessibilityViewIsModal
@@ -54,14 +51,18 @@ const Form = ({
 				{answerHeading(card, answer)}
 			</Text>
 			<Text style={approve ? styles.risk : styles.note}>{answerRisk(card, answer)}</Text>
-			<TextField
-				label={WORDS.comment}
-				value={comment}
-				onChange={setComment}
-				placeholder={WORDS.commentPlaceholder}
-				lines={2}
-			/>
-			<Text style={styles.small}>{WORDS.publicNote}</Text>
+			{WORDS.takesComment ? (
+				<>
+					<TextField
+						label={WORDS.comment}
+						value={comment}
+						onChange={setComment}
+						placeholder={WORDS.commentPlaceholder}
+						lines={2}
+					/>
+					<Text style={styles.small}>{WORDS.publicNote}</Text>
+				</>
+			) : null}
 			{failure ? (
 				<Text accessibilityRole="alert" style={styles.error}>
 					{failure}
