@@ -24,7 +24,7 @@ import { ChipStrip } from "@/components/chip-strip";
 import { Popover, PopoverPopup, PopoverTitle } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { agreedSend } from "@/settings/auto-consent";
-import type { Agent, PullLink } from "@maxhq/shared/bindings";
+import type { Agent, PullKey, PullLink } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import {
 	type ChipChecks,
@@ -37,7 +37,7 @@ import {
 	parsePullNumber,
 	pullPrompts,
 } from "@maxhq/shared/pulls/chip";
-import { shownPulls } from "@maxhq/shared/pulls/links";
+import { samePull, shownPulls } from "@maxhq/shared/pulls/links";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { agentRepoRef } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms, termsFor } from "@maxhq/shared/forge/terms";
@@ -46,7 +46,7 @@ import { forgeTerms, termsFor } from "@maxhq/shared/forge/terms";
 const useAgentForge = (agent: Agent) => useView((s) => agentRepoRef(s.view, agent.id)?.forge);
 
 /** A PR's number as its forge writes it, "#12" or "!12". */
-const mark = (link: PullLink) =>
+const mark = (link: Pick<PullLink, "key">) =>
 	`${link.key.forge === "gitlab" ? "!" : "#"}${formatNumber(link.key.number, { useGrouping: false })}`;
 
 /** Runs an action from the header, which says below itself if it fails. */
@@ -92,6 +92,50 @@ const ChecksDot = ({ link, size }: { link: PullLink; size: number }) => {
 const useAgentDevice = (agent: Agent) =>
 	useView((s) => s.view.tables.workspace.get(agent.workspace)?.device);
 
+const chipLook = (state: ChipState) =>
+	cn(
+		"inline-flex h-[22px] shrink-0 items-center border text-[11.5px] font-[600] tabular-nums",
+		STATE_LOOK[state]
+	);
+
+/**
+ * A PR's number, colored by its state when it's linked to the agent, which
+ * opens it beside the conversation.
+ */
+export const PullButton = ({
+	agent,
+	pull,
+	className = "rounded-md px-[7px]",
+}: {
+	agent: Agent;
+	pull: PullKey;
+	className?: string;
+}) => {
+	useI18n();
+	const { ui } = useServices();
+	const device = useAgentDevice(agent);
+	const link = shownPulls(agent).find((one) => samePull(one.key, pull));
+	const terms = termsFor(pull);
+	return (
+		<button
+			type="button"
+			aria-label={link ? chipLabel(link) : terms.numbered(pull.number)}
+			title={link?.snapshot?.title ?? `${pull.repo}${terms.mark(pull.number)}`}
+			disabled={!device}
+			onClick={() => device && ui.getState().openPull({ key: pull, device })}
+			className={cn(
+				chipLook(link ? chipState(link) : "unread"),
+				"gap-[5px] hover:brightness-125",
+				className
+			)}
+		>
+			<GitPullRequest aria-hidden size={11} strokeWidth={2.2} />
+			{mark({ key: pull })}
+			{link ? <ChecksDot link={link} size={6} /> : null}
+		</button>
+	);
+};
+
 const LABEL = "text-[12.5px] font-[550]";
 const ICON = "shrink-0 text-secondary-foreground";
 
@@ -112,8 +156,7 @@ const PullChip = ({
 	const { t } = useI18n();
 
 	const services = useServices();
-	const { source, ui } = services;
-	const device = useAgentDevice(agent);
+	const { source } = services;
 	// An Auto you didn't pick asks first. An agent that couldn't leave it says why.
 	const agreed = async () => {
 		const { go, failure } = await agreedSend(services, agent);
@@ -121,34 +164,19 @@ const PullChip = ({
 		if (failure) console.warn(failure);
 		return go;
 	};
-	const state = chipState(link);
-	const label = chipLabel(link);
 	const { repo, number, host } = link.key;
 	const terms = termsFor(link.key);
 	const gitlab = link.key.forge === "gitlab";
 	// Only an agent MaxHQ holds takes messages.
 	const prompts = agent.control === "observed" ? [] : pullPrompts(link);
-	const look = cn(
-		"inline-flex h-[22px] shrink-0 items-center border text-[11.5px] font-[600] tabular-nums",
-		STATE_LOOK[state]
-	);
+	const look = chipLook(chipState(link));
 	return (
 		<span className={cn("inline-flex shrink-0 items-center", className)}>
-			<button
-				type="button"
-				aria-label={label}
-				title={link.snapshot?.title ?? `${repo}${terms.mark(number)}`}
-				disabled={!device}
-				onClick={() => device && ui.getState().openPull({ key: link.key, device })}
-				className={cn(
-					look,
-					"gap-[5px] rounded-l-md border-r-0 pr-1 pl-[7px] hover:brightness-125"
-				)}
-			>
-				<GitPullRequest aria-hidden size={11} strokeWidth={2.2} />
-				{mark(link)}
-				<ChecksDot link={link} size={6} />
-			</button>
+			<PullButton
+				agent={agent}
+				pull={link.key}
+				className="rounded-l-md border-r-0 pr-1 pl-[7px]"
+			/>
 			<Menu.Root>
 				<Menu.Trigger
 					aria-label={

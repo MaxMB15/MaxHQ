@@ -26,13 +26,23 @@ import { SECONDARY, SEG, SEG_ITEM } from "@/settings/controls";
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
 import { type CommentDraft, type LineComment, sitsIn } from "@maxhq/shared/changes/comments";
 import { watchFileChanges } from "@maxhq/shared/changes/follow";
-import { comparedWith, filesText, nothingChanged, standing } from "@maxhq/shared/changes/look";
+import {
+	changesNote,
+	comparedWith,
+	filesText,
+	headText,
+	pickedBase,
+	standing,
+} from "@maxhq/shared/changes/look";
+import { leftOf } from "@maxhq/shared/changes/git-work";
 import { type ChangesReader, sameOf } from "@maxhq/shared/changes/reader";
-import { t, useI18n } from "@maxhq/shared/i18n";
+import { useI18n } from "@maxhq/shared/i18n";
 import { deviceName } from "@maxhq/shared/view/select";
 
+import { type GitPanel, GitButtons, GitPanelFor, GitRunStatus } from "./commit";
 import { CommentBox, CommentNote, CommentsBar } from "./comments";
 import { FileList, type FileListHandle, JumpList } from "./file-list";
+import { gitWorkIn, useGitRun, useGitRunner } from "./git-work";
 import { commentsIn, useAgentChanges, useReadsOnTurns } from "./state";
 
 // From this many files on there's a list to jump between them, since this
@@ -113,14 +123,11 @@ const Summary = ({ changes, reader }: { changes: Changes; reader: ChangesReader 
 	const of = useStore(reader.store, (state) => state.shownOf ?? state.of);
 	const stands = standing(changes);
 	return (
-		<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-muted-foreground">
+		<div className="flex min-w-0 flex-[1_1_240px] flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-1 text-[12px] text-muted-foreground">
 			<span className="inline-flex max-w-full min-w-0 items-center gap-[5px] font-[600] text-foreground select-text">
 				<GitBranch size={12} strokeWidth={2} aria-hidden className="shrink-0" />
 				<span className="truncate" title={changes.branch ?? undefined}>
-					{changes.branch ??
-						(changes.head === null
-							? t("No branch")
-							: t("At commit {{commit}}", { commit: changes.head.slice(0, 8) }))}
+					{headText(changes)}
 				</span>
 			</span>
 			<span className="max-w-full truncate">{comparedWith(of, changes.base)}</span>
@@ -140,7 +147,7 @@ const Comparison = ({ reader, changes }: { reader: ChangesReader; changes: Chang
 	const { t } = useI18n();
 	const of = useStore(reader.store, (state) => state.of);
 	const bases = changes?.bases ?? [];
-	const base = of.kind === "branch" ? (of.base ?? changes?.base ?? bases[0] ?? null) : null;
+	const base = pickedBase(of, changes);
 	return (
 		<>
 			<div role="group" aria-label={t("Compare with")} className={cn(SEG, "flex-nowrap")}>
@@ -244,12 +251,39 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 	const list = useRef<FileListHandle>(null);
 	const [top, setTop] = useState<string | null>(null);
 	const [jumping, setJumping] = useState(false);
+	const work = gitWorkIn(services);
+	const runner = useGitRunner(agent);
+	const run = useGitRun(agent);
+	const running = run?.state === "running";
+	const left = useStore(work.store, (state) => leftOf(state, agent));
+	const [panel, setPanel] = useState<GitPanel>(null);
 
 	useReadsOnTurns(agent, reader, visible && exists);
 	const changes = shown?.kind === "files" ? shown.changes : null;
 	useEffect(() => {
 		if (changes) comments.judge(agent, changes);
 	}, [agent, changes, comments]);
+
+	// Each command that ends changed the checkout, or may have.
+	const ended = run && (run.state === "running" ? run.before.length : run);
+	useEffect(() => {
+		if (ended) reader.refresh();
+	}, [ended, reader]);
+	const done = run?.state === "done";
+	const [wasDone, setWasDone] = useState(done);
+	if (done !== wasDone) {
+		setWasDone(done);
+		if (done) setPanel(null);
+	}
+	const onTick = useCallback(
+		(path: string, on: boolean) => work.tick(agent, [path], on),
+		[agent, work]
+	);
+	const openPanel = (next: GitPanel) => {
+		// A commit takes what isn't committed, so that's the list to pick from.
+		if (next === "commit") reader.compare({ kind: "uncommitted" });
+		setPanel(next);
+	};
 
 	const renderBox = useCallback(
 		(one: CommentDraft) => <CommentBox agent={agent} draft={one} comments={comments} />,
@@ -275,32 +309,22 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 		changes?.files.some((file) => file.path === draft.path) === true &&
 		sitsIn(draft, draft.path, held);
 	const jumps = changes !== null && changes.files.length >= JUMP_FROM;
+	// Looking at the branch puts the commit aside, and its message stays.
+	const writing =
+		panel === "commit" && !running && of.kind === "uncommitted" && shownOf?.kind === of.kind;
 	const switching = shownOf !== null && !sameOf(of, shownOf);
 
 	let body: ReactNode;
-	if (shown === null)
-		body = error ? (
-			<Notice onRetry={reader.refresh}>{error}</Notice>
+	const note = changesNote({ of, shownOf, shown, error }, where);
+	if (note)
+		body = note.retry ? (
+			<Notice onRetry={reader.refresh}>{note.text}</Notice>
 		) : (
-			<Empty>{t("Reading the changes…")}</Empty>
+			<Empty>{note.text}</Empty>
 		);
-	else if (shown.kind === "too_old")
-		body = (
-			<Notice onRetry={reader.refresh}>
-				{t("Showing changes needs a newer maxd on {{device}}.", { device: where })}
-			</Notice>
-		);
-	else if (shown.kind === "no_checkout")
-		body = (
-			<Notice onRetry={reader.refresh}>
-				{t("This agent's folder isn't in a git checkout.")}
-			</Notice>
-		);
-	else if (shown.kind === "needs_trust")
+	else if (shown?.kind === "needs_trust")
 		body = <TrustCard settings={shown.settings} where={where} onAgree={reader.agree} />;
-	else if (shown.changes.files.length === 0)
-		body = <Empty>{nothingChanged(shownOf ?? of, shown.changes.base)}</Empty>;
-	else
+	else if (shown?.kind === "files")
 		body = (
 			<div className="flex h-full min-h-0">
 				<FileList
@@ -309,6 +333,8 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 					changes={shown.changes}
 					reader={reader}
 					comments={comments}
+					left={writing && runner.blocked === undefined ? left : null}
+					onTick={onTick}
 					renderBox={renderBox}
 					renderNote={renderNote}
 					onTop={setTop}
@@ -332,7 +358,7 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 		>
 			{visible ? <Follow agent={agent} reader={reader} /> : null}
 			<header className="shrink-0 border-b border-border">
-				<div className="flex min-h-10 items-start gap-2 py-2 pr-2 pl-3">
+				<div className="flex min-h-10 flex-wrap items-start gap-2 py-2 pr-2 pl-3">
 					{changes ? (
 						<Summary changes={changes} reader={reader} />
 					) : (
@@ -340,21 +366,33 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 							{t("Changes")}
 						</span>
 					)}
-					<button
-						type="button"
-						aria-label={t("Refresh")}
-						title={t("Refresh")}
-						aria-busy={reading}
-						onClick={reader.refresh}
-						className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
-					>
-						<RefreshCw
-							aria-hidden
-							size={13}
-							strokeWidth={2}
-							className={reading ? "motion-safe:animate-spin" : undefined}
-						/>
-					</button>
+					<span className="ml-auto flex shrink-0 items-center gap-1.5">
+						{changes ? (
+							<GitButtons
+								agent={agent}
+								changes={changes}
+								runner={runner}
+								running={running}
+								panel={writing || panel === "pull" ? panel : null}
+								onPanel={openPanel}
+							/>
+						) : null}
+						<button
+							type="button"
+							aria-label={t("Refresh")}
+							title={t("Refresh")}
+							aria-busy={reading}
+							onClick={reader.refresh}
+							className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
+						>
+							<RefreshCw
+								aria-hidden
+								size={13}
+								strokeWidth={2}
+								className={reading ? "motion-safe:animate-spin" : undefined}
+							/>
+						</button>
+					</span>
 				</div>
 				{shown === null || changes ? (
 					<div className="flex items-center gap-2 px-3 pb-2">
@@ -394,6 +432,10 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 						{t("Try again")}
 					</button>
 				</div>
+			) : null}
+			{run ? <GitRunStatus agent={agent} run={run} /> : null}
+			{changes && (writing || (!running && (panel === "push" || panel === "pull"))) ? (
+				<GitPanelFor agent={agent} changes={changes} runner={runner} panel={panel} />
 			) : null}
 			<div
 				className={cn("min-h-0 flex-1", switching && "opacity-50")}

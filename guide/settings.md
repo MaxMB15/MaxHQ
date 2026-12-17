@@ -348,7 +348,7 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 - Workspaces never see the key. A device hands a session only a one-hour token for one repo of its project.
 - An App made before MaxHQ asked for Issues still works, and the check says so. To add it, set Issues to "Read and write" on the App's Permissions & events page, then accept the request under Settings, Applications, Installed GitHub Apps, Configure.
 - An App made before MaxHQ watched for runs that wait for your review still works without that. To add it, tick "Enable Device Flow" on the App's page, set Actions to "Read-only" and Deployments to "Read and write" on its Permissions & events page, and save. Then accept the request under Settings, Applications, Installed GitHub Apps, Configure.
-- Merge and approve as you: Sign in to GitHub on one device, enter the code GitHub shows and press Authorize. Merges and approvals then go through your own sign-in. Sign out has that device forget it.
+- Merge and approve as you: Sign in to GitHub on one device, enter the code GitHub shows and press Authorize. Merges, approvals and the pull requests you open then go through your own sign-in. Sign out has that device forget it.
 - A device without the App still finds pull requests and issues for `#` through `gh`, once `gh auth login` runs there.
 
 ## GitLab: merge requests on gitlab.com and your own GitLab
