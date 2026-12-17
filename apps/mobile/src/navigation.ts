@@ -18,12 +18,18 @@ import type {
 } from "@maxhq/shared/bindings";
 import { runName } from "@maxhq/shared/workflow/select";
 
+import type { FoundMessage } from "./features/agent/find";
 import type { SignInPage } from "./features/settings/sign-in-pages";
 
 /** The screens and what each takes. */
 export type Screens = {
 	Inbox: undefined;
-	Agent: { readonly agent: AgentId; readonly attention?: AttentionId };
+	/** `attention` scrolls to that prompt's card, and `message` to a message a search found. */
+	Agent: {
+		readonly agent: AgentId;
+		readonly attention?: AttentionId;
+		readonly message?: FoundMessage;
+	};
 	Usage: undefined;
 	Devices: undefined;
 	/** `byHand` opens the form to add a device by hand. */

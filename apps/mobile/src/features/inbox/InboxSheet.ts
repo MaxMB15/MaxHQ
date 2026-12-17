@@ -5,33 +5,33 @@
 // on a row opens the inbox menu for the agent, Rename, Copy and Delete;
 // the selection's Actions opens the same menu for every agent picked, with
 // Delete for the ones MaxHQ holds. Delete asks first, and what goes wrong
-// shows in the list's notice.
+// or a worktree that stayed shows in the list's notice.
 
 import { formatNumber, t } from "@maxhq/shared/i18n";
 
 import * as Clipboard from "expo-clipboard";
 
 import type { Agent, AgentId } from "@maxhq/shared/bindings";
-import { deletableAgents, deleteAgents, deleteQuestion } from "@maxhq/shared/ui/delete-agents";
-import { changeInbox, showFailure } from "@maxhq/shared/ui/inbox-notice";
+import { deletableAgents } from "@maxhq/shared/ui/delete-agents";
+import { changeInbox, showFailure, showKept } from "@maxhq/shared/ui/inbox-notice";
 import { agentCopies } from "@maxhq/shared/view/copy-agent";
 import { inboxMenu, inboxTargets } from "@maxhq/shared/view/inbox-actions";
 import { swipeMenu } from "@maxhq/shared/view/inbox-list";
 import { inboxSheet, type InboxSheetEntry } from "@maxhq/shared/view/inbox-sheet";
 
 import type { Services } from "../../services";
-import { type Choice, choose, confirm } from "../../ui/choose";
+import { type Choice, choose } from "../../ui/choose";
+import { confirmDelete } from "../agent/delete";
 import type { RenameDialog } from "../agent/more";
 import { noticesOf } from "./notices";
 import { pickSnooze } from "./SnoozeSheet";
 
-const confirmDelete = (services: Services, agents: readonly Agent[]) => {
-	const remove = async () => {
-		const { failures } = await deleteAgents(services.source, agents);
-		if (failures.length > 0) noticesOf(services).store.setState({ failures });
-	};
-	confirm({ ...deleteQuestion(agents), icon: "delete" }, t("Delete"), () => void remove());
-};
+const askDelete = (services: Services, agents: readonly Agent[]) =>
+	confirmDelete(services, agents, ({ failures, kept }) => {
+		const notices = noticesOf(services);
+		showKept(notices, kept);
+		if (failures.length > 0) notices.store.setState({ failures });
+	});
 
 /** Opens a sheet with what there is to copy for `agent`: its path, branch and session ID. */
 const pickCopy = (services: Services, agent: Agent) => {
@@ -90,7 +90,7 @@ export const openInboxSheet = (services: Services, agent: Agent, rename: RenameD
 						{
 							label: entry.label,
 							destructive: true,
-							pick: () => confirmDelete(services, [agent]),
+							pick: () => askDelete(services, [agent]),
 						},
 					];
 				default: {
@@ -132,7 +132,7 @@ export const openSelectionSheet = (services: Services, ids: readonly AgentId[]):
 									})
 								: entry.label,
 							destructive: true,
-							pick: () => confirmDelete(services, removable),
+							pick: () => askDelete(services, removable),
 						},
 					];
 				case "snooze":

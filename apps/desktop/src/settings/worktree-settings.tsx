@@ -6,8 +6,6 @@
 // typed, and whether settling an agent removes its worktree. Both have a
 // default to go back to.
 
-import { useState } from "react";
-
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { PathField } from "@/paths/path-field";
@@ -17,6 +15,7 @@ import {
 	type WorktreeSettings,
 } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import { useWorktreesFolder } from "@maxhq/shared/settings/use-worktrees";
 
 import { FIELD, PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
 import type { Note } from "./result";
@@ -50,14 +49,7 @@ export const WorktreesCard = ({
 }) => {
 	useI18n();
 	const off = why !== null;
-	// What you typed, dropped once the device reports another folder.
-	const [typed, setTyped] = useState<{ text: string; from: string } | null>(null);
-	const folder = typed && typed.from === shown.folder ? typed.text : shown.folder;
-	const changed = folder.trim() !== shown.folder;
-	const saveFolder = (next: string) => {
-		setTyped(null);
-		onSave({ ...shown, folder: next });
-	};
+	const field = useWorktreesFolder(shown, onSave);
 	return (
 		<Section
 			title={translate("Worktrees")}
@@ -69,14 +61,14 @@ export const WorktreesCard = ({
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
-					if (!off && changed) saveFolder(folder.trim() || DEFAULT_WORKTREES_FOLDER);
+					if (!off) field.save();
 				}}
 				className="flex flex-col gap-2 px-4 pt-1.5 pb-3"
 			>
 				<PathField
 					device={device}
-					value={folder}
-					onChange={(text) => setTyped({ text, from: shown.folder })}
+					value={field.folder}
+					onChange={field.type}
 					label={translate("Folder for worktrees")}
 					title={translate("Choose the folder for worktrees")}
 					placeholder={DEFAULT_WORKTREES_FOLDER}
@@ -95,16 +87,12 @@ export const WorktreesCard = ({
 					<button
 						type="button"
 						className={SECONDARY}
-						disabled={off || (shown.folder === DEFAULT_WORKTREES_FOLDER && !changed)}
-						onClick={() =>
-							shown.folder === DEFAULT_WORKTREES_FOLDER
-								? setTyped(null)
-								: saveFolder(DEFAULT_WORKTREES_FOLDER)
-						}
+						disabled={off || !field.resets}
+						onClick={field.reset}
 					>
 						{translate("Reset to default")}
 					</button>
-					<button type="submit" className={PRIMARY} disabled={off || !changed}>
+					<button type="submit" className={PRIMARY} disabled={off || !field.changed}>
 						{translate("Save")}
 					</button>
 				</div>

@@ -4,16 +4,16 @@
 // An agent's details, which the second line of its header and Details under
 // More open: what the desktop's agent header shows beside the title, laid
 // out as rows. Its account and model, how full its context window is, its
-// folder and branch, the ID its CLI resumes the session by, who started it,
-// where it moved, whether it runs in a terminal, whether changed skills
-// restart it, and whether it may run agents, which the phone can revoke but
-// only the Mac can allow. What changed in its checkout, with how many files,
-// its sub-agents and its ports and processes open from here too.
+// folder, marked when it's a git worktree of the agent's own, and branch,
+// the ID its CLI resumes the session by, who started it, where it moved,
+// whether it runs in a terminal, whether changed skills restart it, and
+// whether it may run agents, which the phone can revoke but only the Mac
+// can allow. What changed in its checkout, with how many files, its
+// sub-agents and its ports and processes open from here too.
 
-import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
+import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
-import * as Clipboard from "expo-clipboard";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useStore } from "zustand";
 
@@ -39,9 +39,9 @@ import { Button } from "../../ui/Button";
 import { Card, CardRow } from "../../ui/Card";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ActivityDot } from "../../ui/Dot";
-import { Copy } from "../../ui/glyphs";
+import { copyText } from "../../ui/copy";
+import { Copy, FolderGit2 } from "../../ui/glyphs";
 import { Header, IconButton } from "../../ui/Header";
-import { notify, notifyError } from "../../ui/notice";
 import { useAgentChanges, useReadsChanges } from "../changes";
 import { askRevoke } from "./AgentMore";
 import { loadPermissions, permissions, useHeldPermission } from "./permissions";
@@ -50,35 +50,41 @@ import { openPortCount, showsPorts } from "./running";
 import { hasSubAgents, subAgentCount } from "./sub-agents";
 import { tc } from "../macs/wording";
 
-/** Copies `text`, and says so in a toast. */
-const copy = (text: string) =>
-	void Clipboard.setStringAsync(text).then(
-		() => notify(t("Copied"), { detail: text }),
-		() => notifyError(t("Couldn't copy"))
-	);
-
 /**
  * A long value, such as a path, under its label, as a card row lays out
- * its note, with a button that copies it when `copyLabel` is given.
+ * its note, with a button that copies it when `copyLabel` is given. `mark`
+ * goes before the label and `note` under the value.
  */
 const ValueRow = ({
 	label,
+	mark,
 	value,
+	note,
 	copyLabel,
 }: {
 	label: string;
+	mark?: ReactNode;
 	value: string;
+	note?: string;
 	copyLabel?: string;
 }) => (
 	<View style={styles.stack}>
 		<View style={styles.stackText}>
-			<Text style={styles.label}>{label}</Text>
+			<View style={styles.stackLabel}>
+				{mark}
+				<Text style={styles.label}>{label}</Text>
+			</View>
 			<Text selectable style={styles.mono}>
 				{value}
 			</Text>
+			{note ? (
+				<Text selectable style={styles.note}>
+					{note}
+				</Text>
+			) : null}
 		</View>
 		{copyLabel ? (
-			<IconButton label={copyLabel} onPress={() => copy(value)}>
+			<IconButton label={copyLabel} onPress={() => copyText(value)}>
 				<Copy size={15} strokeWidth={2} color={color.secondaryForeground} />
 			</IconButton>
 		) : null}
@@ -251,7 +257,24 @@ const Info = ({
 					) : null}
 					{agent.context ? <ContextRow context={agent.context} /> : null}
 					{workspace?.location ? (
-						<ValueRow label={t("Folder")} value={workspace.location.path} />
+						<ValueRow
+							label={t("Folder")}
+							mark={
+								agent.worktree ? (
+									<FolderGit2
+										size={13}
+										strokeWidth={2}
+										color={color.secondaryForeground}
+									/>
+								) : undefined
+							}
+							value={workspace.location.path}
+							note={
+								agent.worktree
+									? t("A worktree of {{repo}}", { repo: agent.worktree.repo })
+									: undefined
+							}
+						/>
 					) : null}
 					{agent.branch ? (
 						<ValueRow
@@ -351,6 +374,8 @@ const styles = StyleSheet.create({
 		borderTopWidth: StyleSheet.hairlineWidth,
 	},
 	stackText: { flex: 1, gap: 2 },
+	stackLabel: { flexDirection: "row", alignItems: "center", gap: 6 },
+	note: { color: color.mutedForeground, fontSize: size.meta },
 	label: { color: color.foreground, fontSize: size.small },
 	mono: { fontFamily: font.mono, fontSize: size.tiny, color: color.terminal },
 	count: { color: color.mutedForeground, fontSize: size.small, fontVariant: ["tabular-nums"] },

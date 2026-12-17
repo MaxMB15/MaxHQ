@@ -6,8 +6,10 @@
 // Mac, and the runs that wait for your review on GitHub, which a push
 // about one scrolls to, then a box of the agents waiting on you with
 // their answers, then
-// the skill changes waiting for you, then the filter, then the pinned
-// ones, then one group per project, then the hidden projects and the Working, snoozed and settled shelves. A
+// the skill changes waiting for you, then the search, then the pinned
+// ones, then one group per project, then the hidden projects and the Working, snoozed and settled shelves.
+// The search narrows the list by name, and under it lists the messages
+// that match in every conversation. A
 // project's group has a ⋯ for its menu, and opens with its Notes row, which
 // opens its notes, with a plus for a new one, while it has notes or a
 // connected device can take one, then its Workflows row while it has runs,
@@ -23,7 +25,7 @@
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import {
 	FlatList,
 	KeyboardAvoidingView,
@@ -47,6 +49,7 @@ import type {
 	ProjectId,
 	SkillProposal,
 } from "@maxhq/shared/bindings";
+import { MAX_FIND_QUERY } from "@maxhq/shared/find/search";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { searchWords } from "@maxhq/shared/lib/words";
 import { skillProposals } from "@maxhq/shared/skills/library";
@@ -56,6 +59,8 @@ import { deviceReach } from "@maxhq/shared/status/reach";
 import {
 	changeInbox,
 	dismissFailures,
+	dismissKept,
+	type InboxNotices,
 	undoNotice,
 	watchAutoSettles,
 } from "@maxhq/shared/ui/inbox-notice";
@@ -64,6 +69,8 @@ import { openRunReviews } from "@maxhq/shared/run-gates/answer";
 import { openRunGates } from "@maxhq/shared/run-gates/gates";
 import { toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
 import { toDoOf } from "@maxhq/shared/view/badge";
+import type { MessagePlace } from "@maxhq/shared/palette/entries";
+import type { KeptWorktree } from "@maxhq/shared/ui/delete-agents";
 import { type Picked, togglePick, unpickDeleted } from "@maxhq/shared/ui/selection";
 import type { InboxStep } from "@maxhq/shared/view/inbox-actions";
 import { inboxList, type InboxRow, swipeMenu } from "@maxhq/shared/view/inbox-list";
@@ -76,13 +83,14 @@ import type { ScreenProps } from "../../navigation";
 import { platform } from "../../platform";
 import { useBackPress } from "../../platform/back";
 import { useServices, useView } from "../../services";
-import { color, radius, size, tint, TOUCH } from "../../theme";
+import { color, font, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
+import { copyText } from "../../ui/copy";
 import { ActivityDot, ConnectionDot } from "../../ui/Dot";
 import { Header, IconButton } from "../../ui/Header";
-import { CircleCheck, ClipboardCheck } from "../../ui/glyphs";
+import { CircleCheck, ClipboardCheck, Copy, FolderGit2 } from "../../ui/glyphs";
 import { Chevron, Close, Gear, More, Plus, Search } from "../../ui/Icon";
 import { Pill } from "../../ui/Pill";
 import { usePullToRefresh } from "../../ui/Refresh";
@@ -114,6 +122,7 @@ import { RowRunChip, useOpenRun } from "../workflow/RunChips";
 import { workflowsEntry } from "../workflow/runs";
 import { UpdateBanners } from "../updates/UpdateBanners";
 import { UsageButton } from "../usage/UsageButton";
+import { Conversations } from "./Conversations";
 import { CustomSnoozeHost } from "./CustomSnooze";
 import { FirstRun } from "./FirstRun";
 import { openInboxSheet, openSelectionSheet } from "./InboxSheet";
@@ -353,6 +362,12 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				(agent.activity.state === "needs_input" ? agent.activity.attention : undefined),
 		});
 
+	const openMessage = useCallback(
+		({ agent, item, position }: MessagePlace) =>
+			navigation.navigate("Agent", { agent, message: { item, position } }),
+		[navigation]
+	);
+
 	const change = (steps: readonly InboxStep[]) => void changeInbox(notices, steps);
 
 	const actionsOf = (agent: Agent): SwipeAction[] => {
@@ -427,7 +442,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 					/>
 				);
 			case "filter":
-				return <FilterField value={query} onChange={setQuery} />;
+				return <SearchField value={query} onChange={setQuery} />;
 			case "empty":
 				return <Text style={styles.note}>{t("No agents match")}</Text>;
 			case "hidden":
@@ -595,6 +610,12 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 			keyboardShouldPersistTaps="handled"
 			refreshControl={refreshControl}
 			ListHeaderComponent={<MacSwitch view={whole} macs={macs} />}
+			// Picking agents, a tap on a message would leave the list.
+			ListFooterComponent={
+				picked === null ? (
+					<Conversations query={query} view={view} now={now} onOpen={openMessage} />
+				) : undefined
+			}
 			ListEmptyComponent={
 				<Text style={styles.note}>
 					{status.state === "loading"
@@ -614,13 +635,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 			onDone={() => setPicked(null)}
 		/>
 	) : null;
-	const notice = (
-		<NoticeBar
-			bottom={bottom + (bar ? BAR + 8 : 0)}
-			onUndo={() => undoNotice(notices)}
-			onDismiss={() => dismissFailures(notices)}
-		/>
-	);
+	const notice = <NoticeBar bottom={bottom + (bar ? BAR + 8 : 0)} notices={notices} />;
 
 	// The dispatcher's bar sits under the list once there's a device. Its
 	// safe area pad hides behind the keyboard, so the box sits on top of it.
@@ -968,18 +983,28 @@ const AgentRow = ({
 	);
 };
 
-/** The filter at the top of the list, as the desktop sidebar's. */
-const FilterField = ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
+/**
+ * The search at the top of the list. It holds what you type itself and
+ * hands it on as a transition, so the keyboard never waits for a long list
+ * to narrow.
+ */
+const SearchField = ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
 	const { t } = useI18n();
+	const [text, setText] = useState(value);
+	const change = (next: string) => {
+		setText(next);
+		startTransition(() => onChange(next));
+	};
 	return (
 		<View style={styles.filter}>
 			<Search size={14} />
 			<TextInput
-				value={value}
-				onChangeText={onChange}
-				placeholder={t("Filter")}
+				value={text}
+				onChangeText={change}
+				placeholder={t("Search agents and conversations")}
 				placeholderTextColor={color.subtleForeground}
-				accessibilityLabel={t("Filter agents")}
+				accessibilityLabel={t("Search agents and conversations")}
+				maxLength={MAX_FIND_QUERY}
 				clearButtonMode="while-editing"
 				autoCapitalize="none"
 				autoCorrect={false}
@@ -988,9 +1013,9 @@ const FilterField = ({ value, onChange }: { value: string; onChange: (text: stri
 				style={styles.filterInput}
 			/>
 			{/* iOS draws its own clear button (clearButtonMode); Android has none. */}
-			{!platform.fieldsClear && value.length > 0 ? (
+			{!platform.fieldsClear && text.length > 0 ? (
 				<Pressable
-					onPress={() => onChange("")}
+					onPress={() => change("")}
 					accessibilityRole="button"
 					accessibilityLabel={t("Clear")}
 					hitSlop={8}
@@ -1017,7 +1042,7 @@ const SelectionBar = ({
 }) => {
 	const { t } = useI18n();
 	return (
-		<View style={[styles.notice, styles.bar, { bottom }]}>
+		<View style={[styles.notice, styles.notices, styles.bar, { bottom }]}>
 			<Text style={styles.noticeText} accessibilityLiveRegion="polite">
 				{t("{{countText}} agents selected", { count, countText: formatNumber(count) })}
 			</Text>
@@ -1035,38 +1060,75 @@ const SelectionBar = ({
 	);
 };
 
-/** The last change with its Undo, or what went wrong. */
-const NoticeBar = ({
-	bottom,
-	onUndo,
+/** The worktrees that stayed when you deleted their agents: why, and each one's folder to copy. */
+const KeptCard = ({
+	kept,
 	onDismiss,
 }: {
-	bottom: number;
-	onUndo: () => void;
+	kept: readonly KeptWorktree[];
 	onDismiss: () => void;
 }) => {
+	const { t } = useI18n();
+	return (
+		<View style={[styles.notice, styles.kept]} accessibilityLiveRegion="polite">
+			<View style={styles.keptMark}>
+				<FolderGit2 size={15} strokeWidth={2} color={color.mutedForeground} />
+			</View>
+			<View style={styles.keptList}>
+				{kept.map(({ text, path }) => (
+					<View key={path} style={styles.keptOne}>
+						<View style={styles.keptWords}>
+							<Text style={styles.keptText}>{text}</Text>
+							<Text selectable style={styles.keptPath}>
+								{path}
+							</Text>
+						</View>
+						<IconButton label={t("Copy path")} onPress={() => copyText(path)}>
+							<Copy size={15} strokeWidth={2} color={color.secondaryForeground} />
+						</IconButton>
+					</View>
+				))}
+			</View>
+			<IconButton label={t("Dismiss")} onPress={onDismiss}>
+				<Close size={14} tint={color.mutedForeground} />
+			</IconButton>
+		</View>
+	);
+};
+
+/** The worktrees that stayed, over the last change with its Undo, or what went wrong. */
+const NoticeBar = ({ bottom, notices }: { bottom: number; notices: InboxNotices }) => {
 	const { t } = useI18n();
 
 	const notice = useNotices((s) => s.notice);
 	const failures = useNotices((s) => s.failures);
-	if (failures.length > 0) {
-		return (
-			<Pressable
-				accessibilityRole="alert"
-				onPress={onDismiss}
-				style={[styles.notice, { bottom }]}
-			>
-				<Text style={styles.failed}>{failures.join(" ")}</Text>
-			</Pressable>
-		);
-	}
-	if (!notice) return null;
+	const kept = useNotices((s) => s.kept);
+	if (kept.length + failures.length === 0 && !notice) return null;
 	return (
-		<View style={[styles.notice, { bottom }]} accessibilityLiveRegion="polite">
-			<Text style={styles.noticeText}>{notice.text}</Text>
-			<Pressable accessibilityRole="button" onPress={onUndo} style={styles.undo}>
-				<Text style={styles.undoLabel}>{t("Undo")}</Text>
-			</Pressable>
+		<View pointerEvents="box-none" style={[styles.notices, { bottom }]}>
+			{kept.length > 0 ? (
+				<KeptCard kept={kept} onDismiss={() => dismissKept(notices)} />
+			) : null}
+			{failures.length > 0 ? (
+				<Pressable
+					accessibilityRole="alert"
+					onPress={() => dismissFailures(notices)}
+					style={styles.notice}
+				>
+					<Text style={styles.failed}>{failures.join(" ")}</Text>
+				</Pressable>
+			) : notice ? (
+				<View style={styles.notice} accessibilityLiveRegion="polite">
+					<Text style={styles.noticeText}>{notice.text}</Text>
+					<Pressable
+						accessibilityRole="button"
+						onPress={() => undoNotice(notices)}
+						style={styles.undo}
+					>
+						<Text style={styles.undoLabel}>{t("Undo")}</Text>
+					</Pressable>
+				</View>
+			) : null}
 		</View>
 	);
 };
@@ -1210,10 +1272,8 @@ const styles = StyleSheet.create({
 	asleep: { color: color.subtleForeground },
 	update: { color: color.primary, fontWeight: "600" },
 	note: { color: color.mutedForeground, fontSize: size.small, padding: 16 },
+	notices: { position: "absolute", left: 12, right: 12, gap: 8 },
 	notice: {
-		position: "absolute",
-		left: 12,
-		right: 12,
 		flexDirection: "row",
 		alignItems: "center",
 		gap: 12,
@@ -1225,7 +1285,15 @@ const styles = StyleSheet.create({
 		borderColor: color.input,
 		borderWidth: StyleSheet.hairlineWidth,
 	},
-	bar: { minHeight: BAR },
+	bar: { minHeight: BAR, gap: 12 },
+	// The text starts level with the middle of the buttons beside it.
+	kept: { alignItems: "flex-start" },
+	keptMark: { height: TOUCH, justifyContent: "center" },
+	keptList: { flex: 1, minWidth: 0, paddingBottom: 12 },
+	keptOne: { flexDirection: "row", alignItems: "flex-start" },
+	keptWords: { flex: 1, minWidth: 0, gap: 3, paddingTop: 13 },
+	keptText: { color: color.foreground, fontSize: size.small, lineHeight: 18 },
+	keptPath: { color: color.mutedForeground, fontFamily: font.mono, fontSize: size.tiny },
 	noticeText: { flex: 1, color: color.foreground, fontSize: size.small, paddingVertical: 10 },
 	undo: { minHeight: TOUCH, minWidth: TOUCH, paddingHorizontal: 10, justifyContent: "center" },
 	undoLabel: { color: color.primary, fontSize: size.small, fontWeight: "600" },

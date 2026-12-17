@@ -51,6 +51,7 @@ import { useStore } from "zustand";
 import { color, size, tint, TOUCH } from "../theme";
 import {
 	back,
+	type CardBox,
 	type Choice,
 	type ConfirmCard,
 	closed,
@@ -62,6 +63,7 @@ import {
 	type SheetSection,
 	sheetState,
 	type Showing,
+	tick,
 } from "./choose-sheet";
 import { ActivityDot } from "./Dot";
 import {
@@ -92,6 +94,7 @@ import {
 	TriangleAlert,
 	X,
 } from "./glyphs";
+import { LineList } from "./LineList";
 import { useReduceMotion } from "./motion";
 
 type Glyph = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
@@ -425,7 +428,36 @@ const Button = ({ label, red, onPress }: { label: string; red?: boolean; onPress
 	</Pressable>
 );
 
-const CardPanel = ({ card, lift }: { card: ConfirmCard; lift: Animated.Value }) => {
+/** A card's box to tick, with what ticking it means. */
+const TickRow = ({ box, ticked }: { box: CardBox; ticked: boolean }) => (
+	<Pressable
+		accessibilityRole="checkbox"
+		accessibilityState={{ checked: ticked }}
+		accessibilityLabel={box.label}
+		accessibilityHint={box.detail}
+		onPress={() => {
+			void Haptics.selectionAsync();
+			tick();
+		}}
+		style={({ pressed }) => [styles.box, pressed && styles.pressed]}
+	>
+		<Radio on={ticked} />
+		<View style={styles.words}>
+			<Text style={styles.label}>{box.label}</Text>
+			<Text style={styles.detail}>{box.detail}</Text>
+		</View>
+	</Pressable>
+);
+
+const CardPanel = ({
+	card,
+	ticked,
+	lift,
+}: {
+	card: ConfirmCard;
+	ticked: boolean;
+	lift: Animated.Value;
+}) => {
 	const { t } = useI18n();
 	const insets = useSafeAreaInsets();
 	const { height } = useWindowDimensions();
@@ -446,10 +478,17 @@ const CardPanel = ({ card, lift }: { card: ConfirmCard; lift: Animated.Value }) 
 				{card.title}
 			</Text>
 			{card.detail ? (
-				<ScrollView style={{ maxHeight: height * 0.4 }} bounces={false}>
+				<ScrollView style={[styles.cardBody, { maxHeight: height * 0.4 }]} bounces={false}>
 					<Text style={styles.cardDetail}>{card.detail}</Text>
+					{card.lines ? (
+						<View style={styles.cardLines}>
+							<LineList label={card.lines.label} items={card.lines.items} />
+							<Text style={styles.detail}>{card.lines.note}</Text>
+						</View>
+					) : null}
 				</ScrollView>
 			) : null}
+			{card.box ? <TickRow box={card.box} ticked={ticked} /> : null}
 			<View style={styles.cardButtons}>
 				{card.other === undefined ? (
 					<>
@@ -514,7 +553,7 @@ const Stage = ({ showing, open, reduce }: { showing: Showing; open: boolean; red
 				{showing.kind === "sheet" ? (
 					<SheetPanel pages={showing.pages} lift={slide} reduce={reduce} />
 				) : (
-					<CardPanel card={showing.card} lift={slide} />
+					<CardPanel card={showing.card} ticked={showing.ticked} lift={slide} />
 				)}
 			</Animated.View>
 		</View>
@@ -732,6 +771,19 @@ const styles = StyleSheet.create({
 		fontSize: size.body,
 		lineHeight: 20,
 		textAlign: "center",
+	},
+	cardBody: { alignSelf: "stretch", flexGrow: 0 },
+	cardLines: { marginTop: 14, gap: 6 },
+	box: {
+		alignSelf: "stretch",
+		flexDirection: "row",
+		alignItems: "flex-start",
+		gap: 12,
+		marginTop: 18,
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+		borderRadius: GROUP_RADIUS,
+		backgroundColor: color.secondary,
 	},
 	cardButtons: { alignSelf: "stretch", gap: 8, marginTop: 20 },
 	pair: { flexDirection: "row", gap: 8 },

@@ -6,7 +6,8 @@
 // row of the active match. Typing searches the whole timeline through
 // maxd, Up and Down step through the matches, and the feed scrolls to each
 // one's row. Cancel, the swipe back and Android's back close it and leave
-// the feed where it is.
+// the feed where it is. A message opened from the search across
+// conversations is gone to and marked the same way, without the bar.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -28,7 +29,7 @@ import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/Header";
 import { Chevron, Search } from "../../ui/Icon";
-import { createFeedFind, type FeedGoal } from "./find";
+import { createFeedFind, type FeedGoal, NEAR_TOP } from "./find";
 
 /**
  * The find of an agent's feed, going to each match in `listRef`. Going
@@ -82,12 +83,26 @@ export const useFeedFind = (
 		went.current = goal;
 		if (stays) return;
 		stopFollow();
-		listRef.current?.scrollToIndex({ index, viewPosition: 0.3 });
+		// A message the screen opened for is there at once, without a scroll past the rest.
+		listRef.current?.scrollToIndex({
+			index,
+			viewPosition: goal.at ?? NEAR_TOP,
+			animated: goal.at === undefined,
+		});
 	}, [goal, rows, listRef, stopFollow]);
+
+	// Where a row goes on screen, for a list that has to ask again.
+	const placeOf = useCallback(
+		(row: string | undefined): number => {
+			const { row: marked, at } = feed.goal.getState();
+			return (marked === row ? at : undefined) ?? NEAR_TOP;
+		},
+		[feed]
+	);
 
 	// Your prompts marks the prompt nearest the same row.
 	const topRow = useCallback(() => seen.current.top, []);
-	return { find, goal: feed.goal, onViewableItemsChanged, topRow };
+	return { find, goal: feed.goal, goTo: feed.goTo, placeOf, onViewableItemsChanged, topRow };
 };
 
 /** The search button in an agent's header. */

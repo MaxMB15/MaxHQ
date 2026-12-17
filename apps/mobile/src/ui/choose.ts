@@ -4,14 +4,16 @@
 // The app's own sheet and confirm card, the same on iOS and Android
 // (ChooseSheet draws both). `choose` shows a short list of choices, and
 // `showSheet` a richer page with tiles, groups, values and pages that open
-// in place. `confirm` asks before something that can't be undone, and
-// `answer` asks between two answers. The close button, a tap outside, a
+// in place. `confirm` and `agrees` ask before something that can't be undone,
+// and `answer` asks between two answers. The close button, a tap outside, a
 // swipe down and Android's back close either as Cancel would.
 
 import {
 	type Answer,
 	ask,
 	askCard,
+	type CardBox,
+	type CardLines,
 	type Choice,
 	type SheetIcon,
 	type SheetPage,
@@ -31,19 +33,43 @@ export type Question = {
 	readonly title: string;
 	readonly detail: string;
 	readonly icon?: SheetIcon;
+	/** Lines it's about, such as a repository's own git settings. */
+	readonly lines?: CardLines;
+	/** A box to tick. */
+	readonly box?: CardBox;
 };
 
-/** Asks `question` with a red `action` and Cancel; a tap on `action` runs `run`. */
-export const confirm = (question: Question, action: string, run: () => void): void =>
+// The question as the card takes it, apart from its buttons.
+const cardOf = ({ icon = "alert", title, detail, lines, box }: Question) => ({
+	icon,
+	title,
+	detail,
+	lines,
+	box,
+});
+
+/**
+ * Asks `question` with a red `action` and Cancel; a tap on `action` runs
+ * `run`, with whether the question's box was ticked.
+ */
+export const confirm = (question: Question, action: string, run: (ticked: boolean) => void): void =>
 	askCard({
-		icon: question.icon ?? "alert",
-		title: question.title,
-		detail: question.detail,
+		...cardOf(question),
 		action,
-		answered: (pressed) => {
-			if (pressed === "action") run();
+		answered: (pressed, ticked) => {
+			if (pressed === "action") run(ticked);
 		},
 	});
+
+/** Asks `question` with its red `action` and Cancel, and gives whether you said yes. */
+export const agrees = (question: Question & { readonly action: string }): Promise<boolean> =>
+	new Promise((resolve) =>
+		askCard({
+			...cardOf(question),
+			action: question.action,
+			answered: (pressed) => resolve(pressed === "action"),
+		})
+	);
 
 /**
  * Asks `question` with its `other` answer and a red `action`, and gives
@@ -54,11 +80,9 @@ export const answer = (
 ): Promise<Answer> =>
 	new Promise((resolve) =>
 		askCard({
-			icon: question.icon ?? "alert",
-			title: question.title,
-			detail: question.detail,
+			...cardOf(question),
 			action: question.action,
 			other: question.other,
-			answered: resolve,
+			answered: (pressed) => resolve(pressed),
 		})
 	);

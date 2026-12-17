@@ -11,7 +11,7 @@
 // run here, it offers to start it.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
@@ -37,20 +37,12 @@ import {
 	emptyChoices,
 	inContainer,
 	pickBalanced,
-	pickChoices,
-	planStart,
 	projectOptions,
 	resolve,
 } from "@maxhq/shared/new-agent/spec";
 import { modeNote, startNewAgent, useLoads } from "@maxhq/shared/new-agent/start";
-import { useInCheckout } from "@maxhq/shared/folders/checkout";
-import {
-	folderOf,
-	hasRemote,
-	workspaceAt,
-	worktreeSwitch,
-	worktreeTrustQuestion,
-} from "@maxhq/shared/new-agent/worktree";
+import { usePick, useWorktreeForm } from "@maxhq/shared/new-agent/use-worktree";
+import { worktreeTrustQuestion } from "@maxhq/shared/new-agent/worktree";
 import { deviceName } from "@maxhq/shared/view/select";
 import { closeNewAgent, newAgentOf, openNewAgent, useNewAgent } from "./store";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -93,29 +85,22 @@ const Form = ({ project }: { project: ProjectId | null }) => {
 	);
 	const r = resolve(view, choices, balanced);
 
-	// A folder with a remote is a git checkout, and its device says about any other.
-	const at = folderOf(r);
-	const folder = workspaceAt(view, at);
-	const remote = hasRemote(view, folder);
-	const listed = useInCheckout(services.source, remote ? null : at);
-	const inside = remote || listed;
-	const tree = worktreeSwitch(view, at, inside, choices.worktree);
-	const plan = planStart(
+	const { at, folder, tree, plan, makesTree } = useWorktreeForm(
+		services.source,
 		view,
-		inside === false ? { ...choices, worktree: false } : choices,
+		choices,
+		r,
 		balanced
 	);
-	const makesTree = plan.ok && plan.spec.worktree != null;
 
-	const latest = useRef({ view, balanced });
-	useEffect(() => {
-		latest.current = { view, balanced };
-	});
-	const pick = useCallback((patch: Partial<Choices>) => {
-		const { view, balanced } = latest.current;
-		setChoices((c) => pickChoices(view, c, patch, balanced));
-		setFailure(null);
-	}, []);
+	const change = usePick(view, balanced, setChoices);
+	const pick = useCallback(
+		(patch: Partial<Choices>) => {
+			change(patch);
+			setFailure(null);
+		},
+		[change]
+	);
 
 	const start = async () => {
 		if (!plan.ok || busy || !r.device) return;

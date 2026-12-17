@@ -7,6 +7,7 @@ import type { ConversationHit, ConversationSearch } from "../bindings";
 import {
 	CONVERSATIONS_AGAIN_MS,
 	CONVERSATIONS_TYPE_MS,
+	conversationNotes,
 	conversationQuery,
 	createConversations,
 	NO_SEARCH,
@@ -165,5 +166,38 @@ describe("the search across conversations", () => {
 		expect(state()).toEqual(NO_SEARCH);
 		search.stop();
 		expect(asks).toHaveLength(2);
+	});
+});
+
+describe("the lines under the messages", () => {
+	it("say nothing once every conversation was searched", () => {
+		expect(conversationNotes({ ...NO_SEARCH, query: "login" })).toEqual([]);
+	});
+
+	it("say what's still read and what couldn't be searched, and where", () => {
+		expect(
+			conversationNotes({
+				...NO_SEARCH,
+				query: "login",
+				searching: true,
+				missing: [
+					{ name: "devbox", why: "offline" },
+					{ name: "attic", why: "offline" },
+					{ name: "old", why: "too_old" },
+					{ name: "broken", why: "failed" },
+				],
+				unread: 1200,
+				leftOut: 2,
+				olderLeftOut: true,
+			})
+		).toEqual([
+			"Searching conversations…",
+			"Still reading 1,200 conversations",
+			"Not connected, so not searched: devbox, attic",
+			"Needs an update to search conversations: old",
+			"Couldn't search conversations: broken",
+			"2 conversations in containers not searched",
+			"The oldest messages aren't searched",
+		]);
 	});
 });

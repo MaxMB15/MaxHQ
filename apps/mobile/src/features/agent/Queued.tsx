@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The messages waiting for the turn to end, or for memory to free up, as
-// each says, as dashed bubbles above the compose box, as the desktop shows
+// The messages waiting for the turn to end, for memory to free up or for the
+// agent's worktree, as each says, as dashed bubbles above the compose box, as the desktop shows
 // them. Each can go into the turn now, steered in while it works or sent
 // now past the prompts that wait, go back to the box to edit, or be taken
 // back.
@@ -17,9 +17,10 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { queuedText } from "@maxhq/shared/agent-limits/actions";
+import { queuedText, waitsForWorktree } from "@maxhq/shared/agent-limits/actions";
 import { SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
-import type { SendMode } from "@maxhq/shared/bindings";
+import { worktreeWaitText } from "@maxhq/shared/agent-view/worktree-setup";
+import type { Agent, SendMode } from "@maxhq/shared/bindings";
 import {
 	QUEUED_LINES,
 	QUEUED_SHARE,
@@ -38,12 +39,15 @@ const Bubble = ({
 	message,
 	now,
 	busy,
+	worktree,
 	onSteer,
 	onEdit,
 	onRemove,
 }: {
 	message: QueuedMessage;
 	now: Now;
+	/** What it says when it waits for the agent's worktree. */
+	worktree: string | null;
 	busy: boolean;
 	onSteer: () => void;
 	onEdit: () => void;
@@ -85,9 +89,9 @@ const Bubble = ({
 					<Text style={styles.meta}>{t("{{count}} attachments", { count: files })}</Text>
 				) : null}
 			</View>
-			<Text style={styles.meta}>{queuedText(message)}</Text>
+			<Text style={styles.meta}>{worktree ?? queuedText(message)}</Text>
 			<View style={styles.row}>
-				{now !== null ? (
+				{now !== null && worktree === null ? (
 					<Button
 						label={now === "interrupt" ? SKIP_WORDS.sendNow : t("Steer now")}
 						hint={now === "interrupt" ? SKIP_WORDS.sendNowTip : undefined}
@@ -109,6 +113,7 @@ export const QueuedList = ({
 	messages,
 	now,
 	pending,
+	agent,
 	onSteer,
 	onEdit,
 	onRemove,
@@ -118,6 +123,8 @@ export const QueuedList = ({
 	now: Now;
 	/** The messages an action is under way for. */
 	pending: ReadonlySet<string>;
+	/** The agent they're for. */
+	agent: Pick<Agent, "usage" | "worktree">;
 	onSteer: (message: QueuedMessage) => void;
 	onEdit: (message: QueuedMessage) => void;
 	onRemove: (message: QueuedMessage) => void;
@@ -164,6 +171,7 @@ export const QueuedList = ({
 					message={message}
 					now={now}
 					busy={pending.has(message.id)}
+					worktree={waitsForWorktree(message, agent) ? worktreeWaitText(agent) : null}
 					onSteer={() => onSteer(message)}
 					onEdit={() => onEdit(message)}
 					onRemove={() => onRemove(message)}
