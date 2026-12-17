@@ -42,6 +42,9 @@ mod limits;
 mod loading;
 mod lookups;
 mod move_agent;
+mod move_rights;
+mod move_room;
+mod move_self;
 mod move_tool;
 mod moved;
 mod note_tools;
@@ -208,9 +211,13 @@ pub struct Config {
     /// What looks for the result of an action an agent asked you to do,
     /// such as a phone on USB.
     pub checks: Arc<dyn actions::Checker>,
+    /// What reads this device's free memory, CPUs and disk, for an agent
+    /// that moves here.
+    pub gauge: Arc<dyn move_room::Gauge>,
 }
 
 pub use actions::SystemChecker;
+pub use move_room::SystemGauge;
 
 /// Starts the manager in a task of its own. It first reconnects to the
 /// holders a previous run left and brings back the agents that need it.
@@ -221,6 +228,7 @@ pub fn start(config: Config) -> Sessions {
     // The tasks, hidden projects and names are in the state before any
     // client syncs.
     manager.publish_tasks();
+    manager.load_move_rights();
     manager.publish_controls();
     manager.load_hidden();
     manager.load_command_rules();
@@ -274,6 +282,7 @@ pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
         terminals,
         notes,
         checks: Arc::new(actions::SystemChecker),
+        gauge: Arc::new(SystemGauge),
     })
 }
 
@@ -914,6 +923,8 @@ struct Manager {
     moved: HashMap<IdempotencyKey, moved::Done>,
     /// Agents that move between devices.
     moves: move_agent::Moves,
+    /// Reads how much room this device has for an agent that moves here.
+    gauge: Arc<dyn move_room::Gauge>,
     /// The worktrees work runs on, and their setup commands.
     worktrees: worktrees::Worktrees,
     /// Each container workspace's guest link, as last heard.
@@ -1076,6 +1087,7 @@ impl Manager {
             trust_fresh: HashSet::new(),
             moved: HashMap::new(),
             moves: move_agent::Moves::default(),
+            gauge: config.gauge,
             worktrees: worktrees::Worktrees::default(),
             links: HashMap::new(),
             summaries: HashMap::new(),
@@ -1154,6 +1166,7 @@ impl Manager {
         self.load_actions();
         self.start_tasks();
         self.wakes_owed();
+        self.restore_own_moves();
         let tx = self.tx.clone();
         tokio::spawn(async move {
             while let Some(change) = changes.next().await {
@@ -1172,6 +1185,7 @@ impl Manager {
             self.restart_for_skills();
             let queued = self.work.len();
             self.restart_for_trust();
+            self.own_moves_due();
             self.sync();
             // A Codex thread let go to load its files goes before any wait.
             if self.work.len() > queued {
@@ -1224,6 +1238,7 @@ impl Manager {
             .chain(self.children.deadline())
             .chain(self.reading_deadline())
             .chain(self.moves.deadline())
+            .chain(self.carry_deadline())
             .chain(self.task_deadline())
             .chain(self.idle.deadline())
             .chain(self.pace.deadline())
@@ -1887,6 +1902,11 @@ impl Manager {
 
     /// Adds a warning from MaxHQ to the agent's timeline.
     fn notice(&mut self, agent: AgentId, message: &str) {
+        self.notice_at(agent, NoticeLevel::Warning, message);
+    }
+
+    /// Adds a line from MaxHQ to the agent's timeline, at `level`.
+    fn notice_at(&mut self, agent: AgentId, level: NoticeLevel, message: &str) {
         let now = self.clock.wall();
         let item = TimelineItem {
             id: ItemId(format!("maxhq-notice-{}", Uuid::now_v7())),
@@ -1898,7 +1918,7 @@ impl Manager {
             started_at: Some(now),
             completed_at: Some(now),
             body: ItemBody::Notice {
-                level: NoticeLevel::Warning,
+                level,
                 message: message.to_owned(),
             },
         };

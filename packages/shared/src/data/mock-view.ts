@@ -873,6 +873,18 @@ export const mockEntities = (now: Timestamp): Entity[] => [
 	...acpAgents().map((v) => ({ entity: "acp_agent" as const, ...v })),
 	...agents(now).map((v) => ({ entity: "agent" as const, ...v })),
 	...attention(now).map((v) => ({ entity: "attention" as const, ...v })),
+	{
+		entity: "agent_controls" as const,
+		device: MAC,
+		grants: [],
+		moves: [
+			{
+				agent: { device: MAC, agent: "agent-release" },
+				to: DEVBOX,
+				at: now - 2 * 24 * 60 * 60 * 1000,
+			},
+		],
+	},
 	...credentials(now).map((v) => ({ entity: "credential" as const, ...v })),
 	...projectSettings().map((v) => ({ entity: "project_settings" as const, ...v })),
 	...ports(now).map((v) => ({ entity: "listening_port" as const, ...v })),

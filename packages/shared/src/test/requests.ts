@@ -404,6 +404,16 @@ export const ACTIONS: Case[] = [
 		},
 	],
 	[
+		"takeBackMove",
+		(s) => s.takeBackMove("device-1", { device: "device-1", agent: "agent-1" }, "device-2"),
+		{
+			kind: "take_back_move",
+			device: "device-1",
+			agent: { device: "device-1", agent: "agent-1" },
+			to: "device-2",
+		},
+	],
+	[
 		"mintKey",
 		(s) => s.mintKey("device-1", "ci-bot", PERMISSION),
 		{ kind: "mint_key", device: "device-1", name: "ci-bot", permission: PERMISSION },

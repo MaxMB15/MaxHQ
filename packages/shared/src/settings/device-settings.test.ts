@@ -233,6 +233,7 @@ describe("settingsWhy", () => {
 			workflowQuiet: offline,
 			worktrees: offline,
 			guidance: offline,
+			moves: offline,
 		});
 	});
 
@@ -260,6 +261,7 @@ describe("settingsWhy", () => {
 			workflowQuiet: null,
 			worktrees: null,
 			guidance: null,
+			moves: null,
 		});
 	});
 
@@ -268,6 +270,7 @@ describe("settingsWhy", () => {
 		expect(why.offline).toBeNull();
 		expect(why.inbox).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.memory).toBe("oldbox's maxd is too old for these. Update it first.");
+		expect(why.moves).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.limits).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.workflowQuiet).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.guidance).toBe("oldbox's maxd is too old for this. Update it first.");

@@ -2005,13 +2005,32 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...mockLocalModels(fleet),
 		...mockAgents(now, {
 			grants: () => base.flatMap((e) => (e.entity === "agent_controls" ? e.grants : [])),
+			// A device's list keeps where its agents may move without asking.
 			set: (controls) => {
+				const kept = base.filter((e) => e.entity === "agent_controls");
+				const devices = new Set([...kept, ...controls].map((list) => list.device));
 				base = [
 					...base.filter((e) => e.entity !== "agent_controls"),
-					...controls.map((list) => ({ entity: "agent_controls" as const, ...list })),
+					...[...devices].map((device) => ({
+						entity: "agent_controls" as const,
+						device,
+						grants: controls.find((list) => list.device === device)?.grants ?? [],
+						moves: kept.find((list) => list.device === device)?.moves ?? [],
+					})),
 				];
 				commit();
 			},
+			dropMove: (agent, to) =>
+				update((e) =>
+					e.entity === "agent_controls"
+						? {
+								...e,
+								moves: (e.moves ?? []).filter(
+									(right) => right.agent.agent !== agent.agent || right.to !== to
+								),
+							}
+						: e
+				),
 		}),
 		...mockLinks(),
 		...mockAppKeys(now, {

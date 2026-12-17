@@ -340,6 +340,19 @@ MaxHQ picks a device only when you don't pick one, the project's default workspa
 
 Set Prefer on a strong server so agents land there first, and leave a laptop on Normal.
 
+## Agents that move here: the room they need
+
+<!-- id: devices/move-room -->
+<!-- covers: settings/device/new-agents -->
+
+Agents that move here, in the New agents card, sets how much room the device wants left before an agent moves to it. Below one of these the move's card warns, which you may pass, and an agent you let move without asking asks first.
+
+- Memory for a moved agent: At least 2 GB free by default.
+- Disk for a moved agent: At least 5 GB free by default, on the disk of the folder it goes to.
+- CPU for a moved agent: At most 90% busy by default.
+
+Off skips that check. A device whose maxd is older checks none of it, and the card says so.
+
 ## Idle agents and memory
 
 <!-- id: devices/idle-memory -->

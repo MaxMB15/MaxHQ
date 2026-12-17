@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+// The card of a move an agent asks for, its own or another agent's, in the
+// reader's language. maxd words the question in English and sends the facts
+// as `consent.moving`; a client words the card from those facts, and
+// answers with the English labels maxd sent, which it matches on. The card
+// names what the device the agent goes to found out about itself, warns for
+// each thing it's short of, and says Not checked for what nobody looked at.
+
+import { formatGb } from "../agent-limits/usage";
+import { followLine } from "../dispatch/plan";
+import { t } from "../i18n";
+import { MODE_LABEL } from "../settings/permission";
+import { needsSwitch } from "../settings/phones";
+import { OS_NAME } from "../status/device-page";
+import { VENDOR_NAME } from "../status/usage";
+
+import type { AttentionAnswer, MoveAsk, MoveRoom, MoveShort, Question } from "../bindings";
+
+/** The question ID of a move's card. */
+export const MOVE_QUESTION = "agent-move";
+
+/** maxd's labels for the card's two plain answers. */
+const APPROVE = "Approve";
+const DECLINE = "Decline";
+
+/** Which answer an option is. */
+export type MoveAnswer = "approve" | "higher" | "always" | "decline";
+
+/** One answer on the card. */
+export type MoveOption = {
+	readonly kind: MoveAnswer;
+	/** The label to show. */
+	readonly label: string;
+	/** What it does, in a line. */
+	readonly description: string;
+	/** Whether maxd takes it only from the Mac or a phone whose switch is on. */
+	readonly gated: boolean;
+	/** The answer to send. */
+	readonly answer: AttentionAnswer;
+};
+
+/** The card's words, in the reader's language. */
+export type MoveCard = {
+	/** Such as "Site search wants to move to devbox". */
+	readonly title: string;
+	/** What the move does, and what stays behind. */
+	readonly what: string;
+	/** The risk of crossing a container's wall, or null when it crosses none. */
+	readonly wall: string | null;
+	/** What's short there or stays behind, one line each. You may pass them. */
+	readonly warnings: readonly string[];
+	/** What else follows from it, one line each. */
+	readonly notes: readonly string[];
+	/** The details to judge it by, in order. */
+	readonly facts: readonly { readonly label: string; readonly value: string }[];
+	/** The answers, in maxd's order. */
+	readonly options: readonly MoveOption[];
+};
+
+/** The move a question asks about, or null when it's another question. */
+export const moveOf = (question: Question): MoveAsk | null =>
+	question.id === MOVE_QUESTION ? (question.consent?.moving ?? null) : null;
+
+/** The card's title, such as "Site search wants to move to devbox". */
+export const moveTitle = (ask: MoveAsk): string =>
+	ask.itself
+		? t("{{agent}} wants to move to {{device}}", { agent: ask.agent, device: ask.to })
+		: t("Move {{agent}} to {{device}}?", { agent: ask.agent, device: ask.to });
+
+const what = (ask: MoveAsk): string =>
+	ask.itself
+		? t(
+				"When its turn ends, {{agent}} stops on {{from}}, and a new agent carries on with the task on {{to}}, from a summary of the conversation. Files in its folder stay on {{from}}, and commands it left running stop.",
+				{ agent: ask.agent, from: ask.from, to: ask.to }
+			)
+		: t(
+				"{{agent}} stops on {{from}}, and a new agent starts on {{to}} under the same name, from a summary of the conversation. Files in its folder stay on {{from}}.",
+				{ agent: ask.agent, from: ask.from, to: ask.to }
+			);
+
+const MISLED = (): string =>
+	t(
+		"If the agent in the container was misled by a repository, a web page or a prompt injection, what it asks for reaches past the container."
+	);
+
+const wall = (ask: MoveAsk): string | null => {
+	if (ask.enters) {
+		return `${t(
+			"This move goes into the container {{container}}. The summary can hold your files and keys.",
+			{ container: ask.enters }
+		)} ${MISLED()}`;
+	}
+	const out = ask.leaves ?? ask.asked_from;
+	if (!out) return null;
+	return `${t(
+		"This move leaves the container {{container}}. The new agent runs without its network limits and file walls.",
+		{ container: out }
+	)} ${MISLED()}`;
+};
+
+/** What a device is short of, as a sentence. */
+const shortLine = (short: MoveShort, room: MoveRoom, device: string): string => {
+	switch (short) {
+		case "memory":
+			return t(
+				"{{device}} has {{free}} of memory free, under the {{limit}} GB it wants left.",
+				{
+					device,
+					free: formatGb(room.mem_available),
+					limit: room.limits.memory_gb,
+				}
+			);
+		case "cpu":
+			return t("{{device}}'s CPUs are {{busy}}% busy, over the {{limit}}% it allows.", {
+				device,
+				busy: room.cpu_percent ?? 0,
+				limit: room.limits.cpu_percent,
+			});
+		case "disk":
+			return t(
+				"{{device}} has {{free}} of disk free there, under the {{limit}} GB it wants left.",
+				{
+					device,
+					free: formatGb(room.disk_free ?? 0),
+					limit: room.limits.disk_gb,
+				}
+			);
+		case "project":
+			return t("The agent's project isn't in that folder on {{device}}.", { device });
+	}
+};
+
+const warnings = (ask: MoveAsk): string[] => [
+	...(ask.unsaved
+		? [
+				t(
+					"Its folder has changes that aren't committed or commits that aren't pushed. They stay on {{device}}.",
+					{ device: ask.from }
+				),
+			]
+		: []),
+	...(ask.room?.short ?? []).map((short) => shortLine(short, ask.room!, ask.to)),
+];
+
+const notes = (ask: MoveAsk): string[] => {
+	const lines: string[] = [];
+	if (ask.room === undefined || ask.room === null) {
+		lines.push(
+			ask.itself
+				? t(
+						"maxd on {{device}} is older, so nothing there was checked, and the new agent waits for a message from you. Update maxd there first to change that.",
+						{ device: ask.to }
+					)
+				: t("maxd on {{device}} is older, so nothing there was checked.", {
+						device: ask.to,
+					})
+		);
+	}
+	if (ask.higher) {
+		lines.push(
+			t(
+				"It runs in {{mode}} there, the lower of its mode now and {{device}}'s default, unless you pick {{higher}}.",
+				{ mode: MODE_LABEL[ask.mode], device: ask.to, higher: MODE_LABEL[ask.higher] }
+			)
+		);
+	}
+	if (ask.follow > 0) {
+		lines.push(`${followLine(ask.follow)}.`);
+	}
+	return lines;
+};
+
+/** A CPU type by the name people know, from Rust's name for it. */
+const CPU_TYPE: Readonly<Record<string, string>> = { aarch64: "Arm", x86_64: "x86-64" };
+
+const roomFacts = (ask: MoveAsk): { label: string; value: string }[] => {
+	const not = t("Not checked");
+	const room = ask.room;
+	if (!room) return [{ label: t("Room there"), value: not }];
+	const vendor = VENDOR_NAME[ask.vendor];
+	const cli =
+		room.cli !== true
+			? not
+			: room.signed_in === true
+				? t("{{cli}}, signed in", { cli: vendor })
+				: t("{{cli}}, sign-in not checked", { cli: vendor });
+	const facts = [
+		{
+			label: t("Memory"),
+			value: t("{{free}} free of {{total}}", {
+				free: formatGb(room.mem_available),
+				total: formatGb(room.mem_total),
+			}),
+		},
+		{
+			label: t("CPU"),
+			value:
+				room.cpu_percent === null
+					? t("{{count}} CPUs, load not checked", { count: room.cpu_count })
+					: t("{{count}} CPUs, {{busy}}% busy", {
+							count: room.cpu_count,
+							busy: room.cpu_percent,
+						}),
+		},
+		{
+			label: t("Disk"),
+			value:
+				room.disk_free === null
+					? not
+					: t("{{free}} free", { free: formatGb(room.disk_free) }),
+		},
+		{
+			label: t("System"),
+			value: `${OS_NAME[room.os] ?? room.os}, ${CPU_TYPE[room.arch] ?? room.arch}`,
+		},
+		{ label: t("CLI"), value: cli },
+	];
+	if (room.project !== null) {
+		facts.push({
+			label: t("Project"),
+			value: room.project ? t("In that folder") : t("Not in that folder"),
+		});
+	}
+	return facts;
+};
+
+const option = (ask: MoveAsk, sent: string): MoveOption => {
+	const answer: AttentionAnswer = {
+		type: "questions",
+		answers: [{ id: MOVE_QUESTION, values: [sent] }],
+	};
+	if (sent === APPROVE) {
+		return {
+			kind: "approve",
+			label: t("Approve"),
+			description: ask.itself
+				? t("It moves once its turn ends, and runs in {{mode}} there.", {
+						mode: MODE_LABEL[ask.mode],
+					})
+				: t("It starts there in {{mode}}.", { mode: MODE_LABEL[ask.mode] }),
+			gated: false,
+			answer,
+		};
+	}
+	if (sent === DECLINE) {
+		return {
+			kind: "decline",
+			label: t("Decline"),
+			description: t("The agent stays where it is."),
+			gated: false,
+			answer,
+		};
+	}
+	if (sent === ask.always) {
+		return {
+			kind: "always",
+			label: t("Always allow this agent to move to {{device}}", { device: ask.to }),
+			description: t(
+				"Approves this move too. Later ones go without a card when the check finds nothing wrong and no work stays behind. It never raises its mode, crosses a container's wall or makes something. Take it back in its Agent access."
+			),
+			gated: true,
+			answer,
+		};
+	}
+	const higher = ask.higher ?? ask.mode;
+	return {
+		kind: "higher",
+		label: t("Approve in {{mode}}", { mode: MODE_LABEL[higher] }),
+		description: t("It runs in {{mode}} there instead.", { mode: MODE_LABEL[higher] }),
+		gated: needsSwitch(higher),
+		answer,
+	};
+};
+
+/** The card for `ask`, with the answers `question` offers. */
+export const moveCard = (ask: MoveAsk, question: Question): MoveCard => ({
+	title: moveTitle(ask),
+	what: what(ask),
+	wall: wall(ask),
+	warnings: warnings(ask),
+	notes: notes(ask),
+	facts: [
+		{ label: t("From"), value: ask.from },
+		{ label: t("To"), value: ask.to },
+		{ label: t("Folder"), value: ask.place },
+		{ label: t("Runs as"), value: `${VENDOR_NAME[ask.vendor]}, ${ask.account}` },
+		{ label: t("Model"), value: ask.model },
+		{ label: t("Permission mode"), value: MODE_LABEL[ask.mode] },
+		...roomFacts(ask),
+	],
+	options: question.options.map((each) => option(ask, each.label)),
+});

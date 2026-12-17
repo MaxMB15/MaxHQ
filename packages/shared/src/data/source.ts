@@ -17,6 +17,7 @@ import type {
 	ActionOutcome,
 	AppKeyState,
 	AgentExcerpt,
+	AgentAt,
 	AgentId,
 	AgentPlace,
 	AgentSpec,
@@ -968,6 +969,11 @@ export type DataSource = HelperCalls & {
 		target: AgentId,
 		targetDevice: DeviceId
 	) => Promise<ActionResult>;
+	/**
+	 * Takes back that an agent may move itself to `to` without asking, at
+	 * `home`, the device that keeps it.
+	 */
+	readonly takeBackMove: (home: DeviceId, agent: AgentAt, to: DeviceId) => Promise<ActionResult>;
 	/**
 	 * Makes an access key on a device, with `permission` and the new key as
 	 * its holder, and writes the permission to the other devices it names.

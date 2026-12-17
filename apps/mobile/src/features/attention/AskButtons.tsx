@@ -22,12 +22,15 @@ import { TimeLimitSheet } from "./TimeLimitSheet";
 export const AskButtons = ({
 	buttons,
 	held,
+	heldNote,
 	busy,
 	onSubmit,
 }: {
 	buttons: readonly AskButton[];
 	/** Whether the card left Always off for want of the phone's switch. */
 	held: boolean;
+	/** What it can't do without the switch, when it isn't lasting access. */
+	heldNote?: string;
 	busy: boolean;
 	onSubmit: (answer: AttentionAnswer) => void;
 }) => {
@@ -53,7 +56,9 @@ export const AskButtons = ({
 			</View>
 			{held ? (
 				<View>
-					<Text style={styles.note}>{t("This phone can't give lasting access.")}</Text>
+					<Text style={styles.note}>
+						{heldNote ?? t("This phone can't give lasting access.")}
+					</Text>
 					<NeedsSwitch />
 				</View>
 			) : null}

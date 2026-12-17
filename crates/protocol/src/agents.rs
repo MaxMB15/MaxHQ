@@ -341,6 +341,28 @@ pub struct AgentControls {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub changed_at: Option<Timestamp>,
+    /// The agents you let move to a device without asking, which only the
+    /// device that runs the MaxHQ app keeps. An older peer leaves it out,
+    /// which reads as none. Since [`crate::message::MOVE_SELF_SINCE`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<MoveRight>,
+}
+
+/// A standing yes: an agent you let move itself to a device without
+/// asking. It covers a move whose check finds nothing wrong, in no higher
+/// mode than the agent's, and never one that crosses a container's wall or
+/// has to make something. You give it on the card of a move the agent asks
+/// for. It isn't a [`Permission`], since the agents it starts don't get
+/// it and no other device has a copy, and it stays with the agent as it
+/// moves. Since [`crate::message::MOVE_SELF_SINCE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MoveRight {
+    /// The agent, where it is now.
+    pub agent: AgentAt,
+    /// The device it may move to.
+    pub to: DeviceId,
+    /// When you gave it.
+    pub at: Timestamp,
 }
 
 /// Whether an agent in a container may reach agents outside it. Those run
@@ -732,6 +754,125 @@ pub struct MoveCheck {
     /// device from before this field leaves it out. Since protocol 56.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
+    /// How much room the device has for it and whether it finds its tools
+    /// there. A device from before this field leaves it out, which reads
+    /// as not checked, never as fine. Since
+    /// [`crate::message::MOVE_SELF_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<MoveRoom>,
+}
+
+/// What a device found out about itself for an agent that moves there.
+/// What it couldn't tell is none, which isn't fine either.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MoveRoom {
+    /// Bytes of memory free for new work.
+    #[specta(type = specta_typescript::Number)]
+    pub mem_available: u64,
+    /// Bytes of memory in all.
+    #[specta(type = specta_typescript::Number)]
+    pub mem_total: u64,
+    /// How busy its CPUs are, in percent of them all.
+    pub cpu_percent: Option<u8>,
+    /// How many CPUs it has.
+    pub cpu_count: u32,
+    /// Bytes free on the disk of the folder the agent runs in. None for a
+    /// folder in a container, too.
+    #[specta(type = Option<specta_typescript::Number>)]
+    pub disk_free: Option<u64>,
+    /// Its system, as [`crate::model::Device::os`] names it.
+    pub os: String,
+    /// Its CPU type, as Rust's `std::env::consts::ARCH` names it.
+    pub arch: String,
+    /// Whether the vendor's CLI is there. One that isn't refuses the move,
+    /// so this is never false on a card.
+    pub cli: Option<bool>,
+    /// Whether the account is signed in. One that isn't refuses the move.
+    pub signed_in: Option<bool>,
+    /// Whether the agent's project is checked out in that folder. None
+    /// when the agent is in no project.
+    pub project: Option<bool>,
+    /// What it's short of by its own limits, which you may pass. One this
+    /// build can't read is left out.
+    #[serde(default, deserialize_with = "crate::tolerant::list")]
+    #[specta(type = Vec<MoveShort>)]
+    pub short: Vec<MoveShort>,
+    /// The limits it went by.
+    pub limits: MoveLimits,
+}
+
+/// Something a device has too little of for an agent that moves there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveShort {
+    /// Free memory.
+    Memory,
+    /// Idle CPU.
+    Cpu,
+    /// Free disk.
+    Disk,
+    /// The agent's project, which isn't in the folder it goes to.
+    Project,
+}
+
+/// How much room a device wants left before an agent moves to it. Below
+/// one of them the card warns, and a move you let go without asking asks.
+/// Each is off at 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MoveLimits {
+    /// Free memory, in GiB, up to [`MoveLimits::MAX_GB`].
+    #[serde(default = "default_move_memory")]
+    pub memory_gb: u16,
+    /// Free disk where the agent would run, in GiB, up to
+    /// [`MoveLimits::MAX_GB`].
+    #[serde(default = "default_move_disk")]
+    pub disk_gb: u16,
+    /// How busy its CPUs may be, in percent of them all, up to 100.
+    #[serde(default = "default_move_cpu")]
+    pub cpu_percent: u8,
+}
+
+fn default_move_memory() -> u16 {
+    2
+}
+
+fn default_move_disk() -> u16 {
+    5
+}
+
+fn default_move_cpu() -> u8 {
+    90
+}
+
+impl Default for MoveLimits {
+    fn default() -> Self {
+        Self {
+            memory_gb: default_move_memory(),
+            disk_gb: default_move_disk(),
+            cpu_percent: default_move_cpu(),
+        }
+    }
+}
+
+impl MoveLimits {
+    /// The most GiB of memory or disk a device may want free.
+    pub const MAX_GB: u16 = 4096;
+
+    /// Whether they're the defaults, so they're left out on the wire.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The same with each one brought into its range.
+    #[must_use]
+    pub fn in_range(self) -> Self {
+        Self {
+            memory_gb: self.memory_gb.min(Self::MAX_GB),
+            disk_gb: self.disk_gb.min(Self::MAX_GB),
+            cpu_percent: self.cpu_percent.min(100),
+        }
+    }
 }
 
 /// What an agent takes along from the device it leaves.
@@ -754,6 +895,11 @@ pub struct Departure {
     /// before this field leaves it out. Since protocol 56.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
+    /// Whether its folder has changes that aren't committed or commits that
+    /// aren't pushed, which stay behind, when the device looked and could
+    /// tell. Since [`crate::message::MOVE_SELF_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<bool>,
 }
 
 /// What starts a moved agent on the device it goes to.
@@ -769,6 +915,12 @@ pub struct Arrival {
     /// keeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<Permission>,
+    /// Names the move when the asking device may ask for it again after a
+    /// restart, so one agent starts for it. A device from before
+    /// [`crate::message::MOVE_SELF_SINCE`] leaves it out, and an older one
+    /// starts another each time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<IdempotencyKey>,
 }
 
 /// One step of moving an agent to another device. Only the device that
@@ -787,6 +939,12 @@ pub enum AgentMoveStep {
     Check {
         /// Where the agent goes.
         to: MoveTo,
+        /// The project the agent works in, so the device says whether it's
+        /// in that folder. A device from before
+        /// [`crate::message::MOVE_SELF_SINCE`] leaves it out, which reads
+        /// as none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<ProjectId>,
     },
     /// Says whether the agent could leave now and what it would take
     /// along, without stopping it or summing anything up. The outcome is
@@ -822,6 +980,18 @@ pub enum AgentMoveStep {
         /// The task permissions to take back.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         revoke: Vec<PermissionId>,
+    },
+    /// Has an agent that moved here because it asked to carry on with its
+    /// task, once the one it was settled, so the two never work at once. An
+    /// agent you wrote to first is left be. The outcome is
+    /// [`crate::message::ActionOutcome::Done`]. Since
+    /// [`crate::message::MOVE_SELF_SINCE`]; a device from before refuses
+    /// it, and the agent waits there for a message.
+    CarryOn {
+        /// The agent that arrived.
+        agent: AgentId,
+        /// The name of the device it left.
+        from: String,
     },
 }
 
@@ -989,6 +1159,88 @@ mod tests {
         let json = serde_json::to_value(&entry).unwrap();
         assert!(json.get("model_server").is_none());
         assert!(json.get("models_from").is_none());
+    }
+
+    #[test]
+    fn a_check_from_before_room_reads_as_not_checked_and_a_newer_shortage_is_left_out() {
+        let check = serde_json::json!({
+            "device": "devbox",
+            "vendor": "claude",
+            "account": "Work",
+            "model": "Opus",
+            "place": "/work/app",
+            "workspace": WorkspaceId::derive("app"),
+        });
+        let old: MoveCheck = serde_json::from_value(check.clone()).expect("an old one reads");
+        assert_eq!(old.room, None);
+        assert_eq!(serde_json::to_value(&old).unwrap(), check);
+        let room = serde_json::json!({
+            "mem_available": 1, "mem_total": 2, "cpu_percent": null, "cpu_count": 8,
+            "disk_free": null, "os": "linux", "arch": "x86_64", "cli": true,
+            "signed_in": null, "project": null, "short": ["memory", "battery"],
+            "limits": {"memory_gb": 4},
+        });
+        let room: MoveRoom = serde_json::from_value(room).expect("a newer one reads");
+        assert_eq!(room.short, [MoveShort::Memory]);
+        assert_eq!(
+            room.limits,
+            MoveLimits {
+                memory_gb: 4,
+                ..MoveLimits::default()
+            }
+        );
+        let wild = MoveLimits {
+            memory_gb: u16::MAX,
+            disk_gb: 1,
+            cpu_percent: 200,
+        };
+        assert_eq!(
+            wild.in_range(),
+            MoveLimits {
+                memory_gb: MoveLimits::MAX_GB,
+                disk_gb: 1,
+                cpu_percent: 100,
+            }
+        );
+    }
+
+    #[test]
+    fn a_step_this_build_doesnt_know_reads_as_a_request_it_refuses() {
+        // What an older device makes of `carry_on`, so the home hears a
+        // refusal rather than nothing.
+        let message = serde_json::json!({
+            "type": "peer_request",
+            "key": IdempotencyKey::derive("k"),
+            "request": {"kind": "move", "step": {"step": "teleport", "agent": AgentId::derive("a")}},
+        });
+        let message: crate::ClientMessage = serde_json::from_value(message).expect("it reads");
+        let crate::ClientMessage::PeerRequest { request, .. } = message else {
+            panic!("a peer request: {message:?}");
+        };
+        assert_eq!(request, PeerRequest::Unknown);
+        let step = AgentMoveStep::CarryOn {
+            agent: AgentId::derive("a"),
+            from: "Mac".into(),
+        };
+        let json = serde_json::to_value(&step).unwrap();
+        assert_eq!(json["step"], "carry_on");
+        assert_eq!(serde_json::from_value::<AgentMoveStep>(json).unwrap(), step);
+        // And a check from before projects names none.
+        let check = serde_json::json!({"step": "check", "to": {
+            "device": DeviceId::derive("d"),
+            "account": AccountId::derive("a"),
+            "place": {"type": "folder", "path": "/work"},
+        }});
+        let step: AgentMoveStep = serde_json::from_value(check).expect("an old check reads");
+        assert!(matches!(step, AgentMoveStep::Check { project: None, .. }));
+    }
+
+    #[test]
+    fn a_devices_controls_from_before_standing_yeses_list_none() {
+        let old = serde_json::json!({"device": DeviceId::derive("d"), "grants": []});
+        let controls: AgentControls = serde_json::from_value(old.clone()).expect("it reads");
+        assert!(controls.moves.is_empty());
+        assert_eq!(serde_json::to_value(&controls).unwrap(), old);
     }
 
     #[test]

@@ -344,6 +344,8 @@ Move an agent when another device suits the work better, such as devbox for a lo
 
 Only a summary of the conversation carries over. The new agent's pane opens once it starts.
 
+You can also just ask the agent: "move over to devbox". It asks you on a card in its conversation, goes once its turn ends, and carries on there by itself. Stop it before then to call the move off. See [Let an agent move itself](permissions.md#let-an-agent-move-itself).
+
 ## Take over a terminal session
 
 <!-- id: agents-composer/take-over -->
@@ -555,7 +557,7 @@ With the permission, the agent gets these tools:
 - **List agents** and **Start an agent**.
 - **Message an agent** and **Wait for agents**, for up to 55 minutes.
 - **Stop an agent**.
-- **Move an agent to another device**, once you approve the move.
+- **Move an agent to another device**, once you approve the move. Every agent may ask to move itself, also without the permission.
 
 **List where agents can start**, **List agents** and **Wait for agents** only read, so they need no permission while the **Other agents** card in Settings, under **Permissions**, allows reading for the device, as it does by default.
 

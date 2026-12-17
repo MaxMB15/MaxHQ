@@ -42,6 +42,7 @@ import {
 import { idleReleaseOptions } from "@maxhq/shared/settings/idle-release";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
 import { MISSING_ACCESS, missingAccessTitle } from "@maxhq/shared/settings/missing-access";
+import { moveLimitRows, moveLimitsHint } from "@maxhq/shared/settings/move-limits";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
 import {
@@ -337,6 +338,32 @@ export const AccessCard = ({ view, device, lets, why, saver }: CardProps) => {
 				note={noteFor("access")}
 				onPick={(value) => void save("access", { missing_access: value as MissingAccess })}
 			/>
+		</Card>
+	);
+};
+
+/** How much room an agent that moves to the device needs there. */
+export const MovesCard = ({ name, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Card title={t("Agents that move here")} note={why.moves ?? moveLimitsHint(name)}>
+			{moveLimitRows(shown.move_limits).map((row, index) => (
+				<PickRow
+					key={row.key}
+					label={row.label}
+					sub={null}
+					value={String(shown.move_limits[row.key])}
+					options={row.options}
+					off={isOff(why.moves, lets)}
+					note={index === 0 ? noteFor("moves") : null}
+					onPick={(value) =>
+						void save("moves", {
+							move_limits: { ...shown.move_limits, [row.key]: Number(value) },
+						})
+					}
+				/>
+			))}
 		</Card>
 	);
 };

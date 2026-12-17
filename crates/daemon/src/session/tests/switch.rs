@@ -9,7 +9,7 @@ use maxhq_core::handoff::TOO_LITTLE;
 use super::*;
 
 /// Something you said.
-fn said(agent: AgentId, id: &str, text: &str) -> TimelineItem {
+pub(super) fn said(agent: AgentId, id: &str, text: &str) -> TimelineItem {
     let body = ItemBody::UserMessage {
         text: text.into(),
         attachments: Vec::new(),

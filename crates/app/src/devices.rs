@@ -4604,6 +4604,7 @@ pub(crate) mod tests {
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
             agent_guidance: true,
+            move_limits: Default::default(),
         }
     }
 
@@ -4756,6 +4757,7 @@ pub(crate) mod tests {
                 workflow_quiet_minutes: 60,
                 worktrees: Default::default(),
                 agent_guidance: true,
+                move_limits: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

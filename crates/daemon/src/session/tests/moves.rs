@@ -11,6 +11,7 @@ use maxhq_protocol::agents::{
 };
 use maxhq_protocol::dispatch::{PlanOutcome, PlanStep};
 use maxhq_protocol::ids::PermissionId;
+use maxhq_protocol::message::HostLoad;
 use maxhq_protocol::tasks::TaskTarget;
 use maxhq_protocol::timeline::{Question, QuestionAnswer};
 use serde_json::{json, Value};
@@ -23,6 +24,44 @@ use crate::session::move_tool::{APPROVE, DECLINE, DECLINED, QUESTION, UNANSWERED
 /// What a move of a working agent answers.
 const WORKING: &str = "The agent is working. Wait for its turn to end, or stop it and move it.";
 
+/// What a device's free memory, CPUs and disk read as: plenty, until a test
+/// says otherwise.
+#[derive(Clone)]
+pub(super) struct FakeGauge(Arc<std::sync::Mutex<(HostLoad, Option<u64>)>>);
+
+/// One GB.
+pub(super) const GB: u64 = 1 << 30;
+
+impl Default for FakeGauge {
+    fn default() -> Self {
+        let load = HostLoad {
+            sampled_at: Timestamp(0),
+            cpu_util: Some(0.15),
+            cpu_count: 8,
+            mem_available: 12 * GB,
+            mem_total: 32 * GB,
+        };
+        Self(Arc::new(std::sync::Mutex::new((load, Some(120 * GB)))))
+    }
+}
+
+impl FakeGauge {
+    /// Leaves this many bytes of memory free.
+    pub(super) fn memory(&self, free: u64) {
+        self.0.lock().unwrap().0.mem_available = free;
+    }
+}
+
+impl crate::session::move_room::Gauge for FakeGauge {
+    fn load(&self) -> futures::future::BoxFuture<'static, HostLoad> {
+        Box::pin(std::future::ready(self.0.lock().unwrap().0))
+    }
+
+    fn disk_free(&self, _folder: PathBuf) -> futures::future::BoxFuture<'static, Option<u64>> {
+        Box::pin(std::future::ready(self.0.lock().unwrap().1))
+    }
+}
+
 /// The device agents move to.
 pub(super) fn devbox() -> Device {
     Device {
@@ -34,7 +73,7 @@ pub(super) fn devbox() -> Device {
 }
 
 /// The Mac, which runs each move, and devbox, which answers its line.
-fn pair() -> (Harness, Harness) {
+pub(super) fn pair() -> (Harness, Harness) {
     let mac = Harness::new();
     let devbox = Harness::on(devbox());
     mac.fakes.peers.answer_with(&devbox.sessions, mac.host.id);
@@ -44,7 +83,7 @@ fn pair() -> (Harness, Harness) {
 
 impl Harness {
     /// A move to this device's Claude account, in its project folder.
-    fn move_here(&self) -> MoveTo {
+    pub(super) fn move_here(&self) -> MoveTo {
         MoveTo {
             device: self.host.id,
             account: self.claude,
@@ -68,7 +107,7 @@ impl Harness {
     }
 
     /// The move cards open now.
-    fn move_cards(&self) -> Vec<AttentionEvent> {
+    pub(super) fn move_cards(&self) -> Vec<AttentionEvent> {
         self.hub
             .snapshot()
             .entities
@@ -81,7 +120,7 @@ impl Harness {
     }
 
     /// Waits for the one move card there should be.
-    async fn move_card(&self) -> AttentionEvent {
+    pub(super) async fn move_card(&self) -> AttentionEvent {
         eventually("a move card", || !self.move_cards().is_empty()).await;
         let cards = self.move_cards();
         assert_eq!(cards.len(), 1, "{cards:#?}");
@@ -89,7 +128,7 @@ impl Harness {
     }
 
     /// Answers a move's card as a person.
-    async fn answer_move(&mut self, event: AttentionId, label: &str) -> AnswerOutcome {
+    pub(super) async fn answer_move(&mut self, event: AttentionId, label: &str) -> AnswerOutcome {
         let key = IdempotencyKey::generate();
         self.phone.send(ClientMessage::Answer {
             idempotency_key: key,
@@ -106,7 +145,7 @@ impl Harness {
     }
 
     /// The question the last move card showed in `agent`'s feed.
-    async fn move_question(&mut self, agent: AgentId) -> Question {
+    pub(super) async fn move_question(&mut self, agent: AgentId) -> Question {
         let items = match self.open(agent, None, 200).await {
             TimelineUpdate::Reset { items, .. } => items,
             other => panic!("expected a reset, got {other:?}"),
@@ -125,7 +164,7 @@ impl Harness {
     }
 
     /// Moves `agent` from `from` as `to` says.
-    async fn move_agent(
+    pub(super) async fn move_agent(
         &mut self,
         agent: AgentId,
         from: DeviceId,
@@ -666,7 +705,7 @@ async fn the_dispatcher_lists_another_device_and_plans_a_move_to_it() {
 
 impl Harness {
     /// Has this device start new agents in `mode` unless one is chosen.
-    async fn default_to(&mut self, mode: PermissionMode) {
+    pub(super) async fn default_to(&mut self, mode: PermissionMode) {
         let settings = DeviceSettings {
             default_permission: mode,
             ..hub::default_settings(&self.host)
@@ -681,7 +720,7 @@ impl Harness {
     }
 
     /// The mode `agent` runs in.
-    fn runs_in(&self, agent: AgentId) -> Option<PermissionMode> {
+    pub(super) fn runs_in(&self, agent: AgentId) -> Option<PermissionMode> {
         self.agent(agent)
             .permission
             .map(|permission| permission.requested)
@@ -689,7 +728,7 @@ impl Harness {
 }
 
 /// The facts a move's card shows, by label.
-fn card_facts(question: &Question) -> Vec<(String, String)> {
+pub(super) fn card_facts(question: &Question) -> Vec<(String, String)> {
     question
         .consent
         .as_ref()
@@ -701,14 +740,14 @@ fn card_facts(question: &Question) -> Vec<(String, String)> {
 }
 
 /// Whether a card shows `label` with `value`.
-fn shows(facts: &[(String, String)], label: &str, value: &str) -> bool {
+pub(super) fn shows(facts: &[(String, String)], label: &str, value: &str) -> bool {
     facts
         .iter()
         .any(|(shown, is)| shown == label && is == value)
 }
 
 /// The labels of a card's buttons.
-fn buttons(question: &Question) -> Vec<&str> {
+pub(super) fn buttons(question: &Question) -> Vec<&str> {
     question
         .options
         .iter()

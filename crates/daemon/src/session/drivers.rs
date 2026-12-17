@@ -726,6 +726,7 @@ impl Manager {
             .filter(|_| one_process_per_agent(held.vendor()));
         // Deleting either agent ends the control a pill gave.
         self.forget_in_picks(lead);
+        self.forget_own_move(lead);
         let agents = self.forget_leads(&[lead]);
         if let Some(session) = own {
             self.stop_hold(session);

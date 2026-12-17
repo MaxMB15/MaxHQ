@@ -195,14 +195,56 @@ pub struct Move {
     pub request_id: String,
     /// The device the agent is on, or none for the caller's.
     pub device: Option<DeviceId>,
-    /// The agent.
-    pub agent: AgentId,
+    /// The agent, or none for the caller itself.
+    pub agent: Option<AgentId>,
     /// Where it goes.
-    pub to: MoveTo,
+    pub to: Destination,
     /// The user's own words that name the mode it should run in there, as
     /// the caller quotes them.
     pub user_words: Option<String>,
 }
+
+/// Where a move goes, as the caller names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    /// The device.
+    pub device: DeviceRef,
+    /// The account there, or none for one like the agent's.
+    pub account: Option<AccountId>,
+    /// The model, or none for the account's default.
+    pub model: Option<String>,
+    /// The place there, or none for the agent's project.
+    pub place: Option<AgentPlace>,
+}
+
+/// A device, as the caller names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeviceRef {
+    /// By its id.
+    Id(DeviceId),
+    /// By the name the user calls it.
+    Name(String),
+}
+
+impl Destination {
+    /// The whole of it, which a move of any agent but the caller has to
+    /// name, or what's missing.
+    pub fn full(self) -> Result<MoveTo, String> {
+        let DeviceRef::Id(device) = self.device else {
+            return Err("`to_device` isn't a valid id.".into());
+        };
+        Ok(MoveTo {
+            device,
+            account: self.account.ok_or("Give an `account`.")?,
+            model: self.model,
+            place: self.place.ok_or(NO_PLACE_THERE)?,
+            mode: None,
+        })
+    }
+}
+
+/// What a move with no place there reads.
+const NO_PLACE_THERE: &str = "Give a `workspace` or a `folder` there.";
 
 /// List agents.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -275,14 +317,16 @@ pub(super) fn description(tool: Tool) -> &'static str {
              agent it started. Only works once the user allows you to run other agents."
         }
         Tool::MoveAgent => {
-            "Moves a MaxHQ agent to another device, once the user approves it in MaxHQ. The \
-             agent stops and settles, and a new one starts on `to_device` under the same name, \
-             from a summary of the conversation: files and uncommitted changes stay on the old \
-             device. Scheduled tasks that target the agent follow it. Give an account, and a \
-             workspace or a folder there, as list_targets with that `device` names them; any \
-             vendor signed in there works. The agent must be idle: if it's working, wait_agent \
-             and call again. Returns the new agent's id and device. Only works once the user \
-             allows you to run other agents."
+            "Moves you or another MaxHQ agent to another device, once the user approves it in \
+             MaxHQ. When the user asks you to move, leave out `agent` and name the device as \
+             they did: you keep your vendor and project, move when your turn ends and carry on \
+             there. If it can't be done, tell the user what you found. To stay after all, name \
+             the device you're on. The agent stops and settles, and a new one starts on \
+             `to_device` under the same name, from a summary of the conversation: files and \
+             uncommitted changes stay behind. Scheduled tasks that target it follow. Another \
+             agent must be idle and needs an account and a workspace or folder there, as \
+             list_targets with that `device` names them. It only moves once the user allows \
+             you to run other agents. Returns its new id and device."
         }
         _ => unreachable!("not an agent tool"),
     }
@@ -293,7 +337,7 @@ const MOVE_WORDS: &str = "Only when the user's own message asked for the agent t
                           given mode there, such as Full access: their exact words that name \
                           it, copied. Leave it out otherwise. A moved agent runs in the lower \
                           of its mode now and the other device's default, unless the user's \
-                          words name the higher one. The user approves the move either way.";
+                          words name the higher one.";
 
 /// The JSON schema for each agent tool's arguments.
 pub(super) fn input_schema(tool: Tool) -> Value {
@@ -373,16 +417,16 @@ pub(super) fn input_schema(tool: Tool) -> Value {
         Tool::MoveAgent => (
             json!({
                 "request_id": request_id,
-                "agent": agent,
+                "agent": {"type": "string", "description": "The agent's id. Leave it out to move yourself."},
                 "device": {"type": "string", "description": "The device the agent is on, by its id. Leave it out for the device you're on."},
-                "to_device": {"type": "string", "minLength": 1, "description": "The device to move it to, by its id."},
+                "to_device": {"type": "string", "minLength": 1, "description": "The device to move to, by its id, or to move yourself, its name."},
                 "account": {"type": "string", "minLength": 1, "description": "The account there, as list_targets with that `device` gives it. Its vendor is the new agent's."},
                 "workspace": {"type": "string", "description": "The workspace there, as list_targets with that `device` gives it. Give this or `folder`."},
                 "folder": {"type": "string", "description": "An absolute folder there. Give this or `workspace`."},
                 "model": {"type": "string", "description": "The model, as list_targets names it. Leave it out for the account's default."},
                 "user_words": {"type": "string", "description": MOVE_WORDS},
             }),
-            json!(["request_id", "agent", "to_device", "account"]),
+            json!(["request_id", "to_device"]),
         ),
         _ => unreachable!("not an agent tool"),
     };
@@ -468,8 +512,8 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
         Tool::MoveAgent => Call::MoveAgent(Move {
             request_id: request_id(&args)?,
             device: id(&args, "device")?,
-            agent: id(&args, "agent")?.ok_or("Give an `agent`.")?,
-            to: move_to(&args)?,
+            agent: id(&args, "agent")?,
+            to: destination(&args)?,
             user_words: text(&args, "user_words")?,
         }),
         _ => unreachable!("not an agent tool"),
@@ -524,12 +568,19 @@ pub(super) fn id<T: std::str::FromStr>(
 /// Checks where a move takes an agent: `to_device`, with an account, a
 /// place and maybe a model there.
 pub(super) fn move_to(args: &Map<String, Value>) -> Result<MoveTo, String> {
-    Ok(MoveTo {
-        device: id(args, "to_device")?.ok_or("Give a `to_device`.")?,
-        account: id(args, "account")?.ok_or("Give an `account`.")?,
+    destination(args)?.full()
+}
+
+/// Where a move takes an agent, as far as the call says.
+fn destination(args: &Map<String, Value>) -> Result<Destination, String> {
+    let device = text(args, "to_device")?.ok_or("Give a `to_device`.")?;
+    Ok(Destination {
+        device: device
+            .parse()
+            .map_or_else(|_| DeviceRef::Name(device), DeviceRef::Id),
+        account: id(args, "account")?,
         model: text(args, "model")?,
-        place: place(args)?.ok_or("Give a `workspace` or a `folder` there.")?,
-        mode: None,
+        place: place(args)?,
     })
 }
 
@@ -743,34 +794,79 @@ mod tests {
             "account": account.to_string(),
             "folder": "/work/app",
         }));
-        let to = MoveTo {
-            device: devbox,
-            account,
+        let place = AgentPlace::Folder {
+            path: "/work/app".into(),
+        };
+        let to = Destination {
+            device: DeviceRef::Id(devbox),
+            account: Some(account),
             model: None,
-            place: AgentPlace::Folder {
-                path: "/work/app".into(),
-            },
-            mode: None,
+            place: Some(place.clone()),
         };
         assert_eq!(
             call,
             Ok(Call::MoveAgent(Move {
                 request_id: "r1".into(),
                 device: None,
-                agent,
-                to,
+                agent: Some(agent),
+                to: to.clone(),
                 user_words: None,
             }))
         );
-        let refused = Tool::MoveAgent
-            .parse(&json!({
-                "request_id": "r1",
-                "agent": agent.to_string(),
-                "to_device": devbox.to_string(),
-                "account": account.to_string(),
+        assert_eq!(
+            to.clone().full(),
+            Ok(MoveTo {
+                device: devbox,
+                account,
+                model: None,
+                place,
+                mode: None,
+            })
+        );
+        // Another agent's move has to say the whole of it.
+        for (part, names) in [
+            (
+                Destination {
+                    place: None,
+                    ..to.clone()
+                },
+                "folder",
+            ),
+            (
+                Destination {
+                    account: None,
+                    ..to.clone()
+                },
+                "account",
+            ),
+            (
+                Destination {
+                    device: DeviceRef::Name("devbox".into()),
+                    ..to
+                },
+                "to_device",
+            ),
+        ] {
+            let refused = part.full().expect_err("a part is missing");
+            assert!(refused.contains(names), "{refused}");
+        }
+        // One of the caller itself may name only the device, as the user
+        // does.
+        assert_eq!(
+            Tool::MoveAgent.parse(&json!({"request_id": "r1", "to_device": "Build box"})),
+            Ok(Call::MoveAgent(Move {
+                request_id: "r1".into(),
+                device: None,
+                agent: None,
+                to: Destination {
+                    device: DeviceRef::Name("Build box".into()),
+                    account: None,
+                    model: None,
+                    place: None,
+                },
+                user_words: None,
             }))
-            .expect_err("a move needs a place");
-        assert!(refused.contains("folder"), "{refused}");
+        );
         assert_eq!(
             Tool::ListTargets.parse(&json!({"device": devbox.to_string()})),
             Ok(Call::ListTargets(Some(devbox)))

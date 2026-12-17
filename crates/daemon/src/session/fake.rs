@@ -2071,9 +2071,51 @@ pub struct FakePeers {
     home: Arc<Mutex<Option<DeviceId>>>,
     names: Arc<Mutex<HashMap<DeviceId, String>>>,
     claimed_mode: Arc<Mutex<Option<PermissionMode>>>,
+    older: Arc<std::sync::atomic::AtomicBool>,
+    faults: Arc<Mutex<Vec<(&'static str, Fault)>>>,
+    steps: Arc<Mutex<Vec<&'static str>>>,
+}
+
+/// What goes wrong with one step of a move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// The line drops before the step gets there.
+    Lost,
+    /// The step runs, and its answer never comes.
+    Silent,
+}
+
+/// A move's step by its name on the wire.
+fn step_name(step: &maxhq_protocol::agents::AgentMoveStep) -> &'static str {
+    use maxhq_protocol::agents::AgentMoveStep as Step;
+    match step {
+        Step::Targets => "targets",
+        Step::Check { .. } => "check",
+        Step::Look { .. } => "look",
+        Step::Leave { .. } => "leave",
+        Step::Arrive { .. } => "arrive",
+        Step::Settle { .. } => "settle",
+        Step::CarryOn { .. } => "carry_on",
+    }
 }
 
 impl FakePeers {
+    /// Answers as a `maxd` from before agents could move themselves: it
+    /// says nothing of its room, and refuses the step it doesn't know.
+    pub fn older(&self) {
+        self.older.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Has `fault` hit the next step named `step`.
+    pub fn fails(&self, step: &'static str, fault: Fault) {
+        lock(&self.faults).push((step, fault));
+    }
+
+    /// The steps that ran, in order.
+    pub fn steps(&self) -> Vec<&'static str> {
+        lock(&self.steps).clone()
+    }
+
     /// Answers each call with `sessions`, as sent from `home`.
     pub fn answer_with(&self, sessions: &super::Sessions, home: DeviceId) {
         *lock(&self.sessions) = Some((sessions.clone(), home));
@@ -2137,13 +2179,31 @@ impl crate::agents::PeerCalls for FakePeers {
         _device: DeviceId,
         step: maxhq_protocol::agents::AgentMoveStep,
     ) -> crate::agents::Stepped<'_> {
-        let answering = self.answering();
         let claimed = *lock(&self.claimed_mode);
+        let name = step_name(&step);
+        let fault = {
+            let mut faults = lock(&self.faults);
+            let at = faults.iter().position(|(step, _)| *step == name);
+            at.map(|at| faults.remove(at).1)
+        };
+        let answering = self.answering().filter(|_| fault != Some(Fault::Lost));
+        let older = self.older.load(std::sync::atomic::Ordering::SeqCst);
+        let steps = self.steps.clone();
         Box::pin(async move {
             let Some((sessions, home)) = answering else {
                 return Err(crate::agents::Unreachable("no line to that device".into()));
             };
+            if older && name == "carry_on" {
+                return Ok(super::refused("This maxd can't do that. Update it."));
+            }
+            lock(&steps).push(name);
             let mut outcome = sessions.peer_move(home, step).await;
+            if fault == Some(Fault::Silent) {
+                std::future::pending::<()>().await;
+            }
+            if let (ActionOutcome::Checked { check }, true) = (&mut outcome, older) {
+                check.room = None;
+            }
             if let (ActionOutcome::Departed { departure }, Some(mode)) = (&mut outcome, claimed) {
                 departure.mode = mode;
             }

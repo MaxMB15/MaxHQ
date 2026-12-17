@@ -254,6 +254,7 @@ mod tests {
                     edit: None,
                     reach: None,
                     access: None,
+                    moving: None,
                 }),
             },
             raised_at: Timestamp(1_762_600_000_000),

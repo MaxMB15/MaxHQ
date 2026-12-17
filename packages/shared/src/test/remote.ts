@@ -112,6 +112,7 @@ type RemoteCalls = Pick<
 	| "revokePermission"
 	| "grantControl"
 	| "takeBackControl"
+	| "takeBackMove"
 	| "mintKey"
 	| "listKeys"
 	| "listDeviceLinks"
@@ -257,6 +258,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	revokePermission: done,
 	grantControl: done,
 	takeBackControl: done,
+	takeBackMove: done,
 	mintKey: async (_device, _name, permission) => ({
 		status: "ok",
 		data: {

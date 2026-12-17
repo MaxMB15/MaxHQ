@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { agentToolLine, agentToolOf, type ToolNames } from "./agent-tools";
+import { applySnapshot } from "../view/replica";
+
+import { agentToolLine, agentToolOf, type ToolNames, viewNames } from "./agent-tools";
 
 const names: ToolNames = {
 	agent: (id) => ({ "agent-a": "Fix the login bug", "agent-b": "Write the notes" })[id],
@@ -46,6 +48,17 @@ describe("agentToolLine", () => {
 			names
 		);
 		expect(done?.target).toBe("Fix the login bug to Mac");
+	});
+
+	it("says an agent asked to move itself, to the device as it named it", () => {
+		const line = agentToolLine(call("move_agent", { to_device: "dev-devbox" }), names);
+		expect(line?.doing).toBe("Asking to move");
+		expect(said(line)).toBe("Asked to move to devbox");
+		const view = applySnapshot({ seq: 1, entities: [] });
+		expect(viewNames(view).device("Build box")).toBe("Build box");
+		expect(viewNames(view).device("0199a7c2-0000-7000-8000-000000000007")).toBe(
+			"Unknown device"
+		);
 	});
 
 	it("names the agent a call started and where", () => {

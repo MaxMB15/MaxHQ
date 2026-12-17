@@ -683,6 +683,7 @@ pub(super) fn access_question(ask: &AccessAsk) -> Question {
             edit: None,
             reach: None,
             access: Some(ask.clone()),
+            moving: None,
         }),
     }
 }

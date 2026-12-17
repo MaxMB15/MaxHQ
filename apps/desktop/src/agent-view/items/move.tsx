@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+// The card of a move an agent asks for, its own or another agent's: what
+// the move does, what's short on the device it goes to or stays behind,
+// what that device has for it, and Approve, Always allow and Decline, each
+// with what it does.
+
+import { useI18n } from "@maxhq/shared/i18n";
+
+import { MoveRight, TriangleAlert } from "lucide-react";
+import { Fragment, useCallback } from "react";
+
+import type { AttentionAnswer, MoveAsk, Question } from "@maxhq/shared/bindings";
+import { moveCard } from "@maxhq/shared/agent-access/move-card";
+import { useSend } from "@maxhq/shared/agent-view/answer";
+import { rowName, useRow } from "@maxhq/shared/agent-view/context";
+import { ConsentFacts } from "@/components/consent-facts";
+
+import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
+import type { ItemOf } from "./types";
+
+const ICON = <MoveRight size={15} strokeWidth={1.9} aria-hidden />;
+
+/** An open question about a move an agent asks for. */
+export const MoveCard = ({
+	item,
+	question,
+	ask,
+}: {
+	item: ItemOf<"question">;
+	question: Question;
+	ask: MoveAsk;
+}) => {
+	const { t } = useI18n();
+	const card = moveCard(ask, question);
+	const { answer } = useRow();
+	const name = rowName(useRow());
+	const send = useCallback(
+		(a: AttentionAnswer) => answer(item.attention, a),
+		[answer, item.attention]
+	);
+	const [state, submit] = useSend(send);
+	const busy = state.state === "sending";
+
+	return (
+		<WaitingCard
+			label={t("Move request")}
+			icon={ICON}
+			title={card.title}
+			name={name}
+			since={item.started_at}
+		>
+			<div className="flex flex-col gap-2.5">
+				<p className="text-[12.5px] leading-normal text-foreground select-text">
+					{card.what}
+				</p>
+				{card.wall ? (
+					<p className="text-[12.5px] leading-normal text-foreground select-text">
+						{card.wall}
+					</p>
+				) : null}
+				{card.warnings.length > 0 ? (
+					<ul className="flex flex-col gap-1">
+						{card.warnings.map((line) => (
+							<li
+								key={line}
+								className="flex items-start gap-1.5 text-[12px] text-status-busy-text select-text"
+							>
+								<TriangleAlert
+									size={13}
+									strokeWidth={2}
+									aria-hidden
+									className="mt-0.5 shrink-0"
+								/>
+								{line}
+							</li>
+						))}
+					</ul>
+				) : null}
+				{card.notes.map((line) => (
+					<p key={line} className="text-[12px] text-muted-foreground select-text">
+						{line}
+					</p>
+				))}
+				<ConsentFacts facts={card.facts} />
+			</div>
+			<div className="flex flex-col gap-1.5">
+				{card.options.map((option, index) => {
+					const Button = index === 0 ? PrimaryButton : SecondaryButton;
+					return (
+						<Fragment key={option.kind}>
+							<div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+								<Button
+									hint={false}
+									busy={busy && index === 0}
+									disabled={busy}
+									title={option.description}
+									onClick={() => submit(option.answer)}
+								>
+									{option.label}
+								</Button>
+								<span className="min-w-0 flex-1 basis-60 text-[11.5px] text-muted-foreground">
+									{option.description}
+								</span>
+							</div>
+						</Fragment>
+					);
+				})}
+			</div>
+			<SendNote state={state} name={name} />
+		</WaitingCard>
+	);
+};

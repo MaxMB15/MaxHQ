@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { i18n } from "../i18n";
+
+import type { MoveAsk, MoveRoom, Question } from "../bindings";
+
+import { MOVE_QUESTION, moveCard, moveOf } from "./move-card";
+
+const GB = 1024 ** 3;
+const ALWAYS = "Always allow this agent to move to devbox";
+
+const room = (over: Partial<MoveRoom> = {}): MoveRoom => ({
+	mem_available: 12 * GB,
+	mem_total: 32 * GB,
+	cpu_percent: 15,
+	cpu_count: 8,
+	disk_free: 120 * GB,
+	os: "linux",
+	arch: "x86_64",
+	cli: true,
+	signed_in: true,
+	project: true,
+	short: [],
+	limits: { memory_gb: 2, disk_gb: 5, cpu_percent: 90 },
+	...over,
+});
+
+const move = (over: Partial<MoveAsk> = {}): MoveAsk => ({
+	agent: "Site search",
+	itself: true,
+	from: "Mac",
+	to: "devbox",
+	vendor: "claude",
+	account: "Work",
+	model: "Opus",
+	place: "/work/app",
+	mode: "auto",
+	follow: 0,
+	room: room(),
+	always: ALWAYS,
+	...over,
+});
+
+const question = (ask: MoveAsk, labels: readonly string[]): Question => ({
+	id: MOVE_QUESTION,
+	header: null,
+	text: "",
+	options: labels.map((label) => ({ label, description: null })),
+	multi: false,
+	other: false,
+	secret: false,
+	consent: {
+		title: "",
+		risk: "",
+		changes: [],
+		facts: [],
+		rows: [],
+		remember: null,
+		moving: ask,
+	},
+});
+
+const card = (ask: MoveAsk, labels: readonly string[] = ["Approve", ALWAYS, "Decline"]) =>
+	moveCard(ask, question(ask, labels));
+
+const facts = (ask: MoveAsk) =>
+	Object.fromEntries(card(ask).facts.map((fact) => [fact.label, fact.value]));
+
+afterEach(() => {
+	void i18n.changeLanguage("en");
+});
+
+describe("moveCard", () => {
+	it("words an agent's own move, what the device has, and each answer", () => {
+		const shown = card(move());
+		expect(shown.title).toBe("Site search wants to move to devbox");
+		expect(shown.what).toContain("a new agent carries on with the task on devbox");
+		expect(shown.warnings).toEqual([]);
+		expect(shown.wall).toBeNull();
+		expect(facts(move())).toMatchObject({
+			Memory: "12 GB free of 32 GB",
+			CPU: "8 CPUs, 15% busy",
+			Disk: "120 GB free",
+			System: "Linux, x86-64",
+			CLI: "Claude, signed in",
+			Project: "In that folder",
+			"Permission mode": "Auto",
+		});
+		expect(shown.options.map((o) => [o.kind, o.label, o.gated])).toEqual([
+			["approve", "Approve", false],
+			["always", ALWAYS, true],
+			["decline", "Decline", false],
+		]);
+		// It answers with maxd's own label, whatever the language.
+		void i18n.changeLanguage("nl");
+		expect(card(move()).options[1]).toMatchObject({
+			label: "Deze agent altijd naar devbox laten verhuizen",
+			answer: { type: "questions", answers: [{ id: MOVE_QUESTION, values: [ALWAYS] }] },
+		});
+	});
+
+	it("warns for each thing that's short and for work that stays behind", () => {
+		const tight = room({
+			mem_available: 1.5 * GB,
+			cpu_percent: 97,
+			disk_free: 3 * GB,
+			project: false,
+			short: ["memory", "cpu", "disk", "project"],
+		});
+		expect(card(move({ room: tight, unsaved: true })).warnings).toEqual([
+			"Its folder has changes that aren't committed or commits that aren't pushed. They stay on Mac.",
+			"devbox has 1.5 GB of memory free, under the 2 GB it wants left.",
+			"devbox's CPUs are 97% busy, over the 90% it allows.",
+			"devbox has 3 GB of disk free there, under the 5 GB it wants left.",
+			"The agent's project isn't in that folder on devbox.",
+		]);
+	});
+
+	it("never calls what nobody checked fine", () => {
+		const old = move({ room: undefined, always: undefined });
+		expect(facts(old)["Room there"]).toBe("Not checked");
+		expect(card(old).notes[0]).toContain("nothing there was checked");
+		const unknown = move({
+			room: room({ cpu_percent: null, disk_free: null, cli: null, signed_in: null }),
+		});
+		expect(facts(unknown)).toMatchObject({
+			CPU: "8 CPUs, load not checked",
+			Disk: "Not checked",
+			CLI: "Not checked",
+		});
+		expect(facts(move({ room: room({ signed_in: null }) })).CLI).toBe(
+			"Claude, sign-in not checked"
+		);
+	});
+
+	it("says which container a move crosses, and gates a mode that acts alone", () => {
+		expect(card(move({ enters: "mhq-app" })).wall).toContain("into the container mhq-app");
+		expect(card(move({ leaves: "mhq-app" })).wall).toContain("leaves the container mhq-app");
+		const other = move({
+			itself: false,
+			mode: "ask",
+			higher: "full_access",
+			always: undefined,
+			follow: 2,
+		});
+		const shown = card(other, ["Approve", "Approve in Full access", "Decline"]);
+		expect(shown.title).toBe("Move Site search to devbox?");
+		expect(shown.options[1]).toMatchObject({
+			kind: "higher",
+			label: "Approve in Full access",
+			gated: true,
+		});
+		expect(shown.notes).toEqual([
+			"It runs in Ask first there, the lower of its mode now and devbox's default, unless you pick Full access.",
+			"2 automations will follow it.",
+		]);
+	});
+
+	it("knows its own question only", () => {
+		const ask = move();
+		expect(moveOf(question(ask, []))).toBe(ask);
+		expect(moveOf({ ...question(ask, []), id: "agent-reach" })).toBeNull();
+	});
+});
