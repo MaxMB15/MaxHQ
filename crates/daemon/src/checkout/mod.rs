@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use maxhq_core::secret_names;
+use maxhq_protocol::rewind::RewindUnderWay;
 use maxhq_transfer::beneath::{FileType, Stamp};
 use serde::{Deserialize, Serialize};
 
@@ -134,6 +135,18 @@ pub(crate) struct Checkout {
     repository: PathBuf,
 }
 
+/// What git keeps in a checkout while it's in the middle of something. A
+/// rebase picks commits too, so it comes first.
+const UNDER_WAY: &[(&str, RewindUnderWay)] = &[
+    ("rebase-merge", RewindUnderWay::Rebase),
+    ("rebase-apply", RewindUnderWay::Rebase),
+    ("MERGE_HEAD", RewindUnderWay::Merge),
+    ("REVERT_HEAD", RewindUnderWay::Revert),
+    ("CHERRY_PICK_HEAD", RewindUnderWay::CherryPick),
+    // Between two commits of a longer cherry-pick or revert.
+    ("sequencer", RewindUnderWay::CherryPick),
+];
+
 /// Why there's no checkout to look at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NotOpen {
@@ -192,6 +205,24 @@ impl Checkout {
             branch: maxhq_core::git::head_branch(&self.root),
             commit: self.git.commit("HEAD")?,
         })
+    }
+
+    /// What git is in the middle of here, if anything.
+    pub(crate) fn under_way(&self) -> Result<Option<RewindUnderWay>, String> {
+        let names: Vec<&str> = UNDER_WAY.iter().map(|(name, _)| *name).collect();
+        let found = (self.git.own_paths(&names)?.into_iter())
+            .zip(UNDER_WAY)
+            .find(|(path, _)| path.symlink_metadata().is_ok());
+        if let Some((_, (_, what))) = found {
+            return Ok(Some(*what));
+        }
+        let conflict = !self.git.unmerged()?.is_empty();
+        Ok(conflict.then_some(RewindUnderWay::Conflict))
+    }
+
+    /// Whether the commit `commit` comes after `before`, or is the same.
+    pub(crate) fn comes_after(&self, commit: &str, before: &str) -> Result<bool, String> {
+        self.git.comes_after(commit, before)
     }
 
     /// Its files, to look at and read.

@@ -46,6 +46,13 @@ impl RelPath {
         (parts, name)
     }
 
+    /// The folders it's in, the outermost first.
+    pub(crate) fn above(&self) -> impl Iterator<Item = Self> {
+        let ends = self.0.iter().enumerate();
+        ends.filter(|(_, byte)| **byte == b'/')
+            .map(|(end, _)| Self(self.0[..end].into()))
+    }
+
     /// The path as text, with a stand-in for what isn't UTF-8.
     pub(crate) fn shown(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(&self.0)
@@ -145,6 +152,12 @@ mod tests {
             (folders, name.to_vec())
         };
         assert_eq!(split("a"), (Vec::new(), b"a".to_vec()));
+        let above = |path: &str| -> Vec<String> {
+            let path = RelPath::new(path.as_bytes()).unwrap();
+            path.above().map(|one| one.shown().into_owned()).collect()
+        };
+        assert_eq!(above("a/b/c"), ["a", "a/b"]);
+        assert!(above("a").is_empty());
         assert_eq!(
             split("a/b/c"),
             (vec![b"a".to_vec(), b"b".to_vec()], b"c".to_vec())

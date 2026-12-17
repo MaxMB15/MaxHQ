@@ -3385,6 +3385,7 @@ pub(crate) mod tests {
                             session: RewindSession::Copy,
                             asks_again: false,
                             stays: RewindStays::default(),
+                            files: None,
                         }),
                     }),
                     false,

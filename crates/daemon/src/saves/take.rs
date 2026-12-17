@@ -36,16 +36,22 @@ pub(super) const MAX_FILE: u64 = 32 * 1024 * 1024;
 const BATCH: usize = 48 * 1024 * 1024;
 
 impl Saves {
+    /// The checkout around `cwd`, to look at until `until`. This blocks, as
+    /// everything that looks at it does.
+    pub(crate) fn open(&self, cwd: &Path, until: Instant) -> Result<Checkout, NotSaved> {
+        let agreed = |token: &str| trust_key(cwd).is_some_and(|key| self.agreed(&key, token));
+        Checkout::open(cwd, agreed, until).map_err(|why| match why {
+            NotOpen::NoCheckout => NotSaved::NoCheckout,
+            NotOpen::NeedsYes(_) => NotSaved::NeedsYes,
+            NotOpen::Failed(reason) => NotSaved::Failed { reason },
+        })
+    }
+
     /// Saves the files of the checkout around `cwd`. This blocks.
     pub(super) fn take(&self, cwd: &Path, limits: Limits) -> Result<Save, NotSaved> {
         let until = Instant::now() + LONGEST;
         let era = self.era();
-        let agreed = |token: &str| trust_key(cwd).is_some_and(|key| self.agreed(&key, token));
-        let checkout = Checkout::open(cwd, agreed, until).map_err(|why| match why {
-            NotOpen::NoCheckout => NotSaved::NoCheckout,
-            NotOpen::NeedsYes(_) => NotSaved::NeedsYes,
-            NotOpen::Failed(reason) => NotSaved::Failed { reason },
-        })?;
+        let checkout = self.open(cwd, until)?;
         let name = store_name(checkout.repository());
         let store_lock = self.store_lock(&name);
         let checkout_lock = self.checkout_lock(checkout.root());

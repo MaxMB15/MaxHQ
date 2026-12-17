@@ -4021,6 +4021,11 @@ pub const MOVE_SELF_SINCE: u32 = 103;
 /// and says the device needs an update.
 pub const REWIND_SINCE: u32 = 105;
 
+/// The first protocol whose `maxd` puts an agent's files back along with its
+/// conversation, and says which ones in
+/// [`crate::rewind::RewindPlan::files`].
+pub const REWIND_FILES_SINCE: u32 = 106;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5949,7 +5954,11 @@ mod tests {
 
     #[test]
     fn reading_a_rewind_survives_a_round_trip_and_needs_its_protocol() {
-        use crate::rewind::{RewindPlan, RewindSession, RewindStays};
+        use crate::rewind::{
+            RewindAgentName, RewindBy, RewindChange, RewindFile, RewindFileList, RewindFiles,
+            RewindFilesStay, RewindPlan, RewindSession, RewindStays, RewindUnsaved,
+            RewindUnsavedList, RewindUnsavedWhy,
+        };
 
         let read = ClientMessage::ReadRewind {
             key: key(),
@@ -5984,21 +5993,68 @@ mod tests {
 
         let mut stays = RewindStays::default();
         (stays.commits).add(&ItemId("claude:toolu_1".into()), "1a2b3c4 Fix it".into());
-        let found = round_trip(&ActionOutcome::Rewind {
-            plan: Box::new(RewindPlan {
-                text: "Fix it".into(),
-                refs: Vec::new(),
-                attachments: Vec::new(),
-                replies: 3,
-                messages: 2,
-                session: RewindSession::Copy,
-                asks_again: true,
-                stays,
-            }),
+        let mut plan = RewindPlan {
+            text: "Fix it".into(),
+            refs: Vec::new(),
+            attachments: Vec::new(),
+            replies: 3,
+            messages: 2,
+            session: RewindSession::Copy,
+            asks_again: true,
+            stays,
+            files: None,
+        };
+        let found = |plan: &RewindPlan| {
+            let plan = Box::new(plan.clone());
+            round_trip(&ActionOutcome::Rewind { plan })
+        };
+        let old = found(&plan);
+        assert_eq!(old["status"], "rewind");
+        assert_eq!(old["plan"]["session"], "copy");
+        assert_eq!(old["plan"]["stays"]["commits"]["count"], 1);
+        assert_eq!(old["plan"].get("files"), None);
+
+        let file = |id, by| RewindFile {
+            id,
+            path: format!("src/{id}.rs"),
+            change: RewindChange::Change,
+            by,
+            edited: true,
+        };
+        let others = RewindBy::Others {
+            agents: vec![RewindAgentName {
+                agent: agent(),
+                title: Some("Docs".into()),
+            }],
+        };
+        plan.files = Some(RewindFiles::Changed {
+            list: "0199a7c2".into(),
+            back: RewindFileList {
+                count: 900,
+                files: vec![file(0, RewindBy::Turns)],
+            },
+            ask: RewindFileList {
+                count: 1,
+                files: vec![file(7, others)],
+            },
+            unsaved: RewindUnsavedList {
+                count: 1,
+                files: vec![RewindUnsaved {
+                    path: ".env".into(),
+                    why: RewindUnsavedWhy::Secret,
+                }],
+            },
         });
-        assert_eq!(found["status"], "rewind");
-        assert_eq!(found["plan"]["session"], "copy");
-        assert_eq!(found["plan"]["stays"]["commits"]["count"], 1);
+        let files = &found(&plan)["plan"]["files"];
+        assert_eq!(files["kind"], "changed");
+        assert_eq!(files["back"]["count"], 900);
+        assert_eq!(files["ask"]["files"][0]["by"]["who"], "others");
+        plan.files = Some(RewindFiles::Stay {
+            why: RewindFilesStay::TooMany {
+                files: Some(90_000),
+            },
+        });
+        assert_eq!(found(&plan)["plan"]["files"]["why"]["kind"], "too_many");
     }
 
     #[test]

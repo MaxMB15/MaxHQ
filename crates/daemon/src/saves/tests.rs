@@ -10,6 +10,8 @@ use std::fs;
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::timeline::TurnId;
 
+mod trace;
+
 use super::known::Known;
 use super::object::{ObjectKind, Pack};
 use super::store::{Missing, Store};

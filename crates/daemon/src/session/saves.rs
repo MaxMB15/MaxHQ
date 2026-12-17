@@ -29,6 +29,7 @@ use maxhq_protocol::ids::{AgentId, IdempotencyKey, WorkspaceId};
 use maxhq_protocol::model::{Activity, Agent};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{Delivery, ItemBody, TimelineEvent, TimelineItem, TurnId};
+use tokio::sync::oneshot;
 use tracing::warn;
 
 use super::held::{is_busy, Target};
@@ -85,6 +86,8 @@ pub(super) struct TurnFiles {
     plain: HashMap<PathBuf, Instant>,
     /// Counts the saves asked for.
     asked: u64,
+    /// Who waits for the saves of an agent's turns to be in.
+    landing: Vec<(AgentId, oneshot::Sender<()>)>,
 }
 
 /// A message held back.
@@ -157,6 +160,7 @@ impl TurnFiles {
             slow: HashSet::new(),
             plain: HashMap::new(),
             asked: 0,
+            landing: Vec::new(),
         }
     }
 
@@ -168,6 +172,26 @@ impl TurnFiles {
     /// Whether a message to `lead` waits for a save, so its CLI has to stay.
     pub(super) fn holds_back(&self, lead: AgentId) -> bool {
         self.back.contains_key(&Who::Agent(lead))
+    }
+
+    /// Says when the saves of every turn of `agent` are in, or none when
+    /// they are already.
+    pub(super) fn landed(&mut self, agent: AgentId) -> Option<oneshot::Receiver<()>> {
+        self.turns.iter().find(|turn| turn.agent == agent)?;
+        let (tell, landed) = oneshot::channel();
+        self.landing.push((agent, tell));
+        Some(landed)
+    }
+
+    /// Tells those who wait for an agent's saves that they're in.
+    fn tell_landed(&mut self) {
+        let turns = &self.turns;
+        let in_now = (self.landing).extract_if(.., |(agent, _)| {
+            turns.iter().all(|turn| turn.agent != *agent)
+        });
+        for (_, tell) in in_now {
+            let _ = tell.send(());
+        }
     }
 
     /// The turn of `agent` that runs.
@@ -257,7 +281,7 @@ impl Manager {
 
     /// How much to save of a checkout in `workspace`, or none for nothing.
     #[allow(clippy::unnecessary_wraps)]
-    fn saves_limits(&self, _workspace: WorkspaceId) -> Option<Limits> {
+    pub(super) fn saves_limits(&self, _workspace: WorkspaceId) -> Option<Limits> {
         Some(Limits {
             files: saves::MOST_FILES,
             bytes: saves::MOST_BYTES,
@@ -426,6 +450,7 @@ impl Manager {
                     files.slow.remove(&cwd);
                 }
                 self.save_landed(asked, result);
+                self.files_saved.tell_landed();
             }
             Later::Others {
                 agent,
@@ -749,7 +774,7 @@ impl Manager {
     }
 
     /// The folder an agent works in, when it's on this device itself.
-    fn folder_here(&self, agent: &Agent) -> Option<PathBuf> {
+    pub(super) fn folder_here(&self, agent: &Agent) -> Option<PathBuf> {
         match self.checkout(agent)? {
             Checkout::Folder(folder) => Some(folder),
             Checkout::Container { .. } => None,
@@ -789,6 +814,7 @@ impl Manager {
         self.send_on(Who::Agent(lead));
         self.files_saved.ready.remove(&Who::Agent(lead));
         self.files_saved.turns.retain(|turn| turn.agent != lead);
+        self.files_saved.tell_landed();
         self.files_saved.ended.remove(&lead);
     }
 
@@ -831,7 +857,7 @@ impl Turn {
 
 /// The top folder of the checkout around `folder`, with no links in its
 /// path.
-fn top_of(folder: &Path) -> Option<PathBuf> {
+pub(super) fn top_of(folder: &Path) -> Option<PathBuf> {
     let checkout = maxhq_core::git::find_checkout(folder)?;
     checkout.root.canonicalize().ok()
 }

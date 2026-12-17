@@ -84,7 +84,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 105 as const;
+export const PROTOCOL_VERSION = 106 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -13462,6 +13462,39 @@ export type ReviewVerdict =
 /**  Was dismissed. */
 "dismissed";
 
+/**  An agent that worked in the same checkout. */
+export type RewindAgentName = {
+	/**  The agent. */
+	agent: AgentId,
+	/**  Its title, or none when it's gone. */
+	title: string | null,
+};
+
+/**  Who changed a file since a message. */
+export type RewindBy = 
+/**  Only the agent's turns did. */
+{ who: "turns" } | 
+/**  It changed between the agent's turns or after the last one too. */
+{ who: "since" } | 
+/**  It changed in a turn while these agents worked there too. */
+{ who: "others"; 
+/**  The other agents. */
+agents: RewindAgentName[] } | 
+/**
+ *  Nobody can tell, since the files around a turn weren't saved, or not
+ *  in time.
+ */
+{ who: "unknown" };
+
+/**  What going back does to a file. */
+export type RewindChange = 
+/**  It gets its old contents again. */
+"change" | 
+/**  It's gone and comes back. */
+"make" | 
+/**  It's new and goes. */
+"remove";
+
 /**
  *  How many of each thing stayed when an agent went back, as
  *  [`RewindStays`] lists them.
@@ -13486,6 +13519,122 @@ export type RewindCounts = {
 	/**  Files it edited outside its folder. */
 	outside: number,
 };
+
+/**  A file that isn't as it was before the message. */
+export type RewindFile = {
+	/**
+	 *  Its number in the lists. Two names that aren't Unicode can look the
+	 *  same.
+	 */
+	id: number,
+	/**  Its path from the checkout's top folder, with `/` between the parts. */
+	path: string,
+	/**  What going back does to it. */
+	change: RewindChange,
+	/**  Who changed it since. */
+	by: RewindBy,
+	/**
+	 *  Whether one of the agent's edits names it. A file none does was
+	 *  changed by a command, or by you during a turn.
+	 */
+	edited: boolean,
+};
+
+/**  Files that can go back: how many, and the first [`MAX_LISTED`] by path. */
+export type RewindFileList = {
+	/**  How many there are. */
+	count: number,
+	/**  Each. */
+	files: RewindFile[],
+};
+
+/**
+ *  What going back does to the files in the agent's checkout. Since
+ *  [`crate::message::REWIND_FILES_SINCE`].
+ */
+export type RewindFiles = 
+/**  They all stay as they are, and why. */
+{ kind: "stay"; 
+/**  Why. */
+why: RewindFilesStay } | 
+/**
+ *  These aren't as they were before the message. None of the lists has
+ *  any when they all are.
+ */
+{ kind: "changed"; 
+/**  Names these lists, for as long as `maxd` keeps them. */
+list: string; 
+/**
+ *  The ones that go back at first: only the agent's own turns
+ *  changed them.
+ */
+back: RewindFileList; 
+/**
+ *  The ones that stay at first, since they may hold someone else's
+ *  work. Each can go back when you say so.
+ */
+ask: RewindFileList; 
+/**
+ *  The ones that stay whatever you say, since MaxHQ never saved
+ *  them, as far as a turn that goes changed them.
+ */
+unsaved: RewindUnsavedList };
+
+/**  Why none of an agent's files can go back. */
+export type RewindFilesStay = 
+/**  The agent works in a container, whose files aren't saved yet. */
+{ kind: "container" } | 
+/**  Its folder isn't in a git checkout. */
+{ kind: "no_checkout" } | 
+/**  Saving files is off. */
+{ kind: "off" } | 
+/**
+ *  The repository's git settings wait for your yes, which looking at
+ *  its changes asks for.
+ */
+{ kind: "needs_yes" } | 
+/**
+ *  There's no save from just before the message: it's from before MaxHQ
+ *  saved files here, or the save was old or deleted.
+ */
+{ kind: "no_save" } | 
+/**  The files are still being saved. */
+{ kind: "saving" } | 
+/**  The checkout has more files than the device saves. */
+{ kind: "too_many"; 
+/**  How many, when they could be counted. */
+files: number | null } | 
+/**  Its files take more than the device may keep. */
+{ kind: "no_room" } | 
+/**  The device's disk is almost full. */
+{ kind: "disk_full" } | 
+/**  The save is there, but part of it is missing or was changed. */
+{ kind: "damaged" } | 
+/**  Other agents work in the same checkout. */
+{ kind: "working"; 
+/**  Which ones. */
+agents: RewindAgentName[] } | 
+/**  Git is in the middle of something there. */
+{ kind: "under_way"; 
+/**  What. */
+what: RewindUnderWay } | 
+/**
+ *  The checkout is on another branch than it was. None stands for no
+ *  branch.
+ */
+{ kind: "branch"; 
+/**  The branch then. */
+then: string | null; 
+/**  The branch now. */
+now: string | null } | 
+/**  The agent works in another checkout than it did then. */
+{ kind: "elsewhere"; 
+/**  The checkout's folder then. */
+folder: string } | 
+/**  Something went wrong. */
+{ kind: "failed"; 
+/**  What. */
+reason: string };
 
 /**  One thing an agent did. */
 export type RewindItem = {
@@ -13534,6 +13683,12 @@ export type RewindPlan = {
 	asks_again: boolean,
 	/**  What already happened and stays as it is. */
 	stays: RewindStays,
+	/**
+	 *  What it does to the files in the agent's checkout, or none from a
+	 *  `maxd` that can't put them back. Since
+	 *  [`crate::message::REWIND_FILES_SINCE`].
+	 */
+	files?: RewindFiles | null,
 };
 
 /**
@@ -13578,9 +13733,16 @@ export type RewindStays = {
 	tools: RewindList,
 	/**  The sub-agents it ran, whose own work isn't in the other lists. */
 	subagents: RewindList,
-	/**  The files it edited in its folder, by path, each once. */
+	/**
+	 *  The files it edited in its folder, by path, each once. Those that
+	 *  [`RewindPlan::files`] puts back at first aren't among them, and
+	 *  neither are those that are as they were.
+	 */
 	files: RewindList,
-	/**  The files it edited outside its folder, by path, each once. */
+	/**
+	 *  The files it edited outside its folder, by path, each once, with the
+	 *  same left out.
+	 */
 	outside: RewindList,
 	/**  What it started that still runs, or none when nothing does. */
 	running?: AgentRunning | null,
@@ -13590,6 +13752,53 @@ export type RewindStays = {
 	 */
 	running_stops: boolean,
 };
+
+/**  What git is in the middle of in a checkout. */
+export type RewindUnderWay = 
+/**  A merge. */
+"merge" | 
+/**  A rebase, or patches from mail. */
+"rebase" | 
+/**  A cherry-pick. */
+"cherry_pick" | 
+/**  A revert. */
+"revert" | 
+/**  None of these, but files are in conflict. */
+"conflict";
+
+/**  A file that was never saved, so it can't go back. */
+export type RewindUnsaved = {
+	/**  Its path from the checkout's top folder, with `/` between the parts. */
+	path: string,
+	/**  Why it wasn't saved. */
+	why: RewindUnsavedWhy,
+};
+
+/**
+ *  Files that were never saved: how many, and the first [`MAX_LISTED`] by
+ *  path.
+ */
+export type RewindUnsavedList = {
+	/**  How many there are. */
+	count: number,
+	/**  Each. */
+	files: RewindUnsaved[],
+};
+
+/**  Why a file isn't saved. */
+export type RewindUnsavedWhy = 
+/**  It looks like it holds a secret. */
+"secret" | 
+/**  It's too large. */
+"too_large" | 
+/**  It's in a submodule or another repository. */
+"repository" | 
+/**  Git ignores it. */
+"ignored" | 
+/**  The disk wouldn't let it be read. */
+"unreadable" | 
+/**  It kept changing while it was read. */
+"changing";
 
 /**  How a client reaches a device. */
 export type Route = 

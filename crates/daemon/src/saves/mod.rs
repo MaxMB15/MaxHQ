@@ -24,11 +24,13 @@ mod compare;
 mod keep;
 mod known;
 mod object;
+mod refuse;
 mod rows;
 mod store;
 mod take;
 #[cfg(test)]
 mod tests;
+mod whose;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -42,16 +44,19 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tokio::sync::{oneshot, Semaphore};
 use tracing::warn;
 
-use crate::changes::{git::Git, waits_for_yes, READ_WITHIN};
+use crate::changes::{git::Git, waits_for_yes};
 use crate::checkout::Head;
 use crate::db::Db;
 
-#[allow(unused_imports)] // Putting files back reads these.
+pub(crate) use crate::changes::READ_WITHIN;
+#[allow(unused_imports)] // The settings and tests read these.
 pub(crate) use compare::{Differs, SavedFile, Side, Unreadable};
 #[allow(unused_imports)] // The settings read it.
 pub(crate) use keep::Space;
 pub(crate) use object::Id;
+pub(crate) use refuse::may_change;
 pub(crate) use rows::TurnSaves;
+pub(crate) use whose::{Past, Whose};
 
 /// The folder in the data folder that holds the stores.
 pub(crate) const DIR: &str = "saves";

@@ -12,7 +12,9 @@
 use std::collections::{HashMap, HashSet};
 
 use maxhq_protocol::rewind::{RewindList, RewindSession, RewindStays};
-use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, TimelineItem, TurnId};
+use maxhq_protocol::timeline::{
+    Delivery, FileOp, ItemBody, ItemId, ItemStatus, TimelineItem, TurnId,
+};
 
 use crate::excerpt::one_line;
 use crate::tools::{Tool, SERVER};
@@ -290,12 +292,58 @@ pub enum Edited {
     Outside(String),
 }
 
+/// A file the agent's edit tools changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditedFile {
+    /// The first edit that names it.
+    pub item: ItemId,
+    /// Where it is.
+    pub place: Edited,
+    /// Whether that edit made it, so it wasn't there before.
+    pub made: bool,
+}
+
+/// The files the agent's edit tools changed in `gone`, each once, in the
+/// order they were first edited.
+pub fn edited(gone: &[TimelineItem], place: impl Fn(&str) -> Edited) -> Vec<EditedFile> {
+    let mut seen: HashSet<Edited> = HashSet::new();
+    let mut files = Vec::new();
+    for item in gone {
+        let ItemBody::FileChange { changes } = &item.body else {
+            continue;
+        };
+        if item.status != ItemStatus::Completed {
+            continue;
+        }
+        for change in changes {
+            let old = change.old_path.iter().map(|path| (path, false));
+            let made = matches!(change.op, FileOp::Add | FileOp::Rename);
+            for (path, made) in old.chain([(&change.path, made)]) {
+                if path.is_empty() {
+                    continue;
+                }
+                let place = place(path);
+                if seen.insert(place.clone()) {
+                    files.push(EditedFile {
+                        item: item.id.clone(),
+                        place,
+                        made,
+                    });
+                }
+            }
+        }
+    }
+    files
+}
+
 /// What the agent did in `gone`, the items that go, that stays as it is.
 /// `place` says where a file is by the path an edit names. What still runs
 /// isn't in the timeline, so that's left for the caller.
 pub fn stays(gone: &[TimelineItem], place: impl Fn(&str) -> Edited) -> RewindStays {
     let mut stays = RewindStays::default();
-    let mut seen: HashSet<Edited> = HashSet::new();
+    for file in edited(gone, place) {
+        add_edited(&mut stays, file);
+    }
     for item in gone.iter().filter(|item| ran(item)) {
         match &item.body {
             // What stayed the last time it went back is still there, though
@@ -309,21 +357,6 @@ pub fn stays(gone: &[TimelineItem], place: impl Fn(&str) -> Edited) -> RewindSta
             } => {
                 stays.commands.add(&item.id, one_line(command, MAX_LINE));
                 git(&mut stays, item, command, *exit_code, output);
-            }
-            ItemBody::FileChange { changes } if item.status == ItemStatus::Completed => {
-                let paths = changes
-                    .iter()
-                    .flat_map(|change| change.old_path.iter().chain([&change.path]));
-                for path in paths.filter(|path| !path.is_empty()) {
-                    let edited = place(path);
-                    if !seen.insert(edited.clone()) {
-                        continue;
-                    }
-                    match edited {
-                        Edited::Inside(path) => stays.files.add(&item.id, path),
-                        Edited::Outside(path) => stays.outside.add(&item.id, path),
-                    }
-                }
             }
             ItemBody::Subagent { description, .. } => {
                 stays
@@ -366,6 +399,14 @@ pub fn stays(gone: &[TimelineItem], place: impl Fn(&str) -> Edited) -> RewindSta
         }
     }
     stays
+}
+
+/// Adds a file the agent edited.
+pub fn add_edited(stays: &mut RewindStays, file: EditedFile) {
+    match file.place {
+        Edited::Inside(path) => stays.files.add(&file.item, path),
+        Edited::Outside(path) => stays.outside.add(&file.item, path),
+    }
 }
 
 /// Adds what a command did with git, and the pull requests it opened.
@@ -797,6 +838,18 @@ mod tests {
         });
         assert_eq!(texts(&stays.files), ["x", "old", "new"]);
         assert_eq!(texts(&stays.outside), ["/etc/hosts"]);
+
+        let mut added = edit("in/y", None);
+        added.op = FileOp::Add;
+        let items = [
+            change("add", vec![added, edit("in/x", None)]),
+            change("again", vec![edit("in/y", None)]),
+        ];
+        let made: Vec<bool> = edited(&items, |path| Edited::Inside(path.into()))
+            .into_iter()
+            .map(|file| file.made)
+            .collect();
+        assert_eq!(made, [true, false], "the first edit tells");
     }
 
     #[test]

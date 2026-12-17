@@ -93,6 +93,7 @@ mod reach;
 mod renames;
 mod restarts;
 mod rewind;
+mod rewind_files;
 mod running;
 mod saves;
 mod status_tools;

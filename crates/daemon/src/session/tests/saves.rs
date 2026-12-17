@@ -31,7 +31,7 @@ fn opening(agent: AgentId, name: &str) -> (AgentId, TimelineEvent) {
 
 impl Harness {
     /// A harness whose folder is a repository with one commit.
-    fn saving() -> Self {
+    pub(super) fn saving() -> Self {
         let h = Self::new();
         git_in(&h.folder, &["init", "-q", "-b", "main"]);
         h.write("a.txt", "one\n");
@@ -40,7 +40,7 @@ impl Harness {
         h
     }
 
-    fn write(&self, path: &str, text: &str) {
+    pub(super) fn write(&self, path: &str, text: &str) {
         fs::write(self.folder.join(path), text).unwrap();
     }
 
@@ -58,7 +58,7 @@ impl Harness {
     }
 
     /// The CLI starts `turn` with your message.
-    async fn begins(&self, session: SessionId, agent: AgentId, name: &str) {
+    pub(super) async fn begins(&self, session: SessionId, agent: AgentId, name: &str) {
         let say = Say {
             agents: vec![self.reported(agent, Activity::Busy)],
             timeline: vec![opening(agent, name)],
@@ -69,7 +69,7 @@ impl Harness {
     }
 
     /// The turn that runs ends.
-    async fn ends(&self, session: SessionId, agent: AgentId) {
+    pub(super) async fn ends(&self, session: SessionId, agent: AgentId) {
         let say = Say {
             agents: vec![self.reported(agent, Activity::Idle)],
             turn: Some(false),
@@ -78,12 +78,12 @@ impl Harness {
         self.say(session, &say).await;
     }
 
-    fn saves_of(&self, agent: AgentId, name: &str) -> Option<TurnSaves> {
+    pub(super) fn saves_of(&self, agent: AgentId, name: &str) -> Option<TurnSaves> {
         self.db.turn_saves(agent, &turn(name)).unwrap()
     }
 
     /// The saves of a turn once both are in.
-    async fn both(&self, agent: AgentId, name: &str) -> (TurnSaves, Save, Save) {
+    pub(super) async fn both(&self, agent: AgentId, name: &str) -> (TurnSaves, Save, Save) {
         let there = || {
             self.saves_of(agent, name)
                 .is_some_and(|saves| saves.before.is_some() && saves.after.is_some())

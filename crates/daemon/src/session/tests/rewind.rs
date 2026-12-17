@@ -10,13 +10,13 @@ use maxhq_protocol::timeline::{FileEdit, FileOp, TurnId};
 use super::fork::{asked, of, two_turns};
 use super::*;
 
-fn read(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+pub(super) fn read(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
     let turn = TurnId(turn.to_owned());
     move |key| ClientMessage::ReadRewind { key, agent, turn }
 }
 
 /// What going back would do.
-fn plan(outcome: ActionOutcome) -> RewindPlan {
+pub(super) fn plan(outcome: ActionOutcome) -> RewindPlan {
     match outcome {
         ActionOutcome::Rewind { plan } => *plan,
         other => panic!("expected a plan, got {other:?}"),
@@ -24,7 +24,7 @@ fn plan(outcome: ActionOutcome) -> RewindPlan {
 }
 
 /// An edit to the file at `path`.
-fn edit(agent: AgentId, id: &str, path: &str) -> TimelineItem {
+pub(super) fn edit(agent: AgentId, id: &str, path: &str) -> TimelineItem {
     let change = FileEdit {
         path: path.into(),
         old_path: None,

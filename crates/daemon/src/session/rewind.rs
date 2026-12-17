@@ -294,7 +294,7 @@ impl Manager {
     /// Reads what taking `agent` back to just before the message that
     /// started `turn` would do, off the loop.
     pub(super) fn read_rewind(
-        &self,
+        &mut self,
         key: IdempotencyKey,
         agent: AgentId,
         turn: TurnId,
@@ -318,17 +318,20 @@ impl Manager {
         let running = self.view(agent).and_then(|agent| agent.running);
         let running = running.filter(|running| running.count > 0);
         let own = held.own_process();
+        let files = self.files_ask(agent, held, &turn);
+        let landed = self.files_saved.landed(agent);
         let (vendors, places) = (self.vendors.clone(), self.places.clone());
         let bytes = self.limits.disk;
         let tx = self.tx.clone();
         tokio::spawn(async move {
             let result = async {
                 let reading = (vendors.clone(), places.clone());
-                let mut plan = blocking(move || {
+                let (mut plan, gone, place) = blocking(move || {
                     let (vendors, places) = reading;
-                    let items = load(Items::Held(items), &*vendors, &*places, agent, bytes)?;
+                    let mut items = load(Items::Held(items), &*vendors, &*places, agent, bytes)?;
                     let point = rewind::point(&items, &turn, can_copy(vendor))?;
-                    Ok(plan(&items, &point, &place))
+                    let plan = plan(&items, &point, &place);
+                    Ok((plan, items.split_off(point.at), place))
                 })
                 .await?;
                 if plan.session == RewindSession::Copy {
@@ -343,6 +346,9 @@ impl Manager {
                 plan.asks_again = asks_again && plan.session == RewindSession::Copy;
                 plan.stays.running_stops = own && running.is_some();
                 plan.stays.running = running;
+                let mut files = files.read(landed, gone, place).await;
+                files.narrow(&mut plan.stays);
+                plan.files = Some(files.files);
                 Ok(Box::new(plan))
             }
             .await;
@@ -999,13 +1005,14 @@ fn plan(items: &[TimelineItem], point: &Point, place: &Place) -> RewindPlan {
         session: point.session,
         asks_again: false,
         stays: rewind::stays(gone, edited),
+        files: None,
     }
 }
 
 /// Tells where a file is by the path an edit names, without looking at the
 /// disk for the file: in the folder of the agent that runs at `place`, or
 /// elsewhere. A container's paths are its own.
-fn edited(place: &Place) -> impl Fn(&str) -> Edited {
+pub(super) fn edited(place: &Place) -> impl Fn(&str) -> Edited {
     let cwd = place.cwd.clone();
     let guest = matches!(place.host, PlaceHost::Guest { .. });
     // A CLI can name the folder by its real path, as macOS's /tmp has.

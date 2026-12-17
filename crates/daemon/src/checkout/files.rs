@@ -36,7 +36,8 @@ pub(crate) struct Contents {
 }
 
 impl Files {
-    pub(super) fn open(root: &Path) -> io::Result<Self> {
+    /// The files of the checkout whose top folder is `root`.
+    pub(crate) fn open(root: &Path) -> io::Result<Self> {
         Ok(Self {
             root: Dir::open(root)?,
             open: Vec::new(),

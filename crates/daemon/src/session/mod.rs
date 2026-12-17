@@ -64,6 +64,7 @@ mod requests;
 mod restart;
 mod revive;
 mod rewind;
+mod rewind_files;
 mod running;
 mod runs;
 mod saves;
