@@ -829,6 +829,8 @@ impl Connection {
                     | ClientMessage::SetDeviceSettings { .. }
                     | ClientMessage::UpdateDeviceSettings { .. }
                     | ClientMessage::InstallAcpAgent { .. }
+                    // Its setup command runs as you.
+                    | ClientMessage::SetProjectWorktrees { .. }
                     | ClientMessage::CreateWorkspace { .. }
                     | ClientMessage::DeleteWorkspace { .. }
                     | ClientMessage::CloneFolder { .. }
@@ -1746,6 +1748,16 @@ impl Connection {
                 self.answer_when(key, tokio::spawn(set));
                 Ok(())
             }
+            ClientMessage::SetProjectWorktrees {
+                key,
+                device,
+                project,
+                worktrees,
+            } => {
+                let set = workspace::set_project_worktrees(device, project, worktrees);
+                self.answer_when(key, tokio::spawn(set));
+                Ok(())
+            }
             ClientMessage::StoreClaudeToken {
                 key,
                 origin,
@@ -2335,6 +2347,7 @@ pub(crate) mod tests {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         })
     }
 
@@ -3849,6 +3862,7 @@ pub(crate) mod tests {
         };
         let tool = || ToolKind::Agent { tool: Tool::Claude };
         let spec = || AgentSpec {
+            worktree: None,
             effort: None,
             vendor: Vendor::Claude,
             account: AccountId::derive("account"),
@@ -4305,6 +4319,13 @@ pub(crate) mod tests {
                 key: key("full-access"),
                 agent: AgentId::derive("a"),
                 mode: PermissionMode::FullAccess,
+            },
+            // A new worktree's setup command runs as you.
+            ClientMessage::SetProjectWorktrees {
+                key: key("project-worktrees"),
+                device: DeviceId::derive("d"),
+                project: maxhq_protocol::ids::ProjectId::derive("p"),
+                worktrees: maxhq_protocol::worktrees::ProjectWorktrees::default(),
             },
             // Agreeing runs the programs a repository's config names.
             ClientMessage::ReadChanges {

@@ -120,16 +120,14 @@ impl<'a> Git<'a> {
 
     fn command<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Command {
         let mut command = worktree::git(self.user);
+        command.arg("-C").arg(&self.dir);
+        keep_safe(&mut command);
         command
-            .arg("-C")
-            .arg(&self.dir)
-            .args(SAFE)
             .args(args)
             // Optional locks stay off, so a read never holds up the agent's
             // own git, and paths are names, never patterns.
             .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_LITERAL_PATHSPECS", "1")
-            .env("GIT_NO_LAZY_FETCH", "1");
+            .env("GIT_LITERAL_PATHSPECS", "1");
         command
     }
 
@@ -165,9 +163,9 @@ impl<'a> Git<'a> {
     }
 
     /// The settings in the repository's own config that name a program or
-    /// a place git would use during a read, as `name = value`. No option
-    /// turns these off.
-    pub(super) fn settings_that_run(&self) -> Result<Vec<String>, String> {
+    /// a place git would use during a read, or with `writes` as it writes a
+    /// checkout's files, as `name = value`. No option turns these off.
+    pub(super) fn settings_that_run(&self, writes: bool) -> Result<Vec<String>, String> {
         let local = self.must(self.command(["config", "--local", "--list", "-z"]), None)?;
         let mut settings = settings(&local);
         if settings
@@ -177,11 +175,25 @@ impl<'a> Git<'a> {
             let here = self.must(self.command(["config", "--worktree", "--list", "-z"]), None)?;
             settings.extend(self::settings(&here));
         }
+        let smudges = writes && self.smudges_elsewhere(&settings)?;
         Ok(settings
             .into_iter()
-            .filter(|(name, _)| runs(name))
+            .filter(|(name, _)| runs(name) || (writes && smudge(name)) || (smudges && helps(name)))
             .map(|(name, value)| format!("{name} = {value}"))
             .collect())
+    }
+
+    /// Whether a filter in your own config, as Git LFS sets one up, runs as
+    /// git writes files. `local` is the repository's own settings.
+    fn smudges_elsewhere(&self, local: &[(String, String)]) -> Result<bool, String> {
+        let all = self.must(self.command(["config", "--list", "-z"]), None)?;
+        let filters = |all: &[(String, String)]| {
+            all.iter()
+                .filter(|(name, _)| smudge(name) || name.ends_with(".process"))
+                .filter(|(name, _)| name.starts_with("filter."))
+                .count()
+        };
+        Ok(filters(&settings(&all)) > filters(local))
     }
 
     /// Where the checkout's parts are. None in a repository with no files
@@ -488,6 +500,30 @@ fn runs(name: &str) -> bool {
         || name == "extensions.partialclone"
         || name.ends_with(".promisor")
         || name.ends_with(".partialclonefilter")
+}
+
+/// Whether a setting has git run a program as it writes a file.
+fn smudge(name: &str) -> bool {
+    name.starts_with("filter.") && name.ends_with(".smudge")
+}
+
+/// Whether a setting names a program that a filter such as Git LFS's, or
+/// the git it calls, runs to get a file's contents.
+pub(super) fn helps(name: &str) -> bool {
+    let within = |start: &str, ends: &[&str]| {
+        name.starts_with(start) && ends.iter().any(|end| name.ends_with(end))
+    };
+    within("lfs.", &[".path", ".clean", ".smudge"])
+        || name == "lfs.standalonetransferagent"
+        || within("credential.", &["helper"])
+        || within("remote.", &[".vcs", ".uploadpack"])
+        || matches!(name, "core.sshcommand" | "core.askpass" | "core.gitproxy")
+}
+
+/// Has git run nothing that an option or a variable can stop it from
+/// running, whatever the repository's config says.
+pub(super) fn keep_safe(command: &mut Command) {
+    command.args(SAFE).env("GIT_NO_LAZY_FETCH", "1");
 }
 
 /// A folder of our own for one read, with a copy of the checkout's index

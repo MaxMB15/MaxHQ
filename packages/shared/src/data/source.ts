@@ -84,6 +84,7 @@ import type {
 	RunawayKind,
 	ProjectId,
 	ProjectSettings,
+	ProjectWorktrees,
 	ProposalAction,
 	ProposalSeen,
 	PullAction,
@@ -433,9 +434,12 @@ export type DataSource = HelperCalls & {
 	readonly stopAgent: (agent: AgentId) => Promise<ActionResult>;
 	/**
 	 * Deletes a lead agent MaxHQ holds, with its sub-agents, stopping it
-	 * first. Its folder and its CLI's transcript stay.
+	 * first. Its folder and its CLI's transcript stay. With `worktree`, the
+	 * worktree maxd made for it goes too, when nothing in it is unsaved and
+	 * nothing else uses it: a `worktree_kept` outcome says why it didn't,
+	 * and the agent went either way. Its branch always stays.
 	 */
-	readonly deleteAgent: (agent: AgentId) => Promise<ActionResult>;
+	readonly deleteAgent: (agent: AgentId, worktree?: boolean) => Promise<ActionResult>;
 	/**
 	 * Moves a lead agent MaxHQ holds on `from` to another device, through
 	 * the `maxd` on `device`, the one the app runs with. A new agent starts
@@ -600,6 +604,16 @@ export type DataSource = HelperCalls & {
 	) => Promise<CommandResult>;
 	/** Changes one project's settings on one device. */
 	readonly setProjectSettings: (settings: ProjectSettings) => Promise<ActionResult>;
+	/**
+	 * What a project's new worktrees get on a device: the ignored files that
+	 * come along and the command that sets them up. `setProjectSettings`
+	 * leaves these as they are. A phone needs its switch on.
+	 */
+	readonly setProjectWorktrees: (
+		device: DeviceId,
+		project: ProjectId,
+		worktrees: ProjectWorktrees
+	) => Promise<ActionResult>;
 	/** Hides a project from the sidebar on every device, or shows it again. */
 	readonly setProjectHidden: (project: ProjectId, hidden: boolean) => Promise<ActionResult>;
 	/** Takes one "Always allow" command rule off a project on the device that keeps it. */

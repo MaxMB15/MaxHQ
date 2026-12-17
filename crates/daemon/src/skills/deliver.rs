@@ -369,6 +369,9 @@ impl Delivery {
         let mut changed = Vec::new();
         for workspace in &workspaces {
             match &workspace.location {
+                // An agent's worktree that went when it settled gets them as
+                // it's made again. Until then nothing may stand in its way.
+                WorkspaceLocation::Folder { path } if !Path::new(path).is_dir() => {}
                 WorkspaceLocation::Folder { path } => {
                     folders.insert(PathBuf::from(path));
                 }

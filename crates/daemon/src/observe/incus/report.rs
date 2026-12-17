@@ -183,6 +183,7 @@ pub fn report(
         local: None,
         usage: None,
         update: None,
+        worktree: None,
     };
     Some(Report {
         project,

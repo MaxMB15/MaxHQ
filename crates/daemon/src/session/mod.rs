@@ -68,6 +68,7 @@ mod tools;
 mod user_sessions;
 pub mod vendors;
 mod workflow_env;
+mod worktrees;
 
 #[cfg(test)]
 pub(crate) mod fake;
@@ -743,6 +744,8 @@ enum Input {
     },
     /// Something came for moving an agent between devices.
     Move(Box<move_agent::Later>),
+    /// Work on an agent's worktree finished.
+    Worktree(Box<worktrees::Later>),
     /// `maxd` is stopping.
     Shutdown { done: oneshot::Sender<()> },
     /// Another device said which agents here its enabled tasks reach.
@@ -897,6 +900,8 @@ struct Manager {
     moved: HashMap<IdempotencyKey, moved::Done>,
     /// Agents that move between devices.
     moves: move_agent::Moves,
+    /// The worktrees work runs on, and their setup commands.
+    worktrees: worktrees::Worktrees,
     /// Each container workspace's guest link, as last heard.
     links: HashMap<WorkspaceId, Link>,
     /// The agent summaries each container workspace was last given.
@@ -1051,6 +1056,7 @@ impl Manager {
             trust_fresh: HashSet::new(),
             moved: HashMap::new(),
             moves: move_agent::Moves::default(),
+            worktrees: worktrees::Worktrees::default(),
             links: HashMap::new(),
             summaries: HashMap::new(),
             limit_waits: HashMap::new(),
@@ -1338,6 +1344,7 @@ impl Manager {
                 self.finish(key, Outcome::Action(outcome));
             }
             Input::Place(change) => self.place_change(change),
+            Input::Worktree(later) => self.worktree_later(*later),
             Input::Prepared { key, start, result } => {
                 if let Some(outcome) = self.prepared(key, *start, result) {
                     self.finish(key, Outcome::Action(outcome));
@@ -1659,13 +1666,17 @@ impl Manager {
         if agent.branch.is_none() {
             agent.branch.clone_from(&held.branch);
         }
+        agent.worktree = Self::shown_worktree(held);
         if let Some(reason) = held.paused {
             agent.activity = Activity::Paused { reason };
         } else if let Some(reason) = &held.fault {
             agent.activity = Activity::Error {
                 reason: reason.clone(),
             };
-        } else if held.resuming || hold.is_some_and(|hold| hold.restarted) {
+        } else if held.resuming
+            || self.awaits_worktree(lead)
+            || hold.is_some_and(|hold| hold.restarted)
+        {
             // A CLI that died with its machine comes back as A-11 says, so
             // what it last reported no longer holds.
             agent.activity = Activity::Starting;
@@ -1844,6 +1855,7 @@ impl Manager {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         }
     }
 

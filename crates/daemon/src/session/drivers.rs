@@ -79,7 +79,11 @@ impl Manager {
             },
             _ => {
                 let server = held.server_key();
-                if held.adopt
+                if held.adopt && !matches!(action, Action::Adopt { .. }) && self.worktree_went(lead)
+                {
+                    // Codex can't load a thread in a folder that's gone.
+                    self.result(key, refused(super::worktrees::WENT), Written::default());
+                } else if held.adopt
                     && matches!(action, Action::SetCompactAt { .. })
                     && !self.adopting.contains_key(&lead)
                 {
@@ -103,6 +107,7 @@ impl Manager {
         let place = self.place(held);
         let action = if held.vendor_session.is_empty() {
             let spec = AgentSpec {
+                worktree: None,
                 effort: None,
                 vendor: Vendor::Codex,
                 account: held.account,
@@ -844,9 +849,13 @@ impl Manager {
         let outcome = match self.after.remove(&key) {
             // A delete goes through even when the stop failed, and the
             // agent's own CLI ends with its holder.
-            Some((lead, after @ After::Deleted)) => {
-                self.record_after(lead, after);
-                ActionOutcome::Done
+            Some((lead, After::Deleted { worktree })) => {
+                self.pending.remove(&key);
+                match self.deleted(key, lead, worktree) {
+                    Some(outcome) => outcome,
+                    // It comes once its worktree went or stayed.
+                    None => return,
+                }
             }
             Some((lead, after)) if ok => {
                 self.record_after(lead, after);
@@ -881,16 +890,18 @@ impl Manager {
                 self.message_sent(lead);
                 return;
             }
-            After::Deleted => {
-                self.delete_lead(lead);
-                return;
-            }
+            // What deletes it comes in `deleted`.
+            After::Deleted { .. } => return,
         }
+        let stopped = stop.is_some() || held.paused.is_some();
         if let Some(session) = stop {
             self.stop_hold(session);
         }
         self.save(lead);
         self.publish(lead);
+        if stopped {
+            self.settled_worktree(lead);
+        }
     }
 
     /// How an answer to an attention event ended.

@@ -267,7 +267,16 @@ impl Manager {
                 }
             }
             Later::Dispatch(target, action) => self.work.push_back((target, *action)),
-            Later::Resume => self.resume_agent(agent),
+            // It may have waited more than once, and one CLI is enough.
+            Later::Resume => {
+                let down = self
+                    .held
+                    .get(&agent)
+                    .is_some_and(|held| self.session_of(held).is_none());
+                if down {
+                    self.resume_agent(agent);
+                }
+            }
             Later::FollowUp => self.follow_up(agent),
             Later::Reseed => self.reseed(agent),
             Later::Run(id) => self.show_run(agent, &id),

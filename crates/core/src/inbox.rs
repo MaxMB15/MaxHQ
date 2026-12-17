@@ -267,6 +267,7 @@ mod tests {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         }
     }
 
@@ -553,6 +554,7 @@ mod tests {
             fresh: false,
         };
         let spec = maxhq_protocol::message::AgentSpec {
+            worktree: None,
             vendor: Vendor::Claude,
             account: maxhq_protocol::ids::AccountId::derive("claude"),
             place: maxhq_protocol::message::AgentPlace::Workspace {

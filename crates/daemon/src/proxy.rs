@@ -1069,6 +1069,7 @@ mod tests {
 
     /// What the proxy sent.
     #[derive(Debug)]
+    #[allow(clippy::large_enum_variant)]
     enum Sent {
         Message(ClientMessage),
         Data(StreamId, Vec<u8>),

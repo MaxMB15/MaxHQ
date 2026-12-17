@@ -64,6 +64,7 @@ pub mod timeline;
 mod tolerant;
 pub mod usage_days;
 pub mod workflow;
+pub mod worktrees;
 pub mod yaml;
 
 pub use message::{ClientMessage, ProtocolRange, ServerMessage};
@@ -91,7 +92,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 95;
+pub const PROTOCOL_VERSION: u32 = 96;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;

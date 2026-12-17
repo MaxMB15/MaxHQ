@@ -484,7 +484,11 @@ async fn deleting_a_chats_agent_forgets_the_chat() {
     let mut h = Harness::with_dispatcher().await;
     let (first, _) = h.dispatch("Why is the login slow?").await;
     let outcome = h
-        .act(|key| ClientMessage::DeleteAgent { key, agent: first })
+        .act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent: first,
+            worktree: false,
+        })
         .await;
     assert_eq!(outcome, ActionOutcome::Done);
     eventually("the chat goes", || h.chats().is_empty()).await;

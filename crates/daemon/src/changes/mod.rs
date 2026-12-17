@@ -21,7 +21,7 @@
 mod git;
 mod parse;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::path::{Component, Path};
 use std::time::{Duration, Instant};
@@ -75,7 +75,7 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
     };
     let git = Git::new(cwd, user, Instant::now() + READ_WITHIN);
     if ours {
-        let settings = git.settings_that_run()?;
+        let settings = git.settings_that_run(false)?;
         if !settings.is_empty() {
             let token = token(&settings);
             if ask.trusted.as_deref() != Some(token.as_str()) {
@@ -157,6 +157,45 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
             patches: patches(&git, &scratch, &from, paths)?,
         }),
     }
+}
+
+/// The settings in a repository's own config that name programs git would
+/// run as it writes a checkout's files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Programs {
+    /// Them as you read them.
+    pub(crate) settings: Vec<String>,
+    /// What stands for exactly these.
+    pub(crate) token: String,
+}
+
+/// The programs git would run as it makes a worktree from the checkout
+/// around `cwd` on this device, or none when it would run none. This
+/// blocks, as [`read`] does.
+pub(crate) fn programs(cwd: &Path) -> Result<Option<Programs>, String> {
+    let git = Git::new(cwd, None, Instant::now() + READ_WITHIN);
+    let settings = git.settings_that_run(true)?;
+    Ok((!settings.is_empty()).then(|| Programs {
+        settings: shown(&settings),
+        token: token(&settings),
+    }))
+}
+
+/// Where a new branch from the checkout around `cwd` starts when you name
+/// nothing: the branch a [`read`] compares with first, or the last commit
+/// when there's none. This blocks, as [`read`] does.
+pub(crate) fn starts_from(cwd: &Path) -> Result<String, String> {
+    let git = Git::new(cwd, None, Instant::now() + READ_WITHIN);
+    let head = git
+        .commit("HEAD")?
+        .ok_or("this repository has no commits yet, so a worktree has nothing to start from")?;
+    Ok(git.bases(Some(&head))?.into_iter().next().unwrap_or(head))
+}
+
+/// Has a git command run none of the programs that an option can stop, as
+/// [`read`]'s do.
+pub(crate) fn keep_safe(command: &mut std::process::Command) {
+    git::keep_safe(command);
 }
 
 /// The patches of `paths` in order, as many as fit in one answer and at

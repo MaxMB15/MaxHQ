@@ -261,6 +261,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "RUN_GATE_EVERY_MAX",
             maxhq_protocol::run_gates::RUN_GATE_EVERY.1,
         )
+        .constant("WORKTREES_SINCE", maxhq_protocol::message::WORKTREES_SINCE)
+        .constant(
+            "DEFAULT_WORKTREES_FOLDER",
+            maxhq_protocol::worktrees::DEFAULT_WORKTREES_FOLDER,
+        )
+        .constant("DEFAULT_COPIED", maxhq_protocol::worktrees::DEFAULT_COPIED)
         .constant(
             "RUN_GATE_ANSWERS_SINCE",
             maxhq_protocol::message::RUN_GATE_ANSWERS_SINCE,

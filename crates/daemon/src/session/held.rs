@@ -77,7 +77,7 @@ pub struct Held {
     /// How the account signs in.
     #[serde(default)]
     pub login: LoginKind,
-    /// The branch of the agent's worktree, in a container.
+    /// The branch of the agent's worktree, in a container or here.
     #[serde(default)]
     pub branch: Option<String>,
     /// When the usage limit the agent waits on resets. A restart while it
@@ -148,6 +148,13 @@ pub struct Held {
     /// ends, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fresh: Vec<FreshRun>,
+    /// The worktree on this device the agent runs in, when `maxd` made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<super::worktrees::HeldWorktree>,
+    /// Claude only: set while its CLI never started, so there's no
+    /// conversation to resume yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unstarted: bool,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -231,6 +238,8 @@ impl Held {
             epoch: 0,
             left: None,
             fresh: Vec::new(),
+            worktree: None,
+            unstarted: false,
         }
     }
 
@@ -592,7 +601,7 @@ pub struct StartInfo {
     pub guest: Option<WorkspaceId>,
     /// How the account signs in.
     pub login: LoginKind,
-    /// The branch of its worktree, in a container.
+    /// The branch of its worktree, in a container or here.
     pub branch: Option<String>,
     /// Its permission mode.
     pub mode: PermissionMode,
@@ -639,8 +648,12 @@ pub enum After {
     /// A message you sent went through, which brings the agent back into
     /// the inbox.
     Sent,
-    /// The agent stopped, or tried to, so it goes.
-    Deleted,
+    /// The agent stopped, or tried to, so it goes, with its worktree when
+    /// you asked for that and nothing would be lost.
+    Deleted {
+        /// Whether you asked for that.
+        worktree: bool,
+    },
 }
 
 /// An open attention event.

@@ -127,7 +127,10 @@ enum Ask {
     /// Stop the agent and keep it from coming back.
     Stop,
     /// Stop the agent if it runs, then forget it for good.
-    Delete,
+    Delete {
+        /// Whether its worktree goes too, when nothing would be lost.
+        worktree: bool,
+    },
 }
 
 impl Manager {
@@ -290,6 +293,7 @@ impl Manager {
             | ClientMessage::StopWorkspace { .. }
             | ClientMessage::DeleteWorkspace { .. }
             | ClientMessage::SetProjectSettings { .. }
+            | ClientMessage::SetProjectWorktrees { .. }
             | ClientMessage::CloneFolder { .. }
             | ClientMessage::CloneCancel { .. }
             | ClientMessage::CloneRetry { .. }
@@ -549,7 +553,9 @@ impl Manager {
             ClientMessage::DeleteAgent { agent, .. } if self.hub.is_deleted(agent) => {
                 Some(ActionOutcome::Done)
             }
-            ClientMessage::DeleteAgent { agent, .. } => self.route(key, agent, Ask::Delete),
+            ClientMessage::DeleteAgent {
+                agent, worktree, ..
+            } => self.route(key, agent, Ask::Delete { worktree }),
             ClientMessage::RenameAgent { agent, title, .. } => Some(self.rename(agent, &title)),
             ClientMessage::SetInbox { agent, change, .. } => {
                 let before = AgentRoom::of(&self.hub.inbox(agent));
@@ -808,6 +814,11 @@ impl Manager {
         if !dispatcher && self.in_dispatcher_folder(info.workspace, info.guest, &info.cwd) {
             return Some(refused(super::dispatcher::OWN_FOLDER));
         }
+        if info.guest.is_none()
+            && let Some(reason) = self.going(&info.cwd)
+        {
+            return Some(refused(reason));
+        }
         // A start you let go once on a card isn't checked again.
         let once = self.agent_tools.start_once.remove(&key);
         if let Some(origin) = &spec.origin
@@ -817,6 +828,9 @@ impl Manager {
             return Some(refused(reason));
         }
         let uuid = Uuid::now_v7();
+        if spec.worktree.is_some() {
+            return self.make_worktree(key, spec, info, uuid, found);
+        }
         // A Codex agent's ID isn't known until its thread exists, so its
         // attachments wait in a folder named for the request.
         let name = match spec.vendor {
@@ -1288,13 +1302,12 @@ impl Manager {
                 self.after.insert(key, (lead, After::Stopped));
                 return None;
             }
-            Ask::Delete if lead != agent => return Some(refused(SUB_AGENT)),
-            Ask::Delete => {
+            Ask::Delete { .. } if lead != agent => return Some(refused(SUB_AGENT)),
+            Ask::Delete { worktree } => {
                 if !self.stop_lead(key, lead) {
-                    self.delete_lead(lead);
-                    return Some(ActionOutcome::Done);
+                    return self.deleted(key, lead, worktree);
                 }
-                self.after.insert(key, (lead, After::Deleted));
+                self.after.insert(key, (lead, After::Deleted { worktree }));
                 return None;
             }
             Ask::Mode(mode) if parked && vendor != Vendor::Codex => {
@@ -1496,6 +1509,9 @@ impl Manager {
             // A pill at control gives control only in your own message.
             read_only(&mut message.refs);
         }
+        if self.waits_for_worktree(key, lead, &message) {
+            return Some(ActionOutcome::Done);
+        }
         if self.waits_for_memory(lead, mode) {
             self.line_up(key, lead, message);
             return Some(ActionOutcome::Done);
@@ -1600,7 +1616,7 @@ impl Manager {
     /// Lets an agent run again after you paused it or it paused itself.
     /// The continue message it owed gives way to what you send, unless
     /// `keep_owed` says it still goes. It stops waiting for a limit.
-    fn unpause(&mut self, lead: AgentId, keep_owed: bool) {
+    pub(super) fn unpause(&mut self, lead: AgentId, keep_owed: bool) {
         let Some(held) = self.held.get_mut(&lead) else {
             return;
         };
@@ -2265,9 +2281,9 @@ pub(super) fn guest_folder(vendor: Vendor, account: AccountId) -> PathBuf {
     }
 }
 
-/// The branch a new agent in a container works on, unless it asks for
+/// The branch a new agent in a worktree works on, unless it asks for
 /// one: `maxhq/` and the start of its ID.
-fn default_branch(agent: AgentId) -> String {
+pub(super) fn default_branch(agent: AgentId) -> String {
     let id = agent.to_string();
     format!("maxhq/{}", id.get(..8).unwrap_or(&id))
 }

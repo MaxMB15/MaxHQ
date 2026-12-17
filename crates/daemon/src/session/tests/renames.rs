@@ -77,7 +77,12 @@ async fn deleting_an_agent_forgets_its_name() {
         std::collections::HashMap::from([(agent, "Doomed".to_owned())])
     );
     assert_eq!(
-        h.act(|key| ClientMessage::DeleteAgent { key, agent }).await,
+        h.act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent,
+            worktree: false
+        })
+        .await,
         ActionOutcome::Done
     );
     eventually("the holder's files going", || h.holders.forgotten(session)).await;

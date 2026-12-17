@@ -13,13 +13,13 @@ use super::*;
 use crate::testing::TempDir;
 
 /// A repository with one commit, on branch `main`.
-struct Repo {
-    temp: TempDir,
-    root: PathBuf,
+pub(crate) struct Repo {
+    pub(crate) temp: TempDir,
+    pub(crate) root: PathBuf,
 }
 
 impl Repo {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let temp = TempDir::new();
         // Git prints real paths, and a Mac's temp folder is behind a link.
         let root = temp.path().canonicalize().unwrap().join("repo");
@@ -33,17 +33,17 @@ impl Repo {
         repo
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    pub(crate) fn git(&self, args: &[&str]) -> String {
         git_in(&self.root, args)
     }
 
-    fn write(&self, path: &str, text: &str) {
+    pub(crate) fn write(&self, path: &str, text: &str) {
         let path = self.root.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    fn commit(&self, what: &str) {
+    pub(crate) fn commit(&self, what: &str) {
         self.git(&["add", "-A"]);
         self.git(&["commit", "-q", "-m", what]);
     }
@@ -88,7 +88,7 @@ impl Repo {
 
 /// Runs git with nobody's config, and without what a git hook running
 /// these tests sets.
-fn git_in(dir: &Path, args: &[&str]) -> String {
+pub(crate) fn git_in(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -190,6 +190,24 @@ fn it_lists_what_isnt_committed_and_leaves_the_repository_as_it_was() {
 
     repo.patches(&[named("a.txt"), named("src/new file.rs")]);
     assert_eq!(repo.insides(), before, "a read writes nothing");
+}
+
+#[test]
+fn what_a_filter_of_your_own_could_run_counts_as_git_writes_files() {
+    for name in [
+        "lfs.customtransfer.x.path",
+        "lfs.standalonetransferagent",
+        "lfs.extension.x.smudge",
+        "credential.helper",
+        "credential.https://example.com.helper",
+        "core.sshcommand",
+        "remote.origin.vcs",
+    ] {
+        assert!(git::helps(name), "{name}");
+    }
+    for name in ["lfs.url", "remote.origin.url", "core.bare", "user.name"] {
+        assert!(!git::helps(name), "{name}");
+    }
 }
 
 #[test]

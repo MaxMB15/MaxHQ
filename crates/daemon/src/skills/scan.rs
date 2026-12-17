@@ -110,7 +110,10 @@ mod tests {
 
         let input = input(&wt, &home);
         assert_eq!(input.repo_root.as_deref(), Some(wt.as_path()));
-        assert_eq!(input.main_checkout, Some(fs::canonicalize(&main).unwrap()));
+        assert_eq!(
+            input.main_checkout,
+            Some(maxhq_core::fs_ext::canonicalize(&main).unwrap())
+        );
         assert_eq!(input.always, always::NAMES);
         let found: Vec<_> = scan(&DiskFs, &input)
             .skills

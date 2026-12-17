@@ -96,6 +96,7 @@ mod terminals;
 mod turns;
 mod user_sessions;
 mod workflow_env;
+mod worktrees;
 
 /// The client most tests act as.
 fn phone() -> ClientId {
@@ -688,6 +689,7 @@ impl Harness {
 
     fn spec(&self, vendor: Vendor, first: Option<&str>) -> AgentSpec {
         AgentSpec {
+            worktree: None,
             effort: None,
             vendor,
             account: match vendor {
@@ -855,6 +857,7 @@ impl Harness {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         }
     }
 
@@ -1022,6 +1025,7 @@ impl Harness {
             local: None,
             usage: None,
             update: None,
+            worktree: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2466,6 +2470,7 @@ async fn device_settings_are_stored_and_published() {
         run_gates: Default::default(),
         gitlab: Default::default(),
         workflow_quiet_minutes: 60,
+        worktrees: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

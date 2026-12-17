@@ -55,6 +55,7 @@ use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{FindAt, ItemId, TimelineFind};
 use maxhq_protocol::usage_days::UsageDayList;
 use maxhq_protocol::workflow::{NodeDetail, RunKey};
+use maxhq_protocol::worktrees::ProjectWorktrees;
 use maxhq_protocol::ClientMessage;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -185,7 +186,15 @@ pub enum Request {
     StopAgent { agent: AgentId },
     /// Deletes an agent MaxHQ holds, with its sub-agents, stopping it
     /// first. Its folder and its CLI's transcript stay.
-    DeleteAgent { agent: AgentId },
+    /// With `worktree`, the worktree `maxd` made for it goes too when
+    /// nothing in it is unsaved, and the outcome says when it stayed. Left
+    /// out, it stays.
+    DeleteAgent {
+        agent: AgentId,
+        #[serde(default)]
+        #[specta(optional)]
+        worktree: bool,
+    },
     /// Names an agent. A blank title clears the name.
     RenameAgent { agent: AgentId, title: String },
     /// Changes where agents sit in the sidebar, one result for each.
@@ -403,6 +412,13 @@ pub enum Request {
     },
     /// Changes one project's settings on the device they name.
     SetProjectSettings { settings: ProjectSettings },
+    /// Changes what a project's new worktrees get on a device: the ignored
+    /// files that come along and the setup command.
+    SetProjectWorktrees {
+        device: DeviceId,
+        project: ProjectId,
+        worktrees: ProjectWorktrees,
+    },
     /// Hides a project from the sidebar on every device, or shows it
     /// again.
     SetProjectHidden { project: ProjectId, hidden: bool },
@@ -1256,6 +1272,7 @@ pub enum Response {
     #[cfg(feature = "desktop")]
     OpenInEditor,
     SetProjectSettings(ActionOutcome),
+    SetProjectWorktrees(ActionOutcome),
     SetProjectHidden(ActionOutcome),
     RemoveCommandRule(ActionOutcome),
     RemoveAllowedEdit(ActionOutcome),
@@ -1501,6 +1518,7 @@ impl Request {
             #[cfg(feature = "desktop")]
             Self::OpenInEditor { .. } => "open_in_editor",
             Self::SetProjectSettings { .. } => "set_project_settings",
+            Self::SetProjectWorktrees { .. } => "set_project_worktrees",
             Self::SetProjectHidden { .. } => "set_project_hidden",
             Self::RemoveCommandRule { .. } => "remove_command_rule",
             Self::RemoveAllowedEdit { .. } => "remove_allowed_edit",
@@ -1746,6 +1764,7 @@ impl Response {
             #[cfg(feature = "desktop")]
             Self::OpenInEditor => "open_in_editor",
             Self::SetProjectSettings(_) => "set_project_settings",
+            Self::SetProjectWorktrees(_) => "set_project_worktrees",
             Self::SetProjectHidden(_) => "set_project_hidden",
             Self::RemoveCommandRule(_) => "remove_command_rule",
             Self::RemoveAllowedEdit(_) => "remove_allowed_edit",
@@ -2050,9 +2069,13 @@ impl<C: Connector> App<C> {
             Request::StopAgent { agent } => {
                 Response::StopAgent(devices.act(ClientMessage::StopAgent { key, agent }).await?)
             }
-            Request::DeleteAgent { agent } => Response::DeleteAgent(
+            Request::DeleteAgent { agent, worktree } => Response::DeleteAgent(
                 devices
-                    .act(ClientMessage::DeleteAgent { key, agent })
+                    .act(ClientMessage::DeleteAgent {
+                        key,
+                        agent,
+                        worktree,
+                    })
                     .await?,
             ),
             Request::RenameAgent { agent, title } => {
@@ -2370,6 +2393,19 @@ impl<C: Connector> App<C> {
             Request::SetProjectSettings { settings } => {
                 let action = ClientMessage::SetProjectSettings { key, settings };
                 Response::SetProjectSettings(devices.act(action).await?)
+            }
+            Request::SetProjectWorktrees {
+                device,
+                project,
+                worktrees,
+            } => {
+                let action = ClientMessage::SetProjectWorktrees {
+                    key,
+                    device,
+                    project,
+                    worktrees,
+                };
+                Response::SetProjectWorktrees(devices.act(action).await?)
             }
             Request::SetProjectHidden { project, hidden } => Response::SetProjectHidden(
                 crate::hidden::set_hidden(devices, &self.view, project, hidden).await?,
@@ -4155,7 +4191,7 @@ mod tests {
             json!({"kind": "set_permission", "agent": a, "mode": "ask"}),
             json!({"kind": "set_model", "agent": a, "model": "opus"}),
             json!({"kind": "stop_agent", "agent": a}),
-            json!({"kind": "delete_agent", "agent": a}),
+            json!({"kind": "delete_agent", "agent": a, "worktree": true}),
             json!({"kind": "rename_agent", "agent": a, "title": "Release notes"}),
             json!({"kind": "set_inbox", "agents": [a], "change": {"change": "settle"}}),
             json!({"kind": "continue_here", "agent": a}),
@@ -4246,6 +4282,12 @@ mod tests {
             json!({"kind": "list_editors"}),
             json!({"kind": "open_in_editor", "editor": "cursor", "workspace": w,
                 "path": "src/main.rs", "line": 3, "column": null}),
+            json!({
+                "kind": "set_project_worktrees",
+                "device": mac,
+                "project": project,
+                "worktrees": {"copy": [".env"], "setup": "pnpm install"},
+            }),
             json!({"kind": "set_project_settings", "settings": {
                 "project": project,
                 "device": mac,
@@ -5442,7 +5484,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 187);
+        assert_eq!(kinds.len() + mac_only.len(), 188);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

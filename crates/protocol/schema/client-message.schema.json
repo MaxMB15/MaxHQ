@@ -422,6 +422,10 @@
         "type": {
           "type": "string",
           "const": "delete_agent"
+        },
+        "worktree": {
+          "description": "Removes the worktree `maxd` made that the agent runs in too, when\nnothing in it is unsaved and nothing else uses it. Its branch\nstays. The agent goes either way, and the outcome is\n[`ActionOutcome::WorktreeKept`] when the worktree doesn't. Since\n[`WORKTREES_SINCE`].",
+          "type": "boolean"
         }
       },
       "required": [
@@ -861,6 +865,39 @@
         "type",
         "key",
         "settings"
+      ]
+    },
+    {
+      "description": "Changes what a project's new worktrees get on the device: the files\nthat come along and the command that sets them up. That command runs\nas you, so only the app and a phone whose switch is on may send\nthis. Since [`WORKTREES_SINCE`].",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The device that keeps them.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "project": {
+          "description": "The project.",
+          "$ref": "#/$defs/ProjectId"
+        },
+        "type": {
+          "type": "string",
+          "const": "set_project_worktrees"
+        },
+        "worktrees": {
+          "description": "What they get from now on.",
+          "$ref": "#/$defs/ProjectWorktrees"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "device",
+        "project",
+        "worktrees"
       ]
     },
     {
@@ -1702,7 +1739,7 @@
       ]
     },
     {
-      "description": "Starts an agent's turn that waits in line for memory now, ahead of\nthe line. Since [`AGENT_LIMITS_SINCE`].",
+      "description": "Starts an agent's turn that waits in line for memory now, ahead of\nthe line, or one that waits for its new worktree's setup command,\nwhich runs on. Since [`AGENT_LIMITS_SINCE`].",
       "type": "object",
       "properties": {
         "agent": {
@@ -6437,6 +6474,55 @@
           ]
         },
         {
+          "description": "Nothing started, since making the worktree a\n[`ClientMessage::StartAgent`] asked for would run programs the\nrepository's own git config names. Since [`WORKTREES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "settings": {
+              "description": "Those settings, as `name = value`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "worktree_needs_trust"
+            },
+            "token": {
+              "description": "Goes back in [`NewWorktree::trusted`] once you agree. It stands\nfor these exact settings, so a change to any asks again.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "settings",
+            "token"
+          ]
+        },
+        {
+          "description": "A [`ClientMessage::DeleteAgent`] deleted the agent and left its\nworktree. Since [`WORKTREES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "path": {
+              "description": "The worktree's folder.",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why it stayed, as a sentence.",
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "worktree_kept"
+            }
+          },
+          "required": [
+            "status",
+            "path",
+            "reason"
+          ]
+        },
+        {
           "description": "What a [`ClientMessage::FindGitItems`] found.",
           "type": "object",
           "properties": {
@@ -8425,6 +8511,17 @@
         "vendor": {
           "description": "Which CLI to run.",
           "$ref": "#/$defs/Vendor"
+        },
+        "worktree": {
+          "description": "Starts an agent in a folder in a git worktree of its own, made from\nthe checkout the folder is in. None runs it in the folder itself. A\n`maxd` from before [`WORKTREES_SINCE`] would leave it out and do\nthat, so it never gets a spec with one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NewWorktree"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -10453,6 +10550,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::worktrees`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "worktrees"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/WorktreeSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -10699,6 +10814,10 @@
             "string",
             "null"
           ]
+        },
+        "worktrees": {
+          "description": "Where this device keeps the worktrees it makes for agents, and\nwhether settling an agent removes its own. A `maxd` from before\n[`crate::message::WORKTREES_SINCE`] leaves it out and makes none.",
+          "$ref": "#/$defs/WorktreeSettings"
         }
       },
       "required": [
@@ -13730,6 +13849,33 @@
         "draft"
       ]
     },
+    "NewWorktree": {
+      "description": "The worktree a new agent in a folder starts in, made for it.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "What a branch that's made starts from: a branch, a tag or a commit.\nNone for the branch the folder's own left last, as\n[`crate::changes::Changes::base`] names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "description": "Its branch. One the repository has is checked out as it is, and any\nother is made. None for a name `maxd` makes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trusted": {
+          "description": "The token of the settings you agreed to, from\n[`crate::message::ActionOutcome::WorktreeNeedsTrust`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "NoPatch": {
       "description": "Why a file has no patch to show.",
       "oneOf": [
@@ -15453,6 +15599,10 @@
               "type": "null"
             }
           ]
+        },
+        "worktrees": {
+          "description": "What this project's new worktrees get: the ignored files that come\nalong and the command that sets them up. Only\n[`crate::message::ClientMessage::SetProjectWorktrees`] changes it;\n`maxd` ignores what a client sends here, so one from before\n[`crate::message::WORKTREES_SINCE`] can't wipe it. Left out, it reads\nas the defaults.",
+          "$ref": "#/$defs/ProjectWorktrees"
         }
       },
       "required": [
@@ -15461,6 +15611,33 @@
         "resume_on_restart",
         "ignored_ports"
       ]
+    },
+    "ProjectWorktrees": {
+      "description": "What a project's new worktrees get on a device. Only\n[`crate::message::ClientMessage::SetProjectWorktrees`] changes it.",
+      "type": "object",
+      "properties": {
+        "copy": {
+          "description": "Which of the files git ignores come along, as patterns where `*`\nstands for anything but a `/` and `?` for one character. One with no\n`/` is matched against a file's name in any folder, and any other\nagainst its path from the checkout's root. Empty copies none.",
+          "type": "array",
+          "default": [
+            ".env",
+            ".env.*",
+            ".envrc",
+            ".dev.vars"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "setup": {
+          "description": "A command that runs once in each new worktree before its agent\nstarts, such as `pnpm install`, or none. It runs as you, outside\nthe agent's sandbox.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
     },
     "ProposalAction": {
       "description": "What to do with a proposal.",
@@ -18582,6 +18759,22 @@
         "device",
         "start_at_boot"
       ]
+    },
+    "WorktreeSettings": {
+      "description": "Where a device keeps the worktrees it makes for agents, and when they\ngo.",
+      "type": "object",
+      "properties": {
+        "folder": {
+          "description": "The folder that holds them all, absolute or starting with `~`. Each\nis in a folder for its project, named after its branch. One made\nbefore this changes stays where it is.",
+          "type": "string",
+          "default": "~/.maxhq/worktrees"
+        },
+        "remove_settled": {
+          "description": "Whether settling an agent removes its worktree, when nothing in it\nis unsaved and nothing else uses it. Its branch stays, and a message\nto the agent makes the worktree again. Off unless you turn it on.",
+          "type": "boolean",
+          "default": false
+        }
+      }
     },
     "Zone": {
       "description": "An IANA time zone name, such as `Europe/Amsterdam`. The app takes it\nfrom the Mac when you make the task, so a task on a device set to UTC\nstill runs at the time you typed.",

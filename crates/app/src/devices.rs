@@ -2758,7 +2758,8 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         ClientMessage::RemoveCommandRule { device, .. }
         | ClientMessage::RemoveAllowedEdit { device, .. } => device_targets(merge, *device),
         ClientMessage::SetDeviceSettings { settings, .. } => device_targets(merge, settings.device),
-        ClientMessage::UpdateDeviceSettings { device, .. } => device_targets(merge, *device),
+        ClientMessage::UpdateDeviceSettings { device, .. }
+        | ClientMessage::SetProjectWorktrees { device, .. } => device_targets(merge, *device),
         ClientMessage::RevokePhoneSession { session, .. } => {
             match merge.store().get(&EntityKey::PhoneSession(*session)) {
                 Some(Entity::PhoneSession(found)) => device_targets(merge, found.device),
@@ -4518,6 +4519,7 @@ pub(crate) mod tests {
         ClientMessage::StartAgent {
             key: IdempotencyKey::generate(),
             spec: AgentSpec {
+                worktree: None,
                 effort: None,
                 vendor: Vendor::Claude,
                 account: AccountId::derive("personal"),
@@ -4579,6 +4581,7 @@ pub(crate) mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            worktrees: Default::default(),
         }
     }
 
@@ -4729,6 +4732,7 @@ pub(crate) mod tests {
                 run_gates: Default::default(),
                 gitlab: Default::default(),
                 workflow_quiet_minutes: 60,
+                worktrees: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();
@@ -4893,6 +4897,7 @@ pub(crate) mod tests {
                 workflow_env: true,
                 memory_soft: None,
                 workflow_env_allowed: None,
+                worktrees: Default::default(),
             },
         })
         .unwrap();

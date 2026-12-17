@@ -324,6 +324,7 @@ fn agent_on(account: AccountId, activity: Activity) -> Entity {
         local: None,
         usage: None,
         update: None,
+        worktree: None,
     })
 }
 

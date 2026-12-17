@@ -453,7 +453,13 @@ async fn stopping_an_agent_keeps_its_terminals_and_deleting_it_ends_them() {
     eventually("the holder's files going", || h.holders.forgotten(session)).await;
     assert!(h.fakes.terminals.ended().is_empty());
 
-    let outcome = h.act(|key| ClientMessage::DeleteAgent { key, agent }).await;
+    let outcome = h
+        .act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent,
+            worktree: false,
+        })
+        .await;
     assert_eq!(outcome, ActionOutcome::Done);
     assert_eq!(h.fakes.terminals.ended(), [agent]);
 }
@@ -468,7 +474,13 @@ async fn a_terminal_that_opens_after_its_agent_went_ends() {
     let key = h.ask_terminal(agent, run("make"));
     let terminals = h.fakes.terminals.clone();
     eventually("the ask for a terminal", || !terminals.opens().is_empty()).await;
-    let outcome = h.act(|key| ClientMessage::DeleteAgent { key, agent }).await;
+    let outcome = h
+        .act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent,
+            worktree: false,
+        })
+        .await;
     assert_eq!(outcome, ActionOutcome::Done);
 
     let terminal = Terminal {

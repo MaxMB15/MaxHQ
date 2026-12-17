@@ -1483,6 +1483,55 @@
           ]
         },
         {
+          "description": "Nothing started, since making the worktree a\n[`ClientMessage::StartAgent`] asked for would run programs the\nrepository's own git config names. Since [`WORKTREES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "settings": {
+              "description": "Those settings, as `name = value`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "worktree_needs_trust"
+            },
+            "token": {
+              "description": "Goes back in [`NewWorktree::trusted`] once you agree. It stands\nfor these exact settings, so a change to any asks again.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "settings",
+            "token"
+          ]
+        },
+        {
+          "description": "A [`ClientMessage::DeleteAgent`] deleted the agent and left its\nworktree. Since [`WORKTREES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "path": {
+              "description": "The worktree's folder.",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why it stayed, as a sentence.",
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "worktree_kept"
+            }
+          },
+          "required": [
+            "status",
+            "path",
+            "reason"
+          ]
+        },
+        {
           "description": "What a [`ClientMessage::FindGitItems`] found.",
           "type": "object",
           "properties": {
@@ -3954,6 +4003,17 @@
         "workspace": {
           "description": "The workspace the agent runs in.",
           "$ref": "#/$defs/WorkspaceId"
+        },
+        "worktree": {
+          "description": "The worktree on your computer `maxd` made that the agent runs in, or\nnone for one that runs anywhere else, a sub-agent, and an agent of a\n`maxd` from before [`crate::message::WORKTREES_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentWorktree"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -4600,6 +4660,17 @@
         "vendor": {
           "description": "Which CLI to run.",
           "$ref": "#/$defs/Vendor"
+        },
+        "worktree": {
+          "description": "Starts an agent in a folder in a git worktree of its own, made from\nthe checkout the folder is in. None runs it in the folder itself. A\n`maxd` from before [`WORKTREES_SINCE`] would leave it out and do\nthat, so it never gets a spec with one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NewWorktree"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -4728,6 +4799,35 @@
             "at"
           ]
         }
+      ]
+    },
+    "AgentWorktree": {
+      "description": "The worktree `maxd` made for an agent on your computer.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its top folder.",
+          "type": "string"
+        },
+        "repo": {
+          "description": "The checkout it was made from.",
+          "type": "string"
+        },
+        "setup": {
+          "description": "How the project's setup command stands, or none when there was none\nto run.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorktreeSetup"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "repo"
       ]
     },
     "AllowedWorkflowEnv": {
@@ -8477,6 +8577,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::worktrees`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "worktrees"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/WorktreeSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -8723,6 +8841,10 @@
             "string",
             "null"
           ]
+        },
+        "worktrees": {
+          "description": "Where this device keeps the worktrees it makes for agents, and\nwhether settling an agent removes its own. A `maxd` from before\n[`crate::message::WORKTREES_SINCE`] leaves it out and makes none.",
+          "$ref": "#/$defs/WorktreeSettings"
         }
       },
       "required": [
@@ -15359,6 +15481,33 @@
         }
       ]
     },
+    "NewWorktree": {
+      "description": "The worktree a new agent in a folder starts in, made for it.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "What a branch that's made starts from: a branch, a tag or a commit.\nNone for the branch the folder's own left last, as\n[`crate::changes::Changes::base`] names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "description": "Its branch. One the repository has is checked out as it is, and any\nother is made. None for a name `maxd` makes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trusted": {
+          "description": "The token of the settings you agreed to, from\n[`crate::message::ActionOutcome::WorktreeNeedsTrust`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "NoPatch": {
       "description": "Why a file has no patch to show.",
       "oneOf": [
@@ -18023,6 +18172,10 @@
               "type": "null"
             }
           ]
+        },
+        "worktrees": {
+          "description": "What this project's new worktrees get: the ignored files that come\nalong and the command that sets them up. Only\n[`crate::message::ClientMessage::SetProjectWorktrees`] changes it;\n`maxd` ignores what a client sends here, so one from before\n[`crate::message::WORKTREES_SINCE`] can't wipe it. Left out, it reads\nas the defaults.",
+          "$ref": "#/$defs/ProjectWorktrees"
         }
       },
       "required": [
@@ -18062,6 +18215,33 @@
         "lock",
         "checkouts"
       ]
+    },
+    "ProjectWorktrees": {
+      "description": "What a project's new worktrees get on a device. Only\n[`crate::message::ClientMessage::SetProjectWorktrees`] changes it.",
+      "type": "object",
+      "properties": {
+        "copy": {
+          "description": "Which of the files git ignores come along, as patterns where `*`\nstands for anything but a `/` and `?` for one character. One with no\n`/` is matched against a file's name in any folder, and any other\nagainst its path from the checkout's root. Empty copies none.",
+          "type": "array",
+          "default": [
+            ".env",
+            ".env.*",
+            ".envrc",
+            ".dev.vars"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "setup": {
+          "description": "A command that runs once in each new worktree before its agent\nstarts, such as `pnpm install`, or none. It runs as you, outside\nthe agent's sandbox.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
     },
     "ProposalDiff": {
       "description": "What a proposal changes against its base tree, for the proposal\nviewer.",
@@ -25383,6 +25563,47 @@
             "state",
             "reason"
           ]
+        }
+      ]
+    },
+    "WorktreeSettings": {
+      "description": "Where a device keeps the worktrees it makes for agents, and when they\ngo.",
+      "type": "object",
+      "properties": {
+        "folder": {
+          "description": "The folder that holds them all, absolute or starting with `~`. Each\nis in a folder for its project, named after its branch. One made\nbefore this changes stays where it is.",
+          "type": "string",
+          "default": "~/.maxhq/worktrees"
+        },
+        "remove_settled": {
+          "description": "Whether settling an agent removes its worktree, when nothing in it\nis unsaved and nothing else uses it. Its branch stays, and a message\nto the agent makes the worktree again. Off unless you turn it on.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "WorktreeSetup": {
+      "description": "How a new worktree's setup command stands. Its output is the agent's\n`!` run with the same command.",
+      "oneOf": [
+        {
+          "description": "It runs, and the agent's messages wait for it.\n[`crate::message::ClientMessage::StartNow`] lets the agent go ahead.",
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "description": "It ended well.",
+          "type": "string",
+          "const": "done"
+        },
+        {
+          "description": "It failed or was stopped. The agent started all the same.",
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "description": "You let the agent go ahead before it ended.",
+          "type": "string",
+          "const": "skipped"
         }
       ]
     },

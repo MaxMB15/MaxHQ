@@ -410,6 +410,8 @@ impl Manager {
         let key = internal_key();
         if self.stop_lead(key, lead) {
             self.internal.insert(key, Internal::Stop(lead));
+        } else {
+            self.settled_worktree(lead);
         }
     }
 
@@ -569,6 +571,7 @@ impl Manager {
         if self.inbox.next_sweep.is_some_and(|at| at <= now) {
             self.inbox.next_sweep = Some(now + SWEEP_EVERY);
             self.forget_gone();
+            self.check_setups();
             for agent in self.hub.leads() {
                 self.consider(agent.id, false);
             }

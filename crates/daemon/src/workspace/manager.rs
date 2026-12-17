@@ -21,6 +21,7 @@ use maxhq_protocol::model::{
 };
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
+use maxhq_protocol::worktrees::ProjectWorktrees;
 use tokio::sync::Notify;
 use tracing::{info, warn};
 
@@ -289,6 +290,7 @@ impl Manager {
             workflow_env: true,
             memory_soft: None,
             workflow_env_allowed: None,
+            worktrees: Default::default(),
         }
     }
 
@@ -303,11 +305,15 @@ impl Manager {
         {
             // Held so an Allow kept at the same time isn't lost.
             let mut shared = self.shared();
-            settings.workflow_env_allowed = shared
-                .settings
-                .get(&settings.project)
+            let stored = shared.settings.get(&settings.project);
+            settings.workflow_env_allowed = stored
                 .filter(|_| settings.workflow_env)
                 .and_then(|stored| stored.workflow_env_allowed.clone());
+            // A client from before worktrees sends none, and one that may
+            // not change the setup command can send these settings.
+            settings.worktrees = stored
+                .map(|stored| stored.worktrees.clone())
+                .unwrap_or_default();
             if let Err(error) = self.inner.config.db.put_project_settings(&settings) {
                 return refused(format!("maxd couldn't save the settings: {error}"));
             }
@@ -333,6 +339,39 @@ impl Manager {
                 }
             });
         }
+        ActionOutcome::Done
+    }
+
+    /// Answers `SetProjectWorktrees`: saves and shows what the project's
+    /// new worktrees get.
+    pub fn set_project_worktrees(
+        &self,
+        device: DeviceId,
+        project: ProjectId,
+        worktrees: ProjectWorktrees,
+    ) -> ActionOutcome {
+        if device != self.inner.device {
+            return refused("These settings belong to another device.");
+        }
+        let worktrees = match worktrees.checked() {
+            Ok(worktrees) => worktrees,
+            Err(reason) => return refused(reason),
+        };
+        // Held so a change to the others at the same time isn't lost.
+        let mut shared = self.shared();
+        let mut settings = shared
+            .settings
+            .get(&project)
+            .cloned()
+            .unwrap_or_else(|| self.default_settings(project));
+        settings.worktrees = worktrees;
+        if let Err(error) = self.inner.config.db.put_project_settings(&settings) {
+            return refused(format!("maxd couldn't save the settings: {error}"));
+        }
+        shared.settings.insert(project, settings.clone());
+        self.inner.config.hub.apply([Change::Upsert {
+            value: Entity::ProjectSettings(settings),
+        }]);
         ActionOutcome::Done
     }
 

@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Entity, FCM_SINCE, PROTOCOL_VERSION, type Tool } from "../bindings";
+import {
+	DEFAULT_WORKTREES_FOLDER,
+	type Entity,
+	FCM_SINCE,
+	PROTOCOL_VERSION,
+	type Tool,
+} from "../bindings";
 import { device, entities, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -71,6 +77,23 @@ describe("missing access", () => {
 			entities: [{ ...NEW_SETTINGS, missing_access: "refuse" } as Entity],
 		});
 		expect(deviceSettingsOf(refusing, "dev-new").missing_access).toBe("refuse");
+	});
+});
+
+describe("worktrees", () => {
+	it("keeps what the device has, so saving another setting doesn't reset it", () => {
+		const worktrees = { folder: "~/trees", remove_settled: true };
+		const own = applySnapshot({
+			seq: 1,
+			entities: [{ ...NEW_SETTINGS, worktrees } as Entity],
+		});
+		expect(deviceSettingsOf(own, "dev-new").worktrees).toEqual(worktrees);
+		const fields = deviceSettingsOf(view, "dev-new");
+		expect(fields.worktrees).toEqual({
+			folder: DEFAULT_WORKTREES_FOLDER,
+			remove_settled: false,
+		});
+		expect(sameDeviceFields(fields, { ...fields, worktrees })).toBe(false);
 	});
 });
 
