@@ -15,7 +15,7 @@ use super::object::{ObjectKind, Pack};
 use super::store::Store;
 use super::*;
 use crate::changes::tests::{git_in, Repo};
-use crate::checkout::RelPath;
+use crate::checkout::{Kind, RelPath};
 use crate::testing::TempDir;
 
 const PLENTY: Limits = Limits {
@@ -252,6 +252,12 @@ fn what_is_left_out_is_named_and_never_taken_for_deleted() {
     repo.write("grows.txt", "small\n");
     let first = device.save(&repo);
     assert_eq!(device.text(&first, ".env"), Err(Unreadable::NoFile));
+    let left = device.saves.left_out(&first).unwrap();
+    let left: Vec<String> = left
+        .iter()
+        .map(|one| one.path.shown().into_owned())
+        .collect();
+    assert_eq!(left, [".env"]);
 
     // A secret that changes shows as that, with nothing of it kept.
     repo.write(".env", "TOKEN=22\n");
@@ -500,6 +506,25 @@ fn deleting_everything_leaves_nothing() {
     assert_eq!(device.text(&again, "gone.txt").as_deref(), Ok("bye\n"));
 }
 
+/// What putting files back does first: it saves them as they are now.
+#[tokio::test]
+async fn a_save_compares_with_the_files_as_they_are_now() {
+    let (device, repo) = (Device::new(), Repo::new());
+    let before = device.save(&repo);
+    repo.write("a.txt", "changed\n");
+    let since = device.saves.since(before.clone(), &repo.root, PLENTY).await;
+    let (now, differs) = since.unwrap();
+    assert_eq!(differs.len(), 1);
+    let Side::File(Kind::File, id) = differs[0].before else {
+        panic!("it was there before: {differs:?}");
+    };
+    assert_eq!(id, Id::of(ObjectKind::Blob, b"one\ntwo\nthree\n"));
+    assert_eq!(device.text(&now, "a.txt").as_deref(), Ok("changed\n"));
+    fs::remove_dir_all(repo.root.join(".git")).unwrap();
+    let gone = device.saves.since(before, &repo.root, PLENTY).await;
+    assert_eq!(gone, Err(Unreadable::Now(NotSaved::NoCheckout)));
+}
+
 #[test]
 fn settings_that_lead_git_elsewhere_wait_for_your_yes() {
     let (device, repo) = (Device::new(), Repo::new());
@@ -736,7 +761,6 @@ mod unix {
 
     use super::*;
     use crate::changes::tests::planted::Planted;
-    use crate::checkout::Kind;
 
     #[test]
     fn modes_and_links_are_saved_and_show_when_they_change() {

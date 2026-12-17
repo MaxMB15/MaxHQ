@@ -7,6 +7,7 @@
 use std::fs;
 use std::time::Duration;
 
+use super::files::Contents;
 use super::*;
 use crate::changes::tests::{git_in, Repo};
 

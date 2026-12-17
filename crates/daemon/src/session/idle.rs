@@ -333,6 +333,7 @@ impl Manager {
                 .iter()
                 .any(|item| !self.memory.waits(lead, &item.id))
             || !hold.parked.is_empty()
+            || self.files_saved.holds_back(lead)
             || asking
             || in_flight
             || !resumable

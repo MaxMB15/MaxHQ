@@ -48,6 +48,7 @@ use crate::db::Db;
 
 #[allow(unused_imports)] // Putting files back reads these.
 pub(crate) use compare::{Differs, SavedFile, Side, Unreadable};
+#[allow(unused_imports)] // The settings read it.
 pub(crate) use keep::Space;
 pub(crate) use object::Id;
 pub(crate) use rows::TurnSaves;
@@ -66,6 +67,17 @@ const LONGEST: Duration = Duration::from_secs(20 * 60);
 /// save of it took longer than [`SLOW`] and failed.
 const REST: Duration = Duration::from_secs(60 * 60);
 const SLOW: Duration = Duration::from_secs(30);
+
+/// When old saves are first looked for after a start, and how often then.
+const TIDY_FIRST: Duration = Duration::from_secs(10 * 60);
+const TIDY_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How many days a turn's saves stay, and the most bytes all of them take.
+pub(crate) const KEEP_DAYS: u32 = 30;
+pub(crate) const MOST_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// The most files a checkout may have to be saved.
+pub(crate) const MOST_FILES: usize = 50_000;
 
 /// How much a device saves, from its settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -238,6 +250,9 @@ impl Saves {
             for done in waiting {
                 let _ = done.send(saved.clone());
             }
+            // Kept any longer, it would keep the save from going with its
+            // agent.
+            drop(saved);
             drop(room);
             let saves = self.clone();
             let most = key.1.bytes;
@@ -271,8 +286,19 @@ impl Saves {
     }
 
     /// Lets every checkout be tried again, as after the settings changed.
+    #[allow(dead_code)] // The settings call it.
     pub(crate) fn try_again(&self) {
         lock(&self.0.resting).clear();
+    }
+
+    /// Lets go of old saves now and then, for as long as `maxd` runs.
+    pub(crate) async fn watch(self) {
+        tokio::time::sleep(TIDY_FIRST).await;
+        loop {
+            let saves = self.clone();
+            let _ = blocking(move || saves.tidy(Timestamp::now(), KEEP_DAYS, MOST_BYTES)).await;
+            tokio::time::sleep(TIDY_EVERY).await;
+        }
     }
 
     /// Notes that `by` agreed to the git settings `token` stands for, in the

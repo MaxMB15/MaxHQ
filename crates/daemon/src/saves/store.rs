@@ -233,7 +233,9 @@ impl Store {
         Ok(())
     }
 
-    /// How many packs it's in.
+    /// How many packs it's in. Each save that finds something new adds one,
+    /// until the store is put in order.
+    #[cfg(test)]
     pub(super) fn packs(&self) -> usize {
         std::fs::read_dir(self.dir.join("objects").join("pack")).map_or(0, |names| {
             names

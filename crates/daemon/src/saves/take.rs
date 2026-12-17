@@ -172,6 +172,10 @@ impl Adding<'_> {
                 found.push(known.clone());
                 continue;
             }
+            // Deleting everything waits for this save, so it ends here.
+            if self.saves.era() != self.era {
+                return Err(NotSaved::Stopped);
+            }
             let path = entry.path;
             match files.read(&path, MAX_FILE) {
                 Ok(Some(contents)) => {

@@ -295,8 +295,20 @@ impl Manager {
             hold.parked.push((target, action));
             return;
         }
+        // A message that starts a turn waits a moment for the files before
+        // it to be saved, and comes back.
+        let Some(action) = self.save_first(target, action) else {
+            return;
+        };
+        let Some(hold) = self.holds.get_mut(&session) else {
+            return;
+        };
         let mut fx = Effects::default();
         hold.driver.act(action, &mut fx);
+        self.save_used(
+            key,
+            !fx.writes.is_empty() || matches!(target, Target::Codex(_)),
+        );
         if !fx.results.iter().any(|(done, _)| *done == key) {
             self.routed.insert(key, session);
         }
@@ -420,6 +432,7 @@ impl Manager {
                     });
                     let thread = agent.vendor_session_id.clone().unwrap_or_default();
                     self.held.insert(id, Held::new(agent, *info, thread));
+                    self.save_started(*key, id);
                     self.timeline_mut(id);
                     if let Some(fork) = self.forks.remove(key) {
                         self.take_fork(id, *key, fork);
@@ -517,6 +530,7 @@ impl Manager {
             if agent == lead && self.held.contains_key(&lead) {
                 self.searches.event(lead, &event);
             }
+            self.turn_event(agent, &event);
             let command = match &event {
                 TimelineEvent::Upsert { item } if matches!(item.body, ItemBody::Command { .. }) => {
                     Some(item.id.clone())
@@ -628,6 +642,7 @@ impl Manager {
         let was = std::mem::replace(&mut held.agent, agent);
         let now = held.agent.activity.clone();
         self.lead_reported(id, &was.activity, &now);
+        self.turn_reported(id, &was.activity, &now);
         self.mark_dirty(id);
         self.publish(id);
     }
@@ -739,6 +754,7 @@ impl Manager {
             warn!(%err, agent = %lead, "couldn't store that the agent was deleted");
         }
         self.hub.hide_deleted(agents);
+        self.forget_saves(lead);
         let attachments = self.attachments.agent_dir(&lead.to_string());
         tokio::task::spawn_blocking(move || match maxhq_transfer::remove_tree(&attachments) {
             Ok(()) => {}
@@ -752,6 +768,7 @@ impl Manager {
     /// key.
     pub(super) fn unhold(&mut self, lead: AgentId) {
         self.terminals.end_agent(lead);
+        self.drop_turns(lead);
         if let Some(mut held) = self.held.remove(&lead) {
             self.drop_agent_key(&held);
             self.forget_env_card(held.workflow_env.take());

@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::changes::{self, git::Git};
 
-pub(crate) use files::{Contents, Files};
+pub(crate) use files::Files;
 pub(crate) use path::RelPath;
 
 /// The most bytes of names one listing reads. At that size it's a checkout

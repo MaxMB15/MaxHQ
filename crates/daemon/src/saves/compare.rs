@@ -88,15 +88,11 @@ impl Saves {
             let one = look.top(before.id)?;
             let two = look.top(after.id)?;
             let mut differs = look.folders(one.files, two.files)?;
-            let left = |look: &Look<'_>, id| -> Result<HashMap<RelPath, LeftOut>, Unreadable> {
-                let (_, bytes) = look.one(id, ObjectKind::Blob, MAX_FOLDERS)?;
-                let left = decode_left_out(&bytes).ok_or(Unreadable::Damaged)?;
-                Ok(left
-                    .into_iter()
-                    .map(|left| (left.path.clone(), left))
-                    .collect())
+            let left = |id| -> Result<HashMap<RelPath, LeftOut>, Unreadable> {
+                let left = look.left_out(id)?.into_iter();
+                Ok(left.map(|left| (left.path.clone(), left)).collect())
             };
-            let (one, two) = (left(look, one.left_out)?, left(look, two.left_out)?);
+            let (one, two) = (left(one.left_out)?, left(two.left_out)?);
             for path in one.keys().chain(two.keys()) {
                 let (before, after) = (one.get(path), two.get(path));
                 if before == after {
@@ -123,6 +119,12 @@ impl Saves {
                 })
                 .collect())
         })
+    }
+
+    /// The files that were there and aren't in a save, sorted by path, each
+    /// with why. This blocks.
+    pub(crate) fn left_out(&self, save: &Save) -> Result<Vec<LeftOut>, Unreadable> {
+        self.look(save, |look| look.left_out(look.top(save.id)?.left_out))
     }
 
     /// What differs between a save and the files of the checkout around
@@ -220,6 +222,11 @@ impl Look<'_> {
             .remove(&id)
             .filter(|(found, _)| *found == kind)
             .ok_or(Unreadable::Damaged)
+    }
+
+    fn left_out(&self, id: Id) -> Result<Vec<LeftOut>, Unreadable> {
+        let (_, bytes) = self.one(id, ObjectKind::Blob, MAX_FOLDERS)?;
+        decode_left_out(&bytes).ok_or(Unreadable::Damaged)
     }
 
     fn folder(&self, id: Id) -> Result<Vec<Named>, Unreadable> {

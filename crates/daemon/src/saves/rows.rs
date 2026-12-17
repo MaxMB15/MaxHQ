@@ -33,6 +33,10 @@ pub(crate) struct TurnSaves {
     /// The other agents that worked in the same checkout during the turn.
     #[serde(default)]
     pub(crate) others: Vec<AgentId>,
+    /// The turn IDs of the messages that steered the turn. They have no row
+    /// of their own, since what changed after one is this turn's too.
+    #[serde(default)]
+    pub(crate) joined: Vec<TurnId>,
     /// Why a save is missing.
     #[serde(default)]
     pub(crate) problem: Option<NotSaved>,
@@ -164,6 +168,7 @@ impl Db {
     }
 
     /// Forgets every save.
+    #[allow(dead_code)] // The settings call it.
     pub(super) fn forget_all_saves(&self) -> rusqlite::Result<()> {
         self.lock().execute("DELETE FROM turn_saves", [])?;
         Ok(())

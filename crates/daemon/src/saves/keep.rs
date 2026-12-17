@@ -21,15 +21,12 @@ use super::{lock, Id, Save, Saves};
 /// How long tidying one store may take.
 const TIDY_WITHIN: Duration = Duration::from_secs(10 * 60);
 
-/// How many packs a store may be in before they're made one. Each save that
-/// found something new adds one, and git looks through all of them.
-const MAX_PACKS: usize = 200;
-
 /// How much of what the device may keep is left once the oldest saves went,
 /// in percent, so the next save doesn't start it over.
 const DOWN_TO: u64 = 90;
 
 /// What the saves on this device take.
+#[allow(dead_code)] // The settings read it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Space {
     /// How many bytes, all stores together.
@@ -42,6 +39,7 @@ pub(crate) struct Space {
 
 impl Saves {
     /// What the saves take now. This blocks.
+    #[allow(dead_code)] // The settings call it.
     pub(crate) fn space(&self) -> Space {
         let (turns, agents) = self.count();
         Space {
@@ -52,21 +50,16 @@ impl Saves {
     }
 
     /// Lets go of what's older than `days` days, then of the oldest until the
-    /// rest takes less than `bytes`, and puts each store that's in many
-    /// pieces in order. This blocks, and a save of the same repository waits
-    /// for it.
+    /// rest takes less than `bytes`, and puts every store in order. This
+    /// blocks, and a save of the same repository waits for it.
     pub(crate) fn tidy(&self, now: Timestamp, days: u32, bytes: u64) {
         if self.0.dir.is_dir() {
             leave_out_of_backups(&self.0.dir);
         }
         let age = u64::from(days) * 24 * 60 * 60 * 1000;
         let before = Timestamp(now.0.saturating_sub(age));
-        let mut due = self.went(self.0.db.forget_saves_before(before));
-        due.extend(self.names().into_iter().filter(|name| {
-            Store::find(&self.store_dir(name))
-                .is_ok_and(|store| store.is_some_and(|store| store.packs() > MAX_PACKS))
-        }));
-        self.sweep(due);
+        self.went(self.0.db.forget_saves_before(before));
+        self.sweep(self.names());
         self.fit(bytes);
     }
 
@@ -139,6 +132,7 @@ impl Saves {
 
     /// Deletes everything saved on this device, and ends the saves that run.
     /// This blocks until it's gone.
+    #[allow(dead_code)] // The settings call it.
     pub(crate) fn delete_all(&self) -> Result<(), String> {
         self.0
             .deleted

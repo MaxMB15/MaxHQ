@@ -93,6 +93,7 @@ mod reach;
 mod renames;
 mod restarts;
 mod running;
+mod saves;
 mod status_tools;
 mod switch;
 mod take_over;
@@ -181,6 +182,8 @@ struct Fakes {
     checks: actions::FakeChecker,
     /// What an agent that moves here finds free.
     gauge: moves::FakeGauge,
+    /// The files saved around turns, in the test's own folder.
+    saves: crate::saves::Saves,
 }
 
 /// Starts a manager over the test's fakes.
@@ -212,6 +215,7 @@ fn manager(dir: &Path, hub: &Hub, db: &Db, fakes: &Fakes, clock: &Arc<FakeClock>
         terminals: fakes.terminals.wiring(),
         checks: Arc::new(fakes.checks.clone()),
         gauge: Arc::new(fakes.gauge.clone()),
+        saves: fakes.saves.clone(),
         dispatcher: fakes
             .dispatcher
             .then(|| super::dispatcher::home(hub, &dir.join("data")))
@@ -497,6 +501,7 @@ impl Harness {
             terminals: terminals::FakeTerminals::default(),
             checks: actions::FakeChecker::default(),
             gauge: moves::FakeGauge::default(),
+            saves: crate::saves::Saves::new(dir.path().join(crate::saves::DIR), db.clone()),
         };
         let epoch = clock.wall();
         let hub = make_hub(dir.path(), &db, &host);
