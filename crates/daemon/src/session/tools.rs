@@ -3,7 +3,8 @@
 
 //! Running the calls agents make to MaxHQ's own tools. A driver names a
 //! call in its effects, the manager runs it off the loop, and its outcome
-//! goes back to the same driver, which answers the CLI.
+//! goes back to the same driver, which answers the CLI. A Cursor agent's
+//! calls come over its own `maxd mcp` instead, which gets the answer.
 
 use maxhq_core::attached::clean_name;
 use maxhq_core::excerpt;
@@ -12,13 +13,16 @@ use maxhq_core::tools::{
     status, stretches, visual_name, Call, Open, Opened, Read, Send, Show, Target, Visual,
 };
 use maxhq_protocol::context::InlineRef;
-use maxhq_protocol::ids::{AgentId, SessionId};
-use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId};
+use maxhq_protocol::ids::{AgentId, IdempotencyKey, SessionId};
+use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, TimelineItem};
+use tokio::sync::mpsc;
+use tracing::warn;
 
 use super::agent_tools::{Later, Reply};
+use super::loading::Later as Waiting;
 use super::lookups::{Take, Taken};
 use super::{Input, Manager};
-use crate::drive::{Effects, ToolCall, ToolDone, ToolResult};
+use crate::drive::{Effects, Place, ToolCall, ToolDone, ToolResult};
 
 /// What the agent reads when `maxd` no longer holds it.
 const UNKNOWN_AGENT: &str = "MaxHQ doesn't hold this agent any more.";
@@ -67,12 +71,12 @@ impl Manager {
             return self.dispatcher_call(session, call);
         }
         match call.call {
-            Call::SendAttachments(send) => {
-                self.send_attachments(session, call.key, call.call_id, call.agent, send);
-            }
-            Call::OpenFile(open) => self.open_file(session, call.key, call.agent, open),
-            Call::ShowVisual(show) => {
-                self.show_visual(session, call.key, call.call_id, call.agent, show);
+            Call::SendAttachments(_) | Call::OpenFile(_) | Call::ShowVisual(_) => {
+                let reply = Reply::Driver {
+                    session,
+                    key: call.key,
+                };
+                self.show(reply, call.call_id, call.agent, call.call);
             }
             Call::ReadAgent(read) if !self.reads_widely(call.agent, &read) => {
                 let read_target = self.read_target(Some(call.agent), &read);
@@ -104,26 +108,75 @@ impl Manager {
         }
     }
 
-    /// Copies the files a send names and shows them on the timeline.
-    fn send_attachments(
-        &self,
-        session: SessionId,
-        key: String,
-        call_id: String,
-        agent: AgentId,
-        send: Send,
-    ) {
-        let tx = self.tx.clone();
+    /// Runs a call to one of the showing tools for `agent`, off the loop.
+    /// `call_id` names the copies it keeps, so the same call run again
+    /// keeps the same ones.
+    fn show(&self, reply: Reply, call_id: String, agent: AgentId, call: Call) {
         // A sub-agent works in its lead's folders.
         let lead = self.lead_of(agent);
         let Some(place) = self.held.get(&lead).map(|held| self.place(held)) else {
-            let done = ToolDone {
-                key,
-                result: Err(UNKNOWN_AGENT.to_owned()),
-            };
-            let _ = tx.send(Input::ToolDone { session, done });
-            return;
+            return shown(&self.tx, reply, Err(UNKNOWN_AGENT.to_owned()));
         };
+        match call {
+            Call::SendAttachments(send) => self.send_attachments(reply, call_id, place, send),
+            Call::OpenFile(open) => self.open_file(reply, place, open),
+            Call::ShowVisual(show) => match &show.replaces {
+                Some(id) if !self.showed(agent, lead, id) => {
+                    shown(&self.tx, reply, Err(NOT_A_VISUAL.to_owned()));
+                }
+                _ => self.show_visual(reply, call_id, place, show),
+            },
+            _ => {}
+        }
+    }
+
+    /// Runs a call to one of the showing tools that came over `agent`'s
+    /// own `maxd mcp`, as a Cursor agent's do. Its driver can't tell the
+    /// call is MaxHQ's, so the manager puts the card on the timeline.
+    pub(super) fn show_for_key(&self, key: IdempotencyKey, agent: AgentId, call: Call) {
+        let reply = Reply::Own {
+            key,
+            agent,
+            message: call.message(),
+        };
+        let keyed = (self.held.get(&agent)).is_some_and(|held| held.tools_key.is_some());
+        if !keyed || self.is_dispatcher(agent) {
+            return shown(&self.tx, reply, Err(UNKNOWN_AGENT.to_owned()));
+        }
+        self.show(reply, key.to_string(), agent, call);
+    }
+
+    /// Puts the card of a call from `agent`'s own `maxd mcp` on its
+    /// timeline, after the newest item. It's kept the way a `!` run is,
+    /// since the vendor's history doesn't have it.
+    pub(super) fn show_card(&mut self, agent: AgentId, id: ItemId, body: ItemBody) {
+        if !self.held.contains_key(&agent) {
+            return;
+        }
+        let at = self.clock.wall();
+        let item = TimelineItem {
+            id,
+            agent,
+            turn: None,
+            parent: None,
+            ordinal: 0,
+            status: ItemStatus::Completed,
+            started_at: Some(at),
+            completed_at: Some(at),
+            body,
+        };
+        if !self.loading.waits(agent) {
+            return self.add_kept(item, at);
+        }
+        if let Err(err) = self.db.put_user_run(agent, &item.id.0, None, at, &item) {
+            warn!(%err, %agent, "couldn't keep a card");
+        }
+        self.wait_for(agent, Waiting::Run(item.id));
+    }
+
+    /// Copies the files a send names and shows them on the timeline.
+    fn send_attachments(&self, reply: Reply, call_id: String, place: Place, send: Send) {
+        let tx = self.tx.clone();
         let files = self.files.clone();
         tokio::spawn(async move {
             let result = match send.to {
@@ -134,10 +187,7 @@ impl Manager {
                     .await
                     .map(ToolResult::Sent),
             };
-            let _ = tx.send(Input::ToolDone {
-                session,
-                done: ToolDone { key, result },
-            });
+            shown(&tx, reply, result);
         });
     }
 
@@ -186,36 +236,9 @@ impl Manager {
     }
 
     /// Copies the page a show names into the agent's attachments, so its
-    /// card can go on the timeline. A `replaces` must name a visual the
-    /// agent, or its lead, showed before.
-    fn show_visual(
-        &self,
-        session: SessionId,
-        key: String,
-        call_id: String,
-        agent: AgentId,
-        show: Show,
-    ) {
+    /// card can go on the timeline.
+    fn show_visual(&self, reply: Reply, call_id: String, place: Place, show: Show) {
         let tx = self.tx.clone();
-        // A sub-agent works in its lead's folders.
-        let lead = self.lead_of(agent);
-        let place = self.held.get(&lead).map(|held| self.place(held));
-        let checked = match (place, &show.replaces) {
-            (None, _) => Err(UNKNOWN_AGENT.to_owned()),
-            (Some(_), Some(id)) if !self.showed(agent, lead, id) => Err(NOT_A_VISUAL.to_owned()),
-            (Some(place), _) => Ok(place),
-        };
-        let place = match checked {
-            Ok(place) => place,
-            Err(message) => {
-                let done = ToolDone {
-                    key,
-                    result: Err(message),
-                };
-                let _ = tx.send(Input::ToolDone { session, done });
-                return;
-            }
-        };
         let files = self.files.clone();
         tokio::spawn(async move {
             let from_file = matches!(show.page, maxhq_core::tools::Page::Path(_));
@@ -233,10 +256,7 @@ impl Manager {
                             stretches: stretches(&text),
                         })
                     });
-            let _ = tx.send(Input::ToolDone {
-                session,
-                done: ToolDone { key, result },
-            });
+            shown(&tx, reply, result);
         });
     }
 
@@ -252,18 +272,8 @@ impl Manager {
 
     /// Checks the file an open names, so its card can go on the timeline.
     /// The file itself is never read.
-    fn open_file(&self, session: SessionId, key: String, agent: AgentId, open: Open) {
+    fn open_file(&self, reply: Reply, place: Place, open: Open) {
         let tx = self.tx.clone();
-        // A sub-agent works in its lead's folders.
-        let lead = self.lead_of(agent);
-        let Some(place) = self.held.get(&lead).map(|held| self.place(held)) else {
-            let done = ToolDone {
-                key,
-                result: Err(UNKNOWN_AGENT.to_owned()),
-            };
-            let _ = tx.send(Input::ToolDone { session, done });
-            return;
-        };
         let files = self.files.clone();
         tokio::spawn(async move {
             let result = files.look(&place, open.path).await.map(|looked| {
@@ -273,10 +283,7 @@ impl Manager {
                     outside: looked.outside,
                 })
             });
-            let _ = tx.send(Input::ToolDone {
-                session,
-                done: ToolDone { key, result },
-            });
+            shown(&tx, reply, result);
         });
     }
 
@@ -484,6 +491,16 @@ impl Manager {
         hold.driver.tool_done(done, &mut fx);
         self.apply_fx(session, fx).await;
     }
+}
+
+/// Sends the loop how a showing tool's call went.
+fn shown(tx: &mpsc::UnboundedSender<Input>, reply: Reply, result: Result<ToolResult, String>) {
+    let later = Later::Answer {
+        reply,
+        result,
+        release: None,
+    };
+    let _ = tx.send(Input::Agents(Box::new(later)));
 }
 
 /// The agent `name` means among those `seen` holds: by id, or else by a

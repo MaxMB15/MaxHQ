@@ -167,6 +167,7 @@ impl Places for HubPlaces {
                 dispatcher: false,
                 trust: None,
                 claude_artifacts: true,
+                guidance: false,
                 compact_at: None,
             },
             WorkspaceLocation::Container { path, .. } => Place {
@@ -179,6 +180,7 @@ impl Places for HubPlaces {
                 dispatcher: false,
                 trust: None,
                 claude_artifacts: true,
+                guidance: false,
                 compact_at: None,
             },
         })

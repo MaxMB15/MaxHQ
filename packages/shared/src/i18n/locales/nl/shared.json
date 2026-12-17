@@ -2299,6 +2299,9 @@
 	"Couldn't change who sees the command.": "Kon niet wijzigen wie de opdracht ziet.",
 	"Couldn't change who sees the command. {{reason}}.": "Kon niet wijzigen wie de opdracht ziet. {{reason}}.",
 	"The agent is waiting on this": "De agent wacht hierop",
+	"Replies": "Antwoorden",
+	"Tell new agents what you can click": "Nieuwe agents vertellen waar je op kunt klikken",
+	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Een korte tekst vraagt agents om een opdracht die jij moet uitvoeren in een eigen blok te zetten, een bestand met zijn regel te noemen en gegevens als visualisatie te tonen. Dat kost ongeveer 100 tokens per gesprek. Agents die al gestart zijn, houden soms wat ze hebben.",
 	"Conversations": "Gesprekken",
 	"You:": "Jij:"
 }

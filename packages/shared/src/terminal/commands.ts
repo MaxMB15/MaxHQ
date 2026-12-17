@@ -19,7 +19,8 @@ const MOST_COMMANDS = 40;
 /** What stands in for quoted text and `$(…)` while a line is looked at. */
 const QUOTED = '""';
 
-const words = (list: string): ReadonlySet<string> => new Set(list.trim().split(/\s+/));
+/** The words of a list, one program or word each. */
+export const words = (list: string): ReadonlySet<string> => new Set(list.trim().split(/\s+/));
 
 /** Programs that make a command with whatever follows them. */
 const PROGRAMS = words(`
@@ -168,7 +169,7 @@ const FOLLOWED: ReadonlyMap<string, RegExp> = new Map(
 );
 
 /** What runs another command, after its own flags. */
-const WRAPPERS = words("command doas exec nice nohup sudo time");
+export const WRAPPERS = words("command doas exec nice nohup sudo time");
 
 // Words a sentence has and a command, outside its quotes, doesn't.
 const PROSE = words(`
@@ -329,7 +330,7 @@ const isKnown = (parts: readonly string[]): boolean => {
 };
 
 /** A command without the variables set for it, such as `CI=1` before `pnpm test`. */
-const withoutVariables = (command: string): string[] => {
+export const withoutVariables = (command: string): string[] => {
 	const parts = command.split(" ");
 	const first = parts.findIndex((part) => !ASSIGNMENT.test(part));
 	return first < 0 ? [] : parts.slice(first);

@@ -7,7 +7,13 @@
 # executables must use the hardened runtime. With --notarized, the app (and
 # the DMG, if given) must also carry a stapled ticket Gatekeeper accepts.
 #
-#   sh scripts/release/verify-signing.sh [--notarized] <MaxHQ.app> [dmg]
+#   sh scripts/release/verify-signing.sh [--notarized] <MaxHQ.app> [dmg] [maxd [pkg]]
+#
+# maxd is the one that ships on its own, which must be the app's, byte for
+# byte. No ticket can be stapled to a bare program, so with --notarized Apple
+# is asked for the one it made along with the app's. The .pkg that installs
+# it must be signed by the same team's Developer ID Installer certificate,
+# and is stapled like the DMG.
 
 set -eu
 
@@ -18,8 +24,10 @@ if [ "${1:-}" = --notarized ]; then
 	notarized=1
 	shift
 fi
-app=${1:?usage: verify-signing.sh [--notarized] <app> [dmg]}
+app=${1:?usage: verify-signing.sh [--notarized] <app> [dmg] [maxd [pkg]]}
 dmg=${2:-}
+maxd=${3:-}
+pkg=${4:-}
 
 codesign --verify --deep --strict --verbose=2 "$app"
 
@@ -86,6 +94,20 @@ if [ -n "$dmg" ]; then
 	fi
 fi
 
+if [ -n "$maxd" ] && ! cmp "$maxd" "$app/Contents/MacOS/maxd"; then
+	problems="$problems
+  $(basename "$maxd") isn't the app's maxd"
+fi
+
+if [ -n "$pkg" ]; then
+	signers=$(pkgutil --check-signature "$pkg") || true
+	printf '%s\n' "$signers"
+	if ! printf '%s\n' "$signers" | grep -q "1\. Developer ID Installer: .* ($team)\$"; then
+		problems="$problems
+  $(basename "$pkg") isn't signed by team $team's Developer ID Installer certificate"
+	fi
+fi
+
 if [ -n "$problems" ]; then
 	echo "Error: signing problems in $(basename "$app"):$problems" >&2
 	exit 1
@@ -99,5 +121,12 @@ if [ "$notarized" = 1 ]; then
 	if [ -n "$dmg" ]; then
 		retry 5 20 xcrun stapler validate "$dmg"
 		spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+	fi
+	if [ -n "$maxd" ]; then
+		retry 5 20 codesign --verify --strict --check-notarization -R=notarized --verbose=2 "$maxd"
+	fi
+	if [ -n "$pkg" ]; then
+		retry 5 20 xcrun stapler validate "$pkg"
+		spctl --assess --type install --verbose=2 "$pkg"
 	fi
 fi

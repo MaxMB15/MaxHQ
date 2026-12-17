@@ -4603,6 +4603,7 @@ pub(crate) mod tests {
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
+            agent_guidance: true,
         }
     }
 
@@ -4754,6 +4755,7 @@ pub(crate) mod tests {
                 gitlab: Default::default(),
                 workflow_quiet_minutes: 60,
                 worktrees: Default::default(),
+                agent_guidance: true,
             }),
         };
         act(settings("nl")).unwrap();

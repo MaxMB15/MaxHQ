@@ -418,6 +418,8 @@ Agents often write a file as code, such as `src/main.rs:12`. Once a reply is fin
 - The device has to run a maxd new enough to say which files are there. With an older one, every path stays plain.
 - On the phone a tap opens it the same way.
 
+A command written as code, such as `pnpm test`, has a bar at its start instead, and a click offers to run or copy it. See [Terminals](terminals.md).
+
 ## Fork an agent from a reply
 <!-- id: agents-composer/fork -->
 
@@ -538,7 +540,7 @@ MaxHQ gives each agent a few tools of its own. These need no permission.
 - **Show a visual** shows a web page, such as a chart, diagram or mockup.
 - **Read an agent** reads another agent's conversation, such as one you attached to your message as a pill. While the device's **Other agents** card allows reading, as it does by default, it reads any agent **List agents** names.
 
-Claude Code sees these tools in an MCP server named maxhq. Codex sees them with a maxhq_ prefix, such as maxhq_open_file.
+Claude Code and Cursor see these tools in an MCP server named maxhq, and a Cursor agent in a container has none. Codex sees them with a maxhq_ prefix, such as maxhq_open_file. Agents also read a short text on when to use them and how to write a reply you can click. **Replies** in a device's **New agents** card turns that off. See [Devices and links](devices.md).
 
 ## Let an agent run other agents
 

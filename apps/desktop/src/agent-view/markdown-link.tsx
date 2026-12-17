@@ -42,7 +42,7 @@ type Attributes = Omit<ComponentProps<"a">, "href" | "children" | "target" | "on
 export const LinkFolder = createContext("");
 
 /** The element that holds one message's Markdown. */
-const MESSAGE = '[data-find="markdown"]';
+export const MESSAGE = '[data-find="markdown"]';
 
 /** The element a link within the message names, if the message has it. */
 const anchoredIn = (message: Element | null, id: string): Element | null => {

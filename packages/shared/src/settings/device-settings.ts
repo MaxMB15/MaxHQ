@@ -44,6 +44,7 @@ import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 import { makesWorktrees } from "../workspaces/worktrees";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
+import { knowsGuidance } from "./agent-guidance";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
 import { DEFAULT_COMPACT_AT, knowsCompactAt } from "./compact-at";
@@ -114,6 +115,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		gitlab: gitlabSettingsOf(view, device),
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
 		worktrees: filledWorktreeSettings(kept?.worktrees),
+		agent_guidance: kept?.agent_guidance ?? true,
 	};
 };
 
@@ -153,6 +155,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.workflow_quiet_minutes === b.workflow_quiet_minutes &&
 	a.worktrees.folder === b.worktrees.folder &&
 	a.worktrees.remove_settled === b.worktrees.remove_settled &&
+	a.agent_guidance === b.agent_guidance &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -323,6 +326,8 @@ export type SettingsWhy = {
 	readonly workflowQuiet: string | null;
 	/** Where agents' worktrees go and when, which needs a `maxd` that makes them. */
 	readonly worktrees: string | null;
+	/** Whether new agents get the guidance on replies, which needs a `maxd` that has it. */
+	readonly guidance: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -371,5 +376,6 @@ export const settingsWhy = (
 		gitlab: tooOld(readsGitlab(view, device), true),
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
 		worktrees: tooOld(makesWorktrees(view, device), true),
+		guidance: tooOld(knowsGuidance(view, device), false),
 	};
 };

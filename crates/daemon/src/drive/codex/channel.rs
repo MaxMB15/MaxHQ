@@ -11,7 +11,7 @@
 //! while no one held the pipe runs again and shows on the same item.
 //! Calls end with the app-server that asked for them.
 
-use maxhq_core::tools::{self, Tool};
+use maxhq_core::tools::Tool;
 use maxhq_protocol::agents::ToolImage;
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::time::Timestamp;
@@ -19,7 +19,7 @@ use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineItem, TurnI
 use serde_json::{json, Value};
 
 use super::{items, rpc, upsert, CodexServer};
-use crate::drive::{Effects, ToolCall, ToolDone, ToolResult, Write};
+use crate::drive::{Effects, ToolCall, ToolDone, Write};
 
 /// A call to MaxHQ's tools that runs now.
 #[derive(Clone, Debug)]
@@ -119,47 +119,14 @@ impl CodexServer {
             return;
         };
         let (said, images, success) = match done.result {
-            Ok(ToolResult::Sent(attachments)) => {
-                let said = tools::sent_text(&attachments);
-                let body = ItemBody::AgentAttachments {
-                    text: running.message.clone().unwrap_or_default(),
-                    attachments,
-                };
-                self.show(items::sent_id(&done.key), body, &running, fx);
-                (said, Vec::new(), true)
+            Ok(result) => {
+                let id = items::shown_id(&done.key, &result);
+                let (card, said, images) = result.answer(&id, running.message.clone());
+                if let Some(body) = card {
+                    self.show(id, body, &running, fx);
+                }
+                (said, images, true)
             }
-            Ok(ToolResult::Opened(opened)) => {
-                let said = tools::opened_text(&opened);
-                let body = ItemBody::AgentOpenedFile {
-                    path: opened.path,
-                    line: opened.line,
-                    outside: opened.outside,
-                };
-                self.show(items::opened_id(&done.key), body, &running, fx);
-                (said, Vec::new(), true)
-            }
-            Ok(ToolResult::Visual(visual)) => {
-                let id = items::visual_id(&done.key);
-                let said = tools::visual_text(&id, &visual);
-                let body = ItemBody::AgentVisual {
-                    title: visual.title,
-                    attachment: visual.attachment,
-                    replaces: visual.replaces,
-                };
-                self.show(id, body, &running, fx);
-                (said, Vec::new(), true)
-            }
-            Ok(ToolResult::Posted(posted)) => {
-                let said = tools::status::posted_text(&posted.attachments);
-                let body = ItemBody::AgentUpdate {
-                    message: posted.message,
-                    attachments: posted.attachments,
-                };
-                self.show(items::update_id(&done.key), body, &running, fx);
-                (said, Vec::new(), true)
-            }
-            Ok(ToolResult::Text(text)) => (text, Vec::new(), true),
-            Ok(ToolResult::Mixed { text, images }) => (text, images, true),
             Err(reason) => (reason, Vec::new(), false),
         };
         let items = content_items(&said, &images);

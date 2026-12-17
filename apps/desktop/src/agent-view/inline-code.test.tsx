@@ -13,11 +13,13 @@ import { clearFileChecks } from "@maxhq/shared/agent-view/file-checks";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 
-import { renderedHtml } from "./copy-markdown";
+import { rangeMarkdown, renderedHtml } from "./copy-markdown";
+import { CommandsFor } from "./inline-command";
 import { Markdown } from "./markdown";
 import { LinkFolder } from "./markdown-link";
+import { readRowText } from "./selection";
 
-const FILES = ["src/main.rs", "docs/plan.md", "README.md"];
+const FILES = ["src/main.rs", "docs/plan.md", "README.md", "./run.sh old.md"];
 
 const row: RowContext = {
 	agent: "a1",
@@ -156,5 +158,52 @@ describe("a path in inline code", () => {
 		window.getSelection()!.selectAllChildren(link);
 		fireEvent.click(link);
 		expect(open).not.toHaveBeenCalled();
+	});
+});
+
+const commands = () => screen.queryAllByRole("button").map((command) => command.textContent);
+
+describe("a command in inline code", () => {
+	const TEXT =
+		"Run `pnpm test`, not `make`, in `src/main.rs`.\n\n- [`pnpm dev`](https://a.example)";
+
+	it("gives way to a file, which takes the one Tab stop from it", async () => {
+		show(
+			<CommandsFor value="a1">
+				<Markdown text="`./run.sh old.md`, then `git status` or `pnpm test`" />
+			</CommandsFor>
+		);
+		expect(commands()).toEqual(["./run.sh old.md", "git status", "pnpm test"]);
+		await answered();
+		expect(links()).toEqual(["./run.sh old.md"]);
+		expect(commands()).toEqual(["git status", "pnpm test"]);
+		expect(screen.getAllByRole("button").map((command) => command.tabIndex)).toEqual([0, -1]);
+	});
+
+	it("stays plain in a link, and where nothing runs it", () => {
+		show(<Markdown text={TEXT} />);
+		expect(commands()).toEqual([]);
+		show(
+			<CommandsFor value="a1">
+				<Markdown text={TEXT} />
+			</CommandsFor>
+		);
+		expect(commands()).toEqual(["pnpm test"]);
+	});
+
+	it("copies and reads as the code it is", () => {
+		const plain = show(<Markdown text={TEXT} />).container;
+		const offered = show(
+			<CommandsFor value="a1">
+				<Markdown text={TEXT} />
+			</CommandsFor>
+		).container;
+		const root = (container: HTMLElement) => container.querySelector('[data-find="markdown"]')!;
+		expect(root(offered).textContent).toBe(root(plain).textContent);
+		expect(renderedHtml(root(offered))).toBe(renderedHtml(root(plain)));
+		expect(readRowText(offered).text).toBe(readRowText(plain).text);
+		const range = document.createRange();
+		range.selectNodeContents(root(offered));
+		expect(rangeMarkdown(range, root(offered))).toContain("Run `pnpm test`, not `make`");
 	});
 });

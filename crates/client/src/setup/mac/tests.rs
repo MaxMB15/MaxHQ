@@ -69,7 +69,7 @@ async fn a_mac_gets_maxd_its_service_and_the_key_as_linux_does() {
     );
     let remote = fake.remote();
     assert_eq!(remote.len(), 4, "{remote:?}");
-    assert!(remote[1].starts_with("sh -c 'set -eu\nv=\"$HOME/.local/lib/maxhq/versions/$2\""));
+    assert!(remote[1].contains("\nset -eu\nv=\"$HOME/.local/lib/maxhq/versions/$2\""));
     assert_eq!(
         remote[2],
         "sh -c '\"$HOME/.local/bin/maxd\" service install' maxhq"

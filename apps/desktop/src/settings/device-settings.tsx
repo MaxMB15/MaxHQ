@@ -69,6 +69,7 @@ import {
 	sameDeviceFields as same,
 	settingsWhy,
 } from "@maxhq/shared/settings/device-settings";
+import { GUIDANCE_WORDS, knowsGuidance } from "@maxhq/shared/settings/agent-guidance";
 import { knowsClaudeArtifacts } from "@maxhq/shared/settings/claude-artifacts";
 import {
 	knowsMissingAccess,
@@ -157,6 +158,7 @@ type Part =
 	| "gitlab"
 	| "workflow-quiet"
 	| "worktrees"
+	| "guidance"
 	| AgentLimitsPart;
 
 /**
@@ -266,6 +268,8 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Compact at"),
 				translate("Claude Code compacts at"),
 				translate("Codex compacts at"),
+				GUIDANCE_WORDS.group,
+				GUIDANCE_WORDS.label,
 				translate("Usage limits"),
 				translate("Claude Code agents continue"),
 				translate("Codex agents continue"),
@@ -569,6 +573,23 @@ const Cards = ({
 						note={noteFor("compact-at")}
 						onSave={(change) => void save("compact-at", change)}
 					/>
+					<CardPart
+						title={GUIDANCE_WORDS.group}
+						label={translate("Replies on {{name}}", { name: name })}
+						hint={translate("On by default")}
+					>
+						<Row title={GUIDANCE_WORDS.label} sub={why.guidance ?? GUIDANCE_WORDS.sub}>
+							<StatusNote note={noteFor("guidance")} />
+							<Switch
+								aria-label={GUIDANCE_WORDS.label}
+								checked={knowsGuidance(view, device) && shown.agent_guidance}
+								disabled={why.guidance !== null}
+								onCheckedChange={(on) =>
+									void save("guidance", { agent_guidance: on })
+								}
+							/>
+						</Row>
+					</CardPart>
 					<CardPart
 						title={translate("Usage limits")}
 						label={translate("Usage limits on {{name}}", { name: name })}

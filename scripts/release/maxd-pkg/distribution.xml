@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2026 Max Boksem
+
+How Installer shows maxd_<arch>.pkg. mac-maxd.sh fills in the words between
+two @. It installs into the home folder of the person who opens it and
+nowhere else, which macOS does as that person, not as root.
+
+hostArchitectures names both CPUs, or an Apple silicon Mac would offer to
+install Rosetta for the Intel package. The script turns the wrong Mac away
+instead and names the right file.
+-->
+<installer-gui-script minSpecVersion="2">
+	<title>maxd @VERSION@</title>
+	<domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+	<options customize="never" hostArchitectures="arm64,x86_64"/>
+	<volume-check>
+		<allowed-os-versions>
+			<os-version min="@MINIMUM@"/>
+		</allowed-os-versions>
+	</volume-check>
+	<installation-check script="rightMac()"/>
+	<script><![CDATA[
+		function rightMac() {
+			var arch = system.sysctl("hw.optional.arm64") == 1 ? "aarch64" : "x64";
+			if (arch == "@ARCH@") return true;
+			my.result.type = "Fatal";
+			my.result.title = system.localizedString("WRONG_MAC");
+			my.result.message = system.localizedString("GET_" + arch);
+			return false;
+		}
+	]]></script>
+	<welcome file="welcome.html" mime-type="text/html"/>
+	<conclusion file="conclusion.html" mime-type="text/html"/>
+	<choices-outline>
+		<line choice="maxd"/>
+	</choices-outline>
+	<choice id="maxd" title="maxd">
+		<pkg-ref id="com.maxagenthq.maxd.pkg"/>
+	</choice>
+	<pkg-ref id="com.maxagenthq.maxd.pkg" version="@VERSION@">maxd.pkg</pkg-ref>
+</installer-gui-script>

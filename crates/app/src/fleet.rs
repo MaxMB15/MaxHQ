@@ -109,6 +109,15 @@ pub const RELEASE_MANIFEST: &str = "maxd-release.json";
 /// The name of the manifest's minisign signature, beside it.
 pub const RELEASE_SIGNATURE: &str = "maxd-release.json.sig";
 
+/// The name on a release of the signed manifest that lists the `maxd` for
+/// the Mac `target`. Each Mac has its own, since the Windows and Linux apps
+/// carry [`RELEASE_MANIFEST`] before the Macs are signed, and signing
+/// changes a `maxd`'s sha256. Its signature has the same name with `.sig`.
+#[cfg(feature = "desktop")]
+pub fn mac_manifest(target: &str) -> String {
+    format!("maxd-release-{target}.json")
+}
+
 /// A `maxd` or guest binary this app can send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binary {
@@ -335,9 +344,10 @@ fn fetched() -> std::sync::MutexGuard<'static, BTreeMap<String, String>> {
     FETCHED.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
-/// The builds this app's release has for Macs, by target, once its signed
-/// manifest was read. The app fetches one only when a Mac needs it, and
-/// knows from this that a Mac is behind. They last until the app quits.
+/// The builds this app's release has for Macs, by target, once the signed
+/// manifest of that Mac was read ([`mac_manifest`]). The app fetches a
+/// build only when a Mac needs it, and knows from this that a Mac is
+/// behind. They last until the app quits.
 #[cfg(feature = "desktop")]
 static PUBLISHED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
@@ -349,10 +359,10 @@ fn published() -> std::sync::MutexGuard<'static, BTreeMap<String, String>> {
 }
 
 /// Keeps the Mac builds `manifest` lists, which a release key signed for
-/// this app's version.
+/// this app's version, beside those another Mac's manifest gave.
 #[cfg(feature = "desktop")]
 pub fn publish_mac_builds(manifest: &maxhq_core::release::Manifest) {
-    *published() = mac_builds(manifest);
+    published().extend(mac_builds(manifest));
 }
 
 /// The Mac builds `manifest` lists, by target.

@@ -185,6 +185,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			agent_guidance: true,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -231,6 +232,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			agent_guidance: true,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -301,6 +303,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			agent_guidance: true,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -375,11 +378,11 @@ describe("device settings", () => {
 	it("can't change a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
-		// The default mode, both Compact at defaults, both usage limits, the
-		// reset notice and the placement each say it.
+		// The default mode, both Compact at defaults, the guidance on replies,
+		// both usage limits, the reset notice and the placement each say it.
 		expect(
 			within(await section("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(7);
+		).toHaveLength(8);
 	});
 
 	it("shows the network and pool new workspaces get", async () => {
@@ -433,6 +436,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			agent_guidance: true,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -484,6 +488,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			agent_guidance: true,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -549,6 +554,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			agent_guidance: true,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -661,6 +667,7 @@ describe("device settings", () => {
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
+			agent_guidance: true,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -923,6 +930,43 @@ describe("idle agents", () => {
 				"devbox's maxd is too old for this. Update it first."
 			)
 		).toBeInTheDocument();
+	});
+});
+
+describe("the guidance on replies", () => {
+	const guidance = async (name: string) =>
+		within(await screen.findByRole("region", { name: `Replies on ${name}` })).getByRole(
+			"switch",
+			{ name: "Tell new agents what you can click" }
+		);
+
+	it("is on, says what it costs, and turns off", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		expect(await guidance("Mac")).toBeChecked();
+		expect(screen.getByText(/about 100 tokens to each conversation/)).toBeInTheDocument();
+		fireEvent.click(await guidance("Mac"));
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(expect.objectContaining({ agent_guidance: false }))
+		);
+	});
+
+	it("asks to update a maxd from before it", async () => {
+		await renderDevice("link-devbox", "connected", (source) => ({
+			...source,
+			snapshot: async () => {
+				const snapshot = await source.snapshot();
+				const entities = snapshot.entities.map((e): Entity => {
+					if (e.entity !== "device_settings" || e.device !== "dev-devbox") return e;
+					const rest = { ...e };
+					delete rest.agent_guidance;
+					return rest;
+				});
+				return { ...snapshot, entities };
+			},
+		}));
+		expect(await guidance("devbox")).toHaveAttribute("aria-disabled", "true");
+		expect(await guidance("devbox")).not.toBeChecked();
 	});
 });
 

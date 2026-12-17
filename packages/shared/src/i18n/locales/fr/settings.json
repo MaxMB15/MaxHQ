@@ -1547,5 +1547,6 @@
 	"requests": "requêtes",
 	"GitLab settings for {{name}}": "Réglages GitLab pour {{name}}",
 	"Every 2 to 10 minutes by default": "Toutes les 2 à 10 minutes par défaut",
-	"Workflow runs on {{name}}": "Exécutions de flux de travail sur {{name}}"
+	"Workflow runs on {{name}}": "Exécutions de flux de travail sur {{name}}",
+	"Replies on {{name}}": "Réponses sur {{name}}"
 }

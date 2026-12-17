@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Max Boksem */
+
+"WRONG_MAC" = "Dieses Paket ist für eine andere Art von Mac";
+"GET_aarch64" = "Dieser Mac hat Apple silicon. Lade stattdessen maxd_aarch64.pkg aus demselben Release.";
+"GET_x64" = "Dieser Mac hat einen Intel-Prozessor. Lade stattdessen maxd_x64.pkg aus demselben Release.";

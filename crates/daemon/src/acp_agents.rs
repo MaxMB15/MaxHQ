@@ -391,6 +391,7 @@ async fn probe(
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        guidance: false,
         compact_at: None,
     };
     let launch = launch::launch(&command, &place);

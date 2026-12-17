@@ -54,6 +54,8 @@ const RULES = [
 	[new RegExp(`^MaxHQ_${ARCH}\\.msi$`), "installer", "windows"],
 	[new RegExp(`^MaxHQ_${ARCH}\\.(?:AppImage|deb|rpm)$`), "installer", "linux"],
 	[/^MaxHQ\.apk$/, "installer", "android"],
+	// maxd on its own, so it counts as one and not as an install of the app.
+	[new RegExp(`^maxd_${ARCH}\\.pkg$`), "maxd", "macos"],
 	[/^latest(?:-v\d+)?\.json$/, "update-check", null],
 	[/^mobile\.json$/, "phone-update-check", null],
 ];

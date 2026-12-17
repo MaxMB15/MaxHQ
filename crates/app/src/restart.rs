@@ -228,6 +228,8 @@ pub(crate) mod tests {
 
     /// launchd lets only root restart a job that starts with the Mac, so
     /// that `maxd` does it.
+    // The paths are a Mac's, which Windows writes its own way.
+    #[cfg(unix)]
     #[test]
     fn a_maxd_that_starts_with_this_mac_restarts_itself() {
         let runner = Recorded::answering(worked);

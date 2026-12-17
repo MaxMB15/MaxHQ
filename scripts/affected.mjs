@@ -99,6 +99,14 @@ export const HIDDEN = [
 	},
 	// The release manifest test reads the protocol version.
 	{ from: "crates/protocol/src/lib.rs", tests: ["scripts/release/manifests.test.mjs"] },
+	// The Mac package's tests run setup's own install script, read the name it
+	// gives a link on its way in, and the app's words its last page repeats.
+	{ from: "crates/client/src/setup/install.sh", tests: ["scripts/release/mac-maxd.test.mjs"] },
+	{ from: "crates/core/src/paths.rs", tests: ["scripts/release/mac-maxd.test.mjs"] },
+	{
+		from: "packages/shared/src/i18n/locales/*/desktop.json",
+		tests: ["scripts/release/mac-maxd.test.mjs"],
+	},
 	// The content policy test imports the app's config. The Tauri crate's
 	// folder otherwise counts as Rust only.
 	{

@@ -38,6 +38,7 @@ import {
 	LibraryCard,
 	LimitsCard,
 	CursorCard,
+	GuidanceCard,
 	MemoryCard,
 	NewAgentsCard,
 	PlacementCard,
@@ -63,6 +64,7 @@ const Cards = (section: SectionProps) => {
 		<>
 			{lets ? null : <NeedsSwitch />}
 			<NewAgentsCard {...props} />
+			<GuidanceCard {...props} />
 			<InboxCard {...props} />
 			<AgentStatusCard {...props} />
 			<WorkflowQuietCard {...props} />

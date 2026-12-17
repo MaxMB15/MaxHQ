@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Max Boksem */
+
+"WRONG_MAC" = "Ce paquet est destiné à un autre type de Mac";
+"GET_aarch64" = "Ce Mac a une puce Apple. Téléchargez plutôt maxd_aarch64.pkg dans la même version.";
+"GET_x64" = "Ce Mac a un processeur Intel. Téléchargez plutôt maxd_x64.pkg dans la même version.";
