@@ -1719,6 +1719,7 @@
 	"Forking": "Forking",
 	"Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again.": "Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again.",
 	"Forked from {{title}}": "Forked from {{title}}",
+	"Took the conversation back to here": "Took the conversation back to here",
 	"Only the conversation was copied. The files are as they are now.": "Only the conversation was copied. The files are as they are now.",
 	"Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way.": "Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way.",
 	"Update maxd on {{device}} to fork an agent there.": "Update maxd on {{device}} to fork an agent there.",

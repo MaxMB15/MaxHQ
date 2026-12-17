@@ -16,6 +16,7 @@ import {
 	gapAbove,
 	handoffLine,
 	newSessionLine,
+	rewindLine,
 	openedLine,
 	sentFilesLine,
 	toolTarget,
@@ -112,6 +113,8 @@ const lineOf = (item: TimelineItem): Omit<OutputLine, "id"> | null => {
 			return { speaker: "note", text: newSessionLine() };
 		case "fork":
 			return { speaker: "note", text: forkLine(item.title) };
+		case "rewind":
+			return { speaker: "note", text: rewindLine() };
 		case "agent_opened_file":
 			return { speaker: "tool", text: openedLine(item) };
 		case "agent_visual":

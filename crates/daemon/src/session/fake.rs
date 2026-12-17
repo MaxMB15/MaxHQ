@@ -19,7 +19,7 @@ use maxhq_core::excerpt::{CONTEXT, PAGE};
 use maxhq_core::tools::{too_big, Call, Page, Read, Send, Target, Tool, MAX_VISUAL_BYTES};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::attention::AttentionEvent;
-use maxhq_protocol::guest::{FolderScan, SessionFork, Worktree};
+use maxhq_protocol::guest::{FolderScan, ForkEnd, SessionFork, Worktree};
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttachmentId, AttentionId, BootId, DeviceId, IdempotencyKey,
     ProjectId, SessionId, WorkspaceId,
@@ -842,10 +842,16 @@ impl FakeVendors {
         lock(&self.state).fork_fails = Some(reason.to_owned());
     }
 
-    /// Copies a session's scripted history up to the turn, as the CLI
-    /// copies its transcript.
+    /// Copies a session's scripted history up to the turn, or to just
+    /// before it, as the CLI copies its transcript. One that only looks
+    /// makes no copy and isn't one of [`FakeVendors::forks`]. Holding the
+    /// reads of `copies` holds it.
     fn copy_session(&self, fork: &SessionFork) -> Result<(), String> {
+        self.gate.pass("copies");
         let mut state = lock(&self.state);
+        if fork.look {
+            return state.fork_fails.take().map_or(Ok(()), Err);
+        }
         state.forks.push(fork.clone());
         if let Some(reason) = state.fork_fails.take() {
             return Err(reason);
@@ -853,9 +859,12 @@ impl FakeVendors {
         let history = state.histories.get(&fork.session);
         let mut items = history.cloned().unwrap_or_default();
         let turn = format!("claude:{}", fork.turn);
-        let last = (items.iter())
-            .rposition(|item| item.turn.as_ref().is_some_and(|of| of.0 == turn))
-            .map_or(0, |last| last + 1);
+        let of_turn = |item: &TimelineItem| item.turn.as_ref().is_some_and(|of| of.0 == turn);
+        let last = match fork.end {
+            ForkEnd::After => (items.iter().rposition(of_turn)).map_or(0, |last| last + 1),
+            ForkEnd::Before => items.iter().position(of_turn).unwrap_or(0),
+            ForkEnd::Whole => items.len(),
+        };
         items.truncate(last);
         state.histories.insert(fork.copy.clone(), items);
         Ok(())

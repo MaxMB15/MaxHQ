@@ -45,7 +45,8 @@ const sortTurns = ({ rows, items }: Pick<TimelineState, "rows" | "items">): Turn
 	for (const id of rows) {
 		const item = items.get(id);
 		if (!item || item.parent !== null) continue;
-		if (item.kind === "handoff" || item.kind === "new_session") {
+		const anew = item.kind === "rewind" && item.session !== "copy";
+		if (item.kind === "handoff" || item.kind === "new_session" || anew) {
 			breaks.push({ id, after: all.length });
 			continue;
 		}

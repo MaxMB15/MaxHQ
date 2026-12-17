@@ -91,6 +91,7 @@ import type {
 	ProposalSeen,
 	PullAction,
 	PullListState,
+	RewindPlan,
 	Run,
 	RunKey,
 	SavedNote,
@@ -502,6 +503,34 @@ export type DataSource = HelperCalls & {
 	 * that still runs. Null when the device's maxd is too old to fork.
 	 */
 	readonly forkAgent: (agent: AgentId, turn: TurnId) => Promise<AgentId | null>;
+	/**
+	 * What taking an agent back to just before the message that started a
+	 * turn would do: the message for the composer, how much goes, and what
+	 * already happened and stays. Changes nothing. Throws the reason when the
+	 * agent can't go back there. Null when the device's maxd is too old to.
+	 */
+	readonly readRewind: (agent: AgentId, turn: TurnId) => Promise<RewindPlan | null>;
+	/**
+	 * Takes an agent back to just before the message that started a turn. It
+	 * stays the same agent, what came after leaves its timeline, and nothing
+	 * runs until you write to it, so the message's text goes back to the
+	 * composer. Throws the reason when it couldn't, with nothing changed.
+	 * False when the device's maxd is too old to.
+	 */
+	readonly rewindAgent: (agent: AgentId, turn: TurnId) => Promise<boolean>;
+	/**
+	 * Undoes the last time an agent was taken back: it has its old session and
+	 * timeline again. Works while the line where it went back says `undo`.
+	 * Throws the reason when it couldn't, with nothing changed. False when the
+	 * device's maxd is too old to.
+	 */
+	readonly undoRewind: (agent: AgentId) => Promise<boolean>;
+	/**
+	 * Opens what an agent left at the line `marker` when it was taken back, as
+	 * a new agent, and gives its ID. Works while that line says `open`. Null
+	 * when the device's maxd is too old to.
+	 */
+	readonly openRewound: (agent: AgentId, marker: ItemId) => Promise<AgentId | null>;
 	/**
 	 * Pull requests and issues in the repo of an agent's folder, on GitHub
 	 * or a GitLab its device reads, for the `#` menu. A query of digits

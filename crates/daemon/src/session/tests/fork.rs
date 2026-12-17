@@ -16,13 +16,13 @@ pub(super) fn fork(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) ->
 }
 
 /// An item of `turn`.
-fn of(turn: &str, mut item: TimelineItem) -> TimelineItem {
+pub(super) fn of(turn: &str, mut item: TimelineItem) -> TimelineItem {
     item.turn = Some(TurnId(turn.to_owned()));
     item
 }
 
 /// A message of yours, which started the turn with its ID.
-fn asked(agent: AgentId, turn: &str, text: &str, refs: Vec<InlineRef>) -> TimelineItem {
+pub(super) fn asked(agent: AgentId, turn: &str, text: &str, refs: Vec<InlineRef>) -> TimelineItem {
     let body = ItemBody::UserMessage {
         text: text.into(),
         attachments: Vec::new(),
@@ -279,7 +279,7 @@ async fn an_agent_in_a_container_forks_there() {
 }
 
 impl Harness {
-    async fn lived_in_guest(&self, agent: AgentId, session: SessionId) {
+    pub(super) async fn lived_in_guest(&self, agent: AgentId, session: SessionId) {
         let say = Say {
             agents: vec![self.reported(agent, Activity::Idle)],
             timeline: (two_turns(agent).into_iter())

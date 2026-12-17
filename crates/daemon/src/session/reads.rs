@@ -197,7 +197,7 @@ impl Manager {
     /// held agent's after a restart, so a client that opens it waits for
     /// the reset the read sends.
     pub(super) fn filling(&self, agent: AgentId) -> bool {
-        self.loading.waits(agent)
+        self.loading.unread(agent)
             || self
                 .reads
                 .get(&agent)

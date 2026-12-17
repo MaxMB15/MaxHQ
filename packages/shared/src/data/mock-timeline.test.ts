@@ -25,10 +25,10 @@ afterEach(() => {
 describe("mock timelines", () => {
 	it.each(["agent-usage-popover", "agent-hdr"])("%s holds every kind of item", (agent) => {
 		const kinds = new Set(firstPage(agent).items.map((item: TimelineItem) => item.kind));
-		// The dispatcher's change cards show only in its own chats, and a
-		// fork's line only on an agent you forked.
+		// The dispatcher's change cards show only in its own chats, and the
+		// lines of a fork and a rewind only on an agent you forked or took back.
 		const missing = ITEM_KINDS.filter((kind) => !kinds.has(kind));
-		expect(missing).toEqual(["fork", "dispatcher_action", "dispatcher_step"]);
+		expect(missing).toEqual(["fork", "rewind", "dispatcher_action", "dispatcher_step"]);
 	});
 
 	it("sends a message with every kind of pill", () => {

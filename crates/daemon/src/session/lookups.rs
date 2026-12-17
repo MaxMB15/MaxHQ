@@ -55,6 +55,10 @@ const NO_HISTORY: &str = "MaxHQ can't read that agent's timeline.";
 const NO_ITEM: &str = "That agent's timeline has no item with that id. Give the id exactly \
      as the [Quote N] entry gives it.";
 
+/// Why a read names an item that went when the user took the agent back.
+const WENT_BACK: &str = "That agent's timeline doesn't have that item any more. The user took \
+     the agent back to an earlier message since, and what came after it went.";
+
 /// Where an agent's files are.
 pub(super) struct Folder {
     /// The workspace it runs in.
@@ -336,6 +340,12 @@ impl Manager {
     /// it the read takes.
     pub(super) fn reading(&self, agent: AgentId, what: &Take) -> Result<(Named, ReadFrom), String> {
         let (named, located) = self.timeline_at(agent)?;
+        if let (Located::Kept(timeline), Some(item)) = (&located, what.item())
+            && !timeline.contains(item)
+            && (self.held.get(&agent)).is_some_and(|held| held.rewinds.at().is_some())
+        {
+            return Err(WENT_BACK.to_owned());
+        }
         let from = match located {
             Located::Kept(timeline) => ReadFrom::Kept {
                 items: timeline.stored().map(Stored::into_owned).collect(),

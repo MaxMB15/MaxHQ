@@ -317,6 +317,8 @@ impl Manager {
 
     /// Carries out what a holder's driver asked for, in order.
     pub(super) async fn apply_fx(&mut self, session: SessionId, mut fx: Effects) {
+        self.mute_left(session, &mut fx);
+        self.rewinds_copied(&mut fx);
         self.settle(&mut fx);
         let written = self.write(session, std::mem::take(&mut fx.writes)).await;
         if written.ended {
@@ -561,7 +563,7 @@ impl Manager {
     /// has it open. One still read after a restart reaches them whole once
     /// it's in.
     pub(super) fn broadcast(&mut self, agent: AgentId, since: Seq) {
-        if self.loading.waits(agent) {
+        if self.loading.unread(agent) {
             return;
         }
         let Some(timeline) = self.timelines.get(&agent) else {
@@ -892,6 +894,7 @@ impl Manager {
         };
         self.pending.remove(&key);
         self.forks.remove(&key);
+        self.rewind_failed(key);
         self.finish(key, Outcome::Action(outcome));
     }
 

@@ -27,6 +27,7 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use super::holders::HoldWriter;
 use super::reads::Source;
 use super::recovery::{Restarts, Resumes};
+use super::rewind::Rewinds;
 use super::vendors::one_process_per_agent;
 use crate::agents::AgentKey;
 use crate::drive::{acp, Action, ChildExit, Driver, Launch, Login, ServerLogin};
@@ -167,6 +168,10 @@ pub struct Held {
     /// it's let go until it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaving: Option<super::move_self::Leaving>,
+    /// The conversations the agent left when you took it back to a message,
+    /// and what that left to do.
+    #[serde(default, skip_serializing_if = "Rewinds::is_empty")]
+    pub rewinds: Rewinds,
     /// The move that started the agent here, when the device that ran it
     /// may ask for it again, so it starts no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,6 +264,7 @@ impl Held {
             unstarted: false,
             awaits: Vec::new(),
             leaving: None,
+            rewinds: Rewinds::default(),
             arrived: None,
         }
     }
@@ -272,6 +278,24 @@ impl Held {
     /// do. Codex agents share their account's app-server.
     pub fn own_process(&self) -> bool {
         one_process_per_agent(self.vendor())
+    }
+
+    /// Forgets how the agent's last session went, as it goes on in another
+    /// one. It keeps the title it shows, which the new session would take
+    /// from its first message.
+    pub fn start_anew(&mut self) {
+        if self.title.is_none() {
+            self.title = Some(self.agent.title.clone());
+        }
+        self.resumes = Resumes::default();
+        self.fault = None;
+        self.owed = None;
+        self.resuming = false;
+        self.resume_after = None;
+        self.down_since = None;
+        self.agent.context = None;
+        self.agent.vendor_session_id = None;
+        self.agent.activity = Activity::Idle;
     }
 
     /// What an ACP agent's next process loads: its session, model and

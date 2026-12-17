@@ -63,6 +63,7 @@ mod renew;
 mod requests;
 mod restart;
 mod revive;
+mod rewind;
 mod running;
 mod runs;
 mod saves;
@@ -724,6 +725,8 @@ enum Input {
         key: IdempotencyKey,
         result: Result<Box<fork::Ready>, String>,
     },
+    /// Something came back for taking an agent back to a message.
+    Rewind(Box<rewind::Later>),
     /// Something came back for the agent tools.
     Agents(Box<agent_tools::Later>),
     /// Something came back for the actions agents asked you to do.
@@ -977,6 +980,9 @@ struct Manager {
     /// What each Codex agent being forked starts with, until its thread
     /// is copied.
     forks: HashMap<IdempotencyKey, fork::Forking>,
+    /// Each Codex agent going back to a message, until its thread is
+    /// copied.
+    rewinding: HashMap<IdempotencyKey, rewind::Going>,
     /// Actions the manager sent on its own.
     internal: HashMap<IdempotencyKey, Internal>,
     /// Actions that run once another finishes.
@@ -1117,6 +1123,7 @@ impl Manager {
             answers: HashMap::new(),
             pending: HashMap::new(),
             forks: HashMap::new(),
+            rewinding: HashMap::new(),
             internal: HashMap::new(),
             followups: HashMap::new(),
             answering: HashMap::new(),
@@ -1393,6 +1400,7 @@ impl Manager {
                 }
             }
             Input::Forked { key, result } => self.forked(key, result),
+            Input::Rewind(later) => self.rewind_later(*later),
             Input::Staged { key, result } => {
                 let outcome = match result {
                     Ok(attachment) => {
@@ -1602,7 +1610,7 @@ impl Manager {
         let mut owed: Vec<ServerMessage> = behind.results.into();
         for agent in behind.stale {
             // A read still filling the timeline resets it once it's done.
-            let filling = self.loading.waits(agent)
+            let filling = self.loading.unread(agent)
                 || self
                     .reads
                     .get(&agent)

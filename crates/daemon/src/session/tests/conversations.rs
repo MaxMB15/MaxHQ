@@ -12,7 +12,7 @@ use super::restarts::server;
 use super::*;
 
 impl Harness {
-    async fn search(&mut self, query: &str) -> ConversationSearch {
+    pub(super) async fn search(&mut self, query: &str) -> ConversationSearch {
         let query = query.to_owned();
         let found = self
             .act(|key| ClientMessage::SearchConversations { key, query })

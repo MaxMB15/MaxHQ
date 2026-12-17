@@ -44,6 +44,7 @@ use maxhq_protocol::notes::{NoteId, NoteVersion, NoteVersionInfo, VersionHash};
 use maxhq_protocol::notices::NoticePage;
 use maxhq_protocol::processes::{ProcessList, ProcessSignal};
 use maxhq_protocol::pulls::{NewPull, PullAction, PullListState};
+use maxhq_protocol::rewind::RewindPlan;
 use maxhq_protocol::run_gates::GateAnswer;
 use maxhq_protocol::secret::Secret;
 use maxhq_protocol::skills::{
@@ -225,6 +226,27 @@ pub enum Request {
     /// yours has to have started it. Null when the device's `maxd` is too
     /// old to.
     ForkAgent { agent: AgentId, turn: TurnId },
+    /// Reads what taking `agent` back to just before the message that
+    /// started `turn` would do: the message for the composer, how much
+    /// goes, and what already happened and stays. It changes nothing. Fails
+    /// with the reason when the agent can't go back there. Null when the
+    /// device's `maxd` is too old to.
+    ReadRewind { agent: AgentId, turn: TurnId },
+    /// Takes `agent` back to just before the message that started `turn`.
+    /// It stays the same agent, what came after leaves its timeline, and
+    /// nothing runs until you write to it. Files stay as they are. Gives
+    /// whether it did: false when the device's `maxd` is too old to. Fails
+    /// with the reason when it couldn't, with nothing changed.
+    RewindAgent { agent: AgentId, turn: TurnId },
+    /// Undoes the last time `agent` was taken back, while no message went
+    /// to it since. Gives whether it did: false when the device's `maxd` is
+    /// too old to. Fails with the reason when it couldn't, with nothing
+    /// changed.
+    UndoRewind { agent: AgentId },
+    /// Opens what `agent` left at the line `marker` when it was taken back,
+    /// as a new agent on the same device, and gives its ID. Null when the
+    /// device's `maxd` is too old to.
+    OpenRewound { agent: AgentId, marker: ItemId },
     /// Looks up pull requests and issues in the repo of an agent's folder
     /// for the `#` menu, or in `repo`, "owner/name" or a GitLab project's
     /// path on `host`, such as one a pasted link names. A query of digits
@@ -1252,6 +1274,10 @@ pub enum Response {
     CheckFiles(Option<Vec<String>>),
     ReadChanges(Option<ChangesRead>),
     ForkAgent(Option<AgentId>),
+    ReadRewind(Option<Box<RewindPlan>>),
+    RewindAgent(bool),
+    UndoRewind(bool),
+    OpenRewound(Option<AgentId>),
     FindGitItems(GitItemSearch),
     ExcerptAgent(AgentExcerpt),
     FindInTimeline(TimelineFind),
@@ -1506,6 +1532,10 @@ impl Request {
             Self::CheckFiles { .. } => "check_files",
             Self::ReadChanges { .. } => "read_changes",
             Self::ForkAgent { .. } => "fork_agent",
+            Self::ReadRewind { .. } => "read_rewind",
+            Self::RewindAgent { .. } => "rewind_agent",
+            Self::UndoRewind { .. } => "undo_rewind",
+            Self::OpenRewound { .. } => "open_rewound",
             Self::FindGitItems { .. } => "find_git_items",
             Self::ExcerptAgent { .. } => "excerpt_agent",
             Self::FindInTimeline { .. } => "find_in_timeline",
@@ -1756,6 +1786,10 @@ impl Response {
             Self::CheckFiles(_) => "check_files",
             Self::ReadChanges(_) => "read_changes",
             Self::ForkAgent(_) => "fork_agent",
+            Self::ReadRewind(_) => "read_rewind",
+            Self::RewindAgent(_) => "rewind_agent",
+            Self::UndoRewind(_) => "undo_rewind",
+            Self::OpenRewound(_) => "open_rewound",
             Self::FindGitItems(_) => "find_git_items",
             Self::ExcerptAgent(_) => "excerpt_agent",
             Self::FindInTimeline(_) => "find_in_timeline",
@@ -2140,6 +2174,30 @@ impl<C: Connector> App<C> {
                 match devices.act_unless_old(action).await? {
                     None => Response::ForkAgent(None),
                     Some(ActionOutcome::Started { agent }) => Response::ForkAgent(Some(agent)),
+                    Some(other) => return Err(lookup_failed(other)),
+                }
+            }
+            Request::ReadRewind { agent, turn } => {
+                let action = ClientMessage::ReadRewind { key, agent, turn };
+                match devices.act_unless_old(action).await? {
+                    None => Response::ReadRewind(None),
+                    Some(ActionOutcome::Rewind { plan }) => Response::ReadRewind(Some(plan)),
+                    Some(other) => return Err(lookup_failed(other)),
+                }
+            }
+            Request::RewindAgent { agent, turn } => {
+                let action = ClientMessage::RewindAgent { key, agent, turn };
+                Response::RewindAgent(done_unless_old(devices.act_unless_old(action).await?)?)
+            }
+            Request::UndoRewind { agent } => {
+                let action = ClientMessage::UndoRewind { key, agent };
+                Response::UndoRewind(done_unless_old(devices.act_unless_old(action).await?)?)
+            }
+            Request::OpenRewound { agent, marker } => {
+                let action = ClientMessage::OpenRewound { key, agent, marker };
+                match devices.act_unless_old(action).await? {
+                    None => Response::OpenRewound(None),
+                    Some(ActionOutcome::Started { agent }) => Response::OpenRewound(Some(agent)),
                     Some(other) => return Err(lookup_failed(other)),
                 }
             }
@@ -4044,6 +4102,16 @@ fn failed(message: &str) -> CommandError {
     }
 }
 
+/// Whether an action was done: not when the device's `maxd` is too old to
+/// get it.
+fn done_unless_old(outcome: Option<ActionOutcome>) -> Result<bool, CommandError> {
+    match outcome {
+        None => Ok(false),
+        Some(ActionOutcome::Done) => Ok(true),
+        Some(other) => Err(lookup_failed(other)),
+    }
+}
+
 /// Why a lookup came back without what it looked for: the device's
 /// reason, or that it answered with something else.
 pub(crate) fn lookup_failed(outcome: ActionOutcome) -> CommandError {
@@ -4270,6 +4338,10 @@ mod tests {
                 "ask": {"of": {"kind": "uncommitted"}, "part": {"kind": "files"}, "trusted": null},
             }),
             json!({"kind": "fork_agent", "agent": a, "turn": "claude:0199a7c2"}),
+            json!({"kind": "read_rewind", "agent": a, "turn": "claude:0199a7c2"}),
+            json!({"kind": "rewind_agent", "agent": a, "turn": "claude:0199a7c2"}),
+            json!({"kind": "undo_rewind", "agent": a}),
+            json!({"kind": "open_rewound", "agent": a, "marker": "maxhq-rewind-1"}),
             json!({
                 "kind": "open_pull",
                 "agent": a,
@@ -5554,7 +5626,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 192);
+        assert_eq!(kinds.len() + mac_only.len(), 196);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

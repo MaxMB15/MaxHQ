@@ -92,6 +92,7 @@ mod pulls;
 mod reach;
 mod renames;
 mod restarts;
+mod rewind;
 mod running;
 mod saves;
 mod status_tools;
