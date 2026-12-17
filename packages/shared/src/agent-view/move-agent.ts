@@ -57,6 +57,7 @@ import {
 	modelsOf,
 	workspaceName,
 } from "../view/select";
+import { worktreesLast } from "../workspaces/worktrees";
 
 import { inTurn } from "./outside";
 
@@ -230,7 +231,8 @@ const repoKey = (repo: string): string =>
 
 /**
  * The one of `places` that checks out the same repository as `project`:
- * that project's checkout first, then one with the same remote.
+ * that project's checkout first, then one with the same remote. A worktree
+ * made for another agent comes only when nothing else does.
  */
 export const sameRepoIn = (
 	view: ViewState,
@@ -243,7 +245,8 @@ export const sameRepoIn = (
 		const theirs = projectOf(view, w)?.repo;
 		return key !== null && theirs != null && repoKey(theirs) === key;
 	};
-	return places.find((w) => w.project === project) ?? places.find(sameRemote);
+	const found = worktreesLast(view, places);
+	return found.find((w) => w.project === project) ?? found.find(sameRemote);
 };
 
 /**

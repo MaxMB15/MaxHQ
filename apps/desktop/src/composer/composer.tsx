@@ -1499,7 +1499,7 @@ const ComposerBody = ({
 					messages={waiting}
 					now={nowMode(turn)}
 					pending={pending}
-					wait={agent.usage?.waiting ?? null}
+					agent={agent}
 					onSteer={(message) => void steerNow(message)}
 					onStart={(message) => void startNow(message)}
 					onEdit={(message) => void edit(message)}

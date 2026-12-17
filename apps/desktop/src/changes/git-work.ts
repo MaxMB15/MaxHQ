@@ -9,15 +9,13 @@ import { useMemo } from "react";
 import { useStore } from "zustand";
 
 import { type Services, useServices, useSteadyView } from "@/app/services";
-import { runSize, startRun, startSessionRun } from "@/composer/run-command";
-import { agentDevice } from "@/terminal/actions";
+import { runSize, startedApart } from "@/composer/run-command";
 import { cellSize } from "@/terminal/live";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { gitRunner, type GitRunner } from "@maxhq/shared/changes/git-state";
 import { createGitWork, type GitRun, type GitWork } from "@maxhq/shared/changes/git-work";
-import { t } from "@maxhq/shared/i18n";
-import { supportsSessions } from "@maxhq/shared/terminal/session";
 import { watchRunEnd } from "@maxhq/shared/terminal/run-end";
+import { startApart } from "@maxhq/shared/terminal/start-run";
 
 import { storageAt, watchStored } from "./state";
 
@@ -37,17 +35,10 @@ export const gitWorkIn = (services: Services): GitWork => {
 	const now = () => view.getState().view;
 	const work = createGitWork({
 		start: async (agent, command) => {
-			const device = agentDevice(now(), agent);
-			const run = {
-				agent,
-				command,
-				private: true,
-				size: runSize(CARD_PX, cellSize().width),
-			};
-			// A device from before sessions runs each command in a shell of its own.
-			if (!device || !supportsSessions(now(), device)) return startRun(source, now, run);
-			const started = await startSessionRun(source, now, { ...run, fresh: true });
-			return "ran" in started ? { error: t("Couldn't run the command.") } : started;
+			const size = runSize(CARD_PX, cellSize().width);
+			const started = await startApart(source, now(), agent, command, size);
+			if (started.terminal !== undefined) startedApart(started.terminal);
+			return started;
 		},
 		watch: (agent, terminal, ended) => watchRunEnd(source, view, agent, terminal, ended),
 		openPull: source.openPull,

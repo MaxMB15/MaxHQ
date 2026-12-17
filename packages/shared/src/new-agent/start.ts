@@ -4,13 +4,15 @@
 // What the New agent form does on the Mac and on the phone, apart from
 // drawing it: it reads each candidate's load every 5 seconds, it says where
 // the mode came from until you pick one, and it starts the agent. Starting
-// checks an Auto you didn't pick first, then sends the spec, and says why
-// in words when the agent didn't start.
+// checks an Auto you didn't pick first, then sends the spec, asks about the
+// programs a worktree's repository would have git run, and says why in
+// words when the agent didn't start.
 
 import { useEffect, useState } from "react";
 
 import { t } from "../i18n";
 import type { AgentId, AgentSpec, DeviceId, PermissionMode } from "../bindings";
+import type { KeptTrust } from "../changes/reader";
 import type { ActionResult, DataSource, DeviceLoad } from "../data/source";
 import type { AgreedMode } from "../settings/auto-mode";
 import { deviceDefault, MODE_LABEL } from "../settings/permission";
@@ -76,7 +78,22 @@ export type StartSteps = {
 	readonly before?: (spec: AgentSpec) => Promise<void>;
 	/** Sends the spec. */
 	readonly start: (spec: AgentSpec) => Promise<ActionResult>;
+	/** What a start in a worktree needs. Without it, one that has to ask doesn't start. */
+	readonly trust?: WorktreeTrust;
 };
+
+/**
+ * How a start in a worktree asks about the programs the repository's own
+ * git settings name, and where your yes to those exact settings is kept.
+ */
+export type WorktreeTrust = {
+	readonly kept: KeptTrust;
+	/** Shows the settings, and says whether to go on. */
+	readonly ask: (settings: readonly string[]) => Promise<boolean>;
+};
+
+const trusting = (spec: AgentSpec, trusted: string | null): AgentSpec =>
+	spec.worktree ? { ...spec, worktree: { ...spec.worktree, trusted } } : spec;
 
 /**
  * Starts the agent `spec` describes, in `mode` when the spec names none.
@@ -95,11 +112,19 @@ export const startNewAgent = async (
 		if (agreed.failure) console.warn(agreed.failure);
 		const sent = agreed.mode === asked ? spec : { ...spec, permission: agreed.mode };
 		await steps.before?.(sent);
-		const result = await steps.start(sent);
-		if (result.status === "ok" && result.data.status === "started") {
-			return { agent: result.data.agent };
+		const { trust } = steps;
+		let asking = trusting(sent, trust?.kept.read() ?? null);
+		// Settings that change while you read them are asked about again.
+		for (;;) {
+			const result = await steps.start(asking);
+			const data = result.status === "ok" ? result.data : null;
+			if (data?.status === "started") return { agent: data.agent };
+			if (data?.status !== "worktree_needs_trust" || !trust)
+				return { failure: startFailure(result) };
+			if (!(await trust.ask(data.settings))) return { failure: null };
+			trust.kept.write(data.token);
+			asking = trusting(asking, data.token);
 		}
-		return { failure: startFailure(result) };
 	} catch (error) {
 		console.warn(t("Couldn't start the agent"), error);
 		return { failure: t("It didn't start. Try again.") };

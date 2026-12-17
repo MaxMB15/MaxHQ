@@ -17,6 +17,7 @@ import { useStore } from "zustand";
 import { useTimeline } from "@/agent-view/use-timeline";
 import { useServices, useView } from "@/app/services";
 import { ConsentCard } from "@/components/consent-card";
+import { LineList } from "@/components/line-list";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { cn } from "@/lib/utils";
@@ -101,16 +102,7 @@ const TrustCard = ({
 					answers={[{ label: t("Show the changes"), onAnswer: onAgree }]}
 					remember={t("Asks again when one of these settings changes.")}
 				>
-					<ul
-						aria-label={t("Git settings")}
-						className="flex flex-col gap-1 rounded-[8px] border border-track bg-subpanel px-3 py-2.5 font-mono text-[11.5px] text-foreground select-text"
-					>
-						{settings.map((setting) => (
-							<li key={setting} className="break-all">
-								{setting}
-							</li>
-						))}
-					</ul>
+					<LineList label={t("Git settings")} items={settings} />
 				</ConsentCard>
 			</div>
 		</div>

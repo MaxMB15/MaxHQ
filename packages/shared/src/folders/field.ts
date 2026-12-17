@@ -3,12 +3,12 @@
 
 // A path field as you type in it. It shows what you typed and hands the
 // form the path with `~` read as the device's home folder, which it learns
-// from the first listing that names one. It lists the folder you're typing
-// in after a short pause, as the composer's `@` menu waits, and asks only
-// for the names that hold the name you type, so one far down a big folder
-// still comes. It drops an answer for a folder you've since left, and
-// narrows a listing that came whole to more of the name without asking
-// again.
+// from the first listing that names one, unless the device itself keeps the
+// path and reads the `~`. It lists the folder you're typing in after a
+// short pause, as the composer's `@` menu waits, and asks only for the
+// names that hold the name you type, so one far down a big folder still
+// comes. It drops an answer for a folder you've since left, and narrows a
+// listing that came whole to more of the name without asking again.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -59,7 +59,8 @@ export const covers = (found: Found, name: string): boolean => {
 /**
  * The field for `value`, a path on `device`. `lists` says whether that
  * device's `maxd` lists folders. Without it, or with no device, the field
- * suggests nothing and reads no `~`.
+ * suggests nothing and reads no `~`. With `keepsHome`, the form gets a `~`
+ * as you typed it.
  */
 export const usePathField = ({
 	calls,
@@ -68,6 +69,7 @@ export const usePathField = ({
 	value,
 	onChange,
 	wants,
+	keepsHome = false,
 }: {
 	calls: Pick<FolderCalls, "listFolder">;
 	device: DeviceId | null;
@@ -75,6 +77,7 @@ export const usePathField = ({
 	value: string;
 	onChange: (value: string) => void;
 	wants: PathWants;
+	keepsHome?: boolean;
 }): PathField => {
 	const [text, setText] = useState(value);
 	const [seen, setSeen] = useState(value);
@@ -88,19 +91,20 @@ export const usePathField = ({
 	});
 
 	const known = home !== null && home.device === device ? home.home : null;
+	const reads = keepsHome ? null : known;
 	// A value the form set itself, such as a reset, shows as it is.
 	if (value !== seen) {
 		setSeen(value);
-		if (expandHome(text, known) !== value) setText(value);
+		if (expandHome(text, reads) !== value) setText(value);
 	}
 
 	// The form gets what you typed with `~` read, again once home is known.
 	// It gets it before the next key lands, which would otherwise read the
 	// form's older value as one the form set itself.
 	useLayoutEffect(() => {
-		const next = expandHome(text, known);
+		const next = expandHome(text, reads);
 		if (next !== latest.current.value) latest.current.onChange(next);
-	}, [text, known]);
+	}, [text, reads]);
 
 	const typed = lists && device !== null ? splitTyped(text) : null;
 	const folder = typed?.folder ?? null;

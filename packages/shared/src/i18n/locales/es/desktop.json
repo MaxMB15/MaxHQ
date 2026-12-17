@@ -1000,6 +1000,7 @@
 	"Show more files": "Mostrar más archivos",
 	"Show or hide the sidebar": "Mostrar u ocultar la barra lateral",
 	"Show output": "Mostrar la salida",
+	"The agent starts without waiting. The setup command keeps running.": "El agente empieza sin esperar. El comando de preparación sigue en marcha.",
 	"Show port {{port}}": "Mostrar el puerto {{port}}",
 	"Show or hide the terminal panel": "Mostrar u ocultar el panel del terminal",
 	"Show possible loops": "Mostrar bucles posibles",

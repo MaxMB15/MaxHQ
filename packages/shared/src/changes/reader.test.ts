@@ -107,6 +107,19 @@ describe("reading the list", () => {
 		expect(reader.store.getState().error).toBeNull();
 	});
 
+	it("remembers how many files aren't committed while it compares with a branch", async () => {
+		const { asks, reader } = device();
+		reader.refresh();
+		expect(reader.store.getState().uncommitted).toBeNull();
+		asks[0]!.give(files(file("a.ts"), file("b.ts")));
+		await settle();
+		expect(reader.store.getState().uncommitted).toBe(2);
+		reader.compare({ kind: "branch", base: null });
+		asks[1]!.give(files(file("a.ts"), file("b.ts"), file("c.ts")));
+		await settle();
+		expect(reader.store.getState().uncommitted).toBe(2);
+	});
+
 	it("reads once more after a read that was on its way, however often you ask", async () => {
 		const { asks, reader } = device();
 		reader.refresh();

@@ -8,7 +8,11 @@
 
 import { AppState } from "react-native";
 
-import { createSavedDrafts, dropGoneDrafts } from "@maxhq/shared/composer/saved-drafts";
+import {
+	createSavedDrafts,
+	dropGoneDrafts,
+	type SavedDrafts,
+} from "@maxhq/shared/composer/saved-drafts";
 import type { ViewStore } from "@maxhq/shared/view/store";
 
 import { documentStorage } from "../../platform/storage";
@@ -17,17 +21,20 @@ import { documentStorage } from "../../platform/storage";
 export const savedDrafts = createSavedDrafts(documentStorage("drafts.json"));
 
 /**
- * Drops the drafts of agents the view loses, and writes what waits when the
+ * Has `drafts` drop the agents the view loses, and write what waits when the
  * app leaves the screen. Returns a function that stops, and writes then too.
  */
-export const watchDrafts = (view: ViewStore): (() => void) => {
-	const stop = dropGoneDrafts(view, savedDrafts);
+export const watchDrafts = (
+	view: ViewStore,
+	drafts: Pick<SavedDrafts, "drop" | "flush">
+): (() => void) => {
+	const stop = dropGoneDrafts(view, drafts);
 	const watch = AppState.addEventListener("change", (state) => {
-		if (state !== "active") savedDrafts.flush();
+		if (state !== "active") drafts.flush();
 	});
 	return () => {
 		stop();
 		watch.remove();
-		savedDrafts.flush();
+		drafts.flush();
 	};
 };

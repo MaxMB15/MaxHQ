@@ -1006,6 +1006,7 @@
 	"Show more files": "Meer bestanden tonen",
 	"Show or hide the sidebar": "Zijbalk tonen of verbergen",
 	"Show output": "Uitvoer tonen",
+	"The agent starts without waiting. The setup command keeps running.": "De agent start zonder te wachten. De installatieopdracht loopt door.",
 	"Show port {{port}}": "Poort {{port}} tonen",
 	"Show or hide the terminal panel": "Het terminalpaneel tonen of verbergen",
 	"Show possible loops": "Mogelijke lussen tonen",

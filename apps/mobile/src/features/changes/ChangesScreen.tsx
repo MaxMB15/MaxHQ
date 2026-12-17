@@ -5,7 +5,8 @@
 // branch adds to the branch it left, as the desktop's Changes pane shows
 // it. The top says which branch, what it's compared with, how much changed
 // and where the branch stands. Below are the files, each opening its diff,
-// and the comments waiting to go in a message. Pulling down reads again.
+// the next step for the work, such as Commit, and the comments waiting to
+// go in a message. Pulling down reads again.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -17,7 +18,6 @@ import { useStore } from "zustand";
 import type { AgentId, ChangedFile, Changes } from "@maxhq/shared/bindings";
 import { commentsOf } from "@maxhq/shared/changes/comments";
 import {
-	changeStatus,
 	comparedWith,
 	filesText,
 	headText,
@@ -29,7 +29,6 @@ import { type ChangesReader, sameOf } from "@maxhq/shared/changes/reader";
 import type { ScreenProps } from "../../navigation";
 import { useView } from "../../services";
 import { color, font, size, TOUCH } from "../../theme";
-import { showSheet } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ChevronDown, GitBranch, MessageSquare } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
@@ -38,8 +37,11 @@ import { usePullToRefresh } from "../../ui/Refresh";
 import { PullSize } from "../pulls/look";
 import { Tabs } from "../pulls/Tabs";
 import { CommentsBar } from "./CommentsBar";
+import { FileChange, FileName } from "./FileWords";
+import { GitBar } from "./GitBar";
 import { InPlace, ReadError } from "./InPlace";
 import { changesComments } from "./kept";
+import { pickBranch } from "./pick-branch";
 import { readAgain } from "./read";
 import { useAgentChanges, useReadsChanges } from "./use-changes";
 
@@ -76,18 +78,9 @@ const Comparison = ({ reader, changes }: { reader: ChangesReader; changes: Chang
 	const bases = changes?.bases ?? [];
 	const base = pickedBase(of, changes);
 	const pickBase = () =>
-		showSheet({
-			title: t("Compare with"),
-			sections: [
-				{
-					choices: bases.map((name) => ({
-						label: name,
-						checked: name === base,
-						pick: () => reader.compare({ kind: "branch", base: name }),
-					})),
-				},
-			],
-		});
+		pickBranch(t("Compare with"), bases, base, (name) =>
+			reader.compare({ kind: "branch", base: name })
+		);
 	return (
 		<View style={styles.comparison}>
 			<Tabs
@@ -129,33 +122,13 @@ const FileRow = memo(
 		onOpen: (path: string) => void;
 	}) => {
 		const { t } = useI18n();
-		const cut = file.path.lastIndexOf("/") + 1;
-		const folder = file.path.slice(0, Math.max(0, cut - 1));
 		return (
 			<Pressable
 				accessibilityRole="button"
 				onPress={() => onOpen(file.path)}
 				style={({ pressed }) => [styles.row, pressed && styles.pressed]}
 			>
-				<View style={styles.rowText}>
-					<Text
-						numberOfLines={1}
-						ellipsizeMode="middle"
-						style={[styles.name, file.status === "removed" && styles.removed]}
-					>
-						{file.path.slice(cut)}
-					</Text>
-					{folder ? (
-						<Text numberOfLines={1} ellipsizeMode="head" style={styles.folder}>
-							{folder}
-						</Text>
-					) : null}
-					{file.from ? (
-						<Text numberOfLines={1} ellipsizeMode="head" style={styles.folder}>
-							{t("moved from {{from}}", { from: file.from })}
-						</Text>
-					) : null}
-				</View>
+				<FileName file={file} />
 				{comments > 0 ? (
 					<View
 						accessible
@@ -169,12 +142,7 @@ const FileRow = memo(
 						<Text style={styles.commentCount}>{formatNumber(comments)}</Text>
 					</View>
 				) : null}
-				<View style={styles.end}>
-					<Text style={[styles.status, file.conflict && styles.conflict]}>
-						{changeStatus(file)}
-					</Text>
-					<PullSize pull={file} />
-				</View>
+				<FileChange file={file} />
 				<Chevron dir="right" size={12} />
 			</Pressable>
 		);
@@ -277,6 +245,7 @@ const ChangesBody = ({
 					) : undefined
 				}
 			/>
+			<GitBar agent={agent} reader={reader} changes={changes} over={list.length > 0} />
 			<CommentsBar agent={agent} onShow={open} />
 		</View>
 	);
@@ -327,14 +296,7 @@ const styles = StyleSheet.create({
 		borderBottomColor: color.rowDivider,
 		borderBottomWidth: StyleSheet.hairlineWidth,
 	},
-	rowText: { flex: 1, minWidth: 0, gap: 1 },
-	name: { color: color.foreground, fontFamily: font.mono, fontSize: size.small },
-	removed: { textDecorationLine: "line-through" },
-	folder: { color: color.mutedForeground, fontFamily: font.mono, fontSize: size.pill },
 	comments: { flexDirection: "row", alignItems: "center", gap: 3 },
 	commentCount: { color: color.primary, fontSize: size.pill, fontVariant: ["tabular-nums"] },
-	end: { alignItems: "flex-end", gap: 1 },
-	status: { color: color.mutedForeground, fontSize: size.pill },
-	conflict: { color: color.errorText },
 	rest: { color: color.mutedForeground, fontSize: size.meta, padding: 14 },
 });

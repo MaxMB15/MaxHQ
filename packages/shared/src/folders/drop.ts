@@ -14,7 +14,8 @@ import { t } from "../i18n";
 import { sameRepoIn } from "../agent-view/move-agent";
 import { all, type ViewState } from "../view/replica";
 import { dispatcherHomes } from "../view/select";
-import { baseName, contractHome, parentOf, type PathWants } from "./path";
+import { checkoutAt } from "./checkout";
+import { contractHome, parentOf, type PathWants } from "./path";
 import type { FolderCalls } from "./requests";
 
 /** One path dropped from this Mac, and whether it's a folder. */
@@ -82,17 +83,7 @@ export const checkoutProject = async (
 	calls: Pick<FolderCalls, "listFolder">,
 	mac: DeviceId,
 	path: string
-): Promise<ProjectId | null> => {
-	const parent = parentOf(path);
-	if (parent === null) return null;
-	const name = baseName(path);
-	// Asked by name, so a folder past where a big listing ends still comes.
-	const result = await calls
-		.listFolder(mac, parent, { files: false, hidden: true, filter: name })
-		.catch(() => null);
-	if (result?.status !== "ok" || result.data.status !== "listed") return null;
-	return result.data.listing.entries.find((e) => e.name === name)?.checkout?.project ?? null;
-};
+): Promise<ProjectId | null> => (await checkoutAt(calls, mac, path))?.checkout?.project ?? null;
 
 /**
  * The folder on `device` that checks out the same repository as

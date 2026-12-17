@@ -9,18 +9,20 @@
 import { useEffect, useMemo } from "react";
 
 import { type Services, useServices } from "@/app/services";
-import type { AgentId } from "@maxhq/shared/bindings";
+import type { AgentId, WorkspaceId } from "@maxhq/shared/bindings";
 import { type ChangesComments, createComments } from "@maxhq/shared/changes/comments";
 import { watchTurnEnds } from "@maxhq/shared/changes/follow";
-import type { ChangesReader } from "@maxhq/shared/changes/reader";
+import type { ChangesReader, KeptTrust } from "@maxhq/shared/changes/reader";
 import { useChanges } from "@maxhq/shared/changes/shared";
 import { trustIn } from "@maxhq/shared/changes/trust";
 import { type DraftStorage, goneAgents } from "@maxhq/shared/composer/saved-drafts";
 
 /** The storage key of the comments. */
 export const COMMENTS_KEY = "maxhq.changes-comments";
-/** The storage key of the yeses to a repository's git settings. */
+/** The storage key of the yeses to a repository's git settings, for showing its changes. */
 export const TRUST_KEY = "maxhq.changes-trust";
+/** The storage key of the yeses for making a worktree. */
+export const WORKTREE_TRUST_KEY = "maxhq.worktree-trust";
 
 /** A place in the webview's localStorage. */
 export const storageAt = (key: string): DraftStorage => ({
@@ -28,6 +30,16 @@ export const storageAt = (key: string): DraftStorage => ({
 	write: (text) => localStorage.setItem(key, text),
 });
 const trustStorage = storageAt(TRUST_KEY);
+const worktreeTrust = storageAt(WORKTREE_TRUST_KEY);
+
+/**
+ * Your yes to what git runs as it makes a worktree of the checkout
+ * `workspace` names. Git uses more of a repository's settings to write
+ * files than to show changes, so the two have tokens of their own, and one
+ * yes kept in the other's place would have each question come back.
+ */
+export const worktreeTrustOf = (workspace: () => WorkspaceId | undefined): KeptTrust =>
+	trustIn(worktreeTrust, workspace);
 
 const windows = new WeakMap<Services, ChangesComments>();
 

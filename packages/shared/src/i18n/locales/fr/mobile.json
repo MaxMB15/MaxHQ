@@ -715,6 +715,9 @@
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Ou accepte-les dans MaxHQ sur le Mac et consulte les modifications là-bas.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Ou accepte-les dans MaxHQ sur le PC et consulte les modifications là-bas.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Ou accepte-les dans MaxHQ sur l'ordinateur et consulte les modifications là-bas.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it.": "La commande demande quelque chose auquel le téléphone ne peut pas encore répondre. Réponds dans la conversation de cet agent sur le Mac, ou arrête-la.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._windows": "La commande demande quelque chose auquel le téléphone ne peut pas encore répondre. Réponds dans la conversation de cet agent sur le PC, ou arrête-la.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._linux": "La commande demande quelque chose auquel le téléphone ne peut pas encore répondre. Réponds dans la conversation de cet agent sur l'ordinateur, ou arrête-la.",
 	"Keep private": "Garder privé",
 	"Share with the agent": "Partager avec l'agent"
 }

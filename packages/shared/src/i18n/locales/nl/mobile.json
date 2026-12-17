@@ -693,6 +693,9 @@
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Of ga ermee akkoord in MaxHQ op de Mac en bekijk de wijzigingen daar.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Of ga ermee akkoord in MaxHQ op de pc en bekijk de wijzigingen daar.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Of ga ermee akkoord in MaxHQ op de computer en bekijk de wijzigingen daar.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it.": "De opdracht vraagt iets wat de telefoon nog niet kan beantwoorden. Beantwoord het in het gesprek van deze agent op de Mac, of stop de opdracht.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._windows": "De opdracht vraagt iets wat de telefoon nog niet kan beantwoorden. Beantwoord het in het gesprek van deze agent op de pc, of stop de opdracht.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._linux": "De opdracht vraagt iets wat de telefoon nog niet kan beantwoorden. Beantwoord het in het gesprek van deze agent op de computer, of stop de opdracht.",
 	"Keep private": "Privé houden",
 	"Share with the agent": "Delen met de agent"
 }

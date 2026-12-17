@@ -5,16 +5,24 @@
 // one to open for the branch, what its form starts with, and what came of
 // it in words.
 
-import type { Agent, Changes, OpenedPull, PullLink } from "../bindings";
-import type { ForgeTerms } from "../forge/terms";
+import type { Agent, AgentId, Changes, OpenedPull, PullLink } from "../bindings";
+import { agentRepoRef } from "../forge/sign-ins";
+import { type ForgeTerms, forgeTerms } from "../forge/terms";
 import { t } from "../i18n";
 import { shownPulls } from "../pulls/links";
+import type { ViewState } from "../view/replica";
 import { cleanMessage } from "./git-commands";
 import { baseName, pushTarget } from "./git-state";
 
 /** The longest title and text a forge takes, as maxd checks them. */
 export const MAX_PULL_TITLE = 255;
 export const MAX_PULL_BODY = 65_536;
+
+/** The agent's words for a pull request, or null for a project on no forge the app knows. */
+export const agentTerms = (view: ViewState, agent: AgentId): ForgeTerms | null => {
+	const forge = agentRepoRef(view, agent)?.forge;
+	return forge ? forgeTerms(forge) : null;
+};
 
 type Branch = Pick<
 	Changes,
