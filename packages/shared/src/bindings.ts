@@ -74,7 +74,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 97 as const;
+export const PROTOCOL_VERSION = 98 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -6119,7 +6119,11 @@ value: GitlabSettings } |
 /**  See [`DeviceSettings::workflow_quiet_minutes`]. */
 { field: "workflow_quiet_minutes"; 
 /**  What it becomes. */
-value: number };
+value: number } | 
+/**  See [`DeviceSettings::agent_guidance`]. */
+{ field: "agent_guidance"; 
+/**  What it becomes. */
+value: boolean };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -6352,6 +6356,15 @@ export type DeviceSettings = {
 	 *  out, and shows every run that hasn't finished as running.
 	 */
 	workflow_quiet_minutes?: number,
+	/**
+	 *  Whether agents on this device read how to write a reply MaxHQ can
+	 *  make something of: a command in a block you can run, a file with the
+	 *  line to open it at, data as a visual. It costs about 100 tokens of
+	 *  each conversation, and a conversation keeps what it started with. A
+	 *  `maxd` from before [`crate::message::GUIDANCE_SINCE`] leaves it out,
+	 *  and gives only Claude Code and Cursor the part on visuals.
+	 */
+	agent_guidance?: boolean,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */

@@ -2261,5 +2261,8 @@
 	"In the conversation": "In the conversation",
 	"Files a turn edited": "Files a turn edited",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.",
-	"the edited files setting": "the edited files setting"
+	"the edited files setting": "the edited files setting",
+	"Replies": "Replies",
+	"Tell new agents what you can click": "Tell new agents what you can click",
+	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have."
 }

@@ -1519,5 +1519,6 @@
 	"requests": "verzoeken",
 	"GitLab settings for {{name}}": "GitLab-instellingen voor {{name}}",
 	"Every 2 to 10 minutes by default": "Standaard elke 2 tot 10 minuten",
-	"Workflow runs on {{name}}": "Workflow-uitvoeringen op {{name}}"
+	"Workflow runs on {{name}}": "Workflow-uitvoeringen op {{name}}",
+	"Replies on {{name}}": "Antwoorden op {{name}}"
 }

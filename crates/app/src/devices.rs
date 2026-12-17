@@ -4591,6 +4591,7 @@ pub(crate) mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            agent_guidance: true,
         }
     }
 
@@ -4741,6 +4742,7 @@ pub(crate) mod tests {
                 run_gates: Default::default(),
                 gitlab: Default::default(),
                 workflow_quiet_minutes: 60,
+                agent_guidance: true,
             }),
         };
         act(settings("nl")).unwrap();

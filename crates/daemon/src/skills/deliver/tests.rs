@@ -184,6 +184,7 @@ fn place(workspace: WorkspaceId, cwd: &Path) -> Place {
         dispatcher: false,
         trust: None,
         claude_artifacts: true,
+        guidance: false,
         compact_at: None,
     }
 }

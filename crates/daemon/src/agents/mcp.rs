@@ -30,8 +30,9 @@ use tokio::io::{
 use tokio::time::Instant;
 
 /// `maxd mcp`. Serves until stdin closes, or `maxd` goes away and doesn't
-/// come back.
-pub fn run(key_file: &Path) -> ExitCode {
+/// come back. `guided` says whether an agent's own server hands it the
+/// guidance on replies.
+pub fn run(key_file: &Path, guided: bool) -> ExitCode {
     let key = match super::read_key(key_file) {
         Ok(key) => key,
         Err(err) => {
@@ -50,7 +51,7 @@ pub fn run(key_file: &Path) -> ExitCode {
     let served = maxhq_os::rt::block_on(async {
         let stdin = tokio::io::BufReader::new(tokio::io::stdin());
         let connect = || LocalStream::connect(&socket);
-        serve(key, tools, connect, stdin, tokio::io::stdout()).await
+        serve(key, tools, guided, connect, stdin, tokio::io::stdout()).await
     });
     let served = match served {
         Ok(served) => served,
@@ -77,9 +78,10 @@ fn is_session_key(key_file: &Path) -> bool {
         .is_some_and(|folder| folder == super::AGENT_KEYS_DIR)
 }
 
-/// The tools a key gets. An agent's own session key also asks you for
-/// actions, which go on its card; a tool outside MaxHQ has none. `maxd`
-/// checks each call again, whatever is listed.
+/// The tools a key gets. An agent's own session key also shows you files
+/// and visuals and asks you for actions, which go on its timeline; a tool
+/// outside MaxHQ has none. `maxd` checks each call again, whatever is
+/// listed.
 fn key_tools(session: bool) -> Vec<Tool> {
     Tool::ALL
         .into_iter()
@@ -107,10 +109,12 @@ const REDIAL_PAUSE_MAX: Duration = Duration::from_secs(2);
 /// Signs in to the `maxd` that `connect` reaches with `key`, then answers
 /// MCP on `input` and `output` until `input` ends. When `maxd` goes away,
 /// each call in flight fails, and `connect` dials it again until it's
-/// back or [`REDIAL_FOR`] runs out.
+/// back or [`REDIAL_FOR`] runs out. `guided` puts the guidance on replies
+/// in the handshake.
 pub async fn serve<C, F, M, I, O>(
     key: Secret,
     tools: Vec<Tool>,
+    guided: bool,
     mut connect: C,
     input: I,
     output: O,
@@ -127,6 +131,7 @@ where
         .map_err(|err| io::Error::other(format!("couldn't reach maxd: {err}")))?;
     let mut serving = Serving {
         tools,
+        guided,
         client: ClientId::generate(),
         lines: input.lines(),
         waiting: Vec::new(),
@@ -177,6 +182,8 @@ where
 /// What `maxd mcp` keeps from one connection to `maxd` to the next.
 struct Serving<I, O> {
     tools: Vec<Tool>,
+    /// Whether the handshake carries the guidance on replies.
+    guided: bool,
     client: ClientId,
     lines: Lines<I>,
     /// The lines that came before the sign-in finished.
@@ -220,7 +227,7 @@ impl<I: AsyncBufRead + Unpin, O: AsyncWrite + Unpin> Serving<I, O> {
             tokio::select! {
                 line = self.lines.next_line(), if self.input_open => match line? {
                     Some(line) if ready => {
-                        handle(&line, &self.tools, &mut self.calls, &mut to_maxd, &mut self.output).await?;
+                        handle(&line, &self.tools, self.guided, &mut self.calls, &mut to_maxd, &mut self.output).await?;
                     }
                     Some(line) => self.waiting.push(line),
                     None => {
@@ -248,7 +255,7 @@ impl<I: AsyncBufRead + Unpin, O: AsyncWrite + Unpin> Serving<I, O> {
                                 other => return Err(io::Error::other(format!("maxd answered {other:?}"))),
                             }
                             for line in std::mem::take(&mut self.waiting) {
-                                handle(&line, &self.tools, &mut self.calls, &mut to_maxd, &mut self.output).await?;
+                                handle(&line, &self.tools, self.guided, &mut self.calls, &mut to_maxd, &mut self.output).await?;
                             }
                             continue;
                         }
@@ -273,6 +280,7 @@ impl<I: AsyncBufRead + Unpin, O: AsyncWrite + Unpin> Serving<I, O> {
 async fn handle<W: AsyncWrite + Unpin, O: AsyncWrite + Unpin>(
     line: &str,
     tools: &[Tool],
+    guided: bool,
     calls: &mut HashMap<IdempotencyKey, Value>,
     to_maxd: &mut W,
     output: &mut O,
@@ -291,7 +299,7 @@ async fn handle<W: AsyncWrite + Unpin, O: AsyncWrite + Unpin>(
     if message.get("id").is_none_or(Value::is_null) {
         return Ok(());
     }
-    match tools::mcp(&message, env!("CARGO_PKG_VERSION"), tools) {
+    match tools::mcp(&message, env!("CARGO_PKG_VERSION"), tools, guided) {
         Mcp::Answer(answer) => write_line(output, &answer).await,
         Mcp::Run { id, call, .. } => {
             let params = message.get("params").unwrap_or(&Value::Null);
@@ -390,11 +398,18 @@ mod tests {
     }
 
     #[test]
-    fn an_agents_own_key_lists_request_action_and_an_access_key_doesnt() {
+    fn an_agents_own_key_lists_what_shows_on_its_timeline_and_an_access_key_doesnt() {
         assert!(is_session_key(Path::new("/data/keys/agents/a.key")));
         assert!(!is_session_key(Path::new("/data/keys/ci-bot.key")));
-        assert!(key_tools(true).contains(&Tool::RequestAction));
-        assert!(!key_tools(false).contains(&Tool::RequestAction));
+        for tool in [
+            Tool::RequestAction,
+            Tool::ShowVisual,
+            Tool::OpenFile,
+            Tool::SendAttachments,
+        ] {
+            assert!(key_tools(true).contains(&tool), "{tool:?}");
+            assert!(!key_tools(false).contains(&tool), "{tool:?}");
+        }
     }
 
     #[tokio::test]
@@ -405,6 +420,7 @@ mod tests {
         let server = tokio::spawn(serve(
             Secret::new("mhq_test_key".into()),
             key_tools(false),
+            true,
             dials(vec![ours]),
             BufReader::new(input),
             output,
@@ -489,6 +505,7 @@ mod tests {
         let server = tokio::spawn(serve(
             Secret::new("mhq_bad".into()),
             key_tools(false),
+            true,
             dials(vec![ours]),
             BufReader::new(input),
             tokio::io::sink(),
@@ -519,6 +536,7 @@ mod tests {
         let server = tokio::spawn(serve(
             Secret::new("mhq_test_key".into()),
             key_tools(false),
+            true,
             dials(vec![first, second]),
             BufReader::new(input),
             output,
@@ -578,6 +596,7 @@ mod tests {
         let server = tokio::spawn(serve(
             Secret::new("mhq_test_key".into()),
             key_tools(false),
+            true,
             dials(vec![first, second]),
             BufReader::new(input),
             tokio::io::sink(),

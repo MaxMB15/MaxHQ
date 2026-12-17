@@ -248,7 +248,7 @@ mod tests {
             "method": "tools/call",
             "params": {"name": "post_update", "arguments": {"message": "iOS passes"}},
         });
-        let Mcp::Run { call, .. } = mcp(&call, "1", &Tool::ALL) else {
+        let Mcp::Run { call, .. } = mcp(&call, "1", &Tool::ALL, true) else {
             panic!("not run");
         };
         assert_eq!(call.tool(), Tool::PostUpdate);

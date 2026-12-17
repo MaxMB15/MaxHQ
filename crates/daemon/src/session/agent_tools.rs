@@ -41,7 +41,7 @@ use maxhq_protocol::model::{Activity, Agent, PermissionMode, Vendor};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::tasks::Maker;
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::ItemBody;
+use maxhq_protocol::timeline::{ItemBody, ItemId};
 use maxhq_protocol::Secret;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -251,6 +251,16 @@ pub(super) enum Reply {
     },
     /// To the connection that sent [`ClientMessage::CallTool`] with this key.
     Conn(IdempotencyKey),
+    /// To the connection of `agent`'s own `maxd mcp`, for a call that shows
+    /// you something, whose card the manager puts on the timeline.
+    Own {
+        /// The call's key.
+        key: IdempotencyKey,
+        /// The agent.
+        agent: AgentId,
+        /// The message beside files it sent.
+        message: Option<String>,
+    },
     /// To another device's `maxd`.
     Peer(oneshot::Sender<ToolAnswer>),
     /// To a scheduled task's run, by the fire's part of its key, which
@@ -688,13 +698,18 @@ impl Manager {
                 caller
             }
         };
-        // An agent's own key also asks you for actions, which go on its
-        // card; a tool outside MaxHQ has none.
+        // An agent's own key also shows you files and visuals and asks you
+        // for actions, which go on its timeline; a tool outside MaxHQ has
+        // none.
         let allowed = match signed {
             Signed::Key(_) => Tool::for_key,
             Signed::Agent(_) => Tool::for_session_key,
         };
         match parse(&raw, allowed) {
+            Ok(call) if call.tool().shows() => match signed {
+                Signed::Agent(lead) => self.show_for_key(key, lead, call),
+                Signed::Key(_) => self.reply_now(reply, Err(NOT_ALLOWED.into())),
+            },
             Ok(call) => self.run_agent_call(reply, caller, call, raw, false),
             Err(reason) => self.reply_now(reply, Err(reason)),
         }
@@ -736,6 +751,7 @@ impl Manager {
         Some(agents::mcp_command(
             &self.agent_tools.maxd,
             &self.agent_key_path(lead),
+            self.device_settings().agent_guidance,
         ))
     }
 
@@ -2138,7 +2154,7 @@ impl Manager {
             name: record.name.clone(),
             path: path.display().to_string(),
             permission: record.permission,
-            command: agents::mcp_command(&self.agent_tools.maxd, &path),
+            command: agents::mcp_command(&self.agent_tools.maxd, &path, true),
         }
     }
 
@@ -2166,6 +2182,22 @@ impl Manager {
                 self.tool_done(session, ToolDone { key, result }).await;
             }
             Reply::Conn(key) => {
+                let answer = tool_answer(result);
+                self.finish(key, Outcome::Action(ActionOutcome::Tool { answer }));
+            }
+            Reply::Own {
+                key,
+                agent,
+                message,
+            } => {
+                let result = result.map(|result| {
+                    let id = ItemId(format!("show-{key}"));
+                    let (card, text, images) = result.answer(&id, message);
+                    if let Some(body) = card {
+                        self.show_card(agent, id, body);
+                    }
+                    ToolResult::Mixed { text, images }
+                });
                 let answer = tool_answer(result);
                 self.finish(key, Outcome::Action(ActionOutcome::Tool { answer }));
             }
@@ -2235,7 +2267,7 @@ async fn install_source(
 fn raw_call_id(reply: &Reply) -> String {
     match reply {
         Reply::Driver { key, .. } => key.clone(),
-        Reply::Conn(key) => key.to_string(),
+        Reply::Conn(key) | Reply::Own { key, .. } => key.to_string(),
         Reply::Peer(_) | Reply::Task { .. } => String::new(),
     }
 }

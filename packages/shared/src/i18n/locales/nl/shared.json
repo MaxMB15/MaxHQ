@@ -2261,5 +2261,8 @@
 	"In the conversation": "In het gesprek",
 	"Files a turn edited": "Bestanden die een beurt bewerkte",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Toont aan het einde van een beurt hoeveel bestanden de agent met zijn bewerktools heeft bewerkt, met de diff van elk bestand.",
-	"the edited files setting": "de instelling voor bewerkte bestanden"
+	"the edited files setting": "de instelling voor bewerkte bestanden",
+	"Replies": "Antwoorden",
+	"Tell new agents what you can click": "Nieuwe agents vertellen waar je op kunt klikken",
+	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Een korte tekst vraagt agents om een opdracht die jij moet uitvoeren in een eigen blok te zetten, een bestand met zijn regel te noemen en gegevens als visualisatie te tonen. Dat kost ongeveer 100 tokens per gesprek. Agents die al gestart zijn, houden soms wat ze hebben."
 }

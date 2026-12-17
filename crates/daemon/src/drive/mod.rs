@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use maxhq_core::context;
-use maxhq_core::tools::{Call, Tool};
+use maxhq_core::tools::{self, Call, Tool};
 use maxhq_protocol::acp::AcpFeatures;
 use maxhq_protocol::agents::ToolImage;
 use maxhq_protocol::attention::{AttentionAnswer, AttentionEvent};
@@ -32,7 +32,7 @@ use maxhq_protocol::message::{ActionOutcome, AgentSpec, SendMode};
 use maxhq_protocol::model::{Agent, CommandRule, EditKind, ModelChoice, PermissionMode, Usage};
 use maxhq_protocol::slash::SlashCommand;
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{AttachmentRef, ItemId, TimelineEvent, TimelineItem};
+use maxhq_protocol::timeline::{AttachmentRef, ItemBody, ItemId, TimelineEvent, TimelineItem};
 use maxhq_protocol::Secret;
 
 pub mod acp;
@@ -161,6 +161,10 @@ pub struct Place {
     /// Whether a Claude Code CLI may use its tools for claude.ai pages, as
     /// the device's settings say when it starts.
     pub claude_artifacts: bool,
+    /// Whether the agent reads [`maxhq_core::tools::GUIDANCE`] when its
+    /// conversation starts, as the device's settings say. The dispatcher
+    /// never does.
+    pub guidance: bool,
     /// The token count the CLI compacts its conversation at, from the
     /// agent's own pick or the device's default for its vendor. None leaves
     /// it to the model.
@@ -629,6 +633,57 @@ pub enum ToolResult {
         /// The images, after the text.
         images: Vec<ToolImage>,
     },
+}
+
+impl ToolResult {
+    /// What the call puts on the timeline as the item `id`, when it showed
+    /// you something, with the `message` beside files it sent. Then what the
+    /// agent reads: the text, and the images after it.
+    pub fn answer(
+        self,
+        id: &ItemId,
+        message: Option<String>,
+    ) -> (Option<ItemBody>, String, Vec<ToolImage>) {
+        let (card, said) = match self {
+            Self::Sent(attachments) => {
+                let said = tools::sent_text(&attachments);
+                let body = ItemBody::AgentAttachments {
+                    text: message.unwrap_or_default(),
+                    attachments,
+                };
+                (body, said)
+            }
+            Self::Opened(opened) => {
+                let said = tools::opened_text(&opened);
+                let body = ItemBody::AgentOpenedFile {
+                    path: opened.path,
+                    line: opened.line,
+                    outside: opened.outside,
+                };
+                (body, said)
+            }
+            Self::Visual(visual) => {
+                let said = tools::visual_text(id, &visual);
+                let body = ItemBody::AgentVisual {
+                    title: visual.title,
+                    attachment: visual.attachment,
+                    replaces: visual.replaces,
+                };
+                (body, said)
+            }
+            Self::Posted(posted) => {
+                let said = tools::status::posted_text(&posted.attachments);
+                let body = ItemBody::AgentUpdate {
+                    message: posted.message,
+                    attachments: posted.attachments,
+                };
+                (body, said)
+            }
+            Self::Text(text) => return (None, text, Vec::new()),
+            Self::Mixed { text, images } => return (None, text, images),
+        };
+        (Some(card), said, Vec::new())
+    }
 }
 
 /// A change to the open attention events.

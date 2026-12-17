@@ -248,15 +248,24 @@ pub fn maxd_program() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("maxd"))
 }
 
-/// The command that runs `maxd mcp` with the key file at `path`.
-pub fn mcp_command(program: &Path, path: &Path) -> McpCommand {
+/// The flag that has `maxd mcp` leave the guidance on replies out of its
+/// handshake.
+pub const NO_GUIDANCE: &str = "--no-guidance";
+
+/// The command that runs `maxd mcp` with the key file at `path`, for an
+/// agent that gets the guidance on replies when it's `guided`.
+pub fn mcp_command(program: &Path, path: &Path, guided: bool) -> McpCommand {
+    let mut args = vec![
+        "mcp".into(),
+        "--key-file".into(),
+        path.display().to_string(),
+    ];
+    if !guided {
+        args.push(NO_GUIDANCE.into());
+    }
     McpCommand {
         command: program.display().to_string(),
-        args: vec![
-            "mcp".into(),
-            "--key-file".into(),
-            path.display().to_string(),
-        ],
+        args,
     }
 }
 

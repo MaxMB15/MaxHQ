@@ -243,6 +243,19 @@ The Inbox card sets when idle agents on the device settle by themselves. They se
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).
 
+## Replies: tell agents what you can click
+
+<!-- id: devices/replies -->
+<!-- covers: settings/device/new-agents -->
+
+Replies, in the New agents card, sets whether agents on the device read a short text about what MaxHQ does with a reply. It's on by default.
+
+- Tell new agents what you can click: the text asks an agent to put a command for you to run in its own block, so it has a Run menu, to name a file with its line, so a click opens it there, and to show data as a visual. It adds about 100 tokens to each conversation.
+- A change counts for new agents. Claude Code and Codex agents that already started keep the text they started with until their conversation compacts. A Cursor agent takes the change when its CLI next starts.
+- A Cursor agent in a container doesn't get the text, since it has no MaxHQ tools there. The dispatcher doesn't get it either.
+
+Models follow it to different degrees, so a reply may still name a command in a sentence. A device whose maxd is too old for this says so on the row. Update it first.
+
 ## Usage limits: continue after the limit
 
 <!-- id: devices/limits -->

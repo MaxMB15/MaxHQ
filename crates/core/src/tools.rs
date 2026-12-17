@@ -72,19 +72,52 @@ pub const MAX_VISUAL_BYTES: usize = 512 * 1024;
 /// The most characters a visual's title may have.
 pub const MAX_VISUAL_TITLE: usize = 200;
 
-/// What every agent reads about MaxHQ's tools as a whole. It keeps the
-/// agent off the vendor tools for a leased machine, and sends it to another device's
-/// agent for a kind this one doesn't host.
+/// What an agent that reads MCP instructions, as Claude Code and Cursor
+/// do, gets about MaxHQ's tools as a whole. It keeps the agent off the
+/// vendor tools for a leased machine, and sends it to another device's
+/// agent for a kind this one doesn't host. Claude Code 2.1.347 cuts a
+/// server's instructions at 4096 characters, [`GUIDANCE`] included.
 pub const INSTRUCTIONS: &str = "Drive a test machine you lease with the lease tools: \
     lease_run, lease_screenshot and lease_install. Never drive a leased Simulator or emulator \
     with xcrun simctl, idb or adb, which stay fine for builds. When the kind you need is on \
     another device, as list_test_hosts says, start an agent there with start_agent to lease \
-    and test it. Show data with a trend or comparison, or a chart, diagram or mockup you're \
-    asked for, as a web page with show_visual. Before you end a turn while a background \
-    command or monitor you'll carry on from still runs, mark it with wait_on, but not a dev \
-    server or watcher you leave running for the user. To tell the user something while you \
-    keep working, use post_update. When the user has to do something outside the chat, such \
-    as plug in a phone or give you an address or a password, ask with request_action.";
+    and test it. Before you end a turn while a background command or monitor you'll carry on \
+    from still runs, mark it with wait_on, but not a dev server or watcher you leave running \
+    for the user. To tell the user something while you keep working, use post_update. When \
+    the user has to do something outside the chat, such as plug in a phone or give you an \
+    address or a password, ask with request_action.";
+
+/// What every vendor's agent reads about writing a reply, unless its
+/// device's [`agent_guidance`](maxhq_protocol::model::DeviceSettings)
+/// switch is off. It says only what the app can't do by itself: it already
+/// offers Run on a block with no language, and opens a file that inline
+/// code names. Each word is in every conversation, so it stays under
+/// [`GUIDANCE_MAX`], and `scripts/guidance` shows what a change does to the
+/// real CLIs.
+pub const GUIDANCE: &str = concat!(
+    "Put a command the user should run in its own `sh` code block, however short: only a block \
+     has a Run button. ",
+    "Name files by path and line, as in `src/app.ts:42`, so a click opens them. ",
+    // A sentence on reading a command the user runs goes here.
+    "Show data with a trend or comparison, or a chart, diagram or mockup you're asked for, as \
+     a web page with show_visual, not as text.",
+);
+
+/// The most characters [`GUIDANCE`] may have. Settings says it costs about
+/// 100 tokens, which this is.
+pub const GUIDANCE_MAX: usize = 400;
+
+/// What the MCP handshake tells a caller with `tools`, with the guidance
+/// when it's `guided`. Only an agent with a timeline gets that, which
+/// `show_visual` tells: the dispatcher and a tool outside MaxHQ don't have
+/// it.
+fn instructions(tools: &[Tool], guided: bool) -> String {
+    if guided && tools.contains(&Tool::ShowVisual) {
+        format!("{INSTRUCTIONS} {GUIDANCE}")
+    } else {
+        INSTRUCTIONS.to_owned()
+    }
+}
 
 /// The MCP protocol version `maxd` speaks when the CLI names none.
 const MCP_VERSION: &str = "2025-06-18";
@@ -413,10 +446,10 @@ impl Tool {
 
     /// Whether an agent MaxHQ runs that calls with its session key, as a
     /// Cursor agent's own `maxd mcp` does, gets the tool: what an outside
-    /// key gets, and an action for the user, whose card goes on the
-    /// agent's timeline.
+    /// key gets, and what puts a card on the agent's timeline, which are
+    /// the showing tools and an action for the user.
     pub fn for_session_key(self) -> bool {
-        self.for_key() || self == Tool::RequestAction
+        self.for_key() || self.shows() || self == Tool::RequestAction
     }
 
     /// Whether the tool shows the user something on the caller's own
@@ -1631,8 +1664,9 @@ pub enum Mcp {
 
 /// Reads an MCP message for [`SERVER`]: the handshake, the tool list and
 /// tool calls. A notification gets the empty answer Claude's Agent SDK
-/// gives one, since the CLI waits on every request it sends.
-pub fn mcp(message: &Value, version: &str, tools: &[Tool]) -> Mcp {
+/// gives one, since the CLI waits on every request it sends. `guided` says
+/// whether the handshake carries [`GUIDANCE`].
+pub fn mcp(message: &Value, version: &str, tools: &[Tool], guided: bool) -> Mcp {
     let id = match message.get("id") {
         None | Some(Value::Null) => {
             return Mcp::Answer(json!({"jsonrpc": "2.0", "result": {}, "id": 0}))
@@ -1650,7 +1684,7 @@ pub fn mcp(message: &Value, version: &str, tools: &[Tool]) -> Mcp {
             // changed, since that CLI read it from an older `maxd`.
             "capabilities": {"tools": {"listChanged": true}},
             "serverInfo": {"name": SERVER, "title": "MaxHQ", "version": version},
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions(tools, guided),
         }),
         Some("ping") => json!({}),
         Some("tools/list") => json!({
@@ -2098,7 +2132,27 @@ mod tests {
             assert!(said.contains(words), "{words}");
         }
         assert!(said.split_whitespace().count() <= 170);
-        assert!(INSTRUCTIONS.contains("show_visual"));
+        assert!(GUIDANCE.contains("show_visual"));
+    }
+
+    #[test]
+    fn the_guidance_stays_short_and_goes_only_to_agents_with_a_timeline() {
+        // Settings names its cost, and Claude Code cuts the handshake's
+        // text at 4096 characters.
+        assert!(GUIDANCE.len() <= GUIDANCE_MAX, "{}", GUIDANCE.len());
+        assert!(instructions(&Tool::ALL, true).len() <= 4096);
+        for dash in ['\u{2013}', '\u{2014}'] {
+            assert!(!GUIDANCE.contains(dash));
+        }
+        assert!(instructions(&Tool::ALL, true).ends_with(GUIDANCE));
+        assert!(instructions(&Tool::LEAN, true).ends_with(GUIDANCE));
+        assert_eq!(instructions(&Tool::ALL, false), INSTRUCTIONS);
+        assert_eq!(instructions(&Tool::DISPATCHER, true), INSTRUCTIONS);
+        let key: Vec<Tool> = Tool::ALL
+            .into_iter()
+            .filter(|tool| tool.for_key())
+            .collect();
+        assert_eq!(instructions(&key, true), INSTRUCTIONS);
     }
 
     #[test]
@@ -2498,7 +2552,7 @@ mod tests {
     fn the_handshake_and_list_answer_at_once() {
         let init = json!({"method": "initialize", "jsonrpc": "2.0", "id": 0,
             "params": {"protocolVersion": "2025-11-25", "capabilities": {}}});
-        let Mcp::Answer(answer) = mcp(&init, "1.2.3", &Tool::ALL) else {
+        let Mcp::Answer(answer) = mcp(&init, "1.2.3", &Tool::ALL, true) else {
             panic!("initialize answers at once");
         };
         assert_eq!(answer["id"], 0);
@@ -2509,16 +2563,19 @@ mod tests {
             answer["result"]["capabilities"]["tools"]["listChanged"],
             true
         );
-        assert_eq!(answer["result"]["instructions"], INSTRUCTIONS);
+        assert_eq!(
+            answer["result"]["instructions"],
+            format!("{INSTRUCTIONS} {GUIDANCE}")
+        );
 
         let note = json!({"method": "notifications/initialized", "jsonrpc": "2.0"});
         assert_eq!(
-            mcp(&note, "1", &Tool::ALL),
+            mcp(&note, "1", &Tool::ALL, true),
             Mcp::Answer(json!({"jsonrpc": "2.0", "result": {}, "id": 0}))
         );
 
         let list = json!({"method": "tools/list", "jsonrpc": "2.0", "id": 1});
-        let Mcp::Answer(answer) = mcp(&list, "1", &Tool::ALL) else {
+        let Mcp::Answer(answer) = mcp(&list, "1", &Tool::ALL, true) else {
             panic!("tools/list answers at once");
         };
         assert_eq!(answer["result"]["tools"][0]["name"], "send_attachments");
@@ -2526,8 +2583,8 @@ mod tests {
         assert_eq!(answer["result"]["tools"][2]["name"], "show_visual");
         assert_eq!(answer["result"]["tools"][3]["name"], "read_agent");
         assert_eq!(answer["result"]["tools"][0].get("_meta"), None);
-        // The INSTRUCTIONS line sends the agent to the visual tool, so it
-        // waits behind the tool search with the rest.
+        // The guidance sends the agent to the visual tool, so it waits
+        // behind the tool search with the rest.
         assert_eq!(answer["result"]["tools"][2].get("_meta"), None);
         for at in [1, 3] {
             assert_eq!(
@@ -2537,7 +2594,7 @@ mod tests {
         }
 
         let other = json!({"method": "resources/list", "jsonrpc": "2.0", "id": 2});
-        let Mcp::Answer(answer) = mcp(&other, "1", &Tool::ALL) else {
+        let Mcp::Answer(answer) = mcp(&other, "1", &Tool::ALL, true) else {
             panic!("an unknown method answers at once");
         };
         assert_eq!(answer["error"]["code"], METHOD_NOT_FOUND);
@@ -2552,7 +2609,7 @@ mod tests {
             id,
             call,
             tool_use_id,
-        } = mcp(&call, "1", &Tool::ALL)
+        } = mcp(&call, "1", &Tool::ALL, true)
         else {
             panic!("a good call runs");
         };
@@ -2562,7 +2619,7 @@ mod tests {
 
         let bad = json!({"method": "tools/call", "jsonrpc": "2.0", "id": 3,
             "params": {"name": "send_attachments", "arguments": {"paths": []}}});
-        let Mcp::Answer(answer) = mcp(&bad, "1", &Tool::ALL) else {
+        let Mcp::Answer(answer) = mcp(&bad, "1", &Tool::ALL, true) else {
             panic!("bad arguments answer at once");
         };
         assert_eq!(answer["result"]["isError"], true);
@@ -2570,7 +2627,7 @@ mod tests {
 
         let unknown = json!({"method": "tools/call", "jsonrpc": "2.0", "id": 4,
             "params": {"name": "nope", "arguments": {}}});
-        let Mcp::Answer(answer) = mcp(&unknown, "1", &Tool::ALL) else {
+        let Mcp::Answer(answer) = mcp(&unknown, "1", &Tool::ALL, true) else {
             panic!("an unknown tool answers at once");
         };
         assert_eq!(answer["error"]["code"], INVALID_PARAMS);

@@ -38,6 +38,7 @@ import {
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
+import { knowsGuidance } from "./agent-guidance";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
 import { DEFAULT_COMPACT_AT, knowsCompactAt } from "./compact-at";
@@ -99,6 +100,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		run_gates: runGateWire(runGateSettingsOf(view, device)),
 		gitlab: gitlabSettingsOf(view, device),
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
+		agent_guidance: kept?.agent_guidance ?? true,
 	};
 };
 
@@ -136,6 +138,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
 	a.workflow_quiet_minutes === b.workflow_quiet_minutes &&
+	a.agent_guidance === b.agent_guidance &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -304,6 +307,8 @@ export type SettingsWhy = {
 	readonly gitlab: string | null;
 	/** When a workflow run goes quiet, which needs a `maxd` that says so. */
 	readonly workflowQuiet: string | null;
+	/** Whether new agents get the guidance on replies, which needs a `maxd` that has it. */
+	readonly guidance: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -351,5 +356,6 @@ export const settingsWhy = (
 		actions: tooOld(keepsActionSettings(view, device), true),
 		gitlab: tooOld(readsGitlab(view, device), true),
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
+		guidance: tooOld(knowsGuidance(view, device), false),
 	};
 };

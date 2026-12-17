@@ -2328,5 +2328,8 @@
 	"In the conversation": "Dans la conversation",
 	"Files a turn edited": "Fichiers modifiés pendant un tour",
 	"At the end of a turn, show how many files the agent's edit tools edited, with each file's diff.": "Affiche à la fin d'un tour combien de fichiers l'agent a modifiés avec ses outils d'édition, avec le diff de chaque fichier.",
-	"the edited files setting": "le réglage des fichiers modifiés"
+	"the edited files setting": "le réglage des fichiers modifiés",
+	"Replies": "Réponses",
+	"Tell new agents what you can click": "Dire aux nouveaux agents sur quoi vous pouvez cliquer",
+	"A short text asks agents to put a command you should run in its own block, name a file with its line, and show data as a visual. It adds about 100 tokens to each conversation. Agents that already started may keep what they have.": "Un court texte demande aux agents de mettre une commande que vous devez exécuter dans son propre bloc, de nommer un fichier avec sa ligne et de montrer les données sous forme de visualisation. Il ajoute environ 100 jetons à chaque conversation. Les agents déjà démarrés peuvent garder ce qu'ils ont."
 }
