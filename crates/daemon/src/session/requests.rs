@@ -1398,6 +1398,7 @@ impl Manager {
                 self.drop_waits(lead);
                 self.interrupt_actions(lead);
                 self.call_off_move(lead);
+                self.withdraw_cards(lead);
                 Action::Interrupt { key, agent: lead }
             }
             Ask::Cancel(item) if parked => return Some(self.cancel_parked(lead, &item)),

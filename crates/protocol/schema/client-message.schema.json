@@ -10997,6 +10997,27 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::repeat_alert_minutes`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "repeat_alert_minutes"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -11181,6 +11202,14 @@
             "count": 8,
             "days": 30
           }
+        },
+        "repeat_alert_minutes": {
+          "description": "Minutes within which an alert about one of this device's agents\nthat says just what the agent's last alert said doesn't show again,\non a Mac or a phone, from 1 to [`REPEAT_ALERT_MAX_MINUTES`], or 0 to\nshow every one. A prompt always shows. A `maxd` from before\n[`crate::message::TURN_ENDS_SINCE`] leaves it out, which reads as\n[`DEFAULT_REPEAT_ALERT_MINUTES`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 10,
+          "maximum": 65535,
+          "minimum": 0
         },
         "reset_notice_hours": {
           "description": "How many hours before a banked Codex reset expires this device's\n`maxd` sends a notice, or 0 for none. A `maxd` from before\n[`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.",

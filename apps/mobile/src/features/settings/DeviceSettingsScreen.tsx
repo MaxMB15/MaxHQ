@@ -46,6 +46,7 @@ import {
 	PlacementCard,
 	ResetNoticeCard,
 	SetupTokensCard,
+	RepeatAlertsCard,
 	SleepCard,
 	WorkflowQuietCard,
 	WorkspacesCard,
@@ -71,6 +72,7 @@ const Cards = (section: SectionProps) => {
 			<WorktreesCard {...props} />
 			<InboxCard {...props} />
 			<AgentStatusCard {...props} />
+			<RepeatAlertsCard {...props} />
 			<WorkflowQuietCard {...props} />
 			<LimitsCard {...props} />
 			<ResetNoticeCard {...props} />

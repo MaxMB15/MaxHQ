@@ -746,3 +746,55 @@ async fn pills_from_a_phone_whose_switch_is_off_read_at_read() {
     eventually("your message", || levels(&h).len() == 2).await;
     assert_eq!(levels(&h), [AccessLevel::Read, AccessLevel::Control]);
 }
+
+#[tokio::test]
+async fn a_card_that_holds_a_call_makes_its_agent_need_you_until_it_closes() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Plan it")).await;
+    let (other, _) = h.start_claude(Some("Build it")).await;
+    h.give(reaching(lead, Some(Reach::Own), Vec::new())).await;
+    h.moves(session, lead, Activity::Busy).await;
+
+    // The call waits on you, so the agent needs you as for its CLI's own
+    // prompt, and the card says what it asks.
+    h.call_later(session, lead, "s1", "send_agent", message_to("s1", other))
+        .await;
+    let card = h.reach_ask().await;
+    let asks = format!(
+        "{} wants to message {}",
+        h.agent(lead).title,
+        h.agent(other).title
+    );
+    assert!(card.summary.starts_with(&asks), "{}", card.summary);
+    let needs = Activity::NeedsInput { attention: card.id };
+    eventually("the agent to need you", || h.activity(lead) == needs).await;
+
+    // Answering clears it.
+    assert_eq!(
+        answer_on(&mut h.phone, card.id, picking(DENY)).await,
+        AnswerOutcome::Accepted
+    );
+    eventually("the agent to work again", || {
+        h.activity(lead) == Activity::Busy
+    })
+    .await;
+
+    // So does stopping the turn, which takes the card back.
+    h.call_later(session, lead, "s2", "send_agent", message_to("s2", other))
+        .await;
+    let card = h.reach_ask().await;
+    let needs = Activity::NeedsInput { attention: card.id };
+    eventually("the agent to need you", || h.activity(lead) == needs).await;
+    let stopped = h
+        .act(|key| ClientMessage::Interrupt { key, agent: lead })
+        .await;
+    assert_eq!(stopped, ActionOutcome::Done);
+    assert!(
+        h.answer("s2")
+            .await
+            .is_err_and(|reason| reason.contains("stopped the turn")),
+        "the call reads why it didn't go"
+    );
+    assert!(h.reach_asks().is_empty());
+    eventually("the card to go", || h.activity(lead) == Activity::Busy).await;
+}

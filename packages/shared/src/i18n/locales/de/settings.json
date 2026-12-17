@@ -1553,5 +1553,6 @@
 	"Phones keep an address {{name}} stopped listing for a while, so a phone away from home still has a way back once the address works again. Off keeps only the addresses it lists now.": "Telefone behalten eine Adresse, die {{name}} nicht mehr angibt, noch eine Weile, damit ein Telefon unterwegs zurückfindet, sobald die Adresse wieder funktioniert. Aus behält nur die Adressen, die es jetzt angibt.",
 	"Keep at most": "Höchstens behalten",
 	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Telefone versuchen zuerst die Adressen, die {{name}} jetzt angibt, dann diese, die neuesten zuerst. Jede, die nicht antwortet, verlängert das Verbinden um einen Moment.",
-	"addresses": "Adressen"
+	"addresses": "Adressen",
+	"Repeated alerts on {{name}}": "Wiederholte Hinweise auf {{name}}"
 }

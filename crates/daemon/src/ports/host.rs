@@ -640,6 +640,7 @@ mod tests {
                 usage: None,
                 update: None,
                 worktree: None,
+                ended_with: None,
             }),
         }]);
         ports.report(world.container, vec![cli, port(3000, Some("a"))]);

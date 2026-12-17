@@ -184,6 +184,7 @@ pub fn report(
         usage: None,
         update: None,
         worktree: None,
+        ended_with: None,
     };
     Some(Report {
         project,

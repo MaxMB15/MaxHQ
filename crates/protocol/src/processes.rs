@@ -93,6 +93,13 @@ pub struct AgentRunning {
     /// [`crate::message::STATUSES_SINCE`] leaves them out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<u16>,
+    /// The CLI's own words for the background commands it left running,
+    /// such as `Dev server`, where its call gave some. A notification
+    /// names these rather than a command line, which can be any program a
+    /// command started. Empty when the CLI gave none, and from a `maxd`
+    /// from before [`crate::message::TURN_ENDS_SINCE`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<String>,
 }
 
 /// What an agent waits on, which wakes it by itself.

@@ -512,6 +512,7 @@ pub(crate) mod tests {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         }
     }
 

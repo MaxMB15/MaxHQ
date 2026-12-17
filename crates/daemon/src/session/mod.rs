@@ -90,6 +90,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
+use maxhq_core::notify::gist;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::ids::{
     AccountId, AgentId, AttachmentId, AttentionId, ClientId, DeviceId, IdempotencyKey, PhoneId,
@@ -1712,7 +1713,13 @@ impl Manager {
         };
         agent.asleep = held.released;
         agent.usage = self.memory.shown(lead).cloned().map(Box::new);
+        // The jobs come from the port poll, and the CLI's own words for
+        // what it left running from its driver.
+        let tasks = (agent.running.take()).map_or_else(Vec::new, |running| running.tasks);
         agent.running = self.running(session);
+        if !tasks.is_empty() {
+            agent.running.get_or_insert_with(Default::default).tasks = tasks;
+        }
         agent.permission = Some(AgentPermission {
             requested: held.mode,
             effective: agent.permission.as_ref().and_then(|p| p.effective),
@@ -1752,6 +1759,13 @@ impl Manager {
             agent.activity = Activity::NotAccessible;
         } else {
             self.wait_on_children(lead, &mut agent);
+            // A card of MaxHQ's own that holds one of its calls waits on you
+            // as its CLI's own prompt does, which goes first while it's open.
+            if !matches!(agent.activity, Activity::NeedsInput { .. })
+                && let Some(attention) = self.held_card(lead)
+            {
+                agent.activity = Activity::NeedsInput { attention };
+            }
             // An idle agent that waits on an action you do shows as needing
             // you, never as finished.
             let idle = matches!(
@@ -1762,12 +1776,35 @@ impl Manager {
                 agent.activity = Activity::NeedsInput { attention };
             }
         }
+        // What the turn ended with, for the notification that says it
+        // finished, once no turn runs.
+        if matches!(
+            agent.activity,
+            Activity::Idle | Activity::IdleCacheWarm { .. } | Activity::DoneUnread
+        ) {
+            agent.ended_with = self.ended_with(lead);
+        }
         if held.login == LoginKind::ModelServer {
             let used = agent.context.as_ref().map(|context| context.used_tokens);
             agent.local = crate::local_models::run_of(held.account, agent.model.as_deref(), used)
                 .map(Box::new);
         }
         Some(agent)
+    }
+
+    /// The first sentence or heading of `lead`'s reply in its last turn,
+    /// from the timeline this device keeps: its newest reply since the last
+    /// message that went to it, if it replied.
+    fn ended_with(&self, lead: AgentId) -> Option<String> {
+        let timeline = self.timelines.get(&lead)?;
+        let reply = (timeline.items().rev())
+            .filter(|item| item.parent.is_none() && !is_queued(item))
+            .find_map(|item| match &item.body {
+                ItemBody::AssistantMessage { text, .. } => Some(Some(text.clone())),
+                ItemBody::UserMessage { .. } => Some(None),
+                _ => None,
+            })??;
+        gist::reply_line(&reply, gist::LINE_CHARS)
     }
 
     /// Shows the agents on `account` what their model server does now.
@@ -1923,6 +1960,7 @@ impl Manager {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         }
     }
 
@@ -2113,10 +2151,14 @@ impl Manager {
 
     /// Closes an attention event if it's open.
     fn close_attention(&mut self, event: AttentionId) {
-        if self.attention.remove(&event).is_some() {
+        if let Some(open) = self.attention.remove(&event) {
             self.hub.apply_held([Change::Remove {
                 key: EntityKey::Attention(event),
             }]);
+            // Its agent no longer needs you for it.
+            if open.holds {
+                self.publish(open.agent);
+            }
         }
     }
 

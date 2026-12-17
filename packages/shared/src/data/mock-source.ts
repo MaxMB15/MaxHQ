@@ -267,6 +267,7 @@ const SETTINGS: Entity[] = [
 		workflow_quiet_minutes: 60,
 		agent_guidance: true,
 		remembered_addresses: { days: 30, count: 8 },
+		repeat_alert_minutes: 10,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",
@@ -305,6 +306,7 @@ const SETTINGS: Entity[] = [
 		workflow_quiet_minutes: 60,
 		agent_guidance: true,
 		remembered_addresses: { days: 30, count: 8 },
+		repeat_alert_minutes: 10,
 		local_models: {
 			idle_unload_minutes: 15,
 			kv_type: "f16",

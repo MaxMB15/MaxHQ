@@ -197,6 +197,7 @@ describe("device settings", () => {
 			agent_guidance: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -254,6 +255,7 @@ describe("device settings", () => {
 			agent_guidance: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -335,6 +337,7 @@ describe("device settings", () => {
 			agent_guidance: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -479,6 +482,7 @@ describe("device settings", () => {
 			agent_guidance: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -541,6 +545,7 @@ describe("device settings", () => {
 			agent_guidance: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -617,6 +622,7 @@ describe("device settings", () => {
 			agent_guidance: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -656,7 +662,9 @@ describe("device settings", () => {
 	it("saves when a workflow run goes quiet, a typed period too, and resets it", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = await inbox("Mac");
+		const section = within(await inbox("Mac")).getByRole("region", {
+			name: "Workflow runs on Mac",
+		});
 		const reset = within(section).getByRole("button", { name: "Reset to default" });
 		expect(reset).toBeDisabled();
 		const quiet = () =>
@@ -704,6 +712,46 @@ describe("device settings", () => {
 				expect.objectContaining({
 					move_limits: { ...DEFAULT_MOVE_LIMITS, memory_gb: 8 },
 				})
+			)
+		);
+	});
+	it("saves how long a repeated alert stays quiet, a typed period too, and resets it", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const section = within(await inbox("Mac")).getByRole("region", {
+			name: "Repeated alerts on Mac",
+		});
+		expect(within(section).getByText("10 minutes by default")).toBeInTheDocument();
+		const reset = within(section).getByRole("button", { name: "Reset to default" });
+		expect(reset).toBeDisabled();
+		const repeat = () =>
+			within(section).getByRole("combobox", {
+				name: /^Skip an alert that repeats within,/,
+			});
+		await choose(repeat(), "Off");
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(expect.objectContaining({ repeat_alert_minutes: 0 }))
+		);
+
+		await choose(repeat(), "Custom…");
+		const typed = within(section).getByRole("textbox", {
+			name: "Skip an alert that repeats within",
+		});
+		fireEvent.change(typed, { target: { value: "20" } });
+		fireEvent.keyDown(typed, { key: "Enter" });
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ repeat_alert_minutes: 20 })
+			)
+		);
+
+		await waitFor(() =>
+			expect(within(section).getByRole("button", { name: "Reset to default" })).toBeEnabled()
+		);
+		fireEvent.click(within(section).getByRole("button", { name: "Reset to default" }));
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ repeat_alert_minutes: 10 })
 			)
 		);
 	});
@@ -759,6 +807,7 @@ describe("device settings", () => {
 			agent_guidance: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -789,9 +838,9 @@ describe("device settings", () => {
 		const section = await inbox("devbox");
 		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
 		expect(within(section).getByRole("button", { name: "Waiting" })).toBeDisabled();
-		// Auto-settle, Snooze, the background commands and the quiet runs
-		// each say so.
-		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(4);
+		// Auto-settle, Snooze, the background commands, repeated alerts and
+		// the quiet runs each say so.
+		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(5);
 	});
 
 	it("turns Cursor usage on from the Mac", async () => {

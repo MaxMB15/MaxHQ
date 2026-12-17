@@ -968,6 +968,14 @@ pub struct Agent {
     /// `maxd` from before [`crate::message::WORKTREES_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<Box<crate::worktrees::AgentWorktree>>,
+    /// What the agent's last turn ended with, in a line: the first sentence
+    /// or heading of its reply in that turn, as plain text, so its Finished
+    /// notification says something. Set while no turn runs and the turn
+    /// had a reply. Unset for sub-agents, for agents you started in a
+    /// terminal, and from a `maxd` from before
+    /// [`crate::message::TURN_ENDS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_with: Option<String>,
 }
 
 /// An update an agent posted with `post_update`, which marks its row until
@@ -1637,6 +1645,14 @@ pub struct DeviceSettings {
     /// out and checks none of it.
     #[serde(default, skip_serializing_if = "crate::agents::MoveLimits::is_default")]
     pub move_limits: crate::agents::MoveLimits,
+    /// Minutes within which an alert about one of this device's agents
+    /// that says just what the agent's last alert said doesn't show again,
+    /// on a Mac or a phone, from 1 to [`REPEAT_ALERT_MAX_MINUTES`], or 0 to
+    /// show every one. A prompt always shows. A `maxd` from before
+    /// [`crate::message::TURN_ENDS_SINCE`] leaves it out, which reads as
+    /// [`DEFAULT_REPEAT_ALERT_MINUTES`].
+    #[serde(default = "default_repeat_alert_minutes")]
+    pub repeat_alert_minutes: u16,
 }
 
 impl DeviceSettings {
@@ -1690,6 +1706,7 @@ impl DeviceSettings {
             agent_guidance,
             remembered_addresses,
             move_limits,
+            repeat_alert_minutes,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1897,6 +1914,11 @@ impl DeviceSettings {
                 value: *move_limits,
             });
         }
+        if differs(&|old| old.repeat_alert_minutes == *repeat_alert_minutes) {
+            changes.push(Change::RepeatAlertMinutes {
+                value: *repeat_alert_minutes,
+            });
+        }
         changes
     }
 
@@ -1953,6 +1975,9 @@ impl DeviceSettings {
                 self.remembered_addresses = value;
             }
             DeviceSettingChange::MoveLimits { value } => self.move_limits = value,
+            DeviceSettingChange::RepeatAlertMinutes { value } => {
+                self.repeat_alert_minutes = value;
+            }
         }
     }
 
@@ -1969,6 +1994,7 @@ impl DeviceSettings {
         self.move_limits = self.move_limits.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self.remembered_addresses = self.remembered_addresses.in_range();
+        self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
         self
     }
 
@@ -2042,6 +2068,16 @@ impl DeviceSettings {
             minutes => Some(std::time::Duration::from_secs(u64::from(minutes) * 60)),
         }
     }
+
+    /// How long an alert that repeats an agent's last one word for word
+    /// stays quiet, in milliseconds, or none when every one shows.
+    #[must_use]
+    pub fn repeat_alert_ms(&self) -> Option<u64> {
+        match self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES) {
+            0 => None,
+            minutes => Some(u64::from(minutes) * 60 * 1000),
+        }
+    }
 }
 
 impl DeviceSettingChange {
@@ -2074,6 +2110,7 @@ impl DeviceSettingChange {
             Self::AgentGuidance { .. } => crate::message::GUIDANCE_SINCE,
             Self::RememberedAddresses { .. } => crate::message::REMEMBERED_ADDRESSES_SINCE,
             Self::MoveLimits { .. } => crate::message::MOVE_SELF_SINCE,
+            Self::RepeatAlertMinutes { .. } => crate::message::TURN_ENDS_SINCE,
             _ => 26,
         }
     }
@@ -2307,6 +2344,11 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: crate::agents::MoveLimits,
     },
+    /// See [`DeviceSettings::repeat_alert_minutes`].
+    RepeatAlertMinutes {
+        /// What it becomes.
+        value: u16,
+    },
 }
 
 /// What `maxd` does when an agent needs access it doesn't have.
@@ -2444,6 +2486,13 @@ pub const DEFAULT_WORKFLOW_QUIET_MINUTES: u16 = 60;
 /// keeps: a week.
 pub const WORKFLOW_QUIET_MAX_MINUTES: u16 = 7 * 24 * 60;
 
+/// An alert that repeats an agent's last one word for word stays quiet for
+/// 10 minutes unless you pick otherwise.
+pub const DEFAULT_REPEAT_ALERT_MINUTES: u16 = 10;
+
+/// The longest [`DeviceSettings::repeat_alert_minutes`] keeps: a day.
+pub const REPEAT_ALERT_MAX_MINUTES: u16 = 24 * 60;
+
 /// An agent keeps its newest 256 items in memory unless you pick otherwise.
 pub const DEFAULT_MEMORY_ITEMS: u16 = 256;
 
@@ -2492,6 +2541,10 @@ fn default_memory_items() -> u16 {
 
 fn default_workflow_quiet_minutes() -> u16 {
     DEFAULT_WORKFLOW_QUIET_MINUTES
+}
+
+fn default_repeat_alert_minutes() -> u16 {
+    DEFAULT_REPEAT_ALERT_MINUTES
 }
 
 fn default_compact_at() -> u32 {
@@ -3061,6 +3114,34 @@ mod tests {
         changed.change(off.clone());
         assert!(!changed.agent_guidance);
         assert_eq!(changed.changes_from(Some(&settings)), [off]);
+    }
+
+    #[test]
+    fn a_repeated_alert_stays_quiet_ten_minutes_until_you_pick_otherwise() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(settings.repeat_alert_minutes, 10);
+        assert_eq!(settings.repeat_alert_ms(), Some(10 * 60 * 1000));
+        let off = DeviceSettingChange::RepeatAlertMinutes { value: 0 };
+        assert_eq!(
+            serde_json::to_value(&off).unwrap(),
+            json!({ "field": "repeat_alert_minutes", "value": 0 })
+        );
+        assert_eq!(off.since(), crate::message::TURN_ENDS_SINCE);
+        let mut changed = settings.clone();
+        changed.change(off.clone());
+        assert_eq!(changed.repeat_alert_ms(), None);
+        assert_eq!(changed.changes_from(Some(&settings)), [off]);
+        changed.repeat_alert_minutes = u16::MAX;
+        assert_eq!(
+            changed.clamped().repeat_alert_minutes,
+            REPEAT_ALERT_MAX_MINUTES
+        );
     }
 
     #[test]

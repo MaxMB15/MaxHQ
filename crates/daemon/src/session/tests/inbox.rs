@@ -754,6 +754,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         agent_guidance: true,
         remembered_addresses: Default::default(),
         move_limits: Default::default(),
+        repeat_alert_minutes: 10,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

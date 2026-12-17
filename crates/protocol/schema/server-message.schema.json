@@ -3901,6 +3901,13 @@
             "null"
           ]
         },
+        "ended_with": {
+          "description": "What the agent's last turn ended with, in a line: the first sentence\nor heading of its reply in that turn, as plain text, so its Finished\nnotification says something. Set while no turn runs and the turn\nhad a reply. Unset for sub-agents, for agents you started in a\nterminal, and from a `maxd` from before\n[`crate::message::TURN_ENDS_SINCE`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "description": "Stable across restarts and resumes.",
           "$ref": "#/$defs/AgentId"
@@ -4677,6 +4684,13 @@
             "format": "uint16",
             "maximum": 65535,
             "minimum": 0
+          }
+        },
+        "tasks": {
+          "description": "The CLI's own words for the background commands it left running,\nsuch as `Dev server`, where its call gave some. A notification\nnames these rather than a command line, which can be any program a\ncommand started. Empty when the CLI gave none, and from a `maxd`\nfrom before [`crate::message::TURN_ENDS_SINCE`].",
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "waiting": {
@@ -8912,6 +8926,27 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::repeat_alert_minutes`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "repeat_alert_minutes"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -9096,6 +9131,14 @@
             "count": 8,
             "days": 30
           }
+        },
+        "repeat_alert_minutes": {
+          "description": "Minutes within which an alert about one of this device's agents\nthat says just what the agent's last alert said doesn't show again,\non a Mac or a phone, from 1 to [`REPEAT_ALERT_MAX_MINUTES`], or 0 to\nshow every one. A prompt always shows. A `maxd` from before\n[`crate::message::TURN_ENDS_SINCE`] leaves it out, which reads as\n[`DEFAULT_REPEAT_ALERT_MINUTES`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 10,
+          "maximum": 65535,
+          "minimum": 0
         },
         "reset_notice_hours": {
           "description": "How many hours before a banked Codex reset expires this device's\n`maxd` sends a notice, or 0 for none. A `maxd` from before\n[`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.",

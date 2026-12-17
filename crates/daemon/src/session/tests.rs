@@ -869,6 +869,7 @@ impl Harness {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         }
     }
 
@@ -1037,6 +1038,7 @@ impl Harness {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2485,6 +2487,7 @@ async fn device_settings_are_stored_and_published() {
         agent_guidance: true,
         remembered_addresses: Default::default(),
         move_limits: Default::default(),
+        repeat_alert_minutes: 10,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

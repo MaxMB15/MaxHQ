@@ -60,7 +60,8 @@ export type Part =
 	| "workflowQuiet"
 	| "guidance"
 	| "remembered"
-	| "moves";
+	| "moves"
+	| "repeatAlerts";
 
 export type DeviceSave = {
 	/** The settings as the page shows them, with what you just picked. */

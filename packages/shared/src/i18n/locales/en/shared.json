@@ -2434,5 +2434,9 @@
 	"MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.": "MaxHQ isn't allowed on this phone's local network, so it can't reach {{name}}'s local network address. Turn on Local Network for MaxHQ in Settings.",
 	"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.": "{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.",
 	"{{count, number}} address_one": "{{count, number}} address",
-	"{{count, number}} address_other": "{{count, number}} addresses"
+	"{{count, number}} address_other": "{{count, number}} addresses",
+	"Repeated alerts": "Repeated alerts",
+	"10 minutes by default": "10 minutes by default",
+	"Skip an alert that repeats within": "Skip an alert that repeats within",
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does."
 }

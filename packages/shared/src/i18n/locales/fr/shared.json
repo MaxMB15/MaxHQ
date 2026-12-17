@@ -2505,5 +2505,9 @@
 	"{{name}} answered, but nothing listens for phones there. Check that Network access is on in {{name}}'s settings, and that maxd runs on it.": "{{name}} a répondu, mais rien n'y attend les téléphones. Vérifie que l'Accès réseau est activé dans les réglages de {{name}} et que maxd y tourne.",
 	"{{count, number}} address_one": "{{count, number}} adresse",
 	"{{count, number}} address_other": "{{count, number}} adresses",
-	"{{count, number}} address_many": "{{count, number}} adresses"
+	"{{count, number}} address_many": "{{count, number}} adresses",
+	"Repeated alerts": "Alertes répétées",
+	"10 minutes by default": "10 minutes par défaut",
+	"Skip an alert that repeats within": "Ignorer une alerte répétée pendant",
+	"An alert about an agent here that says just what its last one said doesn't show on your Mac or reach your phones again within this long. A prompt that waits on you always does.": "Une alerte sur un agent d'ici qui dit exactement ce que disait la précédente ne s'affiche plus sur votre Mac et n'atteint plus vos téléphones pendant cette durée. Une demande qui vous attend s'affiche toujours."
 }

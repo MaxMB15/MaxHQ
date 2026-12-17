@@ -1558,5 +1558,6 @@
 	"Phones keep an address {{name}} stopped listing for a while, so a phone away from home still has a way back once the address works again. Off keeps only the addresses it lists now.": "Los teléfonos guardan un tiempo una dirección que {{name}} ya no indica, para que un teléfono fuera de casa pueda volver en cuanto la dirección funcione otra vez. Desactivado solo guarda las direcciones que indica ahora.",
 	"Keep at most": "Guardar como máximo",
 	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Los teléfonos prueban primero las direcciones que {{name}} indica ahora y luego estas, las más recientes primero. Cada una que no responde alarga un momento la conexión.",
-	"addresses": "direcciones"
+	"addresses": "direcciones",
+	"Repeated alerts on {{name}}": "Avisos repetidos en {{name}}"
 }

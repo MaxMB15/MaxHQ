@@ -62,6 +62,7 @@ import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
 import { DEFAULT_UNMARKED_WORK, knowsUnmarkedWork } from "./unmarked-work";
 import { DEFAULT_QUIET_MINUTES, knowsWorkflowQuiet } from "./workflow-quiet";
+import { DEFAULT_REPEAT_MINUTES, knowsRepeatAlerts } from "./repeat-alerts";
 
 /** Every setting a save sends. */
 export type DeviceFields = Required<Omit<DeviceSettings, "device">>;
@@ -120,6 +121,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		agent_guidance: kept?.agent_guidance ?? true,
 		remembered_addresses: filledRemembered(kept?.remembered_addresses),
 		move_limits: moveLimitsOf(view, device),
+		repeat_alert_minutes: kept?.repeat_alert_minutes ?? DEFAULT_REPEAT_MINUTES,
 	};
 };
 
@@ -165,6 +167,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 		filledRemembered(b.remembered_addresses)
 	) &&
 	sameMoveLimits(a.move_limits, b.move_limits) &&
+	a.repeat_alert_minutes === b.repeat_alert_minutes &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -341,6 +344,8 @@ export type SettingsWhy = {
 	readonly remembered: string | null;
 	/** The room an agent that moves there needs, which an older `maxd` never checks. */
 	readonly moves: string | null;
+	/** How long a repeated alert stays quiet, which needs a `maxd` that keeps it. */
+	readonly repeatAlerts: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -392,5 +397,6 @@ export const settingsWhy = (
 		guidance: tooOld(knowsGuidance(view, device), false),
 		remembered: tooOld(keepsRemembered(view, device), true),
 		moves: tooOld(checksMoves(view, device), true),
+		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
 	};
 };

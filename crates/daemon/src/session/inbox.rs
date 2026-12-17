@@ -426,6 +426,7 @@ impl Manager {
         self.withdraw_actions(lead, "the agent stopped");
         self.drop_waits(lead);
         self.call_off_move(lead);
+        self.withdraw_cards(lead);
         let Some(held) = self.held.get(&lead) else {
             return false;
         };

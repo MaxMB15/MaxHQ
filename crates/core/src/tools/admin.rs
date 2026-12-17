@@ -331,7 +331,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::Actions { .. }
         | S::Gitlab { .. }
         | S::WorkflowQuietMinutes { .. }
-        | S::AgentGuidance { .. } => Risk::Direct,
+        | S::AgentGuidance { .. }
+        | S::RepeatAlertMinutes { .. } => Risk::Direct,
         S::DefaultPermission { .. }
         | S::WorkspaceNetwork { .. }
         | S::WorkspacePool { .. }

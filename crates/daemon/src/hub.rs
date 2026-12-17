@@ -1202,6 +1202,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         agent_guidance: true,
         remembered_addresses: Default::default(),
         move_limits: Default::default(),
+        repeat_alert_minutes: maxhq_protocol::model::DEFAULT_REPEAT_ALERT_MINUTES,
     }
 }
 
@@ -1626,6 +1627,7 @@ mod tests {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         })
     }
 

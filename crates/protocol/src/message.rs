@@ -4004,6 +4004,15 @@ pub const FORGE_GATES_SINCE: u32 = 105;
 /// clients set.
 pub const REMEMBERED_ADDRESSES_SINCE: u32 = 106;
 
+/// The first protocol whose `maxd` says what an agent's last turn ended
+/// with, as [`crate::model::Agent::ended_with`], names the background
+/// commands its CLI left running, as
+/// [`crate::processes::AgentRunning::tasks`], and keeps
+/// [`crate::model::DeviceSettings::repeat_alert_minutes`]. An older one's
+/// Finished alerts say only that it finished, and the app sends the
+/// setting to no older `maxd`. Since protocol 107.
+pub const TURN_ENDS_SINCE: u32 = 107;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5727,6 +5736,7 @@ mod tests {
                         agent_guidance: true,
                         remembered_addresses: Default::default(),
                         move_limits: Default::default(),
+                        repeat_alert_minutes: 10,
                     }),
                 },
             ),
@@ -7356,6 +7366,7 @@ mod tests {
             agent_guidance: true,
             remembered_addresses: Default::default(),
             move_limits: Default::default(),
+            repeat_alert_minutes: 10,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

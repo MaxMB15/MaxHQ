@@ -200,6 +200,7 @@ pub fn running(processes: &[AgentProcess]) -> Option<AgentRunning> {
         names,
         waiting: None,
         ports,
+        tasks: Vec::new(),
     })
 }
 
@@ -519,6 +520,7 @@ mod tests {
                 names: vec!["pnpm dev".into(), "cargo watch -x test".into()],
                 waiting: None,
                 ports: Vec::new(),
+                tasks: Vec::new(),
             })
         );
     }
@@ -600,6 +602,7 @@ mod tests {
                 names: vec!["cargo build".into(), "make test".into()],
                 waiting: None,
                 ports: Vec::new(),
+                tasks: Vec::new(),
             })
         );
     }
@@ -619,6 +622,7 @@ mod tests {
                 names: vec!["pnpm dev".into(), "cargo test".into()],
                 waiting: None,
                 ports: Vec::new(),
+                tasks: Vec::new(),
             })
         );
     }

@@ -680,6 +680,8 @@
         "Snooze at the limit",
         "Agent status",
         "Background commands it didn't mark",
+        "Repeated alerts",
+        "Skip an alert that repeats within",
         "Workflow runs",
         "Show a run as quiet after"
       ],

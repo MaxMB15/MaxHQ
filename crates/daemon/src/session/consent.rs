@@ -66,6 +66,10 @@ const UNANSWERED: &str =
 const RUN_UNANSWERED: &str = "This run waited for the owner to let it reach outside the \
                               container its task was made in. Nobody answered in time, so it \
                               didn't go.";
+/// What a call reads when you stopped the turn that made it while its
+/// card waited.
+pub(super) const STOPPED: &str =
+    "The user stopped the turn that made this call before answering its card, so it didn't go.";
 /// What a call reads when there's no feed to ask in.
 const NO_FEED: &str = "This call reaches outside the container it was made in, so it waits for \
                        the owner to allow it, but the agent whose feed would ask is gone.";
@@ -271,7 +275,50 @@ impl Manager {
             event: attention,
             item: item.clone(),
         });
+        // The call waits on you, so its agent needs you as it does for its
+        // CLI's own prompt: the Needs you row, the bell, the badge and the
+        // alerts follow from that.
+        if let Some(open) = self.attention.get_mut(&event) {
+            open.holds = true;
+        }
+        self.publish(feed);
         (event, item)
+    }
+
+    /// The oldest card of the manager's own that holds a call of `lead`'s
+    /// until you answer, which the agent shows it waits on.
+    pub(super) fn held_card(&self, lead: AgentId) -> Option<AttentionId> {
+        (self.attention.iter())
+            .filter(|(_, open)| open.holds && open.agent == lead)
+            .min_by_key(|(id, open)| (open.expires_at, **id))
+            .map(|(id, _)| *id)
+    }
+
+    /// Whether `event` is a card of the manager's own that holds a call.
+    pub(super) fn holds_call(&self, event: AttentionId) -> bool {
+        self.attention.get(&event).is_some_and(|open| open.holds)
+    }
+
+    /// Takes back the cards that hold `lead`'s own calls, because you
+    /// stopped the turn that made them: each closes unanswered and its call
+    /// is refused. A card about a task's run stays, since the run goes on.
+    pub(super) fn withdraw_cards(&mut self, lead: AgentId) {
+        let ended: Vec<Asking> = (self.agent_tools.asking)
+            .extract_if(.., |asking| {
+                asking.item.agent == lead
+                    && !matches!(asking.pending.caller.actor, Actor::Task { .. })
+            })
+            .collect();
+        for asking in ended {
+            self.close_consent(&asking, None);
+            for pending in asking.calls() {
+                self.drop_passes(pending.caller.agent);
+                self.reply_now(pending.reply, Err(STOPPED.into()));
+            }
+        }
+        self.withdraw_reach_cards(lead);
+        self.withdraw_access_cards(lead);
+        self.withdraw_move_cards(lead);
     }
 
     /// Closes a timed card, showing what you picked on its `question`, or

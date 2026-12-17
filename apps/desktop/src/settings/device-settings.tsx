@@ -4,8 +4,9 @@
 // A device's tab in Settings: how it's reached, the mode new agents on it
 // start in with their usage limits, the notice before a banked reset
 // expires and placement, where the worktrees made for agents go, when its
-// idle agents settle and when a workflow
-// run that may go on without its agents shows as quiet, the resources its
+// idle agents settle, how long an alert that repeats an agent's last one
+// stays quiet, and when a workflow run that may go on without its agents
+// shows as quiet, the resources its
 // agents get (how long an idle agent keeps its CLI running, how much of
 // each agent's timeline its `maxd` keeps, and on a Mac when it keeps the
 // Mac awake), how it fits pictures for agents, whether its terminals mark
@@ -98,6 +99,13 @@ import {
 	WORKFLOW_QUIET_WORDS,
 	workflowQuietOptions,
 } from "@maxhq/shared/settings/workflow-quiet";
+import {
+	DEFAULT_REPEAT_MINUTES,
+	MAX_REPEAT_MINUTES,
+	REPEAT_ALERT_WORDS,
+	repeatAlertOptions,
+	repeatInRange,
+} from "@maxhq/shared/settings/repeat-alerts";
 import { picksWindowsShell } from "@maxhq/shared/settings/windows-shell";
 import {
 	countInRange,
@@ -176,6 +184,7 @@ type Part =
 	| "guidance"
 	| "remembered"
 	| "moves"
+	| "repeat-alerts"
 	| AgentLimitsPart;
 
 /** Days typed after Custom… for how long phones keep an old address. */
@@ -328,6 +337,8 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Snooze at the limit"),
 				translate("Agent status"),
 				translate("Background commands it didn't mark"),
+				REPEAT_ALERT_WORDS.group,
+				REPEAT_ALERT_WORDS.quiet,
 				WORKFLOW_QUIET_WORDS.group,
 				WORKFLOW_QUIET_WORDS.quiet,
 			],
@@ -855,6 +866,41 @@ const Cards = ({
 								))}
 							</div>
 						</Row>
+					</CardPart>
+					<CardPart
+						title={REPEAT_ALERT_WORDS.group}
+						label={translate("Repeated alerts on {{name}}", { name: name })}
+						hint={REPEAT_ALERT_WORDS.hint}
+					>
+						<Row
+							title={REPEAT_ALERT_WORDS.quiet}
+							sub={why.repeatAlerts ?? REPEAT_ALERT_WORDS.quietHint}
+						>
+							<PresetPick
+								label={REPEAT_ALERT_WORDS.quiet}
+								value={shown.repeat_alert_minutes}
+								options={repeatAlertOptions(shown.repeat_alert_minutes)}
+								custom={minutes(1, MAX_REPEAT_MINUTES)}
+								onPick={(value) =>
+									void save("repeat-alerts", {
+										repeat_alert_minutes: repeatInRange(value),
+									})
+								}
+								disabled={why.repeatAlerts !== null}
+							/>
+						</Row>
+						<ResetRow
+							note={noteFor("repeat-alerts")}
+							disabled={
+								why.repeatAlerts !== null ||
+								shown.repeat_alert_minutes === DEFAULT_REPEAT_MINUTES
+							}
+							onReset={() =>
+								void save("repeat-alerts", {
+									repeat_alert_minutes: DEFAULT_REPEAT_MINUTES,
+								})
+							}
+						/>
 					</CardPart>
 					<CardPart
 						title={WORKFLOW_QUIET_WORDS.group}

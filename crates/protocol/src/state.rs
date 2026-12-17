@@ -1001,6 +1001,7 @@ mod tests {
             names: vec!["pnpm dev".into()],
             waiting: None,
             ports: vec![5173],
+            tasks: Vec::new(),
         });
         let mut delta = Delta {
             seq: Seq(2),
@@ -1300,6 +1301,7 @@ mod tests {
             agent_guidance: true,
             remembered_addresses: Default::default(),
             move_limits: Default::default(),
+            repeat_alert_minutes: 10,
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(
@@ -1342,6 +1344,7 @@ mod tests {
                 "workflow_quiet_minutes": 60,
                 "agent_guidance": true,
                 "remembered_addresses": { "days": 30, "count": 8 },
+                "repeat_alert_minutes": 10,
                 "local_models": {
                     "idle_unload_minutes": 15,
                     "kv_type": "f16",
@@ -1365,6 +1368,7 @@ mod tests {
             .remove("workflow_quiet_minutes");
         old.as_object_mut().unwrap().remove("agent_guidance");
         old.as_object_mut().unwrap().remove("remembered_addresses");
+        old.as_object_mut().unwrap().remove("repeat_alert_minutes");
         assert_eq!(serde_json::from_value::<Entity>(old).unwrap(), settings);
     }
 

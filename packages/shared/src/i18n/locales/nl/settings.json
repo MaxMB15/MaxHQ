@@ -1553,5 +1553,6 @@
 	"Phones keep an address {{name}} stopped listing for a while, so a phone away from home still has a way back once the address works again. Off keeps only the addresses it lists now.": "Telefoons bewaren een tijd lang een adres dat {{name}} niet meer vermeldt, zodat een telefoon buitenshuis de weg terug houdt zodra het adres weer werkt. Uit bewaart alleen de adressen die het nu vermeldt.",
 	"Keep at most": "Maximaal bewaren",
 	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Telefoons proberen eerst de adressen die {{name}} nu vermeldt, daarna deze, de nieuwste eerst. Elk adres dat niet antwoordt, maakt verbinden een moment langer.",
-	"addresses": "adressen"
+	"addresses": "adressen",
+	"Repeated alerts on {{name}}": "Herhaalde meldingen op {{name}}"
 }
